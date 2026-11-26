@@ -318,6 +318,7 @@
   height: auto;
   border-radius: 0;
   background: var(--color-surface);
+  line-height: var(--table-row-height);
 }
 
 .table-body[data-sideways] .table-row > .table-cell:first-child {
@@ -336,6 +337,7 @@
 .table-body[data-sideways] .table-row-head > .table-cell:first-child,
 .table-body[data-sideways] .table-row-head > .table-cell-inspect {
   background: var(--color-surface-muted);
+  line-height: var(--table-head-height);
 }
 
 .canvas-column .canvas-region:has(+ .table-drawer)[data-panels-right] .region-zoom-controls {
@@ -356,3 +358,29 @@
   flex: 0 1 auto;
   min-height: 0;
 }
+
+/* the pinned cells cover the ends of a focused row's ring, so each draws its end of it again */
+.table-body[data-sideways] .table-row:focus-visible > .table-cell:first-child::after,
+.table-body[data-sideways] .table-row:focus-visible > .table-cell-inspect::after {
+  position: absolute;
+  top: var(--space-2);
+  bottom: var(--border-width);
+  border: var(--border-width-thick) solid var(--color-accent);
+  content: '';
+  pointer-events: none;
+}
+
+.table-body[data-sideways] .table-row:focus-visible > .table-cell:first-child::after {
+  right: 0;
+  left: var(--space-2);
+  border-right: 0;
+  border-radius: var(--table-chip-radius) 0 0 var(--table-chip-radius);
+}
+
+.table-body[data-sideways] .table-row:focus-visible > .table-cell-inspect::after {
+  right: var(--space-2);
+  left: 0;
+  border-left: 0;
+  border-radius: 0 var(--table-chip-radius) var(--table-chip-radius) 0;
+}
+

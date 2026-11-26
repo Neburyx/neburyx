@@ -254,6 +254,28 @@ test.describe('the table drawer', () => {
       await expectBox('pinned last', last, { x: box.x + box.width - 89, width: 89 }, 12);
       expect((await boxOf(first)).x, 'the first column stays').toBeCloseTo(box.x, 0);
     }
+    // the text of the pinned cells stands on the line of the other cells, in the rows and the headings
+    for (const line of [dataRows(page).first(), drawer(page).locator('.table-row-head')]) {
+      const tops = await line.locator(':scope > *').evaluateAll((cells) => cells.flatMap((cell) => {
+        const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode();
+        if (text === null) return [];
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return [Math.round(range.getBoundingClientRect().y)];
+      }));
+      expect(Math.max(...tops) - Math.min(...tops), `text tops ${tops.join(', ')}`).toBeLessThanOrEqual(0);
+    }
+    // the ring of a focused row shows over the pinned cells, each drawing its end of it
+    await dataRows(page).first().focus();
+    await page.keyboard.press('ArrowDown');
+    const ringOf = (cell: Locator) => cell.evaluate((element) => {
+      const ring = getComputedStyle(element, '::after');
+      return [ring.borderTopWidth, ring.borderBottomWidth, ring.borderLeftWidth, ring.borderRightWidth, ring.borderTopColor];
+    });
+    const row = dataRows(page).nth(1);
+    await expect(row).toBeFocused();
+    expect(await ringOf(row.getByRole('rowheader'))).toEqual(['2px', '2px', '2px', '0px', 'rgb(82, 100, 167)']);
+    expect(await ringOf(row.locator('.table-cell-inspect'))).toEqual(['2px', '2px', '0px', '2px', 'rgb(82, 100, 167)']);
   });
 
   test('has room for 5,000 rows: the whole count, every row reached by key, and the focus kept through a scroll', async ({ page }) => {
@@ -285,9 +307,8 @@ const DRAWER = 332;
 const TOGGLE_HEIGHT = 36;
 
 /**
- * The drawer's widths beside each dock, and where the zoom controls stand beside two panels (their place in the canvas region). Two widths are not the design's: the evidence dock
- * keeps its approved 320 px panel, so the drawer beside it is 16 px wider than drawn, and at 1280 the comparison keeps at least half of the workspace for the canvas, as approved: its panel
- * is 580 px and the drawer 612, where the design draws 592.
+ * The drawer's widths beside each dock, and where the zoom controls stand beside two panels (their place in the canvas region). The comparison keeps at least half of the workspace
+ * for the canvas, so its panel is 580 px at 1280. One width is not the design's: the evidence dock keeps its approved 320 px panel, so the drawer beside it is 16 px wider than drawn.
  */
 const FRAMES = [
   { width: 1440, compare: 752, comparisonPanel: 600, evidence: 1032, zoom: { end: 1032, y: 468 } },
