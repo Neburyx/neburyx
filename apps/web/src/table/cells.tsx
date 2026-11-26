@@ -17,7 +17,7 @@ export function ObservedTime({ instant }: { readonly instant: number | undefined
 
 export function InspectButton({ name }: { readonly name: string }) {
   return (
-    <button type="button" className="table-inspect" aria-disabled="true" aria-label={name}>
+    <button type="button" tabIndex={-1} className="table-inspect" aria-disabled="true" aria-label={name}>
       {TABLE_COPY.inspect}
     </button>
   );

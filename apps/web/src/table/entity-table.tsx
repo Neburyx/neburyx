@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, type RefObject } from 'react';
 import { InspectButton, ObservedTime, Value } from './cells.js';
 import { inspectName, TABLE_COPY } from './copy.js';
 import type { EntityRow } from './row-model.js';
@@ -23,6 +23,6 @@ const COLUMNS: readonly Column<EntityRow>[] = [
   { header: '', headerName: TABLE_COPY.inspectColumn, className: 'table-cell-inspect', cell: (row) => <InspectButton name={inspectName(row.title.text)} /> },
 ];
 
-export function EntityTable({ rows, label }: { readonly rows: readonly EntityRow[]; readonly label: string }) {
-  return <RowTable label={label} layout="table-entities" columns={COLUMNS} rows={rows} />;
+export function EntityTable({ rows, label, scroller }: { readonly rows: readonly EntityRow[]; readonly label: string; readonly scroller: RefObject<HTMLElement | null> }) {
+  return <RowTable label={label} layout="table-entities" columns={COLUMNS} rows={rows} scroller={scroller} />;
 }

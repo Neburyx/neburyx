@@ -39,7 +39,7 @@ async function workspace(pack: Pack, nodes: readonly GraphNode[], edges: readonl
 const toggle = (): HTMLElement => screen.getByRole('button', { name: /^Table · / });
 const drawer = (): HTMLElement | null => screen.queryByRole('region', { name: 'Table' });
 const open = (): void => void fireEvent.click(toggle());
-const rowTitles = (): string[] => within(screen.getByRole('table')).queryAllByRole('rowheader').map((cell) => cell.querySelector('.table-value')?.textContent ?? '');
+const rowTitles = (): string[] => within(screen.getByRole('grid')).queryAllByRole('rowheader').map((cell) => cell.querySelector('.table-value')?.textContent ?? '');
 const tabNames = (): string[] => screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
 const press = (state: ClientState, change: (state: ClientState) => void): void => void act(() => change(state));
 
@@ -98,11 +98,11 @@ describe.each(PACKS)('the table drawer over the %s pack', (name) => {
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Entity', 'Type', 'Key property', 'Last observed (UTC)', '']);
     expect(screen.getByRole('columnheader', { name: 'Last observed (UTC), from loaded relationships' })).toBeTruthy();
     expect(rowTitles()).toEqual(['Title e1', 'Title e2', 'Title e3', 'Title e4']);
-    const row = within(screen.getByRole('table')).getByRole('row', { name: /Title e1/ });
+    const row = within(screen.getByRole('grid')).getByRole('row', { name: /Title e1/ });
     expect(within(row).getByText(first.label)).toBeTruthy();
     expect(within(row).getByText('one')).toBeTruthy();
     expect(within(row).getByText('2 Jan 2026, 03:04:05')).toBeTruthy();
-    expect(within(screen.getByRole('table')).getByRole('row', { name: /Title e4/ }).textContent).toContain('—');
+    expect(within(screen.getByRole('grid')).getByRole('row', { name: /Title e4/ }).textContent).toContain('—');
   });
 
   it('follows the entity type filter, hiding and neighborhood focus, one at a time and together, with the numbers', async () => {
@@ -192,7 +192,7 @@ describe.each(PACKS)('the table drawer over the %s pack', (name) => {
     const secret = packNode('e9', first.type, [textProperty(firstKey, 'a••• b•••', true)]);
     await workspace(pack, [secret], []);
     open();
-    const row = within(screen.getByRole('table')).getByRole('row', { name: /Title e9/ });
+    const row = within(screen.getByRole('grid')).getByRole('row', { name: /Title e9/ });
     expect(within(row).getByText('a••• b•••')).toBeTruthy();
     expect(within(row).getByText('masked')).toBeTruthy();
   });

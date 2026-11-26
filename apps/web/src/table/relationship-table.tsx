@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import { InspectButton, ObservedTime, Value } from './cells.js';
 import { inspectName, TABLE_COPY } from './copy.js';
 import type { RelationshipRow } from './row-model.js';
@@ -12,6 +13,6 @@ const COLUMNS: readonly Column<RelationshipRow>[] = [
   { header: '', headerName: TABLE_COPY.inspectColumn, className: 'table-cell-inspect', cell: (row) => <InspectButton name={inspectName(`${row.name} from ${row.from.text} to ${row.to.text}`)} /> },
 ];
 
-export function RelationshipTable({ rows, label }: { readonly rows: readonly RelationshipRow[]; readonly label: string }) {
-  return <RowTable label={label} layout="table-relationships" columns={COLUMNS} rows={rows} />;
+export function RelationshipTable({ rows, label, scroller }: { readonly rows: readonly RelationshipRow[]; readonly label: string; readonly scroller: RefObject<HTMLElement | null> }) {
+  return <RowTable label={label} layout="table-relationships" columns={COLUMNS} rows={rows} scroller={scroller} />;
 }

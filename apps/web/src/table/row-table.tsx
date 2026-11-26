@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode, type RefObject } from 'react';
+import { HEADING_ROW } from './grid-keys.js';
+import { ROW_HEIGHT, rowWindow } from './row-window.js';
+import { useGridFocus } from './use-grid-focus.js';
 
 export interface Column<Row> {
   readonly header: string;
@@ -16,32 +19,89 @@ interface Props<Row extends { readonly key: string }> {
   readonly layout: string;
   readonly columns: readonly Column<Row>[];
   readonly rows: readonly Row[];
+  /** The element that scrolls the table. */
+  readonly scroller: RefObject<HTMLElement | null>;
+}
+
+/** What a scroller shows before it has been measured, and where nothing measures it. */
+const UNMEASURED_HEIGHT = 332;
+
+function useViewport(scroller: RefObject<HTMLElement | null>): { readonly scrollTop: number; readonly height: number } {
+  const [view, setView] = useState({ scrollTop: 0, height: UNMEASURED_HEIGHT });
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (box === null) return undefined;
+    const read = (): void => setView((held) => {
+      const height = box.clientHeight || UNMEASURED_HEIGHT;
+      return held.scrollTop === box.scrollTop && held.height === height ? held : { scrollTop: box.scrollTop, height };
+    });
+    read();
+    box.addEventListener('scroll', read, { passive: true });
+    const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(read);
+    sizes?.observe(box);
+    return () => {
+      box.removeEventListener('scroll', read);
+      sizes?.disconnect();
+    };
+  }, [scroller]);
+  return view;
 }
 
 const cellClass = (column: Column<never>): string => (column.className === undefined ? 'table-cell' : `table-cell ${column.className}`);
 
-export function RowTable<Row extends { readonly key: string }>({ label, layout, columns, rows }: Props<Row>) {
+export function RowTable<Row extends { readonly key: string }>({ label, layout, columns, rows, scroller }: Props<Row>) {
+  const { scrollTop, height } = useViewport(scroller);
+  const focus = useGridFocus({ keys: rows.map((row) => row.key), columns: columns.length, scroller, height });
+  const { start, end } = rowWindow(rows.length, scrollTop, height);
+  // the row that holds the focus stays in the document when it is scrolled away, or the focus would be lost with it
+  const drawn = Array.from({ length: end - start }, (_, at) => start + at);
+  if (focus.spot.row >= end) drawn.push(focus.spot.row);
+  if (focus.spot.row >= 0 && focus.spot.row < start) drawn.unshift(focus.spot.row);
+  const stop = (row: number, column: number | undefined): 0 | -1 => (focus.spot.row === row && focus.spot.column === column ? 0 : -1);
   return (
-    <div role="table" aria-label={label} className={`table-grid ${layout}`}>
+    <div role="grid" aria-label={label} aria-rowcount={rows.length + 1} className={`table-grid ${layout}`} ref={focus.grid} onKeyDown={focus.onKeyDown} onBlur={(event) => focus.release(event.relatedTarget)}>
       <div role="rowgroup" className="table-head">
-        <div role="row" className="table-row table-row-head">
-          {columns.map((column) => (
-            <span key={column.header} role="columnheader" className={cellClass(column)} aria-label={column.headerName}>
+        <div role="row" aria-rowindex={1} className="table-row table-row-head">
+          {columns.map((column, at) => (
+            <span
+              key={column.header}
+              role="columnheader"
+              className={cellClass(column)}
+              aria-label={column.headerName}
+              data-heading={at}
+              tabIndex={stop(HEADING_ROW, at)}
+              onFocus={() => focus.hold({ row: HEADING_ROW, column: at })}
+            >
               {column.header}
             </span>
           ))}
         </div>
       </div>
-      <div role="rowgroup">
-        {rows.map((row) => (
-          <div key={row.key} role="row" className="table-row">
-            {columns.map((column) => (
-              <span key={column.header} role={column.names === true ? 'rowheader' : 'cell'} className={cellClass(column)}>
-                {column.cell(row)}
-              </span>
-            ))}
-          </div>
-        ))}
+      <div role="rowgroup" className="table-rows" style={{ height: rows.length * ROW_HEIGHT }}>
+        {drawn.map((index) => {
+          const row = rows[index];
+          if (row === undefined) return null;
+          return (
+            <div
+              key={row.key}
+              role="row"
+              aria-rowindex={index + 2}
+              className="table-row"
+              style={{ top: index * ROW_HEIGHT }}
+              data-row={index}
+              tabIndex={stop(index, undefined)}
+              onFocus={(event) => {
+                if (event.target === event.currentTarget) focus.hold({ row: index, column: undefined });
+              }}
+            >
+              {columns.map((column, at) => (
+                <span key={column.header} role={column.names === true ? 'rowheader' : 'gridcell'} className={cellClass(column)} data-column={at} tabIndex={stop(index, at)} onFocus={() => focus.hold({ row: index, column: at })}>
+                  {column.cell(row)}
+                </span>
+              ))}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

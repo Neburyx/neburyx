@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { useProfile } from '../canvas/profile-context.js';
 import { panelId, tabId, TabList } from '../patterns/builder/tabs.js';
 import { useClientState, useLoadedGraph } from '../state/context.js';
@@ -16,6 +16,7 @@ function OpenDrawer() {
   const state = useClientState();
   const tab = useStoreSelector(state.presentation.view, (current) => current.tableTab);
   const profile = useProfile();
+  const scroller = useRef<HTMLDivElement>(null);
   const loaded = useLoadedGraph();
   const shown = useShownRows();
   const rows = useMemo(() => entityRows(shown.nodes, loaded.edges, profile), [shown, loaded, profile]);
@@ -37,8 +38,9 @@ function OpenDrawer() {
           <span aria-hidden="true">⌄</span>
         </button>
       </div>
-      <div role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body">
-        {tab === 'entities' ? <EntityTable rows={rows} label={entitiesTab(rows.length)} /> : <RelationshipTable rows={links} label={relationshipsTab(links.length)} />}
+      {/* each tab has a scroller of its own, so neither takes the other's scroll position */}
+      <div key={tab} role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body" ref={scroller}>
+        {tab === 'entities' ? <EntityTable rows={rows} label={entitiesTab(rows.length)} scroller={scroller} /> : <RelationshipTable rows={links} label={relationshipsTab(links.length)} scroller={scroller} />}
       </div>
     </section>
   );
