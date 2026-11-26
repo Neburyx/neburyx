@@ -17,6 +17,7 @@ import { createKeyBindingRegistry, KeyBindingsProvider } from '../workspace/key-
 import { createMenuRegistry, MenuProvider } from '../workspace/menu-registry.js';
 import { createSelectionActionRegistry, SelectionActionsProvider } from '../workspace/selection-actions.js';
 import { bindBuiltInEvidence } from '../evidence/built-in.js';
+import { createEvidence } from '../evidence/evidence.js';
 import { bindBuiltInCompare } from '../compare/built-in.js';
 import { createEdgeReadStore, EdgeReadProvider } from '../evidence/edge-read.js';
 import { bindBuiltInInspector } from '../inspector/built-in-tabs.js';
@@ -149,7 +150,7 @@ export function FrameSamplePage() {
     const evidenceBound = evidenceOn(window.location.search) ? bindBuiltInEvidence(state, registry, inspector, menuRegistry) : undefined;
     if (compareOn(window.location.search)) bindBuiltInCompare(state, registry, menuRegistry, actions, evidenceBound?.evidence);
     // this initializer runs twice in development, and the slots take the table once
-    if (!slots.view.getState().has('table-toggle')) registerTable(slots, evidenceBound === undefined ? undefined : { inspector, evidence: evidenceBound.evidence });
+    if (!slots.view.getState().has('table-toggle')) registerTable(slots, { inspector, evidence: evidenceBound?.evidence ?? createEvidence() });
     registerStandInMenuItems(menuRegistry);
     registerStandInPanels(registry, { floating: floatingSide(window.location.search), dock: new URLSearchParams(window.location.search).get('dock') !== 'none' && !evidenceOn(window.location.search) && !compareOn(window.location.search) });
     return [registry, menuRegistry] as const;

@@ -1,0 +1,254 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { boxOf, styleOf } from './support/regions.ts';
+import { canvasOf, drawing, modifier, openSample, openWithDraft, positions, screenOf, tabTo, zoomOf } from './support/workspace.ts';
+
+const ACCENT = 'rgb(82, 100, 167)';
+const SELECTED_SURFACE = 'rgb(234, 237, 247)';
+
+const toggle = (page: Page): Locator => page.locator('.table-toggle');
+const drawer = (page: Page): Locator => page.getByRole('region', { name: 'Table', exact: true });
+const dataRows = (page: Page): Locator => drawer(page).locator('[role="row"][data-row]');
+const tab = (page: Page, name: 'Entities' | 'Relationships'): Promise<void> => drawer(page).getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+const status = (page: Page): Locator => drawer(page).locator('.table-synced');
+const said = (page: Page): Locator => drawer(page).getByRole('status').first();
+const inspector = (page: Page): Locator => page.getByRole('complementary', { name: 'Inspector' });
+const evidence = (page: Page): Locator => page.getByRole('complementary', { name: 'Relationship evidence' });
+
+/** The keys of the entities and relationships the canvas draws as selected. */
+async function onCanvas(page: Page): Promise<string[]> {
+  const { nodes, edges } = await drawing(page);
+  return [...nodes, ...edges].filter((item) => item.selected).map((item) => item.id).sort();
+}
+
+/** The keys of the rows marked as selected on both tabs; the tab that was open is left open. */
+async function marked(page: Page): Promise<string[]> {
+  const open = (await drawer(page).getByRole('tab', { selected: true }).textContent())?.startsWith('Relationships') === true ? 'Relationships' : 'Entities';
+  const found: string[] = [];
+  for (const name of ['Entities', 'Relationships'] as const) {
+    await tab(page, name);
+    found.push(...(await drawer(page).locator('[role="row"][aria-selected="true"]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-item') ?? ''))));
+  }
+  await tab(page, open);
+  return found.sort();
+}
+
+async function openTable(page: Page, query = '?dock=none'): Promise<void> {
+  await openSample(page, query);
+  await toggle(page).click();
+  await expect(drawer(page)).toBeVisible();
+}
+
+const viewport = (page: Page): Promise<{ zoom: number; x: number; y: number }> => canvasOf(page).evaluate((element) => ({ zoom: Number(element.dataset['zoom']), x: Number(element.dataset['panX']), y: Number(element.dataset['panY']) }));
+
+/** The stable ID an entity key ends with. */
+const stableOf = (key: string): string => String((JSON.parse(key) as string[]).at(-1));
+
+/** Whether the point of an entity is in the canvas and on the canvas itself there, with nothing drawn over it. */
+async function seen(page: Page, key: string): Promise<boolean> {
+  const at = await screenOf(page, stableOf(key));
+  return canvasOf(page).evaluate((element, point) => {
+    const hit = document.elementFromPoint(point.x, point.y);
+    return hit !== null && element.contains(hit);
+  }, at);
+}
+
+test.describe('the selection of the table and the canvas', () => {
+  test('is one selection, from rows to the canvas and back, relationships included', async ({ page }) => {
+    await openTable(page);
+    await dataRows(page).nth(0).click();
+    await dataRows(page).nth(1).click({ modifiers: ['Shift'] });
+    await expect.poll(() => onCanvas(page)).toHaveLength(2);
+    expect(await onCanvas(page)).toEqual(await marked(page));
+    await tab(page, 'Relationships');
+    await dataRows(page).nth(0).click({ modifiers: [await modifier(page)] });
+    await expect.poll(() => onCanvas(page)).toHaveLength(3);
+    expect(await onCanvas(page)).toEqual(await marked(page));
+    await expect(status(page)).toHaveText('3 selected · 2 not listed');
+    await dataRows(page).nth(0).click({ modifiers: ['Shift'] });
+    await expect.poll(() => onCanvas(page)).toHaveLength(2);
+    expect(await onCanvas(page)).toEqual(await marked(page));
+
+    await tab(page, 'Entities');
+    await canvasOf(page).focus();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => marked(page)).toEqual([]);
+    await expect(status(page)).toHaveText('Synced with the graph');
+    const keys = Object.keys(await positions(page));
+    let clicked: string | undefined;
+    for (const key of keys) {
+      if (await seen(page, key)) {
+        clicked = key;
+        break;
+      }
+    }
+    if (clicked === undefined) throw new Error('no entity to click');
+    const at = await screenOf(page, stableOf(clicked));
+    await page.mouse.click(at.x, at.y);
+    await expect.poll(() => onCanvas(page)).toEqual([clicked]);
+    expect(await marked(page)).toEqual([clicked]);
+    await canvasOf(page).focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect.poll(async () => (await onCanvas(page)).length).toBe(keys.length);
+    expect(await marked(page)).toEqual(await onCanvas(page));
+
+    await page.keyboard.press('Escape');
+    await tab(page, 'Relationships');
+    await canvasOf(page).focus();
+    await page.keyboard.press('Enter');
+    for (let step = 0; step < 40; step += 1) {
+      await page.keyboard.press('Space');
+      if ((await onCanvas(page)).some((key) => !keys.includes(key))) break;
+      await page.keyboard.press('Tab');
+    }
+    const relationship = await onCanvas(page);
+    expect(relationship.every((key) => !keys.includes(key))).toBe(true);
+    expect(await marked(page)).toEqual(relationship);
+  });
+
+  test('asks the server only what the same selections on the canvas ask', async ({ page }) => {
+    await openWithDraft(page, ['AC-1', 'AC-2', 'AC-3'], (index) => ({ x: -index * 200, y: index * 120 }));
+    const recorded = async (select: () => Promise<void>, withTable: boolean): Promise<string[]> => {
+      await page.reload();
+      await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '3');
+      await page.waitForLoadState('networkidle');
+      if (withTable) await toggle(page).click();
+      const asked: string[] = [];
+      const record = (request: { method(): string; url(): string }): void => {
+        const { pathname } = new URL(request.url());
+        // the draft is saved by what the canvas moves, which is not a read
+        if (pathname.startsWith('/v1') && !pathname.endsWith('/draft')) asked.push(`${request.method()} ${pathname}`);
+      };
+      page.on('request', record);
+      await select();
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(500);
+      page.off('request', record);
+      return asked.sort();
+    };
+    let order: string[] = [];
+    const byTable = await recorded(async () => {
+      order = await dataRows(page).evaluateAll((rows) => rows.map((row) => row.getAttribute('data-item') ?? ''));
+      await dataRows(page).nth(0).click();
+      await expect(inspector(page)).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await dataRows(page).nth(1).click({ modifiers: ['Shift'] });
+      await dataRows(page).nth(2).click();
+      await expect(inspector(page)).toBeVisible();
+    }, true);
+    const byCanvas = await recorded(async () => {
+      const press = async (at: number, shift: boolean): Promise<void> => {
+        const point = await screenOf(page, stableOf(order[at] ?? ''));
+        if (shift) await page.keyboard.down('Shift');
+        await page.mouse.click(point.x, point.y);
+        if (shift) await page.keyboard.up('Shift');
+      };
+      await press(0, false);
+      await expect(inspector(page)).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await press(1, true);
+      await press(2, false);
+      await expect(inspector(page)).toBeVisible();
+    }, false);
+    expect(byTable.length).toBeGreaterThan(0);
+    expect(byTable).toEqual(byCanvas);
+  });
+
+  test('selects, adds, removes, clears and inspects by the keyboard alone, and says each change', async ({ page }) => {
+    await openTable(page);
+    await toggle(page).focus();
+    await tabTo(page, dataRows(page).first());
+    const names = await drawer(page).locator('[role="row"][data-row] [role="rowheader"]').allTextContents();
+    await page.keyboard.press('Space');
+    await expect(said(page)).toHaveText(`${names[0]} selected. 1 selected.`);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+Space');
+    await expect(said(page)).toHaveText(`${names[1]} selected. 2 selected.`);
+    await expect(status(page)).toHaveText('2 selected');
+    await page.keyboard.press('Shift+Space');
+    await expect(said(page)).toHaveText(`${names[1]} removed from the selection. 1 selected.`);
+    expect(await drawer(page).locator('.table-body').evaluate((element) => element.scrollTop)).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(said(page)).toHaveText('Selection cleared.');
+    await expect.poll(() => onCanvas(page)).toEqual([]);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => inspector(page).evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(inspector(page)).toHaveCount(0);
+    await expect(dataRows(page).nth(1)).toBeFocused();
+    expect(await onCanvas(page)).toHaveLength(1);
+  });
+
+  test('opens the relationship evidence from Inspect and gives the focus back to the row', async ({ page }) => {
+    await openTable(page, '?evidence=on');
+    await tab(page, 'Relationships');
+    await dataRows(page).first().getByRole('button', { name: /^Inspect / }).click();
+    await expect.poll(() => evidence(page).evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    await expect.poll(() => onCanvas(page)).toHaveLength(1);
+    await page.keyboard.press('Escape');
+    await expect(evidence(page)).toHaveCount(0);
+    await expect(dataRows(page).first()).toBeFocused();
+  });
+
+  for (const reduced of [false, true]) {
+    test(`leaves the view for an item on screen and pans at the same zoom to one off screen${reduced ? ', at once when less motion is asked for' : ', over a moment'}`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
+      await openTable(page);
+      for (let press = 0; press < 4; press += 1) await page.getByRole('button', { name: 'Zoom in' }).click();
+      await expect.poll(() => zoomOf(page)).toBeGreaterThan(1);
+      await page.waitForTimeout(500);
+      const keys = await dataRows(page).evaluateAll((rows) => rows.map((row) => row.getAttribute('data-item') ?? ''));
+      const visibility = await Promise.all(keys.map((key) => seen(page, key)));
+      const near = visibility.indexOf(true);
+      const far = visibility.indexOf(false);
+      expect([near, far].every((at) => at >= 0), `one entity on screen and one off it: ${JSON.stringify(visibility)}`).toBe(true);
+      const before = await viewport(page);
+      await dataRows(page).nth(near).click();
+      await page.waitForTimeout(800);
+      // the inspector the selection opens may cover the item, which is then off screen and shown
+      await expect.poll(() => seen(page, keys[near] ?? '')).toBe(true);
+      expect((await viewport(page)).zoom).toBe(before.zoom);
+      const settled = await viewport(page);
+      await dataRows(page).nth(near).click();
+      await page.waitForTimeout(800);
+      expect(await viewport(page), 'a selected item in view moves nothing').toEqual(settled);
+
+      await canvasOf(page).evaluate((element) => {
+        const moves: string[] = [];
+        Reflect.set(window, 'panMoves', moves);
+        new MutationObserver(() => moves.push(`${element.dataset['panX']},${element.dataset['panY']}`)).observe(element, { attributes: true, attributeFilter: ['data-pan-x', 'data-pan-y'] });
+      });
+      await dataRows(page).nth(far).click();
+      await expect.poll(() => seen(page, keys[far] ?? '')).toBe(true);
+      await page.waitForTimeout(800);
+      const after = await viewport(page);
+      expect(after.zoom).toBe(before.zoom);
+      expect([after.x, after.y]).not.toEqual([settled.x, settled.y]);
+      // the places the view was drawn at on its way, apart from the one it stood at
+      const moves = [...new Set(await page.evaluate(() => Reflect.get(window, 'panMoves') as string[]))].filter((move) => move !== `${settled.x},${settled.y}`);
+      if (reduced) expect(moves).toHaveLength(1);
+      else expect(moves.length).toBeGreaterThan(3);
+    });
+  }
+
+  for (const width of [1440, 1280]) {
+    test.describe(`selected rows at ${width} by 900`, () => {
+      test.use({ viewport: { width, height: 900 } });
+
+      test('are filled and named in the accent colour, with the count in the tab strip', async ({ page }) => {
+        await openTable(page);
+        await dataRows(page).nth(0).click();
+        await dataRows(page).nth(1).click({ modifiers: ['Shift'] });
+        await expect(status(page)).toHaveText('2 selected');
+        const row = dataRows(page).nth(0);
+        await page.mouse.move(0, 0);
+        expect(await styleOf(row, ['background-color'])).toEqual({ 'background-color': SELECTED_SURFACE });
+        expect(await styleOf(row.getByRole('rowheader'), ['color', 'font-weight'])).toEqual({ color: ACCENT, 'font-weight': '500' });
+        expect(await styleOf(dataRows(page).nth(2), ['background-color'])).toEqual({ 'background-color': 'rgba(0, 0, 0, 0)' });
+        if ((await boxOf(drawer(page))).width < 1251) {
+          expect(await styleOf(row.locator('.table-cell-inspect'), ['background-color'])).toEqual({ 'background-color': SELECTED_SURFACE });
+          expect(await styleOf(row.getByRole('rowheader'), ['background-color'])).toEqual({ 'background-color': SELECTED_SURFACE });
+        }
+      });
+    });
+  }
+});

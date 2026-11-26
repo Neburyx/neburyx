@@ -83,8 +83,13 @@ const showCanvas = (page: Page, shown: boolean): Promise<void> => page.locator('
  * Scrolls a table of `rows` rows at 4x CPU throttle, once every caption is painted. The captions are painted with the canvas off the page, where each costs no redraw of the graph.
  * `alone` leaves it off, so the figure is the table's own cost; `in the app` puts it back first.
  */
-async function measured(page: Page, rows: number, canvas: 'alone' | 'in the app'): Promise<MeasuredRun> {
+async function measured(page: Page, rows: number, canvas: 'alone' | 'in the app', selection: 'none' | 'all' = 'none'): Promise<MeasuredRun> {
   await openLargeTable(page, rows);
+  if (selection === 'all') {
+    await page.getByRole('region', { name: 'Table' }).locator('[role="row"][data-row="0"]').focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect(page.locator('.table-synced')).toHaveText(`${rows.toLocaleString('en-US')} selected`);
+  }
   await showCanvas(page, false);
   const captions = await captionsPainted(page, PROFILE === 'laptop' ? test.info().timeout : RUNNER_CAPTION_WAIT_MS);
   if (PROFILE === 'laptop') expect(captions, 'a caption for each entity').toBeGreaterThanOrEqual(rows);
@@ -93,12 +98,18 @@ async function measured(page: Page, rows: number, canvas: 'alone' | 'in the app'
   await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.waitForTimeout(1000);
   const run = await scrolled(page);
-  process.stdout.write(`benchmark table ${JSON.stringify({ rows, canvas, ...run, captions, cpu: cpus()[0]?.model ?? 'unknown', threshold: THRESHOLD ?? 'none: recorded' })}\n`);
+  process.stdout.write(`benchmark table ${JSON.stringify({ rows, canvas, selection, ...run, captions, cpu: cpus()[0]?.model ?? 'unknown', threshold: THRESHOLD ?? 'none: recorded' })}\n`);
   return run;
 }
 
 test('scrolling a table of 5,000 rows with the canvas shown holds the frame rate threshold where one is set', async ({ page }) => {
   const run = await measured(page, 5000, 'in the app');
+  expect(run.medianFps).toBeGreaterThan(0);
+  if (THRESHOLD !== undefined) expect(shortfalls([run], THRESHOLD), `the scroll fell below ${JSON.stringify(THRESHOLD)}: ${JSON.stringify(run)}`).toEqual([]);
+});
+
+test('scrolling 5,000 selected rows with the canvas shown holds the same threshold where one is set', async ({ page }) => {
+  const run = await measured(page, 5000, 'in the app', 'all');
   expect(run.medianFps).toBeGreaterThan(0);
   if (THRESHOLD !== undefined) expect(shortfalls([run], THRESHOLD), `the scroll fell below ${JSON.stringify(THRESHOLD)}: ${JSON.stringify(run)}`).toEqual([]);
 });

@@ -99,6 +99,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
               className="table-row"
               style={{ top: index * ROW_HEIGHT }}
               data-row={index}
+              data-item={row.key}
               aria-selected={marks?.selection.has(row.key)}
               tabIndex={stop(index, undefined)}
               onClick={marks === undefined ? undefined : (event) => (onInspect(event.target) ? marks.inspect(row.key, event.currentTarget) : marks.click(row.key, event))}

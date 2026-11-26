@@ -108,6 +108,7 @@ export interface DrawingNode {
   readonly badgeShown: boolean;
   readonly images: readonly string[];
   readonly focused: boolean;
+  readonly selected: boolean;
 }
 
 export interface DrawingEdge {
@@ -119,6 +120,7 @@ export interface DrawingEdge {
   readonly label: string;
   readonly width: number;
   readonly focused: boolean;
+  readonly selected: boolean;
 }
 
 /** What the renderer has drawn, read from the development canvas. */

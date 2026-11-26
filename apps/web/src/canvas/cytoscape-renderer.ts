@@ -921,7 +921,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
           const layers = image === 'none' ? [] : image.split(' ');
           const opacities = String(node.style('background-image-opacity')).split(' ').map(Number);
           const shownAt = (layer: number): boolean => (opacities[layer] ?? 1) > 0;
-          return { id: node.id(), diameter: parseFloat(node.style('width')), outline: node.style('border-color'), outlineWidth: parseFloat(node.style('border-width')), halo: parseFloat(node.style('underlay-opacity')) > 0, images: layers, caption: String(node.data('caption') ?? ''), captionShown: shownAt(1), glyphShown: shownAt(0), badgeShown: layers.length === 3 && shownAt(2), focused: parseFloat(node.style('outline-width')) > 0 };
+          return { id: node.id(), diameter: parseFloat(node.style('width')), outline: node.style('border-color'), outlineWidth: parseFloat(node.style('border-width')), halo: parseFloat(node.style('underlay-opacity')) > 0, images: layers, caption: String(node.data('caption') ?? ''), captionShown: shownAt(1), glyphShown: shownAt(0), badgeShown: layers.length === 3 && shownAt(2), focused: parseFloat(node.style('outline-width')) > 0, selected: node.data('selected') === true };
         }),
         edges: cy.edges('[!remainder]').map((edge) => ({
           id: edge.id(),
@@ -937,6 +937,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
           lineShown: edge.style('display') !== 'none' && edge.style('visibility') === 'visible' && parseFloat(edge.style('opacity')) > 0 && parseFloat(edge.style('line-opacity')) > 0 && parseFloat(edge.style('width')) > 0,
           focused: parseFloat(edge.style('underlay-opacity')) > 0,
           lineOutline: parseFloat(edge.style('line-outline-width')),
+          selected: edge.data('selected') === true,
         })),
       };
     },
