@@ -10,11 +10,6 @@
   line-height: var(--line-height-workspace);
 }
 
-.stand-in-table {
-  width: var(--stand-in-table-width);
-  height: var(--stand-in-control-height);
-}
-
 .stand-in-zoom {
   width: var(--stand-in-zoom-width);
   height: var(--stand-in-control-height);

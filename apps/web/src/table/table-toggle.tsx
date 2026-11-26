@@ -1,0 +1,30 @@
+import { useClientState } from '../state/context.js';
+import { useStoreSelector } from '../state/store.js';
+import { toggleText } from './copy.js';
+import { useShownRows } from './use-shown-rows.js';
+
+let toggleElement: HTMLElement | null = null;
+
+/** Puts the focus on the table's toggle, where the control that closed the drawer from inside it sends it. */
+export function focusTableToggle(): void {
+  toggleElement?.focus();
+}
+
+export function TableToggle() {
+  const state = useClientState();
+  const open = useStoreSelector(state.presentation.view, (current) => current.tableOpen);
+  const count = useShownRows().nodes.length;
+  return (
+    <button
+      ref={(element) => {
+        toggleElement = element;
+      }}
+      type="button"
+      className="table-toggle"
+      aria-expanded={open}
+      onClick={() => state.presentation.setTableOpen(!open)}
+    >
+      {toggleText(count)} <span aria-hidden="true">{open ? '▾' : '▴'}</span>
+    </button>
+  );
+}

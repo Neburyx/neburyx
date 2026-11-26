@@ -51,7 +51,7 @@ export function instantOf(text: string | undefined): number | undefined {
 
 type Verdict = 'in' | 'out' | 'undated' | 'unjudged';
 
-function interval(edge: GraphEdge): readonly [number, number] | undefined {
+export function observedInterval(edge: GraphEdge): readonly [number, number] | undefined {
   const first = instantOf(edge.observedFirst ?? edge.observedAt);
   const last = instantOf(edge.observedLast ?? edge.observedAt);
   const known = first ?? last;
@@ -62,7 +62,7 @@ function interval(edge: GraphEdge): readonly [number, number] | undefined {
 function verdictOf(edge: GraphEdge, rows: readonly DatedRow[], bounds: TimeBounds): Verdict {
   if (edge.semantics === 'derived') return 'unjudged';
   if (!rows.some((row) => row.type === edge.type && row.from === edge.from.entityType && row.to === edge.to.entityType)) return 'unjudged';
-  const span = interval(edge);
+  const span = observedInterval(edge);
   if (span === undefined) return 'undated';
   return span[1] >= bounds.start && span[0] < bounds.end ? 'in' : 'out';
 }

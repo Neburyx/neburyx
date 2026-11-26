@@ -25,7 +25,8 @@ describe('the dock column', () => {
     expect(column(container)).toBeNull();
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(stage(container)?.children).toHaveLength(1);
-    expect(stage(container)?.firstElementChild?.className).toBe('canvas-region');
+    expect(stage(container)?.firstElementChild?.className).toBe('canvas-column');
+    expect(stage(container)?.firstElementChild?.firstElementChild?.className).toBe('canvas-region');
   });
 
   it('is beside the canvas region, not in it: the registered panel sits in a column after the canvas region, named by its title', async () => {
@@ -37,7 +38,7 @@ describe('the dock column', () => {
     const region = container.querySelector('.canvas-region');
     expect(screen.getByRole('complementary', { name: 'Inspector' })).toBe(column(container));
     expect(column(container)?.parentElement).toBe(stage(container));
-    expect(column(container)?.previousElementSibling).toBe(region);
+    expect(column(container)?.previousElementSibling).toBe(region?.parentElement);
     expect(region?.contains(column(container))).toBe(false);
     expect(column(container)?.querySelector('[data-panel="inspector"]')?.textContent).toBe('Inspector body');
   });

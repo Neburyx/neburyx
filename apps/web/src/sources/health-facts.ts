@@ -24,8 +24,13 @@ const UTC_FORMAT = new Intl.DateTimeFormat('en-GB', {
   hourCycle: 'h23',
 });
 
+/** The same text without the zone, for a place whose heading already says UTC. */
+export function formatUtcUnzoned(instant: number): string {
+  return UTC_FORMAT.format(new Date(instant));
+}
+
 export function formatUtc(iso: string): string {
-  return `${UTC_FORMAT.format(new Date(iso))} UTC`;
+  return `${formatUtcUnzoned(Date.parse(iso))} UTC`;
 }
 
 export function lastTestOfReport(report: SourceTestReport): LastTest {

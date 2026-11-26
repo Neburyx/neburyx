@@ -46,6 +46,7 @@ interface OpenTool {
 }
 
 export type SearchTab = 'canvas' | 'source';
+type TableTab = 'entities' | 'relationships';
 
 /** The types switched off in the Filters panel; a type that is not listed is on, so a type that first appears later is shown. */
 export interface TypeFilter {
@@ -183,6 +184,9 @@ export interface PresentationState {
   readonly collapsedPanels: ReadonlyMap<string, number>;
   /** The legend is open. Not saved with a view, and kept when another source is bound. */
   readonly legendOpen: boolean;
+  /** The table drawer under the canvas, and the tab it shows. Not saved with a view, and closed when another investigation or source takes the place. */
+  readonly tableOpen: boolean;
+  readonly tableTab: TableTab;
   /** The Search panel is open, and which of its tabs was last used. Not saved with a view, and kept when another source is bound. */
   readonly searchOpen: boolean;
   readonly searchTab: SearchTab;
@@ -256,6 +260,8 @@ export const INITIAL_PRESENTATION: PresentationState = {
   panelSizes: new Map(),
   collapsedPanels: new Map(),
   legendOpen: false,
+  tableOpen: false,
+  tableTab: 'entities',
   searchOpen: false,
   searchTab: 'canvas',
   searchFocus: 0,
@@ -342,6 +348,8 @@ export interface PresentationActions {
   setPanelSize(panel: string, size: number): void;
   clearPanelSize(panel: string): void;
   setLegendOpen(open: boolean): void;
+  setTableOpen(open: boolean): void;
+  setTableTab(tab: TableTab): void;
   setSearchOpen(open: boolean): void;
   setSearchTab(tab: SearchTab): void;
   /** Opens the Search panel, or asks an open one to focus its box again. */
@@ -702,6 +710,14 @@ export function createPresentationStore(known: KnownElements): PresentationStore
     setLegendOpen(legendOpen) {
       if (store.getState().legendOpen === legendOpen) return;
       store.setState({ ...store.getState(), legendOpen });
+    },
+    setTableOpen(tableOpen) {
+      if (store.getState().tableOpen === tableOpen) return;
+      store.setState({ ...store.getState(), tableOpen });
+    },
+    setTableTab(tableTab) {
+      if (store.getState().tableTab === tableTab) return;
+      store.setState({ ...store.getState(), tableTab });
     },
     setSearchOpen(searchOpen) {
       if (store.getState().searchOpen === searchOpen) return;

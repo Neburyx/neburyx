@@ -121,6 +121,17 @@
   --rail-width: 56px;
   --rail-item-size: 40px;
   --header-height: 48px;
+  --table-height: 332px;
+  --table-tabs-height: 40px;
+  --table-tabs-gap: 24px;
+  --table-head-height: 28px;
+  --table-row-height: 35px;
+  --table-columns: 220px 144px 430px 304px minmax(max-content, 1fr);
+  --table-line-height: 17px;
+  --table-chip-surface: #f0f2f7;
+  --table-chip-text: #646d80;
+  --table-chip-font-size: 11px;
+  --table-chip-radius: 4px;
   --region-top: 64px;
   --tool-strip-clear: calc(var(--space-16) * 4 + var(--space-8));
   --sources-icon-size: 10px;
@@ -221,7 +232,6 @@
   --menu-width-node: 304px;
   --menu-width-relationship: 300px;
   --stand-in-control-height: 36px;
-  --stand-in-table-width: 86px;
   --legend-toggle-width: 186px;
   --legend-toggle-height: 36px;
   --legend-swatch-size: 24px;

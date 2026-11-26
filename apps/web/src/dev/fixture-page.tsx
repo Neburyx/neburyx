@@ -16,6 +16,7 @@ import { useMenuRegistry } from '../workspace/menu-registry.js';
 import { usePanelRegistry } from '../workspace/panel-registry.js';
 import { useToolRegistry } from '../workspace/tool-registry.js';
 import { markStandInKey, registerFixtureControls, registerStandInActions, registerStandInKeyBindings, registerStandInMenuItems, registerStandInPanels, registerStandInTools, registerStandIns } from './stand-ins.js';
+import { registerTable } from '../table/register-table.js';
 import { useKeyBindingRegistry, type KeyBindingRegistry } from '../workspace/key-binding-registry.js';
 import { SourcesPanel } from './sources-panel.js';
 
@@ -50,6 +51,7 @@ function LoadFixture({ profile }: { readonly profile: SourceProfile }) {
         { label: `Add ${ADDED_ENTITIES} entities`, run: () => addFixtureEntities(state, profile, principalId) },
         { label: `Displace ${DISPLACED_ENTITIES} entities`, run: () => displaceFixtureEntities(state) },
       ]));
+      registerTable(slots);
       registerStandIns(slots);
       registerStandInActions(actions);
       registerStandInTools(tools);

@@ -34,6 +34,7 @@ import type { SourceProfile } from '@neburyx/contracts';
 import { FIXTURE_RECORD } from './fixture-loader.js';
 import { createFrameSampleState, frameSampleProfile, FRAME_SAMPLE_SOURCE } from './frame-sample.js';
 import { markStandInKey, registerStandInActions, registerStandInKeyBindings, registerStandInMenuItems, registerStandInPanels, registerStandInTools, registerStandIns } from './stand-ins.js';
+import { registerTable } from '../table/register-table.js';
 
 const LONG_LABEL_LENGTH = 60;
 
@@ -124,6 +125,7 @@ export function FrameSamplePage() {
     const registry = createSlotRegistry();
     registerBuiltInSlots(registry);
     if (exportOn(window.location.search)) registerExport(registry, sampleExportClient());
+    registerTable(registry);
     registerStandIns(registry);
     return registry;
   });

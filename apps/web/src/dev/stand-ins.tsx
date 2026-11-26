@@ -17,7 +17,6 @@ const STAND_INS: readonly (readonly [SlotName, ComponentType])[] = [
   ['views', () => <button type="button" className="stand-in-header-action">Views ▾</button>],
   ['export', () => <button type="button" className="stand-in-header-action">Export</button>],
   ['save', () => <button type="button" className="stand-in-header-action stand-in-save">Save</button>],
-  ['table-toggle', () => <div className="stand-in stand-in-table" data-dev-tool={STAND_IN_MARKER}>Table</div>],
   ['zoom-controls', () => <div className="stand-in stand-in-zoom" data-dev-tool={STAND_IN_MARKER}>Zoom</div>],
   ['floating', () => null],
   [

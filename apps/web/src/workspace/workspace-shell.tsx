@@ -20,6 +20,7 @@ import { StatusBanner } from '../banner/status-banner.js';
 import { NoticeStrip } from './notice-strip.js';
 import { useWorkspaceMark } from './workspace-presence.js';
 import { SelectionBar } from './selection-bar.js';
+import { Slot } from './slots.js';
 
 export function WorkspaceShell({ canvasView, notice, status, busy = false }: { readonly canvasView?: 'fit' | 'as-drawn'; readonly notice?: ReactNode; readonly status?: ReactNode; readonly busy?: boolean }) {
   const profile = useProfile();
@@ -34,22 +35,25 @@ export function WorkspaceShell({ canvasView, notice, status, busy = false }: { r
         <StatusBanner />
         {status === undefined ? null : <div className="status-strip">{status}</div>}
         <div className="workspace-stage">
-          <main className="canvas-region" aria-busy={busy ? true : undefined}>
-            <GraphCanvas profile={profile} view={canvasView} />
-            <MappedTypesSync />
-            <GraphScope />
-            <ExpandSelectionAction />
-            <PinSelectionAction />
-            <HideSelectionAction />
-            <GroupSelectionAction />
-            <GroupGuard />
-            <SelectionBar />
-            <StartingEntityHint />
-            <ExpansionStatus />
-            <ContextMenu />
-            <CanvasRegions />
-            <FloatingPanels />
-          </main>
+          <div className="canvas-column">
+            <main className="canvas-region" aria-busy={busy ? true : undefined}>
+              <GraphCanvas profile={profile} view={canvasView} />
+              <MappedTypesSync />
+              <GraphScope />
+              <ExpandSelectionAction />
+              <PinSelectionAction />
+              <HideSelectionAction />
+              <GroupSelectionAction />
+              <GroupGuard />
+              <SelectionBar />
+              <StartingEntityHint />
+              <ExpansionStatus />
+              <ContextMenu />
+              <CanvasRegions />
+              <FloatingPanels />
+            </main>
+            <Slot name="table-drawer" />
+          </div>
           <DockColumn />
         </div>
       </div>
