@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ComponentType } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ComponentType } from 'react';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
 import { elementKey, nodeRefOfKey } from '../state/keys.js';
 import { useClientState, useLoadedGraph, useSessionMask, useVisibleGraph } from '../state/context.js';
@@ -34,15 +34,31 @@ function InspectorPanel({ inspector }: { readonly inspector: Inspector }) {
   const notRead = node !== undefined && isNotReadNode(node);
   const read = useEntityRead(unmapped ? undefined : ref, mask);
   const tab = tabs.find((candidate) => candidate.id === chosen) ?? tabs[0];
+  const panel = useRef<HTMLDivElement>(null);
+  const summons = useStoreSelector(inspector.summons, (current) => current);
+  useEffect(() => {
+    if (summons === undefined || summons.arrived || summons.key !== key) return;
+    const target = panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? panel.current?.querySelector<HTMLElement>('button');
+    if (target === null || target === undefined) return;
+    inspector.arrive();
+    target.focus();
+  });
+  /** Closing gives the focus back to where an asked-for inspector was asked from, and otherwise to the canvas. */
+  const leave = (closed: string): void => {
+    const held = inspector.summons.getState();
+    const back = held?.key === closed ? held.back() : null;
+    inspector.forget();
+    inspector.dismiss(closed);
+    if (back === null) focusCanvas();
+    else back.focus();
+  };
   if (key === undefined || ref === undefined || node === undefined) {
     if (!rereading || anchor === undefined) return null;
-    const closeReading = (): void => {
-      inspector.dismiss(anchor);
-      focusCanvas();
-    };
+    const closeReading = (): void => leave(anchor);
     return (
       <div
         className="inspector"
+        ref={panel}
         onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.defaultPrevented) return;
           event.preventDefault();
@@ -68,10 +84,7 @@ function InspectorPanel({ inspector }: { readonly inspector: Inspector }) {
     );
   }
   const shown = read.node ?? node;
-  const close = (): void => {
-    inspector.dismiss(key);
-    focusCanvas();
-  };
+  const close = (): void => leave(key);
   const move = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     const at = tabs.findIndex((candidate) => candidate.id === tab?.id);
@@ -85,6 +98,7 @@ function InspectorPanel({ inspector }: { readonly inspector: Inspector }) {
     return (
       <div
         className="inspector"
+        ref={panel}
         onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.defaultPrevented) return;
           event.preventDefault();
@@ -114,6 +128,7 @@ function InspectorPanel({ inspector }: { readonly inspector: Inspector }) {
   return (
     <div
       className="inspector"
+      ref={panel}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         event.preventDefault();

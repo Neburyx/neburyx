@@ -4,6 +4,10 @@ import type { ApiClient } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { recordingClient } from '../api/recording-client.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
+import { bindBuiltInEvidence } from '../evidence/built-in.js';
+import { bindBuiltInInspector } from '../inspector/built-in-tabs.js';
+import { createMenuRegistry } from '../workspace/menu-registry.js';
+import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { builtInKeyBindings, me, renderApp, source, stubFactory } from '../test-utils.js';
 import type { Platform } from '../workspace/key-spec.js';
 import { registerBuiltInSlots } from '../workspace/built-in-slots.js';
@@ -28,10 +32,13 @@ export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], ed
   const slots = createSlotRegistry();
   const factory = stubFactory();
   registerBuiltInSlots(slots);
-  registerTable(slots);
-  renderApp('/explore', client, state, slots, factory.create, undefined, undefined, undefined, undefined, builtInKeyBindings(platform));
+  const panels = createPanelRegistryFor(state);
+  const { inspector } = bindBuiltInInspector(state, panels);
+  const { evidence } = bindBuiltInEvidence(state, panels, inspector, createMenuRegistry());
+  registerTable(slots, { inspector, evidence });
+  renderApp('/explore', client, state, slots, factory.create, undefined, undefined, undefined, panels, builtInKeyBindings(platform), undefined, evidence);
   await settle();
-  return { state, calls, client, renderers: factory.made };
+  return { state, calls, client, renderers: factory.made, inspector, evidence };
 }
 
 export const settle = async (): Promise<void> => {

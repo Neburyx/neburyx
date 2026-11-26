@@ -32,6 +32,7 @@ export const TABLE_COPY = {
   failedName: 'Reading again failed',
   tryAgain: 'Try again',
   unknownCount: '…',
+  noEvidencePanel: 'The evidence panel is not offered for this relationship.',
 } as const;
 
 /** The tab strip's status while items are selected; `notListed` counts the selected items the active tab has no row for. */
@@ -97,4 +98,4 @@ export function aggregateOrigin(count: Count): string {
 
 export const derivedOrigin = (rule: { readonly ruleId: string; readonly ruleVersion: number } | undefined): string => (rule === undefined ? 'Rule-derived' : `Rule-derived · ${rule.ruleId} v${rule.ruleVersion}`);
 
-export const inspectName = (title: string): string => `Inspect ${title}, not available yet`;
+export const inspectName = (title: string): string => `Inspect ${title}`;

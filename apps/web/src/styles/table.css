@@ -206,7 +206,7 @@
   background: none;
   color: var(--color-accent);
   font: inherit;
-  cursor: default;
+  cursor: pointer;
 }
 
 .table-empty {

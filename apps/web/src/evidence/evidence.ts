@@ -2,6 +2,9 @@ import type { EdgeRef } from '@neburyx/contracts';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
 import { createEvidenceKindRegistry, kindOf, type EvidenceKindRegistry } from './evidence-kinds.js';
 
+/** Where the focus goes back to: a control, or what finds the control when the panel closes (the one it was may be gone by then). */
+type Opener = HTMLElement | null | (() => HTMLElement | null);
+
 export interface Evidence {
   readonly kinds: EvidenceKindRegistry;
   /** The relationship the panel shows; the panel is open exactly while there is one. */
@@ -11,7 +14,7 @@ export interface Evidence {
   /** Whether a registered kind builds the evidence of this reference. */
   offers(ref: EdgeRef): boolean;
   /** Opens the panel on a relationship by choice; false, and nothing opens, when no kind offers it. `opener` is where focus goes back to when the panel closes. */
-  open(ref: EdgeRef, opener?: HTMLElement | null): boolean;
+  open(ref: EdgeRef, opener?: Opener): boolean;
   /** Opens the panel on another relationship from inside the open panel, by choice: focus goes into the panel and, when it closes, back to the control that opened it first. */
   reopen(ref: EdgeRef): boolean;
   /** Opens the panel on the relationship the selection holds: no choice is counted and no focus moves, so the canvas keeps the keyboard. false when no kind offers it. */
@@ -35,7 +38,7 @@ export function createEvidence(covered: (ref: EdgeRef) => boolean = () => true):
   const kinds = createEvidenceKindRegistry();
   const target = createStore<EdgeRef | undefined>(undefined);
   const choices = createStore(0);
-  let opener: HTMLElement | null = null;
+  let opener: Opener = null;
   let revealed = false;
   const listeners = new Set<() => void>();
   const blockers = new Set<() => boolean>();
@@ -81,7 +84,7 @@ export function createEvidence(covered: (ref: EdgeRef) => boolean = () => true):
       if (target.getState() !== undefined && offers(ref)) target.setState(ref);
     },
     close() {
-      const back = opener;
+      const back = typeof opener === 'function' ? opener() : opener;
       opener = null;
       revealed = false;
       target.setState(undefined);

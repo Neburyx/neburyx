@@ -10,6 +10,8 @@ import { RelationshipTable } from './relationship-table.js';
 import { entityRows, relationshipRows, type EntityRow, type RelationshipRow } from './row-model.js';
 import { SelectionAnnouncer } from './selection-announcer.js';
 import { notListed, rowNames } from './selected-rows.js';
+import { RowNoteContext } from './row-openers.js';
+import { useRowNote } from './use-row-note.js';
 import { focusTableToggle } from './table-toggle.js';
 import { useShownRows } from './use-shown-rows.js';
 import { useDrawerFit, useSideways } from './use-drawer-fit.js';
@@ -50,6 +52,7 @@ function OpenDrawer() {
     const next = box?.querySelector<HTMLElement>('[data-row="0"]') ?? box?.querySelector<HTMLElement>('.table-empty button') ?? box;
     next?.focus();
   });
+  const note = useRowNote(selection);
   const close = (): void => {
     state.presentation.setTableOpen(false);
     focusTableToggle();
@@ -64,13 +67,18 @@ function OpenDrawer() {
         </button>
       </div>
       <SelectionAnnouncer within={drawer} nameOf={(key) => names.get(key)} />
+      <p className="visually-hidden table-note" role="status">
+        {note.said}
+      </p>
       {/* each tab has a scroller of its own, so neither takes the other's scroll position */}
       <div key={tab} role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body" ref={scroller} tabIndex={-1} data-sideways={sideways ? '' : undefined}>
-        {tab === 'entities' ? (
-          <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} />
-        ) : (
-          <RelationshipTable rows={phase.kind === 'ready' ? links : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} />
-        )}
+        <RowNoteContext value={note.say}>
+          {tab === 'entities' ? (
+            <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} />
+          ) : (
+            <RelationshipTable rows={phase.kind === 'ready' ? links : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} />
+          )}
+        </RowNoteContext>
         {phase.kind !== 'ready' ? (
           <UnreadView phase={phase} />
         ) : listed === 0 ? (

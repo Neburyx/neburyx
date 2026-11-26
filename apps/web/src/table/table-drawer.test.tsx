@@ -225,11 +225,11 @@ describe.each(PACKS)('the table drawer over the %s pack', (name) => {
     expect(within(row).getByText('masked')).toBeTruthy();
   });
 
-  it('draws Inspect as a control that says it is not available yet', async () => {
+  it('draws Inspect as a control named for its row', async () => {
     await workspace(pack, nodes, edges);
     open();
-    const inspect = screen.getByRole('button', { name: 'Inspect Title e1, not available yet' });
-    expect(inspect.getAttribute('aria-disabled')).toBe('true');
+    const inspect = screen.getByRole('button', { name: 'Inspect Title e1' });
+    expect(inspect.hasAttribute('aria-disabled')).toBe(false);
     expect(inspect.textContent).toBe('Inspect →');
   });
 

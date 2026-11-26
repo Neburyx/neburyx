@@ -125,7 +125,6 @@ export function FrameSamplePage() {
     const registry = createSlotRegistry();
     registerBuiltInSlots(registry);
     if (exportOn(window.location.search)) registerExport(registry, sampleExportClient());
-    registerTable(registry);
     registerStandIns(registry);
     return registry;
   });
@@ -149,6 +148,8 @@ export function FrameSamplePage() {
     registerGroupMenuItems(menuRegistry);
     const evidenceBound = evidenceOn(window.location.search) ? bindBuiltInEvidence(state, registry, inspector, menuRegistry) : undefined;
     if (compareOn(window.location.search)) bindBuiltInCompare(state, registry, menuRegistry, actions, evidenceBound?.evidence);
+    // this initializer runs twice in development, and the slots take the table once
+    if (!slots.view.getState().has('table-toggle')) registerTable(slots, evidenceBound === undefined ? undefined : { inspector, evidence: evidenceBound.evidence });
     registerStandInMenuItems(menuRegistry);
     registerStandInPanels(registry, { floating: floatingSide(window.location.search), dock: new URLSearchParams(window.location.search).get('dock') !== 'none' && !evidenceOn(window.location.search) && !compareOn(window.location.search) });
     return [registry, menuRegistry] as const;

@@ -31,6 +31,9 @@ export function bindInspector(state: ClientState, panels: PanelRegistry, inspect
   const sync = (): void => {
     const shown = state.rereading.getState() && inspector.anchor.getState() !== undefined ? inspector.anchor.getState() : inspectedKey(state.presentation.view.getState().selection, state.visibleGraph(), inspector.anchor.getState());
     if (inspector.anchor.getState() !== shown) inspector.setAnchor(shown);
+    const summoned = inspector.summons.getState();
+    // the way back belongs to the entity that was asked for, and goes with it
+    if (summoned !== undefined && summoned.key !== shown) inspector.forget();
     const now = epochOf(state);
     if (now !== epoch) {
       epoch = now;

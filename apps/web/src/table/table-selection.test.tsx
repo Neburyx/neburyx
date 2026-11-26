@@ -1,5 +1,5 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import type { Platform } from '../workspace/key-spec.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { PACKS, packEdge, packNode, packOf, type PackName } from './table-kit.js';
@@ -23,11 +23,14 @@ const row = (at: number): HTMLElement => {
   return found;
 };
 const marked = (): (string | null)[] => rows().filter((one) => one.getAttribute('aria-selected') === 'true').map((one) => one.getAttribute('aria-rowindex'));
-const tab = (name: RegExp): void => void fireEvent.click(screen.getByRole('tab', { name }));
+const tab = (name: RegExp): void => void fireEvent.click(within(screen.getByRole('region', { name: 'Table' })).getByRole('tab', { name }));
 const panel = (): HTMLElement => screen.getByRole('tabpanel');
 const frames = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
 const space = (held: object = {}): boolean => fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ', ...held });
-const said = (): string => within(screen.getByRole('region', { name: 'Table' })).getByRole('status').textContent ?? '';
+const said = (): string => within(screen.getByRole('region', { name: 'Table' })).getAllByRole('status')[0]?.textContent ?? '';
+const noted = (): string => document.querySelector('.table-note')?.textContent ?? '';
+const inspect = (at: number): void => void fireEvent.click(within(row(at)).getByRole('button', { name: /^Inspect / }));
+const inspector = (): HTMLElement | null => screen.queryByRole('complementary', { name: 'Inspector' });
 
 describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
   it('selects a row alone on a click, and adds and removes with Shift and ⌘, entities and relationships together', async () => {
@@ -111,13 +114,23 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     expect(marked()).toContain('4');
   });
 
-  it('asks the server nothing of its own', async () => {
-    const { calls } = await workspace(pack);
-    const before = [...calls];
+  it('asks the server only what the panels ask for the same selections made on the canvas', async () => {
+    const table = await workspace(pack);
+    const { nodes, link } = table;
+    fireEvent.click(row(0));
+    await frames();
+    fireEvent.click(row(1), { shiftKey: true });
     tab(/^Relationships/);
     fireEvent.click(row(0));
-    fireEvent.click(row(0), { shiftKey: true });
-    expect(calls).toEqual(before);
+    await frames();
+    const asked = [...table.calls];
+    cleanup();
+    const canvas = await workspace(pack);
+    for (const selection of [[nodes[0] ?? ''], [nodes[0] ?? '', nodes[1] ?? ''], [link]]) {
+      press(canvas.state, (current) => current.presentation.select(selection));
+      await frames();
+    }
+    expect(asked).toEqual(canvas.calls);
   });
 
   it('holds back the text selection of a Shift press and gives the cell the focus instead', async () => {
@@ -230,5 +243,88 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     await frames();
     expect(renderers.reduce((sum, renderer) => sum + renderer.pans.length, 0)).toBe(1);
   });
-});
 
+  it('opens the inspector from Inspect and from Enter, moves the focus into it and gives it back to the row', async () => {
+    const { state, nodes } = await workspace(pack);
+    inspect(0);
+    await frames();
+    expect([...state.presentation.view.getState().selection]).toEqual([nodes[0]]);
+    expect(inspector()?.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await frames();
+    expect(inspector()).toBeNull();
+    expect(document.activeElement).toBe(row(0));
+    expect([...state.presentation.view.getState().selection]).toEqual([nodes[0]]);
+    // asked again, the inspector opens although it was closed for this entity
+    fireEvent.keyDown(row(0), { key: 'Enter' });
+    await frames();
+    expect(inspector()?.contains(document.activeElement)).toBe(true);
+    fireEvent.click(within(inspector() as HTMLElement).getByRole('button', { name: 'Close inspector' }));
+    await frames();
+    expect(document.activeElement).toBe(row(0));
+  });
+
+  it('inspects from a cell, over a selection of several, and leaves the focus where it is for a plain click', async () => {
+    const { state, nodes } = await workspace(pack);
+    press(state, (current) => current.presentation.select([nodes[0] ?? '', nodes[2] ?? '']));
+    const cell = within(row(1)).getByRole('rowheader');
+    act(() => cell.focus());
+    fireEvent.click(row(1));
+    await frames();
+    expect(inspector()).not.toBeNull();
+    expect(inspector()?.contains(document.activeElement)).toBe(false);
+    act(() => cell.focus());
+    fireEvent.keyDown(cell, { key: 'Enter' });
+    await frames();
+    expect([...state.presentation.view.getState().selection]).toEqual([nodes[1]]);
+    expect(inspector()?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('gives the focus to the first row when the inspected row has left the list', async () => {
+    const { state, nodes } = await workspace(pack);
+    inspect(1);
+    await frames();
+    tab(/^Relationships/);
+    fireEvent.click(within(inspector() as HTMLElement).getByRole('button', { name: 'Close inspector' }));
+    await frames();
+    expect(document.activeElement).toBe(row(0));
+    expect([...state.presentation.view.getState().selection]).toEqual([nodes[1]]);
+  });
+
+  it('opens the evidence panel for a relationship through its own read, keeps the rows when that fails, and returns the focus', async () => {
+    const { state, link, evidence } = await workspace(pack);
+    tab(/^Relationships/);
+    act(() => row(0).focus());
+    fireEvent.keyDown(row(0), { key: 'Enter' });
+    await frames();
+    expect([...state.presentation.view.getState().selection]).toEqual([link]);
+    expect(evidence.target.getState()).toBeDefined();
+    const dock = screen.getByRole('complementary', { name: 'Relationship evidence' });
+    expect(dock.contains(document.activeElement)).toBe(true);
+    expect(rows()).toHaveLength(1);
+    expect(marked()).toEqual(['2']);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await frames();
+    expect(document.activeElement).toBe(row(0));
+  });
+
+  it('selects a relationship with no evidence panel, opens nothing, reads nothing and says so each time', async () => {
+    const { state, calls, link, evidence } = await workspace(pack);
+    vi.spyOn(evidence, 'open').mockReturnValue(false);
+    vi.spyOn(evidence, 'offers').mockReturnValue(false);
+    tab(/^Relationships/);
+    const before = [...calls];
+    inspect(0);
+    await frames();
+    expect([...state.presentation.view.getState().selection]).toEqual([link]);
+    expect(noted()).toBe('The evidence panel is not offered for this relationship.');
+    expect(screen.queryByRole('complementary', { name: 'Relationship evidence' })).toBeNull();
+    expect(calls).toEqual(before);
+    inspect(0);
+    expect(noted()).toBe('');
+    await frames();
+    expect(noted()).toBe('The evidence panel is not offered for this relationship.');
+    press(state, (current) => current.presentation.select([]));
+    expect(noted()).toBe('');
+  });
+});

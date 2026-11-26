@@ -57,6 +57,8 @@ function holdTextSelection(event: MouseEvent<HTMLElement>): void {
   place.focus({ preventScroll: true });
 }
 
+const onInspect = (target: EventTarget): boolean => target instanceof Element && target.closest('.table-inspect') !== null;
+
 export function RowTable<Row extends { readonly key: string }>({ label, layout, columns, rows, scroller, marks }: TableProps<Row>) {
   const { scrollTop, height } = useViewport(scroller);
   const focus = useGridFocus({ keys: rows.map((row) => row.key), columns: columns.length, scroller, height });
@@ -99,7 +101,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
               data-row={index}
               aria-selected={marks?.selection.has(row.key)}
               tabIndex={stop(index, undefined)}
-              onClick={marks === undefined ? undefined : (event) => marks.click(row.key, event)}
+              onClick={marks === undefined ? undefined : (event) => (onInspect(event.target) ? marks.inspect(row.key, event.currentTarget) : marks.click(row.key, event))}
               onMouseDown={marks === undefined ? undefined : holdTextSelection}
               onKeyDown={marks === undefined ? undefined : (event) => marks.press(row.key, event)}
               onFocus={(event) => {
