@@ -254,6 +254,15 @@ test.describe('the table drawer', () => {
       await expectBox('pinned last', last, { x: box.x + box.width - 89, width: 89 }, 12);
       expect((await boxOf(first)).x, 'the first column stays').toBeCloseTo(box.x, 0);
     }
+    const placed = await last.evaluate((cell) => {
+      const style = getComputedStyle(cell);
+      const outer = cell.getBoundingClientRect();
+      const text = cell.firstElementChild?.getBoundingClientRect() ?? new DOMRect();
+      const content = outer.width - Number.parseFloat(style.borderLeftWidth) - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+      return { inset: text.x - outer.x, spare: content - text.width };
+    });
+    expect(placed.inset, 'the text of the pinned cell starts where the frame draws it').toBeCloseTo(16, 0);
+    expect(placed.spare, 'the text of the pinned cell has room, so it is never cut to an ellipsis').toBeGreaterThanOrEqual(0.5);
     // the text of the pinned cells stands on the line of the other cells, in the rows and the headings
     for (const line of [dataRows(page).first(), drawer(page).locator('.table-row-head')]) {
       const tops = await line.locator(':scope > *').evaluateAll((cells) => cells.flatMap((cell) => {

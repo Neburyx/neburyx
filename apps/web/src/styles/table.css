@@ -330,7 +330,7 @@
 .table-body[data-sideways] .table-row > .table-cell-inspect {
   right: 0;
   margin: 0 calc(-1 * var(--space-16));
-  padding: 0 var(--space-16);
+  padding: 0 var(--space-16) 0 calc(var(--space-16) - var(--border-width));
   border-left: var(--border-width) solid var(--color-workspace-border);
 }
 
