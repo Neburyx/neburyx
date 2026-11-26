@@ -818,6 +818,11 @@
   gap: var(--space-16);
 }
 
+/* beside an open left panel the toggles stand clear of it, at one place whether the table is open or closed */
+.canvas-region[data-panels-left] .region-toggles {
+  left: calc(var(--panel-reserved-left) + var(--space-20));
+}
+
 .region-zoom-controls {
   right: var(--space-16);
   bottom: var(--space-16);

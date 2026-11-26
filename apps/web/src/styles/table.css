@@ -338,10 +338,6 @@
   background: var(--color-surface-muted);
 }
 
-.canvas-column .canvas-region:has(+ .table-drawer)[data-panels-left] .region-toggles {
-  left: calc(var(--panel-reserved-left) + var(--space-20));
-}
-
 .canvas-column .canvas-region:has(+ .table-drawer)[data-panels-right] .region-zoom-controls {
   right: calc(var(--panel-reserved-right) + var(--space-16));
 }
