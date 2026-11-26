@@ -1,8 +1,10 @@
 // @vitest-environment node
+import type { Count, GraphEdge } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { UNMAPPED_FLAG } from '../draft/unmapped.js';
+import { NOT_READ_FLAG, UNMAPPED_FLAG } from '../draft/unmapped.js';
 import { elementKey } from '../state/keys.js';
-import { entityRows } from './row-model.js';
+import { aggregateOrigin, derivedOrigin } from './copy.js';
+import { entityRows, relationshipRows } from './row-model.js';
 import { PACKS, packEdge, packNode, packOf, textProperty } from './table-kit.js';
 
 describe.each(PACKS)('the entity rows of the %s pack', (name) => {
@@ -63,5 +65,60 @@ describe.each(PACKS)('the entity rows of the %s pack', (name) => {
   it('fall back to the raw type name when the profile does not list the type', () => {
     const [row] = entityRows([packNode('e1', 'unlisted-type')], [], pack.profile);
     expect(row?.typeName).toBe('unlisted-type');
+  });
+});
+
+describe.each(PACKS)('the relationship rows of the %s pack', (name) => {
+  const pack = packOf(name);
+  const [first, second] = pack.types;
+  const a = packNode('e1', first.type);
+  const b = packNode('e2', second.type);
+  const stored = packEdge('r1', a, b, '2026-01-02T03:04:05Z');
+  const aggregate = (count: Count): GraphEdge => ({
+    ...stored,
+    ref: { sourceId: 'a', aggregate: { type: 'link-b', from: a.ref, to: b.ref } },
+    type: 'link-b',
+    memberCount: count,
+    observedFirst: '2026-01-01T00:00:00Z',
+    observedLast: '2026-02-01T00:00:00Z',
+  });
+  const derived: GraphEdge = { ...stored, ref: { sourceId: 'a', derived: { ruleId: 'rule-1', from: a.ref, to: b.ref } }, semantics: 'derived', derivation: { ruleId: 'rule-1', ruleVersion: 2, supportingEdgeRefs: [] }, observedAt: undefined };
+
+  it('name each relationship by its type, its ends by their titles, where it comes from and when it was last observed', () => {
+    const rows = relationshipRows([stored, aggregate({ value: 42, quality: 'exact', scope: 'x' }), derived], [a, b], pack.profile);
+    expect(rows.map((row) => [row.name, row.from.text, row.to.text, row.origin])).toEqual([
+      ['link-a', 'Title e1', 'Title e2', 'Stored'],
+      ['link-b', 'Title e1', 'Title e2', 'Aggregate · 42 members · exact'],
+      ['link-a', 'Title e1', 'Title e2', 'Rule-derived · rule-1 v2'],
+    ]);
+    expect(rows.map((row) => row.lastObserved)).toEqual([Date.parse('2026-01-02T03:04:05Z'), Date.parse('2026-02-01T00:00:00Z'), undefined]);
+  });
+
+  it('say an origin that is not stated, and name a relationship the mapping no longer describes', () => {
+    expect(relationshipRows([{ ...stored, semantics: 'unknown' }], [a, b], pack.profile)[0]?.origin).toBe('Origin not stated');
+    expect(relationshipRows([{ ...stored, qualityFlags: [UNMAPPED_FLAG] }], [a, b], pack.profile)[0]).toMatchObject({ name: 'Unmapped relationship', origin: 'Origin not stated' });
+    expect(relationshipRows([{ ...stored, qualityFlags: [NOT_READ_FLAG] }], [a, b], pack.profile)[0]).toMatchObject({ name: 'Saved relationship', origin: 'Origin not stated' });
+  });
+
+  it('keep a masked end as the server wrote its title, and say it is masked', () => {
+    const personal = { ...pack.profile, entityTypes: pack.profile.entityTypes.map((entry) => ({ ...entry, titleUsesPii: true })) };
+    const secret = { ...packNode('e1', first.type, [textProperty(first.keys[0] ?? '', '•••', true)]), display: { title: 'a••• b•••', type: first.type } };
+    expect(relationshipRows([stored], [secret, b], personal)[0]?.from).toEqual({ text: 'a••• b•••', masked: true });
+  });
+});
+
+describe('the origin of an aggregate', () => {
+  it('carries the quality of its count and gives no number when it is unknown', () => {
+    expect([
+      aggregateOrigin({ value: 1200, quality: 'exact', scope: 'x' }),
+      aggregateOrigin({ value: 30, quality: 'estimated', scope: 'x' }),
+      aggregateOrigin({ value: 30, quality: 'lowerBound', scope: 'x' }),
+      aggregateOrigin({ quality: 'unknown', scope: 'x' }),
+    ]).toEqual(['Aggregate · 1,200 members · exact', 'Aggregate · ~ 30 members (estimated)', 'Aggregate · ≥ 30 members · lower bound', 'Aggregate · members']);
+  });
+
+  it('of a derived relationship names its rule and version, and only the origin when it has none', () => {
+    expect(derivedOrigin({ ruleId: 'rule-1', ruleVersion: 3 })).toBe('Rule-derived · rule-1 v3');
+    expect(derivedOrigin(undefined)).toBe('Rule-derived');
   });
 });

@@ -1,10 +1,11 @@
 import type { GraphEdge, GraphNode, SourceProfile } from '@neburyx/contracts';
 import { entityLook } from '../canvas/entity-look.js';
-import { isNotReadNode, isUnmappedNode } from '../draft/unmapped.js';
+import { isNotReadEdge, isNotReadNode, isUnmappedEdge, isUnmappedNode } from '../draft/unmapped.js';
 import { UNAVAILABLE } from '../inspector/copy.js';
 import { propertyText } from '../inspector/property-text.js';
-import { elementKey } from '../state/keys.js';
+import { edgeKey, elementKey } from '../state/keys.js';
 import { observedInterval } from '../state/time-window.js';
+import { aggregateOrigin, derivedOrigin, TABLE_COPY } from './copy.js';
 
 export interface CellValue {
   readonly text: string;
@@ -33,24 +34,65 @@ function latestObserved(loaded: readonly GraphEdge[]): ReadonlyMap<string, numbe
   return latest;
 }
 
+/** The title of an entity as the canvas names it. A title carries no mask flag of its own: it is masked when it is built from personal data and the gate masked this entity. */
+function titleOf(node: GraphNode, profile: SourceProfile | undefined): CellValue {
+  if (isUnmappedNode(node) || isNotReadNode(node)) return { text: entityLook(node, profile).line1, masked: false };
+  const type = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
+  return { text: node.display.title, masked: type?.titleUsesPii === true && node.properties.some((property) => property.masked) };
+}
+
 function rowOf(node: GraphNode, profile: SourceProfile | undefined, lastObserved: number | undefined): EntityRow {
   const key = elementKey(node.ref);
   if (isUnmappedNode(node) || isNotReadNode(node)) {
-    const look = entityLook(node, profile);
-    return { key, title: { text: look.line1, masked: false }, typeName: look.line2, keyValues: [], lastObserved };
+    return { key, title: titleOf(node, profile), typeName: entityLook(node, profile).line2, keyValues: [], lastObserved };
   }
   const type = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
   const keyValues = (type?.keyProperties ?? []).map((name): CellValue => {
     const property = node.properties.find((candidate) => candidate.key === name);
     return property === undefined ? { text: UNAVAILABLE, masked: false } : { text: propertyText(property), masked: property.masked };
   });
-  // a title carries no mask flag of its own: it is masked when it is built from personal data and the gate masked this entity
-  const titleMasked = type?.titleUsesPii === true && node.properties.some((property) => property.masked);
-  return { key, title: { text: node.display.title, masked: titleMasked }, typeName: type?.displayName ?? node.ref.entityType, keyValues, lastObserved };
+  return { key, title: titleOf(node, profile), typeName: type?.displayName ?? node.ref.entityType, keyValues, lastObserved };
 }
 
 /** One row for each entity of `shown`, in its order; times come from every loaded relationship, shown or not. */
 export function entityRows(shown: readonly GraphNode[], loaded: readonly GraphEdge[], profile: SourceProfile | undefined): readonly EntityRow[] {
   const latest = latestObserved(loaded);
   return shown.map((node) => rowOf(node, profile, latest.get(elementKey(node.ref))));
+}
+
+export interface RelationshipRow {
+  readonly key: string;
+  readonly name: string;
+  readonly from: CellValue;
+  readonly to: CellValue;
+  readonly origin: string;
+  readonly lastObserved: number | undefined;
+}
+
+function nameAndOrigin(edge: GraphEdge): { readonly name: string; readonly origin: string } {
+  if (isNotReadEdge(edge)) return { name: TABLE_COPY.savedRelationship, origin: TABLE_COPY.originNotStated };
+  if (isUnmappedEdge(edge)) return { name: TABLE_COPY.unmappedRelationship, origin: TABLE_COPY.originNotStated };
+  if ('aggregate' in edge.ref && edge.memberCount !== undefined) return { name: edge.type, origin: aggregateOrigin(edge.memberCount) };
+  switch (edge.semantics) {
+    case 'stored':
+      return { name: edge.type, origin: TABLE_COPY.stored };
+    case 'derived':
+      return { name: edge.type, origin: derivedOrigin(edge.derivation) };
+    case 'unknown':
+      return { name: edge.type, origin: TABLE_COPY.originNotStated };
+    default: {
+      const unreachable: never = edge.semantics;
+      return unreachable;
+    }
+  }
+}
+
+/** One row for each relationship of `drawn`, in its order; both ends of each are among `shown`. */
+export function relationshipRows(drawn: readonly GraphEdge[], shown: readonly GraphNode[], profile: SourceProfile | undefined): readonly RelationshipRow[] {
+  const nodes = new Map(shown.map((node) => [elementKey(node.ref), node]));
+  const endOf = (ref: GraphEdge['from']): CellValue => {
+    const node = nodes.get(elementKey(ref));
+    return node === undefined ? { text: ref.stableId, masked: false } : titleOf(node, profile);
+  };
+  return drawn.map((edge) => ({ key: edgeKey(edge.ref), ...nameAndOrigin(edge), from: endOf(edge.from), to: endOf(edge.to), lastObserved: observedInterval(edge)?.[1] }));
 }

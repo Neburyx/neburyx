@@ -90,12 +90,19 @@
 .table-row {
   display: grid;
   box-sizing: border-box;
-  grid-template-columns: var(--table-columns);
   align-items: center;
   column-gap: var(--space-16);
   height: var(--table-row-height);
   padding: 0 var(--space-16);
   border-bottom: var(--border-width) solid var(--color-workspace-border);
+}
+
+.table-entities .table-row {
+  grid-template-columns: var(--table-entity-columns);
+}
+
+.table-relationships .table-row {
+  grid-template-columns: var(--table-relationship-columns);
 }
 
 .table-head {
@@ -124,6 +131,15 @@
 .table-cell-muted,
 .table-cell-time {
   color: var(--color-workspace-muted);
+}
+
+.table-row:not(.table-row-head) .table-cell-end {
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+}
+
+.table-no-time {
+  font-family: var(--font-family);
 }
 
 .table-chip {

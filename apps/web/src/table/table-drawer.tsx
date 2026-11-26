@@ -5,7 +5,8 @@ import { useClientState, useLoadedGraph } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { entitiesTab, relationshipsTab, TABLE_COPY } from './copy.js';
 import { EntityTable } from './entity-table.js';
-import { entityRows } from './row-model.js';
+import { RelationshipTable } from './relationship-table.js';
+import { entityRows, relationshipRows } from './row-model.js';
 import { focusTableToggle } from './table-toggle.js';
 import { useShownRows } from './use-shown-rows.js';
 
@@ -18,6 +19,7 @@ function OpenDrawer() {
   const loaded = useLoadedGraph();
   const shown = useShownRows();
   const rows = useMemo(() => entityRows(shown.nodes, loaded.edges, profile), [shown, loaded, profile]);
+  const links = useMemo(() => relationshipRows(shown.edges, shown.nodes, profile), [shown, profile]);
   const tabs = [
     { id: 'entities', label: entitiesTab(shown.nodes.length) },
     { id: 'relationships', label: relationshipsTab(shown.edges.length) },
@@ -36,7 +38,7 @@ function OpenDrawer() {
         </button>
       </div>
       <div role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body">
-        {tab === 'entities' ? <EntityTable rows={rows} label={entitiesTab(rows.length)} /> : null}
+        {tab === 'entities' ? <EntityTable rows={rows} label={entitiesTab(rows.length)} /> : <RelationshipTable rows={links} label={relationshipsTab(links.length)} />}
       </div>
     </section>
   );

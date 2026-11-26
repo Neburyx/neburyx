@@ -133,6 +133,54 @@ describe.each(PACKS)('the table drawer over the %s pack', (name) => {
     expect(tabNames()).toEqual(['Entities 4', 'Relationships 1']);
   });
 
+  it('lists the drawn relationships on their tab and follows each filter, hiding, focus and a collapsed group', async () => {
+    const { state } = await workspace(pack, nodes, edges);
+    open();
+    fireEvent.click(screen.getByRole('tab', { name: 'Relationships 2' }));
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Relationship', 'From', 'To', 'Origin', 'Last observed (UTC)', '']);
+    expect(rowTitles()).toEqual(['link-a', 'link-b']);
+    press(state, (current) => current.setRelationshipTypeOff('link-b', true));
+    expect(rowTitles()).toEqual(['link-a']);
+    press(state, (current) => {
+      current.setRelationshipTypeOff('link-b', false);
+      current.setEntityTypeOff(second.type, true);
+    });
+    expect(rowTitles()).toEqual(['link-a']);
+    press(state, (current) => {
+      current.setEntityTypeOff(second.type, false);
+      current.hide([elementKey(a.ref)]);
+    });
+    expect(rowTitles()).toEqual(['link-b']);
+    press(state, (current) => {
+      current.presentation.showAllHidden();
+      current.focusOn(elementKey(c.ref));
+    });
+    expect(rowTitles()).toEqual(['link-b']);
+    press(state, (current) => {
+      current.presentation.leaveFocus();
+      current.presentation.setGroups(groupsByEntityType([a, b, c, lone]).map((group) => ({ ...group, collapsed: true })));
+    });
+    expect(rowTitles()).toEqual(['link-a', 'link-b']);
+    expect(tabNames()).toEqual(['Entities 4', 'Relationships 2']);
+  });
+
+  it('moves between the tabs with the arrow keys, Home and End, each tab naming its panel', async () => {
+    await workspace(pack, nodes, edges);
+    open();
+    const user = userEvent.setup();
+    const entitiesTabButton = screen.getByRole('tab', { name: 'Entities 4' });
+    entitiesTabButton.focus();
+    await user.keyboard('{ArrowRight}');
+    const other = screen.getByRole('tab', { name: 'Relationships 2' });
+    expect(document.activeElement).toBe(other);
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(other.id);
+    expect(other.getAttribute('aria-controls')).toBe(screen.getByRole('tabpanel').id);
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toBe(entitiesTabButton);
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(other);
+  });
+
   it('keeps the members of a collapsed group as rows', async () => {
     const { state } = await workspace(pack, nodes, edges);
     open();

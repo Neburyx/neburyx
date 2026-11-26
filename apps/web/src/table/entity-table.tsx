@@ -1,73 +1,28 @@
 import { Fragment } from 'react';
-import { formatUtcUnzoned } from '../sources/health-facts.js';
+import { InspectButton, ObservedTime, Value } from './cells.js';
 import { inspectName, TABLE_COPY } from './copy.js';
-import { MaskedChip } from './masked-chip.js';
-import type { CellValue, EntityRow } from './row-model.js';
+import type { EntityRow } from './row-model.js';
+import { RowTable, type Column } from './row-table.js';
 
-function Value({ value }: { readonly value: CellValue }) {
-  return (
-    <>
-      <span className="table-value">{value.text}</span>
-      {value.masked ? <MaskedChip /> : null}
-    </>
-  );
-}
-
-function Row({ row }: { readonly row: EntityRow }) {
-  return (
-    <div role="row" className="table-row">
-      <span role="rowheader" className="table-cell table-cell-id">
-        <Value value={row.title} />
-      </span>
-      <span role="cell" className="table-cell">
-        {row.typeName}
-      </span>
-      <span role="cell" className="table-cell table-cell-muted">
-        {row.keyValues.map((value, at) => (
-          // the same value can stand twice, so the place is what tells the values apart
-          <Fragment key={at}>
-            {at === 0 ? null : ' · '}
-            <Value value={value} />
-          </Fragment>
-        ))}
-      </span>
-      <span role="cell" className="table-cell table-cell-time">
-        {row.lastObserved === undefined ? TABLE_COPY.noTime : formatUtcUnzoned(row.lastObserved)}
-      </span>
-      <span role="cell" className="table-cell table-cell-inspect">
-        <button type="button" className="table-inspect" aria-disabled="true" aria-label={inspectName(row.title.text)}>
-          {TABLE_COPY.inspect}
-        </button>
-      </span>
-    </div>
-  );
-}
+const COLUMNS: readonly Column<EntityRow>[] = [
+  { header: TABLE_COPY.entity, className: 'table-cell-id', names: true, cell: (row) => <Value value={row.title} /> },
+  { header: TABLE_COPY.type, cell: (row) => row.typeName },
+  {
+    header: TABLE_COPY.keyProperty,
+    className: 'table-cell-muted',
+    cell: (row) =>
+      row.keyValues.map((value, at) => (
+        // the same value can stand twice, so the place is what tells the values apart
+        <Fragment key={at}>
+          {at === 0 ? null : ' · '}
+          <Value value={value} />
+        </Fragment>
+      )),
+  },
+  { header: TABLE_COPY.lastObserved, headerName: TABLE_COPY.lastObservedName, className: 'table-cell-time', cell: (row) => <ObservedTime instant={row.lastObserved} /> },
+  { header: '', headerName: TABLE_COPY.inspectColumn, className: 'table-cell-inspect', cell: (row) => <InspectButton name={inspectName(row.title.text)} /> },
+];
 
 export function EntityTable({ rows, label }: { readonly rows: readonly EntityRow[]; readonly label: string }) {
-  return (
-    <div role="table" aria-label={label} className="table-grid">
-      <div role="rowgroup" className="table-head">
-        <div role="row" className="table-row table-row-head">
-          <span role="columnheader" className="table-cell">
-            {TABLE_COPY.entity}
-          </span>
-          <span role="columnheader" className="table-cell">
-            {TABLE_COPY.type}
-          </span>
-          <span role="columnheader" className="table-cell">
-            {TABLE_COPY.keyProperty}
-          </span>
-          <span role="columnheader" className="table-cell" aria-label={TABLE_COPY.lastObservedName}>
-            {TABLE_COPY.lastObserved}
-          </span>
-          <span role="columnheader" className="table-cell table-cell-inspect" aria-label={TABLE_COPY.inspectColumn} />
-        </div>
-      </div>
-      <div role="rowgroup">
-        {rows.map((row) => (
-          <Row key={row.key} row={row} />
-        ))}
-      </div>
-    </div>
-  );
+  return <RowTable label={label} layout="table-entities" columns={COLUMNS} rows={rows} />;
 }

@@ -126,7 +126,8 @@
   --table-tabs-gap: 24px;
   --table-head-height: 28px;
   --table-row-height: 35px;
-  --table-columns: 220px 144px 430px 304px minmax(max-content, 1fr);
+  --table-entity-columns: 220px 144px 430px 304px minmax(max-content, 1fr);
+  --table-relationship-columns: 220px 144px 144px 270px 304px minmax(max-content, 1fr);
   --table-line-height: 17px;
   --table-chip-surface: #f0f2f7;
   --table-chip-text: #646d80;
