@@ -73,7 +73,7 @@ async function scrolled(page: Page): Promise<MeasuredRun & { readonly frames: nu
   return { frames: lengths.length, medianFps: 60 / at(0.5), p5Fps: 60 / at(0.95) };
 }
 
-/** Scrolls a table of `rows` rows at 4x CPU throttle, once every caption is painted. `alone` takes the canvas off the page first, so the figure is the table's own cost; the figure with the canvas shown is recorded beside it. */
+/** Scrolls a table of `rows` rows at 4x CPU throttle, once every caption is painted. `alone` takes the canvas off the page first, so the figure is the table's own cost. */
 async function measured(page: Page, rows: number, canvas: 'alone' | 'in the app'): Promise<MeasuredRun> {
   await openLargeTable(page, rows);
   expect(await captionsPainted(page), 'a caption for each entity').toBeGreaterThanOrEqual(rows);
@@ -86,13 +86,13 @@ async function measured(page: Page, rows: number, canvas: 'alone' | 'in the app'
   return run;
 }
 
-test('scrolling a table of 5,000 rows holds the frame rate threshold, by the table’s own cost', async ({ page }) => {
-  const run = await measured(page, 5000, 'alone');
+test('scrolling a table of 5,000 rows holds the frame rate threshold, with the canvas shown', async ({ page }) => {
+  const run = await measured(page, 5000, 'in the app');
   expect(shortfalls([run], THRESHOLD), `the scroll fell below ${JSON.stringify(THRESHOLD)}: ${JSON.stringify(run)}`).toEqual([]);
 });
 
 // recorded, not gates: they show where the page and the table bend
-for (const [rows, canvas] of [[5000, 'in the app'], [20_000, 'alone'], [20_000, 'in the app']] as const) {
+for (const [rows, canvas] of [[5000, 'alone'], [20_000, 'alone'], [20_000, 'in the app']] as const) {
   test(`records the scroll of a table of ${rows} rows, ${canvas}`, async ({ page }) => {
     const run = await measured(page, rows, canvas);
     expect(run.medianFps).toBeGreaterThan(0);
