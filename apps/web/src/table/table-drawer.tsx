@@ -1,16 +1,20 @@
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useProfile } from '../canvas/profile-context.js';
 import { panelId, tabId, TabList } from '../patterns/builder/tabs.js';
 import { useClientState, useLoadedGraph } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { entitiesTab, relationshipsTab, TABLE_COPY } from './copy.js';
+import { EmptyView, UnreadView } from './empty-view.js';
 import { EntityTable } from './entity-table.js';
 import { RelationshipTable } from './relationship-table.js';
-import { entityRows, relationshipRows } from './row-model.js';
+import { entityRows, relationshipRows, type EntityRow, type RelationshipRow } from './row-model.js';
 import { focusTableToggle } from './table-toggle.js';
 import { useShownRows } from './use-shown-rows.js';
+import { useTablePhase } from './use-table-phase.js';
 
 const TABS = 'table';
+const NO_ENTITY_ROWS: readonly EntityRow[] = [];
+const NO_RELATIONSHIP_ROWS: readonly RelationshipRow[] = [];
 
 function OpenDrawer() {
   const state = useClientState();
@@ -21,10 +25,22 @@ function OpenDrawer() {
   const shown = useShownRows();
   const rows = useMemo(() => entityRows(shown.nodes, loaded.edges, profile), [shown, loaded, profile]);
   const links = useMemo(() => relationshipRows(shown.edges, shown.nodes, profile), [shown, profile]);
+  const phase = useTablePhase();
+  const unready = phase.kind === 'ready' ? undefined : phase.kind === 'reading' ? 'reading' : 'unread';
   const tabs = [
-    { id: 'entities', label: entitiesTab(shown.nodes.length) },
-    { id: 'relationships', label: relationshipsTab(shown.edges.length) },
+    { id: 'entities', label: entitiesTab(unready ?? shown.nodes.length) },
+    { id: 'relationships', label: relationshipsTab(unready ?? shown.edges.length) },
   ];
+  const listed = tab === 'entities' ? rows.length : links.length;
+  // a control of the empty table goes away with what it undid, so the focus is moved to what took its place
+  const acted = useRef(false);
+  useLayoutEffect(() => {
+    if (!acted.current) return;
+    acted.current = false;
+    const box = scroller.current;
+    const next = box?.querySelector<HTMLElement>('[data-row="0"]') ?? box?.querySelector<HTMLElement>('.table-empty button') ?? box;
+    next?.focus();
+  });
   const close = (): void => {
     state.presentation.setTableOpen(false);
     focusTableToggle();
@@ -33,14 +49,23 @@ function OpenDrawer() {
     <section className="table-drawer" aria-label={TABLE_COPY.region}>
       <div className="table-tabs">
         <TabList label={TABLE_COPY.tabs} idPrefix={TABS} className="table-tablist" tabs={tabs} selected={tab} onSelect={(id) => state.presentation.setTableTab(id === 'relationships' ? 'relationships' : 'entities')} />
-        <span className="table-synced">{TABLE_COPY.synced}</span>
+        {phase.kind === 'failed' ? null : <span className="table-synced">{phase.kind === 'reading' ? TABLE_COPY.readingStatus : TABLE_COPY.synced}</span>}
         <button type="button" className="table-close" aria-label={TABLE_COPY.close} onClick={close}>
           <span aria-hidden="true">⌄</span>
         </button>
       </div>
       {/* each tab has a scroller of its own, so neither takes the other's scroll position */}
-      <div key={tab} role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body" ref={scroller}>
-        {tab === 'entities' ? <EntityTable rows={rows} label={entitiesTab(rows.length)} scroller={scroller} /> : <RelationshipTable rows={links} label={relationshipsTab(links.length)} scroller={scroller} />}
+      <div key={tab} role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body" ref={scroller} tabIndex={-1}>
+        {tab === 'entities' ? (
+          <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} />
+        ) : (
+          <RelationshipTable rows={phase.kind === 'ready' ? links : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} />
+        )}
+        {phase.kind !== 'ready' ? (
+          <UnreadView phase={phase} />
+        ) : listed === 0 ? (
+          <EmptyView items={tab === 'entities' ? 'entity' : 'relationship'} onAct={() => { acted.current = true; }} />
+        ) : null}
       </div>
     </section>
   );

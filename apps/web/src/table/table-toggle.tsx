@@ -2,6 +2,7 @@ import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { toggleText } from './copy.js';
 import { useShownRows } from './use-shown-rows.js';
+import { useTablePhase } from './use-table-phase.js';
 
 let toggleElement: HTMLElement | null = null;
 
@@ -13,7 +14,9 @@ export function focusTableToggle(): void {
 export function TableToggle() {
   const state = useClientState();
   const open = useStoreSelector(state.presentation.view, (current) => current.tableOpen);
-  const count = useShownRows().nodes.length;
+  const shown = useShownRows().nodes.length;
+  const phase = useTablePhase().kind;
+  const count = phase === 'ready' ? shown : phase === 'reading' ? 'reading' : 'unread';
   return (
     <button
       ref={(element) => {

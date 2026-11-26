@@ -1,0 +1,45 @@
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import type { GraphEdge, GraphNode } from '@neburyx/contracts';
+import type { ApiClient } from '../api/client.js';
+import { fakeClient } from '../api/fake-client.js';
+import { recordingClient } from '../api/recording-client.js';
+import { createClientState, type ClientState } from '../state/client-state.js';
+import { me, renderApp, source, stubFactory } from '../test-utils.js';
+import { registerBuiltInSlots } from '../workspace/built-in-slots.js';
+import { loadGraph } from '../workspace/context-menu-kit.js';
+import { createSlotRegistry } from '../workspace/slots.js';
+import { registerTable } from './register-table.js';
+import type { Pack } from './table-kit.js';
+
+export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], edges: readonly GraphEdge[], answers: Partial<ApiClient> = {}) {
+  const calls: string[] = [];
+  const client = recordingClient(
+    fakeClient({
+      getProfile: async () => ({ ok: true, value: pack.profile }),
+      getMe: async () => ({ ok: true, value: me() }),
+      getSources: async () => ({ ok: true, value: { items: [source('a')], nextCursor: null } }),
+      ...answers,
+    }),
+    (name) => calls.push(name),
+  );
+  const state = createClientState();
+  loadGraph(state, nodes, edges);
+  const slots = createSlotRegistry();
+  registerBuiltInSlots(slots);
+  registerTable(slots);
+  renderApp('/explore', client, state, slots, stubFactory().create);
+  await settle();
+  return { state, calls, client };
+}
+
+export const settle = async (): Promise<void> => {
+  await act(async () => void (await Promise.resolve()));
+  await act(async () => void (await Promise.resolve()));
+};
+
+export const toggle = (): HTMLElement => screen.getByRole('button', { name: /^Table(?: ·.*)?$/ });
+export const drawer = (): HTMLElement | null => screen.queryByRole('region', { name: 'Table' });
+export const open = (): void => void fireEvent.click(toggle());
+export const rowTitles = (): string[] => within(screen.getByRole('grid')).queryAllByRole('rowheader').map((cell) => cell.querySelector('.table-value')?.textContent ?? '');
+export const tabNames = (): string[] => screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
+export const press = (state: ClientState, change: (state: ClientState) => void): void => void act(() => change(state));

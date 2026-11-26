@@ -1,47 +1,11 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { GraphEdge, GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { recordingClient } from '../api/recording-client.js';
-import { fakeClient } from '../api/fake-client.js';
 import { groupsByEntityType } from '../groups/group-model.js';
-import { createClientState, type ClientState } from '../state/client-state.js';
 import { elementKey } from '../state/keys.js';
 import { createPresentationStore } from '../state/presentation-state.js';
-import { me, renderApp, source, stubFactory } from '../test-utils.js';
-import { loadGraph } from '../workspace/context-menu-kit.js';
-import { registerBuiltInSlots } from '../workspace/built-in-slots.js';
-import { createSlotRegistry } from '../workspace/slots.js';
-import { registerTable } from './register-table.js';
-import { PACKS, packEdge, packNode, packOf, textProperty, type Pack } from './table-kit.js';
-
-async function workspace(pack: Pack, nodes: readonly GraphNode[], edges: readonly GraphEdge[]) {
-  const calls: string[] = [];
-  const client = recordingClient(
-    fakeClient({
-      getProfile: async () => ({ ok: true, value: pack.profile }),
-      getMe: async () => ({ ok: true, value: me() }),
-      getSources: async () => ({ ok: true, value: { items: [source('a')], nextCursor: null } }),
-    }),
-    (name) => calls.push(name),
-  );
-  const state = createClientState();
-  loadGraph(state, nodes, edges);
-  const slots = createSlotRegistry();
-  registerBuiltInSlots(slots);
-  registerTable(slots);
-  renderApp('/explore', client, state, slots, stubFactory().create);
-  await act(async () => void (await Promise.resolve()));
-  await act(async () => void (await Promise.resolve()));
-  return { state, calls };
-}
-
-const toggle = (): HTMLElement => screen.getByRole('button', { name: /^Table · / });
-const drawer = (): HTMLElement | null => screen.queryByRole('region', { name: 'Table' });
-const open = (): void => void fireEvent.click(toggle());
-const rowTitles = (): string[] => within(screen.getByRole('grid')).queryAllByRole('rowheader').map((cell) => cell.querySelector('.table-value')?.textContent ?? '');
-const tabNames = (): string[] => screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
-const press = (state: ClientState, change: (state: ClientState) => void): void => void act(() => change(state));
+import { PACKS, packEdge, packNode, packOf, textProperty } from './table-kit.js';
+import { drawer, open, press, rowTitles, tabNames, tableWorkspace as workspace, toggle } from './table-workspace-kit.js';
 
 describe('the table state', () => {
   it('is no part of what a view saves', () => {
