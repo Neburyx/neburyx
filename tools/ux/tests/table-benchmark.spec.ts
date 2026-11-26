@@ -12,7 +12,35 @@ const SCROLL_STEP = 90;
 
 test.setTimeout(600_000);
 
+const QUIET_MS = 3000;
+
+/** The canvas encodes one picture for each caption, a few in each frame, long after the entities are drawn. A measurement taken before it ends is of that work, so the encodings are counted from the first load on. */
+async function countEncodings(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const counted = window as unknown as { encodings: number };
+    counted.encodings = 0;
+    const encode = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function (...args) {
+      counted.encodings += 1;
+      return encode.apply(this, args);
+    };
+  });
+}
+
+/** Waits until no picture was encoded for a while, and gives the number encoded. */
+async function captionsPainted(page: Page): Promise<number> {
+  const count = (): Promise<number> => page.evaluate(() => (window as unknown as { encodings: number }).encodings);
+  let before = await count();
+  for (;;) {
+    await page.waitForTimeout(QUIET_MS);
+    const now = await count();
+    if (now === before) return now;
+    before = now;
+  }
+}
+
 async function openLargeTable(page: Page, rows: number): Promise<void> {
+  await countEncodings(page);
   await page.goto(`/dev/fixture?rows=${rows - FIXTURE_ENTITIES}`);
   await page.getByRole('button', { name: /^banking-demo/ }).first().click();
   await page.getByRole('button', { name: 'Load for the table' }).click();
@@ -45,12 +73,10 @@ async function scrolled(page: Page): Promise<MeasuredRun & { readonly frames: nu
   return { frames: lengths.length, medianFps: 60 / at(0.5), p5Fps: 60 / at(0.95) };
 }
 
-/**
- * Scrolls a table of `rows` rows at 4x CPU throttle. `alone` takes the canvas off the page first, so the figure is the table's own cost: with thousands of entities loaded the canvas
- * redraws each of them every frame, also with the table closed, which is far outside the size the canvas is made for. The figure with the canvas shown is recorded beside it.
- */
+/** Scrolls a table of `rows` rows at 4x CPU throttle, once every caption is painted. `alone` takes the canvas off the page first, so the figure is the table's own cost; the figure with the canvas shown is recorded beside it. */
 async function measured(page: Page, rows: number, canvas: 'alone' | 'in the app'): Promise<MeasuredRun> {
   await openLargeTable(page, rows);
+  expect(await captionsPainted(page), 'a caption for each entity').toBeGreaterThanOrEqual(rows);
   if (canvas === 'alone') await page.locator('.canvas-region').evaluate((element) => { element.style.display = 'none'; });
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
