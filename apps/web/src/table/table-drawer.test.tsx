@@ -1,9 +1,12 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import type { SourceProfile } from '@neburyx/contracts';
 import { groupsByEntityType } from '../groups/group-model.js';
 import { elementKey } from '../state/keys.js';
+import { createClientState, type ClientState } from '../state/client-state.js';
 import { createPresentationStore } from '../state/presentation-state.js';
+import { key, ref, result } from '../state/test-data.js';
 import { PACKS, packEdge, packNode, packOf, textProperty } from './table-kit.js';
 import { drawer, open, press, rowTitles, tabNames, tableWorkspace as workspace, toggle } from './table-workspace-kit.js';
 
@@ -15,6 +18,23 @@ describe('the table state', () => {
     store.setTableTab('relationships');
     expect(store.snapshot()).toEqual(unopened);
     expect(Object.keys(unopened).filter((name) => name.startsWith('table'))).toEqual([]);
+  });
+
+  it.each(['resume', 'show'] as const)('is closed, on its first tab, when an investigation set aside comes back by %s', (way) => {
+    const state = createClientState();
+    const read = (id: string) => {
+      const readKey = { ...key('a', `open:${id}`), mask: false };
+      const record = { title: id, caseRef: null, status: 'open' as const, readOnly: false, sourceState: 'available' as const, startingEntity: null, version: 1, save: { kind: 'unsaved' as const } };
+      return { loaded: { id, sourceId: 'a', record, resultKeys: [readKey], nodeRefs: [ref('a', 'type-a', id)], edgeRefs: [] }, results: [{ key: readKey, result: result('a', [id]) }] };
+    };
+    const [first, second] = [read('n1'), read('n2')];
+    state.show(first.loaded, first.results);
+    state.show(second.loaded, second.results);
+    state.presentation.setTableOpen(true);
+    state.presentation.setTableTab('relationships');
+    if (way === 'resume') expect(state.resume('n1', false)).toBe('resumed');
+    else expect(state.show(first.loaded, first.results)).toBe('resumed');
+    expect(state.presentation.view.getState()).toMatchObject({ tableOpen: false, tableTab: 'entities' });
   });
 });
 
@@ -126,6 +146,50 @@ describe.each(PACKS)('the table drawer over the %s pack', (name) => {
     });
     expect(rowTitles()).toEqual(['link-a', 'link-b']);
     expect(tabNames()).toEqual(['Entities 4', 'Relationships 2']);
+  });
+
+  describe('under a time window and a property condition', () => {
+    const profile: SourceProfile = {
+      ...pack.profile,
+      entityTypes: pack.profile.entityTypes.map((entry) => (entry.type === first.type ? { ...entry, filterable: [firstKey], filterKinds: { [firstKey]: 'unknown' as const } } : entry)),
+      relationshipTypes: pack.profile.relationshipTypes.map((row) => ({ ...row, from: first.type, to: second.type, observedAt: 'seen_at' })),
+    };
+    const early = packNode('e1', first.type, [textProperty(firstKey, 'one')]);
+    const late = packNode('e2', first.type, [textProperty(firstKey, 'two')]);
+    const hub = packNode('e3', second.type);
+    const dated = [packEdge('r1', early, hub, '2026-01-10T00:00:00Z'), packEdge('r2', late, hub, '2026-02-10T00:00:00Z')];
+    const february = { from: '2026-02-01', to: '2026-02-28' };
+    const identity = { on: 'entity', type: first.type, property: firstKey } as const;
+    const onlyOne = (state: ClientState): void => state.setPropertyCondition(identity, { ...identity, kind: 'text', op: 'in', values: ['one'] });
+    const shown = async () => {
+      const kit = await workspace({ ...pack, profile }, [early, late, hub, lone], dated);
+      open();
+      return kit.state;
+    };
+    const expectRows = (entities: string[], relationships: number): void => {
+      expect(rowTitles()).toEqual(entities);
+      expect(tabNames()).toEqual([`Entities ${entities.length}`, `Relationships ${relationships}`]);
+      expect(toggle().textContent).toBe(`Table · ${entities.length} ▾`);
+    };
+
+    it('leaves out what is outside the window, and brings it back', async () => {
+      const state = await shown();
+      expectRows(['Title e1', 'Title e2', 'Title e3', 'Title e4'], 2);
+      press(state, (current) => current.setTimeWindow(february));
+      expectRows(['Title e2', 'Title e3', 'Title e4'], 1);
+      press(state, (current) => current.setTimeWindow(undefined));
+      expectRows(['Title e1', 'Title e2', 'Title e3', 'Title e4'], 2);
+    });
+
+    it('leaves out what the property condition does not match, alone and with the window', async () => {
+      const state = await shown();
+      press(state, onlyOne);
+      expectRows(['Title e1', 'Title e3', 'Title e4'], 1);
+      press(state, (current) => current.setTimeWindow(february));
+      expectRows(['Title e3', 'Title e4'], 0);
+      press(state, (current) => current.setPropertyCondition(identity, undefined));
+      expectRows(['Title e2', 'Title e3', 'Title e4'], 1);
+    });
   });
 
   it('moves between the tabs with the arrow keys, Home and End, each tab naming its panel', async () => {
