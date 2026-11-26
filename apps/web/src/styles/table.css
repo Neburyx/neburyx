@@ -130,6 +130,16 @@
   position: absolute;
   right: 0;
   left: 0;
+  cursor: pointer;
+}
+
+.table-rows .table-row[aria-selected='true'] {
+  background: var(--color-accent-surface);
+}
+
+.table-rows .table-row[aria-selected='true'] .table-cell-id {
+  color: var(--color-accent);
+  font-weight: var(--font-weight-medium);
 }
 
 .table-cell {
@@ -332,6 +342,11 @@
   margin: 0 calc(-1 * var(--space-16));
   padding: 0 var(--space-16) 0 calc(var(--space-16) - var(--border-width));
   border-left: var(--border-width) solid var(--color-workspace-border);
+}
+
+.table-body[data-sideways] .table-rows .table-row[aria-selected='true'] > .table-cell:first-child,
+.table-body[data-sideways] .table-rows .table-row[aria-selected='true'] > .table-cell-inspect {
+  background: var(--color-accent-surface);
 }
 
 .table-body[data-sideways] .table-row-head > .table-cell:first-child,

@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { HEADING_ROW } from './grid-keys.js';
-import { ROW_HEIGHT, rowWindow } from './row-window.js';
+import { ROW_HEIGHT, rowWindow, UNMEASURED_HEIGHT } from './row-window.js';
 import { useGridFocus } from './use-grid-focus.js';
+import type { RowMarks } from './use-row-selection.js';
 
 export interface Column<Row> {
   readonly header: string;
@@ -13,17 +14,16 @@ export interface Column<Row> {
   readonly cell: (row: Row) => ReactNode;
 }
 
-interface Props<Row extends { readonly key: string }> {
+export interface TableProps<Row extends { readonly key: string }> {
   readonly label: string;
   /** Gives the table its column widths in the stylesheet. */
   readonly layout: string;
   readonly columns: readonly Column<Row>[];
   readonly rows: readonly Row[];
   readonly scroller: RefObject<HTMLElement | null>;
+  /** Absent where rows cannot be selected. */
+  readonly marks?: RowMarks;
 }
-
-/** What a scroller shows before it has been measured, and where nothing measures it. */
-const UNMEASURED_HEIGHT = 332;
 
 function useViewport(scroller: RefObject<HTMLElement | null>): { readonly scrollTop: number; readonly height: number } {
   const [view, setView] = useState({ scrollTop: 0, height: UNMEASURED_HEIGHT });
@@ -49,7 +49,15 @@ function useViewport(scroller: RefObject<HTMLElement | null>): { readonly scroll
 
 const cellClass = (column: Column<never>): string => (column.className === undefined ? 'table-cell' : `table-cell ${column.className}`);
 
-export function RowTable<Row extends { readonly key: string }>({ label, layout, columns, rows, scroller }: Props<Row>) {
+/** A Shift-click adds a row; without this the browser would select the text between two rows as well, and the focus the press gives is given here instead. */
+function holdTextSelection(event: MouseEvent<HTMLElement>): void {
+  if (!event.shiftKey || !(event.target instanceof Element)) return;
+  event.preventDefault();
+  const place = event.target.closest<HTMLElement>('[data-column]') ?? event.currentTarget;
+  place.focus({ preventScroll: true });
+}
+
+export function RowTable<Row extends { readonly key: string }>({ label, layout, columns, rows, scroller, marks }: TableProps<Row>) {
   const { scrollTop, height } = useViewport(scroller);
   const focus = useGridFocus({ keys: rows.map((row) => row.key), columns: columns.length, scroller, height });
   const { start, end } = rowWindow(rows.length, scrollTop, height);
@@ -59,7 +67,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
   if (focus.spot.row >= 0 && focus.spot.row < start) drawn.unshift(focus.spot.row);
   const stop = (row: number, column: number | undefined): 0 | -1 => (focus.spot.row === row && focus.spot.column === column ? 0 : -1);
   return (
-    <div role="grid" aria-label={label} aria-rowcount={rows.length + 1} className={`table-grid ${layout}`} ref={focus.grid} onKeyDown={focus.onKeyDown} onBlur={(event) => focus.release(event.relatedTarget)}>
+    <div role="grid" aria-label={label} aria-multiselectable={marks === undefined ? undefined : true} aria-rowcount={rows.length + 1} className={`table-grid ${layout}`} ref={focus.grid} onKeyDown={focus.onKeyDown} onBlur={(event) => focus.release(event.relatedTarget)}>
       <div role="rowgroup" className="table-head">
         <div role="row" aria-rowindex={1} className="table-row table-row-head">
           {columns.map((column, at) => (
@@ -89,7 +97,10 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
               className="table-row"
               style={{ top: index * ROW_HEIGHT }}
               data-row={index}
+              aria-selected={marks?.selection.has(row.key)}
               tabIndex={stop(index, undefined)}
+              onClick={marks === undefined ? undefined : (event) => marks.click(row.key, event)}
+              onMouseDown={marks === undefined ? undefined : holdTextSelection}
               onFocus={(event) => {
                 if (event.target === event.currentTarget) focus.hold({ row: index, column: undefined });
               }}

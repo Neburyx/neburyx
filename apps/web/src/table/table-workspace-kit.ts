@@ -4,14 +4,15 @@ import type { ApiClient } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { recordingClient } from '../api/recording-client.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
-import { me, renderApp, source, stubFactory } from '../test-utils.js';
+import { builtInKeyBindings, me, renderApp, source, stubFactory } from '../test-utils.js';
+import type { Platform } from '../workspace/key-spec.js';
 import { registerBuiltInSlots } from '../workspace/built-in-slots.js';
 import { loadGraph } from '../workspace/context-menu-kit.js';
 import { createSlotRegistry } from '../workspace/slots.js';
 import { registerTable } from './register-table.js';
 import type { Pack } from './table-kit.js';
 
-export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], edges: readonly GraphEdge[], answers: Partial<ApiClient> = {}) {
+export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], edges: readonly GraphEdge[], answers: Partial<ApiClient> = {}, platform: Platform = 'mac') {
   const calls: string[] = [];
   const client = recordingClient(
     fakeClient({
@@ -27,7 +28,7 @@ export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], ed
   const slots = createSlotRegistry();
   registerBuiltInSlots(slots);
   registerTable(slots);
-  renderApp('/explore', client, state, slots, stubFactory().create);
+  renderApp('/explore', client, state, slots, stubFactory().create, undefined, undefined, undefined, undefined, builtInKeyBindings(platform));
   await settle();
   return { state, calls, client };
 }

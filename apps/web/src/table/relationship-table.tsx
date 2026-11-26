@@ -2,7 +2,8 @@ import type { RefObject } from 'react';
 import { InspectButton, ObservedTime, Value } from './cells.js';
 import { inspectName, TABLE_COPY } from './copy.js';
 import type { RelationshipRow } from './row-model.js';
-import { RowTable, type Column } from './row-table.js';
+import type { Column } from './row-table.js';
+import { SelectableTable } from './selectable-table.js';
 
 const COLUMNS: readonly Column<RelationshipRow>[] = [
   { header: TABLE_COPY.relationship, names: true, cell: (row) => <span className="table-value">{row.name}</span> },
@@ -14,5 +15,5 @@ const COLUMNS: readonly Column<RelationshipRow>[] = [
 ];
 
 export function RelationshipTable({ rows, label, scroller }: { readonly rows: readonly RelationshipRow[]; readonly label: string; readonly scroller: RefObject<HTMLElement | null> }) {
-  return <RowTable label={label} layout="table-relationships" columns={COLUMNS} rows={rows} scroller={scroller} />;
+  return <SelectableTable label={label} layout="table-relationships" columns={COLUMNS} rows={rows} scroller={scroller} />;
 }

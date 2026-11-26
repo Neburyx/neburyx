@@ -2,7 +2,8 @@ import { Fragment, type RefObject } from 'react';
 import { InspectButton, ObservedTime, Value } from './cells.js';
 import { inspectName, TABLE_COPY } from './copy.js';
 import type { EntityRow } from './row-model.js';
-import { RowTable, type Column } from './row-table.js';
+import type { Column } from './row-table.js';
+import { SelectableTable } from './selectable-table.js';
 
 const COLUMNS: readonly Column<EntityRow>[] = [
   { header: TABLE_COPY.entity, className: 'table-cell-id', names: true, cell: (row) => <Value value={row.title} /> },
@@ -24,5 +25,5 @@ const COLUMNS: readonly Column<EntityRow>[] = [
 ];
 
 export function EntityTable({ rows, label, scroller }: { readonly rows: readonly EntityRow[]; readonly label: string; readonly scroller: RefObject<HTMLElement | null> }) {
-  return <RowTable label={label} layout="table-entities" columns={COLUMNS} rows={rows} scroller={scroller} />;
+  return <SelectableTable label={label} layout="table-entities" columns={COLUMNS} rows={rows} scroller={scroller} />;
 }

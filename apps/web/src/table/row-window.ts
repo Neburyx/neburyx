@@ -3,6 +3,8 @@ export const ROW_HEIGHT = 35;
 export const HEAD_HEIGHT = 28;
 /** Rows drawn above and below those in view, so a scroll shows no gap before the next draw. */
 export const EXTRA_ROWS = 6;
+/** What a scroller shows before it has been measured, and where nothing measures it. */
+export const UNMEASURED_HEIGHT = 332;
 
 export interface RowWindow {
   readonly start: number;
