@@ -258,7 +258,7 @@ test.describe('the table drawer', () => {
 const DRAWER = 332;
 const TOGGLE_HEIGHT = 36;
 
-/** The drawer's widths beside each dock, and the height of the zoom controls beside two panels. Each dock keeps its own width. */
+/** The drawer's widths beside each dock as the product draws them, not as designed: each dock keeps its own width, 16 px narrower than designed for evidence and, at 1280, 20 px for the comparison. Also the height of the zoom controls beside two panels. */
 const FRAMES = [
   { width: 1440, besidePanels: 516, compare: 752, evidence: 1032 },
   { width: 1280, besidePanels: 472, compare: 612, evidence: 872 },
