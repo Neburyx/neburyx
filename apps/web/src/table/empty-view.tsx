@@ -40,7 +40,7 @@ export function EmptyView({ items, onAct }: { readonly items: Items; readonly on
   }
   if (causes === undefined || (!causes.filtered && !causes.focus && causes.hidden === 0)) {
     return (
-      <div className="table-empty">
+      <div className="table-empty table-empty-unrelated">
         <p className="table-empty-text">{TABLE_COPY.noRelationship}</p>
       </div>
     );
@@ -50,7 +50,7 @@ export function EmptyView({ items, onAct }: { readonly items: Items; readonly on
     run();
   };
   return (
-    <div className="table-empty">
+    <div className="table-empty table-empty-caused">
       <p className="table-empty-text">{noRowsSentence(items, causes)}</p>
       <div className="table-empty-controls">
         {causes.filtered ? (

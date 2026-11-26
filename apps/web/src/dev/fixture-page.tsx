@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import type { SourceProfile } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
 import { useClientState, useLoadedGraph } from '../state/context.js';
@@ -38,6 +38,8 @@ function LoadFixture({ profile }: { readonly profile: SourceProfile }) {
   const graph = useLoadedGraph();
   const pinned = useStoreSelector(state.presentation.view, (current) => current.pins.size);
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const [search] = useSearchParams();
+  const extra = Number(search.get('rows') ?? 0) || 0;
   const { me } = useShellData();
   const principalId = answeredData(me)?.principal.id;
   const meFailure = retainedFailure(me);
@@ -74,6 +76,11 @@ function LoadFixture({ profile }: { readonly profile: SourceProfile }) {
       <button type="button" onClick={() => onLoad({ withoutEntities: LEFT_OUT_ENTITIES })} disabled={principalId === undefined}>
         Load with entities left out
       </button>
+      {extra > 0 ? (
+        <button type="button" onClick={() => onLoad({ extraEntities: extra })} disabled={principalId === undefined}>
+          Load for the table
+        </button>
+      ) : null}
       {meFailure === undefined ? null : <FailureNotice failure={meFailure} />}
       {refusal === undefined ? null : <p role="alert">{refusal}</p>}
       <p>

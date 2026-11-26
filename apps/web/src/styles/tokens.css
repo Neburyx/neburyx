@@ -142,7 +142,9 @@
   --table-head-cell-height: 26px;
   --table-cell-reach: 8px;
   --table-ring-inset: -4px;
-  --table-empty-top: 25px;
+  --table-empty-top: 26px;
+  --table-empty-top-caused: 12px;
+  --table-empty-top-unrelated: 31px;
   --table-empty-line: 20px;
   --table-empty-gap: 4px;
   --table-control-height: 32px;

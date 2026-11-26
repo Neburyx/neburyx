@@ -1,4 +1,4 @@
-import type { SourceProfile } from '@neburyx/contracts';
+import type { GraphNode, SourceProfile } from '@neburyx/contracts';
 import type { ClientState } from '../state/client-state.js';
 import type { InvestigationRecord } from '../state/investigation-state.js';
 import { DEFAULT_FILTER_HASH, DEFAULT_POLICY_VERSION, elementKey } from '../state/keys.js';
@@ -10,13 +10,16 @@ const LOADER_MARKER = 'neburyx-dev-fixture-loader';
 export const FIXTURE_RECORD: InvestigationRecord = { title: 'Suspicious linked accounts', caseRef: 'REF-2026-1048', status: 'open', readOnly: false, version: 1, save: { kind: 'saved', at: '2026-10-28T09:42:00Z' } };
 
 export interface LoaderOptions {
+  /** Further entities with no relationship, made as copies of the generated ones, for a view with as many rows as a table check needs. */
+  readonly extraEntities?: number;
   /** How many connected entities are left out of the loaded refs, so the relationships that join them are loaded but cannot be drawn. */
   readonly withoutEntities?: number;
 }
 
 /** Fills the client state from a profile: records to server state, refs and a synthetic investigation record to investigation state, pins to presentation state. A refused profile changes nothing. */
 export function loadFixture(state: ClientState, profile: SourceProfile, principalId: string, seed: number, options: LoaderOptions = {}): void {
-  const graph = generateFixtureGraph(profile, seed);
+  const generated = generateFixtureGraph(profile, seed);
+  const graph = { ...generated, nodes: [...generated.nodes, ...copiesOf(generated.nodes, options.extraEntities ?? 0)] };
   const connected = new Set(graph.edges.flatMap((edge) => [elementKey(edge.from), elementKey(edge.to)]));
   const left = new Set(graph.nodes.map((node) => elementKey(node.ref)).filter((id) => connected.has(id)).slice(0, options.withoutEntities ?? 0));
   const key = { sourceId: profile.sourceId, principalId, policyVersion: DEFAULT_POLICY_VERSION, filterHash: DEFAULT_FILTER_HASH, params: `${LOADER_MARKER}:seed=${seed}`, mask: false };
@@ -25,6 +28,14 @@ export function loadFixture(state: ClientState, profile: SourceProfile, principa
   state.setLoaded([key], graph.nodes.map((node) => node.ref).filter((ref) => !left.has(elementKey(ref))), graph.edges.map((edge) => edge.ref));
   state.replacePins(graph.pins.map(elementKey).filter((id) => !left.has(id)));
   state.describeInvestigation(FIXTURE_RECORD);
+}
+
+function copiesOf(nodes: readonly GraphNode[], count: number): GraphNode[] {
+  return Array.from({ length: count }, (_, at) => nodes[at % nodes.length]).flatMap((node, at) => {
+    if (node === undefined) return [];
+    const stableId = `${node.ref.stableId}-copy-${at}`;
+    return [{ ...node, ref: { ...node.ref, stableId }, display: { ...node.display, title: `${node.display.title} ${at}` } }];
+  });
 }
 
 export const ADDED_ENTITIES = 25;

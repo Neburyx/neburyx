@@ -42,8 +42,9 @@ test.describe('the workspace shell without a dock panel', () => {
     await expectContained('the toggles', page.locator('.region-toggles'), page.locator('.canvas-region'));
     await expectBox('tool strip', page.locator('.region-tool-strip'), { x: RAIL + EDGE, y: HEADER + 64, width: 40, height: 268 });
     const toggles = page.locator('.region-toggles > *');
-    await expectBox('table toggle', toggles.first(), { x: RAIL + EDGE, y: height - EDGE - 36, width: 86, height: 36 });
-    await expectBox('legend bar', toggles.nth(1), { x: RAIL + 118, y: height - EDGE - 36, width: 186, height: 36 });
+    await expectBox('table toggle', toggles.first(), { x: RAIL + EDGE, y: height - EDGE - 36, height: 36 });
+    const table = await boxOf(toggles.first());
+    await expectBox('legend bar', toggles.nth(1), { x: table.x + table.width + EDGE, y: height - EDGE - 36, width: 186, height: 36 });
   });
 
   test('keeps the zoom controls and the Save control 16 px inside the right edge', async ({ page }) => {

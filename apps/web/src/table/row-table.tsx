@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { HEADING_ROW } from './grid-keys.js';
 import { ROW_HEIGHT, rowWindow } from './row-window.js';
 import { useGridFocus } from './use-grid-focus.js';
@@ -28,7 +28,8 @@ const UNMEASURED_HEIGHT = 332;
 
 function useViewport(scroller: RefObject<HTMLElement | null>): { readonly scrollTop: number; readonly height: number } {
   const [view, setView] = useState({ scrollTop: 0, height: UNMEASURED_HEIGHT });
-  useLayoutEffect(() => {
+  // an effect that runs after the commit: the scroller is the table's parent, whose ref is not set yet when a layout effect of the table runs
+  useEffect(() => {
     const box = scroller.current;
     if (box === null) return undefined;
     const read = (): void => setView((held) => {

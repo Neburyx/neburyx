@@ -102,6 +102,17 @@ describe('the grid of the table', () => {
     expect(focused()).toBe('row 2 item 0');
   });
 
+  it('draws the rows the table is scrolled to', () => {
+    render(<Harness rows={rowsOf(5000)} />);
+    const scroller = screen.getByTestId('scroller');
+    act(() => {
+      scroller.scrollTop = 35_000;
+      fireEvent.scroll(scroller);
+    });
+    expect(screen.getByRole('row', { name: /item 1000x/ })).toBeTruthy();
+    expect(screen.queryByRole('row', { name: /^item 100x/ })).toBeNull();
+  });
+
   it('keeps the focus on a row that is scrolled out of view, and still draws it', () => {
     render(<Harness rows={rowsOf(5000)} />);
     act(() => first().focus());
