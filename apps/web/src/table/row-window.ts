@@ -18,7 +18,6 @@ export function rowWindow(count: number, scrollTop: number, height: number): Row
   return { start, end: Math.min(count, start + inView + EXTRA_ROWS * 2) };
 }
 
-/** How many whole rows a page of the keyboard moves. */
 export const pageRows = (height: number): number => Math.max(1, Math.floor((height - HEAD_HEIGHT) / ROW_HEIGHT));
 
 /** The scroll position that shows row `index` whole, moving as little as it can. */

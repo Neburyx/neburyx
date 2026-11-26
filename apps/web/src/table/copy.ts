@@ -36,7 +36,6 @@ export const TABLE_COPY = {
 
 export type Items = 'entity' | 'relationship';
 
-/** Why no loaded item is on the canvas, in one sentence. */
 export function noRowsSentence(items: Items, causes: { readonly filtered: boolean; readonly focus: boolean; readonly hidden: number }): string {
   const count = [causes.filtered, causes.focus, causes.hidden > 0].filter(Boolean).length;
   if (count !== 1) return `No rows: every loaded ${items} is hidden or filtered out on the canvas.`;

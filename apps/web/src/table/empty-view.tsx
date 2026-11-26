@@ -83,7 +83,6 @@ export function EmptyView({ items, onAct }: { readonly items: Items; readonly on
 const SKELETON_ROWS = ['first', 'second'];
 const SKELETON_BARS = ['id', 'type', 'key', 'time'];
 
-/** The table while the view is read again, or after that read failed. */
 export function UnreadView({ phase }: { readonly phase: Exclude<TablePhase, { readonly kind: 'ready' }> }) {
   const masking = useSessionMask();
   if (phase.kind === 'failed') {

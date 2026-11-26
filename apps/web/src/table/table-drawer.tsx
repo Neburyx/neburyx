@@ -75,7 +75,6 @@ function OpenDrawer() {
   );
 }
 
-/** The drawer under the canvas, drawn only while it is open. */
 export function TableDrawer() {
   const open = useStoreSelector(useClientState().presentation.view, (current) => current.tableOpen);
   return open ? <OpenDrawer /> : null;

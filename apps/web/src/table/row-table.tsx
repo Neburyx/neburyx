@@ -19,7 +19,6 @@ interface Props<Row extends { readonly key: string }> {
   readonly layout: string;
   readonly columns: readonly Column<Row>[];
   readonly rows: readonly Row[];
-  /** The element that scrolls the table. */
   readonly scroller: RefObject<HTMLElement | null>;
 }
 
