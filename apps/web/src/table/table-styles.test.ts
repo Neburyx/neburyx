@@ -1,0 +1,25 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const css = (name: string): string => readFileSync(join(import.meta.dirname, '../styles', name), 'utf8');
+const pixels = (token: string): number => {
+  const found = new RegExp(`${token}: ([^;]+);`).exec(css('tokens.css'))?.[1] ?? '';
+  return Number.parseFloat(found);
+};
+const widths = (token: string): number[] => (new RegExp(`${token}: ([^;]+);`).exec(css('tokens.css'))?.[1] ?? '').split(' ').slice(0, -1).map((value) => Number.parseFloat(value));
+
+describe('the widths of the table', () => {
+  it.each(['--table-entity-columns-sideways', '--table-relationship-columns-sideways'])('make %s as wide as the narrowest drawer that does not scroll sideways', (token) => {
+    const columns = [...widths(token), pixels('--table-inspect-width')];
+    const gap = 16;
+    expect(columns.reduce((total, width) => total + width, 0) + gap * (columns.length - 1) + gap * 2).toBe(1251);
+  });
+
+  it('pin the last column in a cell 89 px wide, and keep a focused cell clear of both pinned ones', () => {
+    expect(pixels('--table-inspect-width') + 32).toBe(pixels('--table-pinned-last'));
+    expect(pixels('--table-pinned-first')).toBe(16 + 220);
+    expect(css('table.css')).toMatch(/\.table-body\[data-sideways\] \{\s*scroll-padding: var\(--table-head-height\) var\(--table-pinned-last\) 0 var\(--table-pinned-first\);/);
+  });
+});

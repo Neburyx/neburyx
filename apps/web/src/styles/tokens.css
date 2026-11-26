@@ -127,7 +127,16 @@
   --table-head-height: 28px;
   --table-row-height: 35px;
   --table-entity-columns: 220px 144px 430px 304px minmax(max-content, 1fr);
+  --table-entity-columns-sideways: 220px 144px 430px 304px var(--table-inspect-width);
   --table-relationship-columns: 220px 144px 144px 270px 304px minmax(max-content, 1fr);
+  --table-relationship-columns-sideways: 220px 144px 144px 270px 304px var(--table-inspect-width);
+  --table-inspect-width: 57px;
+  --table-pinned-first: 236px;
+  --table-pinned-last: 89px;
+  --table-scrollbar-strip: 11px;
+  --table-scrollbar-thumb: 4px;
+  --table-scrollbar-color: #cad0da;
+  --table-zoom-raised: 60px;
   --table-line-height: 17px;
   --table-cell-height: 31px;
   --table-head-cell-height: 26px;

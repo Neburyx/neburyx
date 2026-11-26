@@ -10,6 +10,7 @@ import { RelationshipTable } from './relationship-table.js';
 import { entityRows, relationshipRows, type EntityRow, type RelationshipRow } from './row-model.js';
 import { focusTableToggle } from './table-toggle.js';
 import { useShownRows } from './use-shown-rows.js';
+import { useDrawerFit, useSideways } from './use-drawer-fit.js';
 import { useTablePhase } from './use-table-phase.js';
 
 const TABS = 'table';
@@ -21,6 +22,9 @@ function OpenDrawer() {
   const tab = useStoreSelector(state.presentation.view, (current) => current.tableTab);
   const profile = useProfile();
   const scroller = useRef<HTMLDivElement>(null);
+  const drawer = useRef<HTMLElement>(null);
+  const height = useDrawerFit(drawer);
+  const sideways = useSideways(scroller, tab);
   const loaded = useLoadedGraph();
   const shown = useShownRows();
   const rows = useMemo(() => entityRows(shown.nodes, loaded.edges, profile), [shown, loaded, profile]);
@@ -46,7 +50,7 @@ function OpenDrawer() {
     focusTableToggle();
   };
   return (
-    <section className="table-drawer" aria-label={TABLE_COPY.region}>
+    <section className="table-drawer" aria-label={TABLE_COPY.region} ref={drawer} style={{ flexBasis: height }}>
       <div className="table-tabs">
         <TabList label={TABLE_COPY.tabs} idPrefix={TABS} className="table-tablist" tabs={tabs} selected={tab} onSelect={(id) => state.presentation.setTableTab(id === 'relationships' ? 'relationships' : 'entities')} />
         {phase.kind === 'failed' ? null : <span className="table-synced">{phase.kind === 'reading' ? TABLE_COPY.readingStatus : TABLE_COPY.synced}</span>}
@@ -55,7 +59,7 @@ function OpenDrawer() {
         </button>
       </div>
       {/* each tab has a scroller of its own, so neither takes the other's scroll position */}
-      <div key={tab} role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body" ref={scroller} tabIndex={-1}>
+      <div key={tab} role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body" ref={scroller} tabIndex={-1} data-sideways={sideways ? '' : undefined}>
         {tab === 'entities' ? (
           <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} />
         ) : (

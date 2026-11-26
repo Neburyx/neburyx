@@ -46,6 +46,8 @@ export function useGridFocus({ keys, columns, scroller, height }: Options) {
     const selector = spot.row === HEADING_ROW ? `[data-heading="${spot.column ?? 0}"]` : spot.column === undefined ? `[data-row="${spot.row}"]` : `[data-row="${spot.row}"] [data-column="${spot.column}"]`;
     const target = grid.current?.querySelector<HTMLElement>(selector);
     if (target && target !== document.activeElement) target.focus({ preventScroll: true });
+    // a cell reached by key is brought clear of the pinned columns, which the scroller's padding keeps it from under
+    if (moved.current && spot.column !== undefined) target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     moved.current = false;
   });
 

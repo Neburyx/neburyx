@@ -107,6 +107,7 @@
 
 .table-head {
   position: sticky;
+  z-index: 2;
   top: 0;
 }
 
@@ -270,4 +271,69 @@
   padding-top: var(--space-12);
   color: var(--color-workspace-muted);
   text-align: center;
+}
+
+.table-body[data-sideways] {
+  scroll-padding: var(--table-head-height) var(--table-pinned-last) 0 var(--table-pinned-first);
+}
+
+.table-body::-webkit-scrollbar {
+  width: var(--table-scrollbar-strip);
+  height: var(--table-scrollbar-strip);
+}
+
+.table-body::-webkit-scrollbar-thumb {
+  border: var(--table-scrollbar-thumb) solid transparent;
+  border-width: var(--table-scrollbar-thumb) var(--table-scrollbar-thumb) var(--space-3) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--table-scrollbar-color);
+  background-clip: padding-box;
+}
+
+.table-body[data-sideways] .table-entities .table-row {
+  grid-template-columns: var(--table-entity-columns-sideways);
+}
+
+.table-body[data-sideways] .table-relationships .table-row {
+  grid-template-columns: var(--table-relationship-columns-sideways);
+}
+
+.table-body[data-sideways] .table-row > .table-cell:first-child,
+.table-body[data-sideways] .table-row > .table-cell-inspect {
+  position: sticky;
+  z-index: 1;
+  align-self: stretch;
+  height: auto;
+  border-radius: 0;
+  background: var(--color-surface);
+}
+
+.table-body[data-sideways] .table-row > .table-cell:first-child {
+  left: 0;
+  margin-left: calc(-1 * var(--space-16));
+  padding-left: var(--space-16);
+}
+
+.table-body[data-sideways] .table-row > .table-cell-inspect {
+  right: 0;
+  margin: 0 calc(-1 * var(--space-16));
+  padding: 0 var(--space-16);
+  border-left: var(--border-width) solid var(--color-workspace-border);
+}
+
+.table-body[data-sideways] .table-row-head > .table-cell:first-child,
+.table-body[data-sideways] .table-row-head > .table-cell-inspect {
+  background: var(--color-surface-muted);
+}
+
+.canvas-column .canvas-region:has(+ .table-drawer)[data-panels-left] .region-toggles {
+  left: calc(var(--panel-reserved-left) + var(--space-16));
+}
+
+.canvas-column .canvas-region:has(+ .table-drawer)[data-panels-right] .region-zoom-controls {
+  right: calc(var(--panel-reserved-right) + var(--space-16));
+}
+
+.canvas-column .canvas-region:has(+ .table-drawer)[data-zoom-raised] .region-zoom-controls {
+  bottom: var(--table-zoom-raised);
 }
