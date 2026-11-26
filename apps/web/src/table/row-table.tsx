@@ -101,6 +101,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
               tabIndex={stop(index, undefined)}
               onClick={marks === undefined ? undefined : (event) => marks.click(row.key, event)}
               onMouseDown={marks === undefined ? undefined : holdTextSelection}
+              onKeyDown={marks === undefined ? undefined : (event) => marks.press(row.key, event)}
               onFocus={(event) => {
                 if (event.target === event.currentTarget) focus.hold({ row: index, column: undefined });
               }}

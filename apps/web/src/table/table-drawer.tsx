@@ -3,11 +3,13 @@ import { useProfile } from '../canvas/profile-context.js';
 import { panelId, tabId, TabList } from '../patterns/builder/tabs.js';
 import { useClientState, useLoadedGraph } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
-import { entitiesTab, relationshipsTab, TABLE_COPY } from './copy.js';
+import { entitiesTab, relationshipsTab, selectionStatus, TABLE_COPY } from './copy.js';
 import { EmptyView, UnreadView } from './empty-view.js';
 import { EntityTable } from './entity-table.js';
 import { RelationshipTable } from './relationship-table.js';
 import { entityRows, relationshipRows, type EntityRow, type RelationshipRow } from './row-model.js';
+import { SelectionAnnouncer } from './selection-announcer.js';
+import { notListed, rowNames } from './selected-rows.js';
 import { focusTableToggle } from './table-toggle.js';
 import { useShownRows } from './use-shown-rows.js';
 import { useDrawerFit, useSideways } from './use-drawer-fit.js';
@@ -36,6 +38,9 @@ function OpenDrawer() {
     { id: 'relationships', label: relationshipsTab(unready ?? shown.edges.length) },
   ];
   const listed = tab === 'entities' ? rows.length : links.length;
+  const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
+  const names = useMemo(() => rowNames(rows, links), [rows, links]);
+  const synced = selection.size === 0 ? TABLE_COPY.synced : selectionStatus(selection.size, notListed(selection, tab === 'entities' ? rows : links));
   // a control of the empty table goes away with what it undid, so the focus is moved to what took its place
   const acted = useRef(false);
   useLayoutEffect(() => {
@@ -53,11 +58,12 @@ function OpenDrawer() {
     <section className="table-drawer" aria-label={TABLE_COPY.region} ref={drawer} style={{ flexBasis: height }}>
       <div className="table-tabs">
         <TabList label={TABLE_COPY.tabs} idPrefix={TABS} className="table-tablist" tabs={tabs} selected={tab} onSelect={(id) => state.presentation.setTableTab(id === 'relationships' ? 'relationships' : 'entities')} />
-        {phase.kind === 'failed' ? null : <span className="table-synced">{phase.kind === 'reading' ? TABLE_COPY.readingStatus : TABLE_COPY.synced}</span>}
+        {phase.kind === 'failed' ? null : <span className="table-synced">{phase.kind === 'reading' ? TABLE_COPY.readingStatus : synced}</span>}
         <button type="button" className="table-close" aria-label={TABLE_COPY.close} onClick={close}>
           <span aria-hidden="true">⌄</span>
         </button>
       </div>
+      <SelectionAnnouncer within={drawer} nameOf={(key) => names.get(key)} />
       {/* each tab has a scroller of its own, so neither takes the other's scroll position */}
       <div key={tab} role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body" ref={scroller} tabIndex={-1} data-sideways={sideways ? '' : undefined}>
         {tab === 'entities' ? (

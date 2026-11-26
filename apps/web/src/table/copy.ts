@@ -34,6 +34,25 @@ export const TABLE_COPY = {
   unknownCount: '…',
 } as const;
 
+/** The tab strip's status while items are selected; `notListed` counts the selected items the active tab has no row for. */
+export function selectionStatus(selected: number, notListed: number): string {
+  const said = `${formatNumber(selected)} selected`;
+  return notListed === 0 ? said : `${said} · ${formatNumber(notListed)} not listed`;
+}
+
+/** What is announced when the selection goes from `before` to `after`; `nameOf` knows the items the table lists. */
+export function selectionChange(before: ReadonlySet<string>, after: ReadonlySet<string>, nameOf: (key: string) => string | undefined): string {
+  if (after.size === 0) return 'Selection cleared.';
+  const added = [...after].filter((key) => !before.has(key));
+  const removed = [...before].filter((key) => !after.has(key));
+  const count = `${formatNumber(after.size)} selected.`;
+  const only = (keys: readonly string[]): string | undefined => (keys.length === 1 && keys[0] !== undefined ? nameOf(keys[0]) : undefined);
+  const chosen = only(added);
+  if (chosen !== undefined) return `${chosen} selected. ${count}`;
+  const dropped = added.length === 0 ? only(removed) : undefined;
+  return dropped === undefined ? count : `${dropped} removed from the selection. ${count}`;
+}
+
 export type Items = 'entity' | 'relationship';
 
 export function noRowsSentence(items: Items, causes: { readonly filtered: boolean; readonly focus: boolean; readonly hidden: number }): string {

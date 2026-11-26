@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Platform } from '../workspace/key-spec.js';
 import { edgeKey, elementKey } from '../state/keys.js';
@@ -25,6 +25,8 @@ const row = (at: number): HTMLElement => {
 const marked = (): (string | null)[] => rows().filter((one) => one.getAttribute('aria-selected') === 'true').map((one) => one.getAttribute('aria-rowindex'));
 const tab = (name: RegExp): void => void fireEvent.click(screen.getByRole('tab', { name }));
 const panel = (): HTMLElement => screen.getByRole('tabpanel');
+const space = (held: object = {}): boolean => fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ', ...held });
+const said = (): string => within(screen.getByRole('region', { name: 'Table' })).getByRole('status').textContent ?? '';
 
 describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
   it('selects a row alone on a click, and adds and removes with Shift and ⌘, entities and relationships together', async () => {
@@ -124,4 +126,80 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     expect(document.activeElement).toBe(cell);
     expect(fireEvent.mouseDown(cell)).toBe(true);
   });
+
+  it('takes Space and Shift+Space on a row or a cell, keeps the focus and stops the scroll of the key', async () => {
+    const { state, nodes } = await workspace(pack);
+    const selected = (): string[] => [...state.presentation.view.getState().selection];
+    act(() => row(0).focus());
+    expect(space()).toBe(false);
+    expect(selected()).toEqual([nodes[0]]);
+    act(() => within(row(1)).getByRole('rowheader').focus());
+    space({ shiftKey: true });
+    expect(selected()).toEqual([nodes[0], nodes[1]]);
+    space({ shiftKey: true, repeat: true });
+    expect(selected()).toEqual([nodes[0], nodes[1]]);
+    expect(document.activeElement).toBe(within(row(1)).getByRole('rowheader'));
+    space();
+    expect(selected()).toEqual([nodes[1]]);
+    space({ ctrlKey: true });
+    expect(selected()).toEqual([nodes[1]]);
+  });
+
+  it('clears with Escape, selects every entity with ⌘A and inverts, from the table', async () => {
+    const { state, nodes } = await workspace(pack);
+    const selected = (): string[] => [...state.presentation.view.getState().selection];
+    act(() => row(0).focus());
+    space();
+    fireEvent.keyDown(row(0), { key: 'a', metaKey: true });
+    expect(selected()).toEqual(nodes);
+    expect(said()).toBe('3 selected.');
+    fireEvent.keyDown(row(0), { key: 'i', metaKey: true, shiftKey: true });
+    expect(selected()).toEqual([]);
+    expect(said()).toBe('Selection cleared.');
+    space();
+    fireEvent.keyDown(row(0), { key: 'Escape' });
+    expect(selected()).toEqual([]);
+  });
+
+  it('says how many are selected and how many the tab does not list', async () => {
+    const { state, nodes, link } = await workspace(pack);
+    const status = (): string | undefined => document.querySelector('.table-synced')?.textContent ?? undefined;
+    expect(status()).toBe('Synced with the graph');
+    press(state, (current) => current.presentation.select([nodes[0] ?? '']));
+    expect(status()).toBe('1 selected');
+    press(state, (current) => current.presentation.select([nodes[0] ?? '', nodes[1] ?? '', link]));
+    expect(status()).toBe('3 selected · 1 not listed');
+    tab(/^Relationships/);
+    expect(status()).toBe('3 selected · 2 not listed');
+    press(state, (current) => current.presentation.select([]));
+    expect(status()).toBe('Synced with the graph');
+  });
+
+  it('announces each change it makes once, by name, also when the count stays', async () => {
+    const { state, nodes } = await workspace(pack);
+    const titles = within(screen.getByRole('grid')).getAllByRole('rowheader').map((cell) => cell.textContent);
+    act(() => row(0).focus());
+    space();
+    expect(said()).toBe(`${titles[0]} selected. 1 selected.`);
+    act(() => row(1).focus());
+    space();
+    expect(said()).toBe(`${titles[1]} selected. 1 selected.`);
+    act(() => row(2).focus());
+    space({ shiftKey: true });
+    expect(said()).toBe(`${titles[2]} selected. 2 selected.`);
+    space({ shiftKey: true });
+    expect(said()).toBe(`${titles[2]} removed from the selection. 1 selected.`);
+    act(() => (document.activeElement as HTMLElement).blur());
+    press(state, (current) => current.presentation.select([nodes[0] ?? '']));
+    expect(said()).toBe('');
+  });
+
+  it('names a relationship by its type and ends', async () => {
+    await workspace(pack);
+    tab(/^Relationships/);
+    act(() => row(0).focus());
+    space();
+    expect(said()).toBe('link-a from Title n000 to Title n001 selected. 1 selected.');
+  });
 });
+

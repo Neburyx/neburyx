@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 import { replaceSelection } from '../canvas/apply-click.js';
-import { modifierOf, selectionAfterClick } from '../canvas/selection-gestures.js';
+import { modifierOf, selectionAfterClick, type Click } from '../canvas/selection-gestures.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { useKeyBindingRegistry } from '../workspace/key-binding-registry.js';
@@ -11,6 +11,8 @@ const sameMembers = (one: ReadonlySet<string>, other: ReadonlySet<string>): bool
 export interface RowMarks {
   readonly selection: ReadonlySet<string>;
   click(key: string, event: MouseEvent): void;
+  /** Space selects the row alone, Shift+Space adds or removes it. */
+  press(key: string, event: KeyboardEvent): void;
 }
 
 /**
@@ -35,14 +37,24 @@ export function useRowSelection(keys: readonly string[], scroller: RefObject<HTM
     if (box !== null && first >= 0) box.scrollTop = scrollShowing(first, box.scrollTop, box.clientHeight || UNMEASURED_HEIGHT);
   }, [selection, filled, scroller]);
 
+  const choose = (click: Click): void => {
+    // the pointer mode is the canvas's: in the table a click always selects
+    const next = selectionAfterClick('select', state.presentation.view.getState().selection, click);
+    if (next !== undefined) seen.current = new Set(next);
+    replaceSelection(state, next);
+  };
+
   return {
     selection,
-    click(key: string, event: MouseEvent): void {
+    click(key, event) {
       const modifier = modifierOf(event, platform);
-      if (modifier === 'menu') return;
-      const next = selectionAfterClick('select', selection, { target: key, shift: event.shiftKey, toggle: modifier === 'toggle' });
-      if (next !== undefined) seen.current = new Set(next);
-      replaceSelection(state, next);
+      if (modifier !== 'menu') choose({ target: key, shift: event.shiftKey, toggle: modifier === 'toggle' });
+    },
+    press(key, event) {
+      if (event.key !== ' ' || event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLButtonElement) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) choose({ target: key, shift: event.shiftKey });
     },
   };
 }
