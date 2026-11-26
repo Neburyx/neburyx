@@ -286,12 +286,12 @@ const TOGGLE_HEIGHT = 36;
 
 /**
  * The drawer's widths beside each dock, and where the zoom controls stand beside two panels (their place in the canvas region). Two widths are not the design's: the evidence dock
- * keeps its approved 320 px panel, so the drawer beside it is 16 px wider than drawn, and at 1280 the comparison keeps at least half of the workspace for the canvas, so the drawer
- * there is 612 where the design draws 592.
+ * keeps its approved 320 px panel, so the drawer beside it is 16 px wider than drawn, and at 1280 the comparison keeps at least half of the workspace for the canvas, as approved: its panel
+ * is 580 px and the drawer 612, where the design draws 592.
  */
 const FRAMES = [
-  { width: 1440, compare: 752, evidence: 1032, zoom: { end: 1032, y: 468 } },
-  { width: 1280, compare: 612, evidence: 872, zoom: { end: 872, y: 424 } },
+  { width: 1440, compare: 752, comparisonPanel: 600, evidence: 1032, zoom: { end: 1032, y: 468 } },
+  { width: 1280, compare: 612, comparisonPanel: 580, evidence: 872, zoom: { end: 872, y: 424 } },
 ] as const;
 
 for (const frame of FRAMES) {
@@ -364,7 +364,7 @@ for (const frame of FRAMES) {
         await expect(panel).toBeVisible();
         await expect.poll(async () => (await boxOf(drawer(page))).width).toBeCloseTo(frame[dock], 0);
         await expectBox('drawer', drawer(page), { x: RAIL, y: top, height: DRAWER });
-        if (dock === 'evidence') await expectBox('evidence panel', page.locator('.panel-dock .panel'), { width: 320 });
+        await expectBox(`${dock} panel`, page.locator('.panel-dock .panel'), { width: dock === 'evidence' ? 320 : frame.comparisonPanel });
         await expectBox('dock', page.locator('.panel-dock'), { x: RAIL + frame[dock], y: HEADER, width: frame.width - RAIL - frame[dock], height: 900 - HEADER });
         await expectApart(page, { dock: page.locator('.panel-dock'), toggles: page.locator('.region-toggles'), zoom: page.locator('.region-zoom-controls'), drawer: drawer(page) });
       });
