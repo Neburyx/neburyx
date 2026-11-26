@@ -34,11 +34,23 @@ function latestObserved(loaded: readonly GraphEdge[]): ReadonlyMap<string, numbe
   return latest;
 }
 
-/** The title of an entity as the canvas names it. A title carries no mask flag of its own: it is masked when it is built from personal data and the gate masked this entity. */
+const PLACEHOLDER = /\{([^{}]*)\}/g;
+
+/**
+ * A title carries no mask flag of its own, so this repeats the gate's rule: it holds a mask when a property its template names was masked. A title that fell back to the type and
+ * the stable ID, because a value was missing, holds one only for a keyed type whose stable ID was masked.
+ */
+function titleMasked(node: GraphNode, type: SourceProfile['entityTypes'][number]): boolean {
+  const masked = (name: string | undefined): boolean => node.properties.some((property) => property.key === name && property.masked);
+  if (node.qualityFlags.includes('title-incomplete')) return type.keyed && masked(type.stableIdProperty);
+  return [...type.title.matchAll(PLACEHOLDER)].some(([, name]) => masked(name));
+}
+
+/** The title of an entity as the canvas names it. */
 function titleOf(node: GraphNode, profile: SourceProfile | undefined): CellValue {
   if (isUnmappedNode(node) || isNotReadNode(node)) return { text: entityLook(node, profile).line1, masked: false };
   const type = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
-  return { text: node.display.title, masked: type?.titleUsesPii === true && node.properties.some((property) => property.masked) };
+  return { text: node.display.title, masked: type !== undefined && titleMasked(node, type) };
 }
 
 function rowOf(node: GraphNode, profile: SourceProfile | undefined, lastObserved: number | undefined): EntityRow {

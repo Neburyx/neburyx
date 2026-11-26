@@ -1,11 +1,16 @@
 // @vitest-environment node
-import type { Count, GraphEdge } from '@neburyx/contracts';
+import type { Count, GraphEdge, SourceProfile } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { NOT_READ_FLAG, UNMAPPED_FLAG } from '../draft/unmapped.js';
 import { elementKey } from '../state/keys.js';
 import { aggregateOrigin, derivedOrigin } from './copy.js';
 import { entityRows, relationshipRows } from './row-model.js';
 import { PACKS, packEdge, packNode, packOf, textProperty } from './table-kit.js';
+
+/** The profile with the title of `type` built from the property `name`. */
+function titled(profile: SourceProfile, type: string, name: string, more: Partial<SourceProfile['entityTypes'][number]> = {}): SourceProfile {
+  return { ...profile, entityTypes: profile.entityTypes.map((entry) => (entry.type === type ? { ...entry, title: `{${name}}`, ...more } : entry)) };
+}
 
 describe.each(PACKS)('the entity rows of the %s pack', (name) => {
   const pack = packOf(name);
@@ -42,15 +47,27 @@ describe.each(PACKS)('the entity rows of the %s pack', (name) => {
     expect(entityRows([subject], [edge], pack.profile)[0]?.lastObserved).toBe(Date.parse('2026-02-01T00:00:00Z'));
   });
 
-  it('keep a masked value as the server wrote it and say it is masked, in the title only when the title is built from personal data', () => {
+  it('keep a masked value as the server wrote it and say it is masked, in the title only when its template names a masked property', () => {
     const masked = packNode('e1', first.type, [textProperty(firstKey, 'a••• b•••', true), textProperty(secondKey, 'plain')]);
-    const [row] = entityRows([masked], [], pack.profile);
+    const [row] = entityRows([masked], [], titled(pack.profile, first.type, secondKey));
     expect(row?.keyValues[0]).toEqual({ text: 'a••• b•••', masked: true });
     expect(row?.keyValues[1]).toEqual({ text: 'plain', masked: false });
     expect(row?.title.masked).toBe(false);
-    const personal = { ...pack.profile, entityTypes: pack.profile.entityTypes.map((entry) => ({ ...entry, titleUsesPii: true })) };
-    expect(entityRows([masked], [], personal)[0]?.title.masked).toBe(true);
-    expect(entityRows([packNode('e2', first.type, [textProperty(firstKey, 'plain')])], [], personal)[0]?.title.masked).toBe(false);
+    expect(entityRows([masked], [], titled(pack.profile, first.type, firstKey))[0]?.title.masked).toBe(true);
+  });
+
+  it('say nothing of a mask when the property the title names has no value, so no mask is in it', () => {
+    const empty = packNode('e1', first.type, [textProperty(secondKey, '•••', true)]);
+    expect(entityRows([empty], [], titled(pack.profile, first.type, firstKey))[0]?.title.masked).toBe(false);
+  });
+
+  it('say a fallback title is masked only for a keyed type whose stable ID is masked', () => {
+    const fallback = { ...packNode('e1', first.type, [textProperty(firstKey, '•••', true)]), qualityFlags: ['title-incomplete' as const] };
+    const keyed = (value: boolean) => titled(pack.profile, first.type, firstKey, { keyed: value, stableIdProperty: firstKey });
+    expect(entityRows([fallback], [], keyed(false))[0]?.title.masked).toBe(false);
+    expect(entityRows([fallback], [], keyed(true))[0]?.title.masked).toBe(true);
+    const plain = { ...fallback, properties: [textProperty(firstKey, 'plain')] };
+    expect(entityRows([plain], [], keyed(true))[0]?.title.masked).toBe(false);
   });
 
   it('show an entity the mapping no longer describes as the canvas shows it, with no key values', () => {
@@ -101,9 +118,9 @@ describe.each(PACKS)('the relationship rows of the %s pack', (name) => {
   });
 
   it('keep a masked end as the server wrote its title, and say it is masked', () => {
-    const personal = { ...pack.profile, entityTypes: pack.profile.entityTypes.map((entry) => ({ ...entry, titleUsesPii: true })) };
-    const secret = { ...packNode('e1', first.type, [textProperty(first.keys[0] ?? '', '•••', true)]), display: { title: 'a••• b•••', type: first.type } };
-    expect(relationshipRows([stored], [secret, b], personal)[0]?.from).toEqual({ text: 'a••• b•••', masked: true });
+    const [key = ''] = first.keys;
+    const secret = { ...packNode('e1', first.type, [textProperty(key, '•••', true)]), display: { title: 'a••• b•••', type: first.type } };
+    expect(relationshipRows([stored], [secret, b], titled(pack.profile, first.type, key))[0]?.from).toEqual({ text: 'a••• b•••', masked: true });
   });
 });
 
