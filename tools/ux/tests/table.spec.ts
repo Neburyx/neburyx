@@ -88,6 +88,12 @@ test.describe('the table drawer', () => {
       const padding = Number.parseFloat((await styleOf(headings.nth(at), ['padding-left']))['padding-left'] ?? '0');
       expect(box.x + padding, `heading ${at + 1}`).toBeCloseTo(RAIL + x, 0);
     }
+    for (const name of ['Entities', 'Relationships']) {
+      await drawer(page).getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+      const faces = await drawer(page).getByRole('columnheader').evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).fontFamily));
+      expect(faces.filter((face) => face.includes('Mono')), `the headings of ${name} are set in the interface face`).toEqual([]);
+    }
+    await drawer(page).getByRole('tab', { name: /^Entities/ }).click();
     const styles = await styleOf(drawer(page).locator('.table-row-head'), ['background-color', 'color']);
     expect(styles).toEqual({ 'background-color': 'rgb(247, 248, 250)', color: 'rgb(74, 82, 97)' });
     expect(await styleOf(drawer(page), ['font-size', 'border-top-color'])).toEqual({ 'font-size': '12px', 'border-top-color': 'rgb(227, 230, 236)' });
@@ -206,7 +212,7 @@ test.describe('the table drawer', () => {
     for (const panel of [filters, legend]) {
       await expect.poll(async () => (await boxOf(panel)).y + (await boxOf(panel)).height).toBeLessThanOrEqual(top - EDGE + 0.5);
     }
-    await expect.poll(async () => (await boxOf(toggle(page))).x).toBeCloseTo((await boxOf(filters)).x + (await boxOf(filters)).width + EDGE, 0);
+    await expect.poll(async () => (await boxOf(toggle(page))).x).toBeCloseTo((await boxOf(filters)).x + (await boxOf(filters)).width + 20, 0);
     const zoom = await boxOf(page.locator('.region-zoom-controls'));
     expect(zoom.x + zoom.width).toBeCloseTo((await boxOf(legend)).x - EDGE, 0);
     await expectApart(page, { filters, legend, toggles: page.locator('.region-toggles'), zoom: page.locator('.region-zoom-controls'), drawer: drawer(page) });
@@ -258,10 +264,13 @@ test.describe('the table drawer', () => {
 const DRAWER = 332;
 const TOGGLE_HEIGHT = 36;
 
-/** The drawer's widths beside each dock as the product draws them, not as designed: each dock keeps its own width, 16 px narrower than designed for evidence and, at 1280, 20 px for the comparison. Also the height of the zoom controls beside two panels. */
+/**
+ * The drawer's widths beside each dock, and where the zoom controls stand beside two panels (their place in the canvas region). At 1280 the comparison keeps at least half of the
+ * workspace for the canvas, so the drawer there is 612 where the design draws 592.
+ */
 const FRAMES = [
-  { width: 1440, besidePanels: 516, compare: 752, evidence: 1032 },
-  { width: 1280, besidePanels: 472, compare: 612, evidence: 872 },
+  { width: 1440, compare: 752, evidence: 1016, zoom: { end: 1032, y: 468 } },
+  { width: 1280, compare: 612, evidence: 856, zoom: { end: 872, y: 424 } },
 ] as const;
 
 for (const frame of FRAMES) {
@@ -288,11 +297,13 @@ for (const frame of FRAMES) {
       await expectBox('Filters', filters, { width: 300 });
       await expectBox('inspector', inspector, { width: 320 });
       await expect.poll(() => bottomOf(inspector)).toBeLessThanOrEqual(panelBottom + 0.5);
-      await expect.poll(async () => (await boxOf(toggle(page))).x).toBeCloseTo((await boxOf(filters)).x + 300 + EDGE, 0);
-      await expectBox('table toggle', toggle(page), { y: panelBottom - TOGGLE_HEIGHT });
+      await expect.poll(async () => (await boxOf(toggle(page))).x).toBeCloseTo(RAIL + 392, 0);
+      await expectBox('table toggle', toggle(page), { x: RAIL + 392, y: panelBottom - TOGGLE_HEIGHT });
       const zoom = page.locator('.region-zoom-controls');
-      await expect.poll(async () => (await boxOf(zoom)).y).toBeCloseTo(frame.besidePanels, 0);
+      await expect.poll(async () => (await boxOf(zoom)).y).toBeCloseTo(HEADER + frame.zoom.y, 0);
+      await expectBox('zoom controls', zoom, { y: HEADER + frame.zoom.y });
       const box = await boxOf(zoom);
+      expect(box.x + box.width, 'the zoom controls end where the design ends them').toBeCloseTo(RAIL + frame.zoom.end, 0);
       expect(box.x + box.width).toBeCloseTo((await boxOf(inspector)).x - EDGE, 0);
       await expectApart(page, { filters, inspector, toggles: page.locator('.region-toggles'), zoom, drawer: drawer(page) });
     });

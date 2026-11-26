@@ -11,6 +11,8 @@ import type { Evidence } from './evidence.js';
 import { EvidencePanelView } from './evidence-panel.js';
 
 const EVIDENCE_PANEL_ID = 'evidence';
+/** The width the design draws the evidence panel at; the dock's column adds its gaps. */
+const EVIDENCE_PANEL_WIDTH = 336;
 
 const epochOf = (state: ClientState): string => JSON.stringify([state.investigation.getState().id, state.mask.getState()]);
 
@@ -56,7 +58,7 @@ export function bindEvidencePanel(state: ClientState, panels: PanelRegistry, evi
       else evidence.follow(selected);
     }
     const open = evidence.target.getState() !== undefined;
-    if (open && remove === undefined) remove = panels.register({ id: EVIDENCE_PANEL_ID, title: EVIDENCE_PANEL_TITLE, placement: { kind: 'dock' }, content: Content });
+    if (open && remove === undefined) remove = panels.register({ id: EVIDENCE_PANEL_ID, title: EVIDENCE_PANEL_TITLE, placement: { kind: 'dock' }, initialWidth: EVIDENCE_PANEL_WIDTH, content: Content });
     else if (!open && remove !== undefined) {
       remove();
       remove = undefined;

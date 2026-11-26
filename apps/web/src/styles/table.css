@@ -159,8 +159,8 @@
   outline-offset: calc(-1 * var(--border-width-thick));
 }
 
-.table-cell-id,
-.table-cell-time {
+.table-row:not(.table-row-head) .table-cell-id,
+.table-row:not(.table-row-head) .table-cell-time {
   font-family: var(--font-mono);
 }
 
@@ -339,7 +339,7 @@
 }
 
 .canvas-column .canvas-region:has(+ .table-drawer)[data-panels-left] .region-toggles {
-  left: calc(var(--panel-reserved-left) + var(--space-16));
+  left: calc(var(--panel-reserved-left) + var(--space-20));
 }
 
 .canvas-column .canvas-region:has(+ .table-drawer)[data-panels-right] .region-zoom-controls {
