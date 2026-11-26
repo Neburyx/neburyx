@@ -53,7 +53,8 @@ function LoadFixture({ profile }: { readonly profile: SourceProfile }) {
         { label: `Add ${ADDED_ENTITIES} entities`, run: () => addFixtureEntities(state, profile, principalId) },
         { label: `Displace ${DISPLACED_ENTITIES} entities`, run: () => displaceFixtureEntities(state) },
       ]));
-      registerTable(slots);
+      // the slots outlive this page, so a load after a visit to Explore finds the table already in them
+      if (!slots.view.getState().has('table-toggle')) registerTable(slots);
       registerStandIns(slots);
       registerStandInActions(actions);
       registerStandInTools(tools);
