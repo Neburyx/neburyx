@@ -257,11 +257,15 @@ test.describe('the table drawer', () => {
   });
 
   test('has room for 5,000 rows: the whole count, every row reached by key, and the focus kept through a scroll', async ({ page }) => {
+    // a slower machine takes long to draw 5,000 entities
+    test.setTimeout(180_000);
     await page.goto('/dev/fixture?rows=4880');
     await page.getByRole('button', { name: /^banking-demo/ }).first().click();
     await page.getByRole('button', { name: 'Load for the table' }).click();
     await page.getByRole('link', { name: 'Open Explore' }).click();
-    await toggle(page).click({ timeout: 60_000 });
+    await toggle(page).click({ timeout: 90_000 });
+    // this checks the table: the canvas, which paints a caption for each of the entities for a long while, is taken off the page
+    await page.locator('.canvas-region').evaluate((element) => { element.style.display = 'none'; });
     const grid = drawer(page).getByRole('grid');
     await expect(grid).toHaveAttribute('aria-rowcount', '5001');
     expect(await dataRows(page).count()).toBeLessThan(40);

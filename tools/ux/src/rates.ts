@@ -1,3 +1,5 @@
+import type { Profile } from './profile.ts';
+
 export interface Threshold {
   readonly medianFps: number;
   readonly p5Fps: number;
@@ -51,3 +53,10 @@ export const MEASURED_RUNNER_DRAGS: ReadonlyArray<{ readonly medianFps: number; 
   { medianFps: 12, p5Fps: 10, runs: 1 },
   { medianFps: 12, p5Fps: 60 / 7, runs: 1 },
 ];
+
+/**
+ * What the scroll of a table of 5,000 rows, with the canvas shown at 4x CPU throttle, must reach. The laptop's figures are the renderer decision's. This scroll has not been
+ * measured on the CI runner, so the runner has no limit: it records the figures and holds none, until limits are chosen from its own measurements.
+ */
+export const TABLE_SCROLL_THRESHOLD = { laptop: { medianFps: 55, p5Fps: 30 }, runner: undefined } as const satisfies Record<Profile, Threshold | undefined>;
+

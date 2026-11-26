@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { framesOver, LAYOUT_FRAME_LIMIT_MS, MEASURED_RUNNER_DRAGS, PHYSICS_DRAG_THRESHOLD, shortfalls } from './rates.ts';
+import { framesOver, LAYOUT_FRAME_LIMIT_MS, MEASURED_RUNNER_DRAGS, PHYSICS_DRAG_THRESHOLD, shortfalls, TABLE_SCROLL_THRESHOLD } from './rates.ts';
 
 const FLOOR = { medianFps: 55, p5Fps: 30 };
 
@@ -47,5 +47,16 @@ describe('the frame rates accepted while dragging with Physics on', () => {
     expect(shortfalls([{ medianFps: 15, p5Fps: 60 / 9 }], PHYSICS_DRAG_THRESHOLD.runner)).toHaveLength(1);
     expect(shortfalls([{ medianFps: 20, p5Fps: 15 }], PHYSICS_DRAG_THRESHOLD.laptop)).toHaveLength(2);
     expect(shortfalls([{ medianFps: 60, p5Fps: 30 }], PHYSICS_DRAG_THRESHOLD.laptop)).toEqual([]);
+  });
+});
+
+describe('the frame rates accepted while a table is scrolled', () => {
+  it('are the renderer decision\'s on a laptop, and none on the runner, where the scroll has not been measured', () => {
+    expect(TABLE_SCROLL_THRESHOLD.laptop).toEqual({ medianFps: 55, p5Fps: 30 });
+    expect(TABLE_SCROLL_THRESHOLD.runner).toBeUndefined();
+  });
+
+  it('fail a run below the laptop limits', () => {
+    expect(shortfalls([{ medianFps: 20, p5Fps: 20 }], TABLE_SCROLL_THRESHOLD.laptop)).toHaveLength(2);
   });
 });
