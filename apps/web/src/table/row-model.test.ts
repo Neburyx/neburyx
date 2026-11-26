@@ -134,6 +134,14 @@ describe('the origin of an aggregate', () => {
     ]).toEqual(['Aggregate · 1,200 members · exact', 'Aggregate · ~ 30 members (estimated)', 'Aggregate · ≥ 30 members · lower bound', 'Aggregate · members']);
   });
 
+  it('says one member as one', () => {
+    expect([
+      aggregateOrigin({ value: 1, quality: 'exact', scope: 'x' }),
+      aggregateOrigin({ value: 1, quality: 'estimated', scope: 'x' }),
+      aggregateOrigin({ value: 1, quality: 'lowerBound', scope: 'x' }),
+    ]).toEqual(['Aggregate · 1 member · exact', 'Aggregate · ~ 1 member (estimated)', 'Aggregate · ≥ 1 member · lower bound']);
+  });
+
   it('of a derived relationship names its rule and version, and only the origin when it has none', () => {
     expect(derivedOrigin({ ruleId: 'rule-1', ruleVersion: 3 })).toBe('Rule-derived · rule-1 v3');
     expect(derivedOrigin(undefined)).toBe('Rule-derived');

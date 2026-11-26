@@ -59,13 +59,14 @@ export const relationshipsTab = (count: Shown): string => counted('Relationships
 export function aggregateOrigin(count: Count): string {
   if (count.value === undefined) return 'Aggregate · members';
   const number = formatNumber(count.value);
+  const members = count.value === 1 ? 'member' : 'members';
   switch (count.quality) {
     case 'exact':
-      return `Aggregate · ${number} members · exact`;
+      return `Aggregate · ${number} ${members} · exact`;
     case 'estimated':
-      return `Aggregate · ~ ${number} members (estimated)`;
+      return `Aggregate · ~ ${number} ${members} (estimated)`;
     case 'lowerBound':
-      return `Aggregate · ≥ ${number} members · lower bound`;
+      return `Aggregate · ≥ ${number} ${members} · lower bound`;
     case 'unknown':
       return 'Aggregate · members';
     default: {
