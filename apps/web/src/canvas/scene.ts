@@ -116,6 +116,8 @@ export interface CanvasRenderer {
   zoomBy(factor: number): void;
   /** Pans so the item is at the centre of the canvas, with the zoom and every position as they are; does nothing for a key that is not drawn. */
   centerOn(key: string): void;
+  /** Moves the view by this many screen pixels at the same zoom, over a moment when `animate`; a move still running is stopped where it is. */
+  panBy(delta: { readonly x: number; readonly y: number }, animate: boolean): void;
   /** Where an item is on the page, as the browser's window counts it: an entity's centre, a relationship's midpoint, or with no key the centre of the canvas; undefined when the item is not drawn or nothing is mounted. */
   anchorOf(key: string | undefined): { readonly x: number; readonly y: number } | undefined;
   /** Moves the drawn entities to these places at once, without a drawing of a scene; a drawing leaves the entities named here where they are until `endLive`. Throws when it cannot. */

@@ -745,6 +745,34 @@ describe('zoom and fit in the Cytoscape renderer', () => {
     expect(((box?.y1 ?? 0) + (box?.y2 ?? 0)) / 2 * after + y).toBeCloseTo((core?.height() ?? 0) / 2, 3);
   });
 
+  it('moves the view by the pixels it is told, at the same zoom and with every position as it was', () => {
+    const renderer = sized();
+    renderer.draw(spread(400));
+    renderer.zoomBy(ZOOM_STEP);
+    const before = renderer.inspect().viewport;
+    const positions = new Map(renderer.positions());
+    renderer.panBy({ x: 120, y: -40 }, false);
+    expect(renderer.inspect().viewport).toEqual({ zoom: before.zoom, x: before.x + 120, y: before.y - 40 });
+    expect(renderer.positions()).toEqual(positions);
+  });
+
+  // a drawing with no surface runs no frames, so what an animation arrives at is checked in the browser
+  it('moves over a moment when it is told to, and a later move stops the one that runs', () => {
+    let core: Core | undefined;
+    const renderer = createCytoscapeRenderer({ nextFrame: (callback) => callback(), canvasSize: () => SIZE, onCore: (made) => void (core = made) });
+    renderer.mount(undefined, NO_EVENTS, undefined);
+    renderer.draw(spread(400));
+    const before = renderer.inspect().viewport;
+    renderer.panBy({ x: 500, y: 0 }, true);
+    expect(core?.animated()).toBe(true);
+    expect(renderer.inspect().viewport.x).toBeLessThan(before.x + 500);
+    renderer.panBy({ x: 0, y: 30 }, false);
+    expect(core?.animated()).toBe(false);
+    const stopped = renderer.inspect().viewport;
+    expect(stopped.zoom).toBe(before.zoom);
+    expect(stopped.y).toBeCloseTo(before.y + 30, 3);
+  });
+
   it('does nothing when it is asked to fit with nothing drawn', () => {
     const renderer = sized();
     const before = renderer.inspect().viewport;

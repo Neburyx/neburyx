@@ -237,6 +237,9 @@ const browserFrame = (callback: () => void): void => {
   requestAnimationFrame(callback);
 };
 
+/** How long a pan to a selected item takes. */
+const PAN_MILLISECONDS = 250;
+
 export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}): CanvasRenderer {
   let core: Core | undefined;
   let fitted = false;
@@ -892,6 +895,13 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
       const cy = requireCore();
       const element = cy.getElementById(key);
       if (!element.empty()) cy.center(element);
+    },
+    panBy(delta, animate) {
+      const cy = requireCore();
+      cy.stop();
+      const pan = { x: cy.pan().x + delta.x, y: cy.pan().y + delta.y };
+      if (animate) cy.animate({ pan }, { duration: PAN_MILLISECONDS, easing: 'ease-in-out' });
+      else cy.pan(pan);
     },
     zoomBy(factor) {
       const cy = requireCore();

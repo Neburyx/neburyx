@@ -25,6 +25,7 @@ const row = (at: number): HTMLElement => {
 const marked = (): (string | null)[] => rows().filter((one) => one.getAttribute('aria-selected') === 'true').map((one) => one.getAttribute('aria-rowindex'));
 const tab = (name: RegExp): void => void fireEvent.click(screen.getByRole('tab', { name }));
 const panel = (): HTMLElement => screen.getByRole('tabpanel');
+const frames = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
 const space = (held: object = {}): boolean => fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ', ...held });
 const said = (): string => within(screen.getByRole('region', { name: 'Table' })).getByRole('status').textContent ?? '';
 
@@ -200,6 +201,34 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     act(() => row(0).focus());
     space();
     expect(said()).toBe('link-a from Title n000 to Title n001 selected. 1 selected.');
+  });
+
+  it('asks the canvas to show what a click or a key selects, and nothing for a removal or a selection made elsewhere', async () => {
+    const { state, renderers, nodes } = await workspace(pack);
+    const pans = (): number => renderers.reduce((sum, renderer) => sum + renderer.pans.length, 0);
+    fireEvent.click(row(0));
+    await frames();
+    expect(pans()).toBe(1);
+    fireEvent.click(row(0));
+    await frames();
+    expect(pans()).toBe(2);
+    act(() => row(1).focus());
+    space({ shiftKey: true });
+    await frames();
+    expect(pans()).toBe(3);
+    space({ shiftKey: true });
+    fireEvent.click(row(0), { metaKey: true });
+    press(state, (current) => current.presentation.select([nodes[2] ?? '']));
+    await frames();
+    expect(pans()).toBe(3);
+  });
+
+  it('shows only the later of two selections made before the canvas looked', async () => {
+    const { renderers } = await workspace(pack);
+    fireEvent.click(row(0));
+    fireEvent.click(row(1));
+    await frames();
+    expect(renderers.reduce((sum, renderer) => sum + renderer.pans.length, 0)).toBe(1);
   });
 });
 

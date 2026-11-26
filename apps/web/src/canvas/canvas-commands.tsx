@@ -14,6 +14,8 @@ export interface CanvasCommands {
   readonly viewport: () => Viewport;
   /** Pans so an item is at the centre of the canvas; the zoom and every position stay. */
   readonly centerOn: (key: string) => void;
+  /** See `CanvasRenderer.panBy`. */
+  readonly panBy: CanvasRenderer['panBy'];
   /** Where an item is on the page; see `CanvasRenderer.anchorOf`. */
   readonly anchorOf: (key: string | undefined) => { readonly x: number; readonly y: number } | undefined;
   /** The drawn view as a PNG; see `CanvasRenderer.snapshot`. A failure rejects, and is the caller's to report, not the canvas's. */
@@ -43,7 +45,7 @@ function createCanvasCommandsHandle(): CanvasCommandsHandle {
           onFailure();
         }
       };
-      const commands: CanvasCommands = { fit: () => guarded(() => renderer.fit()), zoomBy: (factor) => guarded(() => renderer.zoomBy(factor)), layout: () => guarded(layout), centerOn: (key) => guarded(() => renderer.centerOn(key)), viewport: () => renderer.viewport(), anchorOf: (key) => renderer.anchorOf(key), snapshot: (bounds) => renderer.snapshot(bounds), capture };
+      const commands: CanvasCommands = { fit: () => guarded(() => renderer.fit()), zoomBy: (factor) => guarded(() => renderer.zoomBy(factor)), layout: () => guarded(layout), centerOn: (key) => guarded(() => renderer.centerOn(key)), panBy: (delta, animate) => guarded(() => renderer.panBy(delta, animate)), viewport: () => renderer.viewport(), anchorOf: (key) => renderer.anchorOf(key), snapshot: (bounds) => renderer.snapshot(bounds), capture };
       store.setState(commands);
       return () => {
         if (store.getState() === commands) store.setState(undefined);

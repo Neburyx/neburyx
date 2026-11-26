@@ -119,6 +119,7 @@ export interface StubRenderer extends CanvasRenderer {
   readonly restores: Array<Viewport | undefined>;
   readonly zooms: number[];
   readonly centered: string[];
+  readonly pans: { x: number; y: number; animate: boolean }[];
   readonly shown: Viewport[];
   /** The positions given to `placeLive`, in order, and how many times `endLive` was called. */
   readonly lives: Array<ReadonlyMap<string, { x: number; y: number }>>;
@@ -153,6 +154,7 @@ function stubRenderer(options: StubOptions = {}): StubRenderer {
     restores: [],
     zooms: [],
     centered: [],
+    pans: [],
     shown: [],
     fits: 0,
     lives: [],
@@ -196,6 +198,10 @@ function stubRenderer(options: StubOptions = {}): StubRenderer {
     centerOn(key) {
       if (options.failCommands === true) throw new Error('cannot centre');
       stub.centered.push(key);
+    },
+    panBy(delta, animate) {
+      if (options.failCommands === true) throw new Error('cannot pan');
+      stub.pans.push({ ...delta, animate });
     },
     zoomBy(factor) {
       if (options.failCommands === true) throw new Error('cannot zoom');

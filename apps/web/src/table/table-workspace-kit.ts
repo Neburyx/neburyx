@@ -26,11 +26,12 @@ export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], ed
   const state = createClientState();
   loadGraph(state, nodes, edges);
   const slots = createSlotRegistry();
+  const factory = stubFactory();
   registerBuiltInSlots(slots);
   registerTable(slots);
-  renderApp('/explore', client, state, slots, stubFactory().create, undefined, undefined, undefined, undefined, builtInKeyBindings(platform));
+  renderApp('/explore', client, state, slots, factory.create, undefined, undefined, undefined, undefined, builtInKeyBindings(platform));
   await settle();
-  return { state, calls, client };
+  return { state, calls, client, renderers: factory.made };
 }
 
 export const settle = async (): Promise<void> => {
