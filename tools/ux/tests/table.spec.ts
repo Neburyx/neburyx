@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { boxOf, expectBox, styleOf, type Box } from './support/regions.ts';
-import { canvasOf, openSample, tabTo } from './support/workspace.ts';
+import { announcement, apartFromInspector, canvasOf, openSample, openWithDraft, tabTo } from './support/workspace.ts';
 
 const RAIL = 56;
 const HEADER = 48;
@@ -14,7 +14,7 @@ function size(page: Page): { readonly width: number; readonly height: number } {
 }
 
 const toggle = (page: Page): Locator => page.locator('.table-toggle');
-const drawer = (page: Page): Locator => page.getByRole('region', { name: 'Table' });
+const drawer = (page: Page): Locator => page.getByRole('region', { name: 'Table', exact: true });
 const dataRows = (page: Page): Locator => drawer(page).locator('[role="row"][data-row]');
 
 async function openTable(page: Page, query = '?dock=none'): Promise<void> {
@@ -25,12 +25,27 @@ async function openTable(page: Page, query = '?dock=none'): Promise<void> {
 
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
+const drawn = async (page: Page): Promise<number> => Number(await canvasOf(page).getAttribute('data-drawn-entities'));
+const listed = async (page: Page): Promise<number> => Number(await drawer(page).getByRole('grid').getAttribute('aria-rowcount')) - 1;
+
 /** None of the named boxes covers another. */
 async function expectApart(page: Page, named: Readonly<Record<string, Locator>>): Promise<void> {
   const boxes = await Promise.all(Object.entries(named).map(async ([name, region]) => [name, await boxOf(region)] as const));
   for (const [at, [name, box]] of boxes.entries()) {
     for (const [other, otherBox] of boxes.slice(at + 1)) expect(overlaps(box, otherBox), `${name} ${JSON.stringify(box)} covers ${other} ${JSON.stringify(otherBox)}`).toBe(false);
   }
+}
+
+/** The real app on a saved view of three entities, with the Assistant answered as available, the table and then the Assistant open. */
+async function openAssistantBeside(page: Page): Promise<void> {
+  await page.context().route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: { ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } } }));
+  await page.context().route((url) => /^\/v1\/assistant\/investigations\/[^/]+\/thread$/.test(url.pathname), (route) => route.fulfill({ json: { turns: [], earlierTurns: 0, previousThreadClearedAt: null } }));
+  await openWithDraft(page, ['AC-1', 'AC-2', 'AC-3'], (index) => ({ x: -index * 220, y: index * 110 }));
+  await page.reload();
+  await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '3');
+  await toggle(page).click();
+  await page.getByRole('banner', { name: 'Investigation' }).getByRole('button', { name: 'Assistant' }).click();
+  await expect(page.locator('.assistant-panel')).toBeVisible();
 }
 
 /** The height the frames give the drawer at each window height. */
@@ -79,33 +94,81 @@ test.describe('the table drawer', () => {
     expect((await styleOf(drawer(page).getByRole('tab', { selected: true }), ['color', 'font-weight']))).toEqual({ color: 'rgb(82, 100, 167)', 'font-weight': '600' });
   });
 
-  test('lists what the canvas draws through a type filter, hiding and focus, and asks the server nothing', async ({ page }) => {
-    await openSample(page, '?dock=none');
+  test('lists what the canvas draws through a type filter, the time window, hiding, focus and a collapsed group, and asks the server nothing', async ({ page }) => {
+    await openSample(page, '?dock=none&times=on');
     await page.waitForLoadState('networkidle');
     const asked: string[] = [];
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname.startsWith('/v1')) asked.push(request.url());
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith('/v1')) asked.push(`${request.method()} ${pathname}`);
     });
     await toggle(page).click();
-    const drawn = async (): Promise<number> => Number(await canvasOf(page).getAttribute('data-drawn-entities'));
-    const listed = async (): Promise<number> => (await drawer(page).getByRole('grid').getAttribute('aria-rowcount').then(Number)) - 1;
-    expect(await listed()).toBe(await drawn());
+    expect(await listed(page)).toBe(await drawn(page));
     await drawer(page).locator('.table-body').evaluate((element) => element.scrollTo(0, 400));
+
     await page.getByRole('button', { name: 'Filters', exact: true }).click();
-    const chip = page.getByRole('complementary', { name: 'Filters' }).getByRole('button', { pressed: true }).first();
-    await chip.click();
-    await expect.poll(listed).toBe(await drawn());
-    await page.getByRole('button', { name: 'Reset', exact: true }).click();
-    await expect.poll(listed).toBe(10);
+    const filters = page.getByRole('complementary', { name: 'Filters' });
+    await filters.getByRole('button', { pressed: true }).first().click();
+    await expect.poll(() => drawn(page)).toBeLessThan(10);
+    await expect.poll(() => listed(page)).toBe(await drawn(page));
+    await filters.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect.poll(() => listed(page)).toBe(10);
+
+    await filters.getByRole('combobox', { name: 'seenAt · UTC' }).selectOption('Dates (UTC)');
+    await filters.getByRole('textbox', { name: 'From (UTC date)' }).fill('2026-10-01');
+    await filters.getByRole('textbox', { name: 'To (UTC date)' }).fill('2026-10-31');
+    await expect.poll(() => drawn(page)).toBe(9);
+    await expect.poll(() => listed(page)).toBe(9);
+    await filters.getByRole('button', { name: 'Reset time window' }).click();
+    await expect.poll(() => listed(page)).toBe(10);
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
+
+    await canvasOf(page).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('f');
+    await expect.poll(() => drawn(page)).toBeLessThan(10);
+    await expect.poll(() => listed(page)).toBe(await drawn(page));
+    await page.getByRole('button', { name: 'Leave focus' }).click();
+    await expect.poll(() => listed(page)).toBe(10);
+
+    // the members of a collapsed group are drawn as their group and stay rows
+    await page.getByRole('button', { name: 'Group loaded nodes' }).click();
+    await page.locator('.group-panel').getByRole('radio', { name: 'Entity type' }).click();
+    await page.locator('.group-panel').getByRole('button', { name: 'Collapse all' }).click();
+    await expect.poll(() => drawn(page)).toBe(0);
+    expect(await listed(page)).toBe(10);
+    await page.locator('.group-panel').getByRole('button', { name: 'Ungroup all' }).click();
+    await page.keyboard.press('Escape');
+
     await canvasOf(page).focus();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('Delete');
     await expect(drawer(page).getByText('No rows: every loaded entity is hidden on the canvas.')).toBeVisible();
     await drawer(page).getByRole('button', { name: /^Show \d+$/ }).click();
-    await expect.poll(listed).toBe(await drawn());
+    await expect.poll(() => listed(page)).toBe(await drawn(page));
     await toggle(page).click();
     await expect(drawer(page)).toHaveCount(0);
-    expect(asked).toEqual([]);
+    expect(apartFromInspector(asked)).toEqual([]);
+  });
+
+  test('lists the view again under the mask, with none of the plain value, and turns it back', async ({ page }) => {
+    await page.goto('/banking-demo/entity/customer/pii-1');
+    await expect(page).toHaveURL(/\/explore\/[0-9a-f-]{36}$/);
+    await toggle(page).click();
+    await expect.poll(() => listed(page)).toBe(await drawn(page));
+    await expect(drawer(page).getByText('Ana Silva').first()).toBeVisible();
+    await canvasOf(page).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    const inspector = page.getByRole('complementary', { name: 'Inspector' });
+    await inspector.getByRole('tab', { name: 'Properties' }).click();
+    await inspector.getByRole('switch', { name: 'Mask sensitive values' }).click();
+    await expect(drawer(page).getByText('A••• S•••').first()).toBeVisible();
+    await expect(page.getByText('Ana Silva')).toHaveCount(0);
+    await expect.poll(() => listed(page)).toBe(await drawn(page));
+    await inspector.getByRole('switch', { name: 'Mask sensitive values' }).click();
+    await expect(drawer(page).getByText('Ana Silva').first()).toBeVisible();
   });
 
   test('stands the empty states where the frames draw them under the headings', async ({ page }) => {
@@ -157,8 +220,11 @@ test.describe('the table drawer', () => {
     expect(box.width).toBeLessThan(width - RAIL);
     const body = drawer(page).locator('.table-body');
     const sideways = box.width < 1251;
-    await expect(body).toHaveAttribute('data-sideways', sideways ? '' : /.*/, { timeout: sideways ? 5000 : 1 }).catch(() => expect(sideways).toBe(false));
-    if (!sideways) return;
+    if (!sideways) {
+      await expect(body).not.toHaveAttribute('data-sideways');
+      return;
+    }
+    await expect(body).toHaveAttribute('data-sideways', '');
     const last = dataRows(page).first().locator('.table-cell-inspect');
     const first = dataRows(page).first().getByRole('rowheader');
     for (const left of [0, 600]) {
@@ -188,3 +254,88 @@ test.describe('the table drawer', () => {
     expect(await dataRows(page).count()).toBeLessThan(40);
   });
 });
+
+const DRAWER = 332;
+const TOGGLE_HEIGHT = 36;
+
+/** The drawer's widths beside each dock, and the height of the zoom controls beside two panels. Each dock keeps its own width. */
+const FRAMES = [
+  { width: 1440, besidePanels: 516, compare: 752, evidence: 1032 },
+  { width: 1280, besidePanels: 472, compare: 612, evidence: 872 },
+] as const;
+
+for (const frame of FRAMES) {
+  test.describe(`panels and docks beside the drawer at ${frame.width} by 900`, () => {
+    test.use({ viewport: { width: frame.width, height: 900 } });
+    const top = 900 - DRAWER;
+    const panelBottom = top - EDGE;
+    const bottomOf = async (locator: Locator): Promise<number> => {
+      const box = await boxOf(locator);
+      return box.y + box.height;
+    };
+
+    test('Filters on the left and the inspector on the right', async ({ page }) => {
+      await openTable(page);
+      await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await canvasOf(page).focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      const filters = page.getByRole('complementary', { name: 'Filters' });
+      const inspector = page.getByRole('complementary', { name: 'Inspector' });
+      await expect(inspector).toBeVisible();
+      await expectBox('drawer', drawer(page), { x: RAIL, y: top, width: frame.width - RAIL, height: DRAWER });
+      await expect.poll(() => bottomOf(filters)).toBeLessThanOrEqual(panelBottom + 0.5);
+      await expectBox('Filters', filters, { width: 300 });
+      await expectBox('inspector', inspector, { width: 320 });
+      await expect.poll(() => bottomOf(inspector)).toBeLessThanOrEqual(panelBottom + 0.5);
+      await expect.poll(async () => (await boxOf(toggle(page))).x).toBeCloseTo((await boxOf(filters)).x + 300 + EDGE, 0);
+      await expectBox('table toggle', toggle(page), { y: panelBottom - TOGGLE_HEIGHT });
+      const zoom = page.locator('.region-zoom-controls');
+      await expect.poll(async () => (await boxOf(zoom)).y).toBeCloseTo(frame.besidePanels, 0);
+      const box = await boxOf(zoom);
+      expect(box.x + box.width).toBeCloseTo((await boxOf(inspector)).x - EDGE, 0);
+      await expectApart(page, { filters, inspector, toggles: page.locator('.region-toggles'), zoom, drawer: drawer(page) });
+    });
+
+    test('the Assistant on the right', async ({ page }) => {
+      await openAssistantBeside(page);
+      const assistant = page.locator('.assistant-panel');
+      const floating = page.locator('.floating-panel:has(.assistant-panel)');
+      await expectBox('drawer', drawer(page), { x: RAIL, y: top, width: frame.width - RAIL, height: DRAWER });
+      await expectBox('Assistant', floating, { width: 380 });
+      await expect.poll(() => bottomOf(floating)).toBeCloseTo(panelBottom, 0);
+      await expect.poll(() => bottomOf(assistant)).toBeLessThanOrEqual(panelBottom + 0.5);
+      await expect(assistant.getByRole('textbox')).toBeInViewport({ ratio: 1 });
+      expect(await bottomOf(assistant.getByRole('textbox')), 'the composer stays above the drawer').toBeLessThan(panelBottom);
+      await expectBox('table toggle', toggle(page), { x: RAIL + EDGE, y: panelBottom - TOGGLE_HEIGHT });
+      const zoom = page.locator('.region-zoom-controls');
+      await expectBox('zoom controls', zoom, { y: panelBottom - TOGGLE_HEIGHT });
+      const box = await boxOf(zoom);
+      expect(box.x + box.width).toBeCloseTo((await boxOf(floating)).x - EDGE, 0);
+      await expectApart(page, { assistant, toggles: page.locator('.region-toggles'), zoom, drawer: drawer(page) });
+    });
+
+    for (const dock of ['evidence', 'compare'] as const) {
+      test(`the ${dock} dock as a full-height column, the drawer narrowed beside it`, async ({ page }) => {
+        await openSample(page, `?${dock}=on`);
+        await toggle(page).click();
+        await canvasOf(page).focus();
+        if (dock === 'compare') {
+          await page.keyboard.press('ControlOrMeta+a');
+          await page.getByRole('toolbar', { name: 'Selection actions' }).getByRole('button', { name: /^Compare/ }).click();
+        } else {
+          await page.keyboard.press('Enter');
+          for (let step = 0; step < 40 && !((await announcement(page).textContent()) ?? '').startsWith('HAS_LINE'); step += 1) await page.keyboard.press('Tab');
+          await page.keyboard.press('Space');
+        }
+        const panel = page.getByRole('complementary', { name: dock === 'compare' ? 'Compare' : 'Relationship evidence' });
+        await expect(panel).toBeVisible();
+        await expect.poll(async () => (await boxOf(drawer(page))).width).toBeCloseTo(frame[dock], 0);
+        await expectBox('drawer', drawer(page), { x: RAIL, y: top, height: DRAWER });
+        await expectBox('dock', page.locator('.panel-dock'), { x: RAIL + frame[dock], y: HEADER, width: frame.width - RAIL - frame[dock], height: 900 - HEADER });
+        await expectApart(page, { dock: page.locator('.panel-dock'), toggles: page.locator('.region-toggles'), zoom: page.locator('.region-zoom-controls'), drawer: drawer(page) });
+      });
+    }
+  });
+}
+
