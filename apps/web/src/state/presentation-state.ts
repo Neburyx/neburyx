@@ -27,7 +27,7 @@ export const POINTER_TOOLS = ['select', 'pan', 'box'] as const;
 
 export type PointerTool = (typeof POINTER_TOOLS)[number];
 
-export type MenuTargetKind = 'node' | 'relationship' | 'canvas';
+export type MenuTargetKind = 'node' | 'relationship' | 'canvas' | 'table-entity' | 'table-relationship';
 
 /** The context menu that is open: what it is about, and the pointer's position in the browser window when it opened. Not saved with a view. */
 export interface OpenMenu {
@@ -49,6 +49,14 @@ export type SearchTab = 'canvas' | 'source';
 export type TableTab = 'entities' | 'relationships';
 
 export type TableDensity = 'comfortable' | 'compact';
+
+/** The Relationships tab narrowed to the relationships of one entity. `name` is the entity's title as last shown, with the mask setting it was read under; `gone` says the entity stopped being shown, and `told` that this was said. */
+export interface TableDrill {
+  readonly entity: string;
+  readonly name: { readonly text: string; readonly mask: boolean } | undefined;
+  readonly gone: boolean;
+  readonly told: boolean;
+}
 
 /** The columns of each tab of the table that were turned on or off in its Columns menu, by column ID; a column not named shows as its default. */
 export type TableColumnChoices = Readonly<Record<TableTab, Readonly<Record<string, boolean>>>>;
@@ -196,6 +204,8 @@ export interface PresentationState {
   readonly tableColumnsOpen: boolean;
   readonly tableColumns: TableColumnChoices;
   readonly tableDensity: TableDensity;
+  /** Not saved with a view, kept while the drawer is closed, and dropped when another investigation or source takes the place. */
+  readonly tableDrill: TableDrill | undefined;
   /** The Search panel is open, and which of its tabs was last used. Not saved with a view, and kept when another source is bound. */
   readonly searchOpen: boolean;
   readonly searchTab: SearchTab;
@@ -276,6 +286,7 @@ export const INITIAL_PRESENTATION: PresentationState = {
   tableColumnsOpen: false,
   tableColumns: { entities: {}, relationships: {} },
   tableDensity: 'comfortable',
+  tableDrill: undefined,
   searchOpen: false,
   searchTab: 'canvas',
   searchFocus: 0,
@@ -368,6 +379,7 @@ export interface PresentationActions {
   setTableColumnsOpen(open: boolean): void;
   setTableColumn(tab: TableTab, column: string, shown: boolean): void;
   setTableDensity(density: TableDensity): void;
+  setTableDrill(drill: TableDrill | undefined): void;
   setSearchOpen(open: boolean): void;
   setSearchTab(tab: SearchTab): void;
   /** Opens the Search panel, or asks an open one to focus its box again. */
@@ -747,6 +759,9 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       if (current[tab][column] === shown) return;
       store.setState({ ...store.getState(), tableColumns: { ...current, [tab]: { ...current[tab], [column]: shown } } });
     },
+    setTableDrill(tableDrill) {
+      store.setState({ ...store.getState(), tableDrill });
+    },
     setTableDensity(tableDensity) {
       if (store.getState().tableDensity === tableDensity) return;
       store.setState({ ...store.getState(), tableDensity });
@@ -855,7 +870,7 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       return { layout, layoutDirection, physics, selection, positions, pins, hidden, groups, typeFilter, neighborhoodFocus, focusReturn, viewport };
     },
     restore(snapshot) {
-      store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false });
+      store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false, tableDrill: undefined });
     },
     reset() {
       const { tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, mappedTypes } = store.getState();

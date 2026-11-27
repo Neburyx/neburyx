@@ -226,7 +226,7 @@ export function ContextMenu() {
             <p className="menu-header-title" id={headingId}>
               {header.title}
             </p>
-            <p className="menu-header-detail">{header.detail}</p>
+            {header.detail === undefined ? null : <p className="menu-header-detail">{header.detail}</p>}
           </div>
         )}
         {listed.map((item, at) => {

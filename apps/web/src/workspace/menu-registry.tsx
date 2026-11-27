@@ -14,6 +14,8 @@ export const MENU_GROUP = {
   canvas: { view: 10, grouping: 20, layoutAndLegend: 30, export: 40 },
   node: { expand: 10, paths: 20, selection: 30, copy: 40 },
   relationship: { explain: 10, endpoints: 20, visibility: 30, copy: 40 },
+  'table-entity': { open: 10, inspect: 20 },
+  'table-relationship': { open: 10, inspect: 20 },
 } as const;
 
 export const MENU_ORDER = {
@@ -36,6 +38,8 @@ export const MENU_ORDER = {
     copyProperties: 20,
     openSourceRecord: 30,
   },
+  'table-entity': { showRelationships: 10, inspect: 10 },
+  'table-relationship': { openFrom: 10, openTo: 20, inspect: 10 },
   relationship: { explain: 10, viewSupportingRecords: 20, highlightEndpoints: 10, selectBothEndpoints: 20, findPathsBetween: 30, hideThis: 10, hideAllOfType: 20, showOnlyType: 30, copyRelationshipId: 10, copyProperties: 20, openSourceRecord: 30 },
 } as const;
 

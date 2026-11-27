@@ -6,16 +6,17 @@ import { isNotReadEdge, isNotReadNode, isUnmappedEdge, isUnmappedNode, NO_LONGER
 import type { LoadedGraph } from '../state/loaded-graph.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import type { OpenMenu } from '../state/presentation-state.js';
+import { entityRows, relationshipRows } from '../table/row-model.js';
 
 export interface MenuHeader {
   readonly title: string;
-  readonly detail: string;
+  readonly detail?: string;
 }
 
 /** What a stored relationship is called where the canvas draws no word for it. */
 const STORED_ORIGIN = 'sourced';
 
-/** The header of the menu of an entity (its ref, then its type and state) or of a relationship (its type, count and origin, then its endpoints by display title and, when it is derived, its rule); none for the canvas, and none for an item that is not loaded. */
+/** The header of the menu of an entity (its ref, then its type and state) or of a relationship (its type, count and origin, then its endpoints by display title and, when it is derived, its rule); a row menu of the table has one line; none for the canvas, and none for an item that is not loaded. */
 export function menuHeader(open: OpenMenu, graph: LoadedGraph, profile: SourceProfile | undefined): MenuHeader | undefined {
   if (open.kind === 'node') {
     const node = graph.nodes.find((candidate) => elementKey(candidate.ref) === open.key);
@@ -43,6 +44,17 @@ export function menuHeader(open: OpenMenu, graph: LoadedGraph, profile: SourcePr
     const observed = 'aggregate' in edge.ref && edge.observedFirst !== undefined ? ` · first ${edge.observedFirst} · last ${edge.observedLast ?? edge.observedFirst}` : '';
     const rule = edge.semantics === 'derived' && edge.derivation !== undefined ? ` · ${edge.derivation.ruleId} v${edge.derivation.ruleVersion}` : '';
     return { title, detail: `${ends}${observed}${rule}` };
+  }
+  // a row menu of the table is headed by what its row shows: the entity's name, or the relationship's type
+  if (open.kind === 'table-entity') {
+    const node = graph.nodes.find((candidate) => elementKey(candidate.ref) === open.key);
+    const [row] = node === undefined ? [] : entityRows([node], [], profile);
+    return row === undefined ? undefined : { title: row.title.text };
+  }
+  if (open.kind === 'table-relationship') {
+    const edge = graph.edges.find((candidate) => edgeKey(candidate.ref) === open.key);
+    const [row] = edge === undefined ? [] : relationshipRows([edge], graph.nodes, profile);
+    return row === undefined ? undefined : { title: row.name };
   }
   return undefined;
 }
