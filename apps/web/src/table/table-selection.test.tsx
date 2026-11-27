@@ -331,7 +331,8 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
   it('inspects from a cell, over a selection of several, and leaves the focus where it is for a plain click', async () => {
     const { state, nodes } = await workspace(pack);
     press(state, (current) => current.presentation.select([nodes[0] ?? '', nodes[2] ?? '']));
-    const cell = within(row(1)).getByRole('rowheader');
+    // not the name's cell: Enter there follows the name's link
+    const cell = within(row(1)).getAllByRole('gridcell')[0] as HTMLElement;
     act(() => cell.focus());
     fireEvent.click(row(1));
     await frames();

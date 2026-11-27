@@ -109,7 +109,7 @@ registerBuiltInMenuItems(menus);
 registerGroupMenuItems(menus);
 const selectionActions = createSelectionActionRegistry();
 const { evidence } = bindBuiltInEvidence(state, panels, inspector, menus);
-registerTable(slots, { inspector, evidence });
+registerTable(slots, { inspector, evidence }, menus);
 bindPatternsPanel(state, panels, evidence);
 bindPathsPanel(state, panels, evidence);
 bindAskPanel(state, panels);

@@ -1,19 +1,20 @@
 import { useMemo, type RefObject } from 'react';
 import type { GraphEdge, SourceProfile } from '@neburyx/contracts';
-import { InspectButton, ObservedTime, PropertyValue, Value } from './cells.js';
+import { InspectButton, ObservedTime, PropertyValue } from './cells.js';
 import { COLUMN_COPY } from './column-copy.js';
 import type { ColumnSpec } from './columns.js';
-import { inspectName, TABLE_COPY } from './copy.js';
+import { inspectName, openInEntities, TABLE_COPY } from './copy.js';
 import { isNumericColumn, relationshipPropertyCell, relationshipRowsOf } from './property-cells.js';
 import type { RelationshipRow } from './row-model.js';
 import type { Column } from './row-table.js';
 import { SelectableTable } from './selectable-table.js';
 import { relationshipName } from './selected-rows.js';
+import { NameLink } from './table-link.js';
 
 const COLUMNS: readonly Column<RelationshipRow>[] = [
   { id: 'relationship', header: TABLE_COPY.relationship, names: true, cell: (row) => <span className="table-value">{row.name}</span> },
-  { id: 'from', header: TABLE_COPY.from, className: 'table-cell-end', cell: (row) => <Value value={row.from} /> },
-  { id: 'to', header: TABLE_COPY.to, className: 'table-cell-end', cell: (row) => <Value value={row.to} /> },
+  { id: 'from', header: TABLE_COPY.from, className: 'table-cell-end', cell: (row) => <NameLink value={row.from} item={row.fromKey} step="open" tip={openInEntities(row.from.text)} /> },
+  { id: 'to', header: TABLE_COPY.to, className: 'table-cell-end', cell: (row) => <NameLink value={row.to} item={row.toKey} step="open" tip={openInEntities(row.to.text)} /> },
   { id: 'origin', header: TABLE_COPY.origin, className: 'table-cell-muted', cell: (row) => row.origin },
   { id: 'lastObserved', header: TABLE_COPY.lastObserved, className: 'table-cell-time', cell: (row) => <ObservedTime instant={row.lastObserved} /> },
 ];

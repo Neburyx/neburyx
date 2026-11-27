@@ -36,11 +36,12 @@ export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], ed
   registerBuiltInSlots(slots);
   const panels = createPanelRegistryFor(state);
   const { inspector } = bindBuiltInInspector(state, panels);
-  const { evidence } = bindBuiltInEvidence(state, panels, inspector, createMenuRegistry());
-  registerTable(slots, { inspector, evidence });
+  const menus = createMenuRegistry();
+  const { evidence } = bindBuiltInEvidence(state, panels, inspector, menus);
+  registerTable(slots, { inspector, evidence }, menus);
   const tools = createToolRegistry();
   registerTableTool(tools, state);
-  renderApp('/explore', client, state, slots, factory.create, undefined, tools, undefined, panels, builtInKeyBindings(platform), undefined, evidence);
+  renderApp('/explore', client, state, slots, factory.create, undefined, tools, menus, panels, builtInKeyBindings(platform), undefined, evidence);
   await settle();
   return { state, calls, client, renderers: factory.made, inspector, evidence };
 }

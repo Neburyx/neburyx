@@ -37,6 +37,10 @@ export const TABLE_COPY = {
   dismissName: 'Dismiss the note',
   showRelationships: 'Show relationships',
   showAll: 'Show all relationships ×',
+  inspectItem: 'Inspect',
+  enterHint: '↵',
+  unnamedEntity: 'The entity',
+  dismissGoneName: 'Dismiss the note about the entity',
 } as const;
 
 /** The tab strip's status while items are selected; `notListed` counts the selected items the active tab has no row for. */

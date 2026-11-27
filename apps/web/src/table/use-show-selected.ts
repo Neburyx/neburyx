@@ -11,7 +11,7 @@ const reducedMotion = (): boolean => typeof window.matchMedia === 'function' && 
  * Asks the canvas to show an item the table has just selected. It looks two frames later, when what the selection opens (the inspector, the selection bar) is on the page and can cover the item.
  * A pan holds for the selection it was asked with: when that changes, a waiting pan is dropped and a running one stops, so neither can land after a later change.
  */
-export function useShowSelected(): (key: string) => void {
+export function useShowSelected(): (key: string, centre?: boolean) => void {
   const commands = useCanvasCommands();
   const state = useClientState();
   const latest = useRef(commands);
@@ -32,7 +32,7 @@ export function useShowSelected(): (key: string) => void {
       cancelAnimationFrame(waiting.current);
     };
   }, [state]);
-  return useCallback((key) => {
+  return useCallback((key, centre) => {
     cancelAnimationFrame(waiting.current);
     asked.current = state.presentation.view.getState().selection;
     const look = (): void => {
@@ -41,7 +41,7 @@ export function useShowSelected(): (key: string) => void {
       // an item a collapsed group keeps off the drawing is shown by what stands for it
       const item = latest.current?.boxOf(state.presentation.view.getState().standIns.get(key) ?? key);
       if (region === null || item === undefined) return;
-      const delta = panToShow(item, region.getBoundingClientRect(), coversOf(region));
+      const delta = panToShow(item, region.getBoundingClientRect(), coversOf(region), centre);
       if (delta !== undefined) latest.current?.panBy(delta, !reducedMotion());
     };
     waiting.current = requestAnimationFrame(() => {

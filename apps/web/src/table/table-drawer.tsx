@@ -3,7 +3,7 @@ import { useProfile } from '../canvas/profile-context.js';
 import { panelId, tabId, TabList } from '../patterns/builder/tabs.js';
 import { useClientState, useLoadedGraph } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
-import { entitiesTab, relationshipsTab, selectionStatus, TABLE_COPY } from './copy.js';
+import { entitiesTab, noRelationshipOf, relationshipsTab, selectionStatus, TABLE_COPY } from './copy.js';
 import { useBoundSourceName } from '../shell/use-current-source.js';
 import { shownColumns } from './columns.js';
 import { ColumnsMenu } from './columns-menu.js';
@@ -13,7 +13,10 @@ import { loadedNeighborCounts } from './neighbor-count.js';
 import { entityPropertyColumns, relationshipPropertyColumns } from './property-columns.js';
 import { RelationshipTable, type RelationshipColumnsContext } from './relationship-table.js';
 import { entityRows, relationshipRows, type EntityRow, type RelationshipRow } from './row-model.js';
-import { SelectionAnnouncer } from './selection-announcer.js';
+import { SelectionAnnouncer, type Announcer } from './selection-announcer.js';
+import { DrillBar, GoneBar } from './drill-bar.js';
+import { DrillWatch } from './drill-watch.js';
+import { useTableDrill } from './use-table-drill.js';
 import { notListed, rowNames } from './selected-rows.js';
 import { NoteBar } from './note-bar.js';
 import { RowNoteContext, ShowRowContext, type ShowRow } from './row-openers.js';
@@ -56,10 +59,13 @@ function OpenDrawer() {
     { id: 'entities', label: entitiesTab(unready ?? shown.nodes.length) },
     { id: 'relationships', label: relationshipsTab(unready ?? shown.edges.length) },
   ];
-  const listed = tab === 'entities' ? rows.length : links.length;
+  const announcer = useRef<Announcer>(null);
+  const showRow = useRef<ShowRow>(undefined);
+  const drill = useTableDrill({ ready: phase.kind === 'ready', tab, rows, links, drawer, scroller, showRow, announcer });
+  const listed = tab === 'entities' ? rows.length : drill.listed.length;
   const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
   const names = useMemo(() => rowNames(rows, links), [rows, links]);
-  const synced = selection.size === 0 ? TABLE_COPY.synced : selectionStatus(selection.size, notListed(selection, tab === 'entities' ? rows : links));
+  const synced = selection.size === 0 ? TABLE_COPY.synced : selectionStatus(selection.size, notListed(selection, tab === 'entities' ? rows : drill.listed));
   // a control of the empty table goes away with what it undid, so the focus is moved to what took its place
   const acted = useRef(false);
   useLayoutEffect(() => {
@@ -70,7 +76,6 @@ function OpenDrawer() {
     next?.focus();
   });
   const note = useRowNote(selection);
-  const showRow = useRef<ShowRow>(undefined);
   // the bar takes height from the list, which must not take the row it is about out of view
   useLayoutEffect(() => {
     const [about] = state.presentation.view.getState().selection;
@@ -104,8 +109,10 @@ function OpenDrawer() {
           <span aria-hidden="true">⌄</span>
         </button>
       </div>
+      {tab !== 'relationships' || drill.bar === undefined ? null : <DrillBar name={drill.bar.name} listed={drill.listed.length} total={links.length} onBack={drill.bar.back} onShowAll={drill.bar.showAll} />}
+      {tab !== 'relationships' || drill.gone === undefined ? null : <GoneBar name={drill.gone.name} total={links.length} onDismiss={drill.gone.dismiss} />}
       {note.said === '' ? null : <NoteBar note={note.said} onDismiss={dismissNote} />}
-      <SelectionAnnouncer within={drawer} nameOf={(key) => names.get(key)} />
+      <SelectionAnnouncer ref={announcer} within={drawer} nameOf={(key) => names.get(key)} />
       <p className="visually-hidden table-note" role="status">
         {note.said}
       </p>
@@ -116,12 +123,16 @@ function OpenDrawer() {
             {tab === 'entities' ? (
               <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} shown={entityShown} compact={compact} context={entityContext} />
             ) : (
-              <RelationshipTable rows={phase.kind === 'ready' ? links : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} shown={relationshipShown} compact={compact} context={relationshipContext} />
+              <RelationshipTable rows={phase.kind === 'ready' ? drill.listed : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} shown={relationshipShown} compact={compact} context={relationshipContext} />
             )}
           </RowNoteContext>
         </ShowRowContext>
         {phase.kind !== 'ready' ? (
           <UnreadView phase={phase} shown={tab === 'entities' ? entityShown : relationshipShown} />
+        ) : tab === 'relationships' && drill.noneOf !== undefined ? (
+          <div className="table-empty table-empty-drill">
+            <p className="table-empty-text">{noRelationshipOf(drill.noneOf)}</p>
+          </div>
         ) : listed === 0 ? (
           <EmptyView items={tab === 'entities' ? 'entity' : 'relationship'} onAct={() => { acted.current = true; }} />
         ) : null}
@@ -133,6 +144,13 @@ function OpenDrawer() {
 }
 
 export function TableDrawer() {
-  const open = useStoreSelector(useClientState().presentation.view, (current) => current.tableOpen);
-  return open ? <OpenDrawer /> : null;
+  const view = useClientState().presentation.view;
+  const open = useStoreSelector(view, (current) => current.tableOpen);
+  const drill = useStoreSelector(view, (current) => current.tableDrill);
+  return (
+    <>
+      {drill === undefined || drill.gone ? null : <DrillWatch drill={drill} />}
+      {open ? <OpenDrawer /> : null}
+    </>
+  );
 }

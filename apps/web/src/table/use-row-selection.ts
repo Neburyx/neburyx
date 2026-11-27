@@ -9,14 +9,17 @@ import { TABLE_COPY } from './copy.js';
 import { RowNoteContext, RowOpenersContext, ShowRowContext } from './row-openers.js';
 import { scrollShowing, UNMEASURED_HEIGHT } from './row-window.js';
 import { sameMembers } from './selected-rows.js';
+import { TableCommandsContext } from './table-commands.js';
 import { useShowSelected } from './use-show-selected.js';
 
 export interface RowMarks {
   readonly selection: ReadonlySet<string>;
   /** A click on the row selects; on its Inspect control it inspects. */
   click(key: string, event: MouseEvent<HTMLElement>): void;
-  /** Space selects the row alone, Shift+Space adds or removes it, Enter inspects it. */
+  /** Space selects the row alone, Shift+Space adds or removes it, Enter follows the link of a focused link cell and otherwise inspects the row; Shift+F10 and the Menu key open the row menu. */
   press(key: string, event: KeyboardEvent<HTMLElement>): void;
+  /** Opens the row menu at the pointer, selecting a row that is not selected. */
+  menu(key: string, event: MouseEvent<HTMLElement>): void;
 }
 
 /**
@@ -36,6 +39,7 @@ export function useRowSelection(keys: readonly string[], scroller: RefObject<HTM
   const openers = useContext(RowOpenersContext);
   const note = useContext(RowNoteContext);
   const showRow = useContext(ShowRowContext);
+  const commands = useContext(TableCommandsContext);
   // an effect that runs after the commit: the scroller is the table's parent, whose ref is not set yet when a layout effect of the table runs
   useEffect(() => {
     if (!filled || (seen.current !== undefined && sameMembers(seen.current, selection))) return;
@@ -68,21 +72,54 @@ export function useRowSelection(keys: readonly string[], scroller: RefObject<HTM
     if (edge === undefined || !openers.evidence.open(edge.ref, back)) note(TABLE_COPY.noEvidencePanel);
   };
 
+  const openMenu = (key: string, row: HTMLElement, at: { readonly x: number; readonly y: number }): void => {
+    if (commands === undefined) return;
+    // the menu gives the focus back to what had it
+    row.focus({ preventScroll: true });
+    if (!state.presentation.view.getState().selection.has(key)) choose({ target: key, shift: false });
+    const kind = state.visibleGraph().nodes.some((node) => elementKey(node.ref) === key) ? 'table-entity' : 'table-relationship';
+    state.presentation.setOpenMenu({ kind, key, ...at });
+  };
+
   return {
     selection,
+    menu(key, event) {
+      if (commands === undefined) return;
+      event.preventDefault();
+      // the browser may answer the menu keys with this event as well, after the key already opened the menu
+      if (state.presentation.view.getState().openMenu?.key === key) return;
+      openMenu(key, event.currentTarget, { x: event.clientX, y: event.clientY });
+    },
     click(key, event) {
       const modifier = modifierOf(event, platform);
       if (modifier === 'menu') return;
-      if (event.target instanceof Element && event.target.closest('.table-inspect') !== null) inspect(key, event.currentTarget);
+      const link = event.target instanceof Element ? event.target.closest<HTMLElement>('.table-link') : null;
+      // a click that adds to the selection stays a selection, also on a name
+      if (link !== null && modifier === 'none' && !event.shiftKey) {
+        const item = link.dataset.link ?? '';
+        if (link.dataset.step === 'drill') commands?.current?.drill(item);
+        else commands?.current?.openEntity(item);
+      } else if (event.target instanceof Element && event.target.closest('.table-inspect') !== null) inspect(key, event.currentTarget);
       else choose({ target: key, shift: event.shiftKey, toggle: modifier === 'toggle' });
     },
     press(key, event) {
+      if (commands !== undefined && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+        event.preventDefault();
+        event.stopPropagation();
+        const row = event.currentTarget;
+        const under = (row.querySelector('[data-column]') ?? row).getBoundingClientRect();
+        openMenu(key, row, { x: under.left, y: under.bottom });
+        return;
+      }
       const enter = event.key === 'Enter' && !event.shiftKey;
       if ((event.key !== ' ' && !enter) || event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLButtonElement) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat) return;
-      if (enter) inspect(key, event.currentTarget);
+      const target = event.target instanceof Element ? event.target : undefined;
+      const link = target?.matches('.table-link') === true ? (target as HTMLElement) : target?.hasAttribute('data-column') === true ? target.querySelector<HTMLElement>('.table-link') : null;
+      if (enter && link) link.click();
+      else if (enter) inspect(key, event.currentTarget);
       else choose({ target: key, shift: event.shiftKey });
     },
   };

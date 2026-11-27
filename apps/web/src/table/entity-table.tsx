@@ -3,15 +3,16 @@ import type { GraphNode, SourceProfile } from '@neburyx/contracts';
 import { InspectButton, ObservedTime, PropertyValue, Value } from './cells.js';
 import { COLUMN_COPY } from './column-copy.js';
 import type { ColumnSpec } from './columns.js';
-import { inspectName, TABLE_COPY } from './copy.js';
+import { inspectName, showRelationshipsOf, TABLE_COPY } from './copy.js';
 import { entityPropertyCell, isNumericColumn } from './property-cells.js';
 import type { EntityRow } from './row-model.js';
 import type { Column } from './row-table.js';
 import { SelectableTable } from './selectable-table.js';
+import { NameLink } from './table-link.js';
 import { formatNumber } from '../workspace/scope-text.js';
 
 const COLUMNS: readonly Column<EntityRow>[] = [
-  { id: 'entity', header: TABLE_COPY.entity, className: 'table-cell-id', names: true, cell: (row) => <Value value={row.title} /> },
+  { id: 'entity', header: TABLE_COPY.entity, className: 'table-cell-id', names: true, cell: (row) => <NameLink value={row.title} item={row.key} step="drill" tip={showRelationshipsOf(row.title.text)} /> },
   { id: 'type', header: TABLE_COPY.type, cell: (row) => row.typeName },
   {
     id: 'keyProperty',
