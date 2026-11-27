@@ -17,6 +17,8 @@ export interface RelationshipLook {
   readonly tip?: string;
   /** An aggregate that stands for exactly one relationship: drawn as thin as a stored relationship, since its width would claim more. Absent for every other relationship, and for an aggregate that may hold more than one (a count above one, a lower bound, an estimate or no count). */
   readonly single?: true;
+  /** A merged line that stands for a selected relationship: drawn selected, though its own key is never in the selection. */
+  readonly holdsSelected?: true;
 }
 
 /** The member count with its quality in the shared words ("3 · exact", "~ 3 (estimated)", "≥ 3 · lower bound"); no number when the count is unknown, never a guess. */

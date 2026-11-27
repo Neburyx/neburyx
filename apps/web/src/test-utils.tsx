@@ -218,7 +218,7 @@ function stubRenderer(options: StubOptions = {}): StubRenderer {
     describe: () => ({ entities: drawn?.entities.filter((entity) => entity.remainder !== true).length ?? 0, relationships: drawn?.relationships.filter((relationship) => relationship.remainder !== true).length ?? 0 }),
     viewport: () => ({ zoom: 1, x: 0, y: 0 }),
     positions: () => new Map((drawn?.entities ?? []).map((entity) => [entity.id, entity.position])),
-    inspect: () => ({ fits: 0, viewport: { zoom: 1, x: 0, y: 0 }, zoomLimits: { min: 0.1, max: 4 }, boundingBox: undefined, interaction: { panning: false, zooming: false, boxSelecting: false, nodesGrabbable: false, nodesSelectable: false }, remainders: [], nodes: [], edges: [] }),
+    inspect: () => ({ fits: 0, viewport: { zoom: 1, x: 0, y: 0 }, zoomLimits: { min: 0.1, max: 4 }, boundingBox: undefined, interaction: { panning: false, zooming: false, boxSelecting: false, nodesGrabbable: false, nodesSelectable: false }, remainders: [], nodes: [], edges: [], cards: [] }),
     dispose() {
       stub.disposed += 1;
     },

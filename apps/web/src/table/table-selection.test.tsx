@@ -365,4 +365,21 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     expect(said()).toBe('A••• S••• selected. 1 selected.');
     expect(document.body.textContent).not.toContain('Ana Silva');
   });
+
+  it('shows a member of a collapsed group by its card, which stays closed, and counts the member in the status', async () => {
+    const { state, renderers, nodes } = await workspace(pack);
+    press(state, (current) => current.presentation.setGroups([{ id: 'g1', by: 'entityType', members: [nodes[0] ?? '', nodes[2] ?? ''], collapsed: true }]));
+    await frames();
+    const asked: (string | undefined)[] = [];
+    for (const renderer of renderers) {
+      const anchor = renderer.anchorOf.bind(renderer);
+      vi.spyOn(renderer, 'anchorOf').mockImplementation((key) => (asked.push(key), anchor(key)));
+    }
+    fireEvent.click(row(0));
+    await frames();
+    expect(asked).toContain('group:g1');
+    expect(state.presentation.view.getState().groups[0]?.collapsed).toBe(true);
+    expect(document.querySelector('.table-synced')?.textContent).toBe('1 selected');
+  });
 });
+

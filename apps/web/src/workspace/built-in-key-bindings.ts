@@ -5,6 +5,8 @@ import { hideEntities, selectedEntities } from '../canvas/hide-commands.js';
 import { togglePin } from '../canvas/pin-commands.js';
 import { runSelectionCommand, type SelectionCommandId } from '../canvas/selection-commands.js';
 import { stepWalk, walkOrder } from '../canvas/walk.js';
+import { groupIdOfCard } from '../groups/group-keys.js';
+import { drawnKeys } from '../state/loaded-graph.js';
 import { isEdgeKey } from '../state/keys.js';
 import type { PointerTool } from '../state/presentation-state.js';
 import type { KeyBindingRegistry, KeyContext } from './key-binding-registry.js';
@@ -28,8 +30,16 @@ const walking = ({ state }: KeyContext): boolean => state.presentation.view.getS
 const notWalking = (context: KeyContext): boolean => !walking(context);
 
 /** With nothing left to walk to the walk is over and the key is the browser's. */
-function walkStep({ state }: KeyContext, direction: 1 | -1): 'unhandled' | undefined {
-  const target = stepWalk(walkOrder(state.visibleGraph(), state.presentation.view.getState().sceneItems), state.presentation.view.getState().focused, direction);
+/** Where the walk stands on the drawing: on the element it holds, or on what is drawn in its place. */
+function standing({ focused, standIns }: { readonly focused: string | undefined; readonly standIns: ReadonlyMap<string, string> }): string | undefined {
+  return focused === undefined ? undefined : (standIns.get(focused) ?? focused);
+}
+
+const walkable = ({ state }: KeyContext): readonly string[] => walkOrder(state.visibleGraph(), state.presentation.view.getState().sceneItems, state.presentation.view.getState().standIns);
+
+function walkStep(context: KeyContext, direction: 1 | -1): 'unhandled' | undefined {
+  const { state } = context;
+  const target = stepWalk(walkable(context), standing(state.presentation.view.getState()), direction);
   if (target === undefined) {
     state.presentation.endWalk();
     return 'unhandled';
@@ -38,15 +48,24 @@ function walkStep({ state }: KeyContext, direction: 1 | -1): 'unhandled' | undef
   return undefined;
 }
 
+/** On the card of a collapsed group the key opens it, as a click does, and the walk goes to its first selected member, or its first. */
 function walkSelect({ state }: KeyContext, shift: boolean): void {
-  const { focused } = state.presentation.view.getState();
-  if (focused !== undefined) applyClick(state, { target: focused, shift });
+  const view = state.presentation.view.getState();
+  const target = standing(view);
+  if (target === undefined) return;
+  const group = view.groups.find((candidate) => candidate.id === groupIdOfCard(target));
+  applyClick(state, { target, shift });
+  if (group === undefined) return;
+  const drawn = drawnKeys(state.visibleGraph());
+  const members = group.members.filter((member) => drawn.has(member));
+  const first = members.find((member) => view.selection.has(member)) ?? members[0];
+  if (first !== undefined) state.presentation.walkTo(first);
 }
 
 /** Opens the menu of the element the walk is at, or the canvas's own with the walk off or no element held, where the item is on the page. */
 function openMenuFromKeyboard({ state, canvas }: KeyContext): 'unhandled' | undefined {
-  const { walking: on, focused } = state.presentation.view.getState();
-  const wanted = on ? focused : undefined;
+  const view = state.presentation.view.getState();
+  const wanted = view.walking ? standing(view) : undefined;
   const anchored = wanted === undefined ? undefined : canvas?.anchorOf(wanted);
   const at = anchored ?? canvas?.anchorOf(undefined);
   if (at === undefined) return 'unhandled';
@@ -86,9 +105,9 @@ export function registerBuiltInKeyBindings(registry: KeyBindingRegistry, schedul
       scope: 'canvas',
       when: notWalking,
       run: ({ state }) => {
-        const order = walkOrder(state.visibleGraph(), state.presentation.view.getState().sceneItems);
-        const { focused } = state.presentation.view.getState();
-        const start = focused !== undefined && order.includes(focused) ? focused : order[0];
+        const order = walkable({ state, canvas: undefined });
+        const at = standing(state.presentation.view.getState());
+        const start = at !== undefined && order.includes(at) ? at : order[0];
         if (start !== undefined) state.presentation.walkTo(start);
       },
     }),

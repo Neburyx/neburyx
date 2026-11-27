@@ -6,9 +6,12 @@ import { relationshipParts } from './relationship-look.js';
 import { STYLE_TIP_LABEL } from './entity-look.js';
 import { styleLookOf } from './style-look.js';
 
-/** The elements the walk visits: the drawn entities in their loaded order, then the drawn relationships in theirs, then the aggregate nodes in the order the scene gives them. */
-export function walkOrder(graph: LoadedGraph, sceneItems: readonly string[] = []): readonly string[] {
-  return [...graph.nodes.map((node) => elementKey(node.ref)), ...partitionEdges(graph).drawable.map((edge) => edgeKey(edge.ref)), ...sceneItems];
+/**
+ * The elements the walk visits: the drawn entities in their loaded order, then the drawn relationships in theirs, then the aggregate nodes in the order the scene gives them. What a collapsed group keeps off the drawing is visited once, as its stand-in, in the place of the first of it.
+ */
+export function walkOrder(graph: LoadedGraph, sceneItems: readonly string[] = [], standIns: ReadonlyMap<string, string> = new Map()): readonly string[] {
+  const items = [...graph.nodes.map((node) => elementKey(node.ref)), ...partitionEdges(graph).drawable.map((edge) => edgeKey(edge.ref)), ...sceneItems];
+  return [...new Set(items.map((key) => standIns.get(key) ?? key))];
 }
 
 /** The element a step from `at` lands on, wrapping at the ends; from no element (or one that is not in the order) a step forward lands on the first and a step back on the last. */

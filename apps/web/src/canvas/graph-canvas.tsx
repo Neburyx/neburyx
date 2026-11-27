@@ -13,9 +13,10 @@ import { CHAT_SELECTION_NOTE, chatSelectionOf } from '../windows/chat-selection.
 import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { formatNumber, notDrawnLine } from '../workspace/scope-text.js';
 import { buildScene } from './build-scene.js';
-import { groupIdOfCard } from '../groups/group-keys.js';
 import { placementPositions } from '../groups/group-placement.js';
+import { groupIdOfCard } from '../groups/group-keys.js';
 import { groupScene } from '../groups/group-scene.js';
+import { selectedInGroups } from '../groups/group-words.js';
 import { useAggregateNodes } from './use-aggregate-nodes.js';
 import { aggregateKey, parseAggregateKey, type AggregateNode } from '../workspace/aggregate-nodes.js';
 import { placeNewEntities } from './incremental-layout.js';
@@ -68,6 +69,8 @@ function applyBox(state: ClientState, box: BoxSelection): void {
   replaceSelection(state, selectionAfterBox(state.presentation.view.getState().selection, { ...box, ids: box.ids.filter((id) => parseAggregateKey(id) === undefined && drawn.has(id)) }));
 }
 
+const NO_STAND_INS: ReadonlyMap<string, string> = new Map();
+
 export function GraphCanvas({ profile, view = 'fit' }: { readonly profile?: SourceProfile | undefined; readonly view?: Scene['view'] }) {
   const createRenderer = useCreateRenderer();
   const commands = useCanvasCommandsHandle();
@@ -106,21 +109,27 @@ export function GraphCanvas({ profile, view = 'fit' }: { readonly profile?: Sour
   }, [allAggregates, graph, loadedGraph, offEntityTypes, inFocus]);
   const drawn = useMemo(() => buildScene(graph, placed.size === 0 ? positions : new Map([...positions, ...placed]), profile, selection, tool, source, view, pins, walking ? focused : undefined, true, aggregates, noted), [graph, positions, placed, profile, selection, tool, source, view, pins, walking, focused, aggregates, noted]);
   // A menu holding the focus only takes the ring off the walk element: the scene is the same one, so the drawing that follows is not a sign that the renderer works again.
-  const grouped = useMemo(() => groupScene(drawn, loadedGraph, groups, profile), [drawn, loadedGraph, groups, profile]);
+  const walkAt = walking ? focused : undefined;
+  const grouped = useMemo(() => groupScene(drawn, loadedGraph, groups, profile, walkAt), [drawn, loadedGraph, groups, profile, walkAt]);
   const cardPlaces = useRef<ReadonlyMap<string, Position>>(new Map());
   cardPlaces.current = new Map(grouped.entities.flatMap((entity) => (entity.group === undefined ? [] : [[entity.id, entity.position] as const])));
   const scene = useMemo(() => ({ ...grouped, focusRing: !menuOpen }), [grouped, menuOpen]);
   const lastDrawn = useRef<typeof drawn | undefined>(undefined);
   const sceneKeys = useMemo(() => aggregates.map((aggregate) => aggregateKey(aggregate.nodeKey, aggregate.neighborType)), [aggregates]);
   const spoken = useMemo(() => new Map(aggregates.map((aggregate) => [aggregateKey(aggregate.nodeKey, aggregate.neighborType), aggregate.spoken])), [aggregates]);
-  const announcement = walking && scene.focused !== undefined ? describeWalked(graph, profile, pins, scene.focused, spoken) : undefined;
+  const announcement = walking ? (scene.walkSaid ?? (scene.focused === undefined ? undefined : describeWalked(graph, profile, pins, scene.focused, spoken))) : undefined;
+  const standIns = scene.standIns ?? NO_STAND_INS;
+  const inGroups = [...scene.selection].filter((key) => groupIdOfCard(standIns.get(key) ?? '') !== undefined).length;
 
   useEffect(() => {
     state.presentation.setSceneItems(sceneKeys);
   }, [sceneKeys, state]);
   useEffect(() => {
-    if (focused !== undefined && !drawnKeys(graph).has(focused) && !sceneKeys.includes(focused)) state.presentation.forgetFocused();
-  }, [graph, focused, state, sceneKeys]);
+    state.presentation.setStandIns(standIns);
+  }, [standIns, state]);
+  useEffect(() => {
+    if (focused !== undefined && !drawnKeys(graph).has(focused) && !sceneKeys.includes(focused) && ![...standIns.values()].includes(focused)) state.presentation.forgetFocused();
+  }, [graph, focused, state, sceneKeys, standIns]);
 
   // A menu opened from the walk holds the focus for a while and gives it back; if it closes with the focus elsewhere the walk is over.
   useEffect(() => {
@@ -282,6 +291,7 @@ export function GraphCanvas({ profile, view = 'fit' }: { readonly profile?: Sour
         {scene.omitted === 0 ? '' : `; ${notDrawnLine(scene.omitted)}`}
         {aggregates.length === 0 ? '' : `; ${counted(aggregates.length, 'aggregate node', 'aggregate nodes')} for relationships not loaded`}
         {scene.selection.size === 0 ? '' : `; ${formatNumber(scene.selection.size)} selected`}
+        {inGroups === 0 ? '' : `; ${selectedInGroups(inGroups)}`}
         {scene.pinned.size === 0 ? '' : `; ${formatNumber(scene.pinned.size)} pinned`}
         . {WALK_SENTENCE}
       </p>

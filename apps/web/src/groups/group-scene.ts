@@ -6,7 +6,8 @@ import { elementKey } from '../state/keys.js';
 import type { LoadedGraph } from '../state/loaded-graph.js';
 import { BY_ENTITY_TYPE, groupName, type Group } from './group-model.js';
 import { clearOfFixed } from '../canvas/incremental-layout.js';
-import { cardKey, mergedKey } from './group-keys.js';
+import { cardKey, groupIdOfCard, mergedKey } from './group-keys.js';
+import { cardDetail, cardSaid, memberSaid, mergedChip, mergedSaid, pillLines } from './group-words.js';
 
 const LOADED = (count: number): string => `${count} loaded`;
 const NAME_FALLBACK = 'Group';
@@ -31,8 +32,25 @@ function withoutCaption(look: RelationshipLook): RelationshipLook {
   return { ...rest, label: undefined, ...(tip === undefined ? {} : { tip }) };
 }
 
-/** The scene with its groups applied: a collapsed group is one card at the centre of its drawn members (moved to the nearest free place when that would put it on another entity or card), its members and the relationships between them are not drawn, the relationships to it are drawn from the card and merged as the rule of the feature says, and an expanded group is its members as they are. Nothing is written to the state: the members keep their places. */
-export function groupScene(scene: Scene, graph: LoadedGraph, groups: readonly Group[], profile: SourceProfile | undefined): Scene {
+interface Card {
+  readonly entity: SceneEntity;
+  readonly name: string;
+  readonly loaded: number;
+  /** The selected members it keeps off the drawing. */
+  readonly selected: number;
+}
+
+/** A card with what it holds of the selection: its pill, its tip and what the walk says of it. */
+function marked(card: Card, inside: number): { readonly entity: SceneEntity; readonly said: string } {
+  const { entity, name, loaded, selected } = card;
+  const said = cardSaid(name, LOADED(loaded), selected, inside);
+  if (pillLines(selected, loaded, inside).length === 0 || entity.group === undefined) return { entity, said };
+  const look = { ...entity.look, tip: { title: name, detail: cardDetail(LOADED(loaded), selected, inside) } };
+  return { entity: { ...entity, look, group: { ...entity.group, ...(selected === 0 ? {} : { selected }), ...(inside === 0 ? {} : { inside }) } }, said };
+}
+
+/** The scene with its groups applied: a collapsed group is one card at the centre of its drawn members (moved to the nearest free place when that would put it on another entity or card), its members and the relationships between them are not drawn, the relationships to it are drawn from the card and merged as the rule of the feature says, and an expanded group is its members as they are. What is not drawn names its stand-in, and the card or merged line says what of the selection it holds. `walkAt` is the element the walk is at, which may be one that is not drawn. Nothing is written to the state: the members keep their places. */
+export function groupScene(scene: Scene, graph: LoadedGraph, groups: readonly Group[], profile: SourceProfile | undefined, walkAt?: string): Scene {
   if (groups.length === 0) return scene;
   const nodes = new Map<string, GraphNode>(graph.nodes.map((node) => [elementKey(node.ref), node]));
   const drawn = new Map(scene.entities.map((entity) => [entity.id, entity]));
@@ -60,12 +78,21 @@ export function groupScene(scene: Scene, graph: LoadedGraph, groups: readonly Gr
     return group === undefined ? key : (cards.get(group.id)?.id ?? key);
   };
   const hiddenByGroup = (key: string): boolean => collapsedOf.has(key);
+  const standIns = new Map<string, string>();
+  for (const [member] of collapsedOf) if (drawn.has(member)) standIns.set(member, representative(member));
 
   // an aggregate node ("not loaded") of a collapsed member goes with it
   const goneAggregates = new Set<string>();
-  for (const relationship of scene.relationships) if (relationship.remainder === true && hiddenByGroup(relationship.from)) goneAggregates.add(relationship.to);
-  const entities: SceneEntity[] = [...scene.entities.filter((entity) => !hiddenByGroup(entity.id) && !goneAggregates.has(entity.id)), ...cards.values()];
+  for (const relationship of scene.relationships) {
+    if (relationship.remainder !== true || !hiddenByGroup(relationship.from)) continue;
+    goneAggregates.add(relationship.to);
+    standIns.set(relationship.to, representative(relationship.from));
+  }
 
+  const inside = new Map<string, number>();
+  /** The words for each card and merged line the walk can stand on. */
+  const said = new Map<string, string>();
+  const nameOf = (key: string): string => cards.get(groupIdOfCard(key) ?? '')?.look.line1 ?? nodes.get(key)?.display.title ?? '';
   const merged = new Map<string, SceneRelationship[]>();
   const relationships: SceneRelationship[] = [];
   for (const relationship of scene.relationships) {
@@ -75,7 +102,11 @@ export function groupScene(scene: Scene, graph: LoadedGraph, groups: readonly Gr
     }
     const from = representative(relationship.from);
     const to = representative(relationship.to);
-    if (from === to && from !== relationship.from) continue;
+    if (from === to && from !== relationship.from) {
+      standIns.set(relationship.id, from);
+      if (scene.selection.has(relationship.id)) inside.set(from, (inside.get(from) ?? 0) + 1);
+      continue;
+    }
     if (from === relationship.from && to === relationship.to) {
       relationships.push(relationship);
       continue;
@@ -94,10 +125,33 @@ export function groupScene(scene: Scene, graph: LoadedGraph, groups: readonly Gr
       relationships.push({ ...first, look: withoutCaption(first.look) });
       continue;
     }
+    const id = mergedKey([mergeKey]);
+    const chosen = held.filter((entry) => scene.selection.has(entry.id)).length;
+    for (const entry of held) standIns.set(entry.id, id);
     const count = `×${held.length}`;
-    relationships.push({ id: mergedKey([mergeKey]), from: first.from, to: first.to, look: { aggregate: true, origin: first.look.origin, label: count, badge: count, tip: `${first.look.label ?? ''} ${count}`.trim(), ...(held.some((entry) => entry.look.touched === true) ? { touched: true as const } : {}) } });
+    const chip = mergedChip(held.length, chosen);
+    relationships.push({ id, from: first.from, to: first.to, look: { aggregate: true, origin: first.look.origin, label: chip, badge: chip, tip: `${first.look.label ?? ''} ${count}`.trim(), ...(held.some((entry) => entry.look.touched === true) ? { touched: true as const } : {}), ...(chosen === 0 ? {} : { holdsSelected: true as const }) } });
+    said.set(id, mergedSaid(first.look.label ?? '', held.length, nameOf(first.from), nameOf(first.to), chosen));
   }
 
-  const focused = scene.focused !== undefined && hiddenByGroup(scene.focused) ? undefined : scene.focused;
-  return { ...scene, entities, relationships, ...(scene.focused === undefined ? {} : { focused }) };
+  const drawnCards = [...cards].map(([group, entity]) => {
+    const members = entity.group?.count ?? 0;
+    const selected = [...scene.selection].filter((key) => collapsedOf.get(key)?.id === group).length;
+    return marked({ entity, name: entity.look.line1, loaded: members, selected }, inside.get(entity.id) ?? 0);
+  });
+  for (const card of drawnCards) said.set(card.entity.id, card.said);
+  const entities: SceneEntity[] = [...scene.entities.filter((entity) => !hiddenByGroup(entity.id) && !goneAggregates.has(entity.id)), ...drawnCards.map((card) => card.entity)];
+
+  const asked = walkAt ?? scene.focused;
+  const standing = asked === undefined ? undefined : (standIns.get(asked) ?? asked);
+  const focused = [...entities, ...relationships].some((item) => item.id === standing) ? standing : undefined;
+  const held = asked === undefined ? undefined : collapsedOf.get(asked);
+  const holder = drawnCards.find((card) => card.entity.group?.id === held?.id)?.entity;
+  const walkSaid =
+    asked !== undefined && holder?.group !== undefined
+      ? memberSaid(nameOf(asked), holder.look.line1, holder.group.selected ?? 0, holder.group.count)
+      : focused === undefined
+        ? undefined
+        : said.get(focused);
+  return { ...scene, entities, relationships, standIns, focused, ...(walkSaid === undefined ? {} : { walkSaid }) };
 }

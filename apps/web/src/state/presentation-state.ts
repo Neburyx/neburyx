@@ -196,6 +196,8 @@ export interface PresentationState {
   readonly sheetOpen: boolean;
   /** The keys of the items the scene draws that are not loaded elements (aggregate nodes), in walk order: the walk may stand on them, and select, position and pin still refuse them. */
   readonly sceneItems: readonly string[];
+  /** What the drawing shows in place of each item a collapsed group keeps off it; kept by the canvas. */
+  readonly standIns: ReadonlyMap<string, string>;
   /** The key of the node the Expand relationships panel is open for, and the neighbor type to have ticked when it was opened from an aggregate node; undefined when the panel is closed. Not saved with a view. */
   readonly supernodePanel: { readonly key: string; readonly neighborType?: string | undefined } | undefined;
   /** The canvas's element walk is on: the keys move a ring through the drawn elements. Not saved with a view. */
@@ -267,6 +269,7 @@ export const INITIAL_PRESENTATION: PresentationState = {
   searchFocus: 0,
   sheetOpen: false,
   sceneItems: [],
+  standIns: new Map(),
   supernodePanel: undefined,
   walking: false,
   focused: undefined,
@@ -357,6 +360,7 @@ export interface PresentationActions {
   setSheetOpen(open: boolean): void;
   /** Tells which scene items are drawn, in walk order; a walk standing on one that is gone is forgotten by the canvas. */
   setSceneItems(keys: readonly string[]): void;
+  setStandIns(standIns: ReadonlyMap<string, string>): void;
   /** Opens the Expand relationships panel for a node of the investigation (refused for a key it does not hold), or closes it with none. */
   setSupernodePanel(open: { readonly key: string; readonly neighborType?: string | undefined } | undefined): void;
   /** Sets or clears what the last arrow-key move did. */
@@ -736,7 +740,7 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       store.setState({ ...store.getState(), sheetOpen });
     },
     walkTo(key) {
-      requireKnown([key], (candidate) => known.isElement(candidate) || store.getState().sceneItems.includes(candidate));
+      requireKnown([key], (candidate) => known.isElement(candidate) || store.getState().sceneItems.includes(candidate) || [...store.getState().standIns.values()].includes(candidate));
       const current = store.getState();
       if (current.walking && current.focused === key) return;
       store.setState({ ...current, walking: true, focused: key, moveNote: undefined });
@@ -772,6 +776,11 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       else collapsedPanels.delete(panel);
       store.setState({ ...store.getState(), collapsedPanels });
     },
+    setStandIns(standIns) {
+      const held = store.getState().standIns;
+      if (held.size === standIns.size && [...standIns].every(([key, value]) => held.get(key) === value)) return;
+      store.setState({ ...store.getState(), standIns });
+    },
     setSceneItems(keys) {
       const held = store.getState().sceneItems;
       if (held.length === keys.length && held.every((key, at) => key === keys[at])) return;
@@ -797,7 +806,7 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       const hidden = [...current.hidden].filter(known.isNode);
       const groups = current.groups.map((group) => ({ ...group, members: group.members.filter(known.isNode) })).filter((group) => group.members.length > 0);
       const groupsSame = groups.length === current.groups.length && groups.every((group, at) => group.members.length === current.groups[at]?.members.length);
-      const focused = current.focused !== undefined && (known.isElement(current.focused) || current.sceneItems.includes(current.focused)) ? current.focused : undefined;
+      const focused = current.focused !== undefined && (known.isElement(current.focused) || current.sceneItems.includes(current.focused) || [...current.standIns.values()].includes(current.focused)) ? current.focused : undefined;
       const supernodePanel = current.supernodePanel !== undefined && known.isNode(current.supernodePanel.key) ? current.supernodePanel : undefined;
       const focusLost = current.neighborhoodFocus !== undefined && !known.isNode(current.neighborhoodFocus);
       if (!focusLost && selection.length === current.selection.size && positions.length === current.positions.size && pins.length === current.pins.size && hidden.length === current.hidden.size && groupsSame && focused === current.focused && supernodePanel === current.supernodePanel) return;

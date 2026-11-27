@@ -21,6 +21,8 @@ export const ARROW_SHAPE = 'chevron';
 export const ARROW_GAP = 2;
 export const LABEL_FILL = '#fafbfc';
 export const PILL_FILL = '#ffffff';
+/** The fill of what is selected among words: a selected row of the table, the pill of a card and the chip of a merged line. */
+export const ACCENT_SURFACE = '#eaedf7';
 export const PILL_OUTLINE_WIDTH = 1.5;
 export const LABEL_FONT_SIZE = 12;
 export const SELECTED_OUTLINE_WIDTH = 1.8;

@@ -13,7 +13,8 @@ export interface SceneEntity {
   /** Stands for neighbors that are not loaded (an aggregate node): drawn, never selected, pinned, dragged, counted or saved. */
   readonly remainder?: boolean;
   /** The card of a collapsed group: never selected, pinned, counted or saved, but dragged, which moves its members; `count` is its loaded members. */
-  readonly group?: { readonly id: string; readonly count: number };
+  /** `selected` counts its selected members and `inside` the selected relationships between members, which the card says for them; absent when none. */
+  readonly group?: { readonly id: string; readonly count: number; readonly selected?: number; readonly inside?: number };
 }
 
 export interface SceneRelationship {
@@ -26,6 +27,10 @@ export interface SceneRelationship {
 }
 
 export interface Scene {
+  /** Each loaded item a collapsed group keeps off the drawing, with the key of what is drawn in its place: the card, or a merged line. */
+  readonly standIns?: ReadonlyMap<string, string>;
+  /** What the walk says where it stands, when a group changes what that is. */
+  readonly walkSaid?: string;
   readonly entities: readonly SceneEntity[];
   readonly relationships: readonly SceneRelationship[];
   readonly profile: SourceProfile | undefined;
@@ -67,6 +72,8 @@ export interface Inspection {
   readonly remainders: readonly { readonly id: string; readonly caption: string; readonly grabbable: boolean }[];
   readonly nodes: readonly { readonly id: string; readonly diameter: number; readonly outline: string; readonly outlineWidth: number; readonly halo: boolean; readonly images: readonly string[]; readonly caption: string; readonly captionShown: boolean; readonly glyphShown: boolean; readonly badgeShown: boolean; readonly focused: boolean; readonly selected: boolean }[];
   readonly edges: readonly { readonly id: string; readonly source: string; readonly target: string; readonly width: number; readonly color: string; readonly lineStyle: string; readonly arrow: string; readonly label: string; readonly labelOutline: number; readonly labelShown: boolean; readonly lineShown: boolean; readonly focused: boolean; readonly lineOutline: number; readonly selected: boolean }[];
+  /** The cards of collapsed groups with the lines of their pill and whether the walk's ring is on them. */
+  readonly cards: readonly { readonly id: string; readonly pill: readonly string[]; readonly ringed: boolean; readonly ring: boolean }[];
 }
 
 /** A right-click: the drawn item it landed on, or none for empty canvas, and where the pointer was in the browser window. */

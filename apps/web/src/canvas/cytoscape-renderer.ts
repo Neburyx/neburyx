@@ -8,18 +8,20 @@ import { pinBadgeUri } from './pin-badge.js';
 import { styleBadgeUri } from './style-badge.js';
 import type { StyleLook } from './style-look.js';
 import { createHoverTip, type HoverTip } from './hover-tip.js';
-import { STYLE_BADGE_SIZE, STYLE_COLOR_OUTLINE_WIDTH, STYLE_LARGER_FACTOR, STYLE_TONE_COLORS, CAPTION_COLOR, CARD_BADGE_OFFSET, CARD_BADGE_SIZE, CARD_GLYPH_INSET, CARD_FONT_SIZE, CARD_HEIGHT, CARD_STACK_OPACITY, CARD_STACK_PADDING, CARD_WIDTH, AGGREGATE_WIDTH, CAPTION_KNOCKOUT, ARROW_GAP, CAPTION_MIN_ZOOM, ARROW_SHAPE, DASH_PATTERN, DERIVED_COLOR, DOT_PATTERN, NOTE_COLOR, EDGE_COLOR, EDGE_WIDTH, FIT_PADDING, FOCUS_RING_GAP, FOCUS_RING_WIDTH, GLYPH_COLOR, GLYPH_SIZE, LABEL_FILL, LABEL_FONT_SIZE, NODE_DIAMETER, NODE_FILL, NODE_OUTER_DIAMETER, NODE_OUTLINE, NODE_OUTLINE_WIDTH, PIN_BADGE_SIZE, PILL_FILL, PILL_OUTLINE_WIDTH, SELECTED_HALO_OPACITY, SELECTED_HALO_PADDING, SELECTED_LINE_EXTRA, SELECTED_OUTLINE_WIDTH, TIP_GAP } from './look.js';
+import { STYLE_BADGE_SIZE, STYLE_COLOR_OUTLINE_WIDTH, STYLE_LARGER_FACTOR, STYLE_TONE_COLORS, CAPTION_COLOR, CARD_BADGE_OFFSET, CARD_BADGE_SIZE, CARD_GLYPH_INSET, CARD_FONT_SIZE, CARD_HEIGHT, CARD_STACK_OPACITY, CARD_STACK_PADDING, CARD_WIDTH, ACCENT_SURFACE, AGGREGATE_WIDTH, CAPTION_KNOCKOUT, ARROW_GAP, CAPTION_MIN_ZOOM, ARROW_SHAPE, DASH_PATTERN, DERIVED_COLOR, DOT_PATTERN, NOTE_COLOR, EDGE_COLOR, EDGE_WIDTH, FIT_PADDING, FOCUS_RING_GAP, FOCUS_RING_WIDTH, GLYPH_COLOR, GLYPH_SIZE, LABEL_FILL, LABEL_FONT_SIZE, NODE_DIAMETER, NODE_FILL, NODE_OUTER_DIAMETER, NODE_OUTLINE, NODE_OUTLINE_WIDTH, PIN_BADGE_SIZE, PILL_FILL, PILL_OUTLINE_WIDTH, SELECTED_HALO_OPACITY, SELECTED_HALO_PADDING, SELECTED_LINE_EXTRA, SELECTED_OUTLINE_WIDTH, TIP_GAP } from './look.js';
 import type { RelationshipLook } from './relationship-look.js';
 import { createBoxGesture, type BoxOverlay } from './box-gesture.js';
 import { createBoxOverlay } from './box-overlay.js';
 import { fitViewport, type Size } from './fit.js';
 import { followSize } from './follow-size.js';
 import { groupBadgeUri } from './group-badge.js';
+import { cardRing, paintPill, type CardImage, type PillPainter } from './card-marks.js';
+import { pillLines } from '../groups/group-words.js';
 import { suppressNativeMenu } from './native-menu.js';
 import { detectPlatform, type Platform } from '../workspace/key-spec.js';
 import { modifierOf } from './selection-gestures.js';
 import { ZOOM_MAX, ZOOM_MIN } from './zoom.js';
-import type { CanvasRenderer, DrawnCounts, Inspection, Scene } from './scene.js';
+import type { CanvasRenderer, DrawnCounts, Inspection, Scene, SceneEntity } from './scene.js';
 import { snapshotScale, SnapshotUnavailable, type SnapshotBounds } from './snapshot.js';
 
 // Entities are not selected by the library: clicks and boxes are reported and decided by the caller. An entity is grabbed only while the scene says it may be dragged.
@@ -45,7 +47,8 @@ interface CaptionJob {
   readonly style?: StyleLook;
 }
 
-const edgeData = (look: RelationshipLook) => ({ aggregate: look.aggregate, single: look.single === true, origin: look.origin, label: look.label ?? '', badge: look.badge ?? '', touched: look.touched === true, tip: look.tip ?? '' });
+const CARD_BOUNDS = 48;
+const edgeData = (look: RelationshipLook) => ({ held: look.holdsSelected === true, aggregate: look.aggregate, single: look.single === true, origin: look.origin, label: look.label ?? '', badge: look.badge ?? '', touched: look.touched === true, tip: look.tip ?? '' });
 
 
 // Cytoscape keeps the object it is given as the node's position and writes to it, so every position is copied in.
@@ -150,6 +153,8 @@ export const STYLE: StylesheetJson = [
       'underlay-opacity': CARD_STACK_OPACITY,
       'underlay-padding': CARD_STACK_PADDING,
       'underlay-shape': 'round-rectangle',
+      // room for the pill below a card and the walk's ring around it, so that a repaint covers them
+      'bounds-expansion': CARD_BOUNDS,
     },
   },
   // The note another window's selection puts under an entity, below its caption: hidden with the captions when the canvas is zoomed out, on a clear fill so that no relationship line runs through its words.
@@ -216,6 +221,9 @@ export const STYLE: StylesheetJson = [
   { selector: 'node[?ringed]', style: { 'outline-width': FOCUS_RING_WIDTH, 'outline-color': DERIVED_COLOR, 'outline-style': 'solid', 'outline-offset': FOCUS_RING_GAP, 'outline-opacity': 1 } },
   // the band has a gap of the canvas colour between it and the line, so a derived or selected relationship keeps its own look inside the ring
   { selector: 'edge[?ringed]', style: { 'underlay-color': DERIVED_COLOR, 'underlay-opacity': 1, 'underlay-padding': FOCUS_RING_WIDTH + FOCUS_RING_GAP, 'line-outline-width': FOCUS_RING_GAP, 'line-outline-color': CAPTION_KNOCKOUT } },
+  // The walk's ring on a card is an image of its own, which can keep clear of the pill; the chip of a merged line that holds a selected relationship takes the pill's colours.
+  { selector: 'node[?group][?ringed]', style: { 'outline-width': 0 } },
+  { selector: 'edge[?held]', style: { color: DERIVED_COLOR, 'text-background-color': ACCENT_SURFACE, 'text-border-color': DERIVED_COLOR } },
 ];
 
 /** The library's own handle, named here so that a test need not import the library. */
@@ -223,6 +231,7 @@ export type RendererCore = Core;
 
 export interface CytoscapeRendererOptions {
   readonly paintCaption?: CaptionPainter;
+  readonly paintPill?: PillPainter;
   /** Runs a callback on the next animation frame; tests pass their own. */
   readonly nextFrame?: (callback: () => void) => void;
   /** Gives the library's own handle to a caller as soon as it is made, so a test can send it pointer events a headless drawing has no pointer for. */
@@ -246,6 +255,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
   let fits = 0;
   let paints = false;
   const painter = options.paintCaption ?? paintCaption;
+  const pillPainter = options.paintPill ?? paintPill;
   const nextFrame = options.nextFrame ?? browserFrame;
   let tool: PointerTool = 'select';
   let teardown: (() => void) | undefined;
@@ -342,6 +352,29 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
     const made = styleBadgeUri(tone);
     styleBadges.set(tone, made);
     return made;
+  };
+  /** The images of a card: its count badge and glyph, then its pill and the walk's ring when it has them. Drawn again only when one of them changes. */
+  const drawCard = (node: ReturnType<Core['getElementById']>, entity: SceneEntity, ringed: boolean): void => {
+    const group = entity.group;
+    if (group === undefined) return;
+    const lines = pillLines(group.selected ?? 0, group.count, group.inside ?? 0);
+    const markKey = `${lines.join('\u0000')}\u0000${ringed}`;
+    if (node.data('markKey') === markKey) return;
+    const pill = paints && lines.length > 0 ? pillPainter(lines) : undefined;
+    const ring = ringed ? cardRing(pill) : undefined;
+    const marks: readonly CardImage[] = [...(ring === undefined ? [] : [ring]), ...(pill === undefined ? [] : [pill])];
+    node.data({ markKey, pill: lines, ring: ring !== undefined });
+    node.style({
+      'background-image': [groupBadgeUri(group.count), glyphFor(entity.look.iconKey), ...marks.map((mark) => mark.uri)],
+      'background-width': [`${CARD_BADGE_SIZE}px`, `${GLYPH_SIZE}px`, ...marks.map((mark) => `${mark.width}px`)],
+      'background-height': [`${CARD_BADGE_SIZE}px`, `${GLYPH_SIZE}px`, ...marks.map((mark) => `${mark.height}px`)],
+      'background-position-x': [`${CARD_BADGE_OFFSET}px`, `${CARD_GLYPH_INSET}px`, ...marks.map((mark) => `${mark.x}px`)],
+      'background-position-y': [`${CARD_BADGE_OFFSET}px`, '50%', ...marks.map((mark) => `${mark.y}px`)],
+      'background-fit': ['none', 'none', ...marks.map(() => 'none' as const)],
+      'background-repeat': ['no-repeat', 'no-repeat', ...marks.map(() => 'no-repeat' as const)],
+      'background-image-containment': ['over', 'inside', ...marks.map(() => 'over' as const)],
+      'background-clip': ['none', 'node', ...marks.map(() => 'none' as const)],
+    });
   };
   const badge = pinBadgeUri();
   // The images in their slots: a slot that has no image yet but is followed by one holds a clear pixel, so every image keeps its own place.
@@ -747,7 +780,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
       if (viewport !== undefined) showViewport(created, viewport, true);
       fitted = viewport !== undefined;
       fits = 0;
-      paints = container !== undefined || options.paintCaption !== undefined;
+      paints = container !== undefined || options.paintCaption !== undefined || options.paintPill !== undefined;
     },
     draw(scene: Scene, restore?: Viewport) {
       if (snapshotting) {
@@ -794,18 +827,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
           const style = entity.look.style;
           const lookKey = `${entity.look.iconKey}\u0000${entity.look.line1}\u0000${entity.look.line2}\u0000${pinned}\u0000${style?.badge ?? ''}\u0000${style?.color ?? ''}\u0000${style?.larger === true}\u0000${entity.look.tip?.detail ?? ''}`;
           if (card && node.data('lookKey') !== lookKey) {
-            node.data({ lookKey, caption: `${entity.look.line1}\n${entity.look.line2}`, title: entity.look.line1, detail: entity.look.line2 });
-            node.style({
-              'background-image': [groupBadgeUri(entity.group?.count ?? 0), glyphFor(entity.look.iconKey)],
-              'background-width': [`${CARD_BADGE_SIZE}px`, `${GLYPH_SIZE}px`],
-              'background-height': [`${CARD_BADGE_SIZE}px`, `${GLYPH_SIZE}px`],
-              'background-position-x': [`${CARD_BADGE_OFFSET}px`, `${CARD_GLYPH_INSET}px`],
-              'background-position-y': [`${CARD_BADGE_OFFSET}px`, '50%'],
-              'background-fit': ['none', 'none'],
-              'background-repeat': ['no-repeat', 'no-repeat'],
-              'background-image-containment': ['over', 'inside'],
-              'background-clip': ['none', 'node'],
-            });
+            node.data({ lookKey, caption: `${entity.look.line1}\n${entity.look.line2}`, title: entity.look.line1, detail: entity.look.tip?.detail ?? entity.look.line2, markKey: '' });
           } else if (!card && node.data('lookKey') !== lookKey) {
             node.data({ lookKey, caption: `${entity.look.line1}\n${entity.look.line2}`, title: entity.look.tip?.title ?? entity.look.line1, detail: entity.look.tip?.detail ?? entity.look.line2, styleColor: style?.color ?? '', larger: style?.larger === true, lowerPin: pinned && style?.badge !== undefined });
             if (paints) {
@@ -830,12 +852,13 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
       cy.batch(() => {
         for (const item of [...scene.entities, ...scene.relationships]) {
           const element = cy.getElementById(item.id);
-          const selected = scene.selection.has(item.id);
+          const selected = scene.selection.has(item.id) || (!('position' in item) && item.look.holdsSelected === true);
           if (element.data('selected') !== selected) element.data('selected', selected);
           const focused = scene.focused === item.id;
           if (element.data('focused') !== focused) element.data('focused', focused);
           const ringed = focused && scene.focusRing !== false;
           if (element.data('ringed') !== ringed) element.data('ringed', ringed);
+          if ('position' in item && item.group !== undefined) drawCard(element, item, ringed);
           if (element.isNode()) {
             const note = scene.noted !== undefined && scene.noted.key === item.id ? scene.noted.text : '';
             if (element.data('note') !== note) element.data('note', note);
@@ -915,6 +938,10 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
         zoomLimits: { min: cy.minZoom(), max: cy.maxZoom() },
         boundingBox: cy.nodes().empty() ? undefined : cy.nodes().renderedBoundingBox({}),
         interaction: { panning: cy.userPanningEnabled(), zooming: cy.userZoomingEnabled(), boxSelecting: cy.boxSelectionEnabled(), nodesGrabbable: cy.nodes().map((node) => node.grabbable()).includes(true), nodesSelectable: !cy.autounselectify() },
+        cards: cy.nodes('[?group]').map((node) => {
+          const lines: unknown = node.data('pill');
+          return { id: node.id(), pill: Array.isArray(lines) ? lines.map(String) : [], ringed: node.data('ringed') === true, ring: node.data('ring') === true };
+        }),
         remainders: cy.nodes('[?remainder][!group]').map((node) => ({ id: node.id(), caption: String(node.data('caption') ?? ''), grabbable: node.grabbable() })),
         nodes: cy.nodes('[!remainder]').map((node) => {
           const image = node.style('background-image');

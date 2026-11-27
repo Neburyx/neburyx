@@ -6,6 +6,8 @@ import { entityOf, graphOf, keyOf, linkOf, profileWith, at } from './group-kit.j
 import { groupsByEntityType, type Group } from './group-model.js';
 import { groupScene } from './group-scene.js';
 import { cardKey } from './group-keys.js';
+import { edgeKey } from '../state/keys.js';
+import { walkOrder } from '../canvas/walk.js';
 
 const devices = [entityOf('kind-d', 'DV1'), entityOf('kind-d', 'DV2')];
 const accounts = [entityOf('kind-a', 'A1'), entityOf('kind-a', 'A2')];
@@ -144,3 +146,75 @@ describe('a scene with groups', () => {
     expect(grouped.entities.every((entity) => entity.group !== undefined)).toBe(true);
   });
 });
+
+describe('what a collapsed group holds of the selection and the walk', () => {
+  const inner = linkOf('IN', at(accounts, 0), at(accounts, 1));
+  const first = linkOf('M1', at(accounts, 0), at(devices, 0));
+  const second = linkOf('M2', at(accounts, 1), at(devices, 0));
+  const outward = linkOf('OUT', at(accounts, 0), kindC);
+  const edges = [inner, first, second, outward];
+  const folded = [groupOf('type:kind-a', accounts, true)];
+  const card = cardKey('type:kind-a');
+  const key = keyOf;
+  const edge = (link: (typeof edges)[number]): string => edgeKey(link.ref);
+
+  function grouped(selection: readonly string[], walkAt?: string, groups: readonly Group[] = folded) {
+    const { graph, scene } = sceneOf(all, edges);
+    return { graph, scene: groupScene({ ...scene, selection: new Set(selection) }, graph, groups, profile, walkAt) };
+  }
+  const cardOf = (scene: Scene) => scene.entities.find((entity) => entity.id === card);
+  const merged = (scene: Scene) => scene.relationships.find((relationship) => relationship.id.startsWith('group-link:'));
+
+  it('counts the selected members on the card, one or all of them, and marks nothing without any', () => {
+    expect(cardOf(grouped([]).scene)?.group).toEqual({ id: 'type:kind-a', count: 2 });
+    expect(cardOf(grouped([]).scene)?.look.tip).toBeUndefined();
+    const one = cardOf(grouped([key(at(accounts, 0)), key(kindC)]).scene);
+    expect(one?.group).toEqual({ id: 'type:kind-a', count: 2, selected: 1 });
+    expect(one?.look.tip).toEqual({ title: 'Kind A', detail: '2 loaded · 1 selected' });
+    expect(cardOf(grouped(accounts.map(key)).scene)?.group?.selected).toBe(2);
+    expect(grouped(accounts.map(key), undefined, [groupOf('type:kind-a', accounts, false)]).scene.entities.some((entity) => entity.group !== undefined)).toBe(false);
+  });
+
+  it('counts a selected relationship between two members apart from the members', () => {
+    const only = cardOf(grouped([edge(inner)]).scene);
+    expect(only?.group).toEqual({ id: 'type:kind-a', count: 2, inside: 1 });
+    expect(only?.look.tip?.detail).toBe('2 loaded · 1 relationship selected');
+    expect(cardOf(grouped([edge(inner), key(at(accounts, 0))]).scene)?.group).toEqual({ id: 'type:kind-a', count: 2, selected: 1, inside: 1 });
+  });
+
+  it('draws a merged line that holds a selected relationship as selected, with its count of them, and a line of one as it is', () => {
+    expect(merged(grouped([]).scene)?.look).toMatchObject({ label: '×2', badge: '×2' });
+    expect(merged(grouped([]).scene)?.look.holdsSelected).toBeUndefined();
+    const held = merged(grouped([edge(second)]).scene);
+    expect(held?.look).toMatchObject({ label: '×2 · 1 selected', badge: '×2 · 1 selected', holdsSelected: true });
+    expect(merged(grouped([edge(first), edge(second)]).scene)?.look.label).toBe('×2 · 2 selected');
+    const out = grouped([edge(outward)]).scene;
+    expect(out.relationships.find((relationship) => relationship.id === edge(outward))?.look.holdsSelected).toBeUndefined();
+    expect(cardOf(out)?.group).toEqual({ id: 'type:kind-a', count: 2 });
+  });
+
+  it('names what stands for each item that is not drawn', () => {
+    const { scene } = grouped([]);
+    const line = merged(scene)?.id;
+    expect([...(scene.standIns ?? [])].sort()).toEqual([[key(at(accounts, 0)), card], [key(at(accounts, 1)), card], [edge(inner), card], [edge(first), line], [edge(second), line]].sort());
+  });
+
+  it('walks a card once in the place of its first member, a merged line once, and nothing that is not drawn', () => {
+    const { graph, scene } = grouped([]);
+    expect(walkOrder(graph, [], scene.standIns)).toEqual([...devices.map(key), card, key(kindC), merged(scene)?.id, edge(outward)]);
+  });
+
+  it('says what a card, a merged line and a member gone into a card are', () => {
+    const selection = [key(at(accounts, 0)), edge(inner), edge(first)];
+    const onCard = grouped(selection, card).scene;
+    expect([onCard.focused, onCard.walkSaid]).toEqual([card, 'Kind A, collapsed group, 2 loaded, 1 selected, 1 relationship selected']);
+    expect(grouped([], card).scene.walkSaid).toBe('Kind A, collapsed group, 2 loaded');
+    const line = merged(grouped(selection).scene)?.id ?? '';
+    expect(grouped(selection, line).scene.walkSaid).toBe(`rel-a, 2 relationships, from Kind A to ${at(devices, 0).display.title}, 1 selected`);
+    const gone = grouped(selection, key(at(accounts, 1))).scene;
+    expect([gone.focused, gone.walkSaid]).toEqual([card, `${at(accounts, 1).display.title}, in collapsed group Kind A, 1 of 2 selected`]);
+    expect(grouped([], key(at(accounts, 0))).scene.walkSaid).toBe(`${at(accounts, 0).display.title}, in collapsed group Kind A, 0 of 2 selected`);
+    expect(grouped(selection, key(kindC)).scene.walkSaid).toBeUndefined();
+  });
+});
+

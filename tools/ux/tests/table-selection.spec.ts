@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { boxOf, styleOf } from './support/regions.ts';
-import { canvasOf, drawing, modifier, openSample, openWithDraft, positions, screenOf, tabTo, zoomOf } from './support/workspace.ts';
+import { announcement, canvasOf, drawing, modifier, openSample, openWithDraft, positions, screenOf, tabTo, zoomOf } from './support/workspace.ts';
 
 const ACCENT = 'rgb(82, 100, 167)';
 const SELECTED_SURFACE = 'rgb(234, 237, 247)';
@@ -251,4 +251,44 @@ test.describe('the selection of the table and the canvas', () => {
       });
     });
   }
+
+  test('marks a collapsed group, shows what is selected in it, and walks it as one stop', async ({ page }) => {
+    await openTable(page);
+    await page.getByRole('button', { name: 'Group loaded nodes' }).click();
+    await page.locator('.group-panel').getByRole('radio', { name: 'Entity type' }).click();
+    await page.locator('.group-panel').getByRole('button', { name: 'Collapse all' }).click();
+    await page.locator('.group-panel').press('Escape');
+    const cards = async (): Promise<readonly { readonly id: string; readonly pill: readonly string[] }[]> => (await drawing(page)).cards;
+    await expect.poll(async () => (await cards()).length).toBeGreaterThan(0);
+    expect((await cards()).flatMap((card) => card.pill)).toEqual([]);
+    await dataRows(page).nth(0).click();
+    await expect.poll(async () => (await cards()).flatMap((card) => card.pill)).toEqual([expect.stringMatching(/^1 of \d+ selected$/)]);
+    await expect(status(page)).toHaveText('1 selected');
+    await expect(page.locator('.graph-canvas + p')).toContainText('; 1 selected in collapsed groups');
+    const [marked] = (await cards()).filter((card) => card.pill.length > 0);
+    const at = await canvasOf(page).evaluate((element, id) => {
+      const read: unknown = Reflect.get(element, 'readDrawnPositions');
+      return typeof read === 'function' ? (read.call(element) as Record<string, unknown>)[id] !== undefined : false;
+    }, marked?.id ?? '');
+    expect(at, 'a card is not an entity of the view').toBe(false);
+
+    await tab(page, 'Relationships');
+    const rows = await dataRows(page).count();
+    for (let index = 0; index < rows; index += 1) await dataRows(page).nth(index).click({ modifiers: ['Shift'] });
+    await expect.poll(async () => (await drawing(page)).edges.filter((edge) => edge.selected).length).toBeGreaterThan(0);
+
+    await canvasOf(page).focus();
+    await page.keyboard.press('Enter');
+    const said: string[] = [];
+    for (let step = 0; step < 40; step += 1) {
+      said.push((await announcement(page).textContent()) ?? '');
+      if ((await drawing(page)).cards.some((card) => card.ringed && card.ring)) break;
+      await page.keyboard.press('Tab');
+    }
+    expect(said.at(-1)).toMatch(/, collapsed group, \d+ loaded/);
+    const before = (await cards()).length;
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await cards()).length).toBe(before - 1);
+  });
 });
+

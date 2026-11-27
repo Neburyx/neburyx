@@ -124,7 +124,7 @@ export interface DrawingEdge {
 }
 
 /** What the renderer has drawn, read from the development canvas. */
-export async function drawing(page: Page): Promise<{ readonly nodes: readonly DrawingNode[]; readonly edges: readonly DrawingEdge[] }> {
+export async function drawing(page: Page): Promise<{ readonly nodes: readonly DrawingNode[]; readonly edges: readonly DrawingEdge[]; readonly cards: readonly { readonly id: string; readonly pill: readonly string[]; readonly ringed: boolean; readonly ring: boolean }[] }> {
   return canvasOf(page).evaluate((element) => {
     const inspect: unknown = Reflect.get(element, 'inspectDrawing');
     if (typeof inspect !== 'function') throw new Error('NO_INSPECTION');

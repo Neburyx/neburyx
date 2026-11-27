@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cardRing, type CardImage } from './card-marks.js';
 import { createCytoscapeRenderer, type RendererCore as Core } from './cytoscape-renderer.js';
 import type { CanvasEvents, Scene } from './scene.js';
 
@@ -58,4 +59,63 @@ describe('the Cytoscape renderer with groups', () => {
     const images = core()?.getElementById('group:g1').style('background-image') ?? '';
     expect(decodeURIComponent(String(images))).toContain('>3</text>');
   });
+
+  const pill = (lines: readonly string[]): CardImage => ({ uri: `data:text/plain,${encodeURIComponent(lines.join('|'))}`, x: 9.5, y: 43, width: 93, height: 18 });
+  const marked = (changes: Partial<NonNullable<Scene['entities'][number]['group']>>, extra: Partial<Scene> = {}): Scene => {
+    const scene = groupedScene();
+    return { ...scene, ...extra, entities: scene.entities.map((entity) => (entity.group === undefined ? entity : { ...entity, group: { ...entity.group, ...changes } })) };
+  };
+  function painted() {
+    let core: Core | undefined;
+    const renderer = createCytoscapeRenderer({ nextFrame: (callback) => callback(), paintPill: pill, onCore: (made) => void (core = made) });
+    renderer.mount(undefined, NO_EVENTS, undefined);
+    const images = (): string => decodeURIComponent(String(core?.getElementById('group:g1').style('background-image') ?? ''));
+    return { renderer, core: () => core, images };
+  }
+
+  it('gives a card with something selected its pill, takes it away with the selection, and draws no ring or selection on the card', () => {
+    const { renderer, core, images } = painted();
+    renderer.draw(marked({}));
+    expect(renderer.inspect().cards).toEqual([{ id: 'group:g1', pill: [], ringed: false, ring: false }]);
+    renderer.draw(marked({ selected: 1 }));
+    expect(renderer.inspect().cards[0]?.pill).toEqual(['1 of 3 selected']);
+    expect(images()).toContain('1 of 3 selected');
+    expect(core()?.getElementById('group:g1').data('selected')).toBe(false);
+    renderer.draw(marked({ selected: 3, inside: 2 }));
+    expect(renderer.inspect().cards[0]?.pill).toEqual(['3 of 3 selected', '2 relationships selected']);
+    renderer.draw(marked({ inside: 1 }));
+    expect(renderer.inspect().cards[0]?.pill).toEqual(['1 relationship selected']);
+    renderer.draw(marked({}));
+    expect(images()).not.toContain('selected');
+  });
+
+  it('draws the walk’s ring on a card as an image, with no outline', () => {
+    const { renderer, core, images } = painted();
+    renderer.draw(marked({ selected: 1 }, { focused: 'group:g1' }));
+    expect(renderer.inspect().cards[0]).toMatchObject({ ringed: true, ring: true });
+    expect(images()).toContain('rx="20"');
+    expect(parseFloat(core()?.getElementById('group:g1').style('outline-width') ?? '1')).toBe(0);
+    renderer.draw(marked({ selected: 1 }, { focused: 'group:g1', focusRing: false }));
+    expect(renderer.inspect().cards[0]?.ring).toBe(false);
+  });
+
+  it('draws a merged line that holds a selected relationship as selected, in the accent and a pixel wider', () => {
+    const { renderer } = painted();
+    renderer.draw(groupedScene());
+    const plain = renderer.inspect().edges[0];
+    const scene = groupedScene();
+    renderer.draw({ ...scene, relationships: scene.relationships.map((line) => ({ ...line, look: { ...line.look, label: '×2 · 1 selected', badge: '×2 · 1 selected', holdsSelected: true as const } })) });
+    const held = renderer.inspect().edges[0];
+    expect(held).toMatchObject({ selected: true, label: '×2 · 1 selected', width: (plain?.width ?? 0) + 1, color: 'rgb(82,100,167)' });
+    expect(plain?.selected).toBe(false);
+  });
+
+  it.each([
+    ['no pill', undefined, { x: -12, y: -12, width: 136, height: 78 }],
+    ['a pill of one line', { uri: '', x: 9.5, y: 43, width: 93, height: 18 }, { x: -12, y: -12, width: 136, height: 78 }],
+    ['a wider pill of two lines', { uri: '', x: -12, y: 43, width: 136, height: 32 }, { x: -16, y: -12, width: 144, height: 91 }],
+  ])('sizes the ring of a card with %s as the design draws it', (_case, held, expected) => {
+    expect(cardRing(held)).toMatchObject(expected);
+  });
 });
+
