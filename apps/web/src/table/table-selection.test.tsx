@@ -366,4 +366,3 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     expect(document.body.textContent).not.toContain('Ana Silva');
   });
 });
-

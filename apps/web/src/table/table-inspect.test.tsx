@@ -3,7 +3,7 @@ import type { GraphEdge } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { NOT_AVAILABLE_TITLE } from '../evidence/copy.js';
 import { detailOf } from '../evidence/evidence-kit.js';
-import { edgeKey } from '../state/keys.js';
+import { edgeKey, elementKey } from '../state/keys.js';
 import { PACKS, packEdge, packNode, packOf } from './table-kit.js';
 import { open, tableWorkspace } from './table-workspace-kit.js';
 
@@ -55,4 +55,32 @@ describe.each(PACKS)('Inspect on a relationship row, on the %s pack', (name) => 
     expect(within(dock()).getByText(NOT_AVAILABLE_TITLE)).toBeDefined();
     expect(document.querySelector('.table-note')?.textContent).toBe('');
   });
+
+  it('comes back to the first row, drawn again, when the inspected relationship left a list that is scrolled away', async () => {
+    const ends = Array.from({ length: 201 }, (_, at) => packNode(`m${String(at).padStart(3, '0')}`, pack.types[0].type));
+    const hub = ends[0] ?? a;
+    const links = ends.slice(1).map((end, at) => packEdge(`l${String(at).padStart(3, '0')}`, hub, end));
+    const { state, evidence } = await tableWorkspace(pack, ends, links, { getEdge: () => new Promise(() => {}) });
+    open();
+    fireEvent.click(within(drawer()).getByRole('tab', { name: /^Relationships/ }));
+    const body = (): HTMLElement => within(drawer()).getByRole('tabpanel');
+    body().scrollTop = 5000;
+    fireEvent.scroll(body());
+    const far = rows().find((row) => Number(row.getAttribute('aria-rowindex')) > 140);
+    if (far === undefined) throw new Error('no far row');
+    const at = Number(far.getAttribute('aria-rowindex')) - 2;
+    // a press gives the row the focus before it clicks, which this document does not do by itself
+    act(() => far.focus());
+    fireEvent.click(within(far).getByRole('button', { name: /^Inspect / }));
+    await frames();
+    act(() => state.hide([elementKey(ends[at + 1]?.ref ?? hub.ref)]));
+    fireEvent.scroll(body());
+    expect(evidence.target.getState()).toEqual(links[at]?.ref);
+    expect(rows().some((row) => row.getAttribute('aria-rowindex') === '2')).toBe(false);
+    act(() => evidence.close());
+    await frames();
+    expect(document.activeElement?.getAttribute('aria-rowindex')).toBe('2');
+    expect(body().scrollTop).toBe(0);
+  });
 });
+

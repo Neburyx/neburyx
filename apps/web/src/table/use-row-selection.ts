@@ -58,9 +58,8 @@ export function useRowSelection(keys: readonly string[], scroller: RefObject<HTM
   const inspect = (key: string, row: HTMLElement): void => {
     choose({ target: key, shift: false });
     if (openers === undefined) return;
-    const drawer = row.closest('.table-drawer');
     // the row, drawn again if it was scrolled away, or the grid's start when it has left the list
-    const back = (): HTMLElement | null => (row.isConnected ? row : (showRow.current?.(key) ?? drawer?.querySelector<HTMLElement>('[data-row="0"]') ?? null));
+    const back = (): HTMLElement | null => (row.isConnected ? row : (showRow.current?.(key) ?? null));
     const graph = state.visibleGraph();
     if (graph.nodes.some((node) => elementKey(node.ref) === key)) {
       openers.inspector.summon(key, back);

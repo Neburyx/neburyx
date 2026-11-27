@@ -66,8 +66,8 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
   const showRow = useContext(ShowRowContext);
   useLayoutEffect(() => {
     showRow.current = (key) => {
-      const index = rows.findIndex((row) => row.key === key);
-      if (index < 0) return null;
+      if (rows.length === 0) return null;
+      const index = Math.max(0, rows.findIndex((row) => row.key === key));
       flushSync(() => focus.point(index));
       const box = scroller.current;
       if (box !== null) box.scrollTop = scrollShowing(index, box.scrollTop, height);
