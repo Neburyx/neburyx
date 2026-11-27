@@ -1,0 +1,73 @@
+import { useRef } from 'react';
+import { matchingRows, NARROWING_COPY } from './narrowing-copy.js';
+
+interface SearchProps {
+  readonly text: string;
+  readonly onText: (text: string) => void;
+}
+
+/** The tab's **Search rows** field; "×" clears it and gives the focus back to the field. */
+export function SearchRows({ text, onText }: SearchProps) {
+  const field = useRef<HTMLInputElement>(null);
+  return (
+    <div className="table-search">
+      <span className="table-search-icon" aria-hidden="true" />
+      <input
+        ref={field}
+        type="search"
+        className="table-search-field"
+        aria-label={NARROWING_COPY.search}
+        placeholder={NARROWING_COPY.search}
+        autoComplete="off"
+        value={text}
+        onChange={(event) => onText(event.target.value)}
+      />
+      {text === '' ? null : (
+        <button
+          type="button"
+          className="table-search-clear"
+          aria-label={NARROWING_COPY.clearSearch}
+          onClick={() => {
+            onText('');
+            field.current?.focus();
+          }}
+        >
+          {NARROWING_COPY.clearSearchMark}
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface CountProps {
+  readonly listed: number;
+  readonly shown: number;
+  readonly onClearAll: () => void;
+}
+
+/** "n of m loaded rows" and **Clear all**, shown while the tab's search or a filter narrows its rows. */
+export function NarrowingCount({ listed, shown, onClearAll }: CountProps) {
+  return (
+    <>
+      <span className="table-count">{matchingRows(listed, shown)}</span>
+      <button type="button" className="table-clear-all" aria-label={NARROWING_COPY.clearAllName} onClick={onClearAll}>
+        {NARROWING_COPY.clearAll}
+      </button>
+    </>
+  );
+}
+
+/** What stands in place of rows when the canvas shows rows but the table's own search and filters leave none. */
+export function NoMatch({ onClearAll }: { readonly onClearAll: () => void }) {
+  return (
+    <div className="table-empty table-no-match">
+      <p className="table-empty-text">{NARROWING_COPY.noMatch}</p>
+      <div className="table-empty-controls">
+        <button type="button" className="secondary" aria-label={NARROWING_COPY.clearAllName} onClick={onClearAll}>
+          {NARROWING_COPY.clearAll}
+        </button>
+      </div>
+      <p className="table-empty-hint">{NARROWING_COPY.noMatchNote}</p>
+    </div>
+  );
+}
