@@ -17,6 +17,7 @@
 }
 
 .table-csv-action {
+  position: relative;
   display: flex;
   box-sizing: border-box;
   align-items: center;
@@ -52,7 +53,7 @@
 }
 
 .table-csv-action[data-busy],
-.table-csv-action:disabled {
+.table-csv-action[aria-disabled='true'] {
   opacity: var(--table-csv-busy);
   cursor: default;
 }
@@ -110,6 +111,11 @@
   color: var(--color-caution-text);
 }
 
+.table-csv-message[data-tone='old'] {
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral-text);
+}
+
 .table-csv-message[data-tone='failure'] {
   background: var(--color-failure-surface);
   color: var(--color-danger-action);
@@ -120,7 +126,15 @@
   margin: -1px 0 -2px;
 }
 
+.table-csv-trace {
+  margin-top: -1px;
+  color: var(--color-flyout-hint);
+  font-size: var(--font-size-caption);
+  line-height: 15px;
+}
+
 .table-csv-link {
+  position: relative;
   padding: 0;
   border: 0;
   background: none;
@@ -128,4 +142,31 @@
   font: inherit;
   font-weight: 500;
   cursor: pointer;
+}
+
+.table-csv-link[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* T8s: the ring is 2 px in the accent colour, round the action's row and 6 px each side, and 4 px round a message link (3 px above and below its line). */
+.table-csv-action:focus-visible,
+.table-csv-link:focus-visible {
+  outline: none;
+}
+
+.table-csv-action:focus-visible::after,
+.table-csv-link:focus-visible::after {
+  position: absolute;
+  border: 2px solid var(--color-accent);
+  border-radius: 4px;
+  content: '';
+  pointer-events: none;
+}
+
+.table-csv-action:focus-visible::after {
+  inset: -1px -6px;
+}
+
+.table-csv-link:focus-visible::after {
+  inset: -3px -4px;
 }
