@@ -170,7 +170,7 @@ describe('Neighbors (loaded) and Last observed (UTC) in a table export', () => {
     linkFrom: (id) => (id === 'L-3' ? 'W-2' : id === 'L-9' ? 'W-5' : 'W-1'),
     linkProps: (id) => (DATED[id] === undefined ? {} : { seenAt: { $type: 'dateTime', value: DATED[id] } }),
   };
-  const supported = (overrides: Readonly<Record<string, unknown>> = {}) => table({ columns: ['entity', 'neighbors', 'lastObserved'], supporting: { edges: [linkRef('L-1'), linkRef('L-2'), linkRef('L-3')] }, ...overrides });
+  const supported = (overrides: Readonly<Record<string, unknown>> = {}) => table({ columns: ['entity', 'neighbors', 'lastObserved'], supporting: { edges: [linkRef('L-1'), linkRef('L-2'), linkRef('L-3')], loaded: [el('gadget', 'GT-1')] }, ...overrides });
   const aggregateOf = (from: string) => ({ sourceId: 'demo', aggregate: { type: 'MADE_FROM', from: el('widget', from), to: el('gadget', 'GT-1') } });
   const edgeReads = (rig: ExportRig): number => rig.executor.calls.filter((call) => call.templateId === 'edge-load-many').length;
 
@@ -183,6 +183,25 @@ describe('Neighbors (loaded) and Last observed (UTC) in a table export', () => {
     expect(lines.slice(7)).toEqual(['"Owner W-2",1,', '"Owner W-1",1,"2026-10-05T07:30:00Z"']);
     expect(lines.join('\n')).not.toContain('L-1');
     expect(rig.events.find((event) => event.action === 'export.create')?.detail).toMatchObject({ export: { rows: 2, entities: 2, relationships: 3 } });
+    await rig.stop();
+  });
+
+  it('counts as a neighbour only an end named as loaded, and still takes the time from a relationship whose other end is not loaded', async () => {
+    const rig = await startExportRig(SUPPORTED);
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, supported({ supporting: { edges: [linkRef('L-1'), linkRef('L-2'), linkRef('L-3')] } }))).statusCode).toBe(201);
+    expect((await fileLines(rig)).slice(7)).toEqual(['"Owner W-2",0,', '"Owner W-1",0,"2026-10-05T07:30:00Z"']);
+    await rig.stop();
+  });
+
+  it('refuses an end named as loaded that no supporting relationship has, with no file, and records the refusal', async () => {
+    const rig = await startExportRig(SUPPORTED);
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, supported({ supporting: { edges: [linkRef('L-1')], loaded: [el('gadget', 'GT-1'), el('widget', 'W-7')] } }));
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.details).toBeUndefined();
+    expect(rig.store.exports.rows).toHaveLength(0);
+    expect(rig.events.filter((event) => event.action === 'export.create')).toEqual([expect.objectContaining({ result: 'refused', detail: { export: { format: 'csv', kind: 'table-csv', tab: 'entities', refusal: 'ends-not-matching' } } })]);
     await rig.stop();
   });
 

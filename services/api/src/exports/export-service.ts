@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { type AuditTransaction, type CaseSummarizer, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, type SourceProfile, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
+import { type AuditTransaction, type CaseSummarizer, type ElementRef, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, type SourceProfile, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
 import type { AppStore } from '../app-store.js';
 import type { ExportRow, ExportStore } from '../db/exports-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
@@ -84,9 +84,15 @@ function exportBytesOf(format: ExportFormat, source: string, exportedAt: Date, r
 
 type ExportRead = Parameters<typeof exportBytesOf>[4] & { readonly unresolvedCount: number };
 
-/** Neighbors (loaded) and Last observed (UTC) from the supporting relationships the browser named as loaded: every end of one of them is a loaded entity, as is every listed row. */
-function computedColumnsOf(nodes: readonly GraphNode[], supporting: readonly GraphEdge[]): Pick<TableRowContext, 'lastObserved' | 'neighbors'> {
-  const loaded = new Set([...nodes.map((node) => tableEntityKey(node.ref)), ...supporting.flatMap((edge) => [tableEntityKey(edge.from), tableEntityKey(edge.to)])]);
+/**
+ * Neighbors (loaded) and Last observed (UTC) from the supporting relationships, as the table computes them: the time over every one of them, the neighbours over the ends the browser named as
+ * loaded (and the listed rows), each of which must be an end of a read support; `undefined` when one is not.
+ */
+function computedColumnsOf(nodes: readonly GraphNode[], supporting: readonly GraphEdge[], namedLoaded: readonly ElementRef[]): Pick<TableRowContext, 'lastObserved' | 'neighbors'> | undefined {
+  const ends = new Set(supporting.flatMap((edge) => [tableEntityKey(edge.from), tableEntityKey(edge.to)]));
+  const named = namedLoaded.map(tableEntityKey);
+  if (named.some((key) => !ends.has(key))) return undefined;
+  const loaded = new Set([...nodes.map((node) => tableEntityKey(node.ref)), ...named]);
   return { lastObserved: latestObservedOf(supporting), neighbors: loadedNeighborCountsOf(loaded, supporting) };
 }
 
@@ -101,12 +107,15 @@ function tableHeader(request: TableExportRequest, read: TableRead, shown: number
   return exportHeaderOf({ source: sourceId, exportedAt, shown, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: request.mask === true, omitted: false, table: tableLineOf(request.tab, rows) });
 }
 
-function entitiesFile(request: TableExportRequest, read: TableRead, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable {
+/** The Entities file, or `undefined` when a support end named as loaded is not an end of a read support. */
+function entitiesFile(request: TableExportRequest, read: TableRead, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable | undefined {
   const refs = entityRefsOf(request);
   const nodes = inRequestOrder(refs, read.nodes);
   if (nodes === undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
+  const computed = computedColumnsOf(nodes, read.edges, request.supporting?.loaded ?? []);
+  if (computed === undefined) return undefined;
   const header = tableHeader(request, read, nodes.length, nodes.length, profile.sourceId, exportedAt);
-  return { bytes: entitiesTableFileOf(header, columns, nodes, { profile, sourceName, ...computedColumnsOf(nodes, read.edges) }), rows: nodes.length };
+  return { bytes: entitiesTableFileOf(header, columns, nodes, { profile, sourceName, ...computed }), rows: nodes.length };
 }
 
 /** The Relationships file, or `undefined` when the read ends are not exactly the ends of the read relationships. */
@@ -237,7 +246,7 @@ export function createExportService(deps: Deps): ExportService {
     const sourceName = await sourceNameOf(source.sourceId);
     const exportedAt = now();
     const built = request.tab === 'entities' ? entitiesFile(request, read, columns, profile, sourceName, exportedAt) : relationshipsFile(request, read, columns, profile, sourceName, exportedAt);
-    // the ends the browser named only batch the read: the relationships as read decide them, and any difference stops the request before anything is written
+    // the ends the browser named only batch the read or pick out the loaded ones: the relationships as read decide them, and any difference stops the request before anything is written
     if (built === undefined) return refuseTable(call, source.sourceId, 'ends-not-matching');
     return keep(call, source, {
       kind: 'table-csv',

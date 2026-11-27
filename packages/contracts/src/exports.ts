@@ -62,7 +62,14 @@ const tableExportRequestSchema = z
     columns: z.array(z.string().min(1)).min(1),
     rows: z.array(tableRowRefSchema).min(1),
     /** The loaded stored and aggregate relationships that Neighbors (loaded) and Last observed (UTC) are computed from, read through the gate too; never written to the file themselves. */
-    supporting: z.strictObject({ edges: z.array(storedEdgeRefSchema).default([]), aggregates: z.array(aggregateEdgeRefSchema).default([]) }).optional(),
+    supporting: z
+      .strictObject({
+        edges: z.array(storedEdgeRefSchema).default([]),
+        aggregates: z.array(aggregateEdgeRefSchema).default([]),
+        /** The ends of these relationships that are loaded entities: Neighbors (loaded) counts only them, as the table does; each must be an end of one of them. */
+        loaded: z.array(elementRefSchema).default([]),
+      })
+      .optional(),
     /** On the Relationships tab, the entities at the ends of the listed relationships, which name them in From and To; read through the gate with the rows, never written for themselves. */
     ends: z.array(elementRefSchema).optional(),
     mask: z.boolean().optional(),
