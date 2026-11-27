@@ -10,7 +10,7 @@ import { RelationshipTable } from './relationship-table.js';
 import { entityRows, relationshipRows, type EntityRow, type RelationshipRow } from './row-model.js';
 import { SelectionAnnouncer } from './selection-announcer.js';
 import { notListed, rowNames } from './selected-rows.js';
-import { RowNoteContext } from './row-openers.js';
+import { RowNoteContext, ShowRowContext, type ShowRow } from './row-openers.js';
 import { useRowNote } from './use-row-note.js';
 import { focusTableToggle } from './table-toggle.js';
 import { useShownRows } from './use-shown-rows.js';
@@ -53,6 +53,7 @@ function OpenDrawer() {
     next?.focus();
   });
   const note = useRowNote(selection);
+  const showRow = useRef<ShowRow>(undefined);
   const close = (): void => {
     state.presentation.setTableOpen(false);
     focusTableToggle();
@@ -72,13 +73,15 @@ function OpenDrawer() {
       </p>
       {/* each tab has a scroller of its own, so neither takes the other's scroll position */}
       <div key={tab} role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body" ref={scroller} tabIndex={-1} data-sideways={sideways ? '' : undefined}>
-        <RowNoteContext value={note.say}>
-          {tab === 'entities' ? (
-            <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} />
-          ) : (
-            <RelationshipTable rows={phase.kind === 'ready' ? links : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} />
-          )}
-        </RowNoteContext>
+        <ShowRowContext value={showRow}>
+          <RowNoteContext value={note.say}>
+            {tab === 'entities' ? (
+              <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} />
+            ) : (
+              <RelationshipTable rows={phase.kind === 'ready' ? links : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} />
+            )}
+          </RowNoteContext>
+        </ShowRowContext>
         {phase.kind !== 'ready' ? (
           <UnreadView phase={phase} />
         ) : listed === 0 ? (

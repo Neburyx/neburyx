@@ -1,6 +1,8 @@
-import { useEffect, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useContext, useEffect, useLayoutEffect, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { HEADING_ROW } from './grid-keys.js';
-import { ROW_HEIGHT, rowWindow, UNMEASURED_HEIGHT } from './row-window.js';
+import { ShowRowContext } from './row-openers.js';
+import { ROW_HEIGHT, rowWindow, scrollShowing, UNMEASURED_HEIGHT } from './row-window.js';
 import { useGridFocus } from './use-grid-focus.js';
 import type { RowMarks } from './use-row-selection.js';
 
@@ -57,12 +59,21 @@ function holdTextSelection(event: MouseEvent<HTMLElement>): void {
   place.focus({ preventScroll: true });
 }
 
-const onInspect = (target: EventTarget): boolean => target instanceof Element && target.closest('.table-inspect') !== null;
-
 export function RowTable<Row extends { readonly key: string }>({ label, layout, columns, rows, scroller, marks }: TableProps<Row>) {
   const { scrollTop, height } = useViewport(scroller);
   const focus = useGridFocus({ keys: rows.map((row) => row.key), columns: columns.length, scroller, height });
   const { start, end } = rowWindow(rows.length, scrollTop, height);
+  const showRow = useContext(ShowRowContext);
+  useLayoutEffect(() => {
+    showRow.current = (key) => {
+      const index = rows.findIndex((row) => row.key === key);
+      if (index < 0) return null;
+      flushSync(() => focus.point(index));
+      const box = scroller.current;
+      if (box !== null) box.scrollTop = scrollShowing(index, box.scrollTop, height);
+      return focus.grid.current?.querySelector<HTMLElement>(`[data-row="${index}"]`) ?? null;
+    };
+  });
   // the row that holds the focus stays in the document when it is scrolled away, or the focus would be lost with it
   const drawn = Array.from({ length: end - start }, (_, at) => start + at);
   if (focus.spot.row >= end) drawn.push(focus.spot.row);
@@ -102,7 +113,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
               data-item={row.key}
               aria-selected={marks?.selection.has(row.key)}
               tabIndex={stop(index, undefined)}
-              onClick={marks === undefined ? undefined : (event) => (onInspect(event.target) ? marks.inspect(row.key, event.currentTarget) : marks.click(row.key, event))}
+              onClick={marks === undefined ? undefined : (event) => marks.click(row.key, event)}
               onMouseDown={marks === undefined ? undefined : holdTextSelection}
               onKeyDown={marks === undefined ? undefined : (event) => marks.press(row.key, event)}
               onFocus={(event) => {

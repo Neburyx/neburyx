@@ -67,6 +67,10 @@ export function useGridFocus({ keys, columns, scroller, height }: Options) {
     grid,
     spot,
     onKeyDown,
+    /** Makes a row the grid's place, so that it is drawn wherever the list is scrolled. */
+    point(index: number): void {
+      setHeld({ row: index, column: undefined, key: keys[index] });
+    },
     /** A pointer or Tab put the focus on a place of the grid. */
     hold(next: Spot): void {
       within.current = true;

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import type { Platform } from '../workspace/key-spec.js';
 import { edgeKey, elementKey } from '../state/keys.js';
-import { PACKS, packEdge, packNode, packOf, type PackName } from './table-kit.js';
+import { PACKS, packEdge, packNode, packOf, textProperty, type PackName } from './table-kit.js';
 import { open, press, tableWorkspace } from './table-workspace-kit.js';
 
 async function workspace(name: PackName, platform: Platform = 'mac', count = 3) {
@@ -24,7 +24,7 @@ const row = (at: number): HTMLElement => {
 };
 const marked = (): (string | null)[] => rows().filter((one) => one.getAttribute('aria-selected') === 'true').map((one) => one.getAttribute('aria-rowindex'));
 const tab = (name: RegExp): void => void fireEvent.click(within(screen.getByRole('region', { name: 'Table' })).getByRole('tab', { name }));
-const panel = (): HTMLElement => screen.getByRole('tabpanel');
+const panel = (): HTMLElement => within(screen.getByRole('region', { name: 'Table' })).getByRole('tabpanel');
 const frames = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
 const space = (held: object = {}): boolean => fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ', ...held });
 const said = (): string => within(screen.getByRole('region', { name: 'Table' })).getAllByRole('status')[0]?.textContent ?? '';
@@ -71,6 +71,14 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     fireEvent.click(row(1), { ctrlKey: true });
     fireEvent.click(row(0), { ctrlKey: true });
     expect([...mac.state.presentation.view.getState().selection]).toEqual([mac.nodes[0]]);
+  });
+
+  it('opens nothing and selects nothing on a Ctrl-click of Inspect on a Mac', async () => {
+    const { state } = await workspace(pack);
+    fireEvent.click(within(row(1)).getByRole('button', { name: /^Inspect / }), { ctrlKey: true });
+    await frames();
+    expect(state.presentation.view.getState().selection.size).toBe(0);
+    expect(inspector()).toBeNull();
   });
 
   it('toggles with Ctrl off a Mac', async () => {
@@ -327,4 +335,35 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     press(state, (current) => current.presentation.select([]));
     expect(noted()).toBe('');
   });
+
+  it('comes back to the inspected row after it was scrolled out of the drawn rows', async () => {
+    await workspace(pack, 'mac', 200);
+    inspect(1);
+    await frames();
+    act(() => row(5).focus());
+    panel().scrollTop = 5000;
+    fireEvent.scroll(panel());
+    expect(rows().some((one) => one.getAttribute('aria-rowindex') === '3')).toBe(false);
+    fireEvent.click(within(inspector() as HTMLElement).getByRole('button', { name: 'Close inspector' }));
+    await frames();
+    expect(document.activeElement?.getAttribute('aria-rowindex')).toBe('3');
+    expect(panel().scrollTop).toBeLessThanOrEqual(35);
+  });
+
+  it('says a masked title as the mask its row shows, never the value', async () => {
+    const masked = packOf(pack);
+    const type = masked.profile.entityTypes[0];
+    if (type === undefined) throw new Error('no type');
+    const named = type.keyProperties[0] ?? '';
+    const held = { ...packNode('m1', masked.types[0].type, [textProperty(named, 'A••• S•••', true)]), display: { title: 'A••• S•••', type: masked.types[0].type } };
+    const profile = { ...masked.profile, entityTypes: masked.profile.entityTypes.map((entry, at) => (at === 0 ? { ...entry, title: `{${named}}` } : entry)) };
+    await tableWorkspace({ ...masked, profile }, [held], []);
+    open();
+    expect(row(0).textContent).toContain('masked');
+    act(() => row(0).focus());
+    space();
+    expect(said()).toBe('A••• S••• selected. 1 selected.');
+    expect(document.body.textContent).not.toContain('Ana Silva');
+  });
 });
+

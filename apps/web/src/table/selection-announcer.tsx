@@ -19,7 +19,8 @@ export function SelectionAnnouncer({ within, nameOf }: Props) {
     let before = view.getState().selection;
     return view.subscribe(() => {
       const after = view.getState().selection;
-      if (after.size === before.size && [...after].every((key) => before.has(key))) return;
+      // most changes of the view leave the selection's own set, which spares comparing thousands of members
+      if (after === before || (after.size === before.size && [...after].every((key) => before.has(key)))) return;
       const mine = within.current?.contains(document.activeElement) === true;
       setSaid(mine ? selectionChange(before, after, names.current) : '');
       before = after;
