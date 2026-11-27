@@ -125,7 +125,7 @@ export function registerStandInActions(registry: SelectionActionRegistry): () =>
 
 const toolIcon = (id: string) => <span className={`icon icon-stand-in-tool-${id}`} data-dev-tool={STAND_IN_MARKER} aria-hidden="true" />;
 
-const STAND_IN_TOOLS: readonly ToolEntry[] = (['filters', 'paths', 'patterns', 'search', 'group', 'table'] as const).map((id) => ({
+const STAND_IN_TOOLS: readonly ToolEntry[] = (['filters', 'paths', 'patterns', 'search', 'group'] as const).map((id) => ({
   id,
   label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`,
   icon: toolIcon(id),

@@ -445,6 +445,11 @@
   cursor: pointer;
 }
 
+.tool-button:focus-visible {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
 .tool-button .icon {
   width: var(--tool-icon-size);
   height: var(--tool-icon-size);

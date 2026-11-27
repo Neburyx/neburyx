@@ -77,19 +77,27 @@ async function scrolled(page: Page): Promise<MeasuredRun & { readonly frames: nu
   return { frames: lengths.length, medianFps: 60 / at(0.5), p5Fps: 60 / at(0.95) };
 }
 
+async function chooseCompact(page: Page): Promise<void> {
+  await page.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Table columns' }).click();
+  await page.getByRole('dialog', { name: 'Columns' }).getByText('Compact', { exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Table' }).getByRole('grid')).toHaveAttribute('data-density', 'compact');
+}
+
 const showCanvas = (page: Page, shown: boolean): Promise<void> => page.locator('.canvas-region').evaluate((element, show) => { element.style.display = show ? '' : 'none'; }, shown);
 
 /**
  * Scrolls a table of `rows` rows at 4x CPU throttle, once every caption is painted. The captions are painted with the canvas off the page, where each costs no redraw of the graph.
  * `alone` leaves it off, so the figure is the table's own cost; `in the app` puts it back first.
  */
-async function measured(page: Page, rows: number, canvas: 'alone' | 'in the app', selection: 'none' | 'all' = 'none'): Promise<MeasuredRun> {
+async function measured(page: Page, rows: number, canvas: 'alone' | 'in the app', selection: 'none' | 'all' = 'none', density: 'comfortable' | 'compact' = 'comfortable'): Promise<MeasuredRun> {
   await openLargeTable(page, rows);
   if (selection === 'all') {
     await page.getByRole('region', { name: 'Table' }).locator('[role="row"][data-row="0"]').focus();
     await page.keyboard.press('ControlOrMeta+a');
     await expect(page.locator('.table-synced')).toHaveText(`${rows.toLocaleString('en-US')} selected`);
   }
+  if (density === 'compact') await chooseCompact(page);
   await showCanvas(page, false);
   const captions = await captionsPainted(page, PROFILE === 'laptop' ? test.info().timeout : RUNNER_CAPTION_WAIT_MS);
   if (PROFILE === 'laptop') expect(captions, 'a caption for each entity').toBeGreaterThanOrEqual(rows);
@@ -98,7 +106,7 @@ async function measured(page: Page, rows: number, canvas: 'alone' | 'in the app'
   await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.waitForTimeout(1000);
   const run = await scrolled(page);
-  process.stdout.write(`benchmark table ${JSON.stringify({ rows, canvas, selection, ...run, captions, cpu: cpus()[0]?.model ?? 'unknown', threshold: THRESHOLD ?? 'none: recorded' })}\n`);
+  process.stdout.write(`benchmark table ${JSON.stringify({ rows, canvas, selection, density, ...run, captions, cpu: cpus()[0]?.model ?? 'unknown', threshold: THRESHOLD ?? 'none: recorded' })}\n`);
   return run;
 }
 
@@ -122,3 +130,8 @@ for (const [rows, canvas] of [[5000, 'alone'], [20_000, 'alone'], [20_000, 'in t
     expect(run.medianFps).toBeGreaterThan(0);
   });
 }
+
+test('records the scroll of a table of 5,000 rows in Compact, in the app', async ({ page }) => {
+  const run = await measured(page, 5000, 'in the app', 'none', 'compact');
+  expect(run.medianFps).toBeGreaterThan(0);
+});

@@ -1,16 +1,21 @@
-import { useContext, useEffect, useLayoutEffect, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import { columnWidths, type ColumnSpec } from './columns.js';
+import { Heading } from './heading.js';
 import { HEADING_ROW } from './grid-keys.js';
 import { ShowRowContext } from './row-openers.js';
-import { ROW_HEIGHT, rowWindow, scrollShowing, UNMEASURED_HEIGHT } from './row-window.js';
+import { COMPACT_ROW_HEIGHT, ROW_HEIGHT, rowWindow, scrollShowing, UNMEASURED_HEIGHT } from './row-window.js';
 import { useGridFocus } from './use-grid-focus.js';
 import type { RowMarks } from './use-row-selection.js';
 
 export interface Column<Row> {
+  readonly id: string;
   readonly header: string;
   /** What a screen reader calls the column when the visible heading says less. */
   readonly headerName?: string;
   readonly className?: string;
+  /** A sentence the heading shows on hover and focus, marked "ⓘ". */
+  readonly tip?: string;
   /** The column that names the row. */
   readonly names?: true;
   readonly cell: (row: Row) => ReactNode;
@@ -20,7 +25,11 @@ export interface TableProps<Row extends { readonly key: string }> {
   readonly label: string;
   /** Gives the table its column widths in the stylesheet. */
   readonly layout: string;
+  /** Every data column the table can show; `shown` picks and orders them, and `inspect` closes the row. */
   readonly columns: readonly Column<Row>[];
+  readonly inspect: Column<Row>;
+  readonly shown: readonly ColumnSpec[];
+  readonly compact: boolean;
   readonly rows: readonly Row[];
   readonly scroller: RefObject<HTMLElement | null>;
   /** Absent where rows cannot be selected. */
@@ -59,10 +68,19 @@ function holdTextSelection(event: MouseEvent<HTMLElement>): void {
   place.focus({ preventScroll: true });
 }
 
-export function RowTable<Row extends { readonly key: string }>({ label, layout, columns, rows, scroller, marks }: TableProps<Row>) {
+/** The grid's column widths, with **Inspect →** taking what is left, or its own width where the table scrolls sideways. */
+function gridColumns(shown: readonly ColumnSpec[]): CSSProperties {
+  const widths = columnWidths(shown).map((width) => `${width}px`).join(' ');
+  // React's style type names no custom property
+  return { '--table-columns': `${widths} minmax(max-content, 1fr)`, '--table-columns-sideways': `${widths} var(--table-inspect-width)` } as CSSProperties;
+}
+
+export function RowTable<Row extends { readonly key: string }>({ label, layout, columns: every, inspect, shown, compact, rows, scroller, marks }: TableProps<Row>) {
+  const rowHeight = compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
+  const columns = [...shown.flatMap((spec) => every.filter((column) => column.id === spec.id)), inspect];
   const { scrollTop, height } = useViewport(scroller);
-  const focus = useGridFocus({ keys: rows.map((row) => row.key), columns: columns.length, scroller, height });
-  const { start, end } = rowWindow(rows.length, scrollTop, height);
+  const focus = useGridFocus({ keys: rows.map((row) => row.key), columns: columns.length, scroller, height, rowHeight });
+  const { start, end } = rowWindow(rows.length, scrollTop, height, rowHeight);
   const showRow = useContext(ShowRowContext);
   useLayoutEffect(() => {
     showRow.current = (key) => {
@@ -71,35 +89,37 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
       flushSync(() => focus.point(index));
       const box = scroller.current;
       // measured now: what took height from the list is on the page before the list's own size is read again
-      if (box !== null) box.scrollTop = scrollShowing(index, box.scrollTop, box.clientHeight || height);
+      if (box !== null) box.scrollTop = scrollShowing(index, box.scrollTop, box.clientHeight || height, rowHeight);
       return focus.grid.current?.querySelector<HTMLElement>(`[data-row="${index}"]`) ?? null;
     };
   });
+  // a change of density moves every row, so the scroll is carried over and the focused row kept in view
+  const drawnHeight = useRef(rowHeight);
+  useLayoutEffect(() => {
+    const before = drawnHeight.current;
+    drawnHeight.current = rowHeight;
+    const box = scroller.current;
+    if (before === rowHeight || box === null) return;
+    const carried = (box.scrollTop / before) * rowHeight;
+    box.scrollTop = focus.spot.row >= 0 ? scrollShowing(focus.spot.row, carried, height, rowHeight) : carried;
+  }, [rowHeight, scroller, focus.spot.row, height]);
   // the row that holds the focus stays in the document when it is scrolled away, or the focus would be lost with it
   const drawn = Array.from({ length: end - start }, (_, at) => start + at);
   if (focus.spot.row >= end) drawn.push(focus.spot.row);
   if (focus.spot.row >= 0 && focus.spot.row < start) drawn.unshift(focus.spot.row);
   const stop = (row: number, column: number | undefined): 0 | -1 => (focus.spot.row === row && focus.spot.column === column ? 0 : -1);
   return (
-    <div role="grid" aria-label={label} aria-multiselectable={marks === undefined ? undefined : true} aria-rowcount={rows.length + 1} className={`table-grid ${layout}`} ref={focus.grid} onKeyDown={focus.onKeyDown} onBlur={(event) => focus.release(event.relatedTarget)}>
+    <div role="grid" aria-label={label} aria-multiselectable={marks === undefined ? undefined : true} aria-rowcount={rows.length + 1} aria-colcount={columns.length} className={`table-grid ${layout}`} data-density={compact ? 'compact' : undefined} style={gridColumns(shown)} ref={focus.grid} onKeyDown={focus.onKeyDown} onBlur={(event) => focus.release(event.relatedTarget)}>
       <div role="rowgroup" className="table-head">
         <div role="row" aria-rowindex={1} className="table-row table-row-head">
           {columns.map((column, at) => (
-            <span
-              key={column.header}
-              role="columnheader"
-              className={cellClass(column)}
-              aria-label={column.headerName}
-              data-heading={at}
-              tabIndex={stop(HEADING_ROW, at)}
-              onFocus={() => focus.hold({ row: HEADING_ROW, column: at })}
-            >
+            <Heading key={column.id} tip={column.tip} className={cellClass(column)} label={column.headerName} heading={at} colIndex={at + 1} tabIndex={stop(HEADING_ROW, at)} onFocus={() => focus.hold({ row: HEADING_ROW, column: at })}>
               {column.header}
-            </span>
+            </Heading>
           ))}
         </div>
       </div>
-      <div role="rowgroup" className="table-rows" style={{ height: rows.length * ROW_HEIGHT }}>
+      <div role="rowgroup" className="table-rows" style={{ height: rows.length * rowHeight }}>
         {drawn.map((index) => {
           const row = rows[index];
           if (row === undefined) return null;
@@ -109,7 +129,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
               role="row"
               aria-rowindex={index + 2}
               className="table-row"
-              style={{ top: index * ROW_HEIGHT }}
+              style={{ top: index * rowHeight }}
               data-row={index}
               data-item={row.key}
               aria-selected={marks?.selection.has(row.key)}
@@ -122,7 +142,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
               }}
             >
               {columns.map((column, at) => (
-                <span key={column.header} role={column.names === true ? 'rowheader' : 'gridcell'} className={cellClass(column)} data-column={at} tabIndex={stop(index, at)} onFocus={() => focus.hold({ row: index, column: at })}>
+                <span key={column.id} role={column.names === true ? 'rowheader' : 'gridcell'} className={cellClass(column)} aria-colindex={at + 1} data-column={at} tabIndex={stop(index, at)} onFocus={() => focus.hold({ row: index, column: at })}>
                   {column.cell(row)}
                 </span>
               ))}

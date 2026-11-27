@@ -1,4 +1,5 @@
 .canvas-column {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -101,12 +102,8 @@
   border-bottom: var(--border-width) solid var(--color-workspace-border);
 }
 
-.table-entities .table-row {
-  grid-template-columns: var(--table-entity-columns);
-}
-
-.table-relationships .table-row {
-  grid-template-columns: var(--table-relationship-columns);
+.table-grid .table-row {
+  grid-template-columns: var(--table-columns);
 }
 
 .table-head {
@@ -351,12 +348,8 @@
   background-clip: padding-box;
 }
 
-.table-body[data-sideways] .table-entities .table-row {
-  grid-template-columns: var(--table-entity-columns-sideways);
-}
-
-.table-body[data-sideways] .table-relationships .table-row {
-  grid-template-columns: var(--table-relationship-columns-sideways);
+.table-body[data-sideways] .table-grid .table-row {
+  grid-template-columns: var(--table-columns-sideways);
 }
 
 .table-body[data-sideways] .table-row > .table-cell:first-child,
@@ -436,5 +429,332 @@
   left: 0;
   border-left: 0;
   border-radius: 0 var(--table-chip-radius) var(--table-chip-radius) 0;
+}
+
+
+.icon-table {
+  --icon: url('../assets/lucide/table-2.svg');
+}
+
+/* the menu stands in a lane 16 px in from the canvas column's top and bottom: at 182 when it fits, raised in a short window so its foot stays 16 px above the bottom, and scrolling under its heading when even that is not enough */
+.table-columns-lane {
+  position: absolute;
+  z-index: 5;
+  top: var(--table-menu-margin);
+  bottom: var(--table-menu-margin);
+  display: flex;
+  width: var(--table-menu-width);
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.table-columns-lane::before {
+  flex: 0 1 calc(var(--table-menu-top) - var(--table-menu-margin));
+  content: '';
+}
+
+.table-columns-menu {
+  display: flex;
+  box-sizing: border-box;
+  max-height: 100%;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-14) 0;
+  border: var(--border-width) solid var(--color-workspace-border);
+  border-radius: var(--radius-flyout);
+  background: var(--color-surface);
+  box-shadow: var(--table-menu-shadow);
+  color: var(--color-text-strong);
+  pointer-events: auto;
+}
+
+.table-columns-head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0 var(--space-14);
+}
+
+.table-columns-body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: 0 var(--space-14);
+  overflow-y: auto;
+}
+
+.table-columns-title {
+  margin: 0;
+  font-size: var(--table-menu-title);
+  font-weight: 600;
+  line-height: var(--table-menu-title-line);
+}
+
+/* a 24 px box around the ×, standing 4 px above the title's line and 6 px past the rows' right edge, as the frames place it */
+.table-columns-close {
+  display: flex;
+  width: var(--table-menu-close-size);
+  height: var(--table-menu-close-size);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-6)) calc(-1 * var(--space-2)) 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--color-menu-icon);
+  font-size: var(--table-menu-close);
+  line-height: var(--table-menu-close-line);
+  cursor: pointer;
+}
+
+.table-columns-close:focus-visible,
+.table-columns-segment:has(input:focus-visible) {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
+.table-columns-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.table-columns-row {
+  position: relative;
+  display: flex;
+  height: var(--table-menu-row);
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* a focused box rings its whole row and 6 px each side of it (the box's own ring is taken off in base.css) */
+.table-columns-row:has(input:focus-visible)::before {
+  position: absolute;
+  inset: 0 calc(-1 * var(--space-6));
+  box-sizing: border-box;
+  border: var(--border-width-thick) solid var(--color-accent);
+  border-radius: var(--radius-small);
+  content: '';
+  pointer-events: none;
+}
+
+.table-columns-row label {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-10);
+  font-size: var(--font-size-body);
+  line-height: var(--table-menu-label-line);
+  cursor: pointer;
+}
+
+.table-columns-menu input[type='checkbox']:not([role='switch']) {
+  flex: none;
+  border-color: var(--table-menu-box-border);
+  border-radius: var(--radius-small);
+}
+
+.table-columns-menu input[type='checkbox']:not([role='switch']):checked,
+.table-columns-menu input[type='checkbox']:not([role='switch']):checked:disabled {
+  border-color: var(--color-chosen-mark);
+  background-color: var(--color-chosen-mark);
+}
+
+.table-columns-row[data-always] {
+  opacity: var(--table-menu-always-opacity);
+}
+
+.table-columns-row[data-always] label {
+  cursor: default;
+}
+
+.table-columns-always {
+  flex: none;
+  color: var(--color-flyout-hint);
+  font-size: var(--font-size-caption);
+  line-height: var(--table-menu-caption-line);
+}
+
+/* a property's name on one line: the label, or the key in mono, cut with "…"; the unit after it is never cut */
+.table-columns-property {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.table-columns-property[data-key] {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+}
+
+.table-columns-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table-columns-unit {
+  flex: none;
+  color: var(--color-flyout-hint);
+  white-space: pre;
+}
+
+.table-columns-tip {
+  position: absolute;
+  z-index: var(--layer-tip);
+  margin-right: var(--space-8);
+  padding: var(--space-5) var(--space-10);
+  border-radius: var(--radius-small);
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-note);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.table-columns-tip[data-mono] {
+  font-family: var(--font-mono);
+}
+
+.table-columns-divider {
+  width: 100%;
+  flex: none;
+  margin: 0;
+  border: 0;
+  border-top: var(--border-width) solid var(--color-control-border);
+}
+
+.table-columns-caption {
+  flex: none;
+  margin: 0;
+  color: var(--color-flyout-hint);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  line-height: var(--table-menu-caption-line);
+}
+
+.table-columns-empty {
+  flex: none;
+  margin: 0;
+  color: var(--color-flyout-hint);
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-note);
+}
+
+.table-columns-body > .failure-box {
+  flex: none;
+}
+
+/* the list runs to the menu's edges, so a focused row's ring is not cut, with its thumb 4 px in from the right */
+.table-columns-properties {
+  max-height: var(--table-menu-properties-height);
+  margin: 0 calc(-1 * var(--space-14));
+  padding: 0 calc(var(--space-14) - var(--table-menu-scrollbar)) 0 var(--space-14);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.table-columns-properties::-webkit-scrollbar {
+  width: var(--table-menu-scrollbar);
+}
+
+.table-columns-properties::-webkit-scrollbar-track {
+  margin: var(--space-2) 0;
+}
+
+.table-columns-properties::-webkit-scrollbar-thumb {
+  border-right: var(--table-menu-thumb) solid transparent;
+  border-radius: var(--radius-tag);
+  background: var(--table-scrollbar-color);
+  background-clip: padding-box;
+}
+
+.table-columns-note {
+  flex: none;
+  margin: 0;
+  color: var(--color-menu-icon);
+  font-size: var(--font-size-caption);
+  line-height: var(--table-menu-caption-line);
+}
+
+.table-cell-number {
+  justify-self: end;
+  text-align: right;
+}
+
+.table-word {
+  color: var(--color-workspace-muted);
+}
+
+.table-heading-tip {
+  position: absolute;
+  z-index: var(--layer-tip);
+  box-sizing: border-box;
+  width: var(--table-tip-width);
+  margin-bottom: var(--table-tip-gap);
+  padding: var(--space-5) var(--space-10);
+  border-radius: var(--radius-small);
+  background: var(--color-text);
+  box-shadow: var(--table-tip-shadow);
+  color: var(--color-surface);
+  font-size: var(--font-size-small);
+  line-height: var(--table-line-height);
+  transform: translateX(var(--table-tip-offset));
+  pointer-events: none;
+}
+
+.table-grid[data-density='compact'] {
+  --table-row-height: var(--table-row-compact-height);
+}
+
+.table-columns-density-label {
+  flex: none;
+  margin: 0;
+  color: var(--color-menu-icon);
+  font-size: var(--font-size-small);
+  font-weight: 500;
+  line-height: var(--table-density-line);
+}
+
+.table-columns-density {
+  display: grid;
+  flex: none;
+  box-sizing: border-box;
+  height: var(--table-density-height);
+  grid-template-columns: 1fr 1fr;
+  gap: var(--table-density-pad);
+  padding: var(--table-density-pad);
+  border-radius: var(--radius-panel);
+  background: var(--table-chip-surface);
+}
+
+.table-columns-segment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+  color: var(--color-menu-icon);
+  font-size: var(--font-size-small);
+  line-height: var(--table-density-line);
+  cursor: pointer;
+}
+
+.table-columns-segment[data-chosen] {
+  background: var(--color-surface);
+  color: var(--color-text-strong);
+  font-weight: 500;
 }
 

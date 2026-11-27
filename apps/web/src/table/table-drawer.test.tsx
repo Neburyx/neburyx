@@ -79,7 +79,7 @@ describe.each(PACKS)('the table drawer over the %s pack', (name) => {
     open();
     expect(tabNames()).toEqual(['Entities 4', 'Relationships 2']);
     expect(screen.getByText('Synced with the graph')).toBeTruthy();
-    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Entity', 'Type', 'Key property', 'Last observed (UTC)', '']);
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Entity', 'Type', 'Key property', 'Last observed (UTC) ⓘ', '']);
     expect(screen.getByRole('columnheader', { name: 'Last observed (UTC), from loaded relationships' })).toBeTruthy();
     expect(rowTitles()).toEqual(['Title e1', 'Title e2', 'Title e3', 'Title e4']);
     const row = within(screen.getByRole('grid')).getByRole('row', { name: /Title e1/ });

@@ -2,7 +2,8 @@ import { createContext, useContext, useSyncExternalStore, type ReactNode } from 
 import type { SourceProfile } from '@neburyx/contracts';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector, type ReadableStore } from '../state/store.js';
-import { answeredData } from '../shell/shell-data.js';
+import type { ApiFailure } from '../api/client.js';
+import { answeredData, retainedFailure } from '../shell/shell-data.js';
 import type { ProfileState, ProfileStore } from './profile-store.js';
 
 const NO_SUBSCRIBE = (): (() => void) => () => undefined;
@@ -35,6 +36,13 @@ export function useProfile(): SourceProfile | undefined {
   const state = useProfileState();
   const bound = useStoreSelector(useClientState().investigation, (investigation) => investigation.sourceId);
   return state.sourceId === bound ? answeredData(state.request) : undefined;
+}
+
+/** Why the profile of the bound source could not be read, kept while it is read again; nothing when it was read or is being read for the first time. */
+export function useProfileFailure(): ApiFailure | undefined {
+  const state = useProfileState();
+  const bound = useStoreSelector(useClientState().investigation, (investigation) => investigation.sourceId);
+  return state.sourceId === bound ? retainedFailure(state.request) : undefined;
 }
 
 /** The profile of the bound source when a profile is provided at all, and nothing when this part of the app is drawn without one (a surface that works without it). */

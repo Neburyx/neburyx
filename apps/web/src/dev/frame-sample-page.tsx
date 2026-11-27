@@ -36,6 +36,7 @@ import { FIXTURE_RECORD } from './fixture-loader.js';
 import { createFrameSampleState, frameSampleProfile, FRAME_SAMPLE_SOURCE } from './frame-sample.js';
 import { markStandInKey, registerStandInActions, registerStandInKeyBindings, registerStandInMenuItems, registerStandInPanels, registerStandInTools, registerStandIns } from './stand-ins.js';
 import { registerTable } from '../table/register-table.js';
+import { registerTableTool } from '../table/table-tool.js';
 
 const LONG_LABEL_LENGTH = 60;
 
@@ -134,6 +135,7 @@ export function FrameSamplePage() {
     registerBuiltInTools(registry);
     registerFiltersTool(registry, state);
     registerGroupTool(registry, state);
+    registerTableTool(registry, state);
     registerStandInTools(registry);
     return registry;
   });

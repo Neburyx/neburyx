@@ -2,16 +2,16 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import type { ColumnSpec } from './columns.js';
 import { RowTable, type Column } from './row-table.js';
 
 interface Row {
   readonly key: string;
 }
 
-const COLUMNS: readonly Column<Row>[] = [
-  { header: 'First', names: true, cell: (row) => row.key },
-  { header: 'Second', cell: () => 'x' },
-];
+const COLUMNS: readonly Column<Row>[] = [{ id: 'first', header: 'First', names: true, cell: (row) => row.key }];
+const LAST: Column<Row> = { id: 'second', header: 'Second', cell: () => 'x' };
+const SHOWN: readonly ColumnSpec[] = [{ id: 'first', label: 'First', width: 220, always: true, shownByDefault: true }];
 const rowsOf = (count: number, skip: ReadonlySet<number> = new Set()): Row[] => Array.from({ length: count }, (_, at) => at).filter((at) => !skip.has(at)).map((at) => ({ key: `item ${at}` }));
 
 function Harness({ rows }: { readonly rows: readonly Row[] }) {
@@ -20,7 +20,7 @@ function Harness({ rows }: { readonly rows: readonly Row[] }) {
     <>
       <button type="button">before</button>
       <div ref={scroller} data-testid="scroller">
-        <RowTable label="Items" layout="table-entities" columns={COLUMNS} rows={rows} scroller={scroller} />
+        <RowTable label="Items" layout="table-entities" columns={COLUMNS} inspect={LAST} shown={SHOWN} compact={false} rows={rows} scroller={scroller} />
       </div>
       <p>plain text</p>
       <button type="button">after</button>

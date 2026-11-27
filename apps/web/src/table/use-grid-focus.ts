@@ -12,12 +12,13 @@ interface Options {
   readonly columns: number;
   readonly scroller: RefObject<HTMLElement | null>;
   readonly height: number;
+  readonly rowHeight: number;
 }
 
 /**
  * The one place of the grid the Tab key reaches, and where the arrows move it. The place follows its item when rows change, and goes to the nearest row when the item is gone; if the grid held the focus, it keeps it.
  */
-export function useGridFocus({ keys, columns, scroller, height }: Options) {
+export function useGridFocus({ keys, columns, scroller, height, rowHeight }: Options) {
   const [held, setHeld] = useState<Held>({ row: 0, column: undefined, key: undefined });
   const grid = useRef<HTMLDivElement>(null);
   const within = useRef(false);
@@ -27,7 +28,9 @@ export function useGridFocus({ keys, columns, scroller, height }: Options) {
   // the place is kept up with the item, so that the nearest row is known when the item goes
   if (at >= 0 && held.row !== HEADING_ROW && held.row !== at) setHeld({ ...held, row: at });
   const row = held.row === HEADING_ROW ? HEADING_ROW : at >= 0 ? at : Math.max(0, Math.min(held.row, keys.length - 1));
-  const spot: Spot = keys.length === 0 ? { row: HEADING_ROW, column: held.column ?? 0 } : { row, column: held.column };
+  // a column turned off takes its place with it, so the place moves to the nearest column still shown
+  const column = held.column === undefined ? undefined : Math.min(held.column, columns - 1);
+  const spot: Spot = keys.length === 0 ? { row: HEADING_ROW, column: column ?? 0 } : { row, column };
 
   // a press anywhere else takes the focus away for good, also where nothing takes it
   useEffect(() => {
@@ -53,13 +56,13 @@ export function useGridFocus({ keys, columns, scroller, height }: Options) {
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const next = nextSpot(spot, event.key, { rows: keys.length, columns, page: pageRows(height) });
+    const next = nextSpot(spot, event.key, { rows: keys.length, columns, page: pageRows(height, rowHeight) });
     if (next === undefined) return;
     event.preventDefault();
     event.stopPropagation();
     moved.current = true;
     const box = scroller.current;
-    if (box !== null && next.row !== HEADING_ROW) box.scrollTop = scrollShowing(next.row, box.scrollTop, height);
+    if (box !== null && next.row !== HEADING_ROW) box.scrollTop = scrollShowing(next.row, box.scrollTop, height, rowHeight);
     setHeld({ ...next, key: keys[next.row] });
   };
 

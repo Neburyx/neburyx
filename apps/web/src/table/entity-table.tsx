@@ -1,14 +1,20 @@
-import { Fragment, type RefObject } from 'react';
-import { InspectButton, ObservedTime, Value } from './cells.js';
+import { Fragment, useMemo, type RefObject } from 'react';
+import type { GraphNode, SourceProfile } from '@neburyx/contracts';
+import { InspectButton, ObservedTime, PropertyValue, Value } from './cells.js';
+import { COLUMN_COPY } from './column-copy.js';
+import type { ColumnSpec } from './columns.js';
 import { inspectName, TABLE_COPY } from './copy.js';
+import { entityPropertyCell, isNumericColumn } from './property-cells.js';
 import type { EntityRow } from './row-model.js';
 import type { Column } from './row-table.js';
 import { SelectableTable } from './selectable-table.js';
+import { formatNumber } from '../workspace/scope-text.js';
 
 const COLUMNS: readonly Column<EntityRow>[] = [
-  { header: TABLE_COPY.entity, className: 'table-cell-id', names: true, cell: (row) => <Value value={row.title} /> },
-  { header: TABLE_COPY.type, cell: (row) => row.typeName },
+  { id: 'entity', header: TABLE_COPY.entity, className: 'table-cell-id', names: true, cell: (row) => <Value value={row.title} /> },
+  { id: 'type', header: TABLE_COPY.type, cell: (row) => row.typeName },
   {
+    id: 'keyProperty',
     header: TABLE_COPY.keyProperty,
     className: 'table-cell-muted',
     cell: (row) =>
@@ -20,10 +26,44 @@ const COLUMNS: readonly Column<EntityRow>[] = [
         </Fragment>
       )),
   },
-  { header: TABLE_COPY.lastObserved, headerName: TABLE_COPY.lastObservedName, className: 'table-cell-time', cell: (row) => <ObservedTime instant={row.lastObserved} /> },
-  { header: '', headerName: TABLE_COPY.inspectColumn, className: 'table-cell-inspect', cell: (row) => <InspectButton name={inspectName(row.title.text)} /> },
+  { id: 'lastObserved', header: TABLE_COPY.lastObserved, headerName: TABLE_COPY.lastObservedName, tip: COLUMN_COPY.lastObservedTip, className: 'table-cell-time', cell: (row) => <ObservedTime instant={row.lastObserved} /> },
 ];
 
-export function EntityTable({ rows, label, scroller }: { readonly rows: readonly EntityRow[]; readonly label: string; readonly scroller: RefObject<HTMLElement | null> }) {
-  return <SelectableTable label={label} layout="table-entities" columns={COLUMNS} rows={rows} scroller={scroller} />;
+const INSPECT: Column<EntityRow> = { id: 'inspect', header: '', headerName: TABLE_COPY.inspectColumn, className: 'table-cell-inspect', cell: (row) => <InspectButton name={inspectName(row.title.text)} /> };
+
+/** What the columns past the built-in ones read: the loaded entities by key, their loaded neighbours, the source's name and the profile. */
+export interface EntityColumnsContext {
+  readonly byKey: ReadonlyMap<string, GraphNode>;
+  readonly neighbors: ReadonlyMap<string, number>;
+  readonly sourceName: string;
+  readonly profile: SourceProfile | undefined;
+}
+
+function propertyColumn(spec: ColumnSpec, key: string, context: EntityColumnsContext): Column<EntityRow> {
+  const declared = (context.profile?.entityTypes ?? []).filter((type) => type.properties.includes(key)).map((type) => type.filterKinds?.[key]);
+  const values = [...context.byKey.values()].map((node) => node.properties.find((property) => property.key === key));
+  const numeric = isNumericColumn(declared, values);
+  return {
+    id: spec.id,
+    header: spec.label,
+    className: numeric ? 'table-cell-muted table-cell-number' : 'table-cell-muted',
+    cell: (row) => {
+      const node = context.byKey.get(row.key);
+      return node === undefined ? null : <PropertyValue cell={entityPropertyCell(node, context.profile, key)} />;
+    },
+  };
+}
+
+function entityColumns(shown: readonly ColumnSpec[], context: EntityColumnsContext): readonly Column<EntityRow>[] {
+  const extra: Column<EntityRow>[] = [
+    { id: 'source', header: COLUMN_COPY.source, className: 'table-cell-muted', cell: () => context.sourceName },
+    { id: 'neighbors', header: COLUMN_COPY.neighbors, className: 'table-cell-muted table-cell-number', cell: (row) => formatNumber(context.neighbors.get(row.key) ?? 0) },
+  ];
+  const properties = shown.flatMap((spec) => (spec.property === undefined ? [] : [propertyColumn(spec, spec.property.key, context)]));
+  return [...COLUMNS, ...extra, ...properties];
+}
+
+export function EntityTable({ rows, label, scroller, shown, compact, context }: { readonly rows: readonly EntityRow[]; readonly label: string; readonly scroller: RefObject<HTMLElement | null>; readonly shown: readonly ColumnSpec[]; readonly compact: boolean; readonly context: EntityColumnsContext }) {
+  const columns = useMemo(() => entityColumns(shown, context), [shown, context]);
+  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} />;
 }

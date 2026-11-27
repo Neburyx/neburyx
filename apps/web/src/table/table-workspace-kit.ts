@@ -13,7 +13,9 @@ import type { Platform } from '../workspace/key-spec.js';
 import { registerBuiltInSlots } from '../workspace/built-in-slots.js';
 import { loadGraph } from '../workspace/context-menu-kit.js';
 import { createSlotRegistry } from '../workspace/slots.js';
+import { createToolRegistry } from '../workspace/tool-registry.js';
 import { registerTable } from './register-table.js';
+import { registerTableTool } from './table-tool.js';
 import type { Pack } from './table-kit.js';
 
 export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], edges: readonly GraphEdge[], answers: Partial<ApiClient> = {}, platform: Platform = 'mac') {
@@ -36,7 +38,9 @@ export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], ed
   const { inspector } = bindBuiltInInspector(state, panels);
   const { evidence } = bindBuiltInEvidence(state, panels, inspector, createMenuRegistry());
   registerTable(slots, { inspector, evidence });
-  renderApp('/explore', client, state, slots, factory.create, undefined, undefined, undefined, panels, builtInKeyBindings(platform), undefined, evidence);
+  const tools = createToolRegistry();
+  registerTableTool(tools, state);
+  renderApp('/explore', client, state, slots, factory.create, undefined, tools, undefined, panels, builtInKeyBindings(platform), undefined, evidence);
   await settle();
   return { state, calls, client, renderers: factory.made, inspector, evidence };
 }

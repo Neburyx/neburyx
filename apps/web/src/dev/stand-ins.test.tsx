@@ -85,11 +85,11 @@ describe('the tool stand-ins', () => {
     const registry = createToolRegistry();
     registry.register(entry('explore', 10));
     registerStandInTools(registry);
-    expect(ids(registry)).toEqual(['explore', 'filters', 'paths', 'patterns', 'search', 'group', 'table']);
-    expect(registry.view.getState().map((tool) => tool.label)).toEqual(['explore', 'Filters', 'Paths', 'Patterns', 'Search', 'Group', 'Table']);
+    expect(ids(registry)).toEqual(['explore', 'filters', 'paths', 'patterns', 'search', 'group']);
+    expect(registry.view.getState().map((tool) => tool.label)).toEqual(['explore', 'Filters', 'Paths', 'Patterns', 'Search', 'Group']);
   });
 
-  it('carry the development marker on the icon of each of the six buttons', () => {
+  it('carry the development marker on the icon of each of the five buttons', () => {
     const registry = createToolRegistry();
     registerStandInTools(registry);
     render(
@@ -100,7 +100,7 @@ describe('the tool stand-ins', () => {
       </ClientStateProvider>,
     );
     const buttons = screen.getAllByRole('button');
-    expect(buttons).toHaveLength(6);
+    expect(buttons).toHaveLength(5);
     for (const button of buttons) expect(button.querySelector(`[data-dev-tool="${STAND_IN_MARKER}"]`)).not.toBeNull();
   });
 
@@ -110,7 +110,7 @@ describe('the tool stand-ins', () => {
     registry.register(real);
     expect(() => registerStandInTools(registry)).not.toThrow();
     registerStandInTools(registry);
-    expect(ids(registry)).toEqual(['filters', 'paths', 'patterns', 'search', 'group', 'table']);
+    expect(ids(registry)).toEqual(['filters', 'paths', 'patterns', 'search', 'group']);
     expect(registry.view.getState()[1]?.kind).toBe(real.kind);
   });
 

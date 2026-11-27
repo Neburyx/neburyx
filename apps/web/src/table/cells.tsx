@@ -1,5 +1,6 @@
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { TABLE_COPY } from './copy.js';
+import type { PropertyCell } from './property-cells.js';
 import type { CellValue } from './row-model.js';
 
 export function Value({ value }: { readonly value: CellValue }) {
@@ -9,6 +10,11 @@ export function Value({ value }: { readonly value: CellValue }) {
       {value.masked ? <span className="table-chip">{TABLE_COPY.masked}</span> : null}
     </>
   );
+}
+
+/** A property column's cell: the value with its mask chip, or the grey word that says why there is none. */
+export function PropertyValue({ cell }: { readonly cell: PropertyCell }) {
+  return cell.kind === 'value' ? <Value value={cell.value} /> : <span className="table-word">{cell.text}</span>;
 }
 
 export function ObservedTime({ instant }: { readonly instant: number | undefined }) {
