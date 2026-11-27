@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-/** A note about one row: said once for each time it is asked, and gone when the selection moves on. */
-export function useRowNote(selection: ReadonlySet<string>): { readonly said: string; readonly say: (note: string) => void } {
+/** A note about one row: said once for each time it is asked, and gone when it is dismissed or the selection moves on. */
+export function useRowNote(selection: ReadonlySet<string>): { readonly said: string; readonly say: (note: string) => void; readonly dismiss: () => void } {
   const [held, setHeld] = useState<{ readonly note: string; readonly selection: ReadonlySet<string> | undefined }>({ note: '', selection: undefined });
   const latest = useRef(selection);
   const waiting = useRef(0);
@@ -13,5 +13,9 @@ export function useRowNote(selection: ReadonlySet<string>): { readonly said: str
     setHeld({ note: '', selection: undefined });
     waiting.current = requestAnimationFrame(() => setHeld({ note, selection: latest.current }));
   }, []);
-  return { said: held.selection === selection ? held.note : '', say };
+  const dismiss = useCallback((): void => {
+    cancelAnimationFrame(waiting.current);
+    setHeld({ note: '', selection: undefined });
+  }, []);
+  return { said: held.selection === selection ? held.note : '', say, dismiss };
 }

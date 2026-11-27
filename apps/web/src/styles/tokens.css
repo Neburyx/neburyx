@@ -142,6 +142,8 @@
   --table-head-cell-height: 26px;
   --table-cell-reach: 8px;
   --table-ring-inset: -4px;
+  --table-note-height: 32px;
+  --table-note-icon: 14px;
   --table-empty-top: 26px;
   --table-empty-top-caused: 12px;
   --table-empty-top-unrelated: 31px;

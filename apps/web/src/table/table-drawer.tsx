@@ -10,6 +10,7 @@ import { RelationshipTable } from './relationship-table.js';
 import { entityRows, relationshipRows, type EntityRow, type RelationshipRow } from './row-model.js';
 import { SelectionAnnouncer } from './selection-announcer.js';
 import { notListed, rowNames } from './selected-rows.js';
+import { NoteBar } from './note-bar.js';
 import { RowNoteContext, ShowRowContext, type ShowRow } from './row-openers.js';
 import { useRowNote } from './use-row-note.js';
 import { focusTableToggle } from './table-toggle.js';
@@ -54,6 +55,12 @@ function OpenDrawer() {
   });
   const note = useRowNote(selection);
   const showRow = useRef<ShowRow>(undefined);
+  // the bar goes with its button, so the focus goes back to the row the note was about
+  const dismissNote = (): void => {
+    note.dismiss();
+    const [about] = selection;
+    if (about !== undefined) showRow.current?.(about)?.focus();
+  };
   const close = (): void => {
     state.presentation.setTableOpen(false);
     focusTableToggle();
@@ -67,6 +74,7 @@ function OpenDrawer() {
           <span aria-hidden="true">⌄</span>
         </button>
       </div>
+      {note.said === '' ? null : <NoteBar note={note.said} onDismiss={dismissNote} />}
       <SelectionAnnouncer within={drawer} nameOf={(key) => names.get(key)} />
       <p className="visually-hidden table-note" role="status">
         {note.said}

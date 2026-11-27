@@ -29,6 +29,7 @@ const frames = (): Promise<void> => act(async () => void (await new Promise((res
 const space = (held: object = {}): boolean => fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ', ...held });
 const said = (): string => within(screen.getByRole('region', { name: 'Table' })).getAllByRole('status')[0]?.textContent ?? '';
 const noted = (): string => document.querySelector('.table-note')?.textContent ?? '';
+const shownNote = (): string | undefined => document.querySelector('.table-note-words')?.textContent ?? undefined;
 const inspect = (at: number): void => void fireEvent.click(within(row(at)).getByRole('button', { name: /^Inspect / }));
 const inspector = (): HTMLElement | null => screen.queryByRole('complementary', { name: 'Inspector' });
 
@@ -334,6 +335,29 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     expect(noted()).toBe('The evidence panel is not offered for this relationship.');
     press(state, (current) => current.presentation.select([]));
     expect(noted()).toBe('');
+    expect(shownNote()).toBeUndefined();
+  });
+
+  it('shows the note in a bar under the tab strip, announced once, until it is dismissed, and gives the focus back to the row', async () => {
+    const { state, link, evidence } = await workspace(pack);
+    vi.spyOn(evidence, 'open').mockReturnValue(false);
+    tab(/^Relationships/);
+    expect(shownNote()).toBeUndefined();
+    inspect(0);
+    await frames();
+    const bar = document.querySelector('.table-note-bar');
+    expect(bar?.previousElementSibling?.className).toBe('table-tabs');
+    expect(shownNote()).toBe('The evidence panel is not offered for this relationship.');
+    expect(bar?.querySelector('.table-note-words')?.getAttribute('aria-hidden')).toBe('true');
+    expect(within(screen.getByRole('region', { name: 'Table' })).getAllByRole('status').filter((region) => region.textContent === shownNote())).toHaveLength(1);
+    const dismiss = screen.getByRole('button', { name: 'Dismiss the note' });
+    expect(dismiss.textContent).toBe('Dismiss ×');
+    act(() => dismiss.focus());
+    fireEvent.click(dismiss);
+    expect(shownNote()).toBeUndefined();
+    expect(noted()).toBe('');
+    expect(document.activeElement).toBe(row(0));
+    expect([...state.presentation.view.getState().selection]).toEqual([link]);
   });
 
   it('comes back to the inspected row after it was scrolled out of the drawn rows', async () => {

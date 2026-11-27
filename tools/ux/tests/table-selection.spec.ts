@@ -350,3 +350,54 @@ test.describe('the selection of the table and the canvas', () => {
   });
 });
 
+/** The bar of a note against its frames: under the tab strip, 32 high, the icon at 16, the words at 38, Dismiss 16 from the right. */
+for (const { width, beside, wide } of [
+  { width: 1440, beside: false, wide: 1384 },
+  { width: 1280, beside: false, wide: 1224 },
+  { width: 1280, beside: true, wide: 612 },
+]) {
+  test.describe(`the note of a relationship with no evidence panel at ${width}${beside ? ' beside the comparison' : ''}`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test('stands under the tab strip as drawn, names its row in the accent colour, and goes when dismissed', async ({ page }) => {
+      await openTable(page, beside ? '?compare=on' : '?dock=none');
+      if (beside) {
+        await canvasOf(page).focus();
+        await page.keyboard.press('ControlOrMeta+a');
+        await page.getByRole('toolbar', { name: 'Selection actions' }).getByRole('button', { name: /^Compare/ }).click();
+        await expect(page.getByRole('complementary', { name: 'Compare' })).toBeVisible();
+      }
+      await tab(page, 'Relationships');
+      const row = dataRows(page).nth(1);
+      await row.getByRole('button', { name: /^Inspect / }).click();
+      const bar = drawer(page).locator('.table-note-bar');
+      await expect(bar).toBeVisible();
+      const open = await boxOf(drawer(page));
+      expect(open.width).toBeCloseTo(wide, 0);
+      const at = await boxOf(bar);
+      expect([at.x - open.x, at.y - open.y, at.width, at.height].map(Math.round)).toEqual([0, 40, wide, 32]);
+      const icon = await boxOf(bar.locator('.table-note-icon'));
+      expect([icon.x - open.x, icon.width].map(Math.round)).toEqual([16, 14]);
+      const words = bar.locator('.table-note-words');
+      expect(Math.round((await boxOf(words)).x - open.x)).toBe(38);
+      await expect(words).toHaveText('The evidence panel is not offered for this relationship.');
+      const dismiss = bar.getByRole('button', { name: 'Dismiss the note' });
+      const end = await boxOf(dismiss);
+      expect(Math.round(open.x + open.width - (end.x + end.width))).toBe(16);
+      expect(await styleOf(bar, ['background-color', 'border-bottom-color', 'border-bottom-width', 'color', 'font-size'])).toEqual({ 'background-color': 'rgb(241, 243, 245)', 'border-bottom-color': 'rgb(227, 230, 236)', 'border-bottom-width': '1px', color: 'rgb(79, 89, 105)', 'font-size': '12px' });
+      expect(await styleOf(words, ['font-weight'])).toEqual({ 'font-weight': '500' });
+      expect(await styleOf(dismiss, ['font-weight'])).toEqual({ 'font-weight': '400' });
+      expect(Math.round((await boxOf(drawer(page).locator('.table-row-head'))).y - open.y)).toBe(72);
+      expect(await styleOf(row.getByRole('rowheader'), ['color', 'font-weight'])).toEqual({ color: ACCENT, 'font-weight': '500' });
+      await expect(said(page)).toContainText('selected');
+      await dismiss.click();
+      await expect(bar).toHaveCount(0);
+      await expect(row).toBeFocused();
+      await row.getByRole('button', { name: /^Inspect / }).click();
+      await expect(bar).toBeVisible();
+      await dataRows(page).nth(2).click();
+      await expect(bar).toHaveCount(0);
+    });
+  });
+}
+

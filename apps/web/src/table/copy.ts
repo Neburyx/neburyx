@@ -33,6 +33,8 @@ export const TABLE_COPY = {
   tryAgain: 'Try again',
   unknownCount: '…',
   noEvidencePanel: 'The evidence panel is not offered for this relationship.',
+  dismiss: 'Dismiss ×',
+  dismissName: 'Dismiss the note',
 } as const;
 
 /** The tab strip's status while items are selected; `notListed` counts the selected items the active tab has no row for. */
