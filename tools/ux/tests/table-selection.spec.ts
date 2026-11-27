@@ -291,6 +291,30 @@ test.describe('the selection of the table and the canvas', () => {
     await expect.poll(async () => (await cards()).length).toBe(before - 1);
   });
 
+  test('pans an item to the centre of what the inspector and the controls leave of the canvas', async ({ page }) => {
+    await openTable(page);
+    const key = (await dataRows(page).first().getAttribute('data-item')) ?? '';
+    // the view is moved straight through the drawing's own library, which puts the item far off the canvas
+    await page.evaluate(() => {
+      const host = [...document.querySelectorAll('*')].find((element) => Reflect.get(element, '_cyreg') !== undefined);
+      (Reflect.get(host ?? document.body, '_cyreg') as { cy: { panBy(delta: { x: number; y: number }): void } }).cy.panBy({ x: -4000, y: 0 });
+    });
+    await dataRows(page).first().click();
+    await expect(inspector(page)).toBeVisible();
+    /** How far the item stands from the middle of what is left when each cover takes its own side of the canvas. */
+    const off = async (): Promise<number> => {
+      const canvas = await boxOf(canvasOf(page));
+      const strip = await boxOf(page.locator('.region-tool-strip'));
+      const panel = await boxOf(page.locator('.floating-panel'));
+      const top = await Promise.all([page.locator('.graph-scope'), page.getByRole('toolbar', { name: 'Selection actions' })].map(async (cover) => ((await cover.count()) === 0 ? canvas.y : (await boxOf(cover)).y + (await boxOf(cover)).height)));
+      const bottom = await Promise.all([page.locator('.region-toggles'), page.locator('.region-zoom-controls')].map(async (cover) => (await boxOf(cover)).y));
+      const centre = { x: (strip.x + strip.width + panel.x) / 2, y: (Math.max(...top) + Math.min(...bottom)) / 2 };
+      const at = await screenOf(page, stableOf(key));
+      return Math.max(Math.abs(at.x - centre.x), Math.abs(at.y - centre.y));
+    };
+    await expect.poll(off).toBeLessThan(2);
+  });
+
   test('pans a card clear of the selection bar when the bar covers only a part of it', async ({ page }) => {
     await openTable(page);
     await page.getByRole('button', { name: 'Group loaded nodes' }).click();

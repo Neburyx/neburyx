@@ -42,6 +42,22 @@ describe('showing a selected item', () => {
     expect(to(point)).toEqual(CENTRE);
   });
 
+  // the page hands boxes whose edges are read through the prototype, so a copy made by spreading one holds none of them
+  it('takes the covers off boxes as the page hands them', () => {
+    class PageBox implements Box {
+      readonly #of: Box;
+      constructor(of: Box) {
+        this.#of = of;
+      }
+      get left(): number { return this.#of.left; }
+      get top(): number { return this.#of.top; }
+      get right(): number { return this.#of.right; }
+      get bottom(): number { return this.#of.bottom; }
+    }
+    const delta = panToShow(new PageBox(around({ x: 800, y: 300 })), new PageBox(CANVAS), COVERS.map(({ edge, box: of }) => ({ edge, box: new PageBox(of) })));
+    expect(delta).toEqual({ x: CENTRE.x - 800, y: CENTRE.y - 300 });
+  });
+
   it('uses the centre of the canvas when the covers leave nothing', () => {
     const all: readonly Cover[] = [{ edge: 'left', box: box(56, 48, 900, 648) }, { edge: 'right', box: box(500, 48, 1056, 648) }];
     expect(to({ x: 100, y: 300 }, all)).toEqual({ x: 556, y: 348 });

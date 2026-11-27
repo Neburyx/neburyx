@@ -34,7 +34,8 @@ function uncovered(canvas: Box, covers: readonly Cover[]): Box {
         return unreachable;
       }
     }
-  }, canvas);
+    // the edges are read one by one: a box of the page holds none of them as its own, so a spread copies nothing
+  }, { left: canvas.left, top: canvas.top, right: canvas.right, bottom: canvas.bottom });
   return free.right > free.left && free.bottom > free.top ? free : canvas;
 }
 
