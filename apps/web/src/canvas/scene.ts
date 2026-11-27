@@ -126,6 +126,8 @@ export interface CanvasRenderer {
   centerOn(key: string): void;
   /** Moves the view by this many screen pixels at the same zoom, over a moment when `animate`; a move still running is stopped where it is. */
   panBy(delta: { readonly x: number; readonly y: number }, animate: boolean): void;
+  /** Stops a move of the view that is still running, where it is. */
+  stopPan(): void;
   /** Where an item is on the page, as the browser's window counts it: an entity's centre, a relationship's midpoint, or with no key the centre of the canvas; undefined when the item is not drawn or nothing is mounted. */
   anchorOf(key: string | undefined): { readonly x: number; readonly y: number } | undefined;
   /** The box on the page of what is drawn for an item, without its caption: an entity's symbol, or a card with its pill; a relationship's midpoint, as a box of no size. Undefined as for `anchorOf`. */

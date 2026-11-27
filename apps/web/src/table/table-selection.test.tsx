@@ -253,6 +253,53 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     expect(renderers.reduce((sum, renderer) => sum + renderer.pans.length, 0)).toBe(1);
   });
 
+  it.each([
+    ['removed from the selection', (): void => void fireEvent.click(row(1), { metaKey: true })],
+    ['cleared', (): void => void fireEvent.keyDown(row(1), { key: 'Escape' })],
+  ])('drops the pan that waits for its frame when the item is %s first', async (_change, change) => {
+    const { renderers } = await workspace(pack);
+    const pans = (): number => renderers.reduce((sum, renderer) => sum + renderer.pans.length, 0);
+    fireEvent.click(row(0));
+    await frames();
+    const before = pans();
+    act(() => row(1).focus());
+    fireEvent.click(row(1), { shiftKey: true });
+    change();
+    await frames();
+    expect(pans()).toBe(before);
+  });
+
+  it('drops the waiting pan when the selection changes elsewhere', async () => {
+    const { state, nodes, renderers } = await workspace(pack);
+    fireEvent.click(row(0));
+    press(state, (current) => current.presentation.select([nodes[2] ?? '']));
+    await frames();
+    expect(renderers.reduce((sum, renderer) => sum + renderer.pans.length, 0)).toBe(0);
+  });
+
+  it('stops the pan under way when the selection changes, and only then', async () => {
+    const { renderers } = await workspace(pack);
+    const stops = (): number => renderers.reduce((sum, renderer) => sum + renderer.panStops, 0);
+    fireEvent.click(row(0));
+    await frames();
+    fireEvent.click(row(0));
+    await frames();
+    expect(stops()).toBe(0);
+    fireEvent.click(row(0), { metaKey: true });
+    expect(stops()).toBe(1);
+  });
+
+  it('keeps nothing it said before the view is read again with masking', async () => {
+    const { state } = await workspace(pack);
+    act(() => row(0).focus());
+    space();
+    const before = said();
+    expect(before).toMatch(/selected\. 1 selected\.$/);
+    act(() => state.setMask(true));
+    expect(said()).toBe('');
+    expect(screen.getByRole('region', { name: 'Table' }).textContent).not.toContain(before);
+  });
+
   it('opens the inspector from Inspect and from Enter, moves the focus into it and gives it back to the row', async () => {
     const { state, nodes } = await workspace(pack);
     inspect(0);

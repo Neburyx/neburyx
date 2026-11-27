@@ -8,9 +8,8 @@ import { useKeyBindingRegistry } from '../workspace/key-binding-registry.js';
 import { TABLE_COPY } from './copy.js';
 import { RowNoteContext, RowOpenersContext, ShowRowContext } from './row-openers.js';
 import { scrollShowing, UNMEASURED_HEIGHT } from './row-window.js';
+import { sameMembers } from './selected-rows.js';
 import { useShowSelected } from './use-show-selected.js';
-
-const sameMembers = (one: ReadonlySet<string>, other: ReadonlySet<string>): boolean => one.size === other.size && [...one].every((key) => other.has(key));
 
 export interface RowMarks {
   readonly selection: ReadonlySet<string>;

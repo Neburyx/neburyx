@@ -946,6 +946,9 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
       if (animate) cy.animate({ pan }, { duration: PAN_MILLISECONDS, easing: 'ease-in-out' });
       else cy.pan(pan);
     },
+    stopPan() {
+      requireCore().stop();
+    },
     zoomBy(factor) {
       const cy = requireCore();
       cy.zoom({ level: cy.zoom() * factor, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });

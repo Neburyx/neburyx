@@ -124,6 +124,8 @@ export interface StubRenderer extends CanvasRenderer {
   /** The positions given to `placeLive`, in order, and how many times `endLive` was called. */
   readonly lives: Array<ReadonlyMap<string, { x: number; y: number }>>;
   liveEnds: number;
+  /** How many times `stopPan` was called. */
+  panStops: number;
   /** Makes `placeLive` throw. */
   failLive?: boolean;
   fits: number;
@@ -159,6 +161,7 @@ function stubRenderer(options: StubOptions = {}): StubRenderer {
     fits: 0,
     lives: [],
     liveEnds: 0,
+    panStops: 0,
     entityFits: 0,
     fitArounds: [],
     disposed: 0,
@@ -202,6 +205,9 @@ function stubRenderer(options: StubOptions = {}): StubRenderer {
     panBy(delta, animate) {
       if (options.failCommands === true) throw new Error('cannot pan');
       stub.pans.push({ ...delta, animate });
+    },
+    stopPan() {
+      stub.panStops += 1;
     },
     zoomBy(factor) {
       if (options.failCommands === true) throw new Error('cannot zoom');

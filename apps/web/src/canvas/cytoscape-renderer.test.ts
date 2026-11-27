@@ -773,6 +773,18 @@ describe('zoom and fit in the Cytoscape renderer', () => {
     expect(stopped.y).toBeCloseTo(before.y + 30, 3);
   });
 
+  it('stops a move under way where it is when it is told to', () => {
+    let core: Core | undefined;
+    const renderer = createCytoscapeRenderer({ nextFrame: (callback) => callback(), canvasSize: () => SIZE, onCore: (made) => void (core = made) });
+    renderer.mount(undefined, NO_EVENTS, undefined);
+    renderer.draw(spread(400));
+    renderer.panBy({ x: 500, y: 0 }, true);
+    const at = renderer.inspect().viewport;
+    renderer.stopPan();
+    expect(core?.animated()).toBe(false);
+    expect(renderer.inspect().viewport).toEqual(at);
+  });
+
   it('does nothing when it is asked to fit with nothing drawn', () => {
     const renderer = sized();
     const before = renderer.inspect().viewport;
