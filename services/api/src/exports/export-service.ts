@@ -196,7 +196,10 @@ export function createExportService(deps: Deps): ExportService {
       const written = await deps.files.write(id, file.bytes);
       storageKey = written.storageKey;
       await deps.store.completeExport(id, { filename: file.filename, storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: file.masked, maskedFieldCount: file.maskedFields }, (transaction) =>
-        record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction),
+        record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction).catch((error: unknown) => {
+          // a table export says the record could not be kept, so its menu can say so; the view export keeps its own answer
+          throw file.kind === 'table-csv' ? new AppError('AUDIT_UNAVAILABLE') : error;
+        }),
       );
     } catch (error) {
       await discard(id, storageKey, 'EXPORT_FAILED');

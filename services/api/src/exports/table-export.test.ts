@@ -124,9 +124,10 @@ describe('POST /v1/investigations/{id}/exports with kind table-csv', () => {
     const failing = await startExportRig({ ...TABLE_RIG, failAudit: (action) => action === 'export.create' });
     const investigation = await failing.open();
     const response = await failing.create(investigation.id, table());
-    expect(response.statusCode).toBe(500);
-    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE', retryable: true } });
     expect(failing.store.exports.rows).toEqual([expect.objectContaining({ status: 'failed', storageKey: null })]);
+    expect(await failing.files.list()).toEqual([]);
     await failing.stop();
   });
 

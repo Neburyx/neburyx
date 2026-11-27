@@ -2434,7 +2434,7 @@
             }
           },
           "503": {
-            "description": "The source is not available, or is busy",
+            "description": "The source is not available, or is busy; AUDIT_UNAVAILABLE when the record of a table export could not be kept, so no file was made (a view export answers INTERNAL_ERROR for the same cause)",
             "content": {
               "application/json": {
                 "schema": {

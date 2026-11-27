@@ -588,7 +588,7 @@ export function buildOpenApiDocument(
             '415': { description: 'The body is not JSON', content: jsonBody('ErrorResponse') },
             '429': { description: 'Too many requests', headers: RETRY_AFTER_HEADER, content: jsonBody('ErrorResponse') },
             '500': { description: 'EXPORT_FAILED: the file could not be written', content: jsonBody('ErrorResponse') },
-            '503': { description: 'The source is not available, or is busy', content: jsonBody('ErrorResponse'), headers: RETRY_AFTER_HEADER },
+            '503': { description: 'The source is not available, or is busy; AUDIT_UNAVAILABLE when the record of a table export could not be kept, so no file was made (a view export answers INTERNAL_ERROR for the same cause)', content: jsonBody('ErrorResponse'), headers: RETRY_AFTER_HEADER },
             '504': { description: 'The source did not answer in time (QUERY_TIMEOUT)', content: jsonBody('ErrorResponse') },
           },
         },

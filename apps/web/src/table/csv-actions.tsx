@@ -16,8 +16,11 @@ export type ExportState =
   | { readonly kind: 'refused'; readonly sentence: string }
   | { readonly kind: 'failed'; readonly sentence: string; readonly traceId?: string; readonly retry: Retry };
 
-/** Why the actions cannot be used: a Viewer may copy but not export; with no listed row there is nothing to carry. */
-export type Blocked = 'none' | 'viewer' | 'noRows';
+/** Why the actions cannot be used: a Viewer may copy but not export; with no listed row there is nothing to carry. With both, the Viewer's reason is read (designer's choice c). */
+export interface Blocked {
+  readonly viewer: boolean;
+  readonly noRows: boolean;
+}
 
 interface CsvActionsProps {
   readonly copy: CopyState;
@@ -99,7 +102,7 @@ function ExportMessage({ exporting, onDownload, onRetry }: Pick<CsvActionsProps,
 export function CsvActions(props: CsvActionsProps) {
   const reasonId = useId();
   const { copy, exporting, blocked } = props;
-  const reason = blocked === 'viewer' ? CSV_WORDS.viewer : blocked === 'noRows' ? CSV_WORDS.noRows : undefined;
+  const reason = blocked.viewer ? CSV_WORDS.viewer : blocked.noRows ? CSV_WORDS.noRows : undefined;
   return (
     <div className="table-csv-actions">
       {copy.kind === 'copied' ? (
@@ -108,7 +111,7 @@ export function CsvActions(props: CsvActionsProps) {
           {copiedText(copy.rows, copy.of, copy.columns)}
         </p>
       ) : (
-        <ActionButton label={CSV_WORDS.copy} icon="copy" unusable={blocked === 'noRows'} {...(blocked === 'noRows' ? { describedBy: reasonId } : {})} onPress={props.onCopy} />
+        <ActionButton label={CSV_WORDS.copy} icon="copy" unusable={blocked.noRows} {...(blocked.noRows ? { describedBy: reasonId } : {})} onPress={props.onCopy} />
       )}
       {copy.kind === 'refused' ? (
         <div className="table-csv-message" data-tone="failure" data-after="copy">
@@ -122,7 +125,7 @@ export function CsvActions(props: CsvActionsProps) {
           {exportingText(exporting.rows)}
         </button>
       ) : (
-        <ActionButton label={CSV_WORDS.export} icon="download" unusable={blocked !== 'none'} {...(reason === undefined ? {} : { describedBy: reasonId })} onPress={props.onExport} {...(props.exportRef === undefined ? {} : { buttonRef: props.exportRef })} />
+        <ActionButton label={CSV_WORDS.export} icon="download" unusable={blocked.viewer || blocked.noRows} {...(reason === undefined ? {} : { describedBy: reasonId })} onPress={props.onExport} {...(props.exportRef === undefined ? {} : { buttonRef: props.exportRef })} />
       )}
       {reason === undefined ? null : (
         <p id={reasonId} className="table-csv-note">
