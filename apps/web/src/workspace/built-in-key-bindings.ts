@@ -1,11 +1,12 @@
-import { applyClick, openContextMenu } from '../canvas/apply-click.js';
+import { applyClick, openContextMenu, replaceSelection } from '../canvas/apply-click.js';
 import { directionOf, MOVE_STEP, MOVE_STEP_FAR, moveSelected, type Schedule } from '../canvas/arrow-move.js';
 import { focusKeyAction, runFocusKey } from '../canvas/focus-commands.js';
 import { hideEntities, selectedEntities } from '../canvas/hide-commands.js';
 import { togglePin } from '../canvas/pin-commands.js';
 import { runSelectionCommand, type SelectionCommandId } from '../canvas/selection-commands.js';
 import { stepWalk, walkOrder } from '../canvas/walk.js';
-import { groupIdOfCard } from '../groups/group-keys.js';
+import { groupIdOfCard, isMergedKey } from '../groups/group-keys.js';
+import { lineSelected } from '../groups/group-words.js';
 import { drawnKeys } from '../state/loaded-graph.js';
 import { isEdgeKey } from '../state/keys.js';
 import type { PointerTool } from '../state/presentation-state.js';
@@ -48,11 +49,20 @@ function walkStep(context: KeyContext, direction: 1 | -1): 'unhandled' | undefin
   return undefined;
 }
 
+/** Selects the relationships a merged line stands for, which has no key of its own to select; Shift adds them to what is selected. */
+function selectLine(state: KeyContext['state'], line: string, shift: boolean): void {
+  const { standIns, selection } = state.presentation.view.getState();
+  const held = [...standIns].filter(([, standIn]) => standIn === line).map(([key]) => key);
+  replaceSelection(state, shift ? [...new Set([...selection, ...held])] : held);
+  state.presentation.announceMove(lineSelected(held.length));
+}
+
 /** On the card of a collapsed group the key opens it, as a click does, and the walk goes to its first selected member, or its first. */
 function walkSelect({ state }: KeyContext, shift: boolean): void {
   const view = state.presentation.view.getState();
   const target = standing(view);
   if (target === undefined) return;
+  if (isMergedKey(target)) return selectLine(state, target, shift);
   const group = view.groups.find((candidate) => candidate.id === groupIdOfCard(target));
   applyClick(state, { target, shift });
   if (group === undefined) return;

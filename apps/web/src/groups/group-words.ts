@@ -30,3 +30,6 @@ export function mergedSaid(type: string, count: number, from: string, to: string
 export const mergedChip = (count: number, selected: number): string => (selected === 0 ? `×${count}` : `×${count} · ${formatNumber(selected)} selected`);
 
 export const selectedInGroups = (count: number): string => `${formatNumber(count)} selected in collapsed groups`;
+
+/** What the walk says when a key selected the relationships a merged line stands for. */
+export const lineSelected = (count: number): string => `${formatNumber(count)} relationships selected.`;

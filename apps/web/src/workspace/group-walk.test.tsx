@@ -86,6 +86,21 @@ describe('the walk over a collapsed group', () => {
     expect(walked()).toBe(keyOf(at(devices, 0)));
   });
 
+  it.each(['Enter', ' '])('selects the relationships of a merged line with %s, adds them with Shift, and says how many', async (key) => {
+    const { state, press, said, walked } = await workspace();
+    press('Enter');
+    for (let step = 0; step < 3; step += 1) press('Tab');
+    const line = walked();
+    press(key);
+    expect([...state.presentation.view.getState().selection]).toEqual([first, second].map((link) => edgeKey(link.ref)));
+    expect(said()).toBe('2 relationships selected.');
+    expect(walked()).toBe(line);
+    act(() => state.presentation.select([keyOf(at(devices, 0)), edgeKey(first.ref)]));
+    press(key, { shiftKey: true });
+    expect([...state.presentation.view.getState().selection]).toEqual([keyOf(at(devices, 0)), edgeKey(first.ref), edgeKey(second.ref)]);
+    expect(state.presentation.view.getState().groups[0]?.collapsed).toBe(true);
+  });
+
   it('says in the canvas description how many selected items the cards hold', async () => {
     const { state, description } = await workspace();
     expect(description()).not.toContain('in collapsed groups');
