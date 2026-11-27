@@ -82,6 +82,7 @@ import './styles/summary.css';
 import './styles/tour.css';
 import './styles/table.css';
 import './styles/table-filters.css';
+import './styles/table-csv.css';
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('the page has no #root element');

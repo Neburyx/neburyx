@@ -1,0 +1,131 @@
+/* The copy and export actions of the Columns menu and their messages (frame T8). */
+.table-csv-actions {
+  --table-csv-icon: 15px;
+  --table-csv-row: 24px;
+  --table-csv-gap: 10px;
+  --table-csv-message-pad-y: 7px;
+  --table-csv-message-pad-x: 10px;
+  --table-csv-message-line: 16px;
+  --table-csv-message-step: 2px;
+  --table-csv-note-indent: 25px;
+  --table-csv-busy: 0.45;
+
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.table-csv-action {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: var(--table-csv-gap);
+  height: var(--table-csv-row);
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: var(--font-size-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.table-csv-action .icon {
+  --icon-size: var(--table-csv-icon);
+  background: var(--color-menu-icon);
+}
+
+.table-csv-action .icon-download {
+  --icon: url('../assets/lucide/download.svg');
+}
+
+.table-csv-action[data-done] {
+  color: var(--color-success-text);
+  cursor: default;
+}
+
+.table-csv-action[data-done] .icon {
+  background: var(--color-success-text);
+}
+
+.table-csv-action[data-busy],
+.table-csv-action:disabled {
+  opacity: var(--table-csv-busy);
+  cursor: default;
+}
+
+.table-csv-spinner {
+  --spinner-size: var(--table-csv-icon);
+
+  flex: none;
+  box-sizing: border-box;
+  width: var(--table-csv-icon);
+  height: var(--table-csv-icon);
+  border: var(--spinner-width) solid var(--color-accent);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: waiting-turn 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table-csv-spinner {
+    animation: none;
+  }
+}
+
+/* "A Viewer cannot export." sits under the action's label, flush with its foot. */
+.table-csv-note {
+  margin: calc(-1 * var(--space-8)) 0 0 var(--table-csv-note-indent);
+  color: var(--color-flyout-hint);
+  font-size: var(--font-size-caption);
+  line-height: 13px;
+}
+
+.table-csv-message {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--table-csv-message-step);
+  padding: var(--table-csv-message-pad-y) var(--table-csv-message-pad-x);
+  border-radius: 6px;
+  font-size: var(--font-size-small);
+  line-height: var(--table-csv-message-line);
+}
+
+.table-csv-message p {
+  margin: 0;
+}
+
+.table-csv-message[data-tone='success'] {
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
+}
+
+.table-csv-message[data-tone='caution'] {
+  background: var(--color-caution-surface);
+  color: var(--color-caution-text);
+}
+
+.table-csv-message[data-tone='failure'] {
+  background: var(--color-failure-surface);
+  color: var(--color-danger-action);
+}
+
+/* T8 draws the refused copy 7 px under its action and 6 px above the next one. */
+.table-csv-message[data-after='copy'] {
+  margin: -1px 0 -2px;
+}
+
+.table-csv-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
