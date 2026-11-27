@@ -343,8 +343,10 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     vi.spyOn(evidence, 'open').mockReturnValue(false);
     tab(/^Relationships/);
     expect(shownNote()).toBeUndefined();
+    const errors = vi.spyOn(console, 'error');
     inspect(0);
     await frames();
+    expect(errors).not.toHaveBeenCalled();
     const bar = document.querySelector('.table-note-bar');
     expect(bar?.previousElementSibling?.className).toBe('table-tabs');
     expect(shownNote()).toBe('The evidence panel is not offered for this relationship.');

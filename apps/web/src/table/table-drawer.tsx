@@ -58,7 +58,15 @@ function OpenDrawer() {
   // the bar takes height from the list, which must not take the row it is about out of view
   useLayoutEffect(() => {
     const [about] = state.presentation.view.getState().selection;
-    if (note.said !== '' && about !== undefined) showRow.current?.(about);
+    if (note.said === '' || about === undefined) return undefined;
+    let stale = false;
+    // showing a row draws it at once, which React refuses during a commit; a microtask still runs before the paint
+    queueMicrotask(() => {
+      if (!stale) showRow.current?.(about);
+    });
+    return () => {
+      stale = true;
+    };
   }, [note.said, state]);
   // the bar goes with its button, so the focus goes back to the row the note was about
   const dismissNote = (): void => {
