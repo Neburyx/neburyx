@@ -29,7 +29,7 @@ export interface PopoverChrome {
   readonly funnel: RefObject<HTMLElement | null>;
   /** Closes it and puts focus on the funnel: Esc. */
   readonly onClose: () => void;
-  /** Closes it and leaves focus where the press put it: a press outside it. */
+  /** Closes it after a press outside it, which leaves focus where the press put it, or on the funnel when what was pressed cannot take focus. */
   readonly onDismiss: () => void;
 }
 
@@ -60,6 +60,11 @@ function PopoverFrame({ title, note, chrome, onClear, children }: FrameProps) {
       const target = event.target;
       if (!(target instanceof Node) || box.current?.contains(target) === true || funnel.current?.contains(target) === true) return;
       onDismiss();
+      // the press moves focus after this handler runs; when what was pressed cannot take it, focus would fall to the page, so it goes back to the funnel
+      window.setTimeout(() => {
+        const now = document.activeElement;
+        if (now === null || now === document.body) funnel.current?.focus();
+      }, 0);
     };
     document.addEventListener('pointerdown', press, true);
     return () => document.removeEventListener('pointerdown', press, true);

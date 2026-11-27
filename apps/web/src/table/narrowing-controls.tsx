@@ -1,14 +1,17 @@
-import { useRef } from 'react';
+import { useRef, type RefObject } from 'react';
 import { matchingRows, NARROWING_COPY } from './narrowing-copy.js';
 
 interface SearchProps {
   readonly text: string;
   readonly onText: (text: string) => void;
+  /** The field, so **Clear all** can put focus in it. */
+  readonly fieldRef?: RefObject<HTMLInputElement | null>;
 }
 
 /** The tab's **Search rows** field; "×" clears it and gives the focus back to the field. */
-export function SearchRows({ text, onText }: SearchProps) {
-  const field = useRef<HTMLInputElement>(null);
+export function SearchRows({ text, onText, fieldRef }: SearchProps) {
+  const own = useRef<HTMLInputElement>(null);
+  const field = fieldRef ?? own;
   return (
     <div className="table-search">
       <span className="table-search-icon" aria-hidden="true" />

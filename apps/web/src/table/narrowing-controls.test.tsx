@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { NarrowingCount, NoMatch, SearchRows } from './narrowing-controls.js';
 import { columnOffNote, crossedDates, crossedNumbers, maskClearedNote, unreadableDate, unreadableNumber } from './narrowing-copy.js';
@@ -22,6 +22,15 @@ describe('the Search rows field', () => {
     const field = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search rows' });
     expect(field.value).toBe('');
     expect(document.activeElement).toBe(field);
+  });
+});
+
+describe('the Search rows field given a ref', () => {
+  it('lets Clear all put focus in it', () => {
+    const field = createRef<HTMLInputElement>();
+    render(<SearchRows text="" onText={() => undefined} fieldRef={field} />);
+    field.current?.focus();
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search rows' }));
   });
 });
 

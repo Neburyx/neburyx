@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRef } from 'react';
 import { DateFilterPopover, FilterFunnel, NumberFilterPopover, TextFilterPopover, ValuesFilterPopover, type PopoverChrome } from './filter-popovers.js';
 
@@ -172,5 +172,28 @@ describe('a values list', () => {
     expect(screen.queryByRole('tooltip')).toBeNull();
     fireEvent.pointerEnter(long.closest('li') ?? document.body);
     expect(screen.getByRole('tooltip').textContent).toBe('A value far too long for its row');
+  });
+});
+
+describe('a press outside on something that cannot take focus', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('puts focus back on the funnel once the press has left it on the page', () => {
+    vi.useFakeTimers();
+    const funnel = createRef<HTMLButtonElement>();
+    render(
+      <>
+        <p>plain words</p>
+        <FilterFunnel column="Entity" active={false} open onToggle={() => undefined} funnelRef={funnel} />
+        <TextFilterPopover column="Entity" text="" chrome={chrome({ funnel })} onText={() => undefined} onClear={() => undefined} />
+      </>,
+    );
+    fireEvent.pointerDown(screen.getByText('plain words'));
+    const pressed = document.activeElement;
+    if (pressed instanceof HTMLElement) pressed.blur();
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(funnel.current);
   });
 });
