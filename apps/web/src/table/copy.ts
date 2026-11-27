@@ -110,7 +110,8 @@ export const inspectName = (title: string): string => `Inspect ${title}`;
 
 export const showRelationshipsOf = (name: string): string => `Show relationships of ${name}`;
 export const openInEntities = (name: string): string => `Open ${name} in Entities`;
-export const openEnd = (name: string, end: 'From' | 'To'): string => `Open ${name} (${end})`;
+export const endMark = (end: 'From' | 'To'): string => ` (${end})`;
+export const openEnd = (name: string, end: 'From' | 'To'): string => `Open ${name}${endMark(end)}`;
 
 /** A sentence around a name, which a bar draws apart so that it can cut the name and nothing else. */
 interface AroundName {

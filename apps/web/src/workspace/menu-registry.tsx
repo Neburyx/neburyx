@@ -76,6 +76,8 @@ type MenuItemBehaviour =
 export interface MenuItemShape {
   readonly id: string;
   readonly label: string | ((context: MenuContext) => string);
+  /** The end of the label that stays whole where a long label is cut. */
+  readonly kept?: string;
   readonly icon: ReactNode;
   readonly group: number;
   readonly order: number;

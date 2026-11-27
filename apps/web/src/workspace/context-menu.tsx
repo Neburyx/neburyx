@@ -263,7 +263,14 @@ export function ContextMenu() {
                 }}
               >
                 {item.icon}
-                <span className="menu-label">{labelOf(item)}</span>
+                {item.kept === undefined ? (
+                  <span className="menu-label">{labelOf(item)}</span>
+                ) : (
+                  <span className="menu-label menu-label-split" title={labelOf(item)}>
+                    <span className="menu-label-head">{labelOf(item).slice(0, -item.kept.length)}</span>
+                    <span className="menu-label-kept">{item.kept}</span>
+                  </span>
+                )}
                 {opensSubmenu ? <span className="icon icon-chevron" aria-hidden="true" /> : null}
                 {(hintOf(item.binding) ?? item.hint) === undefined || opensSubmenu ? null : (
                   <span className="menu-hint" aria-hidden="true">

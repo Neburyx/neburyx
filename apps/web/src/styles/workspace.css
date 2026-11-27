@@ -543,6 +543,28 @@
   margin: var(--space-4) calc(-1 * var(--table-row-menu-pad));
 }
 
+.context-menu.context-menu-table-entity .menu-row:hover,
+.context-menu.context-menu-table-relationship .menu-row:hover,
+.context-menu.context-menu-table-entity .menu-row:focus,
+.context-menu.context-menu-table-relationship .menu-row:focus {
+  background: var(--color-accent-surface);
+}
+
+.menu-label-split {
+  display: flex;
+}
+
+.menu-label-head {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.menu-label-kept {
+  flex: none;
+  white-space: pre;
+}
+
 .context-menu-table-entity .menu-hint,
 .context-menu-table-relationship .menu-hint {
   font-size: var(--font-size-caption);

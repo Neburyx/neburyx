@@ -1,5 +1,5 @@
 import { MENU_GROUP, MENU_ORDER, type MenuContext, type MenuRegistry } from '../workspace/menu-registry.js';
-import { openEnd, TABLE_COPY } from './copy.js';
+import { endMark, openEnd, TABLE_COPY } from './copy.js';
 import type { TableCommands, TableSteps } from './table-commands.js';
 
 /** The items of the two row menus of the table. Each acts on the row the menu was opened on. */
@@ -14,6 +14,7 @@ export function registerRowMenus(menus: MenuRegistry, commands: TableCommands): 
     menus.register('table-relationship', {
       id,
       label: ({ key }) => openEnd(commands.current?.relationship(key ?? '')?.[end].text ?? '', side),
+      kept: endMark(side),
       icon: null,
       group: MENU_GROUP['table-relationship'].open,
       order,
