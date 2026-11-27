@@ -86,8 +86,6 @@ export function useRowSelection(keys: readonly string[], scroller: RefObject<HTM
     menu(key, event) {
       if (commands === undefined) return;
       event.preventDefault();
-      // the browser may answer the menu keys with this event as well, after the key already opened the menu
-      if (state.presentation.view.getState().openMenu?.key === key) return;
       openMenu(key, event.currentTarget, { x: event.clientX, y: event.clientY });
     },
     click(key, event) {

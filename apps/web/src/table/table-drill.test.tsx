@@ -146,6 +146,24 @@ describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
       expect([...state.presentation.view.getState().selection]).toEqual([linkKeys[0]]);
     });
 
+    it('opens again where the row is right-clicked again', async () => {
+      const { state } = await workspace(pack);
+      fireEvent.contextMenu(row(0), { clientX: 10, clientY: 20 });
+      fireEvent.contextMenu(row(0), { clientX: 30, clientY: 40 });
+      await frames();
+      expect(state.presentation.view.getState().openMenu).toMatchObject({ x: 30, y: 40 });
+    });
+
+    it('opens from a Ctrl-click on macOS, which the browser answers with the menu event, and selects once', async () => {
+      const { state, keys } = await workspace(pack);
+      fireEvent.mouseDown(row(1), { ctrlKey: true });
+      fireEvent.contextMenu(row(1), { ctrlKey: true });
+      fireEvent.click(row(1), { ctrlKey: true });
+      await frames();
+      expect(menu()).not.toBeNull();
+      expect([...state.presentation.view.getState().selection]).toEqual([keys[1]]);
+    });
+
     it('keeps a selection of several on a selected row, and acts on the row pressed', async () => {
       const { state, keys, linkKeys } = await workspace(pack);
       tab(/^Relationships/);

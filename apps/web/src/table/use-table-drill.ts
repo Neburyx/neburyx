@@ -67,7 +67,7 @@ export function useTableDrill({ ready, tab, rows, links, drawer, scroller, showR
     if (gone === undefined) return;
     const before = held.current;
     held.current = undefined;
-    if (before !== undefined && (before.onBar || (before.item !== undefined && !links.some((row) => row.key === before.item) && !rows.some((row) => row.key === before.item)))) land('first');
+    if (before !== undefined && (before.onBar || (before.item !== undefined && !links.some((row) => row.key === before.item) && !rows.some((row) => row.key === before.item)))) queueMicrotask(() => land('first'));
     if (gone.told) return;
     announcer.current?.step(`${goneName}${goneBar(links.length).after}`);
     state.presentation.setTableDrill({ ...gone, told: true });
