@@ -12,8 +12,10 @@ function placeOf(heading: HTMLElement): Place | undefined {
   const host = heading.closest<HTMLElement>('.canvas-column');
   if (host === null) return undefined;
   const box = heading.getBoundingClientRect();
+  // the tip stands its gap above the heading row, which begins a pixel above the heading's own box
+  const row = heading.closest<HTMLElement>('[role="row"]')?.getBoundingClientRect() ?? box;
   const frame = host.getBoundingClientRect();
-  return { host, left: box.left - frame.left, bottom: frame.bottom - box.top };
+  return { host, left: box.left - frame.left, bottom: frame.bottom - row.top };
 }
 
 interface Props {
