@@ -35,6 +35,8 @@ export const TABLE_COPY = {
   noEvidencePanel: 'The evidence panel is not offered for this relationship.',
   dismiss: 'Dismiss ×',
   dismissName: 'Dismiss the note',
+  showRelationships: 'Show relationships',
+  showAll: 'Show all relationships ×',
 } as const;
 
 /** The tab strip's status while items are selected; `notListed` counts the selected items the active tab has no row for. */
@@ -101,3 +103,34 @@ export function aggregateOrigin(count: Count): string {
 export const derivedOrigin = (rule: { readonly ruleId: string; readonly ruleVersion: number } | undefined): string => (rule === undefined ? 'Rule-derived' : `Rule-derived · ${rule.ruleId} v${rule.ruleVersion}`);
 
 export const inspectName = (title: string): string => `Inspect ${title}`;
+
+export const showRelationshipsOf = (name: string): string => `Show relationships of ${name}`;
+export const openInEntities = (name: string): string => `Open ${name} in Entities`;
+export const openEnd = (name: string, end: 'From' | 'To'): string => `Open ${name} (${end})`;
+
+/** A sentence around a name, which a bar draws apart so that it can cut the name and nothing else. */
+interface AroundName {
+  readonly before: string;
+  readonly after: string;
+}
+
+const loadedRelationships = (total: number): string => `loaded relationship${total === 1 ? '' : 's'}`;
+const listedOf = (listed: number, total: number): string => `${formatNumber(listed)} of ${formatNumber(total)} ${loadedRelationships(total)}`;
+
+/** The bar over the relationships of one entity. */
+export const drillBar = (listed: number, total: number): { readonly title: AroundName; readonly back: AroundName } => ({
+  title: { before: 'Relationships of ', after: ` · ${listedOf(listed, total)}` },
+  back: { before: '← Back to ', after: ' in Entities' },
+});
+
+export const drilledAnnouncement = (name: string, listed: number, total: number): string => `Relationships of ${name}: ${listedOf(listed, total)}.`;
+
+/** The bar after the entity of the narrowing stopped being shown; `total` is what the table lists again. */
+export function goneBar(total: number): AroundName {
+  if (total === 0) return { before: '', after: ' is no longer shown, so the table is no longer narrowed to it.' };
+  const listed = total === 1 ? 'the 1' : `all ${formatNumber(total)}`;
+  return { before: '', after: ` is no longer shown, so the table lists ${listed} ${loadedRelationships(total)} again.` };
+}
+
+export const allListed = (total: number): string => `${total === 1 ? 'The 1' : `All ${formatNumber(total)}`} ${loadedRelationships(total)} listed.`;
+export const noRelationshipOf = (name: string): string => `No loaded relationship of ${name} is shown.`;
