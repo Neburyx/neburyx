@@ -64,6 +64,15 @@ describe.each(PACKS)('the Source and Neighbors (loaded) columns over the %s pack
     expect((box('Source') as HTMLInputElement).checked).toBe(false);
   });
 
+  it('show the bound source by its ID until the sources are read, never a blank cell', async () => {
+    const { state } = await tableWorkspace(pack, [a, b], [], { getSources: () => new Promise(() => undefined) });
+    openMenu();
+    fireEvent.click(box('Source'));
+    const bound = state.investigation.getState().sourceId;
+    expect(bound).not.toBeNull();
+    expect(column('Source')).toEqual([bound, bound]);
+  });
+
   it('count hidden neighbours too, so hiding one on the canvas leaves the count as it was', async () => {
     const { state } = await tableWorkspace(pack, [a, b, c], [packEdge('r1', a, b), packEdge('r3', a, c)]);
     openMenu();
@@ -85,6 +94,9 @@ describe.each(PACKS)('the Source and Neighbors (loaded) columns over the %s pack
     fireEvent.focus(heading);
     expect(heading.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id);
     fireEvent.blur(heading);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.mouseEnter(heading);
+    fireEvent.scroll(document.querySelector('.table-body') ?? document);
     expect(screen.queryByRole('tooltip')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: /^Relationships/ }));
     expect(headings()).toContain('Last observed (UTC)');
@@ -137,12 +149,9 @@ describe.each(PACKS)('the configured property columns over the %s pack', (name) 
     await act(async () => answers.at(-1)?.({ ok: true, value: { nodes: [masked, b], edges: [], missing: { entities: [], edges: [] } } }));
     expect(column('p-secret')).toEqual(['H••• O••masked', 'empty']);
     expect(document.body.textContent).not.toContain('Holder One');
-  });
-
-  it('scrolls the property list in its own 94 px', async () => {
-    await tableWorkspace(pack, [a, b], []);
-    openMenu();
-    expect(within(menu()).getByRole('list', { name: 'CONFIGURED PROPERTIES · neburyx.yaml' }).classList.contains('table-columns-properties')).toBe(true);
+    await act(async () => maskSwitchOf(state, client).turn(false));
+    await act(async () => answers.at(-1)?.({ ok: true, value: { nodes: [a, b], edges: [], missing: { entities: [], edges: [] } } }));
+    expect(column('p-secret')).toEqual(['Holder One', 'empty']);
   });
 
   it('offers nothing for an unmapped item and says no property is mapped', async () => {

@@ -4,8 +4,7 @@ import { panelId, tabId, TabList } from '../patterns/builder/tabs.js';
 import { useClientState, useLoadedGraph } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { entitiesTab, relationshipsTab, selectionStatus, TABLE_COPY } from './copy.js';
-import { useCurrentSource } from '../shell/use-current-source.js';
-import type { CurrentSource } from '../shell/current-source.js';
+import { useBoundSourceName } from '../shell/use-current-source.js';
 import { shownColumns } from './columns.js';
 import { ColumnsMenu } from './columns-menu.js';
 import { EmptyView, UnreadView } from './empty-view.js';
@@ -29,12 +28,6 @@ const TABS = 'table';
 const NO_ENTITY_ROWS: readonly EntityRow[] = [];
 const NO_RELATIONSHIP_ROWS: readonly RelationshipRow[] = [];
 
-/** The name of the investigation's one source, for the Source column: its alias once the sources are read, else its ID. */
-function boundSourceName(current: CurrentSource | undefined): string {
-  if (current?.kind === 'bound') return current.source.alias;
-  return current?.kind === 'bound-unknown' ? current.sourceId : '';
-}
-
 function OpenDrawer() {
   const state = useClientState();
   const tab = useStoreSelector(state.presentation.view, (current) => current.tableTab);
@@ -50,7 +43,7 @@ function OpenDrawer() {
   const shown = useShownRows();
   const rows = useMemo(() => entityRows(shown.nodes, loaded.edges, profile), [shown, loaded, profile]);
   const links = useMemo(() => relationshipRows(shown.edges, shown.nodes, profile), [shown, profile]);
-  const sourceName = boundSourceName(useCurrentSource().current);
+  const sourceName = useBoundSourceName();
   const entityProperties = useMemo(() => entityPropertyColumns(profile, loaded.nodes), [profile, loaded]);
   const relationshipProperties = useMemo(() => relationshipPropertyColumns(profile, loaded.edges), [profile, loaded]);
   const entityContext = useMemo((): EntityColumnsContext => ({ byKey: new Map(loaded.nodes.map((node) => [elementKey(node.ref), node])), neighbors: loadedNeighborCounts(loaded.nodes, loaded.edges), sourceName, profile }), [loaded, sourceName, profile]);
@@ -128,7 +121,7 @@ function OpenDrawer() {
           </RowNoteContext>
         </ShowRowContext>
         {phase.kind !== 'ready' ? (
-          <UnreadView phase={phase} />
+          <UnreadView phase={phase} shown={tab === 'entities' ? entityShown : relationshipShown} />
         ) : listed === 0 ? (
           <EmptyView items={tab === 'entities' ? 'entity' : 'relationship'} onAct={() => { acted.current = true; }} />
         ) : null}

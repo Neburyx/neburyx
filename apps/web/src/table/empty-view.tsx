@@ -8,6 +8,7 @@ import { useStoreSelector } from '../state/store.js';
 import { useUtcDay } from '../state/utc-day.js';
 import { noRowsSentence, readingLine, showHidden, TABLE_COPY, type Items } from './copy.js';
 import { entityCauses, relationshipCauses, type Causes } from './empty-causes.js';
+import { gridColumns, skeletonBar, type ColumnSpec } from './columns.js';
 import type { TablePhase } from './use-table-phase.js';
 
 /** The causes that leave the loaded items of one tab off the canvas, read from the same view state the canvas draws from. */
@@ -81,9 +82,9 @@ export function EmptyView({ items, onAct }: { readonly items: Items; readonly on
 }
 
 const SKELETON_ROWS = ['first', 'second'];
-const SKELETON_BARS = ['id', 'type', 'key', 'time'];
 
-export function UnreadView({ phase }: { readonly phase: Exclude<TablePhase, { readonly kind: 'ready' }> }) {
+/** The table being read, or why it could not be; the reading state's bars stand under the chosen columns. */
+export function UnreadView({ phase, shown }: { readonly phase: Exclude<TablePhase, { readonly kind: 'ready' }>; readonly shown: readonly ColumnSpec[] }) {
   const masking = useSessionMask();
   if (phase.kind === 'failed') {
     return (
@@ -96,12 +97,12 @@ export function UnreadView({ phase }: { readonly phase: Exclude<TablePhase, { re
     );
   }
   return (
-    <div className="table-reading">
+    <div className="table-reading" style={gridColumns(shown)}>
       <div aria-hidden="true">
         {SKELETON_ROWS.map((row) => (
           <div key={row} className="table-row table-skeleton-row">
-            {SKELETON_BARS.map((bar) => (
-              <span key={bar} className={`table-skeleton table-skeleton-${bar}`} />
+            {shown.map((spec) => (
+              <span key={spec.id} className={`table-skeleton table-skeleton-${skeletonBar(spec.id)}`} />
             ))}
           </div>
         ))}

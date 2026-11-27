@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useProfile, useProfileFailure, useProfileReload } from '../canvas/profile-context.js';
 import { FailureBox } from '../failure-box.js';
@@ -23,19 +23,28 @@ const fullName = (property: PropertyColumn): string => `${property.label ?? prop
 /** What a property row's box is called: the label, the key and the unit. */
 const accessibleName = (property: PropertyColumn): string => [property.label, property.key, property.unit].filter((part) => part !== undefined).join(', ');
 
-/** The tip of a cut property name, 8 px left of the menu, level with its row. */
-function NameTip({ row, text, mono }: { readonly row: HTMLElement; readonly text: string; readonly mono: boolean }) {
+interface TipPlace {
+  readonly host: HTMLElement;
+  readonly top: number;
+  readonly right: number;
+}
+
+/** Where the tip of a cut property name stands: 8 px left of the menu, level with its row, in the canvas column. */
+function tipPlaceOf(row: HTMLElement): TipPlace | undefined {
   const host = row.closest<HTMLElement>('.canvas-column');
   const menu = row.closest<HTMLElement>('.table-columns-menu');
-  if (host === null || menu === null) return null;
+  if (host === null || menu === null) return undefined;
   const hostBox = host.getBoundingClientRect();
-  const style = { top: row.getBoundingClientRect().top - hostBox.top, right: hostBox.right - menu.getBoundingClientRect().left };
-  return createPortal(
-    <div role="tooltip" className="table-columns-tip" data-mono={mono ? '' : undefined} style={style}>
-      {text}
-    </div>,
-    host,
-  );
+  return { host, top: row.getBoundingClientRect().top - hostBox.top, right: hostBox.right - menu.getBoundingClientRect().left };
+}
+
+/** Hides a tip as soon as anything scrolls, since it would stand beside a row that has moved. */
+function useHideOnScroll(shown: boolean, hide: () => void): void {
+  useEffect(() => {
+    if (!shown) return undefined;
+    document.addEventListener('scroll', hide, true);
+    return () => document.removeEventListener('scroll', hide, true);
+  }, [shown, hide]);
 }
 
 function ColumnRow({ spec, tab }: { readonly spec: ColumnSpec; readonly tab: TableTab }) {
@@ -43,13 +52,14 @@ function ColumnRow({ spec, tab }: { readonly spec: ColumnSpec; readonly tab: Tab
   const choices = useStoreSelector(state.presentation.view, (current) => current.tableColumns);
   const row = useRef<HTMLLIElement>(null);
   const name = useRef<HTMLSpanElement>(null);
-  const [tip, setTip] = useState(false);
+  const [tip, setTip] = useState<TipPlace | undefined>(undefined);
   const property = spec.property;
   const show = (): void => {
     const shown = name.current;
-    if (property !== undefined && shown !== null && shown.scrollWidth > shown.clientWidth) setTip(true);
+    if (property !== undefined && shown !== null && row.current !== null && shown.scrollWidth > shown.clientWidth) setTip(tipPlaceOf(row.current));
   };
-  const hide = (): void => setTip(false);
+  const hide = useCallback((): void => setTip(undefined), []);
+  useHideOnScroll(tip !== undefined, hide);
   return (
     <li ref={row} className="table-columns-row" data-always={spec.always === true ? '' : undefined} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
       <label>
@@ -72,7 +82,14 @@ function ColumnRow({ spec, tab }: { readonly spec: ColumnSpec; readonly tab: Tab
         )}
       </label>
       {spec.always === true ? <span className="table-columns-always">{COLUMN_COPY.alwaysOn}</span> : null}
-      {tip && property !== undefined && row.current !== null ? <NameTip row={row.current} text={fullName(property)} mono={property.label === undefined} /> : null}
+      {tip === undefined || property === undefined
+        ? null
+        : createPortal(
+            <div role="tooltip" className="table-columns-tip" data-mono={property.label === undefined ? '' : undefined} style={{ top: tip.top, right: tip.right }}>
+              {fullName(property)}
+            </div>,
+            tip.host,
+          )}
     </li>
   );
 }
@@ -110,13 +127,14 @@ function PropertySection({ properties, hasItems, captionId, tab }: { readonly pr
   const ready = useProfile() !== undefined;
   const reload = useProfileReload();
   const list = useRef<HTMLUListElement>(null);
+  const sentence = useRef<HTMLParagraphElement>(null);
   const retried = useRef(false);
-  // after a retry that worked, the focus goes to the first property, where Try again stood
+  const settled = failure === undefined && (ready || !hasItems);
+  // after a retry that worked, the focus goes where Try again stood: to the first property, or to the sentence that stands in the list's place
   useLayoutEffect(() => {
-    const first = list.current?.querySelector<HTMLElement>('input');
-    if (!retried.current || first === undefined || first === null) return;
+    if (!retried.current || !settled) return;
     retried.current = false;
-    first.focus();
+    (list.current?.querySelector<HTMLElement>('input') ?? sentence.current)?.focus();
   });
   if (failure !== undefined) {
     return (
@@ -132,9 +150,19 @@ function PropertySection({ properties, hasItems, captionId, tab }: { readonly pr
       />
     );
   }
-  if (!hasItems) return <p className="table-columns-empty">{COLUMN_COPY.nothingLoaded}</p>;
+  if (!hasItems)
+    return (
+      <p ref={sentence} className="table-columns-empty" tabIndex={-1}>
+        {COLUMN_COPY.nothingLoaded}
+      </p>
+    );
   if (!ready) return null;
-  if (properties.length === 0) return <p className="table-columns-empty">{COLUMN_COPY.noProperties}</p>;
+  if (properties.length === 0)
+    return (
+      <p ref={sentence} className="table-columns-empty" tabIndex={-1}>
+        {COLUMN_COPY.noProperties}
+      </p>
+    );
   return (
     <ul ref={list} className="table-columns-list table-columns-properties" aria-labelledby={captionId}>
       {properties.map((property) => (

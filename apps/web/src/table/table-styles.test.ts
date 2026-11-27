@@ -27,4 +27,9 @@ describe('the widths of the table', () => {
     expect(pixels('--table-menu-row')).toBe(26);
     expect(css('table.css')).toMatch(/\.table-columns-row \{[^}]*height: var\(--table-menu-row\);[^}]*flex: none;/);
   });
+
+  it('scroll the property list of the Columns menu in its own 94 px', () => {
+    expect(pixels('--table-menu-properties-height')).toBe(94);
+    expect(css('table.css')).toMatch(/\.table-columns-properties \{[^}]*max-height: var\(--table-menu-properties-height\);[^}]*overflow-y: auto;/);
+  });
 });

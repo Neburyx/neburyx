@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ApiFailure, ApiResult } from '../api/client.js';
 import type { SourceProfile } from '@neburyx/contracts';
 import { PACKS, packEdge, packNode, packOf, type Pack } from './table-kit.js';
+import { loadGraph } from '../workspace/context-menu-kit.js';
 import { drawer, open, settle, tableWorkspace } from './table-workspace-kit.js';
 
 const tool = (): HTMLElement => screen.getByRole('button', { name: 'Table columns' });
@@ -115,6 +116,35 @@ describe.each(PACKS)('the property section of the Columns menu over the %s pack'
     expect(document.activeElement).toBe(within(list).getAllByRole('checkbox')[0]);
   });
 
+  it('after a retry that ends in a sentence, puts the focus on the sentence, and later loads do not take the focus from where it is', async () => {
+    const named = withNamedProperties(pack);
+    let reads = 0;
+    const { state } = await tableWorkspace(named, [], [], { getProfile: async () => { reads += 1; return reads === 1 ? { ok: false, failure: busy } : { ok: true, value: named.profile }; } });
+    open();
+    fireEvent.click(tool());
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Try again to read the source profile' }));
+    await settle();
+    expect(document.activeElement).toBe(within(menu()).getByText('Properties are listed once items are loaded.'));
+    tool().focus();
+    fireEvent.keyDown(tool(), { key: 'Tab' });
+    const closeButton = document.activeElement;
+    act(() => loadGraph(state, [packNode('e1', first.type)], []));
+    await settle();
+    expect(within(menu()).getByRole('list', { name: caption })).toBeTruthy();
+    expect(document.activeElement).toBe(closeButton);
+  });
+
+  it('after a retry that finds nothing mapped, puts the focus on that sentence', async () => {
+    const bare: Pack = { ...pack, profile: { ...pack.profile, entityTypes: pack.profile.entityTypes.map((type) => ({ ...type, properties: [] })) } };
+    let reads = 0;
+    await tableWorkspace(bare, [packNode('e1', first.type)], [], { getProfile: async () => { reads += 1; return reads === 1 ? { ok: false, failure: busy } : { ok: true, value: bare.profile }; } });
+    open();
+    fireEvent.click(tool());
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Try again to read the source profile' }));
+    await settle();
+    expect(document.activeElement).toBe(within(menu()).getByText('No properties are mapped for these types.'));
+  });
+
   it('names a property by its label in the text font, or by its key in mono, with the unit in grey after it, and the box by label, key and unit', async () => {
     await tableWorkspace(withNamedProperties(pack), [packNode('e1', first.type)], []);
     open();
@@ -147,6 +177,8 @@ describe.each(PACKS)('the property section of the Columns menu over the %s pack'
     expect(screen.queryByRole('tooltip')).toBeNull();
     fireEvent.focus(within(long).getByRole('checkbox'));
     expect(screen.getByRole('tooltip').textContent).toBe('p-long-key-that-is-cut');
+    fireEvent.scroll(list);
+    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 });
 

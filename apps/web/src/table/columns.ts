@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { TableColumnChoices, TableTab } from '../state/presentation-state.js';
 import { COLUMN_COPY } from './column-copy.js';
 import { TABLE_COPY } from './copy.js';
@@ -61,4 +62,18 @@ export const shownColumns = (tab: TableTab, choices: TableColumnChoices, propert
 /** The widths of the shown data columns, the last one at its last width. */
 export function columnWidths(shown: readonly ColumnSpec[]): readonly number[] {
   return shown.map((spec, at) => (at === shown.length - 1 ? (spec.lastWidth ?? spec.width) : spec.width));
+}
+
+/** The grid's column widths, with **Inspect →** taking what is left, or its own width where the table scrolls sideways; the reading state's bars stand in the same columns. */
+export function gridColumns(shown: readonly ColumnSpec[]): CSSProperties {
+  const widths = columnWidths(shown).map((width) => `${width}px`).join(' ');
+  // React's style type names no custom property
+  return { '--table-columns': `${widths} minmax(max-content, 1fr)`, '--table-columns-sideways': `${widths} var(--table-inspect-width)` } as CSSProperties;
+}
+
+/** The bar a column of the reading state draws: the frames' four lengths, by what the column holds. */
+export function skeletonBar(id: string): 'id' | 'type' | 'key' | 'time' {
+  if (id === 'entity' || id === 'relationship') return 'id';
+  if (id === 'keyProperty' || id === 'origin') return 'key';
+  return id === 'lastObserved' ? 'time' : 'type';
 }

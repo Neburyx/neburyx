@@ -24,12 +24,11 @@ describe('a property cell of an entity row', () => {
     expect(entityPropertyCell(item('one', [valued('p', 'x')]), undefined, 'p')).toEqual({ kind: 'word', text: 'not mapped' });
   });
 
-  it('says "unavailable" for an item that was not read again, and for a value the server could not describe', () => {
+  it('says "unavailable" for an item that was not read again', () => {
     expect(entityPropertyCell(item('one', [valued('p', 'x')], [NOT_READ_FLAG]), profile, 'p')).toEqual({ kind: 'word', text: 'unavailable' });
-    expect(entityPropertyCell(item('one', [{ key: 'p', dataClass: 'other', masked: false }]), profile, 'p')).toEqual({ kind: 'word', text: 'unavailable' });
   });
 
-  it('says "empty" when the read item holds no value for a listed property', () => {
+  it('says "empty" when the read item holds no value for a listed property, in either shape the server sends: no entry, or an entry with no value', () => {
     expect(entityPropertyCell(item('one', []), profile, 'p')).toEqual({ kind: 'word', text: 'empty' });
     expect(entityPropertyCell(item('one', [{ key: 'p', dataClass: 'unknown', masked: false }]), profile, 'p')).toEqual({ kind: 'word', text: 'empty' });
   });

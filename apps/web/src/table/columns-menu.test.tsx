@@ -141,6 +141,9 @@ describe.each(PACKS)('the Columns menu over the %s pack', (name) => {
     await act(async () => maskSwitchOf(state, client).turn(true));
     expect(screen.getByText('Reading again…')).toBeTruthy();
     expect(headings()).toEqual(['Entity', 'Type', 'Last observed (UTC), from loaded relationships', 'Inspect']);
+    const reading = document.querySelector<HTMLElement>('.table-reading');
+    expect(reading?.style.getPropertyValue('--table-columns')).toBe(columnsStyle());
+    expect([...(reading?.querySelector('.table-skeleton-row')?.children ?? [])].map((bar) => bar.className)).toEqual(['table-skeleton table-skeleton-id', 'table-skeleton table-skeleton-type', 'table-skeleton table-skeleton-time']);
     fireEvent.click(box('Type'));
     expect(headings()).toEqual(['Entity', 'Last observed (UTC), from loaded relationships', 'Inspect']);
   });
@@ -210,5 +213,23 @@ describe('the grid when a column goes', () => {
     const stop = grid.querySelector('[tabindex="0"]');
     expect(stop?.getAttribute('data-column')).toBe('3');
     expect(stop?.closest('[role="row"]')?.getAttribute('aria-rowindex')).toBe('2');
+  });
+
+  it('keeps the focus in its column when a column before it is turned off or on', async () => {
+    await tableWorkspace(pack, [packNode('e1', first.type), packNode('e2', first.type)], []);
+    open();
+    const grid = screen.getByRole('grid');
+    const stopHeading = (): string | null => {
+      const stop = grid.querySelector('[tabindex="0"]');
+      const at = stop?.getAttribute('data-column');
+      return at === null || at === undefined ? null : (within(grid).getAllByRole('columnheader')[Number(at)]?.textContent ?? null);
+    };
+    act(() => within(grid).getAllByRole('row')[1]?.querySelector<HTMLElement>('[data-column="2"]')?.focus());
+    expect(stopHeading()).toBe('Key property');
+    fireEvent.click(tool());
+    fireEvent.click(box('Type'));
+    expect(stopHeading()).toBe('Key property');
+    fireEvent.click(box('Type'));
+    expect(stopHeading()).toBe('Key property');
   });
 });

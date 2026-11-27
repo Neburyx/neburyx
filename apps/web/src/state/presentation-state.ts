@@ -48,9 +48,9 @@ interface OpenTool {
 export type SearchTab = 'canvas' | 'source';
 export type TableTab = 'entities' | 'relationships';
 
-/** The columns of each tab of the table that were turned on or off in its Columns menu, by column ID; a column not named shows as its default. */
 export type TableDensity = 'comfortable' | 'compact';
 
+/** The columns of each tab of the table that were turned on or off in its Columns menu, by column ID; a column not named shows as its default. */
 export type TableColumnChoices = Readonly<Record<TableTab, Readonly<Record<string, boolean>>>>;
 
 /** The types switched off in the Filters panel; a type that is not listed is on, so a type that first appears later is shown. */

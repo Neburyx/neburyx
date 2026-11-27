@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 interface Place {
@@ -32,7 +32,13 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
   const [place, setPlace] = useState<Place | undefined>(undefined);
   const tipId = useId();
   const show = (target: HTMLElement): void => setPlace(tip === undefined ? undefined : placeOf(target));
-  const hide = (): void => setPlace(undefined);
+  const hide = useCallback((): void => setPlace(undefined), []);
+  // the tip is placed when it shows, so a scroll of the drawer, sideways or down, takes it away rather than leaving it behind
+  useEffect(() => {
+    if (place === undefined) return undefined;
+    document.addEventListener('scroll', hide, true);
+    return () => document.removeEventListener('scroll', hide, true);
+  }, [place, hide]);
   return (
     <span
       role="columnheader"

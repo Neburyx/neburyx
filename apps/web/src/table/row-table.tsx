@@ -1,6 +1,6 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { columnWidths, type ColumnSpec } from './columns.js';
+import { gridColumns, type ColumnSpec } from './columns.js';
 import { Heading } from './heading.js';
 import { HEADING_ROW } from './grid-keys.js';
 import { ShowRowContext } from './row-openers.js';
@@ -68,18 +68,11 @@ function holdTextSelection(event: MouseEvent<HTMLElement>): void {
   place.focus({ preventScroll: true });
 }
 
-/** The grid's column widths, with **Inspect →** taking what is left, or its own width where the table scrolls sideways. */
-function gridColumns(shown: readonly ColumnSpec[]): CSSProperties {
-  const widths = columnWidths(shown).map((width) => `${width}px`).join(' ');
-  // React's style type names no custom property
-  return { '--table-columns': `${widths} minmax(max-content, 1fr)`, '--table-columns-sideways': `${widths} var(--table-inspect-width)` } as CSSProperties;
-}
-
 export function RowTable<Row extends { readonly key: string }>({ label, layout, columns: every, inspect, shown, compact, rows, scroller, marks }: TableProps<Row>) {
   const rowHeight = compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
   const columns = [...shown.flatMap((spec) => every.filter((column) => column.id === spec.id)), inspect];
   const { scrollTop, height } = useViewport(scroller);
-  const focus = useGridFocus({ keys: rows.map((row) => row.key), columns: columns.length, scroller, height, rowHeight });
+  const focus = useGridFocus({ keys: rows.map((row) => row.key), columns: columns.map((column) => column.id), scroller, height, rowHeight });
   const { start, end } = rowWindow(rows.length, scrollTop, height, rowHeight);
   const showRow = useContext(ShowRowContext);
   useLayoutEffect(() => {

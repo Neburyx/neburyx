@@ -285,6 +285,11 @@ h1[tabindex='-1']:focus-visible,
   outline: none;
 }
 
+/* the sentence in the Columns menu's property list takes the focus after a retry only so that it is read; it is not a control */
+.table-columns-empty[tabindex='-1']:focus-visible {
+  outline: none;
+}
+
 /* a box of the Columns menu and its density choice draw their ring on the row and on the segment instead (table.css) */
 .table-columns-menu input:focus-visible {
   outline: none;

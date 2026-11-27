@@ -9,12 +9,12 @@ export type PropertyCell = { readonly kind: 'value'; readonly value: CellValue }
 
 const word = (text: string): PropertyCell => ({ kind: 'word', text });
 
-/** The cell of a row whose type lists the property: a read item without it holds no value; an entry the server could not describe is shown as unavailable. */
+/** The cell of a row whose type lists the property: a read item without a value for it holds none. The server sends a value it could not describe with no value, as it sends one that is missing, so both read as empty. */
 function listedCell(properties: readonly GraphProperty[], notRead: boolean, key: string): PropertyCell {
   if (notRead) return word(COLUMN_COPY.unavailable);
   const property = properties.find((candidate) => candidate.key === key);
   if (property === undefined) return word(COLUMN_COPY.empty);
-  if (property.value === undefined || property.value === null) return word(property.dataClass === 'unknown' ? COLUMN_COPY.empty : COLUMN_COPY.unavailable);
+  if (property.value === undefined || property.value === null) return word(COLUMN_COPY.empty);
   return { kind: 'value', value: { text: propertyText(property), masked: property.masked } };
 }
 

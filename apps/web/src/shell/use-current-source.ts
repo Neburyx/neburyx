@@ -21,3 +21,10 @@ export function useSourceName(sourceId: string): string {
   const answer = answeredData(useShellData().sources);
   return answer === undefined ? sourceId : sourceNameOf(answer.items, sourceId);
 }
+
+/** The name of the source the investigation is bound to: its alias once the sources are read, its ID until then; nothing while none is bound. */
+export function useBoundSourceName(): string {
+  const boundId = useStoreSelector(useClientState().investigation, (state) => state.sourceId);
+  const name = useSourceName(boundId ?? '');
+  return boundId === null ? '' : name;
+}

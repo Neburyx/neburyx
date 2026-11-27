@@ -321,7 +321,7 @@
 }
 
 .table-skeleton-row {
-  grid-template-columns: var(--table-entity-columns);
+  grid-template-columns: var(--table-columns);
 }
 
 .table-reading-line {
