@@ -77,6 +77,9 @@ export interface RelationshipRow {
   readonly name: string;
   readonly from: CellValue;
   readonly to: CellValue;
+  /** The items the two ends are, so that either can be found among the entities. */
+  readonly fromKey: string;
+  readonly toKey: string;
   readonly origin: string;
   readonly lastObserved: number | undefined;
 }
@@ -102,9 +105,18 @@ function nameAndOrigin(edge: GraphEdge): { readonly name: string; readonly origi
 /** One row for each relationship of `drawn`, in its order; both ends of each are among `shown`. */
 export function relationshipRows(drawn: readonly GraphEdge[], shown: readonly GraphNode[], profile: SourceProfile | undefined): readonly RelationshipRow[] {
   const nodes = new Map(shown.map((node) => [elementKey(node.ref), node]));
-  const endOf = (ref: GraphEdge['from']): CellValue => {
-    const node = nodes.get(elementKey(ref));
+  const endOf = (ref: GraphEdge['from'], key: string): CellValue => {
+    const node = nodes.get(key);
     return node === undefined ? { text: ref.stableId, masked: false } : titleOf(node, profile);
   };
-  return drawn.map((edge) => ({ key: edgeKey(edge.ref), ...nameAndOrigin(edge), from: endOf(edge.from), to: endOf(edge.to), lastObserved: observedInterval(edge)?.[1] }));
+  return drawn.map((edge) => {
+    const fromKey = elementKey(edge.from);
+    const toKey = elementKey(edge.to);
+    return { key: edgeKey(edge.ref), ...nameAndOrigin(edge), from: endOf(edge.from, fromKey), to: endOf(edge.to, toKey), fromKey, toKey, lastObserved: observedInterval(edge)?.[1] };
+  });
+}
+
+/** The rows of the relationships that have the entity at an end, in their order; one that joins it to itself is one row. */
+export function relationshipsOf(rows: readonly RelationshipRow[], entity: string): readonly RelationshipRow[] {
+  return rows.filter((row) => row.fromKey === entity || row.toKey === entity);
 }

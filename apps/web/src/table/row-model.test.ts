@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { NOT_READ_FLAG, UNMAPPED_FLAG } from '../draft/unmapped.js';
 import { elementKey } from '../state/keys.js';
 import { aggregateOrigin, derivedOrigin } from './copy.js';
-import { entityRows, relationshipRows } from './row-model.js';
+import { entityRows, relationshipRows, relationshipsOf } from './row-model.js';
 import { PACKS, packEdge, packNode, packOf, textProperty } from './table-kit.js';
 
 /** The profile with the title of `type` built from the property `name`. */
@@ -121,6 +121,32 @@ describe.each(PACKS)('the relationship rows of the %s pack', (name) => {
     const [key = ''] = first.keys;
     const secret = { ...packNode('e1', first.type, [textProperty(key, '•••', true)]), display: { title: 'a••• b•••', type: first.type } };
     expect(relationshipRows([stored], [secret, b], titled(pack.profile, first.type, key))[0]?.from).toEqual({ text: 'a••• b•••', masked: true });
+  });
+});
+
+describe.each(PACKS)('the relationships of one entity in the %s pack', (name) => {
+  const pack = packOf(name);
+  const [first, second] = pack.types;
+  const one = packNode('e1', first.type);
+  const two = packNode('e2', second.type);
+  const three = packNode('e3', second.type);
+  const out = packEdge('r1', one, two);
+  const apart = packEdge('r2', two, three);
+  const into = packEdge('r3', three, one);
+  const loop = packEdge('r4', one, one);
+  const together: GraphEdge = { ...packEdge('r5', one, two), ref: { sourceId: 'a', aggregate: { type: 'link-b', from: one.ref, to: two.ref } }, memberCount: { value: 3, quality: 'exact', scope: 'x' } };
+  const rows = relationshipRows([out, apart, into, loop, together], [one, two, three], pack.profile);
+
+  it('carry the item at each end', () => {
+    expect(rows.map((row) => [row.fromKey, row.toKey])).toEqual([out, apart, into, loop, together].map((edge) => [elementKey(edge.from), elementKey(edge.to)]));
+  });
+
+  it('are those with it at either end, in their order, an aggregate among them and one to itself once', () => {
+    expect(relationshipsOf(rows, elementKey(one.ref))).toEqual([rows[0], rows[2], rows[3], rows[4]]);
+  });
+
+  it('are none for an entity at no end', () => {
+    expect(relationshipsOf(rows, elementKey(packNode('e4', first.type).ref))).toEqual([]);
   });
 });
 
