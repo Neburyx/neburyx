@@ -46,7 +46,12 @@ interface OpenTool {
 }
 
 export type SearchTab = 'canvas' | 'source';
-type TableTab = 'entities' | 'relationships';
+export type TableTab = 'entities' | 'relationships';
+
+/** The columns of each tab of the table that were turned on or off in its Columns menu, by column ID; a column not named shows as its default. */
+export type TableDensity = 'comfortable' | 'compact';
+
+export type TableColumnChoices = Readonly<Record<TableTab, Readonly<Record<string, boolean>>>>;
 
 /** The types switched off in the Filters panel; a type that is not listed is on, so a type that first appears later is shown. */
 export interface TypeFilter {
@@ -187,6 +192,10 @@ export interface PresentationState {
   /** The table drawer under the canvas, and the tab it shows. Not saved with a view, and closed when another investigation or source takes the place. */
   readonly tableOpen: boolean;
   readonly tableTab: TableTab;
+  /** The table's Columns menu is open, and the columns chosen in it. Not saved with a view, and dropped when another investigation or source takes the place. */
+  readonly tableColumnsOpen: boolean;
+  readonly tableColumns: TableColumnChoices;
+  readonly tableDensity: TableDensity;
   /** The Search panel is open, and which of its tabs was last used. Not saved with a view, and kept when another source is bound. */
   readonly searchOpen: boolean;
   readonly searchTab: SearchTab;
@@ -264,6 +273,9 @@ export const INITIAL_PRESENTATION: PresentationState = {
   legendOpen: false,
   tableOpen: false,
   tableTab: 'entities',
+  tableColumnsOpen: false,
+  tableColumns: { entities: {}, relationships: {} },
+  tableDensity: 'comfortable',
   searchOpen: false,
   searchTab: 'canvas',
   searchFocus: 0,
@@ -353,6 +365,9 @@ export interface PresentationActions {
   setLegendOpen(open: boolean): void;
   setTableOpen(open: boolean): void;
   setTableTab(tab: TableTab): void;
+  setTableColumnsOpen(open: boolean): void;
+  setTableColumn(tab: TableTab, column: string, shown: boolean): void;
+  setTableDensity(density: TableDensity): void;
   setSearchOpen(open: boolean): void;
   setSearchTab(tab: SearchTab): void;
   /** Opens the Search panel, or asks an open one to focus its box again. */
@@ -717,11 +732,24 @@ export function createPresentationStore(known: KnownElements): PresentationStore
     },
     setTableOpen(tableOpen) {
       if (store.getState().tableOpen === tableOpen) return;
-      store.setState({ ...store.getState(), tableOpen });
+      store.setState({ ...store.getState(), tableOpen, ...(tableOpen ? {} : { tableColumnsOpen: false }) });
     },
     setTableTab(tableTab) {
       if (store.getState().tableTab === tableTab) return;
       store.setState({ ...store.getState(), tableTab });
+    },
+    setTableColumnsOpen(tableColumnsOpen) {
+      if (store.getState().tableColumnsOpen === tableColumnsOpen) return;
+      store.setState({ ...store.getState(), tableColumnsOpen });
+    },
+    setTableColumn(tab, column, shown) {
+      const current = store.getState().tableColumns;
+      if (current[tab][column] === shown) return;
+      store.setState({ ...store.getState(), tableColumns: { ...current, [tab]: { ...current[tab], [column]: shown } } });
+    },
+    setTableDensity(tableDensity) {
+      if (store.getState().tableDensity === tableDensity) return;
+      store.setState({ ...store.getState(), tableDensity });
     },
     setSearchOpen(searchOpen) {
       if (store.getState().searchOpen === searchOpen) return;
@@ -827,7 +855,7 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       return { layout, layoutDirection, physics, selection, positions, pins, hidden, groups, typeFilter, neighborhoodFocus, focusReturn, viewport };
     },
     restore(snapshot) {
-      store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities' });
+      store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false });
     },
     reset() {
       const { tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, mappedTypes } = store.getState();
