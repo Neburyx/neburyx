@@ -1,4 +1,5 @@
 import type { SnapshotBounds } from './snapshot.js';
+import type { Box } from './show-item.js';
 import type { SourceProfile } from '@neburyx/contracts';
 import type { PointerTool, Position, Viewport } from '../state/presentation-state.js';
 import type { EntityLook } from './entity-look.js';
@@ -127,6 +128,8 @@ export interface CanvasRenderer {
   panBy(delta: { readonly x: number; readonly y: number }, animate: boolean): void;
   /** Where an item is on the page, as the browser's window counts it: an entity's centre, a relationship's midpoint, or with no key the centre of the canvas; undefined when the item is not drawn or nothing is mounted. */
   anchorOf(key: string | undefined): { readonly x: number; readonly y: number } | undefined;
+  /** The box on the page of what is drawn for an item, without its caption: an entity's symbol, or a card with its pill; a relationship's midpoint, as a box of no size. Undefined as for `anchorOf`. */
+  boxOf(key: string): Box | undefined;
   /** Moves the drawn entities to these places at once, without a drawing of a scene; a drawing leaves the entities named here where they are until `endLive`. Throws when it cannot. */
   placeLive(positions: ReadonlyMap<string, Position>): void;
   /** Lets a drawing put every entity where its scene says again. */

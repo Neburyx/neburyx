@@ -290,5 +290,63 @@ test.describe('the selection of the table and the canvas', () => {
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await cards()).length).toBe(before - 1);
   });
+
+  test('pans a card clear of the selection bar when the bar covers only a part of it', async ({ page }) => {
+    await openTable(page);
+    await page.getByRole('button', { name: 'Group loaded nodes' }).click();
+    await page.locator('.group-panel').getByRole('radio', { name: 'Entity type' }).click();
+    await page.locator('.group-panel').getByRole('button', { name: 'Collapse all' }).click();
+    await page.locator('.group-panel').press('Escape');
+    await expect.poll(async () => (await drawing(page)).cards.length).toBeGreaterThan(0);
+    /** The box on the page of the card that holds the first two entities of one type. */
+    const card = (): Promise<{ top: number; bottom: number; centre: number; left: number; right: number }> =>
+      page.evaluate(() => {
+        const host = [...document.querySelectorAll('*')].find((element) => Reflect.get(element, '_cyreg') !== undefined);
+        const cy = (Reflect.get(host ?? document.body, '_cyreg') as { cy: { nodes(selector: string): { filter(test: (node: { data(name: string): string }) => boolean): readonly { renderedPosition(): { x: number; y: number }; renderedWidth(): number; renderedHeight(): number }[] } } }).cy;
+        const [node] = cy.nodes('[?group]').filter((candidate) => candidate.data('caption').includes('2 loaded'));
+        const origin = document.querySelector('[role=application]')?.getBoundingClientRect() ?? new DOMRect();
+        const at = node?.renderedPosition() ?? { x: 0, y: 0 };
+        const width = node?.renderedWidth() ?? 0;
+        const height = node?.renderedHeight() ?? 0;
+        return { top: origin.y + at.y - height / 2, bottom: origin.y + at.y + height / 2, centre: origin.y + at.y, left: origin.x + at.x - width / 2, right: origin.x + at.x + width / 2 };
+      });
+    const rowsOfCard = async (): Promise<readonly number[]> => {
+      const types = await dataRows(page).evaluateAll((rows) => rows.map((row) => row.querySelector('[data-column="1"]')?.textContent ?? ''));
+      const twice = types.find((type) => types.filter((other) => other === type).length === 2);
+      return types.flatMap((type, at) => (type === twice ? [at] : []));
+    };
+    const [first, second] = await rowsOfCard();
+    const bar = page.getByRole('toolbar', { name: 'Selection actions' });
+    await dataRows(page).nth(first ?? 0).click();
+    await dataRows(page).nth(second ?? 1).click({ modifiers: ['Shift'] });
+    const place = await boxOf(bar);
+    await page.waitForTimeout(800);
+    // the selection is cleared, and the view dragged so that the card's centre is just below where the bar stands and its top is under it
+    await dataRows(page).first().press('Escape');
+    await expect(bar).toHaveCount(0);
+    const before = await card();
+    // the view is moved straight through the drawing's own library, which no control of the page can do this exactly
+    await page.evaluate(
+      (by) => {
+        const host = [...document.querySelectorAll('*')].find((element) => Reflect.get(element, '_cyreg') !== undefined);
+        (Reflect.get(host ?? document.body, '_cyreg') as { cy: { panBy(delta: { x: number; y: number }): void } }).cy.panBy(by);
+      },
+      { x: place.x + place.width / 2 - (before.left + before.right) / 2, y: place.y + place.height + 6 - before.centre },
+    );
+    await page.waitForTimeout(500);
+    const placed = await card();
+    expect(placed.centre, 'the centre is clear of the bar').toBeGreaterThan(place.y + place.height);
+    expect(placed.top, 'the top is under it').toBeLessThan(place.y + place.height - 4);
+    await dataRows(page).nth(first ?? 0).click();
+    await dataRows(page).nth(second ?? 1).click({ modifiers: ['Shift'] });
+    await expect(bar).toBeVisible();
+    await expect
+      .poll(async () => {
+        const at = await card();
+        const over = await boxOf(bar);
+        return at.left < over.x + over.width && over.x < at.right && at.top < over.y + over.height && over.y < at.bottom;
+      })
+      .toBe(false);
+  });
 });
 

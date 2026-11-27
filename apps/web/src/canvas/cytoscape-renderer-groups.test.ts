@@ -117,5 +117,25 @@ describe('the Cytoscape renderer with groups', () => {
   ])('sizes the ring of a card with %s as the design draws it', (_case, held, expected) => {
     expect(cardRing(held)).toMatchObject(expected);
   });
+
+  // a drawing with no surface places no relationship, so the midpoint is checked in the browser
+  it('gives the box of an entity’s symbol and of a card with its pill, without their captions', () => {
+    const renderer = createCytoscapeRenderer({ nextFrame: (callback) => callback(), paintPill: pill, canvasSize: () => ({ width: 800, height: 600 }) });
+    renderer.mount(undefined, NO_EVENTS, undefined);
+    renderer.draw(marked({}));
+    const size = (key: string): [number, number] => {
+      const box = renderer.boxOf(key);
+      return [(box?.right ?? 0) - (box?.left ?? 0), (box?.bottom ?? 0) - (box?.top ?? 0)];
+    };
+    const zoom = renderer.inspect().viewport.zoom;
+    const bare = size('group:g1');
+    expect(bare[0]).toBeCloseTo(112 * zoom, 3);
+    expect(bare[1]).toBeCloseTo(52 * zoom, 3);
+    renderer.draw(marked({ selected: 1 }));
+    // the pill ends 9 below the card
+    expect(size('group:g1')[1]).toBeCloseTo((43 + 18) * zoom, 3);
+    expect(size('a')[0]).toBeCloseTo(size('a')[1], 3);
+    expect(renderer.boxOf('nothing')).toBeUndefined();
+  });
 });
 

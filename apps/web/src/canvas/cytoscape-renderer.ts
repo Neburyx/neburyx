@@ -48,6 +48,7 @@ interface CaptionJob {
 }
 
 const CARD_BOUNDS = 48;
+const isCardImage = (value: unknown): value is CardImage => typeof value === 'object' && value !== null && 'x' in value && 'width' in value && 'height' in value;
 const edgeData = (look: RelationshipLook) => ({ held: look.holdsSelected === true, aggregate: look.aggregate, single: look.single === true, origin: look.origin, label: look.label ?? '', badge: look.badge ?? '', touched: look.touched === true, tip: look.tip ?? '' });
 
 
@@ -363,7 +364,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
     const pill = paints && lines.length > 0 ? pillPainter(lines) : undefined;
     const ring = ringed ? cardRing(pill) : undefined;
     const marks: readonly CardImage[] = [...(ring === undefined ? [] : [ring]), ...(pill === undefined ? [] : [pill])];
-    node.data({ markKey, pill: lines, ring: ring !== undefined });
+    node.data({ markKey, pill: lines, pillBox: pill, ring: ring !== undefined });
     node.style({
       'background-image': [groupBadgeUri(group.count), glyphFor(entity.look.iconKey), ...marks.map((mark) => mark.uri)],
       'background-width': [`${CARD_BADGE_SIZE}px`, `${GLYPH_SIZE}px`, ...marks.map((mark) => `${mark.width}px`)],
@@ -913,6 +914,25 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
       const relationship = cy.edges().toArray().find((edge) => edge.id() === key);
       const at = entity !== undefined ? entity.renderedPosition() : relationship?.renderedMidpoint();
       return at === undefined ? undefined : { x: rect.left + at.x, y: rect.top + at.y };
+    },
+    boxOf(key) {
+      const cy = requireCore();
+      if (surface === undefined && options.canvasSize === undefined) return undefined;
+      const rect = surface?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      const node = cy.nodes().toArray().find((candidate) => candidate.id() === key);
+      if (node === undefined) {
+        const at = cy.edges().toArray().find((edge) => edge.id() === key)?.renderedMidpoint();
+        return at === undefined ? undefined : { left: rect.left + at.x, top: rect.top + at.y, right: rect.left + at.x, bottom: rect.top + at.y };
+      }
+      const at = node.renderedPosition();
+      const left = rect.left + at.x - node.renderedWidth() / 2;
+      const top = rect.top + at.y - node.renderedHeight() / 2;
+      const symbol = { left, top, right: left + node.renderedWidth(), bottom: top + node.renderedHeight() };
+      // a card's pill hangs below it and can be wider; it is placed from the card's corner, in the drawing's own units
+      const pill: unknown = node.data('pillBox');
+      if (!isCardImage(pill)) return symbol;
+      const zoom = cy.zoom();
+      return { left: Math.min(symbol.left, left + pill.x * zoom), top, right: Math.max(symbol.right, left + (pill.x + pill.width) * zoom), bottom: Math.max(symbol.bottom, top + (pill.y + pill.height) * zoom) };
     },
     centerOn(key) {
       const cy = requireCore();

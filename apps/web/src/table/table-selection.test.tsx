@@ -372,8 +372,8 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     await frames();
     const asked: (string | undefined)[] = [];
     for (const renderer of renderers) {
-      const anchor = renderer.anchorOf.bind(renderer);
-      vi.spyOn(renderer, 'anchorOf').mockImplementation((key) => (asked.push(key), anchor(key)));
+      const box = renderer.boxOf.bind(renderer);
+      vi.spyOn(renderer, 'boxOf').mockImplementation((key) => (asked.push(key), box(key)));
     }
     fireEvent.click(row(0));
     await frames();
@@ -393,8 +393,8 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     await frames();
     const asked: (string | undefined)[] = [];
     for (const renderer of renderers) {
-      const anchor = renderer.anchorOf.bind(renderer);
-      vi.spyOn(renderer, 'anchorOf').mockImplementation((key) => (asked.push(key), anchor(key)));
+      const box = renderer.boxOf.bind(renderer);
+      vi.spyOn(renderer, 'boxOf').mockImplementation((key) => (asked.push(key), box(key)));
     }
     tab(/^Relationships/);
     for (const at of [0, 1, 3]) {

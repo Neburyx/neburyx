@@ -22,9 +22,9 @@ export function useShowSelected(): (key: string) => void {
       waiting.current = requestAnimationFrame(() => {
         const region = document.querySelector('.canvas-region');
         // an item a collapsed group keeps off the drawing is shown by what stands for it
-        const point = latest.current?.anchorOf(state.presentation.view.getState().standIns.get(key) ?? key);
-        if (region === null || point === undefined) return;
-        const delta = panToShow(point, region.getBoundingClientRect(), coversOf(region));
+        const item = latest.current?.boxOf(state.presentation.view.getState().standIns.get(key) ?? key);
+        if (region === null || item === undefined) return;
+        const delta = panToShow(item, region.getBoundingClientRect(), coversOf(region));
         if (delta !== undefined) latest.current?.panBy(delta, !reducedMotion());
       });
     });

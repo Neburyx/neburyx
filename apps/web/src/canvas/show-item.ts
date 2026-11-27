@@ -14,7 +14,8 @@ export interface Cover {
   readonly box: Box;
 }
 
-const holds = (box: Box, point: { readonly x: number; readonly y: number }): boolean => point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom;
+const within = (outer: Box, inner: Box): boolean => inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
+const overlaps = (one: Box, other: Box): boolean => one.left <= other.right && other.left <= one.right && one.top <= other.bottom && other.top <= one.bottom;
 
 /** The part of the canvas inside every cover, each taken off from its own edge; the whole canvas when they leave nothing. */
 function uncovered(canvas: Box, covers: readonly Cover[]): Box {
@@ -37,9 +38,12 @@ function uncovered(canvas: Box, covers: readonly Cover[]): Box {
   return free.right > free.left && free.bottom > free.top ? free : canvas;
 }
 
-/** How far to move the view so that `point` can be seen: nothing when it already can, else to the centre of the uncovered part. */
-export function panToShow(point: { readonly x: number; readonly y: number }, canvas: Box, covers: readonly Cover[]): { readonly x: number; readonly y: number } | undefined {
-  if (holds(canvas, point) && !covers.some(({ box }) => holds(box, point))) return undefined;
+/** How far to move the view so that an item can be seen: nothing when its whole box already can, else its centre to the centre of the uncovered part. */
+export function panToShow(item: Box, canvas: Box, covers: readonly Cover[]): { readonly x: number; readonly y: number } | undefined {
+  if (within(canvas, item) && !covers.some(({ box }) => overlaps(box, item))) return undefined;
   const free = uncovered(canvas, covers);
-  return { x: (free.left + free.right) / 2 - point.x, y: (free.top + free.bottom) / 2 - point.y };
+  const x = (free.left + free.right) / 2 - (item.left + item.right) / 2;
+  const y = (free.top + free.bottom) / 2 - (item.top + item.bottom) / 2;
+  // an item larger than the free part is already as well placed as it can be when it stands at its centre
+  return Math.abs(x) < 1 && Math.abs(y) < 1 ? undefined : { x, y };
 }

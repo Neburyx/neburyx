@@ -207,6 +207,10 @@ function stubRenderer(options: StubOptions = {}): StubRenderer {
       if (options.failCommands === true) throw new Error('cannot zoom');
       stub.zooms.push(factor);
     },
+    boxOf: (key) => {
+      const at = stub.anchorOf(key);
+      return at === undefined ? undefined : { left: at.x - 18, top: at.y - 18, right: at.x + 18, bottom: at.y + 18 };
+    },
     anchorOf: (key) => {
       if (drawn === undefined) return undefined;
       if (key === undefined) return { x: 500, y: 400 };

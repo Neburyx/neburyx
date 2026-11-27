@@ -11,8 +11,10 @@ const COVERS: readonly Cover[] = [
 ];
 /** The centre of what the covers leave: from the strip to the right panel, from the scope lines to the bottom controls. */
 const CENTRE = { x: (112 + 716) / 2, y: (112 + 596) / 2 };
-const to = (point: { x: number; y: number }, covers = COVERS): { x: number; y: number } | undefined => {
-  const delta = panToShow(point, CANVAS, covers);
+const around = (point: { x: number; y: number }, reach = 0): Box => box(point.x - reach, point.y - reach, point.x + reach, point.y + reach);
+/** Where the item's centre ends up, or nothing when the view stays. */
+const to = (point: { x: number; y: number }, covers = COVERS, reach = 0): { x: number; y: number } | undefined => {
+  const delta = panToShow(around(point, reach), CANVAS, covers);
   return delta === undefined ? undefined : { x: point.x + delta.x, y: point.y + delta.y };
 };
 
@@ -44,4 +46,19 @@ describe('showing a selected item', () => {
     const all: readonly Cover[] = [{ edge: 'left', box: box(56, 48, 900, 648) }, { edge: 'right', box: box(500, 48, 1056, 648) }];
     expect(to({ x: 100, y: 300 }, all)).toEqual({ x: 556, y: 348 });
   });
+
+  it.each([
+    ['under the scope lines', { x: 200, y: 130 }],
+    ['under a right panel', { x: 700, y: 300 }],
+    ['cut by the canvas’s own edge', { x: 60, y: 480 }],
+  ])('moves an item whose centre is clear but whose box is partly %s', (_case, point) => {
+    expect(to(point)).toBeUndefined();
+    expect(to(point, COVERS, 24)).toEqual(CENTRE);
+  });
+
+  it('leaves an item whose whole box is clear, and one larger than the free part that already stands at its centre', () => {
+    expect(to({ x: 500, y: 300 }, COVERS, 24)).toBeUndefined();
+    expect(to(CENTRE, COVERS, 400)).toBeUndefined();
+  });
 });
+
