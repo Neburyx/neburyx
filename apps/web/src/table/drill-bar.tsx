@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { barLayout, type BarText } from './bar-names.js';
-import { drillBar, goneBar, TABLE_COPY } from './copy.js';
+import { backName, drillBar, goneBar, TABLE_COPY } from './copy.js';
 import { tipPlaceUnder, type TipPlace } from './tip-place.js';
 
 /** How far the full name's tip stands below a cut name, and below a control, clear of its focus ring. */
@@ -119,12 +119,12 @@ export function DrillBar({ name, listed, total, onBack, onShowAll }: DrillProps)
         <span>{words.title.after}</span>
       </p>
       <div className="table-bar-ways">
-        <button type="button" className="table-bar-link table-drill-back" data-bar-text="" aria-label={`${words.back.before}${name}${words.back.after}`} onClick={onBack} onFocus={(event) => (cut ? show(event.currentTarget, BELOW_CONTROL) : undefined)} onBlur={hide}>
+        <button type="button" className="table-bar-link table-drill-back" data-bar-text="" aria-label={backName(name)} onClick={onBack} onFocus={(event) => (cut ? show(event.currentTarget, BELOW_CONTROL) : undefined)} onBlur={hide}>
           <span>{words.back.before}</span>
           <BarName name={name} onShow={show} onHide={hide} />
           <span>{words.back.after}</span>
         </button>
-        <button type="button" className="table-bar-link" data-bar-rest="" onClick={onShowAll}>
+        <button type="button" className="table-bar-link table-drill-all" data-bar-rest="" aria-label={TABLE_COPY.showAllName} onClick={onShowAll}>
           {TABLE_COPY.showAll}
         </button>
       </div>

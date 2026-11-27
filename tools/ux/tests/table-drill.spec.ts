@@ -75,7 +75,7 @@ test.describe('the drill between the two tabs', () => {
 
     await tabTo(page, drawer(page).getByRole('tab', { selected: true }));
     await page.keyboard.press('ArrowRight');
-    await tabTo(page, bar(page).getByRole('button', { name: `← Back to ${name} in Entities` }));
+    await tabTo(page, bar(page).getByRole('button', { name: `Back to ${name} in Entities` }));
     expect(await css(bar(page).locator('.table-drill-back'), 'outline-color')).toBe(ACCENT);
     expect(await css(bar(page).locator('.table-drill-back'), 'outline-offset')).toBe('2px');
     await page.keyboard.press('Enter');
@@ -84,7 +84,7 @@ test.describe('the drill between the two tabs', () => {
 
     await tab(page, 'Relationships');
     await expect(dataRows(page)).toHaveCount(listed);
-    await tabTo(page, bar(page).getByRole('button', { name: 'Show all relationships ×' }));
+    await tabTo(page, bar(page).getByRole('button', { name: 'Show all relationships' }));
     await page.keyboard.press('Enter');
     await expect(bar(page)).toHaveCount(0);
     await expect.poll(() => focusedItem(page)).toBe(await itemOf(dataRows(page).first()));
@@ -167,7 +167,7 @@ test.describe('the drill between the two tabs', () => {
     const drilled = await recorded(async () => {
       await link(dataRows(page).first()).click();
       await expect(bar(page)).toBeVisible();
-      await bar(page).getByRole('button', { name: 'Show all relationships ×' }).click();
+      await bar(page).getByRole('button', { name: 'Show all relationships' }).click();
     });
     const selected = await recorded(() => dataRows(page).first().locator('[data-column="1"]').click());
     expect(drilled).toEqual(selected);
@@ -204,7 +204,7 @@ for (const { width, beside, wide, lines } of [
       expect(head.y).toBeGreaterThanOrEqual(box.y + box.height - 0.5);
       expect(await css(bar(page), 'background-color')).toBe(DRILL_SURFACE);
       const back = await boxOf(bar(page).locator('.table-drill-back'));
-      const all = await boxOf(bar(page).getByRole('button', { name: 'Show all relationships ×' }));
+      const all = await boxOf(bar(page).getByRole('button', { name: 'Show all relationships' }));
       const sentence = await boxOf(bar(page).locator('.table-bar-sentence'));
       expect(sentence.x - box.x).toBeCloseTo(16, 0);
       expect(box.x + box.width - (all.x + all.width)).toBeCloseTo(16, 0);

@@ -5,18 +5,28 @@ import type { ApiResult } from '../api/client.js';
 import { maskSwitchOf } from '../mask/mask-switch.js';
 import type { Platform } from '../workspace/key-spec.js';
 import { edgeKey, elementKey } from '../state/keys.js';
-import { PACKS, packEdge, packNode, packOf, type PackName } from './table-kit.js';
+import { PACKS, packEdge, packNode, packOf, type Pack, type PackName } from './table-kit.js';
 import { loadGraph } from '../workspace/context-menu-kit.js';
 import { open, press, settle, tableWorkspace } from './table-workspace-kit.js';
 
+/** The pack with the second type's first key property filterable, and a time on the relationships that end or start at it. */
+function withFilters(pack: Pack): Pack {
+  const [first, second] = pack.types;
+  const row = (from: string, to: string) => ({ type: 'link-a', from, to, aggregate: false, observedAt: 'seen', filterable: [], sortable: [], evidence: [], properties: [], stableIdProperty: null });
+  const entityTypes = pack.profile.entityTypes.map((entry) => (entry.type === second.type ? { ...entry, filterable: [second.keys[0] ?? ''], pii: [] } : entry));
+  return { ...pack, profile: { ...pack.profile, entityTypes, relationshipTypes: [row(first.type, second.type), row(second.type, second.type)] } };
+}
+
 /** a has a link out, a link in, a link to itself and an aggregate; b and c have one between them; d has none. */
-async function workspace(name: PackName, platform: Platform = 'mac', answers: Parameters<typeof tableWorkspace>[3] = {}) {
-  const pack = packOf(name);
+async function workspace(name: PackName, platform: Platform = 'mac', answers: Parameters<typeof tableWorkspace>[3] = {}, filterable = false) {
+  const given = packOf(name);
+  const pack = filterable ? withFilters(given) : given;
   const [first, second] = pack.types;
   const [a, b, c, d] = [packNode('a', first.type), packNode('b', second.type), packNode('c', second.type), packNode('d', first.type)];
   const many = packEdge('many', a, c);
   const aggregate = { ...many, ref: { sourceId: 'a', aggregate: { type: many.type, from: a.ref, to: c.ref } }, memberCount: { value: 3, quality: 'exact' as const } } as GraphEdge;
-  const links: GraphEdge[] = [packEdge('out', a, b), packEdge('other', b, c), packEdge('in', c, a), packEdge('self', a, a), aggregate];
+  const seen = filterable ? '2000-01-01T00:00:00Z' : undefined;
+  const links: GraphEdge[] = [packEdge('out', a, b, seen), packEdge('other', b, c, seen), packEdge('in', c, a), packEdge('self', a, a), aggregate];
   const shown = await tableWorkspace(pack, [a, b, c, d], links, answers, platform);
   open();
   return { ...shown, nodes: [a, b, c, d], links, keys: [a, b, c, d].map((node) => elementKey(node.ref)), linkKeys: links.map((link) => edgeKey(link.ref)) };
@@ -92,6 +102,25 @@ describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
       expect(calls.slice(before.length).filter((name) => !SELECTION_READS.includes(name))).toEqual([]);
     });
 
+    it.each([false, true])('centres an opened end that is already in view, which the drill and Back leave where it is (reduced motion: %s)', async (reduced) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduced && query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+      const { renderers } = await workspace(pack);
+      // a canvas with room round every item the stand-in draws, so that each is in view
+      const region = document.querySelector('.canvas-region') as HTMLElement;
+      vi.spyOn(region, 'getBoundingClientRect').mockReturnValue({ left: -5000, top: -5000, right: 5000, bottom: 5000 } as DOMRect);
+      const pans = () => renderers.flatMap((renderer) => renderer.pans);
+      await drill(1);
+      fireEvent.click(button('Back to Title b in Entities'));
+      await frames();
+      expect(pans()).toEqual([]);
+      tab(/^Relationships/);
+      fireEvent.click(link(0, 2));
+      await frames();
+      expect(pans()).toHaveLength(1);
+      expect(pans()[0]?.animate).toBe(!reduced);
+      vi.unstubAllGlobals();
+    });
+
     it('says the step also where the end was the selection already', async () => {
       const { state, keys } = await workspace(pack);
       press(state, (current) => current.presentation.select([keys[1] ?? '']));
@@ -111,12 +140,18 @@ describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
     });
 
     it('leaves a collapsed group closed and goes to its card', async () => {
-      const { state, keys } = await workspace(pack);
+      const { state, keys, renderers } = await workspace(pack);
       press(state, (current) => current.presentation.setGroups([{ id: 'g1', by: 'entityType', members: [keys[1] ?? '', keys[2] ?? ''], collapsed: true }]));
       await frames();
       tab(/^Relationships/);
+      const asked: (string | undefined)[] = [];
+      for (const renderer of renderers) {
+        const box = renderer.boxOf.bind(renderer);
+        vi.spyOn(renderer, 'boxOf').mockImplementation((key) => (asked.push(key), box(key)));
+      }
       fireEvent.click(link(0, 2));
       await frames();
+      expect(asked).toEqual(['group:g1']);
       expect(state.presentation.view.getState().groups[0]?.collapsed).toBe(true);
       expect(focusedItem()).toBe(keys[1]);
     });
@@ -246,8 +281,9 @@ describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
       await frames();
       expect(listed()).toEqual([linkKeys[0], linkKeys[2], linkKeys[3], linkKeys[4]]);
       expect(drillBarText()).toBe('Relationships of Title a · 4 of 5 loaded relationships');
-      expect(button('← Back to Title a in Entities')).toBeTruthy();
-      expect(button('Show all relationships ×')).toBeTruthy();
+      expect(button('Back to Title a in Entities')).toBeTruthy();
+      expect(button('Show all relationships').textContent).toBe('Show all relationships ×');
+      expect(button('Back to Title a in Entities').textContent).toBe('← Back to Title a in Entities');
       expect([...state.presentation.view.getState().selection]).toEqual([keys[0]]);
       expect(status()).toBe('1 selected · 1 not listed');
       expect(focusedItem()).toBe(linkKeys[0]);
@@ -259,7 +295,7 @@ describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
     it('goes back to the entity’s row and keeps the narrowing', async () => {
       const { state, keys } = await workspace(pack);
       await drill(1);
-      fireEvent.click(button('← Back to Title b in Entities'));
+      fireEvent.click(button('Back to Title b in Entities'));
       await frames();
       expect(selectedTab()).toBe('Entities 4');
       expect(focusedItem()).toBe(keys[1]);
@@ -272,7 +308,7 @@ describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
     it('lists all again on Show all, leaving the selection, with the focus on the first row', async () => {
       const { state, keys, linkKeys } = await workspace(pack);
       await drill(1);
-      fireEvent.click(button('Show all relationships ×'));
+      fireEvent.click(button('Show all relationships'));
       await frames();
       expect(listed()).toEqual(linkKeys);
       expect(drillBarText()).toBeUndefined();
@@ -288,7 +324,7 @@ describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
       expect(rows()).toHaveLength(0);
       expect(document.querySelector('.table-empty')?.textContent).toBe('No loaded relationship of Title d is shown.');
       expect(within(region()).getAllByRole('columnheader').length).toBeGreaterThan(3);
-      expect(document.activeElement).toBe(button('← Back to Title d in Entities'));
+      expect(document.activeElement).toBe(button('Back to Title d in Entities'));
       expect(said()).toBe('Relationships of Title d: 0 of 5 loaded relationships.');
     });
   });
@@ -298,8 +334,10 @@ describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
       ['hidden', (state: Awaited<ReturnType<typeof workspace>>['state'], key: string) => state.hide([key])],
       ['filtered by its type', (state: Awaited<ReturnType<typeof workspace>>['state']) => state.setEntityTypeOff(packOf(pack).types[1].type, true)],
       ['outside a neighborhood focus', (state: Awaited<ReturnType<typeof workspace>>['state'], _: string, away: string) => state.focusOn(away)],
+      ['outside the time window', (state: Awaited<ReturnType<typeof workspace>>['state']) => state.setTimeWindow({ days: 7 })],
+      ['filtered by a property', (state: Awaited<ReturnType<typeof workspace>>['state']) => state.setPropertyCondition({ on: 'entity', type: packOf(pack).types[1].type, property: packOf(pack).types[1].keys[0] ?? '' }, { on: 'entity', type: packOf(pack).types[1].type, property: packOf(pack).types[1].keys[0] ?? '', kind: 'text', op: 'in', values: ['nothing has this'] })],
     ])('ends when the entity is %s: all rows, the bar that says so, said once', async (_, cause) => {
-      const { state, keys } = await workspace(pack);
+      const { state, keys } = await workspace(pack, 'mac', {}, true);
       await drill(1);
       press(state, (current) => cause(current, keys[1] ?? '', keys[3] ?? ''));
       await frames();

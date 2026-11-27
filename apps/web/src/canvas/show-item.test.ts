@@ -58,6 +58,13 @@ describe('showing a selected item', () => {
     expect(delta).toEqual({ x: CENTRE.x - 800, y: CENTRE.y - 300 });
   });
 
+  it('moves an item in clear view to the centre only when it is asked to centre', () => {
+    const item = around({ x: 500, y: 300 }, 24);
+    expect(panToShow(item, CANVAS, COVERS)).toBeUndefined();
+    expect(panToShow(item, CANVAS, COVERS, true)).toEqual({ x: CENTRE.x - 500, y: CENTRE.y - 300 });
+    expect(panToShow(around(CENTRE, 24), CANVAS, COVERS, true)).toBeUndefined();
+  });
+
   it('uses the centre of the canvas when the covers leave nothing', () => {
     const all: readonly Cover[] = [{ edge: 'left', box: box(56, 48, 900, 648) }, { edge: 'right', box: box(500, 48, 1056, 648) }];
     expect(to({ x: 100, y: 300 }, all)).toEqual({ x: 556, y: 348 });

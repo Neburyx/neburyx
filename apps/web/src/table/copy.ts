@@ -37,6 +37,7 @@ export const TABLE_COPY = {
   dismissName: 'Dismiss the note',
   showRelationships: 'Show relationships',
   showAll: 'Show all relationships ×',
+  showAllName: 'Show all relationships',
   inspectItem: 'Inspect',
   enterHint: '↵',
   unnamedEntity: 'The entity',
@@ -127,6 +128,9 @@ export const drillBar = (listed: number, total: number): { readonly title: Aroun
   title: { before: 'Relationships of ', after: ` · ${listedOf(listed, total)}` },
   back: { before: '← Back to ', after: ' in Entities' },
 });
+
+/** What a screen reader calls the way back, without the arrow that is drawn. */
+export const backName = (name: string): string => `Back to ${name} in Entities`;
 
 export const drilledAnnouncement = (name: string, listed: number, total: number): string => `Relationships of ${name}: ${listedOf(listed, total)}.`;
 
