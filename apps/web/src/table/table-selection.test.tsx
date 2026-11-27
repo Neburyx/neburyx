@@ -381,5 +381,32 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     expect(state.presentation.view.getState().groups[0]?.collapsed).toBe(true);
     expect(document.querySelector('.table-synced')?.textContent).toBe('1 selected');
   });
+
+  it('shows a relationship by the card or the merged line that stands for it, and by itself when it has a line of its own', async () => {
+    vi.restoreAllMocks();
+    const given = packOf(pack);
+    const [a, b, c, d] = [packNode('g1', given.types[0].type), packNode('g2', given.types[0].type), packNode('o1', given.types[1].type), packNode('o2', given.types[1].type)];
+    const links = [packEdge('inner', a, b), packEdge('first', a, c), packEdge('second', b, c), packEdge('outward', a, d)];
+    const { state, renderers } = await tableWorkspace(given, [a, b, c, d], links);
+    open();
+    press(state, (current) => current.presentation.setGroups([{ id: 'g1', by: 'entityType', members: [elementKey(a.ref), elementKey(b.ref)], collapsed: true }]));
+    await frames();
+    const asked: (string | undefined)[] = [];
+    for (const renderer of renderers) {
+      const anchor = renderer.anchorOf.bind(renderer);
+      vi.spyOn(renderer, 'anchorOf').mockImplementation((key) => (asked.push(key), anchor(key)));
+    }
+    tab(/^Relationships/);
+    for (const at of [0, 1, 3]) {
+      fireEvent.click(row(at), at === 0 ? {} : { shiftKey: true });
+      await frames();
+    }
+    const merged = renderers.at(-1)?.scenes.at(-1)?.relationships.find((line) => line.id.startsWith('group-link:'))?.id;
+    expect(merged).toBeDefined();
+    expect(asked).toEqual(['group:g1', merged, edgeKey((links[3] ?? packEdge('outward', a, d)).ref)]);
+    expect(state.presentation.view.getState().groups[0]?.collapsed).toBe(true);
+    expect(document.querySelector('.table-synced')?.textContent).toBe('3 selected');
+    expect(screen.getByRole('toolbar', { name: 'Selection actions' }).textContent).toContain('3 selected');
+  });
 });
 
