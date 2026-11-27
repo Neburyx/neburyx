@@ -95,9 +95,9 @@ describe.each(PACKS)('the Source and Neighbors (loaded) columns over the %s pack
     expect(heading.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id);
     fireEvent.blur(heading);
     expect(screen.queryByRole('tooltip')).toBeNull();
-    fireEvent.mouseEnter(heading);
+    fireEvent.focus(heading);
     fireEvent.scroll(document.querySelector('.table-body') ?? document);
-    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(screen.getByRole('tooltip').textContent).toBe('From loaded relationships: the latest observed time among this entity’s loaded relationships.');
     fireEvent.click(screen.getByRole('tab', { name: /^Relationships/ }));
     expect(headings()).toContain('Last observed (UTC)');
   });

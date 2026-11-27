@@ -14,17 +14,17 @@ export interface RowWindow {
 }
 
 /** The rows to draw of `count` rows `rowHeight` high, for a scroller `height` high whose first `HEAD_HEIGHT` pixels the headings cover. */
-export function rowWindow(count: number, scrollTop: number, height: number, rowHeight = ROW_HEIGHT): RowWindow {
+export function rowWindow(count: number, scrollTop: number, height: number, rowHeight: number): RowWindow {
   const first = Math.floor(Math.max(0, scrollTop) / rowHeight);
   const inView = Math.ceil(Math.max(0, height - HEAD_HEIGHT) / rowHeight) + 1;
   const start = Math.max(0, Math.min(first, count - inView) - EXTRA_ROWS);
   return { start, end: Math.min(count, start + inView + EXTRA_ROWS * 2) };
 }
 
-export const pageRows = (height: number, rowHeight = ROW_HEIGHT): number => Math.max(1, Math.floor((height - HEAD_HEIGHT) / rowHeight));
+export const pageRows = (height: number, rowHeight: number): number => Math.max(1, Math.floor((height - HEAD_HEIGHT) / rowHeight));
 
 /** The scroll position that shows row `index` whole, moving as little as it can. */
-export function scrollShowing(index: number, scrollTop: number, height: number, rowHeight = ROW_HEIGHT): number {
+export function scrollShowing(index: number, scrollTop: number, height: number, rowHeight: number): number {
   const top = index * rowHeight;
   const bottom = top + rowHeight;
   const view = height - HEAD_HEIGHT;

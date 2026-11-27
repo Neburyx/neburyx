@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 interface Place {
@@ -32,15 +32,22 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
   const [place, setPlace] = useState<Place | undefined>(undefined);
   const tipId = useId();
   const show = (target: HTMLElement): void => setPlace(tip === undefined ? undefined : placeOf(target));
-  const hide = useCallback((): void => setPlace(undefined), []);
-  // the tip is placed when it shows, so a scroll of the drawer, sideways or down, takes it away rather than leaving it behind
+  const hide = (): void => setPlace(undefined);
+  const self = useRef<HTMLSpanElement>(null);
+  // a scroll of the drawer, sideways or down, moves the heading, also the one the browser makes to show it when focused, so the tip follows it
+  const shown = place !== undefined;
   useEffect(() => {
-    if (place === undefined) return undefined;
-    document.addEventListener('scroll', hide, true);
-    return () => document.removeEventListener('scroll', hide, true);
-  }, [place, hide]);
+    if (!shown) return undefined;
+    const follow = (): void => {
+      const heading = self.current;
+      setPlace(heading === null ? undefined : placeOf(heading));
+    };
+    document.addEventListener('scroll', follow, true);
+    return () => document.removeEventListener('scroll', follow, true);
+  }, [shown]);
   return (
     <span
+      ref={self}
       role="columnheader"
       className={className}
       aria-label={label}

@@ -22,7 +22,7 @@ export interface RowMarks {
 /**
  * The rows' view of the one selection. A selection the table did not make brings the first marked row into view, without moving the focus.
  */
-export function useRowSelection(keys: readonly string[], scroller: RefObject<HTMLElement | null>): RowMarks {
+export function useRowSelection(keys: readonly string[], scroller: RefObject<HTMLElement | null>, rowHeight: number): RowMarks {
   const state = useClientState();
   const platform = useKeyBindingRegistry().platform;
   const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
@@ -42,8 +42,8 @@ export function useRowSelection(keys: readonly string[], scroller: RefObject<HTM
     seen.current = selection;
     const box = scroller.current;
     const first = listed.current.findIndex((key) => selection.has(key));
-    if (box !== null && first >= 0) box.scrollTop = scrollShowing(first, box.scrollTop, box.clientHeight || UNMEASURED_HEIGHT);
-  }, [selection, filled, scroller]);
+    if (box !== null && first >= 0) box.scrollTop = scrollShowing(first, box.scrollTop, box.clientHeight || UNMEASURED_HEIGHT, rowHeight);
+  }, [selection, filled, scroller, rowHeight]);
 
   const choose = (click: Click): void => {
     // the pointer mode is the canvas's: in the table a click always selects

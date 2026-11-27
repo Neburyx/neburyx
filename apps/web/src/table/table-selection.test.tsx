@@ -101,6 +101,14 @@ describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
     expect(marked()).toEqual([]);
   });
 
+  it('brings the first marked row into view at the 28 px rows of Compact too', async () => {
+    const { state, nodes } = await workspace(pack, 'mac', 200);
+    press(state, (current) => current.presentation.setTableDensity('compact'));
+    press(state, (current) => current.presentation.select([nodes[150] ?? '']));
+    // the scroller is not measured here, so it stands at its unmeasured 332 px, of which the 28 px headings cover the top
+    expect(panel().scrollTop).toBe(151 * 28 - (332 - 28));
+  });
+
   it('brings the first marked row into view for a selection made elsewhere, on opening and on a change of tab, and not for its own', async () => {
     const { state, nodes } = await workspace(pack, 'mac', 200);
     press(state, (current) => current.presentation.select([nodes[150] ?? '', nodes[180] ?? '']));

@@ -6,7 +6,7 @@ import { COMPACT_ROW_HEIGHT, EXTRA_ROWS, HEAD_HEIGHT, pageRows, ROW_HEIGHT, rowW
 
 const HEIGHT = 304;
 const drawn = (count: number, scrollTop: number): number => {
-  const { start, end } = rowWindow(count, scrollTop, HEIGHT);
+  const { start, end } = rowWindow(count, scrollTop, HEIGHT, ROW_HEIGHT);
   return end - start;
 };
 
@@ -19,8 +19,8 @@ describe('the rows the table draws', () => {
   });
 
   it('are none for no row and the one for one', () => {
-    expect(rowWindow(0, 0, HEIGHT)).toEqual({ start: 0, end: 0 });
-    expect(rowWindow(1, 0, HEIGHT)).toEqual({ start: 0, end: 1 });
+    expect(rowWindow(0, 0, HEIGHT, ROW_HEIGHT)).toEqual({ start: 0, end: 0 });
+    expect(rowWindow(1, 0, HEIGHT, ROW_HEIGHT)).toEqual({ start: 0, end: 1 });
   });
 
   it('are as many at 20,000 rows as at 5,000, wherever the table is scrolled', () => {
@@ -31,28 +31,28 @@ describe('the rows the table draws', () => {
   });
 
   it('cover what is in view at the top, in the middle and at the end', () => {
-    expect(rowWindow(5000, 0, HEIGHT).start).toBe(0);
-    const middle = rowWindow(5000, 100 * ROW_HEIGHT, HEIGHT);
+    expect(rowWindow(5000, 0, HEIGHT, ROW_HEIGHT).start).toBe(0);
+    const middle = rowWindow(5000, 100 * ROW_HEIGHT, HEIGHT, ROW_HEIGHT);
     expect(middle.start).toBe(100 - EXTRA_ROWS);
     expect(middle.end).toBeGreaterThan(100 + (HEIGHT - HEAD_HEIGHT) / ROW_HEIGHT);
-    expect(rowWindow(5000, 10 ** 9, HEIGHT).end).toBe(5000);
+    expect(rowWindow(5000, 10 ** 9, HEIGHT, ROW_HEIGHT).end).toBe(5000);
   });
 
   it('grow with a taller table', () => {
-    expect(rowWindow(5000, 0, 900).end).toBeGreaterThan(rowWindow(5000, 0, HEIGHT).end);
+    expect(rowWindow(5000, 0, 900, ROW_HEIGHT).end).toBeGreaterThan(rowWindow(5000, 0, HEIGHT, ROW_HEIGHT).end);
   });
 
   it('move a page by the whole rows in view, and at least one', () => {
-    expect(pageRows(HEIGHT)).toBe(7);
-    expect(pageRows(0)).toBe(1);
+    expect(pageRows(HEIGHT, ROW_HEIGHT)).toBe(7);
+    expect(pageRows(0, ROW_HEIGHT)).toBe(1);
   });
 
   it('scroll as little as shows a row whole under the headings', () => {
     const view = HEIGHT - HEAD_HEIGHT;
-    expect(scrollShowing(0, 400, HEIGHT)).toBe(0);
-    expect(scrollShowing(3, 0, HEIGHT)).toBe(0);
-    expect(scrollShowing(20, 0, HEIGHT)).toBe(21 * ROW_HEIGHT - view);
-    expect(scrollShowing(10, 10 * ROW_HEIGHT, HEIGHT)).toBe(10 * ROW_HEIGHT);
+    expect(scrollShowing(0, 400, HEIGHT, ROW_HEIGHT)).toBe(0);
+    expect(scrollShowing(3, 0, HEIGHT, ROW_HEIGHT)).toBe(0);
+    expect(scrollShowing(20, 0, HEIGHT, ROW_HEIGHT)).toBe(21 * ROW_HEIGHT - view);
+    expect(scrollShowing(10, 10 * ROW_HEIGHT, HEIGHT, ROW_HEIGHT)).toBe(10 * ROW_HEIGHT);
   });
 
   it('in Compact are figured from the 28 px row: none, one, and as many at 20,000 as at 5,000 with the extra rows each side', () => {

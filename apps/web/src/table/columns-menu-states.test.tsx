@@ -134,6 +134,23 @@ describe.each(PACKS)('the property section of the Columns menu over the %s pack'
     expect(document.activeElement).toBe(closeButton);
   });
 
+  it('after a retry that fails again, leaves the focus alone when a later read of the profile works', async () => {
+    const named = withNamedProperties(pack);
+    let reads = 0;
+    await tableWorkspace(named, [packNode('e1', first.type)], [], { getProfile: async () => { reads += 1; return reads <= 2 ? { ok: false, failure: { ...busy } } : { ok: true, value: named.profile }; } });
+    open();
+    fireEvent.click(tool());
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Try again to read the source profile' }));
+    await settle();
+    expect(within(menu()).getByRole('alert')).toBeTruthy();
+    const strip = within(screen.getByRole('group', { name: 'Notices' })).getByRole('button', { name: 'Try again to read the source profile' });
+    strip.focus();
+    fireEvent.click(strip);
+    await settle();
+    const list = within(menu()).getByRole('list', { name: caption });
+    expect(within(list).getAllByRole('checkbox')).not.toContain(document.activeElement);
+  });
+
   it('after a retry that finds nothing mapped, puts the focus on that sentence', async () => {
     const bare: Pack = { ...pack, profile: { ...pack.profile, entityTypes: pack.profile.entityTypes.map((type) => ({ ...type, properties: [] })) } };
     let reads = 0;
@@ -177,6 +194,13 @@ describe.each(PACKS)('the property section of the Columns menu over the %s pack'
     expect(screen.queryByRole('tooltip')).toBeNull();
     fireEvent.focus(within(long).getByRole('checkbox'));
     expect(screen.getByRole('tooltip').textContent).toBe('p-long-key-that-is-cut');
+    // the list scrolls the focused row into view: the tip follows it, and goes once the row is out of the list's view
+    const rect = (top: number, bottom: number): DOMRect => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    list.getBoundingClientRect = () => rect(100, 194);
+    long.getBoundingClientRect = () => rect(150, 176);
+    fireEvent.scroll(list);
+    expect(screen.getByRole('tooltip').textContent).toBe('p-long-key-that-is-cut');
+    long.getBoundingClientRect = () => rect(200, 226);
     fireEvent.scroll(list);
     expect(screen.queryByRole('tooltip')).toBeNull();
   });

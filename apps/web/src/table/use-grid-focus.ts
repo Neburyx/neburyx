@@ -47,7 +47,11 @@ export function useGridFocus({ keys, columns, scroller, height, rowHeight }: Opt
   if (at >= 0 && held.row !== HEADING_ROW && held.row !== at) setHeld({ ...held, row: at });
   const row = held.row === HEADING_ROW ? HEADING_ROW : at >= 0 ? at : Math.max(0, Math.min(held.row, keys.length - 1));
   const column = held.columnId === undefined ? undefined : columnOf(held.columnId, columns, shownBefore.current);
-  shownBefore.current = columns;
+  // the place is kept up with its column too: a column that went is replaced in the place by the one it moved to, so later renders keep it there
+  if (held.columnId !== undefined && column !== undefined && columns[column] !== held.columnId) setHeld({ ...held, column, columnId: columns[column] });
+  useLayoutEffect(() => {
+    shownBefore.current = columns;
+  });
   const spot: Spot = keys.length === 0 ? { row: HEADING_ROW, column: column ?? 0 } : { row, column };
 
   // a press anywhere else takes the focus away for good, also where nothing takes it

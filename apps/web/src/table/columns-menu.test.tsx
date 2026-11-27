@@ -232,4 +232,22 @@ describe('the grid when a column goes', () => {
     fireEvent.click(box('Type'));
     expect(stopHeading()).toBe('Key property');
   });
+
+  it('keeps the focus on the column it moved to when its own column went, through later renders', async () => {
+    await tableWorkspace(pack, [packNode('e1', first.type), packNode('e2', first.type)], []);
+    open();
+    const grid = screen.getByRole('grid');
+    const stopHeading = (): string | null => {
+      const at = grid.querySelector('[tabindex="0"]')?.getAttribute('data-column');
+      return at === null || at === undefined ? null : (within(grid).getAllByRole('columnheader')[Number(at)]?.textContent ?? null);
+    };
+    act(() => within(grid).getAllByRole('row')[1]?.querySelector<HTMLElement>('[data-column="1"]')?.focus());
+    expect(stopHeading()).toBe('Type');
+    fireEvent.click(tool());
+    fireEvent.click(box('Type'));
+    expect(stopHeading()).toBe('Key property');
+    fireEvent.click(screen.getByRole('button', { name: 'Close Columns' }));
+    fireEvent.scroll(document.querySelector('.table-body') ?? document);
+    expect(stopHeading()).toBe('Key property');
+  });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useProfile, useProfileFailure, useProfileReload } from '../canvas/profile-context.js';
 import { FailureBox } from '../failure-box.js';
@@ -38,13 +38,13 @@ function tipPlaceOf(row: HTMLElement): TipPlace | undefined {
   return { host, top: row.getBoundingClientRect().top - hostBox.top, right: hostBox.right - menu.getBoundingClientRect().left };
 }
 
-/** Hides a tip as soon as anything scrolls, since it would stand beside a row that has moved. */
-function useHideOnScroll(shown: boolean, hide: () => void): void {
-  useEffect(() => {
-    if (!shown) return undefined;
-    document.addEventListener('scroll', hide, true);
-    return () => document.removeEventListener('scroll', hide, true);
-  }, [shown, hide]);
+/** Whether a row stands in its list's view, where the list scrolls. */
+function inView(row: HTMLElement): boolean {
+  const list = row.closest<HTMLElement>('.table-columns-properties');
+  if (list === null) return true;
+  const box = row.getBoundingClientRect();
+  const view = list.getBoundingClientRect();
+  return box.bottom > view.top && box.top < view.bottom;
 }
 
 function ColumnRow({ spec, tab }: { readonly spec: ColumnSpec; readonly tab: TableTab }) {
@@ -58,8 +58,18 @@ function ColumnRow({ spec, tab }: { readonly spec: ColumnSpec; readonly tab: Tab
     const shown = name.current;
     if (property !== undefined && shown !== null && row.current !== null && shown.scrollWidth > shown.clientWidth) setTip(tipPlaceOf(row.current));
   };
-  const hide = useCallback((): void => setTip(undefined), []);
-  useHideOnScroll(tip !== undefined, hide);
+  const hide = (): void => setTip(undefined);
+  // a scroll moves the row, also the one the browser makes to show a row focused by Tab, so the tip follows it, and goes once the row is out of the list's view
+  const shown = tip !== undefined;
+  useEffect(() => {
+    if (!shown) return undefined;
+    const follow = (): void => {
+      const element = row.current;
+      setTip(element === null || !inView(element) ? undefined : tipPlaceOf(element));
+    };
+    document.addEventListener('scroll', follow, true);
+    return () => document.removeEventListener('scroll', follow, true);
+  }, [shown]);
   return (
     <li ref={row} className="table-columns-row" data-always={spec.always === true ? '' : undefined} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
       <label>
@@ -128,12 +138,15 @@ function PropertySection({ properties, hasItems, captionId, tab }: { readonly pr
   const reload = useProfileReload();
   const list = useRef<HTMLUListElement>(null);
   const sentence = useRef<HTMLParagraphElement>(null);
-  const retried = useRef(false);
+  // the failure Try again was pressed on, while that retry is still out
+  const retried = useRef<object | undefined>(undefined);
   const settled = failure === undefined && (ready || !hasItems);
-  // after a retry that worked, the focus goes where Try again stood: to the first property, or to the sentence that stands in the list's place
+  // after a retry that worked, the focus goes where Try again stood: to the first property, or to the sentence that stands in the list's place; a retry that failed again is over too, so a later read leaves the focus alone
   useLayoutEffect(() => {
-    if (!retried.current || !settled) return;
-    retried.current = false;
+    if (retried.current === undefined) return;
+    if (failure !== undefined && failure !== retried.current) retried.current = undefined;
+    if (retried.current === undefined || !settled) return;
+    retried.current = undefined;
     (list.current?.querySelector<HTMLElement>('input') ?? sentence.current)?.focus();
   });
   if (failure !== undefined) {
@@ -143,7 +156,7 @@ function PropertySection({ properties, hasItems, captionId, tab }: { readonly pr
         retry={{
           name: RETRY_NAMES.sourceProfile,
           run: () => {
-            retried.current = true;
+            retried.current = failure;
             reload();
           },
         }}
