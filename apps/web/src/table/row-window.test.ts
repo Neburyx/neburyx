@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EXTRA_ROWS, HEAD_HEIGHT, pageRows, ROW_HEIGHT, rowWindow, scrollShowing } from './row-window.js';
+import { COMPACT_ROW_HEIGHT, EXTRA_ROWS, HEAD_HEIGHT, pageRows, ROW_HEIGHT, rowWindow, scrollShowing } from './row-window.js';
 
 const HEIGHT = 304;
 const drawn = (count: number, scrollTop: number): number => {
@@ -15,6 +15,7 @@ describe('the rows the table draws', () => {
     const tokens = readFileSync(join(import.meta.dirname, '../styles/tokens.css'), 'utf8');
     expect(tokens).toContain(`--table-row-height: ${ROW_HEIGHT}px;`);
     expect(tokens).toContain(`--table-head-height: ${HEAD_HEIGHT}px;`);
+    expect(tokens).toContain(`--table-row-compact-height: ${COMPACT_ROW_HEIGHT}px;`);
   });
 
   it('are none for no row and the one for one', () => {
@@ -52,5 +53,18 @@ describe('the rows the table draws', () => {
     expect(scrollShowing(3, 0, HEIGHT)).toBe(0);
     expect(scrollShowing(20, 0, HEIGHT)).toBe(21 * ROW_HEIGHT - view);
     expect(scrollShowing(10, 10 * ROW_HEIGHT, HEIGHT)).toBe(10 * ROW_HEIGHT);
+  });
+
+  it('in Compact are figured from the 28 px row: none, one, and as many at 20,000 as at 5,000 with the extra rows each side', () => {
+    expect(rowWindow(0, 0, HEIGHT, COMPACT_ROW_HEIGHT)).toEqual({ start: 0, end: 0 });
+    expect(rowWindow(1, 0, HEIGHT, COMPACT_ROW_HEIGHT)).toEqual({ start: 0, end: 1 });
+    const inView = Math.ceil((HEIGHT - HEAD_HEIGHT) / COMPACT_ROW_HEIGHT) + 1;
+    const middle = rowWindow(5000, 100 * COMPACT_ROW_HEIGHT, HEIGHT, COMPACT_ROW_HEIGHT);
+    expect(middle).toEqual({ start: 100 - EXTRA_ROWS, end: 100 - EXTRA_ROWS + inView + EXTRA_ROWS * 2 });
+    const far = rowWindow(20_000, 3000 * COMPACT_ROW_HEIGHT, HEIGHT, COMPACT_ROW_HEIGHT);
+    expect(far.end - far.start).toBe(middle.end - middle.start);
+    expect(rowWindow(5000, 5000 * COMPACT_ROW_HEIGHT, HEIGHT, COMPACT_ROW_HEIGHT).end).toBe(5000);
+    expect(pageRows(HEIGHT, COMPACT_ROW_HEIGHT)).toBe(Math.floor((HEIGHT - HEAD_HEIGHT) / COMPACT_ROW_HEIGHT));
+    expect(scrollShowing(50, 0, HEIGHT, COMPACT_ROW_HEIGHT)).toBe(51 * COMPACT_ROW_HEIGHT - (HEIGHT - HEAD_HEIGHT));
   });
 });
