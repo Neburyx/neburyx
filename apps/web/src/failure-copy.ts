@@ -3,6 +3,7 @@ export const RETRY_NAMES = {
   sources: 'Try again to read the sources',
   account: 'Try again to read your account',
   sourceProfile: 'Try again to read the source profile',
+  sourceProfileForColumns: 'Try again to read the source profile for columns',
   entityTypes: 'Try again to read the entity types',
   mappingExample: 'Try again to read the mapping example',
   sourceSearch: 'Try again to search the source',

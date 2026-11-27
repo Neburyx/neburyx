@@ -102,8 +102,8 @@ describe.each(PACKS)('the property section of the Columns menu over the %s pack'
     });
     open();
     fireEvent.click(tool());
-    expect(within(menu()).getByRole('alert').textContent).toContain('tr-example-0001');
-    const retry = within(menu()).getByRole('button', { name: 'Try again to read the source profile' });
+    expect(menu().querySelector('.failure-notice')?.textContent).toContain('tr-example-0001');
+    const retry = within(menu()).getByRole('button', { name: 'Try again to read the source profile for columns' });
     fireEvent.click(within(menu()).getByRole('checkbox', { name: 'Type' }));
     expect(within(screen.getByRole('grid')).getAllByRole('columnheader').map((cell) => cell.textContent)).not.toContain('Type');
     const before = calls.length;
@@ -122,7 +122,7 @@ describe.each(PACKS)('the property section of the Columns menu over the %s pack'
     const { state } = await tableWorkspace(named, [], [], { getProfile: async () => { reads += 1; return reads === 1 ? { ok: false, failure: busy } : { ok: true, value: named.profile }; } });
     open();
     fireEvent.click(tool());
-    fireEvent.click(within(menu()).getByRole('button', { name: 'Try again to read the source profile' }));
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Try again to read the source profile for columns' }));
     await settle();
     expect(document.activeElement).toBe(within(menu()).getByText('Properties are listed once items are loaded.'));
     tool().focus();
@@ -134,15 +134,38 @@ describe.each(PACKS)('the property section of the Columns menu over the %s pack'
     expect(document.activeElement).toBe(closeButton);
   });
 
+  it('shows the failure the page strip already announces without a second alert, on opening and after a retry that fails again, with a Try again of its own name', async () => {
+    let reads = 0;
+    await tableWorkspace(pack, [packNode('e1', first.type)], [], { getProfile: async () => { reads += 1; return { ok: false, failure: { ...busy } }; } });
+    const alerts = (): string[] => screen.queryAllByRole('alert').map((alert) => alert.textContent ?? '');
+    expect(alerts()).toHaveLength(1);
+    open();
+    fireEvent.click(tool());
+    expect(menu().querySelector('.failure-notice')?.textContent).toContain('tr-example-0001');
+    expect(within(menu()).queryAllByRole('alert')).toHaveLength(0);
+    expect(alerts()).toHaveLength(1);
+    const strip = within(screen.getByRole('group', { name: 'Notices' })).getByRole('button', { name: 'Try again to read the source profile' });
+    const own = within(menu()).getByRole('button', { name: 'Try again to read the source profile for columns' });
+    expect(own).not.toBe(strip);
+    fireEvent.click(own);
+    await settle();
+    expect(reads).toBe(2);
+    expect(alerts()).toHaveLength(1);
+    expect(within(menu()).queryAllByRole('alert')).toHaveLength(0);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Notices' })).getByRole('button', { name: 'Try again to read the source profile' }));
+    await settle();
+    expect(reads).toBe(3);
+  });
+
   it('after a retry that fails again, leaves the focus alone when a later read of the profile works', async () => {
     const named = withNamedProperties(pack);
     let reads = 0;
     await tableWorkspace(named, [packNode('e1', first.type)], [], { getProfile: async () => { reads += 1; return reads <= 2 ? { ok: false, failure: { ...busy } } : { ok: true, value: named.profile }; } });
     open();
     fireEvent.click(tool());
-    fireEvent.click(within(menu()).getByRole('button', { name: 'Try again to read the source profile' }));
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Try again to read the source profile for columns' }));
     await settle();
-    expect(within(menu()).getByRole('alert')).toBeTruthy();
+    expect(menu().querySelector('.failure-box')).not.toBeNull();
     const strip = within(screen.getByRole('group', { name: 'Notices' })).getByRole('button', { name: 'Try again to read the source profile' });
     strip.focus();
     fireEvent.click(strip);
@@ -157,7 +180,7 @@ describe.each(PACKS)('the property section of the Columns menu over the %s pack'
     await tableWorkspace(bare, [packNode('e1', first.type)], [], { getProfile: async () => { reads += 1; return reads === 1 ? { ok: false, failure: busy } : { ok: true, value: bare.profile }; } });
     open();
     fireEvent.click(tool());
-    fireEvent.click(within(menu()).getByRole('button', { name: 'Try again to read the source profile' }));
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Try again to read the source profile for columns' }));
     await settle();
     expect(document.activeElement).toBe(within(menu()).getByText('No properties are mapped for these types.'));
   });

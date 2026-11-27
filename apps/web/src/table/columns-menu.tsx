@@ -151,10 +151,12 @@ function PropertySection({ properties, hasItems, captionId, tab }: { readonly pr
   });
   if (failure !== undefined) {
     return (
+      // the page's notice strip announces this failure already, so the menu shows it without saying it a second time
       <FailureBox
         failure={failure}
+        announced={false}
         retry={{
-          name: RETRY_NAMES.sourceProfile,
+          name: RETRY_NAMES.sourceProfileForColumns,
           run: () => {
             retried.current = failure;
             reload();

@@ -12,14 +12,16 @@ interface Props {
   readonly retry: { readonly name: string; readonly run: () => void };
   /** The button under the sentence, or beside it across the width of the page. */
   readonly layout?: 'stacked' | 'row';
+  /** False where another place on the page already announces the same failure: the sentence is shown, not said again. */
+  readonly announced?: boolean;
   readonly children?: ReactNode;
 }
 
 /** The shared failure notice in a box of its own with its Try again, for a place that has no failure block with a control. */
-export function FailureBox({ failure, prefix, retry, layout = 'stacked', children }: Props) {
+export function FailureBox({ failure, prefix, retry, layout = 'stacked', announced = true, children }: Props) {
   return (
     <div className="failure-box" data-layout={layout}>
-      <FailureNotice failure={failure} {...(prefix === undefined ? {} : { prefix })} />
+      <FailureNotice failure={failure} announced={announced} {...(prefix === undefined ? {} : { prefix })} />
       {offersRetry(failure) ? <RetryButton failure={failure} name={retry.name} run={retry.run} compact={layout === 'stacked'} /> : null}
       {children}
     </div>

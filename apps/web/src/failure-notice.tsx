@@ -27,10 +27,10 @@ export function failureText(failure: ApiFailure, source: string = UNNAMED_SOURCE
   return reason === undefined ? codeText(failure.code) : SOURCE_UNAVAILABLE_ENTRIES[reason].message;
 }
 
-/** `headline` is a line over the sentence, said with it as one alert. */
-export function FailureNotice({ failure, prefix = '', headline }: { readonly failure: ApiFailure; readonly prefix?: string; readonly headline?: string }) {
+/** `headline` is a line over the sentence, said with it as one alert. `announced: false` shows the sentence without saying it again, where another place on the page already announces the same failure. */
+export function FailureNotice({ failure, prefix = '', headline, announced = true }: { readonly failure: ApiFailure; readonly prefix?: string; readonly headline?: string; readonly announced?: boolean }) {
   return (
-    <p role="alert" className="failure-notice">
+    <p role={announced ? 'alert' : undefined} className="failure-notice">
       {headline === undefined ? null : (
         <>
           <span className="failure-headline">{headline}</span>{' '}

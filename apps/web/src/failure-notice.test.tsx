@@ -52,6 +52,14 @@ describe('whether a failed read offers Try again', () => {
 });
 
 describe('the look of the notice', () => {
+  it('is an alert unless another place already announces the failure, where it shows the same words without saying them', () => {
+    const { rerender } = render(<FailureNotice failure={serverFailure('SOURCE_BUSY')} />);
+    const said = screen.getByRole('alert').textContent;
+    rerender(<FailureNotice failure={serverFailure('SOURCE_BUSY')} announced={false} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.querySelector('.failure-notice')?.textContent).toBe(said);
+  });
+
   it('writes only the trace ID as an ID, apart from the sentence', () => {
     render(<FailureNotice failure={serverFailure('SOURCE_BUSY')} />);
     const notice = screen.getByRole('alert');
