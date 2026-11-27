@@ -35,6 +35,7 @@ export const ACCESS_DENIED_ENTRIES: Readonly<Record<AccessDeniedReason, Omit<Err
   'export-source-changed': { message: 'The source of this export changed since it was made. The file is no longer available.', retryable: false },
   'summary-refused': { message: 'The AI case summary could not be included, so nothing was exported.', retryable: false },
   'ai-off': { message: 'This AI feature is not available in this release yet: it is switched off, or no AI provider is configured.', retryable: false },
+  'export-not-allowed': { message: 'A Viewer cannot export.', retryable: false },
 };
 
 /** The sentence of each reason of `ASK_UNSUPPORTED`; an `ASK_UNSUPPORTED` with no reason keeps the entry of `ERROR_TABLE`. */

@@ -393,7 +393,7 @@ describe('the expiry task', () => {
   it('fails a pending row older than fifteen minutes, removes old temporary files and idempotency keys, and counts a file no row names without deleting it', async () => {
     const rig = await startExportRig();
     const investigation = await rig.open();
-    await rig.store.insertExport({ id: '11111111-1111-4111-8111-111111111111', investigationId: investigation.id, requestedBy: (await rig.store.current()).principal.id, policyVersion: 'none', sourceIdentityHash: 'x', format: 'json', retentionDays: 7 });
+    await rig.store.insertExport({ id: '11111111-1111-4111-8111-111111111111', investigationId: investigation.id, requestedBy: (await rig.store.current()).principal.id, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
     await rig.create(investigation.id, body());
     const unnamed = await rig.files.write('22222222-2222-4222-8222-222222222222', Buffer.from('x'));
     rig.store.exports.clock.now += 16 * 60_000;
@@ -579,13 +579,13 @@ describe('calls that were killed, and the codes a retry meets', () => {
     const investigation = await rig.open();
     const principal = (await rig.store.current()).principal.id;
     const id = '33333333-3333-4333-8333-333333333333';
-    await rig.store.insertExport({ id, investigationId: investigation.id, requestedBy: principal, policyVersion: 'none', sourceIdentityHash: 'x', format: 'json', retentionDays: 7 });
+    await rig.store.insertExport({ id, investigationId: investigation.id, requestedBy: principal, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
     await rig.files.write(id, Buffer.from('x'));
     rig.store.exports.clock.now += 16 * 60_000;
     expect((await expireExports(maintenance(rig))).failed).toBe(1);
     expect(await rig.files.list()).toEqual([]);
     const second = '44444444-4444-4444-8444-444444444444';
-    await rig.store.insertExport({ id: second, investigationId: investigation.id, requestedBy: principal, policyVersion: 'none', sourceIdentityHash: 'x', format: 'json', retentionDays: 7 });
+    await rig.store.insertExport({ id: second, investigationId: investigation.id, requestedBy: principal, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
     await rig.files.write(second, Buffer.from('x'));
     await purgeDeletedInvestigations(purgeOf(rig, investigation.id));
     await removePurgedFiles(maintenance(rig));

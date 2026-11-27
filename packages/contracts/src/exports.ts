@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { aggregateEdgeRefSchema, derivedEdgeRefSchema } from './edge-detail.js';
 import { exportSummarySchema } from './summary.js';
+import { TABLE_TABS } from './table-csv.js';
 import { countSchema, edgeSchema, elementRefSchema, nodeSchema, storedEdgeRefSchema, type GraphEdge, type GraphNode } from './graph.js';
 
 export const EXPORT_FORMATS = ['json', 'csv'] as const;
@@ -32,7 +33,7 @@ export const EXPORT_HIDDEN_NOTE = 'Some items may be hidden by your access.';
  * `POST /v1/investigations/{id}/exports`: the references the person is showing. The server reads each through the gate and never uses the browser's copy. The size of what an export may hold is
  * checked by the server against its three limits (entities, stored relationships, aggregated or derived relationships) and answered with `INVALID_REQUEST` and the reason `export-too-large`.
  */
-export const exportRequestSchema = z.strictObject({
+const viewExportRequestSchema = z.strictObject({
   kind: z.literal('view'),
   format: z.enum(EXPORT_REQUEST_FORMATS),
   entities: z.array(elementRefSchema).default([]),
@@ -45,6 +46,31 @@ export const exportRequestSchema = z.strictObject({
   summaryToken: z.string().min(1).max(SUMMARY_TOKEN_MAX_LENGTH).optional(),
 })
   .refine((request) => request.summaryToken === undefined || request.format !== 'png', { message: 'a picture takes no summary', path: ['summaryToken'] });
+
+const tableRowRefSchema = z.union([elementRefSchema, storedEdgeRefSchema, aggregateEdgeRefSchema, derivedEdgeRefSchema]);
+const isEntityRow = (row: z.infer<typeof tableRowRefSchema>): boolean => 'entityType' in row;
+
+/**
+ * The table as listed: the tab, the shown columns and the rows' references, each in the order shown. It holds references and column ids only, never a value; the server reads every row through
+ * the gate and writes the file from that read alone.
+ */
+const tableExportRequestSchema = z
+  .strictObject({
+    kind: z.literal('table-csv'),
+    format: z.literal('csv'),
+    tab: z.enum(TABLE_TABS),
+    columns: z.array(z.string().min(1)).min(1),
+    rows: z.array(tableRowRefSchema).min(1),
+    /** The loaded stored and aggregate relationships that Neighbors (loaded) and Last observed (UTC) are computed from, read through the gate too; never written to the file themselves. */
+    supporting: z.strictObject({ edges: z.array(storedEdgeRefSchema).default([]), aggregates: z.array(aggregateEdgeRefSchema).default([]) }).optional(),
+    /** On the Relationships tab, the entities at the ends of the listed relationships, which name them in From and To; read through the gate with the rows, never written for themselves. */
+    ends: z.array(elementRefSchema).optional(),
+    mask: z.boolean().optional(),
+  })
+  .refine((request) => request.rows.every((row) => isEntityRow(row) === (request.tab === 'entities')), { message: 'the rows are of the tab', path: ['rows'] })
+  .refine((request) => (request.ends !== undefined) === (request.tab === 'relationships'), { message: 'only the Relationships tab names ends', path: ['ends'] });
+
+export const exportRequestSchema = z.discriminatedUnion('kind', [viewExportRequestSchema, tableExportRequestSchema]);
 
 /** An export as a client sees it: never its storage key or hash. */
 export const exportSchema = z.strictObject({
@@ -91,6 +117,8 @@ export const exportFileSchema = z.strictObject({
 
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
+export type ViewExportRequest = z.infer<typeof viewExportRequestSchema>;
+export type TableExportRequest = z.infer<typeof tableExportRequestSchema>;
 export type PngExport = z.infer<typeof pngExportSchema>;
 export type CreateExportResponse = z.infer<typeof createExportResponseSchema>;
 export type ExportRecord = z.infer<typeof exportSchema>;

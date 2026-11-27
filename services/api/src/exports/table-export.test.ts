@@ -1,0 +1,385 @@
+import { exportSchema } from '@neburyx/contracts';
+import { afterAll, describe, expect, it } from 'vitest';
+import { el, exportWebRoot, linkRef, startExportRig, type ExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { rmSync } from 'node:fs';
+
+afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
+
+const HOSTILE_NAME = '=HYPERLINK("http://bad.example.test","x")';
+
+/** Widgets with a key property pair, a numeric score with a unit and a time, so every kind of cell has a value to show. */
+const TABLE_RIG: ExportRigOptions = {
+  widgets: (id) => /^W-\d+$/.test(id),
+  name: (id) => (id === 'W-3' ? HOSTILE_NAME : `Owner ${id}`),
+  widgetMapping: { display: { key_properties: ['widgetId', 'ownerName'] }, filterable: ['score', 'seenAt'], property_display: { score: { label: 'Score', unit: 'pts' } } },
+  widgetProps: (id) => (id === 'W-2' ? { score: -12, seenAt: { $type: 'dateTime', value: '2026-10-28T11:40:12+02:00' } } : { score: 7 }),
+};
+
+const table = (overrides: Readonly<Record<string, unknown>> = {}) => ({ kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity', 'type', 'keyProperty', 'source', 'property:score', 'property:seenAt'], rows: [el('widget', 'W-2'), el('widget', 'W-1')], ...overrides });
+
+const fileLines = async (rig: ExportRig): Promise<readonly string[]> => {
+  const [row] = rig.store.exports.rows;
+  const bytes = await rig.files.read(row?.storageKey ?? '');
+  return (bytes?.toString('utf8') ?? '').replace(/^﻿/, '').split('\r\n').filter((line) => line.length > 0);
+};
+
+const reads = (rig: ExportRig): number => rig.executor.calls.filter((call) => call.templateId === 'entity-load-many').length;
+
+describe('POST /v1/investigations/{id}/exports with kind table-csv', () => {
+  it('stores one CSV file of the requested rows and columns, in the order asked, each cell from the read', async () => {
+    const rig = await startExportRig(TABLE_RIG);
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, table());
+    expect(response.statusCode).toBe(201);
+    expect(exportSchema.parse(response.json())).toMatchObject({ status: 'ready', format: 'csv', filename: expect.stringMatching(/^neburyx-table-\d{8}T\d{6}Z\.csv$/) });
+    expect(rig.store.exports.rows[0]).toMatchObject({ kind: 'table-csv', format: 'csv', status: 'ready' });
+    const lines = await fileLines(rig);
+    expect(lines.slice(0, 6)).toEqual(['"# source: demo"', expect.stringMatching(/^"# exported time: /), '"# scope: current view (partial)"', expect.stringMatching(/^"# coverage: 2 shown/), '"# masking: off"', '"# table: Entities · 2 rows"']);
+    expect(lines[6]).toBe('"Entity","Type","Key property","Source","Score (pts)","seenAt"');
+    expect(lines.slice(7)).toEqual(['"Owner W-2","Widget","W-2 · Owner W-2","demo",-12,"2026-10-28T09:40:12Z"', '"Owner W-1","Widget","W-1 · Owner W-1","demo",7,']);
+    await rig.stop();
+  });
+
+  it('neutralises a hostile value from the source, in the title and in the key property', async () => {
+    const rig = await startExportRig(TABLE_RIG);
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, table({ rows: [el('widget', 'W-3')] }))).statusCode).toBe(201);
+    const quoted = `'${HOSTILE_NAME.replace(/"/g, '""')}`;
+    expect((await fileLines(rig))[7]).toBe(`"${quoted}","Widget","W-3 · ${HOSTILE_NAME.replace(/"/g, '""')}","demo",7,`);
+    await rig.stop();
+  });
+
+  it('masks what the gate masks when the request asks for it, and says so in the header', async () => {
+    const rig = await startExportRig(TABLE_RIG);
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, table({ mask: true, columns: ['entity', 'keyProperty'] }))).statusCode).toBe(201);
+    const lines = await fileLines(rig);
+    expect(lines[4]).toBe('"# masking: 1 critical fields masked"');
+    expect(lines.slice(7)).toEqual(['"O••• W•••","W-2 · O••• W•••"', '"O••• W•••","W-1 · O••• W•••"']);
+    expect(rig.store.exports.rows[0]).toMatchObject({ masked: true, maskedFieldCount: 1 });
+    await rig.stop();
+  });
+
+  it.each([
+    ['an extra field carrying a value', table({ title: 'typed in the browser' })],
+    ['a row of the other tab', table({ rows: [linkRef('L-1')] })],
+    ['the same row twice', table({ rows: [el('widget', 'W-1'), el('widget', 'W-1')] })],
+    ['the same column twice', table({ columns: ['entity', 'entity'] })],
+    ['a column the tab does not have', table({ columns: ['entity', 'origin'] })],
+    ['a column of no known kind', table({ columns: ['entity', 'colour'] })],
+    ['a property the listed types do not map', table({ columns: ['entity', 'property:linkId'] })],
+    ['an empty property key', table({ columns: ['entity', 'property:'] })],
+    ['no row', table({ rows: [] })],
+    ['no column', table({ columns: [] })],
+    ['the JSON format', table({ format: 'json' })],
+    ['the picture format', table({ format: 'png' })],
+    ['a summary token', table({ summaryToken: 'token' })],
+    ['an unknown tab', table({ tab: 'groups' })],
+  ])('refuses %s with INVALID_REQUEST, reading nothing and storing nothing', async (_name, body) => {
+    const rig = await startExportRig(TABLE_RIG);
+    const investigation = await rig.open();
+    const before = reads(rig);
+    const response = await rig.create(investigation.id, body);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ error: { code: 'INVALID_REQUEST' } });
+    expect(response.json().error.details).toBeUndefined();
+    expect(reads(rig)).toBe(before);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    await rig.stop();
+  });
+
+  it('refuses more listed entities than the limit whole, naming the limit, and takes exactly the limit', async () => {
+    const rig = await startExportRig(TABLE_RIG);
+    const investigation = await rig.open();
+    const many = (count: number) => Array.from({ length: count }, (_unused, index) => el('widget', `W-${index + 1}`));
+    const before = reads(rig);
+    const over = await rig.create(investigation.id, table({ rows: many(301) }));
+    expect(over.statusCode).toBe(400);
+    expect(over.json().error).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded: 'entities' } });
+    expect(reads(rig)).toBe(before);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    const at = await rig.create(investigation.id, table({ rows: many(300) }));
+    expect(at.statusCode).toBe(201);
+    expect((await fileLines(rig)).filter((line) => !line.startsWith('"#'))).toHaveLength(301);
+    await rig.stop();
+  });
+
+  it('refuses the whole export when a listed row does not come back from the read', async () => {
+    const rig = await startExportRig({ ...TABLE_RIG, widgets: ['W-1'] });
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, table());
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-view-changed' } });
+    expect(rig.store.exports.rows).toHaveLength(0);
+    await rig.stop();
+  });
+
+  it('records the export with its kind, tab and counts in the same transaction, and keeps no file when that write fails', async () => {
+    const audited = await startExportRig(TABLE_RIG);
+    const opened = await audited.open();
+    expect((await audited.create(opened.id, table())).statusCode).toBe(201);
+    expect(audited.events.filter((event) => event.action === 'export.create')).toEqual([expect.objectContaining({ result: 'success', detail: { export: { format: 'csv', kind: 'table-csv', tab: 'entities', rows: 2, columns: 6, entities: 2, relationships: 0, maskedFields: 0 } } })]);
+    await audited.stop();
+
+    const failing = await startExportRig({ ...TABLE_RIG, failAudit: (action) => action === 'export.create' });
+    const investigation = await failing.open();
+    const response = await failing.create(investigation.id, table());
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    expect(failing.store.exports.rows).toEqual([expect.objectContaining({ status: 'failed', storageKey: null })]);
+    await failing.stop();
+  });
+
+  it('replays the same key and body as the same export, and refuses the key with another body', async () => {
+    const rig = await startExportRig(TABLE_RIG);
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    const first = await rig.create(investigation.id, table(), key);
+    const again = await rig.create(investigation.id, table(), key);
+    expect(again.statusCode).toBe(201);
+    expect(again.headers['idempotent-replay']).toBe('true');
+    expect(again.json().id).toBe(first.json().id);
+    for (const changed of [table({ columns: ['entity'] }), table({ rows: [el('widget', 'W-1')] }), table({ mask: true })]) {
+      const reused = await rig.create(investigation.id, changed, key);
+      expect(reused.statusCode).toBe(409);
+      expect(reused.json()).toMatchObject({ error: { code: 'CONFLICT' } });
+    }
+    expect(rig.store.exports.rows).toHaveLength(1);
+    await rig.stop();
+  });
+
+  it('downloads the file as CSV text under its own name', async () => {
+    const rig = await startExportRig(TABLE_RIG);
+    const investigation = await rig.open();
+    const record = exportSchema.parse((await rig.create(investigation.id, table())).json());
+    const download = await rig.download(record.id);
+    expect(download.statusCode).toBe(200);
+    expect(download.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(download.headers['content-disposition']).toBe(`attachment; filename="${record.filename ?? ''}"`);
+    expect(download.body).toContain('"# table: Entities · 2 rows"');
+    await rig.stop();
+  });
+});
+
+describe('Neighbors (loaded) and Last observed (UTC) in a table export', () => {
+  const DATED: Readonly<Record<string, string>> = { 'L-1': '2026-10-01T08:00:00Z', 'L-2': '2026-10-05T09:30:00+02:00' };
+  const SUPPORTED: ExportRigOptions = {
+    ...TABLE_RIG,
+    linkMapping: { observed_at: 'seenAt' },
+    links: ['L-1', 'L-2', 'L-3', 'L-9'],
+    linkFrom: (id) => (id === 'L-3' ? 'W-2' : id === 'L-9' ? 'W-5' : 'W-1'),
+    linkProps: (id) => (DATED[id] === undefined ? {} : { seenAt: { $type: 'dateTime', value: DATED[id] } }),
+  };
+  const supported = (overrides: Readonly<Record<string, unknown>> = {}) => table({ columns: ['entity', 'neighbors', 'lastObserved'], supporting: { edges: [linkRef('L-1'), linkRef('L-2'), linkRef('L-3')] }, ...overrides });
+  const aggregateOf = (from: string) => ({ sourceId: 'demo', aggregate: { type: 'MADE_FROM', from: el('widget', from), to: el('gadget', 'GT-1') } });
+  const edgeReads = (rig: ExportRig): number => rig.executor.calls.filter((call) => call.templateId === 'edge-load-many').length;
+
+  it('counts the distinct loaded neighbours and takes the latest observed time from the supporting relationships, writing none of their values', async () => {
+    const rig = await startExportRig(SUPPORTED);
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, supported())).statusCode).toBe(201);
+    const lines = await fileLines(rig);
+    expect(lines[6]).toBe('"Entity","Neighbors (loaded)","Last observed (UTC)"');
+    expect(lines.slice(7)).toEqual(['"Owner W-2",1,', '"Owner W-1",1,"2026-10-05T07:30:00Z"']);
+    expect(lines.join('\n')).not.toContain('L-1');
+    expect(rig.events.find((event) => event.action === 'export.create')?.detail).toMatchObject({ export: { rows: 2, entities: 2, relationships: 3 } });
+    await rig.stop();
+  });
+
+  it('counts no neighbour and leaves the time empty with no supporting relationship', async () => {
+    const rig = await startExportRig(SUPPORTED);
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, table({ columns: ['entity', 'neighbors', 'lastObserved'] }))).statusCode).toBe(201);
+    expect((await fileLines(rig)).slice(7)).toEqual(['"Owner W-2",0,', '"Owner W-1",0,']);
+    await rig.stop();
+  });
+
+  it.each([
+    ['more supporting stored relationships than the limit', { edges: Array.from({ length: 301 }, (_unused, index) => linkRef(`L-${index}`)) }, 'relationships'],
+    ['more supporting aggregates than the limit', { aggregates: Array.from({ length: 101 }, (_unused, index) => ({ sourceId: 'demo', aggregate: { type: 'MADE_FROM', from: el('widget', 'W-1'), to: el('gadget', `GT-${index}`) } })) }, 'aggregates'],
+  ])('refuses %s whole, naming the limit, before any read', async (_name, supporting, exceeded) => {
+    const rig = await startExportRig(SUPPORTED);
+    const investigation = await rig.open();
+    const before = reads(rig) + edgeReads(rig);
+    const response = await rig.create(investigation.id, supported({ supporting }));
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-too-large', maxRelationships: 300, maxAggregates: 100, exceeded } });
+    expect(reads(rig) + edgeReads(rig)).toBe(before);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    await rig.stop();
+  });
+
+  it.each([
+    ['supporting relationships with no computed column', table({ supporting: { edges: [linkRef('L-1')] } })],
+    ['an aggregate that touches no listed entity', supported({ supporting: { aggregates: [aggregateOf('W-7')] } })],
+    ['a stored relationship whose end types are not listed', supported({ supporting: { edges: [{ ...linkRef('L-1'), from: 'gadget' }] } })],
+  ])('refuses %s with INVALID_REQUEST before any read', async (_name, body) => {
+    const rig = await startExportRig(SUPPORTED);
+    const investigation = await rig.open();
+    const before = reads(rig) + edgeReads(rig);
+    const response = await rig.create(investigation.id, body);
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe('INVALID_REQUEST');
+    expect(reads(rig) + edgeReads(rig)).toBe(before);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    await rig.stop();
+  });
+
+  it('refuses a stored relationship whose read ends touch no listed entity after exactly one bounded read, writing nothing and naming no entity', async () => {
+    const rig = await startExportRig(SUPPORTED);
+    const investigation = await rig.open();
+    const before = rig.executor.calls.length;
+    const response = await rig.create(investigation.id, supported({ supporting: { edges: [linkRef('L-9')] } }));
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(response.json().error.details).toBeUndefined();
+    expect(response.body).not.toMatch(/W-5|Owner/);
+    const edgeCalls = rig.executor.calls.slice(before).filter((call) => call.templateId === 'edge-load-many');
+    expect(edgeCalls).toHaveLength(1);
+    expect(edgeCalls[0]?.parameters['refs']).toHaveLength(1);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    expect(await rig.files.list()).toEqual([]);
+    expect(rig.events.filter((event) => event.action === 'export.create')).toEqual([expect.objectContaining({ result: 'refused', detail: { export: { format: 'csv', kind: 'table-csv', tab: 'entities', refusal: 'support-not-listed' } } })]);
+    await rig.stop();
+  });
+
+  it('refuses the whole export when a supporting relationship does not come back from the read', async () => {
+    const rig = await startExportRig(SUPPORTED);
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, supported({ supporting: { edges: [linkRef('L-1'), linkRef('L-404')] } }));
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-view-changed' } });
+    expect(rig.store.exports.rows).toHaveLength(0);
+    await rig.stop();
+  });
+});
+
+describe('the Relationships tab of a table export', () => {
+  const RELATED: ExportRigOptions = {
+    ...TABLE_RIG,
+    linkMapping: { observed_at: 'seenAt' },
+    links: ['L-1', 'L-2', 'L-3'],
+    linkFrom: (id) => (id === 'L-3' ? 'W-2' : 'W-1'),
+    linkProps: (id) => (id === 'L-2' ? { seenAt: { $type: 'dateTime', value: '2026-10-05T09:30:00+02:00' } } : {}),
+  };
+  const ENDS = [el('widget', 'W-1'), el('gadget', 'GT-1')];
+  const relationships = (overrides: Readonly<Record<string, unknown>> = {}) => ({ kind: 'table-csv', format: 'csv', tab: 'relationships', columns: ['relationship', 'from', 'to', 'origin', 'lastObserved', 'source', 'property:linkId'], rows: [linkRef('L-2'), linkRef('L-1')], ends: ENDS, ...overrides });
+
+  it('lists the relationships in the order asked, naming the ends by their read titles, with the origin and the relationship\'s own time', async () => {
+    const rig = await startExportRig(RELATED);
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, relationships())).statusCode).toBe(201);
+    const lines = await fileLines(rig);
+    expect(lines[3]).toMatch(/^"# coverage: 2 shown/);
+    expect(lines[5]).toBe('"# table: Relationships · 2 rows"');
+    expect(lines[6]).toBe('"Relationship","From","To","Origin","Last observed (UTC)","Source","linkId"');
+    expect(lines.slice(7)).toEqual(['"MADE_FROM","Owner W-1","GT-1","Stored","2026-10-05T07:30:00Z","demo","L-2"', '"MADE_FROM","Owner W-1","GT-1","Stored",,"demo","L-1"']);
+    await rig.stop();
+  });
+
+  it('masks an end named by a masked title when the request asks for it', async () => {
+    const rig = await startExportRig(RELATED);
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, relationships({ mask: true, columns: ['relationship', 'from'] }))).statusCode).toBe(201);
+    const lines = await fileLines(rig);
+    expect(lines[4]).toBe('"# masking: 1 critical fields masked"');
+    expect(lines.slice(7)).toEqual(['"MADE_FROM","O••• W•••"', '"MADE_FROM","O••• W•••"']);
+    await rig.stop();
+  });
+
+  it.each([
+    ['more listed stored relationships than the limit', { rows: Array.from({ length: 301 }, (_unused, index) => linkRef(`L-${index}`)) }, 'relationships'],
+    ['more listed aggregates than the limit', { rows: Array.from({ length: 101 }, (_unused, index) => ({ sourceId: 'demo', aggregate: { type: 'MADE_FROM', from: el('widget', 'W-1'), to: el('gadget', `GT-${index}`) } })), ends: [el('widget', 'W-1')], columns: ['relationship'] }, 'aggregates'],
+    ['more ends than the entity limit', { ends: Array.from({ length: 301 }, (_unused, index) => el('widget', `W-${index + 1}`)) }, 'entities'],
+  ])('refuses %s whole, naming the limit, before any read', async (_name, overrides, exceeded) => {
+    const rig = await startExportRig(RELATED);
+    const investigation = await rig.open();
+    const before = rig.executor.calls.length;
+    const response = await rig.create(investigation.id, relationships(overrides));
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-too-large', exceeded } });
+    expect(rig.executor.calls.slice(before).filter((call) => call.templateId.endsWith('-many'))).toEqual([]);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    await rig.stop();
+  });
+
+  it('takes exactly the limit of listed stored relationships', async () => {
+    const many = Array.from({ length: 300 }, (_unused, index) => `L-${index}`);
+    const rig = await startExportRig({ ...RELATED, links: many, linkFrom: () => 'W-1' });
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, relationships({ rows: many.map(linkRef), columns: ['relationship'] }));
+    expect(response.json()).toMatchObject({ status: 'ready' });
+    await rig.stop();
+  });
+
+  it.each([
+    ['an end left out', { ends: [el('widget', 'W-1')] }],
+    ['an extra end no listed relationship has', { ends: [...ENDS, el('widget', 'W-2')] }],
+    ['the ends of another relationship', { rows: [linkRef('L-3')] }],
+    ['a relationship named against its direction', { rows: [{ ...linkRef('L-1'), from: 'gadget', to: 'widget' }], columns: ['relationship', 'from', 'to'] }],
+    ['an end of a type no listed relationship joins', { ends: [...ENDS, { sourceId: 'demo', entityType: 'other', stableId: 'O-1' }] }],
+    ['the same entity named as an end twice', { ends: [...ENDS, el('widget', 'W-1')] }],
+  ])('refuses %s with INVALID_REQUEST, no detail and no file, and records the refusal', async (_name, overrides) => {
+    const rig = await startExportRig(RELATED);
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, relationships(overrides));
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe('INVALID_REQUEST');
+    expect(response.json().error.details).toBeUndefined();
+    expect(response.body).not.toMatch(/W-\d|GT-1|Owner/);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    expect(await rig.files.list()).toEqual([]);
+    expect(rig.events.filter((event) => event.action === 'export.create')).toEqual([expect.objectContaining({ result: 'refused', detail: { export: { format: 'csv', kind: 'table-csv', tab: 'relationships', refusal: 'ends-not-matching' } } })]);
+    await rig.stop();
+  });
+
+  it.each([
+    ['no ends', { ends: undefined }, undefined],
+    ['a listed relationship that does not come back', { rows: [linkRef('L-2'), linkRef('L-404')] }, 'export-view-changed'],
+  ])('refuses %s, making no file', async (_name, overrides, reason) => {
+    const rig = await startExportRig(RELATED);
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, relationships(overrides));
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe('INVALID_REQUEST');
+    expect(response.json().error.details?.reason).toBe(reason);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    await rig.stop();
+  });
+
+  it('refuses ends on the Entities tab', async () => {
+    const rig = await startExportRig(RELATED);
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, table({ ends: ENDS }))).statusCode).toBe(400);
+    await rig.stop();
+  });
+});
+
+describe('a Viewer and a table export', () => {
+  it('is refused at create before anything is read, and the refusal is recorded', async () => {
+    const rig = await startExportRig({ ...TABLE_RIG, principal: () => ({ role: 'viewer' }) });
+    const investigation = await rig.open();
+    const before = rig.executor.calls.length;
+    const response = await rig.create(investigation.id, table());
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'export-not-allowed' } } });
+    expect(rig.executor.calls.length).toBe(before);
+    expect(rig.store.exports.rows).toHaveLength(0);
+    expect(rig.events.filter((event) => event.action === 'export.create')).toEqual([expect.objectContaining({ result: 'refused', actorRole: 'viewer', detail: { export: { format: 'csv', kind: 'table-csv', tab: 'entities', refusal: 'export-not-allowed' } } })]);
+    await rig.stop();
+  });
+
+  it('cannot download a file made before the requester became a Viewer: the file is deleted and the export expires', async () => {
+    let role: 'investigator' | 'viewer' = 'investigator';
+    const rig = await startExportRig({ ...TABLE_RIG, principal: () => ({ role }) });
+    const investigation = await rig.open();
+    const record = exportSchema.parse((await rig.create(investigation.id, table())).json());
+    role = 'viewer';
+    const refused = await rig.download(record.id);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired', storageKey: null });
+    expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
+  });
+});

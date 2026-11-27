@@ -59,7 +59,7 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
         requestedBy: input.requestedBy,
         policyVersion: input.policyVersion,
         sourceIdentityHash: input.sourceIdentityHash,
-        kind: 'view',
+        kind: input.kind,
         format: input.format,
         masked: false,
         maskedFieldCount: 0,

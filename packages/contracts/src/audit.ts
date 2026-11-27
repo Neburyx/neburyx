@@ -4,6 +4,7 @@ import { ASK_INTENT_NAME } from './ask-folder.js';
 import { ASK_TEMPLATE_IDS, ASK_REFUSAL_CAUSES, ASK_VALUE_NOT_FIT_KINDS, SAVED_PATTERN_TEMPLATE_ID } from './ask.js';
 import { FILE_QUERY_REASONS, ERROR_CODES } from './error-codes.js';
 import { roleSchema } from './me.js';
+import { TABLE_TABS, type TableTab } from './table-csv.js';
 
 /** The id the system principal and the system actor of an event are stored under. */
 export const SYSTEM_ACTOR_ID = '00000000-0000-4000-8000-000000000000';
@@ -201,10 +202,15 @@ export const auditDetailSchema = z.union([
   z.strictObject({
     export: z.strictObject({
       format: z.enum(['json', 'csv']),
+      /** Present only for an export of the table: which tab, and how many rows and columns the file holds. */
+      kind: z.literal('table-csv').optional(),
+      tab: z.enum(TABLE_TABS).optional(),
+      rows: wholeCount.optional(),
+      columns: wholeCount.optional(),
       entities: wholeCount.optional(),
       relationships: wholeCount.optional(),
       maskedFields: wholeCount.optional(),
-      refusal: z.enum(['access-changed', 'export-source-changed', 'summary-refused']).optional(),
+      refusal: z.enum(['access-changed', 'export-source-changed', 'summary-refused', 'export-not-allowed', 'support-not-listed', 'ends-not-matching']).optional(),
       /** That the AI case summary was included: the run it came from and how many sentences were kept and dropped; never a sentence. */
       summary: z.strictObject({ runId: z.string().min(1), kept: wholeCount, dropped: wholeCount }).optional(),
     }),
@@ -225,7 +231,7 @@ export type AuditDetail =
   | { readonly counts: Readonly<Record<'nodes' | 'edges' | 'missing', number>>; readonly reason?: never; readonly target?: never; readonly type?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What an export or a download of one was: the format, and for an export how many items it holds and how many fields were masked; never a value, an ID or a file name; a refused download adds which of the two refusals it was. */
   | {
-      readonly export: { readonly format: 'json' | 'csv' | 'png'; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly refusal?: 'access-changed' | 'export-source-changed' | 'summary-refused'; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } };
+      readonly export: { readonly format: 'json' | 'csv' | 'png'; readonly kind?: 'table-csv'; readonly tab?: TableTab; readonly rows?: number; readonly columns?: number; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly refusal?: 'access-changed' | 'export-source-changed' | 'summary-refused' | 'export-not-allowed' | 'support-not-listed' | 'ends-not-matching'; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } };
       readonly counts?: never;
       readonly reason?: never;
       readonly target?: never;

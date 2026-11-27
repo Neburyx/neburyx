@@ -1,4 +1,4 @@
-import type { AggregateEdgeRef, DerivedEdgeRef, ElementRef, ExportFormat, ExportRequest, GraphEdge, StoredEdgeRef } from '@neburyx/contracts';
+import type { AggregateEdgeRef, DerivedEdgeRef, ElementRef, ExportFormat, GraphEdge, ViewExportRequest, StoredEdgeRef } from '@neburyx/contracts';
 import { ERROR_TABLE } from '@neburyx/contracts';
 import type { ApiFailure } from '../api/client.js';
 import type { LoadedGraph } from '../state/loaded-graph.js';
@@ -12,7 +12,7 @@ export function viewRefsOf(graph: LoadedGraph): { readonly entities: ElementRef[
   return { entities: graph.nodes.map((node) => node.ref), edges, aggregates, derived };
 }
 
-export function exportRequestOf(graph: LoadedGraph, format: ExportFormat | 'png', mask: boolean, summaryToken?: string): ExportRequest {
+export function exportRequestOf(graph: LoadedGraph, format: ExportFormat | 'png', mask: boolean, summaryToken?: string): ViewExportRequest {
   const refs = { kind: 'view' as const, ...viewRefsOf(graph) };
   return format === 'png' ? { ...refs, format, mask } : { ...refs, format, ...(mask ? { mask } : {}), ...(summaryToken === undefined ? {} : { summaryToken }) };
 }

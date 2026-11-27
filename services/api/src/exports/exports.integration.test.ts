@@ -110,6 +110,19 @@ describe('exports against Postgres', () => {
     expect((await expireExports(maintenance)).expired).toBe(0);
   });
 
+  it('stores a table export as its own kind and serves it as one CSV file', async () => {
+    const { rig, create } = await running();
+    const opened = await rig.open();
+    const made = await create(opened.investigation.id, undefined, { kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity', 'type'], rows: [entity] });
+    expect(made.statusCode).toBe(201);
+    const record = exportSchema.parse(made.json());
+    expect((await rows(rig.database.ownerUrl, `SELECT kind, format, status FROM exports WHERE id = $1`, [record.id]))[0]).toEqual({ kind: 'table-csv', format: 'csv', status: 'ready' });
+    const download = await rig.app.inject({ method: 'GET', url: `/v1/exports/${record.id}/download` });
+    expect(download.statusCode).toBe(200);
+    expect(download.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(download.body).toContain('"Entity","Type"');
+  });
+
   it('stores a file with the summary for a valid token, and leaves no row and no file for a token that is refused', async () => {
     const keys = { current: { kid: 'abcd1234', bytes: Buffer.alloc(32, 9) } };
     const summarizer: CaseSummarizer = { maxElements: 300, availability: () => ({ available: true }), summarize: async () => ({ status: 'timeLimit', calls: 1 }), renderForExport: (input) => renderForExport(keys, input, Date.now()) };

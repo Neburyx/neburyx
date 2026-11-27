@@ -1,27 +1,8 @@
-import type { ExportHeader, ExportSummary, GraphEdge, GraphNode, GraphProperty } from '@neburyx/contracts';
+import { csvCell, csvRow as row, type CsvCell as Cell, type ExportHeader, type ExportSummary, type GraphEdge, type GraphNode, type GraphProperty } from '@neburyx/contracts';
 import { compareEdges, compareNodes } from './json-file.js';
 
 const BYTE_ORDER_MARK = '﻿';
 const LINE_END = '\r\n';
-/** A cell that starts with one of these runs as a formula in a spreadsheet tool: the ASCII four and their full-width forms. */
-const FORMULA_START = /^\s*[=+\-@＝＋－＠]/u;
-const CONTROL_START = /^[\t\r\n]/;
-
-export type Cell = string | number | null;
-
-/** A text cell a spreadsheet could read as a formula gets a leading apostrophe, which the tool shows as plain text. */
-export function guardedText(text: string): string {
-  return CONTROL_START.test(text) || FORMULA_START.test(text) ? `'${text}` : text;
-}
-
-/** Text is always quoted (RFC 4180, quotes doubled) and guarded; a number Neburyx writes is not text and is written as it is; no value is an empty cell. */
-export function csvCell(cell: Cell): string {
-  if (cell === null) return '';
-  if (typeof cell === 'number') return String(cell);
-  return `"${guardedText(cell).replace(/"/g, '""')}"`;
-}
-
-const row = (cells: readonly Cell[]): string => cells.map(csvCell).join(',');
 
 function plainText(value: unknown): string {
   if (value === undefined || value === null) return '';

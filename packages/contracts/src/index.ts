@@ -165,7 +165,12 @@ export type { ExpandFilter, ExpandPage, ExpandPageWindow, ExpandRank, ExpandRequ
 export type { DegreeByType, DegreePreview, DegreePreviewRequest, DegreeWarning } from './degree-preview.js';
 export type { AggregateEvidenceHit, AggregateMember, DisabledRelationship, DisabledType, EvidenceGroup, ExactMatch, EvidenceHit, EvidenceRecord, Facets, GroupFailure, RelatedGroup, RelatedHit, RelationshipContext, SearchFailureGroup, SearchFilters, SearchGroup, SearchMatchMode, SearchMoreRequest, SearchMoreResult, SearchPagedGroup, SearchRequest, SearchResult, StartsWithGroup, StoredEvidenceHit, UnreferencedHit } from './search.js';
 export { EXPORT_FORMATS, EXPORT_HIDDEN_NOTE, EXPORT_SCOPE, EXPORT_STATUSES, IDEMPOTENCY_KEY_PATTERN, exportFileSchema, exportHeaderSchema, exportMaskingSchema, exportRequestSchema, exportSchema, createExportResponseSchema, pngExportSchema, maskedFieldCountOf, exportedTimeLine } from './exports.js';
-export type { CreateExportResponse, ExportFile, ExportFormat, ExportHeader, ExportRecord, ExportRequest, PngExport } from './exports.js';
+export type { CreateExportResponse, ExportFile, ExportFormat, ExportHeader, ExportRecord, ExportRequest, PngExport, TableExportRequest, ViewExportRequest } from './exports.js';
+export { csvCell, csvRow, guardedText } from './csv-cell.js';
+export { instantOf, observedInterval } from './observed-time.js';
+export type { CsvCell } from './csv-cell.js';
+export { ENTITY_TABLE_COLUMNS, ORIGIN_WORDS, PROPERTY_COLUMN_PREFIX, RELATIONSHIP_TABLE_COLUMNS, TABLE_HEADINGS, TABLE_TABS, aggregateOriginText, derivedOriginText, entityTableCells, latestObservedOf, loadedNeighborCountsOf, propertyHeading, relationshipOriginText, relationshipRowsOf, relationshipTableCells, tableColumnOf, tableCsvLines, tableEntityKey, tableHeadings, tableInstantText } from './table-csv.js';
+export type { EntityTableRow, RelationshipTableRow, TableCell, TableColumn, TableRowContext, TableRowState, TableTab } from './table-csv.js';
 export { PATHS_HOPS_MAX, PATHS_RESULTS_MAX, pathSchema, pathStepSchema, pathsHeavySchema, pathsOkSchema, pathsParamsSchema, pathsRequestSchema, pathsResponseSchema } from './paths.js';
 export type { PathStep, PathsHeavy, PathsOk, PathsRequest, PathsResponse } from './paths.js';
 export { MAX_READ_REFS, readRefsRequestSchema, readRefsResponseSchema } from './read-refs.js';

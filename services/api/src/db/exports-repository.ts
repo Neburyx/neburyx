@@ -33,6 +33,7 @@ interface NewExport {
   readonly requestedBy: string;
   readonly policyVersion: string;
   readonly sourceIdentityHash: string;
+  readonly kind: 'view' | 'table-csv';
   readonly format: 'json' | 'csv';
   readonly retentionDays: number;
 }
@@ -167,9 +168,9 @@ export function createExportStore(pool: pg.Pool): ExportStore {
     async insertExport(input) {
       const result = await pool.query<ExportRecord>(
         `INSERT INTO exports (id, investigation_id, requested_by, policy_version, source_identity_hash, kind, format, status, expires_at)
-         VALUES ($1, $2, $3, $4, $7, 'view', $5, 'pending', now() + make_interval(days => $6))
+         VALUES ($1, $2, $3, $4, $7, $8, $5, 'pending', now() + make_interval(days => $6))
          RETURNING ${COLUMNS}`,
-        [input.id, input.investigationId, input.requestedBy, input.policyVersion, input.format, input.retentionDays, input.sourceIdentityHash],
+        [input.id, input.investigationId, input.requestedBy, input.policyVersion, input.format, input.retentionDays, input.sourceIdentityHash, input.kind],
       );
       const [record] = result.rows;
       if (record === undefined) throw new Error('the export row was not written');

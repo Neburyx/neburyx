@@ -30,20 +30,30 @@ const ENTITIES = [
 ];
 const RELATIONSHIPS = [{ type: 'MADE_FROM', from: 'widget', to: 'gadget', stable_id: 'linkId' }];
 
-const exportMapping = (extra: { readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number } } = {}) => {
+const exportMapping = (extra: { readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number } } = {}) => {
   const described = <T extends { readonly type: string }>(rows: readonly T[]) => rows.map((row) => (extra.descriptions?.[row.type] === undefined ? row : { ...row, description: extra.descriptions[row.type] }));
-  const source = baseSource({ id: 'demo', ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: described(ENTITIES), relationships: described(RELATIONSHIPS), ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }) });
+  const entities = ENTITIES.map((entity) => (entity.type === 'widget' && extra.widgetMapping !== undefined ? { ...entity, ...extra.widgetMapping } : entity));
+  const source = baseSource({ id: 'demo', ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: described(entities), relationships: described(RELATIONSHIPS.map((row) => (extra.linkMapping === undefined ? row : { ...row, ...extra.linkMapping }))), ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }) });
   const text = extra.retention === undefined ? fileOf(source) : stringify({ sources: [source], retention: extra.retention }, { aliasDuplicateObjects: false, blockQuote: false });
   return parseMapping(text, 'neburyx.yaml');
 };
 
-export const widget = (id: string, name = 'Ana Silva') => plainNode(['Widget'], { widgetId: id, ownerName: name }, `4:s:${id}`);
+export const widget = (id: string, name = 'Ana Silva', extra: Readonly<Record<string, unknown>> = {}) => plainNode(['Widget'], { widgetId: id, ownerName: name, ...extra }, `4:s:${id}`);
 export const gadget = (id = 'GT-1') => plainNode(['Gadget'], { gadgetId: id }, `4:s:${id}`);
-const link = (id: string, from = 'W-1') => ({ r: plainRelationship('MADE_FROM', widget(from), gadget(), { linkId: id }, `5:s:${id}`), a: widget(from), b: gadget() });
+const link = (id: string, from = 'W-1', extra: Readonly<Record<string, unknown>> = {}) => ({ r: plainRelationship('MADE_FROM', widget(from), gadget(), { linkId: id, ...extra }, `5:s:${id}`), a: widget(from), b: gadget() });
 export const el = (entityType: string, stableId: string) => ({ sourceId: 'demo', entityType, stableId });
 export const linkRef = (id: string) => ({ sourceId: 'demo', type: 'MADE_FROM', from: 'widget', to: 'gadget', stableId: id });
 
 export interface ExportRigOptions {
+  /** Keys merged into the widget type of the mapping, such as `display` or `property_display`. */
+  readonly widgetMapping?: Readonly<Record<string, unknown>>;
+  /** Keys merged into the relationship type of the mapping, such as `observed_at`. */
+  readonly linkMapping?: Readonly<Record<string, unknown>>;
+  /** The widget a relationship starts at, and the properties it holds beside its ID, by its ID. */
+  readonly linkFrom?: (id: string) => string;
+  readonly linkProps?: (id: string) => Readonly<Record<string, unknown>>;
+  /** Properties a widget holds beside its ID and owner's name, by its ID. */
+  readonly widgetProps?: (id: string) => Readonly<Record<string, unknown>>;
   /** The `synthetic` flag of the source in the mapping; absent, the mapping does not set it. */
   readonly synthetic?: boolean;
   readonly widgets?: readonly string[] | ((id: string) => boolean);
@@ -89,7 +99,7 @@ const json = { 'content-type': 'application/json' };
 let sequence = 0;
 
 export async function startExportRig(options: ExportRigOptions = {}) {
-  const mapping = exportMapping({ ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }) });
+  const mapping = exportMapping({ ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }) });
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has a source');
   const known = (id: string): boolean => (typeof options.widgets === 'function' ? options.widgets(id) : (options.widgets ?? ['W-1', 'W-2']).includes(id));
@@ -108,9 +118,9 @@ export async function startExportRig(options: ExportRigOptions = {}) {
         if (call.templateId === 'entity-load-many') {
           const refs = call.parameters['refs'];
           const entityType = String(call.parameters['entityType'] ?? (Array.isArray(refs) ? (refs[0] as { entityType?: string } | undefined)?.entityType : undefined));
-          return { status: 'rows', rows: ids.flatMap((id, i) => (entityType === 'gadget' ? (id === 'GT-1' ? [{ i, dup: false, n: gadget() }] : []) : entityType === 'widget' && known(id) ? [{ i, dup: false, n: widget(id, options.name?.(id) ?? 'Ana Silva') }] : [])) };
+          return { status: 'rows', rows: ids.flatMap((id, i) => (entityType === 'gadget' ? (id === 'GT-1' ? [{ i, dup: false, n: gadget() }] : []) : entityType === 'widget' && known(id) ? [{ i, dup: false, n: widget(id, options.name?.(id) ?? 'Ana Silva', options.widgetProps?.(id)) }] : [])) };
         }
-        if (call.templateId === 'edge-load-many') return { status: 'rows', rows: ids.flatMap((id, i) => ((options.links ?? []).includes(id) ? [{ i, dup: false, ...link(id) }] : [])) };
+        if (call.templateId === 'edge-load-many') return { status: 'rows', rows: ids.flatMap((id, i) => ((options.links ?? []).includes(id) ? [{ i, dup: false, ...link(id, options.linkFrom?.(id), options.linkProps?.(id)) }] : [])) };
         return { status: 'rows', rows: [] };
       },
     ),

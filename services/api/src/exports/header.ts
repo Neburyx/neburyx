@@ -10,6 +10,8 @@ export interface HeaderFacts {
   /** Whether the request asked for masking. */
   readonly requested: boolean;
   readonly omitted: boolean;
+  /** The line a table export adds: the tab and how many rows the file lists. */
+  readonly table?: string;
 }
 
 function maskingLine(maskedFields: number, requested: boolean): string {
@@ -26,6 +28,7 @@ export function exportHeaderOf(facts: HeaderFacts): ExportHeader {
     `scope: ${EXPORT_SCOPE}`,
     `coverage: ${facts.shown.toLocaleString('en-US')} shown · ${notRetrievedText(facts.notRetrieved, facts.uncounted)}`,
     maskingLine(facts.maskedFields, facts.requested),
+    ...(facts.table === undefined ? [] : [facts.table]),
     ...(facts.omitted ? [EXPORT_HIDDEN_NOTE] : []),
   ];
   return {

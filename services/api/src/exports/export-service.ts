@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { type AuditTransaction, type CaseSummarizer, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode } from '@neburyx/contracts';
+import { type AuditTransaction, type CaseSummarizer, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, type SourceProfile, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
+import type { AppStore } from '../app-store.js';
 import type { ExportRow, ExportStore } from '../db/exports-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import { AppError } from '../errors.js';
@@ -9,13 +10,15 @@ import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
 import { retentionOf } from '../mapping/retention.js';
 import { identityHashOf } from '../registry/identity-hash.js';
+import { buildSourceProfile } from '../registry/profile.js';
 import type { AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
-import { exportFilename, contentTypeOf } from './filename.js';
+import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
 import { exportHeaderOf } from './header.js';
 import { exportJsonOf } from './json-file.js';
 import type { ExportFileStore } from './store.js';
 import type { ShownReader } from './shown-reader.js';
+import { checkEnds, checkSupporting, checkedTableColumns, edgesInRequestOrder, endsOfRead, entitiesTableFileOf, entityRefsOf, inRequestOrder, relationshipsTableFileOf, tableLineOf, touchesListed } from './table-file.js';
 import { zipOf } from './zip.js';
 
 const EXPORT_CREATE_AUDIT_ACTION = 'export.create';
@@ -25,7 +28,7 @@ const RELATIONSHIPS_FILE = 'relationships.csv';
 const SUMMARY_FILE = 'summary.csv';
 
 interface Deps {
-  readonly store: ExportStore & Pick<InvestigationStore, 'readInvestigation'>;
+  readonly store: ExportStore & Pick<InvestigationStore, 'readInvestigation'> & Pick<AppStore, 'listSources'>;
   readonly files: ExportFileStore;
   readonly reader: ShownReader;
   readonly mapping: MappingModel;
@@ -81,11 +84,68 @@ function exportBytesOf(format: ExportFormat, source: string, exportedAt: Date, r
 
 type ExportRead = Parameters<typeof exportBytesOf>[4] & { readonly unresolvedCount: number };
 
+/** Neighbors (loaded) and Last observed (UTC) from the supporting relationships the browser named as loaded: every end of one of them is a loaded entity, as is every listed row. */
+function computedColumnsOf(nodes: readonly GraphNode[], supporting: readonly GraphEdge[]): Pick<TableRowContext, 'lastObserved' | 'neighbors'> {
+  const loaded = new Set([...nodes.map((node) => tableEntityKey(node.ref)), ...supporting.flatMap((edge) => [tableEntityKey(edge.from), tableEntityKey(edge.to)])]);
+  return { lastObserved: latestObservedOf(supporting), neighbors: loadedNeighborCountsOf(loaded, supporting) };
+}
+
+type TableRead = Awaited<ReturnType<ShownReader['read']>>;
+
+interface BuiltTable {
+  readonly bytes: Buffer;
+  readonly rows: number;
+}
+
+function tableHeader(request: TableExportRequest, read: TableRead, shown: number, rows: number, sourceId: string, exportedAt: Date) {
+  return exportHeaderOf({ source: sourceId, exportedAt, shown, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: request.mask === true, omitted: false, table: tableLineOf(request.tab, rows) });
+}
+
+function entitiesFile(request: TableExportRequest, read: TableRead, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable {
+  const refs = entityRefsOf(request);
+  const nodes = inRequestOrder(refs, read.nodes);
+  if (nodes === undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
+  const header = tableHeader(request, read, nodes.length, nodes.length, profile.sourceId, exportedAt);
+  return { bytes: entitiesTableFileOf(header, columns, nodes, { profile, sourceName, ...computedColumnsOf(nodes, read.edges) }), rows: nodes.length };
+}
+
+/** The Relationships file, or `undefined` when the read ends are not exactly the ends of the read relationships. */
+function relationshipsFile(request: TableExportRequest, read: TableRead, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable | undefined {
+  const edges = edgesInRequestOrder(request, read.edges);
+  if (edges === undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
+  const ends = endsOfRead(edges, read.nodes);
+  if (ends === undefined) return undefined;
+  const header = tableHeader(request, read, ends.size, edges.length, profile.sourceId, exportedAt);
+  return { bytes: relationshipsTableFileOf(header, columns, edges, ends, { profile, sourceName }), rows: edges.length };
+}
+
+/** The listed relationships sorted by kind, as the shown reader reads them. */
+function edgeRefsByKind(request: TableExportRequest): Pick<Parameters<ShownReader['read']>[0], 'edges' | 'aggregates' | 'derived'> {
+  const rows = request.rows.flatMap((row) => ('entityType' in row ? [] : [row]));
+  return {
+    edges: rows.flatMap((row) => ('stableId' in row ? [row] : [])),
+    aggregates: rows.flatMap((row) => ('aggregate' in row ? [row] : [])),
+    derived: rows.flatMap((row) => ('derived' in row ? [row] : [])),
+  };
+}
+
+type AuditedExport = { readonly format: 'json' | 'csv'; readonly kind?: 'table-csv'; readonly tab?: TableTab; readonly rows?: number; readonly columns?: number; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } };
+
+interface KeptFile {
+  readonly kind: 'view' | 'table-csv';
+  readonly format: ExportFormat;
+  readonly bytes: Buffer;
+  readonly filename: string;
+  readonly masked: boolean;
+  readonly maskedFields: number;
+  readonly detail: AuditedExport;
+}
+
 export function createExportService(deps: Deps): ExportService {
   const now = deps.clock ?? (() => new Date());
 
   /** A failing audit sink fails the call closed: nothing is kept or handed out that the audit does not know of. */
-  async function record(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly action: string; readonly detail: { readonly format: 'json' | 'csv' | 'png'; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } } }, transaction?: AuditTransaction): Promise<void> {
+  async function record(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly action: string; readonly detail: { readonly format: 'json' | 'csv' | 'png'; readonly kind?: 'table-csv'; readonly tab?: TableTab; readonly rows?: number; readonly columns?: number; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } } }, transaction?: AuditTransaction): Promise<void> {
     try {
       await deps.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: call.action, result: 'success', sourceId: call.sourceId, traceId: call.traceId, detail: { export: call.detail } }, transaction === undefined ? undefined : { transaction });
     } catch {
@@ -108,13 +168,86 @@ export function createExportService(deps: Deps): ExportService {
   }
 
   /** The summary section for the token of the request, from the export's own reading; every way it cannot be given is the one refusal, before any row or file exists. */
-  function renderSummary(call: CreateExportCall, sourceId: string, read: ExportRead): { readonly section: ExportSummary; readonly runId: string; readonly kept: number; readonly dropped: number } {
+  function renderSummary(call: CreateExportCall & { readonly request: ViewExportRequest }, sourceId: string, read: ExportRead): { readonly section: ExportSummary; readonly runId: string; readonly kept: number; readonly dropped: number } {
     const summarizer = deps.summarizer?.();
     const token = call.request.summaryToken;
     if (token === undefined || deps.previewOn !== true || summarizer === undefined || summarizer.renderForExport === undefined || !summarizer.availability().available) throw new AppError('ACCESS_DENIED', { reason: 'summary-refused' });
     const outcome = summarizer.renderForExport({ token, investigationId: call.investigationId, actorId: call.principal.id, policyVersion: deps.policyVersion(sourceId), reading: { nodes: [...read.nodes], edges: [...read.edges], unresolved: read.unresolvedCount, omitted: read.omitted, notRetrieved: read.notRetrieved, uncounted: read.uncounted } });
     if (outcome.status !== 'ok') throw new AppError('ACCESS_DENIED', { reason: 'summary-refused' });
     return outcome;
+  }
+
+  /** Stores a built file as an export: the row, the file and the audit event commit together, and anything that fails leaves no file and a `failed` row. */
+  async function keep(call: CreateExportCall, source: { readonly sourceId: string; readonly sourceIdentityHash: string }, file: KeptFile): Promise<ExportRecord> {
+    const id = randomUUID();
+    const row = await deps.store.insertExport({ id, investigationId: call.investigationId, requestedBy: call.principal.id, policyVersion: deps.policyVersion(source.sourceId), sourceIdentityHash: source.sourceIdentityHash, kind: file.kind, format: file.format, retentionDays: retentionOf(deps.mapping).exportsDays });
+    let storageKey: string | null = null;
+    try {
+      if (call.signal?.aborted === true) throw new Error('cancelled');
+      const written = await deps.files.write(id, file.bytes);
+      storageKey = written.storageKey;
+      await deps.store.completeExport(id, { filename: file.filename, storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: file.masked, maskedFieldCount: file.maskedFields }, (transaction) =>
+        record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction),
+      );
+    } catch (error) {
+      await discard(id, storageKey, 'EXPORT_FAILED');
+      if (error instanceof AppError) throw error;
+      throw new AppError('EXPORT_FAILED');
+    }
+    const done = await deps.store.readExport(id, call.principal.id);
+    return exportRecordOf(done?.row ?? row);
+  }
+
+  /** The name the product shows for the source, as the table's Source column shows it: its alias, or its ID when it has none listed. */
+  async function sourceNameOf(sourceId: string): Promise<string> {
+    return (await deps.store.listSources()).find((row) => row.id === sourceId)?.alias ?? sourceId;
+  }
+
+  /** A table export: the columns are checked before anything is read, every row is read through the gate, and the file is written from that read alone in the request's order. */
+  /** A Viewer may not export (TAS §10); the refusal comes before anything is read and is recorded through the queue, as the other refusals are. */
+  async function refuseViewer(call: CreateExportCall & { readonly request: TableExportRequest }, sourceId: string): Promise<never> {
+    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format: 'csv', kind: 'table-csv', tab: call.request.tab, refusal: 'export-not-allowed' } } });
+    throw new AppError('ACCESS_DENIED', { reason: 'export-not-allowed' });
+  }
+
+  /** A table request whose references do not fit what the rows are or what the read found: refused whole, recorded through the queue, and named nothing in the error. */
+  async function refuseTable(call: CreateExportCall & { readonly request: TableExportRequest }, sourceId: string, refusal: 'support-not-listed' | 'ends-not-matching'): Promise<never> {
+    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format: 'csv', kind: 'table-csv', tab: call.request.tab, refusal } } });
+    throw new AppError('INVALID_REQUEST');
+  }
+
+  /** A table export: the request is checked before anything is read, every row and every reference it needs is read through the gate in one call, and the file is written from that read alone in the request's order. */
+  async function createTable(call: CreateExportCall & { readonly request: TableExportRequest }, source: { readonly sourceId: string; readonly sourceIdentityHash: string }): Promise<ExportRecord> {
+    const { request } = call;
+    if (call.principal.role === 'viewer') return refuseViewer(call, source.sourceId);
+    const model = deps.mapping.sources.find((candidate) => candidate.id === source.sourceId);
+    if (model === undefined) throw new AppError('INTERNAL_ERROR');
+    const profile = buildSourceProfile(model);
+    const columns = checkedTableColumns(request, profile);
+    checkSupporting(request);
+    const ends = checkEnds(request, profile);
+    if (ends === undefined) return refuseTable(call, source.sourceId, 'ends-not-matching');
+    await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, rate: 'count' });
+    const references = request.tab === 'relationships' ? { entities: ends, ...edgeRefsByKind(request) } : { entities: entityRefsOf(request), edges: request.supporting?.edges ?? [], aggregates: request.supporting?.aggregates ?? [], derived: [] };
+    const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), ...references, ...(call.signal === undefined ? {} : { signal: call.signal }) });
+    // the file is exactly the listed table, so a row or a reference the read did not give back refuses it whole rather than leaving something out
+    if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
+    // a stored support's ends are known only from its read; one that touches no listed entity stops the request before anything is written, and the refusal names no entity
+    if (request.tab === 'entities' && !touchesListed(entityRefsOf(request), read.edges)) return refuseTable(call, source.sourceId, 'support-not-listed');
+    const sourceName = await sourceNameOf(source.sourceId);
+    const exportedAt = now();
+    const built = request.tab === 'entities' ? entitiesFile(request, read, columns, profile, sourceName, exportedAt) : relationshipsFile(request, read, columns, profile, sourceName, exportedAt);
+    // the ends the browser named only batch the read: the relationships as read decide them, and any difference stops the request before anything is written
+    if (built === undefined) return refuseTable(call, source.sourceId, 'ends-not-matching');
+    return keep(call, source, {
+      kind: 'table-csv',
+      format: 'csv',
+      bytes: built.bytes,
+      filename: tableExportFilename(exportedAt),
+      masked: request.mask === true || read.maskedFields > 0,
+      maskedFields: read.maskedFields,
+      detail: { format: 'csv', kind: 'table-csv', tab: request.tab, rows: built.rows, columns: columns.length, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields },
+    });
   }
 
   return {
@@ -124,48 +257,40 @@ export function createExportService(deps: Deps): ExportService {
       const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));
       if (changed !== undefined) throw changed;
       const sourceId = stored.investigation.sourceId;
+      const { request } = call;
+      if (request.kind === 'table-csv') return createTable({ ...call, request }, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash });
       await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId, auditAction: EXPORT_CREATE_AUDIT_ACTION, rate: 'count' });
 
-      const { format } = call.request;
-      const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId, ...(call.request.mask === undefined ? {} : { mask: call.request.mask }), entities: call.request.entities, edges: call.request.edges, aggregates: call.request.aggregates, derived: call.request.derived, ...(call.signal === undefined ? {} : { signal: call.signal }) });
+      const { format } = request;
+      const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), entities: request.entities, edges: request.edges, aggregates: request.aggregates, derived: request.derived, ...(call.signal === undefined ? {} : { signal: call.signal }) });
 
       const exportedAt = now();
       if (format === 'png') {
         // the browser draws from its own view, so a view in which the read left something out would show more than a file would
         if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
-        const header = exportHeaderOf({ source: sourceId, exportedAt, shown: read.nodes.length, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: call.request.mask === true, omitted: false });
+        const header = exportHeaderOf({ source: sourceId, exportedAt, shown: read.nodes.length, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: request.mask === true, omitted: false });
         await record({ traceId: call.traceId, principal: call.principal, sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields } });
         return { format, filename: exportFilename(format, exportedAt), header };
       }
       let included: ReturnType<typeof renderSummary> | undefined;
-      if (call.request.summaryToken !== undefined) {
+      if (request.summaryToken !== undefined) {
         try {
-          included = renderSummary(call, sourceId, read);
+          included = renderSummary({ ...call, request }, sourceId, read);
         } catch (error) {
           // the refusal says nothing of which check failed
           await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format, refusal: 'summary-refused' } } });
           throw error;
         }
       }
-      const bytes = exportBytesOf(format, sourceId, exportedAt, call.request.mask === true, read, included?.section);
-      const id = randomUUID();
-      const row = await deps.store.insertExport({ id, investigationId: call.investigationId, requestedBy: call.principal.id, policyVersion: deps.policyVersion(sourceId), sourceIdentityHash: stored.investigation.sourceIdentityHash, format, retentionDays: retentionOf(deps.mapping).exportsDays });
-
-      let storageKey: string | null = null;
-      try {
-        if (call.signal?.aborted === true) throw new Error('cancelled');
-        const written = await deps.files.write(id, bytes);
-        storageKey = written.storageKey;
-        await deps.store.completeExport(id, { filename: exportFilename(format, exportedAt), storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: call.request.mask === true || read.maskedFields > 0, maskedFieldCount: read.maskedFields }, (transaction) =>
-          record({ traceId: call.traceId, principal: call.principal, sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields, ...(included === undefined ? {} : { summary: { runId: included.runId, kept: included.kept, dropped: included.dropped } }) } }, transaction),
-        );
-      } catch (error) {
-        await discard(id, storageKey, 'EXPORT_FAILED');
-        if (error instanceof AppError) throw error;
-        throw new AppError('EXPORT_FAILED');
-      }
-      const done = await deps.store.readExport(id, call.principal.id);
-      return exportRecordOf(done?.row ?? row);
+      return keep(call, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash }, {
+        kind: 'view',
+        format,
+        bytes: exportBytesOf(format, sourceId, exportedAt, request.mask === true, read, included?.section),
+        filename: exportFilename(format, exportedAt),
+        masked: request.mask === true || read.maskedFields > 0,
+        maskedFields: read.maskedFields,
+        detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields, ...(included === undefined ? {} : { summary: { runId: included.runId, kept: included.kept, dropped: included.dropped } }) },
+      });
     },
 
     async get(call) {
@@ -193,7 +318,9 @@ export function createExportService(deps: Deps): ExportService {
       }
 
       const decision = await deps.policy.authorizeSource({ principal: call.principal, sourceId: investigation.sourceId });
-      if (investigation.ownerId !== call.principal.id || !decision.allowed || deps.policyVersion(investigation.sourceId) !== row.policyVersion) {
+      // a requester who is now a Viewer no longer holds the Export capability the table's file was made under
+      const exportRevoked = row.kind === 'table-csv' && call.principal.role === 'viewer';
+      if (investigation.ownerId !== call.principal.id || !decision.allowed || exportRevoked || deps.policyVersion(investigation.sourceId) !== row.policyVersion) {
         return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');
       }
 
@@ -207,7 +334,7 @@ export function createExportService(deps: Deps): ExportService {
         throw new AppError('INTERNAL_ERROR');
       }
       await record({ traceId: call.traceId, principal: call.principal, sourceId: investigation.sourceId, action: EXPORT_DOWNLOAD_AUDIT_ACTION, detail: { format: row.format } });
-      return { bytes, filename: row.filename, contentType: contentTypeOf(row.format) };
+      return { bytes, filename: row.filename, contentType: contentTypeOf(row.kind === 'table-csv' ? 'table-csv' : 'view', row.format) };
     },
   };
 }

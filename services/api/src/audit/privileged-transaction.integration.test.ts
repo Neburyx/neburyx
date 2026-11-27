@@ -119,7 +119,7 @@ describe('a purge against Postgres', () => {
     const opened = await rig.open('A');
     const id = opened.investigation.id;
     const principal = (await rig.store.current()).principal.id;
-    await rig.store.insertExport({ id: '0192f000-0000-7000-8000-0000000000e1', investigationId: id, requestedBy: principal, policyVersion: 'none', sourceIdentityHash: 'x', format: 'json', retentionDays: 7 });
+    await rig.store.insertExport({ id: '0192f000-0000-7000-8000-0000000000e1', investigationId: id, requestedBy: principal, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
     expect((await rig.removeInvestigation(id, opened.investigation.version)).statusCode).toBe(200);
     await rows(rig.database.ownerUrl, `UPDATE investigations SET purge_after = now() - interval '1 second' WHERE id = $1`, [id]);
     return id;
@@ -181,7 +181,7 @@ describe('the publication of an export against Postgres', () => {
     const opened = await rig.open('A');
     const principal = (await rig.store.current()).principal.id;
     const id = '0192f000-0000-7000-8000-0000000000e2';
-    await rig.store.insertExport({ id, investigationId: opened.investigation.id, requestedBy: principal, policyVersion: 'none', sourceIdentityHash: 'x', format: 'json', retentionDays: 7 });
+    await rig.store.insertExport({ id, investigationId: opened.investigation.id, requestedBy: principal, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
     const ready = { filename: 'a.json', storageKey: id, sizeBytes: 1, sha256: 'a'.repeat(64), masked: false, maskedFieldCount: 0 };
     await expect(
       rig.store.completeExport(id, ready, async (transaction) => {

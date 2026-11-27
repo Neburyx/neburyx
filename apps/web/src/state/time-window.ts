@@ -1,9 +1,10 @@
-import type { GraphEdge, Window } from '@neburyx/contracts';
+import { instantOf, observedInterval, type GraphEdge, type Window } from '@neburyx/contracts';
 import { edgeKey, elementKey } from './keys.js';
 import type { LoadedGraph } from './loaded-graph.js';
 
+export { instantOf, observedInterval };
+
 const DAY_MS = 86_400_000;
-const INSTANT_SHAPE = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?(?:\[[^\]]*\])?)?$/;
 
 /** A relationship row of the mapping that has a time: its type and the entity types of its two ends. */
 export interface DatedRow {
@@ -37,27 +38,7 @@ export function boundsOf(window: Window, now: Date): TimeBounds {
   return { start: Date.parse(`${window.from}T00:00:00Z`), end: Date.parse(`${window.to}T00:00:00Z`) + DAY_MS };
 }
 
-/** The instant a time text names: a zoned time as it is, a local date time or a date as UTC. Anything else, a calendar date that does not exist included, is no usable time. */
-export function instantOf(text: string | undefined): number | undefined {
-  if (text === undefined) return undefined;
-  const shape = INSTANT_SHAPE.exec(text);
-  if (shape === null) return undefined;
-  const [, date = '', zone] = shape;
-  const unzoned = text.replace(/\[[^\]]*\]$/, '');
-  const instant = Date.parse(zone === undefined && unzoned !== date ? `${unzoned}Z` : unzoned);
-  if (Number.isNaN(instant) || !new Date(Date.parse(`${date}T00:00:00Z`)).toISOString().startsWith(date)) return undefined;
-  return instant;
-}
-
 type Verdict = 'in' | 'out' | 'undated' | 'unjudged';
-
-export function observedInterval(edge: GraphEdge): readonly [number, number] | undefined {
-  const first = instantOf(edge.observedFirst ?? edge.observedAt);
-  const last = instantOf(edge.observedLast ?? edge.observedAt);
-  const known = first ?? last;
-  if (known === undefined) return undefined;
-  return [first ?? known, last ?? known];
-}
 
 function verdictOf(edge: GraphEdge, rows: readonly DatedRow[], bounds: TimeBounds): Verdict {
   if (edge.semantics === 'derived') return 'unjudged';

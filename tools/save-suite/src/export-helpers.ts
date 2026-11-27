@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type ExportFormat, type ExportRequest } from '@neburyx/contracts';
+import { type ExportFormat, type ViewExportRequest } from '@neburyx/contracts';
 import { expect } from 'vitest';
 import { exportRequestOf } from '../../../apps/web/src/exports/export-attempt.js';
 import { ref, type Running, type Tab } from './rig.js';
@@ -15,7 +15,7 @@ export const newKey = (): string => `save-suite-${String((sequence += 1)).padSta
 
 const ENTITIES = [ref('hub', 'H-1'), ref('leaf', 'L-1'), ref('leaf', 'L-2'), ref('leaf', 'L-4'), ref('part', 'P-1')];
 const EDGES = [LINKED('r-L1'), LINKED('r-L2')];
-export const request = (format: ExportFormat, over: Partial<ExportRequest> = {}): ExportRequest => ({ kind: 'view', format, entities: ENTITIES, edges: EDGES, aggregates: [], derived: [], ...over });
+export const request = (format: ExportFormat, over: Partial<ViewExportRequest> = {}): ViewExportRequest => ({ kind: 'view', format, entities: ENTITIES, edges: EDGES, aggregates: [], derived: [], ...over });
 
 /** An investigation as a person leaves it, and a second tab that opens it again, as after a reload: the export is made from what the store brought back. */
 export async function reopened(running: Running): Promise<{ readonly tab: Tab; readonly id: string }> {
@@ -27,7 +27,7 @@ export async function reopened(running: Running): Promise<{ readonly tab: Tab; r
   return { tab, id };
 }
 
-export async function made(tab: Tab, id: string, format: ExportFormat, over: Partial<ExportRequest> = {}) {
+export async function made(tab: Tab, id: string, format: ExportFormat, over: Partial<ViewExportRequest> = {}) {
   const created = await tab.client.createExport(id, request(format, over), newKey());
   if (!created.ok) throw new Error(`the export was refused: ${created.failure.code}`);
   if (!('id' in created.value)) throw new Error('the export has no file');
@@ -37,7 +37,7 @@ export async function made(tab: Tab, id: string, format: ExportFormat, over: Par
 }
 
 /** The request the dialog of the web builds from what the canvas of the tab shows. */
-export const viewRequest = (tab: Tab, format: ExportFormat): ExportRequest => exportRequestOf(tab.state.visibleGraph(), format, false);
+export const viewRequest = (tab: Tab, format: ExportFormat): ViewExportRequest => exportRequestOf(tab.state.visibleGraph(), format, false);
 
 /** The bytes of an export's file as the tab downloads them. */
 export async function downloaded(tab: Tab, id: string): Promise<Buffer> {
