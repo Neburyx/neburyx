@@ -70,7 +70,8 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
       const index = Math.max(0, rows.findIndex((row) => row.key === key));
       flushSync(() => focus.point(index));
       const box = scroller.current;
-      if (box !== null) box.scrollTop = scrollShowing(index, box.scrollTop, height);
+      // measured now: what took height from the list is on the page before the list's own size is read again
+      if (box !== null) box.scrollTop = scrollShowing(index, box.scrollTop, box.clientHeight || height);
       return focus.grid.current?.querySelector<HTMLElement>(`[data-row="${index}"]`) ?? null;
     };
   });

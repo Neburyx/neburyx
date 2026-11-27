@@ -397,6 +397,20 @@ for (const { width, beside, wide } of [
       await expect(bar).toBeVisible();
       await dataRows(page).nth(2).click();
       await expect(bar).toHaveCount(0);
+      // the bar takes height from the list, and the row it is about stays whole in what is left
+      const last = dataRows(page).last();
+      await drawer(page).locator('.table-body').evaluate((element) => element.scrollTo(0, element.scrollHeight));
+      await last.getByRole('button', { name: /^Inspect / }).click();
+      await expect(bar).toBeVisible();
+      // up and down only: a narrow drawer scrolls sideways, so no row is ever whole across
+      await expect
+        .poll(async () => {
+          const row = await boxOf(last);
+          const head = await boxOf(drawer(page).locator('.table-head'));
+          const list = await boxOf(drawer(page).locator('.table-body'));
+          return [row.y - (head.y + head.height), list.y + list.height - (row.y + row.height)].map((room) => room > -1.5);
+        })
+        .toEqual([true, true]);
     });
   });
 }
