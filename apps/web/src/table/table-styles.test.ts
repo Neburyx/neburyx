@@ -22,4 +22,9 @@ describe('the widths of the table', () => {
     expect(pixels('--table-pinned-first')).toBe(16 + 220);
     expect(css('table.css')).toMatch(/\.table-body\[data-sideways\] \{\s*scroll-padding: var\(--table-head-height\) var\(--table-pinned-last\) 0 var\(--table-pinned-first\);/);
   });
+
+  it('keep each row of the Columns menu 26 px high, so a long property list scrolls rather than squeezing its rows', () => {
+    expect(pixels('--table-menu-row')).toBe(26);
+    expect(css('table.css')).toMatch(/\.table-columns-row \{[^}]*height: var\(--table-menu-row\);[^}]*flex: none;/);
+  });
 });

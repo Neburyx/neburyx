@@ -529,10 +529,12 @@
   list-style: none;
 }
 
+/* a row keeps its 26 px in the property list, which scrolls rather than squeezing its rows */
 .table-columns-row {
   position: relative;
   display: flex;
   height: var(--table-menu-row);
+  flex: none;
   align-items: center;
   justify-content: space-between;
 }
