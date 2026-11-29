@@ -56,7 +56,7 @@ describe('what an entity cell holds for narrowing', () => {
 });
 
 describe('what a relationship cell holds for narrowing', () => {
-  const link = (overrides: Partial<RelationshipRow> = {}): RelationshipRow => ({ key: 'e1', name: 'LINKS', from: { text: 'N-1', masked: false }, to: { text: '•••', masked: true }, origin: 'Aggregate · 42 members · exact', lastObserved: undefined, ...overrides });
+  const link = (overrides: Partial<RelationshipRow> = {}): RelationshipRow => ({ key: 'e1', name: 'LINKS', from: { text: 'N-1', masked: false }, to: { text: '•••', masked: true }, fromKey: 'a/one/n1', toKey: 'a/one/n2', origin: 'Aggregate · 42 members · exact', lastObserved: undefined, ...overrides });
   const links = { byKey: new Map([['e1', edge('a', 'e1', 'n1', 'n2')]]), sourceName: 'source one', profile };
 
   it('holds a masked end as a blank', () => {

@@ -164,7 +164,7 @@ describe('a values list', () => {
   });
 
   it('shows a cut value whole in a tip while its row is hovered, and no tip for a value that fits', () => {
-    render(<ValuesFilterPopover column="channel" entries={[{ choice: { value: 'Short' }, count: 1 }, { choice: { value: 'A value far too long for its row' }, count: 1 }]} chosen={[]} chrome={chrome()} onChosen={() => undefined} onClear={() => undefined} />);
+    render(<ValuesFilterPopover column="property-a" entries={[{ choice: { value: 'Short' }, count: 1 }, { choice: { value: 'A value far too long for its row' }, count: 1 }]} chosen={[]} chrome={chrome()} onChosen={() => undefined} onClear={() => undefined} />);
     const long = screen.getByText('A value far too long for its row');
     Object.defineProperty(long, 'scrollWidth', { value: 300 });
     Object.defineProperty(long, 'clientWidth', { value: 150 });
