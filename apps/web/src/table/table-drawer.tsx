@@ -3,8 +3,10 @@ import { useProfile } from '../canvas/profile-context.js';
 import { panelId, tabId, TabList } from '../patterns/builder/tabs.js';
 import { useClientState, useLoadedGraph } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
-import { entitiesTab, noRelationshipOf, relationshipsTab, selectionStatus, sortedAnnouncement, TABLE_COPY } from './copy.js';
+import { entitiesTab, noRelationshipOf, relationshipsTab, selectionStatus, sortDroppedAnnouncement, sortedAnnouncement, TABLE_COPY } from './copy.js';
 import { nextSort } from './sort-keys.js';
+import { maskedEntityColumns, maskedRelationshipColumns, personalColumns, sortDrop } from './sort-rules.js';
+import type { TableTab } from '../state/presentation-state.js';
 import { useBoundSourceName } from '../shell/use-current-source.js';
 import { shownColumns } from './columns.js';
 import { ColumnsMenu } from './columns-menu.js';
@@ -32,30 +34,65 @@ const TABS = 'table';
 const NO_ENTITY_ROWS: readonly EntityRow[] = [];
 const NO_RELATIONSHIP_ROWS: readonly RelationshipRow[] = [];
 
-function OpenDrawer() {
+/** The columns each tab shows and the ones that offer no sort, as the drawer and the sort's watch both read them. */
+function useSortableColumns() {
+  const state = useClientState();
+  const choices = useStoreSelector(state.presentation.view, (current) => current.tableColumns);
+  const masking = useStoreSelector(state.mask, (mask) => mask);
+  const profile = useProfile();
+  const loaded = useLoadedGraph();
+  const shown = useShownRows();
+  const entityProperties = useMemo(() => entityPropertyColumns(profile, loaded.nodes), [profile, loaded]);
+  const relationshipProperties = useMemo(() => relationshipPropertyColumns(profile, loaded.edges), [profile, loaded]);
+  const entityShown = useMemo(() => shownColumns('entities', choices, entityProperties), [choices, entityProperties]);
+  const relationshipShown = useMemo(() => shownColumns('relationships', choices, relationshipProperties), [choices, relationshipProperties]);
+  const entityMasked = useMemo(() => maskedEntityColumns(shown.nodes, profile, masking), [shown, profile, masking]);
+  const relationshipMasked = useMemo(() => maskedRelationshipColumns(shown.edges), [shown]);
+  return { choices, profile, loaded, shown, entityProperties, relationshipProperties, entityShown, relationshipShown, entityMasked, relationshipMasked };
+}
+
+const TABLE_TABS: readonly TableTab[] = ['entities', 'relationships'];
+
+/**
+ * Drops a tab's sort once its column is turned off, leaves the tab or becomes masked, through the one action that sets a sort, so a column that returns finds none; it watches
+ * while the drawer is closed too. The scroll and the focus stay as they are.
+ */
+function SortWatch({ say }: { readonly say: (said: string) => void }) {
+  const state = useClientState();
+  const sorts = useStoreSelector(state.presentation.view, (current) => current.tableSort);
+  const { choices, profile, entityShown, relationshipShown, entityMasked, relationshipMasked } = useSortableColumns();
+  const rereading = useStoreSelector(state.rereading, (current) => current);
+  const masking = useStoreSelector(state.mask, (mask) => mask);
+  // while the graph is read again no row is listed, so the profile says which columns the mask turned on hides
+  const personal = useMemo(() => (rereading && masking ? personalColumns(profile) : new Set<string>()), [rereading, masking, profile]);
+  useLayoutEffect(() => {
+    for (const tab of TABLE_TABS) {
+      const sort = sorts[tab];
+      const reason = tab === 'entities' ? sortDrop(sort, tab, entityShown, choices, rereading ? personal : entityMasked, rereading) : sortDrop(sort, tab, relationshipShown, choices, rereading ? personal : relationshipMasked, rereading);
+      if (sort === undefined || reason === undefined) continue;
+      state.presentation.setTableSort(tab, undefined);
+      say(sortDroppedAnnouncement(sort.name, reason));
+    }
+  }, [sorts, choices, entityShown, relationshipShown, entityMasked, relationshipMasked, personal, rereading, state, say]);
+  return null;
+}
+
+function OpenDrawer({ saySort }: { readonly saySort: (said: string) => void }) {
   const state = useClientState();
   const tab = useStoreSelector(state.presentation.view, (current) => current.tableTab);
-  const choices = useStoreSelector(state.presentation.view, (current) => current.tableColumns);
   const menuOpen = useStoreSelector(state.presentation.view, (current) => current.tableColumnsOpen);
   const compact = useStoreSelector(state.presentation.view, (current) => current.tableDensity === 'compact');
   const sorts = useStoreSelector(state.presentation.view, (current) => current.tableSort);
-  const [sortSaid, setSortSaid] = useState('');
-  const profile = useProfile();
+  const { profile, loaded, shown, entityProperties, relationshipProperties, entityShown, relationshipShown, entityMasked, relationshipMasked } = useSortableColumns();
   const scroller = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const height = useDrawerFit(drawer);
   const sideways = useSideways(scroller, tab);
-  const loaded = useLoadedGraph();
-  const shown = useShownRows();
   const rows = useMemo(() => entityRows(shown.nodes, loaded.edges, profile), [shown, loaded, profile]);
   const links = useMemo(() => relationshipRows(shown.edges, shown.nodes, profile), [shown, profile]);
   const sourceName = useBoundSourceName();
-  const entityProperties = useMemo(() => entityPropertyColumns(profile, loaded.nodes), [profile, loaded]);
-  const relationshipProperties = useMemo(() => relationshipPropertyColumns(profile, loaded.edges), [profile, loaded]);
-  const entityContext = useMemo((): EntityColumnsContext => ({ byKey: new Map(loaded.nodes.map((node) => [elementKey(node.ref), node])), neighbors: loadedNeighborCounts(loaded.nodes, loaded.edges), sourceName, profile }), [loaded, sourceName, profile]);
-  const relationshipContext = useMemo((): RelationshipColumnsContext => ({ byKey: new Map(loaded.edges.map((edge) => [edgeKey(edge.ref), edge])), sourceName, profile }), [loaded, sourceName, profile]);
-  const entityShown = useMemo(() => shownColumns('entities', choices, entityProperties), [choices, entityProperties]);
-  const relationshipShown = useMemo(() => shownColumns('relationships', choices, relationshipProperties), [choices, relationshipProperties]);
+  const entityContext = useMemo((): EntityColumnsContext => ({ byKey: new Map(loaded.nodes.map((node) => [elementKey(node.ref), node])), neighbors: loadedNeighborCounts(loaded.nodes, loaded.edges), sourceName, profile, masked: entityMasked }), [loaded, sourceName, profile, entityMasked]);
+  const relationshipContext = useMemo((): RelationshipColumnsContext => ({ byKey: new Map(loaded.edges.map((edge) => [edgeKey(edge.ref), edge])), sourceName, profile, masked: relationshipMasked }), [loaded, sourceName, profile, relationshipMasked]);
   const phase = useTablePhase();
   const unready = phase.kind === 'ready' ? undefined : phase.kind === 'reading' ? 'reading' : 'unread';
   const tabs = [
@@ -100,9 +137,9 @@ function OpenDrawer() {
   };
   // a sort is chosen at a heading, which stays in the fixed heading row with the focus, so the list shows the first row of the new order
   const sortBy = (column: string, name: string): void => {
-    const next = nextSort(sorts[tab], column);
+    const next = nextSort(sorts[tab], column, name);
     state.presentation.setTableSort(tab, next);
-    setSortSaid(sortedAnnouncement(name, next?.direction));
+    saySort(sortedAnnouncement(name, next?.direction));
     if (scroller.current !== null) scroller.current.scrollTop = 0;
   };
   const close = (): void => {
@@ -126,10 +163,6 @@ function OpenDrawer() {
       <p className="visually-hidden table-note" role="status">
         {note.said}
       </p>
-      {/* the sort's own status, apart from the selection's, so neither cuts the other off */}
-      <p className="visually-hidden table-sort-status" role="status">
-        {sortSaid}
-      </p>
       {/* each tab has a scroller of its own, so neither takes the other's scroll position */}
       <div key={tab} role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body" ref={scroller} tabIndex={-1} data-sideways={sideways ? '' : undefined}>
         <ShowRowContext value={showRow}>
@@ -137,7 +170,7 @@ function OpenDrawer() {
             {tab === 'entities' ? (
               <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} shown={entityShown} compact={compact} context={entityContext} sort={sorts.entities} onSort={sortBy} />
             ) : (
-              <RelationshipTable rows={phase.kind === 'ready' ? drill.listed : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} shown={relationshipShown} compact={compact} context={relationshipContext} />
+              <RelationshipTable rows={phase.kind === 'ready' ? drill.listed : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} shown={relationshipShown} compact={compact} context={relationshipContext} sort={sorts.relationships} onSort={sortBy} />
             )}
           </RowNoteContext>
         </ShowRowContext>
@@ -161,10 +194,17 @@ export function TableDrawer() {
   const view = useClientState().presentation.view;
   const open = useStoreSelector(view, (current) => current.tableOpen);
   const drill = useStoreSelector(view, (current) => current.tableDrill);
+  const sorted = useStoreSelector(view, (current) => current.tableSort.entities !== undefined || current.tableSort.relationships !== undefined);
+  const [sortSaid, setSortSaid] = useState('');
   return (
     <>
+      {/* the sort's own status, apart from the selection's, so neither cuts the other off; it stays while the drawer is closed, as a sort can be dropped then */}
+      <p className="visually-hidden table-sort-status" role="status">
+        {sortSaid}
+      </p>
       {drill === undefined || drill.gone ? null : <DrillWatch drill={drill} />}
-      {open ? <OpenDrawer /> : null}
+      {sorted ? <SortWatch say={setSortSaid} /> : null}
+      {open ? <OpenDrawer saySort={setSortSaid} /> : null}
     </>
   );
 }

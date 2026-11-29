@@ -56,6 +56,8 @@ export type SortDirection = 'ascending' | 'descending';
 export interface TableSort {
   readonly column: string;
   readonly direction: SortDirection;
+  /** The column's name as its heading gave it, so a sort dropped after its column left can still be named. */
+  readonly name: string;
 }
 
 /** Each tab's sort; a tab without one lists its rows in the loaded order. */

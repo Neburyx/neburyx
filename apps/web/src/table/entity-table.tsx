@@ -6,30 +6,33 @@ import type { ColumnSpec } from './columns.js';
 import { inspectName, showRelationshipsOf, TABLE_COPY } from './copy.js';
 import { entityPropertyCell, isNumericColumn } from './property-cells.js';
 import type { EntityRow } from './row-model.js';
-import type { Column } from './row-table.js';
+import { withMask, type Column } from './row-table.js';
 import { SelectableTable } from './selectable-table.js';
 import { NameLink } from './table-link.js';
-import { blankKey, instantKey, sortedRows, textKey } from './sort-keys.js';
+import { blankKey, instantKey, numberKey, propertySortKind, sortedRows, textKey } from './sort-keys.js';
+import { keyPropertyKey, keyPropertyKinds, propertyCellKey } from './sort-rules.js';
 import type { TableSort } from '../state/presentation-state.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { formatNumber } from '../workspace/scope-text.js';
 
+const KEY_PROPERTY: Column<EntityRow> = {
+  id: 'keyProperty',
+  header: TABLE_COPY.keyProperty,
+  className: 'table-cell-muted',
+  cell: (row) =>
+    row.keyValues.map((value, at) => (
+      // the same value can stand twice, so the place is what tells the values apart
+      <Fragment key={at}>
+        {at === 0 ? null : ' · '}
+        <Value value={value} />
+      </Fragment>
+    )),
+};
+
 const COLUMNS: readonly Column<EntityRow>[] = [
   { id: 'entity', header: TABLE_COPY.entity, className: 'table-cell-id', names: true, cell: (row) => <NameLink value={row.title} item={row.key} step="drill" tip={showRelationshipsOf(row.title.text)} />, sortKey: (row) => (row.title.masked ? blankKey('masked') : textKey(row.title.text)) },
   { id: 'type', header: TABLE_COPY.type, cell: (row) => row.typeName, sortKey: (row) => textKey(row.typeName) },
-  {
-    id: 'keyProperty',
-    header: TABLE_COPY.keyProperty,
-    className: 'table-cell-muted',
-    cell: (row) =>
-      row.keyValues.map((value, at) => (
-        // the same value can stand twice, so the place is what tells the values apart
-        <Fragment key={at}>
-          {at === 0 ? null : ' · '}
-          <Value value={value} />
-        </Fragment>
-      )),
-  },
+  KEY_PROPERTY,
   { id: 'lastObserved', header: TABLE_COPY.lastObserved, headerName: TABLE_COPY.lastObservedName, tip: COLUMN_COPY.lastObservedTip, className: 'table-cell-time', cell: (row) => <ObservedTime instant={row.lastObserved} />, sortKey: (row) => (row.lastObserved === undefined ? blankKey('empty') : instantKey(row.lastObserved, formatUtcUnzoned(row.lastObserved))) },
 ];
 
@@ -41,12 +44,15 @@ export interface EntityColumnsContext {
   readonly neighbors: ReadonlyMap<string, number>;
   readonly sourceName: string;
   readonly profile: SourceProfile | undefined;
+  /** The columns that offer no sort because of the mask. */
+  readonly masked: ReadonlySet<string>;
 }
 
 function propertyColumn(spec: ColumnSpec, key: string, context: EntityColumnsContext): Column<EntityRow> {
   const declared = (context.profile?.entityTypes ?? []).filter((type) => type.properties.includes(key)).map((type) => type.filterKinds?.[key]);
   const values = [...context.byKey.values()].map((node) => node.properties.find((property) => property.key === key));
   const numeric = isNumericColumn(declared, values);
+  const kind = propertySortKind(declared, values);
   return {
     id: spec.id,
     header: spec.label,
@@ -55,16 +61,29 @@ function propertyColumn(spec: ColumnSpec, key: string, context: EntityColumnsCon
       const node = context.byKey.get(row.key);
       return node === undefined ? null : <PropertyValue cell={entityPropertyCell(node, context.profile, key)} />;
     },
+    sortKey: (row) => {
+      const node = context.byKey.get(row.key);
+      return node === undefined ? blankKey('unavailable') : propertyCellKey(entityPropertyCell(node, context.profile, key), node.properties.find((property) => property.key === key), kind);
+    },
   };
 }
 
 function entityColumns(shown: readonly ColumnSpec[], context: EntityColumnsContext): readonly Column<EntityRow>[] {
+  const kinds = keyPropertyKinds(context.profile, [...context.byKey.values()]);
+  const keyProperty: Column<EntityRow> = {
+    ...KEY_PROPERTY,
+    sortKey: (row) => {
+      const node = context.byKey.get(row.key);
+      return node === undefined ? blankKey('unavailable') : keyPropertyKey(node, context.profile, kinds);
+    },
+  };
+  const neighbors = (row: EntityRow): number => context.neighbors.get(row.key) ?? 0;
   const extra: Column<EntityRow>[] = [
-    { id: 'source', header: COLUMN_COPY.source, className: 'table-cell-muted', cell: () => context.sourceName },
-    { id: 'neighbors', header: COLUMN_COPY.neighbors, className: 'table-cell-muted table-cell-number', cell: (row) => formatNumber(context.neighbors.get(row.key) ?? 0) },
+    { id: 'source', header: COLUMN_COPY.source, className: 'table-cell-muted', cell: () => context.sourceName, sortKey: () => textKey(context.sourceName) },
+    { id: 'neighbors', header: COLUMN_COPY.neighbors, className: 'table-cell-muted table-cell-number', cell: (row) => formatNumber(neighbors(row)), sortKey: (row) => numberKey(neighbors(row), formatNumber(neighbors(row))) },
   ];
   const properties = shown.flatMap((spec) => (spec.property === undefined ? [] : [propertyColumn(spec, spec.property.key, context)]));
-  return [...COLUMNS, ...extra, ...properties];
+  return withMask([...COLUMNS.map((column) => (column.id === KEY_PROPERTY.id ? keyProperty : column)), ...extra, ...properties], context.masked);
 }
 
 interface EntityTableProps {

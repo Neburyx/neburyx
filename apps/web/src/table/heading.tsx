@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { SortDirection } from '../state/presentation-state.js';
+import { TABLE_COPY } from './copy.js';
 
 const MARKS: Readonly<Record<SortDirection, string>> = { ascending: '↑', descending: '↓' };
 
@@ -37,11 +38,13 @@ interface Props {
   readonly onFocus: () => void;
   /** Absent for a column that does not sort. */
   readonly sort?: HeadingSort | undefined;
+  /** The column offers no sort because of a masked value, and says so. */
+  readonly masked?: boolean | undefined;
   readonly children: ReactNode;
 }
 
 /** A column heading of the table; one with a tip marks it "ⓘ" and shows it on hover and on keyboard focus. */
-export function Heading({ tip, className, label, heading, colIndex, tabIndex, onFocus, sort, children }: Props) {
+export function Heading({ tip, className, label, heading, colIndex, tabIndex, onFocus, sort, masked = false, children }: Props) {
   const [place, setPlace] = useState<Place | undefined>(undefined);
   const tipId = useId();
   const show = (target: HTMLElement): void => setPlace(tip === undefined ? undefined : placeOf(target));
@@ -112,6 +115,7 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
           )}
         </button>
       )}
+      {masked ? <span className="table-heading-masked">{TABLE_COPY.masked}</span> : null}
       {tip === undefined ? null : <span aria-hidden="true"> ⓘ</span>}
       {place === undefined || tip === undefined
         ? null

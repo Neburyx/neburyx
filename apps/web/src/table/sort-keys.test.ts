@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FilterKind, GraphProperty } from '@neburyx/contracts';
 import { aggregateOrigin } from './copy.js';
 import { isNumericColumn } from './property-cells.js';
-import { blankKey, instantKey, numberKey, partsKey, propertySortKind, sortRows, sortUnderMask, textKey, wordsKey, type SortKey } from './sort-keys.js';
+import { blankKey, instantKey, numberKey, partsKey, propertySortKind, sortRows, textKey, wordsKey, type SortKey } from './sort-keys.js';
 import type { SortDirection } from '../state/presentation-state.js';
 import { PACKS, packOf } from './table-kit.js';
 
@@ -130,16 +130,5 @@ describe.each(PACKS)('the kind a property column of the %s pack is ordered as', 
     const kind = propertySortKind([undefined], values);
     const list = values.map((value, at) => ({ id: `r${at}`, key: { kind, value: value.value, text: String(value.value) } satisfies SortKey }));
     expect(sorted(list, 'ascending')).toEqual(['r1', 'r0', 'r2']);
-  });
-});
-
-describe('the mask and a sort', () => {
-  const personal = (column: string): boolean => column === 'property:secret';
-
-  it('drops a sort on a column of personal data when the mask is on, and keeps any other', () => {
-    expect(sortUnderMask({ column: 'property:secret', direction: 'ascending' }, true, personal)).toBeUndefined();
-    expect(sortUnderMask({ column: 'property:secret', direction: 'ascending' }, false, personal)).toEqual({ column: 'property:secret', direction: 'ascending' });
-    expect(sortUnderMask({ column: 'type', direction: 'descending' }, true, personal)).toEqual({ column: 'type', direction: 'descending' });
-    expect(sortUnderMask(undefined, true, personal)).toBeUndefined();
   });
 });

@@ -28,6 +28,9 @@ export const numberKey = (value: number | string, text: string): SortKey => ({ k
 /** An instant in milliseconds since the epoch, as a relationship's observed time is held. */
 export const instantKey = (milliseconds: number, text: string): SortKey => ({ kind: 'number', value: milliseconds, text });
 
+/** A loaded value ordered as the column's kind, with the text the table shows for it. */
+export const valueKey = (kind: FilterKind, value: unknown, text: string): SortKey => ({ kind, value, text });
+
 /** Several values compared one after another, as the key properties of a row; no values at all, as a type with no key properties, is an empty cell. */
 export const partsKey = (parts: readonly SortKey[]): SortKey => (parts.length === 0 ? { blank: 'empty' } : { parts });
 
@@ -149,12 +152,7 @@ export function sortedRows<Row>(rows: readonly Row[], columns: readonly { readon
 }
 
 /** The sort a press on a column's heading leads to: ascending first, then descending, then none; another column's sort is replaced. */
-export function nextSort(current: TableSort | undefined, column: string): TableSort | undefined {
-  if (current?.column !== column) return { column, direction: 'ascending' };
-  return current.direction === 'ascending' ? { column, direction: 'descending' } : undefined;
-}
-
-/** The sort left once the mask is turned on: a sort on a column of personal data is dropped, since a masked value is never ordered by; any other is kept. */
-export function sortUnderMask(sort: TableSort | undefined, masked: boolean, personal: (column: string) => boolean): TableSort | undefined {
-  return sort !== undefined && masked && personal(sort.column) ? undefined : sort;
+export function nextSort(current: TableSort | undefined, column: string, name: string): TableSort | undefined {
+  if (current?.column !== column) return { column, direction: 'ascending', name };
+  return current.direction === 'ascending' ? { column, direction: 'descending', name } : undefined;
 }

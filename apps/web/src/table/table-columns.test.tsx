@@ -147,7 +147,9 @@ describe.each(PACKS)('the configured property columns over the %s pack', (name) 
     await act(async () => maskSwitchOf(state, client).turn(true));
     const masked = { ...a, properties: a.properties.map((property) => (property.key === 'p-secret' ? { ...property, value: 'H••• O••', masked: true } : property)) };
     await act(async () => answers.at(-1)?.({ ok: true, value: { nodes: [masked, b], edges: [], missing: { entities: [], edges: [] } } }));
-    expect(column('p-secret')).toEqual(['H••• O••masked', 'empty']);
+    // the column of a masked value offers no sort and says so in its heading
+    expect(headings().slice(-2)).toEqual(['p-secretmasked', '']);
+    expect(column('p-secretmasked')).toEqual(['H••• O••masked', 'empty']);
     expect(document.body.textContent).not.toContain('Holder One');
     await act(async () => maskSwitchOf(state, client).turn(false));
     await act(async () => answers.at(-1)?.({ ok: true, value: { nodes: [a, b], edges: [], missing: { entities: [], edges: [] } } }));

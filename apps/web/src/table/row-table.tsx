@@ -22,7 +22,9 @@ export interface Column<Row> {
   readonly names?: true;
   readonly cell: (row: Row) => ReactNode;
   /** What the column orders its rows by; absent for a column that does not sort. */
-  readonly sortKey?: (row: Row) => SortKey;
+  readonly sortKey?: ((row: Row) => SortKey) | undefined;
+  /** The column offers no sort because it holds a masked value or personal data under the mask. */
+  readonly masked?: true;
 }
 
 export interface TableProps<Row extends { readonly key: string }> {
@@ -63,6 +65,11 @@ function useViewport(scroller: RefObject<HTMLElement | null>): { readonly scroll
     };
   }, [scroller]);
   return view;
+}
+
+/** The columns as they sort: one that holds a masked value offers no sort and says so in its heading. */
+export function withMask<Row>(columns: readonly Column<Row>[], masked: ReadonlySet<string>): readonly Column<Row>[] {
+  return columns.map((column) => (masked.has(column.id) ? { ...column, sortKey: undefined, masked: true } : column));
 }
 
 const cellClass = (column: Column<never>): string => (column.className === undefined ? 'table-cell' : `table-cell ${column.className}`);
@@ -113,7 +120,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
       <div role="rowgroup" className="table-head">
         <div role="row" aria-rowindex={1} className="table-row table-row-head">
           {columns.map((column, at) => (
-            <Heading key={column.id} tip={column.tip} className={cellClass(column)} label={column.headerName} heading={at} colIndex={at + 1} tabIndex={stop(HEADING_ROW, at)} onFocus={() => focus.hold({ row: HEADING_ROW, column: at })} sort={column.sortKey === undefined || onSort === undefined ? undefined : { direction: sort?.column === column.id ? sort.direction : undefined, onSort: () => onSort(column.id, column.headerName ?? column.header) }}>
+            <Heading key={column.id} tip={column.tip} className={cellClass(column)} label={column.headerName} heading={at} colIndex={at + 1} tabIndex={stop(HEADING_ROW, at)} onFocus={() => focus.hold({ row: HEADING_ROW, column: at })} sort={column.sortKey === undefined || onSort === undefined ? undefined : { direction: sort?.column === column.id ? sort.direction : undefined, onSort: () => onSort(column.id, column.headerName ?? column.header) }} masked={column.masked}>
               {column.header}
             </Heading>
           ))}
