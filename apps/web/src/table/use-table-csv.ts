@@ -1,0 +1,194 @@
+import { useCallback, useEffect } from 'react';
+import type { TableTab } from '@neburyx/contracts';
+import type { ApiClient } from '../api/client.js';
+import type { BannerController } from '../banner/banner-controller.js';
+import { keyAfter, newExportKey } from '../exports/export-attempt.js';
+import { showDownloadRefused, showDownloadSourceChanged } from '../exports/refused-banner.js';
+import { saveFile } from '../exports/save-file.js';
+import type { ClientState } from '../state/client-state.js';
+import { createStore, useStoreSelector, type Store } from '../state/store.js';
+import type { CopyState, ExportState } from './csv-actions.js';
+import { exportFailureOf } from './csv-failure.js';
+import { CSV_WORDS, copiedText, readyText } from './csv-words.js';
+import { tableCopyOf, tableExportRequestOf, type ListedTable } from './table-csv.js';
+
+/** How long the copy confirmation stays, as T8 draws it. */
+const COPIED_FOR_MS = 4000;
+
+interface ReadyFile {
+  readonly id: string;
+  readonly expiresAt: number;
+}
+
+/** The copy and export of the open investigation's table: kept while the menu is closed, so the ready file is offered again when it opens (question 14). */
+export interface TableCsvState {
+  readonly investigationId: string | null;
+  readonly copy: CopyState;
+  readonly exporting: ExportState;
+  readonly ready: ReadyFile | undefined;
+  /** The key the next try sends: a new one for each export the person starts, the same one after an answer that never came. */
+  readonly key: string;
+  /** The tab of the last export, which Export again opens. */
+  readonly lastTab: TableTab;
+  /** Export again was pressed: the menu exports once it is open on that tab. */
+  readonly exportOnOpen: boolean;
+  /** What the live region says; the count makes the same words said twice heard twice. */
+  readonly said: { readonly text: string; readonly count: number };
+}
+
+const IDLE = { kind: 'idle' } as const;
+const initial = (investigationId: string | null): TableCsvState => ({ investigationId, copy: IDLE, exporting: IDLE, ready: undefined, key: newExportKey(), lastTab: 'entities', exportOnOpen: false, said: { text: '', count: 0 } });
+
+const stores = new WeakMap<ClientState, Store<TableCsvState>>();
+
+/** The one store of a client state's table copy and export. */
+export function tableCsvStore(state: ClientState): Store<TableCsvState> {
+  const held = stores.get(state);
+  if (held !== undefined) return held;
+  const made = createStore(initial(state.investigation.getState().id));
+  stores.set(state, made);
+  return made;
+}
+
+function update(store: Store<TableCsvState>, change: (state: TableCsvState) => Partial<TableCsvState>): void {
+  const current = store.getState();
+  store.setState({ ...current, ...change(current) });
+}
+
+const say = (state: TableCsvState, text: string): Pick<TableCsvState, 'said'> => ({ said: { text, count: state.said.count + 1 } });
+
+/** Closing the menu ends every message but the ready file, its expiry and the copy confirmation, which ends by itself (T8). */
+export function closeMessages(store: Store<TableCsvState>): void {
+  update(store, (state) => ({
+    copy: state.copy.kind === 'refused' ? IDLE : state.copy,
+    exporting: state.exporting.kind === 'refused' || state.exporting.kind === 'failed' ? IDLE : state.exporting,
+  }));
+}
+
+interface Deps {
+  readonly state: ClientState;
+  readonly client: ApiClient;
+  readonly banner: BannerController;
+  readonly sourceName: string;
+  readonly writeText?: (text: string) => Promise<void>;
+  readonly save?: typeof saveFile;
+}
+
+const clipboardWrite = (text: string): Promise<void> => navigator.clipboard.writeText(text);
+
+/** The actions of the menu's copy and export, over the table as it is listed now. */
+export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
+  const { state, client, banner, sourceName } = deps;
+  const store = tableCsvStore(state);
+  const csv = useStoreSelector(store, (held) => held);
+  const menuOpen = useStoreSelector(state.presentation.view, (view) => view.tableColumnsOpen);
+  const write = deps.writeText ?? clipboardWrite;
+  const save = deps.save ?? saveFile;
+
+  const copy = useCallback(async () => {
+    if (listed === undefined) return;
+    const made = tableCopyOf(listed);
+    try {
+      await write(made.text);
+    } catch {
+      update(store, (held) => ({ copy: { kind: 'refused' }, ...say(held, CSV_WORDS.copyRefused) }));
+      return;
+    }
+    const copied: CopyState = { kind: 'copied', rows: made.rows, of: listed.shownRows, columns: made.columns };
+    update(store, (held) => ({ copy: copied, ...say(held, copiedText(made.rows, listed.shownRows, made.columns)) }));
+    setTimeout(() => update(store, (held) => (held.copy === copied ? { copy: IDLE } : {})), COPIED_FOR_MS);
+  }, [listed, store, write]);
+
+  const send = useCallback(async () => {
+    const investigationId = state.investigation.getState().id;
+    if (listed === undefined || investigationId === null) return;
+    const { request, sent } = tableExportRequestOf(listed, state.mask.getState());
+    const rows = request.rows.length;
+    const loaded = listed.shownRows;
+    const key = store.getState().key;
+    update(store, () => ({ exporting: { kind: 'exporting', rows }, ready: undefined, lastTab: listed.tab, exportOnOpen: false }));
+    const made = await client.createExport(investigationId, request, key);
+    if (store.getState().investigationId !== investigationId) return;
+    if (!made.ok) {
+      update(store, (held) => {
+        const failed = exportFailureOf(made.failure, sent, sourceName);
+        return { exporting: failed, key: keyAfter(made.failure, key), ...say(held, failed.kind === 'refused' || failed.kind === 'failed' ? failed.sentence : '') };
+      });
+      return;
+    }
+    if (!('id' in made.value)) return;
+    const ready: ReadyFile = { id: made.value.id, expiresAt: Date.parse(made.value.expiresAt) };
+    update(store, (held) => ({ exporting: { kind: 'ready', rows, loaded }, ready, key: newExportKey(), ...say(held, state.presentation.view.getState().tableColumnsOpen ? readyText(rows, loaded) : CSV_WORDS.readyClosed) }));
+  }, [listed, state, store, client, sourceName]);
+
+  const startExport = useCallback(() => {
+    update(store, () => ({ key: newExportKey() }));
+    void send();
+  }, [store, send]);
+
+  const exportAgain = useCallback(() => {
+    update(store, () => ({ exportOnOpen: true }));
+    state.presentation.setTableOpen(true);
+    state.presentation.setTableTab(store.getState().lastTab);
+    state.presentation.setTableColumnsOpen(true);
+  }, [state, store]);
+
+  const download = useCallback(async () => {
+    const ready = store.getState().ready;
+    if (ready === undefined) return;
+    const file = await client.downloadExport(ready.id);
+    if (file.ok) {
+      save(file.value);
+      return;
+    }
+    const { failure } = file;
+    const reason = 'details' in failure ? failure.details?.reason : undefined;
+    if (failure.code === 'ACCESS_DENIED' && reason === 'export-source-changed') {
+      update(store, () => ({ exporting: IDLE, ready: undefined }));
+      showDownloadSourceChanged(banner);
+      return;
+    }
+    if (failure.code === 'ACCESS_DENIED') {
+      update(store, () => ({ exporting: IDLE, ready: undefined }));
+      showDownloadRefused(banner, exportAgain);
+      return;
+    }
+    if (failure.code === 'NOT_FOUND') {
+      update(store, (held) => ({ exporting: { kind: 'expired' }, ready: undefined, ...say(held, CSV_WORDS.expired) }));
+      return;
+    }
+    update(store, (held) => ({ exporting: exportFailureOf(failure, { tab: held.lastTab, entities: 0, relationships: 0, aggregated: 0, supportingRelationships: 0, supportingAggregates: 0, computed: [] }, sourceName) }));
+  }, [store, client, save, banner, exportAgain, sourceName]);
+
+  // Export again opened the menu: export what is listed now, once
+  useEffect(() => {
+    if (menuOpen && csv.exportOnOpen && listed !== undefined && listed.tab === csv.lastTab) startExport();
+  }, [menuOpen, csv.exportOnOpen, csv.lastTab, listed, startExport]);
+
+  return { csv, copy, startExport, retry: send, download };
+}
+
+/** Keeps the store true to the investigation: another investigation starts afresh, the mask switched on drops a file that may be less masked than the table (G8), and a file that expires says so. */
+export function useTableCsvLifecycle(state: ClientState, now: () => number = Date.now): void {
+  const store = tableCsvStore(state);
+  const investigationId = useStoreSelector(state.investigation, (held) => held.id);
+  const masked = useStoreSelector(state.mask, (held) => held);
+  const ready = useStoreSelector(store, (held) => held.ready);
+  useEffect(() => {
+    if (store.getState().investigationId !== investigationId) store.setState(initial(investigationId));
+  }, [store, investigationId]);
+  useEffect(() => {
+    if (masked) update(store, (held) => (held.ready === undefined && held.exporting.kind !== 'expired' ? {} : { exporting: IDLE, ready: undefined }));
+  }, [store, masked]);
+  useEffect(() => {
+    if (ready === undefined) return undefined;
+    const expire = (): void => update(store, (held) => (held.ready === ready ? { exporting: { kind: 'expired' }, ready: undefined } : {}));
+    const left = ready.expiresAt - now();
+    if (left <= 0) {
+      expire();
+      return undefined;
+    }
+    const timer = setTimeout(expire, left);
+    return () => clearTimeout(timer);
+  }, [store, ready, now]);
+}

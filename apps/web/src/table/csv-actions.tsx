@@ -35,9 +35,9 @@ interface CsvActionsProps {
 }
 
 /** An action that cannot be used stays in the Tab order and reads its reason, so it is marked rather than disabled (T8s, rule 3). */
-function ActionButton({ label, icon, unusable, describedBy, onPress, buttonRef }: { readonly label: string; readonly icon: 'copy' | 'download'; readonly unusable: boolean; readonly describedBy?: string; readonly onPress: () => void; readonly buttonRef?: Ref<HTMLButtonElement> }) {
+function ActionButton({ label, icon, unusable, describedBy, onPress }: { readonly label: string; readonly icon: 'copy' | 'download'; readonly unusable: boolean; readonly describedBy?: string; readonly onPress: () => void }) {
   return (
-    <button type="button" ref={buttonRef} className="table-csv-action" aria-disabled={unusable ? true : undefined} aria-describedby={describedBy} onClick={unusable ? undefined : onPress}>
+    <button type="button" className="table-csv-action" aria-disabled={unusable ? true : undefined} aria-describedby={describedBy} onClick={unusable ? undefined : onPress}>
       <span className={`icon icon-${icon}`} aria-hidden="true" />
       {label}
     </button>
@@ -118,15 +118,19 @@ export function CsvActions(props: CsvActionsProps) {
           <p>{CSV_WORDS.copyRefused}</p>
         </div>
       ) : null}
-      {exporting.kind === 'exporting' ? (
-        // the row stays the same button while it runs, so focus that Try again returns to it keeps its place
-        <button type="button" ref={props.exportRef} className="table-csv-action" data-busy="" aria-disabled="true">
-          <span className="table-csv-spinner" aria-hidden="true" />
-          {exportingText(exporting.rows)}
-        </button>
-      ) : (
-        <ActionButton label={CSV_WORDS.export} icon="download" unusable={blocked.viewer || blocked.noRows} {...(reason === undefined ? {} : { describedBy: reasonId })} onPress={props.onExport} {...(props.exportRef === undefined ? {} : { buttonRef: props.exportRef })} />
-      )}
+      {/* one button through every state, so the focus it holds stays when an export starts or ends */}
+      <button
+        type="button"
+        ref={props.exportRef}
+        className="table-csv-action"
+        data-busy={exporting.kind === 'exporting' ? '' : undefined}
+        aria-disabled={exporting.kind === 'exporting' || blocked.viewer || blocked.noRows ? true : undefined}
+        aria-describedby={reason === undefined || exporting.kind === 'exporting' ? undefined : reasonId}
+        onClick={exporting.kind === 'exporting' || blocked.viewer || blocked.noRows ? undefined : props.onExport}
+      >
+        {exporting.kind === 'exporting' ? <span className="table-csv-spinner" aria-hidden="true" /> : <span className="icon icon-download" aria-hidden="true" />}
+        {exporting.kind === 'exporting' ? exportingText(exporting.rows) : CSV_WORDS.export}
+      </button>
       {reason === undefined ? null : (
         <p id={reasonId} className="table-csv-note">
           {reason}
