@@ -243,4 +243,46 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       vi.unstubAllGlobals();
     });
   });
+
+  describe('a name too long for the menu', () => {
+    const cut = (selector: string): void => {
+      for (const part of document.querySelectorAll(selector)) {
+        Object.defineProperty(part, 'scrollWidth', { configurable: true, value: 300 });
+        Object.defineProperty(part, 'clientWidth', { configurable: true, value: 200 });
+      }
+    };
+    const tip = (): string | undefined => document.querySelector('.menu-name-tip')?.textContent ?? undefined;
+
+    it('shows the whole header and the whole item in a tip on hover, and nothing for a name that fits', async () => {
+      await workspace(pack);
+      tab(/^Relationships/);
+      await menuAt(0);
+      fireEvent.mouseOver(item(/\(From\)/));
+      expect(tip()).toBeUndefined();
+      cut('.menu-label-head, .menu-header-title');
+      fireEvent.mouseOver(item(/\(From\)/));
+      expect(tip()).toBe('Open Title a (From)');
+      fireEvent.mouseOver(document.querySelector('.menu-header-title') as HTMLElement);
+      expect(tip()).toBe('link-a');
+      fireEvent.mouseLeave(document.querySelector('.context-menu') as HTMLElement);
+      expect(tip()).toBeUndefined();
+    });
+
+    it('shows it after a keyboard open while the first item has the focus, and not after a pointer open', async () => {
+      await workspace(pack);
+      await menuAt(0);
+      cut('.menu-label, .menu-header-title');
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowDown' });
+      expect(tip()).toBeUndefined();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      fireEvent.keyDown(row(0), { key: 'F10', shiftKey: true });
+      await frames();
+      cut('.menu-label, .menu-header-title');
+      act(() => (document.activeElement as HTMLElement).blur());
+      act(() => (menu().querySelector('[role="menuitem"]') as HTMLElement).focus());
+      expect(tip()).toBe('Show relationships');
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowDown' });
+      expect(tip()).toBeUndefined();
+    });
+  });
 });

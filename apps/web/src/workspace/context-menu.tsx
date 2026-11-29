@@ -15,6 +15,7 @@ import { stateOf, useMenuItems, type MenuContext, type RegisteredMenuItem } from
 import { useSelectionActionsWhenProvided } from './selection-actions.js';
 import { rowMenuItems, rowMenuTargets } from '../table/row-menu-items.js';
 import { Submenu } from './menu-submenu.js';
+import { MenuNameTip, useKeyboardLast } from './menu-name-tip.js';
 
 const CANVAS_MENU_NAME = 'Canvas';
 const SUBMENU_STOPS = 'button:not([disabled]), [tabindex="0"]';
@@ -59,6 +60,8 @@ export function ContextMenu() {
   const targetGone = open !== undefined && open.key !== undefined && !drawnKeys(graph).has(open.key);
   const shown = targetGone ? undefined : open;
   const root = useRef<HTMLDivElement>(null);
+  const keyboardLast = useKeyboardLast();
+  const openedByKeyboard = useMemo(() => open !== undefined && keyboardLast.current, [open, keyboardLast]);
   const returnTo = useRef<HTMLElement | null>(null);
   const focusedFor = useRef<OpenMenu | undefined>(undefined);
   const [placement, setPlacement] = useState<Placement | undefined>(undefined);
@@ -294,7 +297,7 @@ export function ContextMenu() {
                 {item.kept === undefined ? (
                   <span className="menu-label">{labelOf(item)}</span>
                 ) : (
-                  <span className="menu-label menu-label-split" title={labelOf(item)}>
+                  <span className="menu-label menu-label-split">
                     <span className="menu-label-head">{labelOf(item).slice(0, -item.kept.length)}</span>
                     <span className="menu-label-kept">{item.kept}</span>
                   </span>
@@ -318,6 +321,7 @@ export function ContextMenu() {
           </>
         )}
       </div>
+      {targets === undefined || !placed ? null : <MenuNameTip key={`${shown.key} ${shown.x} ${shown.y}`} menu={root} keyboard={openedByKeyboard} />}
       {activeSubmenu === undefined ? null : (
         <Submenu item={activeSubmenu.item} row={activeSubmenu.row} takeFocus={activeSubmenu.takeFocus} ring={activeSubmenu.ring} context={contextNow()} close={() => setSubmenuOpen(undefined)} closeAll={() => closeMenu(true)} />
       )}

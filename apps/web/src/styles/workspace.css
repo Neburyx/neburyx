@@ -524,6 +524,7 @@
 .context-menu-table-entity .menu-header-title,
 .context-menu-table-relationship .menu-header-title {
   overflow: hidden;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-weight: var(--font-weight-medium);
   line-height: var(--table-line-height);
@@ -990,6 +991,19 @@
   color: var(--color-caution-text);
   line-height: var(--table-line-height);
   transform: translateX(-50%);
+}
+
+.menu-name-tip {
+  position: absolute;
+  box-sizing: border-box;
+  padding: var(--space-5) var(--space-10);
+  border-radius: var(--radius-small);
+  background: var(--color-text);
+  box-shadow: var(--table-row-menu-shadow);
+  color: var(--color-surface);
+  font-size: var(--font-size-small);
+  line-height: var(--table-line-height);
+  white-space: nowrap;
 }
 
 .menu-foot {
