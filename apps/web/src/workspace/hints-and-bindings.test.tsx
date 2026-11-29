@@ -133,7 +133,7 @@ describe('pressing the keys of a hint runs its command', () => {
       }
     }
     expect(log.sort()).toEqual(registered.filter(alone).map((entry) => entry.id).sort());
-    expect(log.length).toBeGreaterThanOrEqual(12);
+    expect(log.length).toBeGreaterThanOrEqual(11);
   });
 });
 

@@ -1,3 +1,4 @@
+import type { SourceProfile } from '@neburyx/contracts';
 import { createContext, useContext, type ReactNode } from 'react';
 import type { CanvasCommands } from '../canvas/canvas-commands.js';
 import type { ClientState } from '../state/client-state.js';
@@ -17,6 +18,8 @@ export interface KeyContext {
   readonly canvas: CanvasCommands | undefined;
   /** What expanding a node needs; absent where the app is drawn without expansions. */
   readonly expansion?: ExpansionControls | undefined;
+  /** The profile of the bound source, once it has been read. */
+  readonly profile?: SourceProfile | undefined;
   /** The key press that runs the binding; absent when a command is run some other way. */
   readonly event?: KeyboardEvent | undefined;
 }

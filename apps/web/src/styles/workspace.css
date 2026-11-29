@@ -692,6 +692,13 @@
   background: none;
 }
 
+/* in the table's menus a disabled item is grey, and its key keeps its own colour */
+.context-menu.context-menu-table-entity .menu-row-disabled,
+.context-menu.context-menu-table-relationship .menu-row-disabled {
+  color: var(--color-menu-disabled);
+  opacity: 1;
+}
+
 .context-menu .menu-row:hover,
 .context-submenu .menu-row:hover,
 .context-menu .menu-row:focus-visible,

@@ -134,7 +134,7 @@ describe('Pin position by the P key', () => {
     const registry = createKeyBindingRegistry('mac');
     registerBuiltInKeyBindings(registry);
     const labels = [...registry.view.getState()].filter((binding) => binding.group === 'actions').map((binding) => binding.label);
-    expect(labels).toEqual(['Pin position', 'Hide']);
+    expect(labels).toEqual(['Pin position', 'Hide', 'Copy IDs']);
   });
 });
 

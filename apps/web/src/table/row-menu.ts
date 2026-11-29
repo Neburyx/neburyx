@@ -1,4 +1,5 @@
 import { MENU_GROUP, MENU_ORDER, type MenuContext, type MenuRegistry } from '../workspace/menu-registry.js';
+import { COPY_IDS_BINDING } from '../workspace/built-in-key-bindings.js';
 import { copySelectionIds, copyStatusText } from '../workspace/copy-selection-ids.js';
 import { endMark, inspectName, openEnd, TABLE_COPY } from './copy.js';
 import { COPY_ONE, COPY_SEVERAL } from './row-menu-items.js';
@@ -19,8 +20,8 @@ export function registerRowMenus(menus: MenuRegistry, commands: TableCommands): 
     void copySelectionIds(state.visibleGraph(), selection, profile, state.mask.getState()).then((status) => steps?.say(copyStatusText(status)));
   };
   for (const kind of ['table-entity', 'table-relationship'] as const) {
-    menus.register(kind, { id: COPY_ONE, label: TABLE_COPY.copyId, icon: null, group: MENU_GROUP[kind].inspect, order: MENU_ORDER[kind].inspect + 10, run: copy });
-    menus.register(kind, { id: COPY_SEVERAL, label: TABLE_COPY.copyIds, icon: null, group: MENU_GROUP[kind].inspect, order: MENU_ORDER[kind].inspect + 20, run: copy });
+    menus.register(kind, { id: COPY_ONE, label: TABLE_COPY.copyId, binding: COPY_IDS_BINDING, icon: null, group: MENU_GROUP[kind].inspect, order: MENU_ORDER[kind].inspect + 10, run: copy });
+    menus.register(kind, { id: COPY_SEVERAL, label: TABLE_COPY.copyIds, binding: COPY_IDS_BINDING, icon: null, group: MENU_GROUP[kind].inspect, order: MENU_ORDER[kind].inspect + 20, run: copy });
   }
   for (const [id, side, end, order] of [['open-from', 'From', 'from', MENU_ORDER['table-relationship'].openFrom], ['open-to', 'To', 'to', MENU_ORDER['table-relationship'].openTo]] as const) {
     menus.register('table-relationship', {

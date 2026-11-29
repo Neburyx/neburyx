@@ -45,7 +45,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       await workspace(pack);
       await menuAt(0);
       expect(screen.getByRole('menu', { name: 'Title a' })).toBeTruthy();
-      expect(reads()).toEqual(['Show relationships', '—', 'Inspect↵', '—', 'ExpandE', 'Find paths between', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy ID']);
+      expect(reads()).toEqual(['Show relationships', '—', 'Inspect↵', '—', 'ExpandE', 'Find paths between', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy ID⌘C']);
     });
 
     it('offers several the selection’s menu: how many, Inspect of the row pressed by name, then the actions', async () => {
@@ -53,14 +53,14 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       press(state, (current) => current.presentation.select([keys[0] ?? '', keys[1] ?? '']));
       await menuAt(1);
       expect(screen.getByRole('menu', { name: '2 selected' })).toBeTruthy();
-      expect(reads()).toEqual(['Inspect Title b↵', '—', 'Expand', 'Find paths between', 'Compare', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy IDs']);
+      expect(reads()).toEqual(['Inspect Title b↵', '—', 'Expand', 'Find paths between', 'Compare', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy IDs⌘C']);
     });
 
     it('lists the same menu for a mixed selection, without Compare', async () => {
       const { state, keys, linkKeys } = await workspace(pack);
       press(state, (current) => current.presentation.select([keys[0] ?? '', linkKeys[0] ?? '']));
       await menuAt(0);
-      expect(reads()).toEqual(['Inspect Title a↵', '—', 'Expand', 'Find paths between', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy IDs']);
+      expect(reads()).toEqual(['Inspect Title a↵', '—', 'Expand', 'Find paths between', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy IDs⌘C']);
     });
 
     it('names a row’s menu about itself alone when the selection does not hold it', async () => {
@@ -75,7 +75,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       const { menus } = await workspace(pack);
       tab(/^Relationships/);
       await menuAt(0);
-      expect(reads()).toEqual(['Open Title a (From)', 'Open Title b (To)', '—', 'Inspect↵', '—', 'Why is this relationship here?', 'View supporting records', '—', 'Find paths between endpoints', '—', 'Copy ID']);
+      expect(reads()).toEqual(['Open Title a (From)', 'Open Title b (To)', '—', 'Inspect↵', '—', 'Why is this relationship here?', 'View supporting records', '—', 'Find paths between endpoints', '—', 'Copy ID⌘C']);
       // the canvas keeps its own Enter on the item
       expect(menus.view.getState().get('relationship')?.find((entry) => entry.id === 'why-this-relationship')?.hint).toBe('↵');
     });
@@ -86,7 +86,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       act(() => void menus.register('relationship', { id: 'added', label: 'Added to the canvas', icon: null, group: 40, order: 5, run: () => undefined }));
       act(() => void menus.register('relationship', { id: 'stand', label: 'A stand-in', icon: null, group: 40, order: 6, devOnly: true, run: () => undefined }));
       await menuAt(0);
-      expect(reads().slice(-2)).toEqual(['Added to the canvas', 'Copy ID']);
+      expect(reads().slice(-2)).toEqual(['Added to the canvas', 'Copy ID⌘C']);
       expect(reads()).not.toContain('A stand-in');
     });
   });

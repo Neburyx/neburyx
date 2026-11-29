@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
+import { useProfileWhenProvided } from '../canvas/profile-context.js';
 import { useClientState } from '../state/context.js';
 import { useExpansionControls } from './expand-context.js';
 import { useKeyBindingRegistry, type KeyBindingRegistry, type KeyContext, type KeyScope } from './key-binding-registry.js';
@@ -59,8 +60,11 @@ export function useKeyHandler(): void {
   const controls = useExpansionControls();
   const expansion = useRef(controls);
   expansion.current = controls;
+  const read = useProfileWhenProvided();
+  const profile = useRef(read);
+  profile.current = read;
   useEffect(() => {
-    const listener = createKeyListener(registry, () => ({ state, canvas, expansion: expansion.current }));
+    const listener = createKeyListener(registry, () => ({ state, canvas, expansion: expansion.current, profile: profile.current }));
     document.addEventListener('keydown', listener);
     return () => document.removeEventListener('keydown', listener);
   }, [registry, state, canvas]);

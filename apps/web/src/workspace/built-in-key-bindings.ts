@@ -10,6 +10,8 @@ import { lineSelected } from '../groups/group-words.js';
 import { drawnKeys } from '../state/loaded-graph.js';
 import { isEdgeKey } from '../state/keys.js';
 import type { PointerTool } from '../state/presentation-state.js';
+import { copySelectionIds, copyStatusText } from './copy-selection-ids.js';
+import { KEY_SCOPE_ATTRIBUTE } from './key-binding-handler.js';
 import type { KeyBindingRegistry, KeyContext } from './key-binding-registry.js';
 
 const TOOLS: readonly { readonly tool: PointerTool; readonly keys: string; readonly label: string; readonly order: number }[] = [
@@ -23,6 +25,17 @@ const SELECTION: readonly { readonly id: SelectionCommandId; readonly keys: stri
   { id: 'invert-selection', keys: 'mod+shift+i', label: 'Invert selection', order: 20 },
   { id: 'clear-selection', keys: 'escape', label: 'Clear', order: 30 },
 ];
+
+export const COPY_IDS_BINDING = 'copy-ids';
+
+/** Whether the key press is on the drawing or in the table's grid, where the selected items are what a copy means. */
+const onItems = (target: EventTarget | null | undefined): boolean => target instanceof Element && target.closest(`[${KEY_SCOPE_ATTRIBUTE}="canvas"], [role="grid"]`) !== null;
+
+/** The selected items that are drawn. */
+const selectedItems = (state: KeyContext['state']): string[] => {
+  const drawn = drawnKeys(state.visibleGraph());
+  return [...state.presentation.view.getState().selection].filter((key) => drawn.has(key));
+};
 
 /** The keys of the entities in a selection. */
 const selectedNodes = (selection: ReadonlySet<string>): string[] => [...selection].filter((key) => !isEdgeKey(key));
@@ -181,6 +194,19 @@ export function registerBuiltInKeyBindings(registry: KeyBindingRegistry, schedul
       scope: 'workspace',
       when: ({ state }) => state.presentation.view.getState().openMenu === undefined && selectedEntities(state).length > 0,
       run: ({ state }) => hideEntities(state, selectedEntities(state)),
+    }),
+    // the browser's own copy is left to it with text selected, and anywhere but on the canvas and in the table's grid
+    registry.register({
+      id: COPY_IDS_BINDING,
+      keys: ['mod+c'],
+      label: 'Copy IDs',
+      group: 'actions',
+      order: 30,
+      scope: 'workspace',
+      when: ({ state, event }) => state.presentation.view.getState().openMenu === undefined && (window.getSelection()?.toString() ?? '') === '' && onItems(event?.target) && selectedItems(state).length > 0,
+      run: ({ state, profile }) => {
+        void copySelectionIds(state.visibleGraph(), selectedItems(state), profile, state.mask.getState()).then((status) => state.presentation.announceMove(copyStatusText(status)));
+      },
     }),
     registry.register({
       id: 'shortcuts',
