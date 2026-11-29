@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useProfile } from '../canvas/profile-context.js';
 import { panelId, tabId, TabList } from '../patterns/builder/tabs.js';
 import { useClientState, useLoadedGraph } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
-import { entitiesTab, noRelationshipOf, relationshipsTab, selectionStatus, TABLE_COPY } from './copy.js';
+import { entitiesTab, noRelationshipOf, relationshipsTab, selectionStatus, sortedAnnouncement, TABLE_COPY } from './copy.js';
+import { nextSort } from './sort-keys.js';
 import { useBoundSourceName } from '../shell/use-current-source.js';
 import { shownColumns } from './columns.js';
 import { ColumnsMenu } from './columns-menu.js';
@@ -37,6 +38,8 @@ function OpenDrawer() {
   const choices = useStoreSelector(state.presentation.view, (current) => current.tableColumns);
   const menuOpen = useStoreSelector(state.presentation.view, (current) => current.tableColumnsOpen);
   const compact = useStoreSelector(state.presentation.view, (current) => current.tableDensity === 'compact');
+  const sorts = useStoreSelector(state.presentation.view, (current) => current.tableSort);
+  const [sortSaid, setSortSaid] = useState('');
   const profile = useProfile();
   const scroller = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLElement>(null);
@@ -95,6 +98,13 @@ function OpenDrawer() {
     const [about] = selection;
     if (about !== undefined) showRow.current?.(about)?.focus();
   };
+  // a sort is chosen at a heading, which stays in the fixed heading row with the focus, so the list shows the first row of the new order
+  const sortBy = (column: string, name: string): void => {
+    const next = nextSort(sorts[tab], column);
+    state.presentation.setTableSort(tab, next);
+    setSortSaid(sortedAnnouncement(name, next?.direction));
+    if (scroller.current !== null) scroller.current.scrollTop = 0;
+  };
   const close = (): void => {
     state.presentation.setTableOpen(false);
     focusTableToggle();
@@ -116,12 +126,16 @@ function OpenDrawer() {
       <p className="visually-hidden table-note" role="status">
         {note.said}
       </p>
+      {/* the sort's own status, apart from the selection's, so neither cuts the other off */}
+      <p className="visually-hidden table-sort-status" role="status">
+        {sortSaid}
+      </p>
       {/* each tab has a scroller of its own, so neither takes the other's scroll position */}
       <div key={tab} role="tabpanel" id={panelId(TABS, tab)} aria-labelledby={tabId(TABS, tab)} className="table-body" ref={scroller} tabIndex={-1} data-sideways={sideways ? '' : undefined}>
         <ShowRowContext value={showRow}>
           <RowNoteContext value={note.say}>
             {tab === 'entities' ? (
-              <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} shown={entityShown} compact={compact} context={entityContext} />
+              <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} shown={entityShown} compact={compact} context={entityContext} sort={sorts.entities} onSort={sortBy} />
             ) : (
               <RelationshipTable rows={phase.kind === 'ready' ? drill.listed : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} shown={relationshipShown} compact={compact} context={relationshipContext} />
             )}

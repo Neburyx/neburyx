@@ -50,6 +50,19 @@ export type TableTab = 'entities' | 'relationships';
 
 export type TableDensity = 'comfortable' | 'compact';
 
+export type SortDirection = 'ascending' | 'descending';
+
+/** The sort of one column of a tab of the table, by the column's ID. */
+export interface TableSort {
+  readonly column: string;
+  readonly direction: SortDirection;
+}
+
+/** Each tab's sort; a tab without one lists its rows in the loaded order. */
+type TableSorts = Readonly<Record<TableTab, TableSort | undefined>>;
+
+const NO_TABLE_SORTS: TableSorts = { entities: undefined, relationships: undefined };
+
 /** The Relationships tab narrowed to the relationships of one entity. `name` is the entity's title as last shown, with the mask setting it was read under; `gone` says the entity stopped being shown, and `told` that this was said. */
 export interface TableDrill {
   readonly entity: string;
@@ -206,6 +219,8 @@ export interface PresentationState {
   readonly tableDensity: TableDensity;
   /** Not saved with a view, kept while the drawer is closed, and dropped when another investigation or source takes the place. */
   readonly tableDrill: TableDrill | undefined;
+  /** Not saved with a view or the draft, kept while the drawer is closed, and dropped when another investigation or source takes the place. */
+  readonly tableSort: TableSorts;
   /** The Search panel is open, and which of its tabs was last used. Not saved with a view, and kept when another source is bound. */
   readonly searchOpen: boolean;
   readonly searchTab: SearchTab;
@@ -287,6 +302,7 @@ export const INITIAL_PRESENTATION: PresentationState = {
   tableColumns: { entities: {}, relationships: {} },
   tableDensity: 'comfortable',
   tableDrill: undefined,
+  tableSort: NO_TABLE_SORTS,
   searchOpen: false,
   searchTab: 'canvas',
   searchFocus: 0,
@@ -380,6 +396,7 @@ export interface PresentationActions {
   setTableColumn(tab: TableTab, column: string, shown: boolean): void;
   setTableDensity(density: TableDensity): void;
   setTableDrill(drill: TableDrill | undefined): void;
+  setTableSort(tab: TableTab, sort: TableSort | undefined): void;
   setSearchOpen(open: boolean): void;
   setSearchTab(tab: SearchTab): void;
   /** Opens the Search panel, or asks an open one to focus its box again. */
@@ -762,6 +779,11 @@ export function createPresentationStore(known: KnownElements): PresentationStore
     setTableDrill(tableDrill) {
       store.setState({ ...store.getState(), tableDrill });
     },
+    setTableSort(tab, sort) {
+      const current = store.getState().tableSort;
+      if (current[tab] === sort) return;
+      store.setState({ ...store.getState(), tableSort: { ...current, [tab]: sort } });
+    },
     setTableDensity(tableDensity) {
       if (store.getState().tableDensity === tableDensity) return;
       store.setState({ ...store.getState(), tableDensity });
@@ -870,7 +892,7 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       return { layout, layoutDirection, physics, selection, positions, pins, hidden, groups, typeFilter, neighborhoodFocus, focusReturn, viewport };
     },
     restore(snapshot) {
-      store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false, tableDrill: undefined });
+      store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false, tableDrill: undefined, tableSort: NO_TABLE_SORTS });
     },
     reset() {
       const { tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, mappedTypes } = store.getState();

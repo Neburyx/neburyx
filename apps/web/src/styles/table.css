@@ -155,6 +155,22 @@
   line-height: var(--table-head-cell-height);
 }
 
+.table-sort {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+.table-sort-mark {
+  margin-left: var(--space-6);
+  color: var(--color-accent);
+  font-weight: var(--font-weight-semibold);
+}
+
 .table-row:focus-visible {
   border-radius: var(--table-chip-radius);
   outline: var(--border-width-thick) solid var(--color-accent);

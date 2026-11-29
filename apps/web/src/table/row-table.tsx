@@ -2,6 +2,8 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEve
 import { flushSync } from 'react-dom';
 import { gridColumns, type ColumnSpec } from './columns.js';
 import { Heading } from './heading.js';
+import type { SortKey } from './sort-keys.js';
+import type { TableSort } from '../state/presentation-state.js';
 import { HEADING_ROW } from './grid-keys.js';
 import { ShowRowContext } from './row-openers.js';
 import { COMPACT_ROW_HEIGHT, ROW_HEIGHT, rowWindow, scrollShowing, UNMEASURED_HEIGHT } from './row-window.js';
@@ -19,6 +21,8 @@ export interface Column<Row> {
   /** The column that names the row. */
   readonly names?: true;
   readonly cell: (row: Row) => ReactNode;
+  /** What the column orders its rows by; absent for a column that does not sort. */
+  readonly sortKey?: (row: Row) => SortKey;
 }
 
 export interface TableProps<Row extends { readonly key: string }> {
@@ -34,6 +38,9 @@ export interface TableProps<Row extends { readonly key: string }> {
   readonly scroller: RefObject<HTMLElement | null>;
   /** Absent where rows cannot be selected. */
   readonly marks?: RowMarks;
+  /** The tab's sort, and what a press on a sortable heading does with the column's ID and name; absent where the table does not sort. */
+  readonly sort?: TableSort | undefined;
+  readonly onSort?: ((column: string, name: string) => void) | undefined;
 }
 
 function useViewport(scroller: RefObject<HTMLElement | null>): { readonly scrollTop: number; readonly height: number } {
@@ -68,7 +75,7 @@ function holdTextSelection(event: MouseEvent<HTMLElement>): void {
   place.focus({ preventScroll: true });
 }
 
-export function RowTable<Row extends { readonly key: string }>({ label, layout, columns: every, inspect, shown, compact, rows, scroller, marks }: TableProps<Row>) {
+export function RowTable<Row extends { readonly key: string }>({ label, layout, columns: every, inspect, shown, compact, rows, scroller, marks, sort, onSort }: TableProps<Row>) {
   const rowHeight = compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
   const columns = [...shown.flatMap((spec) => every.filter((column) => column.id === spec.id)), inspect];
   const { scrollTop, height } = useViewport(scroller);
@@ -106,7 +113,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
       <div role="rowgroup" className="table-head">
         <div role="row" aria-rowindex={1} className="table-row table-row-head">
           {columns.map((column, at) => (
-            <Heading key={column.id} tip={column.tip} className={cellClass(column)} label={column.headerName} heading={at} colIndex={at + 1} tabIndex={stop(HEADING_ROW, at)} onFocus={() => focus.hold({ row: HEADING_ROW, column: at })}>
+            <Heading key={column.id} tip={column.tip} className={cellClass(column)} label={column.headerName} heading={at} colIndex={at + 1} tabIndex={stop(HEADING_ROW, at)} onFocus={() => focus.hold({ row: HEADING_ROW, column: at })} sort={column.sortKey === undefined || onSort === undefined ? undefined : { direction: sort?.column === column.id ? sort.direction : undefined, onSort: () => onSort(column.id, column.headerName ?? column.header) }}>
               {column.header}
             </Heading>
           ))}

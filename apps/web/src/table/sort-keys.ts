@@ -1,7 +1,8 @@
 import { compareNumbers, FILTER_KINDS, momentKey, type FilterKind, type GraphProperty } from '@neburyx/contracts';
+import type { SortDirection, TableSort } from '../state/presentation-state.js';
 
 /** Why a cell holds no value to order by. Blank cells stand after the values, in this order, whichever way the column is sorted. */
-export const BLANKS = ['empty', 'unavailable', 'notMapped', 'masked'] as const;
+const BLANKS = ['empty', 'unavailable', 'notMapped', 'masked'] as const;
 export type Blank = (typeof BLANKS)[number];
 
 /** What one cell is ordered by: a value of the column's kind with the text the table shows for it, a value that is several such values in turn, or the reason it has none. */
@@ -10,7 +11,6 @@ export type SortKey =
   | { readonly kind: FilterKind; readonly value: unknown; readonly text: string; readonly literal?: true }
   | { readonly parts: readonly SortKey[] };
 
-export type SortDirection = 'ascending' | 'descending';
 
 export const blankKey = (blank: Blank): SortKey => ({ blank });
 
@@ -142,13 +142,19 @@ export function propertySortKind(declared: readonly (string | undefined)[], prop
 const FILTER_KIND_SET: ReadonlySet<string> = new Set(FILTER_KINDS);
 const isFilterKind = (value: unknown): value is FilterKind => typeof value === 'string' && FILTER_KIND_SET.has(value);
 
-/** The sort of one column, by its ID. */
-export interface ColumnSort {
-  readonly column: string;
-  readonly direction: SortDirection;
+/** The rows in the order of the tab's sort, by the sorted column's key; the loaded order when there is no sort or the column does not sort. */
+export function sortedRows<Row>(rows: readonly Row[], columns: readonly { readonly id: string; readonly sortKey?: ((row: Row) => SortKey) | undefined }[], sort: TableSort | undefined): readonly Row[] {
+  const keyOf = sort === undefined ? undefined : columns.find((column) => column.id === sort.column)?.sortKey;
+  return sort === undefined || keyOf === undefined ? rows : sortRows(rows, keyOf, sort.direction);
+}
+
+/** The sort a press on a column's heading leads to: ascending first, then descending, then none; another column's sort is replaced. */
+export function nextSort(current: TableSort | undefined, column: string): TableSort | undefined {
+  if (current?.column !== column) return { column, direction: 'ascending' };
+  return current.direction === 'ascending' ? { column, direction: 'descending' } : undefined;
 }
 
 /** The sort left once the mask is turned on: a sort on a column of personal data is dropped, since a masked value is never ordered by; any other is kept. */
-export function sortUnderMask(sort: ColumnSort | undefined, masked: boolean, personal: (column: string) => boolean): ColumnSort | undefined {
+export function sortUnderMask(sort: TableSort | undefined, masked: boolean, personal: (column: string) => boolean): TableSort | undefined {
   return sort !== undefined && masked && personal(sort.column) ? undefined : sort;
 }

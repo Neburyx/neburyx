@@ -1,5 +1,14 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import type { SortDirection } from '../state/presentation-state.js';
+
+const MARKS: Readonly<Record<SortDirection, string>> = { ascending: '↑', descending: '↓' };
+
+/** A heading that sorts its column: the direction it is sorted in, if any, and what a press does. */
+interface HeadingSort {
+  readonly direction: SortDirection | undefined;
+  readonly onSort: () => void;
+}
 
 interface Place {
   readonly host: HTMLElement;
@@ -26,11 +35,13 @@ interface Props {
   readonly colIndex: number;
   readonly tabIndex: 0 | -1;
   readonly onFocus: () => void;
+  /** Absent for a column that does not sort. */
+  readonly sort?: HeadingSort | undefined;
   readonly children: ReactNode;
 }
 
 /** A column heading of the table; one with a tip marks it "ⓘ" and shows it on hover and on keyboard focus. */
-export function Heading({ tip, className, label, heading, colIndex, tabIndex, onFocus, children }: Props) {
+export function Heading({ tip, className, label, heading, colIndex, tabIndex, onFocus, sort, children }: Props) {
   const [place, setPlace] = useState<Place | undefined>(undefined);
   const tipId = useId();
   const show = (target: HTMLElement): void => setPlace(tip === undefined ? undefined : placeOf(target));
@@ -54,6 +65,7 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
       className={className}
       aria-label={label}
       aria-colindex={colIndex}
+      aria-sort={sort?.direction}
       aria-describedby={place === undefined ? undefined : tipId}
       data-heading={heading}
       tabIndex={tabIndex}
@@ -65,13 +77,41 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
       onMouseEnter={(event) => show(event.currentTarget)}
       onMouseLeave={hide}
       onKeyDown={(event) => {
+        // a modifier adds nothing: one column is sorted at a time
+        if (sort !== undefined && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) sort.onSort();
+          return;
+        }
         if (event.key === 'Escape' && place !== undefined) {
           event.stopPropagation();
           hide();
         }
       }}
     >
-      {children}
+      {sort === undefined ? (
+        children
+      ) : (
+        <button
+          type="button"
+          tabIndex={-1}
+          className="table-sort"
+          // the heading keeps the focus, as the grid's place, rather than the button inside it
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            self.current?.focus();
+            sort.onSort();
+          }}
+        >
+          {children}
+          {sort.direction === undefined ? null : (
+            <span className="table-sort-mark" aria-hidden="true">
+              {MARKS[sort.direction]}
+            </span>
+          )}
+        </button>
+      )}
       {tip === undefined ? null : <span aria-hidden="true"> ⓘ</span>}
       {place === undefined || tip === undefined
         ? null

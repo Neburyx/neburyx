@@ -9,11 +9,14 @@ import type { EntityRow } from './row-model.js';
 import type { Column } from './row-table.js';
 import { SelectableTable } from './selectable-table.js';
 import { NameLink } from './table-link.js';
+import { blankKey, instantKey, sortedRows, textKey } from './sort-keys.js';
+import type { TableSort } from '../state/presentation-state.js';
+import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { formatNumber } from '../workspace/scope-text.js';
 
 const COLUMNS: readonly Column<EntityRow>[] = [
-  { id: 'entity', header: TABLE_COPY.entity, className: 'table-cell-id', names: true, cell: (row) => <NameLink value={row.title} item={row.key} step="drill" tip={showRelationshipsOf(row.title.text)} /> },
-  { id: 'type', header: TABLE_COPY.type, cell: (row) => row.typeName },
+  { id: 'entity', header: TABLE_COPY.entity, className: 'table-cell-id', names: true, cell: (row) => <NameLink value={row.title} item={row.key} step="drill" tip={showRelationshipsOf(row.title.text)} />, sortKey: (row) => (row.title.masked ? blankKey('masked') : textKey(row.title.text)) },
+  { id: 'type', header: TABLE_COPY.type, cell: (row) => row.typeName, sortKey: (row) => textKey(row.typeName) },
   {
     id: 'keyProperty',
     header: TABLE_COPY.keyProperty,
@@ -27,7 +30,7 @@ const COLUMNS: readonly Column<EntityRow>[] = [
         </Fragment>
       )),
   },
-  { id: 'lastObserved', header: TABLE_COPY.lastObserved, headerName: TABLE_COPY.lastObservedName, tip: COLUMN_COPY.lastObservedTip, className: 'table-cell-time', cell: (row) => <ObservedTime instant={row.lastObserved} /> },
+  { id: 'lastObserved', header: TABLE_COPY.lastObserved, headerName: TABLE_COPY.lastObservedName, tip: COLUMN_COPY.lastObservedTip, className: 'table-cell-time', cell: (row) => <ObservedTime instant={row.lastObserved} />, sortKey: (row) => (row.lastObserved === undefined ? blankKey('empty') : instantKey(row.lastObserved, formatUtcUnzoned(row.lastObserved))) },
 ];
 
 const INSPECT: Column<EntityRow> = { id: 'inspect', header: '', headerName: TABLE_COPY.inspectColumn, className: 'table-cell-inspect', cell: (row) => <InspectButton name={inspectName(row.title.text)} /> };
@@ -64,7 +67,19 @@ function entityColumns(shown: readonly ColumnSpec[], context: EntityColumnsConte
   return [...COLUMNS, ...extra, ...properties];
 }
 
-export function EntityTable({ rows, label, scroller, shown, compact, context }: { readonly rows: readonly EntityRow[]; readonly label: string; readonly scroller: RefObject<HTMLElement | null>; readonly shown: readonly ColumnSpec[]; readonly compact: boolean; readonly context: EntityColumnsContext }) {
+interface EntityTableProps {
+  readonly rows: readonly EntityRow[];
+  readonly label: string;
+  readonly scroller: RefObject<HTMLElement | null>;
+  readonly shown: readonly ColumnSpec[];
+  readonly compact: boolean;
+  readonly context: EntityColumnsContext;
+  readonly sort: TableSort | undefined;
+  readonly onSort: (column: string, name: string) => void;
+}
+
+export function EntityTable({ rows, label, scroller, shown, compact, context, sort, onSort }: EntityTableProps) {
   const columns = useMemo(() => entityColumns(shown, context), [shown, context]);
-  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} />;
+  const ordered = useMemo(() => sortedRows(rows, columns, sort), [rows, columns, sort]);
+  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={ordered} scroller={scroller} sort={sort} onSort={onSort} />;
 }

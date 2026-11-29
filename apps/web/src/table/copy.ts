@@ -1,5 +1,6 @@
 import type { Count } from '@neburyx/contracts';
 import { formatNumber } from '../workspace/scope-text.js';
+import type { SortDirection } from '../state/presentation-state.js';
 
 export const TABLE_COPY = {
   region: 'Table',
@@ -143,3 +144,6 @@ export function goneBar(total: number): AroundName {
 
 export const allListed = (total: number): string => `${total === 1 ? 'The 1' : `All ${formatNumber(total)}`} ${loadedRelationships(total)} listed.`;
 export const noRelationshipOf = (name: string): string => `No loaded relationship of ${name} is shown.`;
+
+/** What the table's own status says when the sort of a tab changes. */
+export const sortedAnnouncement = (column: string, direction: SortDirection | undefined): string => (direction === undefined ? 'Sort removed. Rows are in loaded order.' : `Sorted by ${column}, ${direction}.`);
