@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { placeholderNode } from '../draft/unmapped.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import type { Platform } from '../workspace/key-spec.js';
@@ -45,7 +45,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       await workspace(pack);
       await menuAt(0);
       expect(screen.getByRole('menu', { name: 'Title a' })).toBeTruthy();
-      expect(reads()).toEqual(['Show relationships', '—', 'Inspect↵', '—', 'ExpandE', 'Paths between', 'PinP', 'Hide⌫']);
+      expect(reads()).toEqual(['Show relationships', '—', 'Inspect↵', '—', 'ExpandE', 'Find paths between', 'PinP', 'Hide⌫', '—', 'Copy ID']);
     });
 
     it('offers several the selection’s menu: how many, Inspect of the row pressed by name, then the actions', async () => {
@@ -53,14 +53,14 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       press(state, (current) => current.presentation.select([keys[0] ?? '', keys[1] ?? '']));
       await menuAt(1);
       expect(screen.getByRole('menu', { name: '2 selected' })).toBeTruthy();
-      expect(reads()).toEqual(['Inspect Title b↵', '—', 'Expand', 'Paths between', 'Compare', 'PinP', 'Hide⌫']);
+      expect(reads()).toEqual(['Inspect Title b↵', '—', 'Expand', 'Find paths between', 'Compare', 'PinP', 'Hide⌫', '—', 'Copy IDs']);
     });
 
     it('lists the same menu for a mixed selection, without Compare', async () => {
       const { state, keys, linkKeys } = await workspace(pack);
       press(state, (current) => current.presentation.select([keys[0] ?? '', linkKeys[0] ?? '']));
       await menuAt(0);
-      expect(reads()).toEqual(['Inspect Title a↵', '—', 'Expand', 'Paths between', 'PinP', 'Hide⌫']);
+      expect(reads()).toEqual(['Inspect Title a↵', '—', 'Expand', 'Find paths between', 'PinP', 'Hide⌫', '—', 'Copy IDs']);
     });
 
     it('names a row’s menu about itself alone when the selection does not hold it', async () => {
@@ -75,7 +75,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       const { menus } = await workspace(pack);
       tab(/^Relationships/);
       await menuAt(0);
-      expect(reads()).toEqual(['Open Title a (From)', 'Open Title b (To)', '—', 'Inspect↵', '—', 'Why is this relationship here?', 'View supporting records', '—', 'Find paths between endpoints']);
+      expect(reads()).toEqual(['Open Title a (From)', 'Open Title b (To)', '—', 'Inspect↵', '—', 'Why is this relationship here?', 'View supporting records', '—', 'Find paths between endpoints', '—', 'Copy ID']);
       // the canvas keeps its own Enter on the item
       expect(menus.view.getState().get('relationship')?.find((entry) => entry.id === 'why-this-relationship')?.hint).toBe('↵');
     });
@@ -86,7 +86,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       act(() => void menus.register('relationship', { id: 'added', label: 'Added to the canvas', icon: null, group: 40, order: 5, run: () => undefined }));
       act(() => void menus.register('relationship', { id: 'stand', label: 'A stand-in', icon: null, group: 40, order: 6, devOnly: true, run: () => undefined }));
       await menuAt(0);
-      expect(reads().at(-1)).toBe('Added to the canvas');
+      expect(reads().slice(-2)).toEqual(['Added to the canvas', 'Copy ID']);
       expect(reads()).not.toContain('A stand-in');
     });
   });
@@ -155,6 +155,92 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       await choose(/^Hide/);
       expect([...state.presentation.view.getState().hidden]).toEqual([keys[1]]);
       expect(screen.queryByRole('menu')).toBeNull();
+    });
+  });
+
+  describe('Expand, Find paths between, Compare and the IDs from a row', () => {
+    const outcomeOf = async (name: RegExp, bar: string | RegExp, from: 'row' | 'bar') => {
+      const { state, keys, calls, evidence } = await workspace(pack);
+      press(state, (current) => current.presentation.select([keys[1] ?? '', keys[2] ?? '']));
+      await frames();
+      const before = calls.length;
+      if (from === 'row') {
+        await menuAt(1);
+        await choose(name);
+      } else {
+        fireEvent.click(within(screen.getByRole('toolbar', { name: 'Selection actions' })).getByRole('button', { name: bar }));
+        await frames();
+      }
+      const view = state.presentation.view.getState();
+      const result = { selection: [...view.selection], paths: view.pathsOpen, handover: (view as { pathsHandover?: unknown }).pathsHandover, comparing: screen.queryByRole('complementary', { name: 'Compare' })?.textContent, calls: calls.slice(before), evidence: evidence.target.getState() };
+      document.body.innerHTML = '';
+      return result;
+    };
+
+    it.each([
+      [/^Expand/, 'Expand'],
+      [/^Find paths between/, 'Find paths between'],
+      [/^Compare/, /^Compare/],
+    ])('does what the bar does for %s, and asks the source for the same', async (name, bar) => {
+      expect(await outcomeOf(name, bar, 'row')).toEqual(await outcomeOf(name, bar, 'bar'));
+    });
+
+    it('keeps the menu open over the canvas’s reason where paths need two entities, and says it at the foot', async () => {
+      const { state, keys, linkKeys } = await workspace(pack);
+      press(state, (current) => current.presentation.select([keys[0] ?? '', linkKeys[0] ?? '']));
+      await menuAt(0);
+      expect(disabled(/^Find paths between/)).toBe(false);
+      await choose(/^Find paths between/);
+      expect(menu().querySelector('.menu-foot')?.textContent).toBe('Select two entities.');
+      expect(menu().querySelector('.menu-foot')?.getAttribute('role')).toBe('status');
+      expect(state.presentation.view.getState().pathsOpen).toBe(false);
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      await menuAt(0);
+      expect(menu().querySelector('.menu-foot')).toBeNull();
+    });
+
+    it('shows a refusal of the bar in a box of its own', async () => {
+      const { state, keys, linkKeys } = await workspace(pack);
+      press(state, (current) => current.presentation.select([keys[0] ?? '', linkKeys[0] ?? '']));
+      await frames();
+      fireEvent.click(barButton('Find paths between'));
+      expect(document.querySelector('.selection-refusal')?.textContent).toBe('Select two entities.');
+    });
+
+    it.each([
+      ['several rows', [0, 1], /^Copy IDs/, 'a\nb', 'Copied 2 IDs'],
+      ['one row', [], /^Copy ID/, 'a', 'Copied 1 ID'],
+    ])('copies the IDs of %s and says so once the menu has closed', async (_, chosen, name, text, said) => {
+      const written: string[] = [];
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (value: string) => void written.push(value) } });
+      const { state, keys } = await workspace(pack);
+      press(state, (current) => current.presentation.select(chosen.map((at) => keys[at] ?? '')));
+      await menuAt(0);
+      await choose(name);
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(written).toEqual([text]);
+      expect(within(region()).getAllByRole('status')[0]?.textContent?.trim()).toBe(said);
+      vi.unstubAllGlobals();
+    });
+
+    it('says that the clipboard cannot be written', async () => {
+      vi.stubGlobal('navigator', { ...navigator, clipboard: undefined });
+      await workspace(pack);
+      await menuAt(0);
+      await choose(/^Copy ID/);
+      expect(within(region()).getAllByRole('status')[0]?.textContent?.trim()).toBe('CLIPBOARD_UNAVAILABLE');
+      vi.unstubAllGlobals();
+    });
+
+    it('copies a relationship’s ID from its row', async () => {
+      const written: string[] = [];
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (value: string) => void written.push(value) } });
+      await workspace(pack);
+      tab(/^Relationships/);
+      await menuAt(1);
+      await choose(/^Copy ID/);
+      expect(written).toEqual(['other']);
+      vi.unstubAllGlobals();
     });
   });
 });

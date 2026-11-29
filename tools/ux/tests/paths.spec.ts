@@ -111,7 +111,7 @@ test.describe('the Paths tool', () => {
     await panelOf(page).getByRole('button', { name: 'Add to graph' }).click();
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '3');
     await page.getByRole('button', { name: 'Close Paths' }).click();
-    await page.getByRole('button', { name: 'Paths between' }).click();
+    await page.getByRole('button', { name: 'Find paths between' }).click();
     await expect(panelOf(page).getByLabel('From', { exact: true })).not.toHaveValue('');
     await expect(panelOf(page).getByLabel('To', { exact: true })).not.toHaveValue('');
   });

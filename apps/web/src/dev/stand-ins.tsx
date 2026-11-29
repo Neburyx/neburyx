@@ -108,7 +108,7 @@ const icon = (name: string) => <span className={`icon icon-stand-in-${name}`} ar
 
 const STAND_IN_ACTIONS: readonly SelectionAction[] = [
   { id: 'stand-in-expand', order: SELECTION_ACTION_ORDER.expand, label: 'Expand', icon: icon('expand'), run: () => undefined },
-  { id: 'stand-in-paths', order: SELECTION_ACTION_ORDER.pathsBetween, label: 'Paths between', icon: icon('paths'), run: () => undefined },
+  { id: 'stand-in-paths', order: SELECTION_ACTION_ORDER.pathsBetween, label: 'Find paths between', icon: icon('paths'), run: () => undefined },
   { id: 'stand-in-group', order: SELECTION_ACTION_ORDER.group, label: 'Group', icon: icon('group'), run: () => undefined },
   { id: 'stand-in-hide', order: SELECTION_ACTION_ORDER.hide, label: 'Hide', icon: icon('hide'), run: () => undefined },
 ];

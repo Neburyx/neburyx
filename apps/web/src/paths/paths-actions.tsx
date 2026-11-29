@@ -26,7 +26,7 @@ const endsOfRelationship = (context: MenuContext): { readonly from: ElementRef; 
 const enabledWhen = (found: boolean): MenuItemState => (found ? 'enabled' : 'disabled');
 
 /**
- * What the Paths panel is reached by besides its tool: **Paths between** on the selection bar (the first two selected entities in selection order), "Find paths from here…" and "Find paths to…" in the
+ * What the Paths panel is reached by besides its tool: **Find paths between** on the selection bar and in the table's row menus (the first two selected entities in selection order), "Find paths from here…" and "Find paths to…" in the
  * entity menu, "Find paths between endpoints" in the relationship menu, and the key ⇧P on the one selected entity. Each opens the panel with the ends filled in and sends nothing. The function returned takes it all away.
  */
 export function bindPathsActions(state: ClientState, menus: MenuRegistry, selectionActions: SelectionActionRegistry, keyBindings?: KeyBindingRegistry): () => void {

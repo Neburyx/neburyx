@@ -4,33 +4,12 @@ import { useClientState, useSessionMask, useVisibleGraph } from '../state/contex
 import { drawnKeys } from '../state/loaded-graph.js';
 import { useStoreSelector } from '../state/store.js';
 import { runSelectionCommand } from '../canvas/selection-commands.js';
-import { copyText, CLIPBOARD_UNAVAILABLE } from './clipboard.js';
-import { idsOfSelection } from './copy-ids.js';
+import { copySelectionIds, copyStatusText, type CopyStatus } from './copy-selection-ids.js';
 import { formatNumber } from './scope-text.js';
 import { useSelectionActions } from './selection-actions.js';
 import { keepBarClear } from './selection-bar-keep-clear.js';
 
 const MIN_ITEMS = 2;
-
-type CopyStatus =
-  | { readonly kind: 'copied'; readonly count: number; readonly withoutId: number }
-  | { readonly kind: 'nothing' }
-  | { readonly kind: 'failed' };
-
-const statusText = (status: CopyStatus): string => {
-  switch (status.kind) {
-    case 'copied':
-      return `Copied ${formatNumber(status.count)} ${status.count === 1 ? 'ID' : 'IDs'}${status.withoutId === 0 ? '' : ` (${formatNumber(status.withoutId)} selected ${status.withoutId === 1 ? 'item has' : 'items have'} no ID)`}`;
-    case 'nothing':
-      return 'No IDs to copy';
-    case 'failed':
-      return CLIPBOARD_UNAVAILABLE;
-    default: {
-      const unreachable: never = status;
-      return unreachable;
-    }
-  }
-};
 
 export function SelectionBar() {
   const state = useClientState();
@@ -53,20 +32,8 @@ export function SelectionBar() {
 
   const copyIds = async (): Promise<void> => {
     const request = (requests.current += 1);
-    const show = (status: CopyStatus): void => {
-      if (request === requests.current) setCopy({ selection, status });
-    };
-    const { ids, withoutId } = idsOfSelection(graph, new Set(selected), profile, mask);
-    if (ids.length === 0) {
-      show({ kind: 'nothing' });
-      return;
-    }
-    try {
-      await copyText(ids.join('\n'));
-      show({ kind: 'copied', count: ids.length, withoutId });
-    } catch {
-      show({ kind: 'failed' });
-    }
+    const status = await copySelectionIds(graph, selected, profile, mask);
+    if (request === requests.current) setCopy({ selection, status });
   };
 
   return (
@@ -100,13 +67,13 @@ export function SelectionBar() {
         <span className="icon icon-clear" aria-hidden="true" />
       </button>
       {actionNote?.selection === selection ? (
-        <span className="selection-status" role="status">
+        <span className="selection-refusal" role="status">
           {actionNote.text}
         </span>
       ) : null}
       {status === undefined ? null : (
         <span className="selection-status" role={status.kind === 'failed' ? 'alert' : 'status'}>
-          {statusText(status)}
+          {copyStatusText(status)}
         </span>
       )}
     </div>

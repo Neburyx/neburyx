@@ -12,6 +12,8 @@ export interface TableSteps {
   relationship(item: string): RelationshipRow | undefined;
   /** What a listed item is called: an entity by its title, a relationship as its row is named. */
   name(item: string): string;
+  /** Says a sentence about a step, politely. */
+  say(sentence: string): void;
 }
 
 /** Where the open drawer puts its steps, for the row menus, which are drawn outside it. */

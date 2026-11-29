@@ -172,6 +172,11 @@
   --table-menu-row-height: 28px;
   --table-row-menu-width: 248px;
   --table-row-menu-pad: 5px;
+  --menu-foot-line: 15px;
+  --selection-refusal-width: 380px;
+  --selection-refusal-height: 32px;
+  --selection-refusal-pad: 7.5px;
+  --selection-refusal-shadow: 0 4px 7px rgba(38, 49, 73, 0.12);
   --table-row-menu-header-top: 9px;
   --table-row-menu-header-bottom: 7px;
   --table-row-menu-shadow: 0 4px 14px rgba(38, 49, 73, 0.12);

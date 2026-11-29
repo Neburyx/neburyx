@@ -80,11 +80,11 @@ export const RETRY_LABEL = 'Retry';
 export const NO_SOURCE_TEXT = 'Open an investigation to find paths.';
 
 export const PATHS_ACTIONS = {
-  between: 'Paths between',
+  between: 'Find paths between',
   fromHere: 'Find paths from here…',
   toHere: 'Find paths to…',
   betweenEndpoints: 'Find paths between endpoints',
   keyLabel: 'Find paths',
-  /** Shown beside Paths between when the selection holds no two entities; no text in the frames. */
+  /** Shown when Find paths between is asked and the selection holds no two entities; no text in the frames. */
   needTwo: 'Select two entities.',
 } as const;

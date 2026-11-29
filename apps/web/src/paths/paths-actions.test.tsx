@@ -26,7 +26,7 @@ describe('Paths between on the selection bar', () => {
     const kit = await pathsWorkspace();
     select(kit, 'dev-1', 'acc-2', 'acc-1');
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Paths between' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find paths between' }));
     await settle();
     expect(screen.getByRole('heading', { name: 'Bounded path search' })).toBeTruthy();
     expect(field('From')).toBe('dev-1');
@@ -39,11 +39,11 @@ describe('Paths between on the selection bar', () => {
     const kit = await pathsWorkspace({ edges: edges.status === 'ok' ? edges.edges : [] });
     select(kit, 'acc-1');
     await settle();
-    expect(screen.queryByRole('button', { name: 'Paths between' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Find paths between' })).toBeNull();
     const [edge] = kit.state.loadedGraph().edges;
     act(() => kit.state.presentation.select([key('acc-1'), edge === undefined ? '' : edgeKey(edge.ref)]));
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Paths between' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find paths between' }));
     await settle();
     expect(screen.getByText('Select two entities.')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Bounded path search' })).toBeNull();

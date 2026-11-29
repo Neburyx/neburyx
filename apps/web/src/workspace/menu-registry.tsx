@@ -69,7 +69,8 @@ export interface SubmenuProps {
 }
 
 type MenuItemBehaviour =
-  | { readonly run: (context: MenuContext) => void; readonly submenu?: never }
+  /** In a row menu of the table, text a run returns is shown at the menu's foot, which stays open. */
+  | { readonly run: (context: MenuContext) => void | string; readonly submenu?: never }
   /** An enabled item that opens this content beside its row; the feature that registers it draws it. */
   | { readonly submenu: ComponentType<SubmenuProps>; readonly run?: never };
 

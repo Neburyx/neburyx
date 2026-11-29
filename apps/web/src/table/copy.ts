@@ -40,6 +40,8 @@ export const TABLE_COPY = {
   showAll: 'Show all relationships ×',
   showAllName: 'Show all relationships',
   inspectItem: 'Inspect',
+  copyId: 'Copy ID',
+  copyIds: 'Copy IDs',
   enterHint: '↵',
   unnamedEntity: 'The entity',
   dismissGoneName: 'Dismiss the note about the entity',

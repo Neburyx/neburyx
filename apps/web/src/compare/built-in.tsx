@@ -10,7 +10,7 @@ import { pickSet, selectionKind, type CompareSet } from './compare-set.js';
 import { createCompare, type Compare } from './compare.js';
 import { COMPARE, NOT_BOTH_KINDS, compareLabel } from './copy.js';
 
-/** Where the selection bar puts Compare: after Paths between. */
+/** Where the selection bar puts Compare: after Find paths between. */
 const SELECTION_ACTION_ORDER_COMPARE = 25;
 const MENU_ORDER_COMPARE = 25;
 

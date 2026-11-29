@@ -191,6 +191,6 @@ describe('Hide on the selection bar', () => {
     const state = barred(true);
     act(() => state.presentation.select([nodeKey('n1'), nodeKey('n2')]));
     const labels = within(screen.getByRole('toolbar', { name: 'Selection actions' })).getAllByRole('button').map((button) => button.textContent);
-    expect(labels).toEqual(['Expand', 'Paths between', 'Group', 'Pin', 'Hide', 'Copy IDs', '']);
+    expect(labels).toEqual(['Expand', 'Find paths between', 'Group', 'Pin', 'Hide', 'Copy IDs', '']);
   });
 });

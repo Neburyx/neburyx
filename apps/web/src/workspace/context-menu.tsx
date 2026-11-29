@@ -64,6 +64,8 @@ export function ContextMenu() {
   const [placement, setPlacement] = useState<Placement | undefined>(undefined);
   const [, remeasure] = useState(0);
   const [submenuOpen, setSubmenuOpen] = useState<SubmenuOpen | undefined>(undefined);
+  // what an item of a row menu answered, shown at the foot of that opening of the menu
+  const [foot, setFoot] = useState<{ readonly menu: OpenMenu; readonly text: string } | undefined>(undefined);
   const contextFor = (menu: OpenMenu): MenuContext => ({ kind: menu.kind, key: menu.key, selection: targets ?? [...state.presentation.view.getState().selection], state, canvas, expansion, profile, edgeReads });
   const parent = submenuOpen === undefined || submenuOpen.menu !== shown ? undefined : items.find((item) => item.id === submenuOpen.id && item.registration === submenuOpen.registration && item.submenu !== undefined && stateOf(item, contextFor(submenuOpen.menu)) === 'enabled');
   const activeSubmenu = parent === undefined || submenuOpen === undefined ? undefined : { item: parent, row: submenuOpen.row, takeFocus: submenuOpen.takeFocus, ring: submenuOpen.ring };
@@ -272,8 +274,19 @@ export function ContextMenu() {
                     return;
                   }
                   const context = contextNow();
+                  if (targets === undefined) {
+                    closeMenu(false);
+                    item.run?.(context);
+                    restoreFocus();
+                    return;
+                  }
+                  // a row menu stays open over an answer, so it is asked before the menu is closed
+                  const answer = item.run?.(context);
+                  if (typeof answer === 'string') {
+                    setFoot({ menu: shown, text: answer });
+                    return;
+                  }
                   closeMenu(false);
-                  item.run?.(context);
                   restoreFocus();
                 }}
               >
@@ -296,6 +309,14 @@ export function ContextMenu() {
             </Fragment>
           );
         })}
+        {foot?.menu !== shown ? null : (
+          <>
+            <div className="menu-separator" role="separator" />
+            <p className="menu-foot" role="status">
+              {foot.text}
+            </p>
+          </>
+        )}
       </div>
       {activeSubmenu === undefined ? null : (
         <Submenu item={activeSubmenu.item} row={activeSubmenu.row} takeFocus={activeSubmenu.takeFocus} ring={activeSubmenu.ring} context={contextNow()} close={() => setSubmenuOpen(undefined)} closeAll={() => closeMenu(true)} />

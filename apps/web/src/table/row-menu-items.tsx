@@ -1,7 +1,11 @@
 import { isEdgeKey } from '../state/keys.js';
 import type { OpenMenu } from '../state/presentation-state.js';
-import type { RegisteredMenuItem } from '../workspace/menu-registry.js';
+import { MENU_GROUP, MENU_ORDER, type RegisteredMenuItem } from '../workspace/menu-registry.js';
 import type { SelectionAction } from '../workspace/selection-actions.js';
+
+/** The table's two copying items: one row's menu has the first, a menu about several items the second. */
+export const COPY_ONE = 'copy-id';
+export const COPY_SEVERAL = 'copy-ids';
 
 /** The actions of the selection bar a row menu leaves to the bar. */
 const BAR_ONLY: readonly string[] = ['group'];
@@ -56,16 +60,19 @@ function asItem(action: SelectionAction, targets: readonly string[], kind: OpenM
 export function rowMenuItems(open: OpenMenu, targets: readonly string[], { own, actions, relationship }: RowMenuSources): readonly RegisteredMenuItem[] {
   const several = targets.length > 1;
   const inspect = own.filter((item) => item.id === 'inspect');
-  const ways = own.filter((item) => item.id !== 'inspect');
+  const copy = own.filter((item) => item.id === (several ? COPY_SEVERAL : COPY_ONE));
+  const ways = own.filter((item) => ![inspect[0]?.id, COPY_ONE, COPY_SEVERAL].includes(item.id));
   const shared = actions.filter((action) => !BAR_ONLY.includes(action.id)).map((action) => asItem(action, targets, open.kind));
-  if (several) return parts(open.kind, [inspect, shared]);
-  if (open.kind === 'table-entity') return parts(open.kind, [ways, inspect, shared]);
+  if (several) return parts(open.kind, [inspect, shared, copy]);
+  if (open.kind === 'table-entity') return parts(open.kind, [ways, inspect, shared, copy]);
   const canvas = relationship.filter((item) => item.devOnly !== true).map((item): RegisteredMenuItem => {
     // Enter on a row is Inspect, so the canvas's own Enter is not claimed here
     if (item.hint !== ENTER_HINT) return item;
     const { hint: _, ...rest } = item;
     return rest;
   });
-  const groups = [...new Set(canvas.map((item) => item.group))];
-  return parts(open.kind, [ways, inspect, ...groups.map((group) => canvas.filter((item) => item.group === group))]);
+  // Copy ID stands with the canvas's copying items, before the way to the source record
+  const all = [...canvas, ...copy.map((item) => ({ ...item, group: MENU_GROUP.relationship.copy, order: MENU_ORDER.relationship.openSourceRecord - 1 }))].sort((a, b) => a.group - b.group || a.order - b.order);
+  const groups = [...new Set(all.map((item) => item.group))];
+  return parts(open.kind, [ways, inspect, ...groups.map((group) => all.filter((item) => item.group === group))]);
 }

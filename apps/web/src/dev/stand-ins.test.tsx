@@ -58,7 +58,7 @@ describe('the selection action stand-ins', () => {
   it('fill the places of the actions that are not built yet, in the order of the design', () => {
     const registry = createSelectionActionRegistry();
     registerStandInActions(registry);
-    expect(labels(registry)).toEqual(['Expand', 'Paths between', 'Group', 'Hide']);
+    expect(labels(registry)).toEqual(['Expand', 'Find paths between', 'Group', 'Hide']);
   });
 
   it('leave a place that is taken alone, add nothing twice and do not throw', () => {
@@ -66,7 +66,7 @@ describe('the selection action stand-ins', () => {
     registry.register({ id: 'stand-in-group', label: 'Real group', icon: null, run: () => undefined });
     expect(() => registerStandInActions(registry)).not.toThrow();
     registerStandInActions(registry);
-    expect(labels(registry)).toEqual(['Expand', 'Paths between', 'Hide', 'Real group']);
+    expect(labels(registry)).toEqual(['Expand', 'Find paths between', 'Hide', 'Real group']);
   });
 
   it('are taken out by the function they return, and only what they put in', () => {

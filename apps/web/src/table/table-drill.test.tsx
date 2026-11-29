@@ -171,9 +171,9 @@ describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
       expect([...state.presentation.view.getState().selection]).toEqual([linkKeys[0]]);
       expect(within(screen.getByRole('menu')).getByText('link-a')).toBeTruthy();
       expect(screen.getByRole('menu', { name: 'link-a' })).toBeTruthy();
-      expect(items()).toEqual(['Open Title a (From)', 'Open Title b (To)', 'Inspect↵', 'Why is this relationship here?', 'View supporting records']);
+      expect(items()).toEqual(['Open Title a (From)', 'Open Title b (To)', 'Inspect↵', 'Why is this relationship here?', 'View supporting records', 'Copy ID']);
       expect(document.activeElement?.textContent).toBe('Open Title a (From)');
-      expect(within(screen.getByRole('menu')).getAllByRole('separator')).toHaveLength(2);
+      expect(within(screen.getByRole('menu')).getAllByRole('separator')).toHaveLength(3);
       fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
       await frames();
       expect(menu()).toBeNull();
@@ -242,7 +242,7 @@ describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
       fireEvent.contextMenu(row(1));
       await frames();
       expect(screen.getByRole('menu', { name: 'Title b' })).toBeTruthy();
-      expect(items()).toEqual(['Show relationships', 'Inspect↵', 'ExpandE', 'PinP', 'Hide⌫']);
+      expect(items()).toEqual(['Show relationships', 'Inspect↵', 'ExpandE', 'PinP', 'Hide⌫', 'Copy ID']);
       await choose(/Show relationships/);
       expect(selectedTab()).toBe('Relationships 5');
       expect(listed()).toEqual([linkKeys[0], linkKeys[1]]);

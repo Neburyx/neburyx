@@ -43,7 +43,7 @@ describe('Pin on the selection bar', () => {
   it('stands between Group and Hide, in place of the stand-in', () => {
     const state = barred();
     act(() => state.presentation.select([nodeKey('n1'), nodeKey('n2')]));
-    expect(bar().getAllByRole('button').map((button) => button.textContent)).toEqual(['Expand', 'Paths between', 'Group', 'Pin', 'Hide', 'Copy IDs', '']);
+    expect(bar().getAllByRole('button').map((button) => button.textContent)).toEqual(['Expand', 'Find paths between', 'Group', 'Pin', 'Hide', 'Copy IDs', '']);
   });
 
   it('pins the selected entities, then reads Unpin and releases them, telling a screen reader each time', async () => {
