@@ -18,7 +18,14 @@ export function TableCsvSection({ listed }: { readonly listed: ListedTable | und
   const role = shell === undefined ? undefined : answeredData(shell.me)?.principal.role;
   const csv = useTableCsv(listed, { state, client: useApiClient(), banner: useBanner(), sourceName: listed?.sourceName ?? '' });
   const exportRef = useRef<HTMLButtonElement>(null);
+  const divider = useRef<HTMLHRElement>(null);
   const before = useRef(csv.csv.exporting.kind);
+  const shown = `${csv.csv.copy.kind}:${csv.csv.exporting.kind}`;
+  // in a short window the menu's body scrolls: a new message and the action that caused it are brought into view (designer's choice b)
+  useEffect(() => {
+    const actions = divider.current?.nextElementSibling;
+    if (shown !== 'idle:idle' && actions instanceof HTMLElement) actions.scrollIntoView?.({ block: 'nearest' });
+  }, [shown]);
   const rows = listed === undefined ? 0 : listed.tab === 'entities' ? listed.entityRows.length : listed.relationshipRows.length;
   const blocked: Blocked = { viewer: role === 'viewer', noRows: rows === 0 };
   // the menu closing ends its messages, except the ready file and the copy confirmation
@@ -31,7 +38,7 @@ export function TableCsvSection({ listed }: { readonly listed: ListedTable | und
   });
   return (
     <>
-      <hr className="table-columns-divider" />
+      <hr ref={divider} className="table-columns-divider" />
       <CsvActions copy={csv.csv.copy} exporting={csv.csv.exporting} blocked={blocked} onCopy={() => void csv.copy()} onExport={csv.startExport} onDownload={() => void csv.download()} onRetry={() => void csv.retry()} exportRef={exportRef} />
     </>
   );

@@ -62,6 +62,16 @@ describe.each(PACKS)('the Columns menu over the %s pack', (name) => {
     expect(menu()).toBeNull();
   });
 
+  it('ends with Copy and Export after Density, then the note under its own divider, in that Tab order', async () => {
+    await tableWorkspace(pack, nodes, edges);
+    fireEvent.click(tool());
+    const dialog = menu() ?? document.body;
+    const order = [...dialog.querySelectorAll('.table-columns-density, .table-csv-action, .table-columns-note, hr')].map((element) => (element.tagName === 'HR' ? 'divider' : element.textContent ?? ''));
+    expect(order.slice(-6)).toEqual([expect.stringContaining('Comfortable'), 'divider', 'Copy table as CSV', 'Export table (CSV)', 'divider', 'Only properties marked in neburyx.yaml are listed.']);
+    const tabbable = [...dialog.querySelectorAll<HTMLElement>('input, button')].filter((element) => element.tabIndex >= 0).map((element) => element.textContent?.trim() || element.getAttribute('aria-label') || element.getAttribute('value') || '');
+    expect(tabbable.slice(-3)).toEqual(['compact', 'Copy table as CSV', 'Export table (CSV)']);
+  });
+
   it('closes with the drawer', async () => {
     await tableWorkspace(pack, nodes, edges);
     open();

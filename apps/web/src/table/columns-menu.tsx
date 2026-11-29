@@ -9,6 +9,8 @@ import { useStoreSelector } from '../state/store.js';
 import { COLUMN_COPY } from './column-copy.js';
 import { columnsOfTab, isShown, propertySpec, type ColumnSpec } from './columns.js';
 import type { PropertyColumn } from './property-columns.js';
+import type { ListedTable } from './table-csv.js';
+import { TableCsvSection } from './table-csv-section.js';
 
 const TOOL_SELECTOR = `.tool-strip [aria-label="${COLUMN_COPY.tool}"]`;
 /** How far the menu stands in from the canvas's right edge with nothing open there, and from a panel or the drawer's end beside a dock. */
@@ -209,7 +211,8 @@ function useMenuRight(lane: RefObject<HTMLElement | null>): number {
   return right;
 }
 
-export function ColumnsMenu({ properties, hasItems }: { readonly properties: readonly PropertyColumn[]; readonly hasItems: boolean }) {
+/** `listed` is the table as listed now, which Copy and Export carry. */
+export function ColumnsMenu({ properties, hasItems, listed }: { readonly properties: readonly PropertyColumn[]; readonly hasItems: boolean; readonly listed?: ListedTable }) {
   const state = useClientState();
   const tab = useStoreSelector(state.presentation.view, (current) => current.tableTab);
   const lane = useRef<HTMLDivElement>(null);
@@ -285,6 +288,7 @@ export function ColumnsMenu({ properties, hasItems }: { readonly properties: rea
           <PropertySection properties={properties} hasItems={hasItems} captionId={captionId} tab={tab} />
           <hr className="table-columns-divider" />
           <DensityChoice />
+          <TableCsvSection listed={listed} />
           <hr className="table-columns-divider" />
           <p className="table-columns-note">{COLUMN_COPY.propertiesNote}</p>
         </div>
