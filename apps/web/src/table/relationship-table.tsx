@@ -9,6 +9,7 @@ import type { CellValue, RelationshipRow } from './row-model.js';
 import { withMask, type Column } from './row-table.js';
 import { blankKey, instantKey, propertySortKind, sortedRows, textKey, wordsKey, type SortKey } from './sort-keys.js';
 import { propertyCellKey } from './sort-rules.js';
+import { amountCell } from './number-format.js';
 import type { TableSort } from '../state/presentation-state.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { SelectableTable } from './selectable-table.js';
@@ -44,13 +45,17 @@ function propertyColumn(spec: ColumnSpec, key: string, context: RelationshipColu
   const values = [...context.byKey.values()].map((edge) => edge.properties.find((property) => property.key === key));
   const numeric = isNumericColumn(declared, values);
   const kind = propertySortKind(declared, values);
+  // an amount, a number column whose heading shows a unit, takes separators; an identifier without a unit stays as written
+  const amount = numeric && spec.property?.unit !== undefined;
   return {
     id: spec.id,
     header: spec.label,
     className: numeric ? 'table-cell-muted table-cell-number' : 'table-cell-muted',
     cell: (row) => {
       const edge = context.byKey.get(row.key);
-      return edge === undefined ? null : <PropertyValue cell={relationshipPropertyCell(edge, profile, key)} />;
+      if (edge === undefined) return null;
+      const cell = relationshipPropertyCell(edge, profile, key);
+      return <PropertyValue cell={amount ? amountCell(cell, edge.properties.find((property) => property.key === key)) : cell} />;
     },
     sortKey: (row) => {
       const edge = context.byKey.get(row.key);

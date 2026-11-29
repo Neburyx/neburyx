@@ -11,6 +11,7 @@ import { SelectableTable } from './selectable-table.js';
 import { NameLink } from './table-link.js';
 import { blankKey, instantKey, numberKey, propertySortKind, sortedRows, textKey } from './sort-keys.js';
 import { keyPropertyKey, keyPropertyKinds, propertyCellKey } from './sort-rules.js';
+import { amountCell } from './number-format.js';
 import type { TableSort } from '../state/presentation-state.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { formatNumber } from '../workspace/scope-text.js';
@@ -53,13 +54,17 @@ function propertyColumn(spec: ColumnSpec, key: string, context: EntityColumnsCon
   const values = [...context.byKey.values()].map((node) => node.properties.find((property) => property.key === key));
   const numeric = isNumericColumn(declared, values);
   const kind = propertySortKind(declared, values);
+  // an amount, a number column whose heading shows a unit, takes separators; an identifier without a unit stays as written
+  const amount = numeric && spec.property?.unit !== undefined;
   return {
     id: spec.id,
     header: spec.label,
     className: numeric ? 'table-cell-muted table-cell-number' : 'table-cell-muted',
     cell: (row) => {
       const node = context.byKey.get(row.key);
-      return node === undefined ? null : <PropertyValue cell={entityPropertyCell(node, context.profile, key)} />;
+      if (node === undefined) return null;
+      const cell = entityPropertyCell(node, context.profile, key);
+      return <PropertyValue cell={amount ? amountCell(cell, node.properties.find((property) => property.key === key)) : cell} />;
     },
     sortKey: (row) => {
       const node = context.byKey.get(row.key);
