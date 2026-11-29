@@ -5,6 +5,7 @@ import { CanvasRegions } from './canvas-regions.js';
 import { ContextMenu } from './context-menu.js';
 import { ExpandSelectionAction } from './expand-selection-action.js';
 import { HideSelectionAction } from './hide-selection-action.js';
+import { ShowOnlySelectionAction } from './show-only-selection-action.js';
 import { GroupSelectionAction } from './group-menu.js';
 import { GroupGuard } from './group-guard.js';
 import { PinSelectionAction } from './pin-selection-action.js';
@@ -43,6 +44,7 @@ export function WorkspaceShell({ canvasView, notice, status, busy = false }: { r
               <ExpandSelectionAction />
               <PinSelectionAction />
               <HideSelectionAction />
+              <ShowOnlySelectionAction />
               <GroupSelectionAction />
               <GroupGuard />
               <SelectionBar />

@@ -45,7 +45,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       await workspace(pack);
       await menuAt(0);
       expect(screen.getByRole('menu', { name: 'Title a' })).toBeTruthy();
-      expect(reads()).toEqual(['Show relationships', '—', 'Inspect↵', '—', 'ExpandE', 'Find paths between', 'PinP', 'Hide⌫', '—', 'Copy ID']);
+      expect(reads()).toEqual(['Show relationships', '—', 'Inspect↵', '—', 'ExpandE', 'Find paths between', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy ID']);
     });
 
     it('offers several the selection’s menu: how many, Inspect of the row pressed by name, then the actions', async () => {
@@ -53,14 +53,14 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       press(state, (current) => current.presentation.select([keys[0] ?? '', keys[1] ?? '']));
       await menuAt(1);
       expect(screen.getByRole('menu', { name: '2 selected' })).toBeTruthy();
-      expect(reads()).toEqual(['Inspect Title b↵', '—', 'Expand', 'Find paths between', 'Compare', 'PinP', 'Hide⌫', '—', 'Copy IDs']);
+      expect(reads()).toEqual(['Inspect Title b↵', '—', 'Expand', 'Find paths between', 'Compare', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy IDs']);
     });
 
     it('lists the same menu for a mixed selection, without Compare', async () => {
       const { state, keys, linkKeys } = await workspace(pack);
       press(state, (current) => current.presentation.select([keys[0] ?? '', linkKeys[0] ?? '']));
       await menuAt(0);
-      expect(reads()).toEqual(['Inspect Title a↵', '—', 'Expand', 'Find paths between', 'PinP', 'Hide⌫', '—', 'Copy IDs']);
+      expect(reads()).toEqual(['Inspect Title a↵', '—', 'Expand', 'Find paths between', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy IDs']);
     });
 
     it('names a row’s menu about itself alone when the selection does not hold it', async () => {

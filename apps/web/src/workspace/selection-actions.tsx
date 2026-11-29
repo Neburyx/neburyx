@@ -20,8 +20,8 @@ export interface SelectionAction {
   readonly run: (selection: readonly string[]) => void | string;
 }
 
-/** Where each action stands on the bar (ui-spec §8.3): Expand, Find paths between, Group, Pin, Hide, then Copy IDs, which the bar itself draws last. */
-export const SELECTION_ACTION_ORDER = { expand: 10, pathsBetween: 20, group: 30, pin: 40, hide: 50 } as const;
+/** Where each action stands on the bar (ui-spec §8.3): Expand, Find paths between, Group, Pin, Hide, Show only these, then Copy IDs, which the bar itself draws last. */
+export const SELECTION_ACTION_ORDER = { expand: 10, pathsBetween: 20, group: 30, pin: 40, hide: 50, showOnly: 60 } as const;
 
 export class ActionError extends Error {
   readonly code = 'ACTION_TAKEN';

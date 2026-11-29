@@ -88,6 +88,13 @@ export function hiddenFromViewLine(hidden: number): string | undefined {
   return hidden === 0 ? undefined : `${formatNumber(hidden)} hidden from view`;
 }
 
+export const SHOW_ONLY_THESE = 'Show only these';
+
+/** The line of the last Show only these, which counts what that step hid. */
+export function hiddenByShowOnlyLine(hidden: number): string {
+  return `${formatNumber(hidden)} ${hidden === 1 ? 'entity' : 'entities'} hidden by ${SHOW_ONLY_THESE}`;
+}
+
 /** The loaded entities outside the neighborhood focus is on, not counting those hidden by hand; shown whenever focus is on, even at 0, so the way out stays. */
 export function outsideFocusLine(outside: number): string {
   return `${formatNumber(outside)} outside focus`;

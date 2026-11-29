@@ -10,10 +10,11 @@ import { coverageEntitiesOf } from './coverage-input.js';
 import { useCoverageStoreWhenProvided } from './coverage-context.js';
 import { usePreviewAnswers } from './preview-context.js';
 import { showHiddenAndFocusCanvas } from '../canvas/hide-commands.js';
+import { showOnlyStepOf, undoShowOnlyAndFocusCanvas } from '../canvas/show-only.js';
 import { leaveFocusAndFocusCanvas } from '../canvas/focus-commands.js';
 import { useUtcDay } from '../state/utc-day.js';
 import { isSourceChanged } from '../state/investigation-state.js';
-import { filteredOnlyCount, hiddenByFiltersLine, hiddenFromViewLine, outsideFocusLine, formatNumber, loadedLine, notDrawnLine, remainderLine, savedLayoutLine, savedLayoutShownLine, shownCount, UNKNOWN_REMAINDER } from './scope-text.js';
+import { filteredOnlyCount, hiddenByFiltersLine, hiddenByShowOnlyLine, hiddenFromViewLine, outsideFocusLine, formatNumber, loadedLine, notDrawnLine, remainderLine, savedLayoutLine, savedLayoutShownLine, shownCount, UNKNOWN_REMAINDER } from './scope-text.js';
 
 const NOTHING_ASKED: ReadableStore<RequestState<NotRetrieved>> = readable(createStore<RequestState<NotRetrieved>>({ phase: 'idle' }));
 
@@ -54,9 +55,18 @@ function usePublishedBottom(scope: RefObject<HTMLElement | null>): void {
   }, [scope]);
 }
 
-export function GraphScopeLines({ graph, hidden, filtered, outside = NO_KEYS, onLeaveFocus, notRetrieved, onShowHidden, savedLayout = false }: { readonly savedLayout?: boolean; readonly graph: LoadedGraph; readonly hidden: ReadonlySet<string>; readonly filtered: ReadonlySet<string>; readonly outside?: ReadonlySet<string>; readonly onLeaveFocus?: () => void; readonly notRetrieved: NotRetrieved; readonly onShowHidden?: () => void }) {
+/** The last Show only these: what it hid, and the way back from it alone. */
+interface Step {
+  readonly keys: ReadonlySet<string>;
+  readonly onUndo: () => void;
+}
+
+export function GraphScopeLines({ graph, hidden, filtered, outside = NO_KEYS, onLeaveFocus, notRetrieved, onShowHidden, savedLayout = false, step }: { readonly step?: Step | undefined; readonly savedLayout?: boolean; readonly graph: LoadedGraph; readonly hidden: ReadonlySet<string>; readonly filtered: ReadonlySet<string>; readonly outside?: ReadonlySet<string>; readonly onLeaveFocus?: () => void; readonly notRetrieved: NotRetrieved; readonly onShowHidden?: () => void }) {
   const loaded = graph.nodes.map((node) => elementKey(node.ref));
   const hiddenCount = loaded.filter((key) => hidden.has(key)).length;
+  const stepCount = step === undefined ? 0 : loaded.filter((key) => step.keys.has(key) && hidden.has(key)).length;
+  // while the step's line stands, line one counts what was hidden by hand outside it, and the one Show is the step line's
+  const byHand = hiddenCount - stepCount;
   const show =
     hiddenCount === 0 || onShowHidden === undefined ? null : (
       <button type="button" className="graph-scope-show" aria-label={`Show ${formatNumber(hiddenCount)} hidden ${hiddenCount === 1 ? 'entity' : 'entities'}`} onClick={onShowHidden}>
@@ -65,10 +75,10 @@ export function GraphScopeLines({ graph, hidden, filtered, outside = NO_KEYS, on
     );
   const parts: ReactNode[] = [
     savedLayout ? savedLayoutLine(graph) : loadedLine(graph),
-    hiddenFromViewLine(hiddenCount) === undefined ? undefined : (
+    hiddenFromViewLine(byHand) === undefined ? undefined : (
       <Fragment key="hidden">
-        {hiddenFromViewLine(hiddenCount)}
-        {show === null ? null : <> · {show}</>}
+        {hiddenFromViewLine(byHand)}
+        {show === null || stepCount > 0 ? null : <> · {show}</>}
       </Fragment>
     ),
     onLeaveFocus === undefined ? undefined : (
@@ -90,6 +100,15 @@ export function GraphScopeLines({ graph, hidden, filtered, outside = NO_KEYS, on
         {parts.flatMap((part, at) => (at === 0 ? [part] : [' · ', part]))}
       </p>
       <p>{savedLayout ? savedLayoutShownLine(shownCount(loaded, hidden, filtered, outside)) : remainderLine(shownCount(loaded, hidden, filtered, outside), notRetrieved)}</p>
+      {step === undefined || stepCount === 0 ? null : (
+        <p>
+          {hiddenByShowOnlyLine(stepCount)} ·{' '}
+          <button type="button" className="graph-scope-show" aria-label="Undo Show only these" onClick={step.onUndo}>
+            Undo
+          </button>
+          {show === null ? null : <> · {show}</>}
+        </p>
+      )}
     </div>
   );
 }
@@ -105,5 +124,7 @@ export function GraphScope() {
   const outside = useMemo(() => outsideFocusKeys(graph, neighborhoodFocus, hidden), [graph, neighborhoodFocus, hidden]);
   const day = useUtcDay();
   const filtered = useMemo(() => filteredKeys(graph, typeFilter), [graph, typeFilter, day]);
-  return <GraphScopeLines savedLayout={savedLayout} graph={graph} hidden={hidden} filtered={filtered} outside={outside} notRetrieved={useNotRetrieved()} onShowHidden={() => showHiddenAndFocusCanvas(state)} onLeaveFocus={focusing ? () => leaveFocusAndFocusCanvas(state) : undefined} />;
+  const shownOnly = useStoreSelector(showOnlyStepOf(state), (current) => current);
+  const step = shownOnly === undefined ? undefined : { keys: shownOnly.keys, onUndo: () => undoShowOnlyAndFocusCanvas(state) };
+  return <GraphScopeLines step={step} savedLayout={savedLayout} graph={graph} hidden={hidden} filtered={filtered} outside={outside} notRetrieved={useNotRetrieved()} onShowHidden={() => showHiddenAndFocusCanvas(state)} onLeaveFocus={focusing ? () => leaveFocusAndFocusCanvas(state) : undefined} />;
 }
