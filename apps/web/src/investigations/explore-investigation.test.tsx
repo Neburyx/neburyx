@@ -13,11 +13,22 @@ import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { me, renderApp, stubFactory } from '../test-utils.js';
 import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, readOf } from './test-data.js';
 import { BACK_TO_HOME, NOT_FOUND_TITLE, OPENING, TRY_AGAIN } from './messages.js';
+import { tableCsvStore } from '../table/use-table-csv.js';
 
 const A = { investigation: investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1', { caseRef: 'CASE-1' }), node: nodeOf('source-a', 'kind-a', 'A-1') };
 const B = { investigation: investigationOf(INVESTIGATION_B, 'source-b', 'kind-a', 'C-1'), node: nodeOf('source-b', 'kind-a', 'C-1') };
 
 describe('/explore/{id}', () => {
+  it('holds the table export\'s polite voice with the investigation, so it speaks while the table is closed', async () => {
+    const { client } = knowing([A]);
+    const state = createClientState();
+    renderApp(`/explore/${INVESTIGATION_A}`, client, state, undefined, stubFactory().create);
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+    const store = tableCsvStore(state);
+    act(() => store.setState({ ...store.getState(), said: { text: 'Table export ready. Open the Columns menu to download.', count: 1 } }));
+    expect(screen.getAllByRole('status').some((region) => region.textContent === 'Table export ready. Open the Columns menu to download.')).toBe(true);
+  });
+
   it('reads the investigation and its first entity, then shows the title, the case reference, "Unsaved", one entity loaded and shown, exact, and draws that one entity', async () => {
     const { client, calls } = knowing([A]);
     const renderer = stubFactory();

@@ -25,6 +25,7 @@ import { ReadOnlyBannerSync } from '../lifecycle/read-only-banner.js';
 import { restoreIntentOf } from '../investigations-page/restore-intent.js';
 import { viewNotLoaded } from '../investigations-page/copy.js';
 import { RestoreConfirm } from '../views/restore-confirm.js';
+import { TableCsvAnnouncer } from '../table/table-csv-section.js';
 
 function Message({ title, text, source, attempted }: { readonly title: string; readonly text: string; readonly source: string | null; readonly attempted?: string | undefined }) {
   return (
@@ -121,6 +122,7 @@ export function ExploreInvestigation({ client }: { readonly client: ApiClient })
     {asking === undefined ? null : <RestoreConfirm view={asking} onClose={() => void navigate(location.pathname, { replace: true, state: undefined })} />}
     <GraphWindowLink />
     <DraftAnnouncer sync={sync} />
+    <TableCsvAnnouncer />
     <DraftConflictBanner sync={sync} />
     {/* the order matters: both use the one standing-banner slot, and the read-only sync clears it before the mapping banner sets it again on a reopen */}
     <ReadOnlyBannerSync client={client} />
