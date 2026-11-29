@@ -7,6 +7,7 @@ import type { LoadedGraph } from '../state/loaded-graph.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import type { OpenMenu } from '../state/presentation-state.js';
 import { entityRows, relationshipRows } from '../table/row-model.js';
+import { selectedCount } from '../table/copy.js';
 
 export interface MenuHeader {
   readonly title: string;
@@ -16,8 +17,9 @@ export interface MenuHeader {
 /** What a stored relationship is called where the canvas draws no word for it. */
 const STORED_ORIGIN = 'sourced';
 
-/** The header of the menu of an entity (its ref, then its type and state) or of a relationship (its type, count and origin, then its endpoints by display title and, when it is derived, its rule); a row menu of the table has one line; none for the canvas, and none for an item that is not loaded. */
-export function menuHeader(open: OpenMenu, graph: LoadedGraph, profile: SourceProfile | undefined): MenuHeader | undefined {
+/** The header of the menu of an entity (its ref, then its type and state) or of a relationship (its type, count and origin, then its endpoints by display title and, when it is derived, its rule); a row menu of the table has one line, which counts the selected items when it is about several; none for the canvas, and none for an item that is not loaded. */
+export function menuHeader(open: OpenMenu, graph: LoadedGraph, profile: SourceProfile | undefined, selected = 1): MenuHeader | undefined {
+  if (selected > 1 && (open.kind === 'table-entity' || open.kind === 'table-relationship')) return { title: selectedCount(selected) };
   if (open.kind === 'node') {
     const node = graph.nodes.find((candidate) => elementKey(candidate.ref) === open.key);
     if (node === undefined) return undefined;

@@ -12,6 +12,8 @@ import { useKeyBindings } from './key-binding-registry.js';
 import { menuHeader } from './menu-header.js';
 import { placeMenu, type Placement } from './menu-placement.js';
 import { stateOf, useMenuItems, type MenuContext, type RegisteredMenuItem } from './menu-registry.js';
+import { useSelectionActionsWhenProvided } from './selection-actions.js';
+import { rowMenuItems, rowMenuTargets } from '../table/row-menu-items.js';
 import { Submenu } from './menu-submenu.js';
 
 const CANVAS_MENU_NAME = 'Canvas';
@@ -34,9 +36,22 @@ export function ContextMenu() {
   const expansion = useExpansionControls();
   const open = useStoreSelector(state.presentation.view, (current) => current.openMenu);
   const registered = useMenuItems(open?.kind);
-  const leaveOut = open?.leaveOut;
-  const items = useMemo(() => (leaveOut === undefined ? registered : registered.filter((item) => !leaveOut.includes(item.id))), [registered, leaveOut]);
+  const relationshipItems = useMenuItems('relationship');
+  const actions = useSelectionActionsWhenProvided();
+  const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
   const graph = useDisplayGraph();
+  const leaveOut = open?.leaveOut;
+  const rowMenu = open?.kind === 'table-entity' || open?.kind === 'table-relationship' ? open : undefined;
+  // what a row menu is about, in selection order, of what is drawn
+  const targets = useMemo(() => {
+    if (rowMenu === undefined) return undefined;
+    const drawn = drawnKeys(graph);
+    return rowMenuTargets(rowMenu, [...selection].filter((key) => drawn.has(key)));
+  }, [rowMenu, graph, selection]);
+  const items = useMemo(() => {
+    if (rowMenu !== undefined && targets !== undefined) return rowMenuItems(rowMenu, targets, { own: registered, actions, relationship: relationshipItems });
+    return leaveOut === undefined ? registered : registered.filter((item) => !leaveOut.includes(item.id));
+  }, [rowMenu, targets, registered, actions, relationshipItems, leaveOut]);
   const profile = useProfile();
   const edgeReads = useEdgeReadStore();
   const bindings = useKeyBindings();
@@ -49,7 +64,7 @@ export function ContextMenu() {
   const [placement, setPlacement] = useState<Placement | undefined>(undefined);
   const [, remeasure] = useState(0);
   const [submenuOpen, setSubmenuOpen] = useState<SubmenuOpen | undefined>(undefined);
-  const contextFor = (menu: OpenMenu): MenuContext => ({ kind: menu.kind, key: menu.key, selection: [...state.presentation.view.getState().selection], state, canvas, expansion, profile, edgeReads });
+  const contextFor = (menu: OpenMenu): MenuContext => ({ kind: menu.kind, key: menu.key, selection: targets ?? [...state.presentation.view.getState().selection], state, canvas, expansion, profile, edgeReads });
   const parent = submenuOpen === undefined || submenuOpen.menu !== shown ? undefined : items.find((item) => item.id === submenuOpen.id && item.registration === submenuOpen.registration && item.submenu !== undefined && stateOf(item, contextFor(submenuOpen.menu)) === 'enabled');
   const activeSubmenu = parent === undefined || submenuOpen === undefined ? undefined : { item: parent, row: submenuOpen.row, takeFocus: submenuOpen.takeFocus, ring: submenuOpen.ring };
   const pointerDown = useRef(false);
@@ -166,7 +181,7 @@ export function ContextMenu() {
   }, [isOpen, state]);
 
   if (shown === undefined) return null;
-  const header = menuHeader(shown, graph, profile);
+  const header = menuHeader(shown, graph, profile, targets?.length ?? 1);
   const hintOf = (id: string | undefined): string | undefined => (id === undefined ? undefined : bindings.find((candidate) => candidate.id === id)?.shown[0]);
   const contextNow = (): MenuContext => contextFor(shown);
   const listed = items.filter((item) => stateOf(item, contextNow()) !== 'hidden');

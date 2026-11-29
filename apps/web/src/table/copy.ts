@@ -45,9 +45,11 @@ export const TABLE_COPY = {
   dismissGoneName: 'Dismiss the note about the entity',
 } as const;
 
+export const selectedCount = (selected: number): string => `${formatNumber(selected)} selected`;
+
 /** The tab strip's status while items are selected; `notListed` counts the selected items the active tab has no row for. */
 export function selectionStatus(selected: number, notListed: number): string {
-  const said = `${formatNumber(selected)} selected`;
+  const said = selectedCount(selected);
   return notListed === 0 ? said : `${said} · ${formatNumber(notListed)} not listed`;
 }
 

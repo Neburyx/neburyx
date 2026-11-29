@@ -167,9 +167,9 @@ interface CommandOptions {
 
 const command = (id: string, label: MenuItem['label'], icon: string, group: number, order: number, options: CommandOptions = {}): MenuItem => {
   const { binding, state } = options;
-  return { id, label, icon: menuIcon(icon), group, order, run: nothing, ...(binding === undefined ? {} : { binding }), ...(state === undefined ? {} : { state }) };
+  return { id, label, icon: menuIcon(icon), group, order, devOnly: true, run: nothing, ...(binding === undefined ? {} : { binding }), ...(state === undefined ? {} : { state }) };
 };
-const parent = (id: string, label: string, icon: string, group: number, order: number): MenuItem => ({ id, label, icon: menuIcon(icon), group, order, submenu: StandInSubmenu });
+const parent = (id: string, label: string, icon: string, group: number, order: number): MenuItem => ({ id, label, icon: menuIcon(icon), group, order, devOnly: true, submenu: StandInSubmenu });
 
 const NODE_GROUP = MENU_GROUP.node;
 const NODE_ORDER = MENU_ORDER.node;

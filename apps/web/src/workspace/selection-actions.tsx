@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { ClientState } from '../state/client-state.js';
 import { createStore, readable, useStoreSelector, type ReadableStore } from '../state/store.js';
+import type { MenuItemState } from './menu-registry.js';
 
 export interface SelectionAction {
   readonly id: string;
@@ -9,6 +10,12 @@ export interface SelectionAction {
   readonly icon: ReactNode;
   /** Where the action stands on the bar, lowest first; one without sorts after those that have one, in the order registered. */
   readonly order?: number;
+  /** The id of the registered key binding a row menu shows as the action's hint; the bar shows no keys. */
+  readonly binding?: string;
+  /** The binding acts only while one entity is selected. */
+  readonly bindingNeedsOne?: true;
+  /** Whether a row menu lists the action as enabled, disabled or not at all; enabled when not given. The bar draws every action. */
+  readonly state?: (selection: readonly string[], state: ClientState) => MenuItemState;
   /** Receives the keys of the selected items in selection order; text it returns is shown beside the action. */
   readonly run: (selection: readonly string[]) => void | string;
 }
@@ -67,6 +74,14 @@ export function useSelectionActionRegistry(): SelectionActionRegistry {
   const registry = useContext(SelectionActionsContext);
   if (registry === undefined) throw new Error('the selection actions are not provided');
   return registry;
+}
+
+const NO_ACTIONS: readonly SelectionAction[] = [];
+const NO_REGISTRY = readable(createStore<readonly SelectionAction[]>(NO_ACTIONS));
+
+/** The actions registered, and none in a part of the app drawn without a registry. */
+export function useSelectionActionsWhenProvided(): readonly SelectionAction[] {
+  return useStoreSelector(useSelectionActionRegistryWhenProvided()?.view ?? NO_REGISTRY, (actions) => actions);
 }
 
 export function useSelectionActions(): readonly SelectionAction[] {

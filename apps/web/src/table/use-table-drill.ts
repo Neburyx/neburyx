@@ -7,6 +7,7 @@ import { allListed, drilledAnnouncement, goneBar, selectionChange, TABLE_COPY } 
 import { relationshipsOf, type EntityRow, type RelationshipRow } from './row-model.js';
 import type { ShowRow } from './row-openers.js';
 import type { Announcer } from './selection-announcer.js';
+import { relationshipName } from './selected-rows.js';
 import { TableCommandsContext, type TableSteps } from './table-commands.js';
 import { useShowSelected } from './use-show-selected.js';
 
@@ -119,6 +120,10 @@ export function useTableDrill({ ready, tab, rows, links, drawer, scroller, showR
       });
     },
     relationship: (item) => links.find((row) => row.key === item),
+    name(item) {
+      const link = links.find((row) => row.key === item);
+      return link === undefined ? nameOf(item) : relationshipName(link);
+    },
   };
   useLayoutEffect(() => {
     if (commands === undefined) return undefined;

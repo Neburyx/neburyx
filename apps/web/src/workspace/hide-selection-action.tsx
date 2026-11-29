@@ -14,6 +14,7 @@ export function HideSelectionAction() {
       order: SELECTION_ACTION_ORDER.hide,
       label: 'Hide',
       icon: <span className="icon icon-hide" aria-hidden="true" />,
+      binding: 'hide',
       run: (selection) => hideEntities(state, selection),
     });
   }, [registry, state]);

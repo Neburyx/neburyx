@@ -76,6 +76,8 @@ type MenuItemBehaviour =
 export interface MenuItemShape {
   readonly id: string;
   readonly label: string | ((context: MenuContext) => string);
+  /** A stand-in of the development pages, which no menu built from another menu's items lists. */
+  readonly devOnly?: true;
   /** The end of the label that stays whole where a long label is cut. */
   readonly kept?: string;
   readonly icon: ReactNode;

@@ -10,6 +10,8 @@ export interface TableSteps {
   /** Does what the row's Inspect control does. */
   inspect(item: string): void;
   relationship(item: string): RelationshipRow | undefined;
+  /** What a listed item is called: an entity by its title, a relationship as its row is named. */
+  name(item: string): string;
 }
 
 /** Where the open drawer puts its steps, for the row menus, which are drawn outside it. */

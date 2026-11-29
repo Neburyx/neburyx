@@ -5,6 +5,7 @@ import { neighborTypesOf, planExpansion, useExpandStoreWhenProvided } from './ex
 import { useClientStateWhenProvided } from '../state/context.js';
 import { NO_TYPE_FILTER } from '../state/presentation-state.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
+import { isPlaceholder } from './built-in-menu-items.js';
 import { SELECTION_ACTION_ORDER, useSelectionActionRegistryWhenProvided } from './selection-actions.js';
 
 /** Puts *Expand* on the selection bar: each selected entity is expanded by a request of its own, one after another, and the relationships in the selection are left out. Draws nothing. */
@@ -22,6 +23,10 @@ export function ExpandSelectionAction() {
       order: SELECTION_ACTION_ORDER.expand,
       label: 'Expand',
       icon: <span className="icon icon-expand" aria-hidden="true" />,
+      binding: 'expand',
+      bindingNeedsOne: true,
+      // as the entity menu has it for one entity; several are expanded as the bar does, which says what it cannot ask
+      state: (selection, current) => (selection.length === 1 && selection[0] !== undefined && isPlaceholder(current, selection[0]) ? 'disabled' : 'enabled'),
       run: (selection) => {
         const nodes = selection.flatMap((key) => {
           const ref = nodeRefOfKey(key);

@@ -55,11 +55,13 @@ export function bindBuiltInCompare(
   evidence: Evidence | undefined,
 ): { readonly compare: Compare; readonly unbind: () => void } {
   const compare = createCompare();
-  const forMenu = (kind: 'node' | 'relationship') => (context: MenuContext): MenuItemState => {
-    const keys = drawnOf(state, context.selection);
+  const listed = (selection: readonly string[], kind?: 'node' | 'relationship'): boolean => {
+    const keys = drawnOf(state, selection);
     const set = selectionKind(keys);
-    return keys.length >= 2 && set === (kind === 'node' ? 'entities' : 'relationships') ? 'enabled' : 'hidden';
+    const wanted = kind === undefined ? set === 'entities' || set === 'relationships' : set === (kind === 'node' ? 'entities' : 'relationships');
+    return keys.length >= 2 && wanted;
   };
+  const forMenu = (kind: 'node' | 'relationship') => (context: MenuContext): MenuItemState => (listed(context.selection, kind) ? 'enabled' : 'hidden');
   const runMenu = (context: MenuContext): void => void openCompare(state, compare, context.selection);
   const icon = <span className="icon icon-compare" aria-hidden="true" />;
   const removals = [
@@ -75,6 +77,8 @@ export function bindBuiltInCompare(
       order: SELECTION_ACTION_ORDER_COMPARE,
       label: (selection) => labelOf(state, selection),
       icon,
+      // as the canvas menus list it: two or more of one kind
+      state: (selection) => (listed(selection) ? 'enabled' : 'hidden'),
       run: (selection) => openCompare(state, compare, selection),
     }),
     menus.register('node', { id: 'compare', label: (context) => labelOf(state, context.selection), icon, group: MENU_GROUP.node.selection, order: MENU_ORDER_COMPARE, state: forMenu('node'), run: runMenu }),

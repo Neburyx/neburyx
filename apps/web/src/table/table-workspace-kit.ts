@@ -7,6 +7,10 @@ import { createClientState, type ClientState } from '../state/client-state.js';
 import { bindBuiltInEvidence } from '../evidence/built-in.js';
 import { bindBuiltInInspector } from '../inspector/built-in-tabs.js';
 import { createMenuRegistry } from '../workspace/menu-registry.js';
+import { registerBuiltInMenuItems } from '../workspace/built-in-menu-items.js';
+import { createSelectionActionRegistry } from '../workspace/selection-actions.js';
+import { bindBuiltInCompare } from '../compare/built-in.js';
+import { bindPathsActions } from '../paths/paths-actions.js';
 import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { builtInKeyBindings, me, renderApp, source, stubFactory } from '../test-utils.js';
 import type { Platform } from '../workspace/key-spec.js';
@@ -18,7 +22,8 @@ import { registerTable } from './register-table.js';
 import { registerTableTool } from './table-tool.js';
 import type { Pack } from './table-kit.js';
 
-export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], edges: readonly GraphEdge[], answers: Partial<ApiClient> = {}, platform: Platform = 'mac') {
+/** With `bound`, the canvas's own menu items and bar actions are registered as the app registers them. */
+export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], edges: readonly GraphEdge[], answers: Partial<ApiClient> = {}, platform: Platform = 'mac', bound = false) {
   const calls: string[] = [];
   const client = recordingClient(
     fakeClient({
@@ -41,9 +46,15 @@ export async function tableWorkspace(pack: Pack, nodes: readonly GraphNode[], ed
   registerTable(slots, { inspector, evidence }, menus);
   const tools = createToolRegistry();
   registerTableTool(tools, state);
-  renderApp('/explore', client, state, slots, factory.create, undefined, tools, menus, panels, builtInKeyBindings(platform), undefined, evidence);
+  const actions = createSelectionActionRegistry();
+  if (bound) {
+    registerBuiltInMenuItems(menus);
+    bindBuiltInCompare(state, panels, menus, actions, evidence);
+    bindPathsActions(state, menus, actions);
+  }
+  renderApp('/explore', client, state, slots, factory.create, actions, tools, menus, panels, builtInKeyBindings(platform), undefined, evidence);
   await settle();
-  return { state, calls, client, renderers: factory.made, inspector, evidence };
+  return { state, calls, client, renderers: factory.made, inspector, evidence, actions, menus };
 }
 
 export const settle = async (): Promise<void> => {

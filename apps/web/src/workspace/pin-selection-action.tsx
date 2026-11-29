@@ -18,6 +18,8 @@ export function PinSelectionAction() {
         return willUnpin(state, selection.filter((key) => drawn.has(key))) ? 'Unpin' : 'Pin';
       },
       icon: <span className="icon icon-pin" aria-hidden="true" />,
+      binding: 'pin',
+      state: (selection, current) => (selection.some((key) => drawnEntityKeys(current).has(key)) ? 'enabled' : 'disabled'),
       run: (selection) => togglePin(state, selection),
     });
   }, [registry, state]);
