@@ -13,20 +13,26 @@ interface HeadingSort {
 
 interface Place {
   readonly host: HTMLElement;
-  readonly left: number;
+  /** From the left of the canvas column, or, for a right-aligned number column, from its right. */
+  readonly left?: number;
+  readonly right?: number;
   readonly bottom: number;
 }
 
 /** Where the tip stands: over the heading, in the canvas column, since the drawer cuts off what reaches past its top. */
-function placeOf(heading: HTMLElement): Place | undefined {
+function placeOf(heading: HTMLElement, atRight: boolean): Place | undefined {
   const host = heading.closest<HTMLElement>('.canvas-column');
   if (host === null) return undefined;
   const box = heading.getBoundingClientRect();
   // the tip stands its gap above the heading row, which begins a pixel above the heading's own box
   const row = heading.closest<HTMLElement>('[role="row"]')?.getBoundingClientRect() ?? box;
   const frame = host.getBoundingClientRect();
-  return { host, left: box.left - frame.left, bottom: frame.bottom - row.top };
+  const bottom = frame.bottom - row.top;
+  return atRight ? { host, right: frame.right - box.right, bottom } : { host, left: box.left - frame.left, bottom };
 }
+
+/** The tip a heading shows on hover and focus: the column's own sentence, marked "ⓘ", or the full label when the label is cut. */
+type Tip = { readonly kind: 'note'; readonly text: string } | { readonly kind: 'label'; readonly text: string };
 
 interface Props {
   readonly tip: string | undefined;
@@ -43,24 +49,40 @@ interface Props {
   readonly children: ReactNode;
 }
 
-/** A column heading of the table; one with a tip marks it "ⓘ" and shows it on hover and on keyboard focus. */
+/**
+ * A column heading of the table; one with a tip marks it "ⓘ" and shows it on hover and on keyboard focus. A sortable heading's label is a button followed by its mark: the
+ * direction while sorted, "↕" on hover and focus otherwise. A label cut to make room for the mark shows itself in full in a tip.
+ */
 export function Heading({ tip, className, label, heading, colIndex, tabIndex, onFocus, sort, masked = false, children }: Props) {
-  const [place, setPlace] = useState<Place | undefined>(undefined);
+  const [shownTip, setShownTip] = useState<{ readonly tip: Tip; readonly place: Place } | undefined>(undefined);
   const tipId = useId();
-  const show = (target: HTMLElement): void => setPlace(tip === undefined ? undefined : placeOf(target));
-  const hide = (): void => setPlace(undefined);
   const self = useRef<HTMLSpanElement>(null);
+  const labelBox = useRef<HTMLSpanElement>(null);
+  const atRight = className.includes('table-cell-number');
+  const tipOf = (): Tip | undefined => {
+    if (tip !== undefined) return { kind: 'note', text: tip };
+    const box = labelBox.current;
+    return box !== null && box.scrollWidth > box.clientWidth ? { kind: 'label', text: label ?? box.textContent } : undefined;
+  };
+  const show = (target: HTMLElement): void => {
+    const next = tipOf();
+    const place = next === undefined ? undefined : placeOf(target, atRight && next.kind === 'label');
+    setShownTip(next === undefined || place === undefined ? undefined : { tip: next, place });
+  };
+  const hide = (): void => setShownTip(undefined);
   // a scroll of the drawer, sideways or down, moves the heading, also the one the browser makes to show it when focused, so the tip follows it
-  const shown = place !== undefined;
+  const shown = shownTip !== undefined;
   useEffect(() => {
     if (!shown) return undefined;
     const follow = (): void => {
-      const heading = self.current;
-      setPlace(heading === null ? undefined : placeOf(heading));
+      const target = self.current;
+      if (target === null) setShownTip(undefined);
+      else show(target);
     };
     document.addEventListener('scroll', follow, true);
     return () => document.removeEventListener('scroll', follow, true);
-  }, [shown]);
+  });
+  const note = tip === undefined ? null : <span aria-hidden="true"> ⓘ</span>;
   return (
     <span
       ref={self}
@@ -69,7 +91,7 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
       aria-label={label}
       aria-colindex={colIndex}
       aria-sort={sort?.direction}
-      aria-describedby={place === undefined ? undefined : tipId}
+      aria-describedby={shownTip === undefined ? undefined : tipId}
       data-heading={heading}
       tabIndex={tabIndex}
       onFocus={(event) => {
@@ -87,19 +109,24 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
           if (!event.repeat) sort.onSort();
           return;
         }
-        if (event.key === 'Escape' && place !== undefined) {
+        if (event.key === 'Escape' && shownTip !== undefined) {
           event.stopPropagation();
           hide();
         }
       }}
     >
       {sort === undefined ? (
-        children
+        <>
+          {children}
+          {masked ? <span className="table-heading-masked">{TABLE_COPY.masked}</span> : null}
+          {note}
+        </>
       ) : (
         <button
           type="button"
           tabIndex={-1}
           className="table-sort"
+          data-sorted={sort.direction}
           // the heading keeps the focus, as the grid's place, rather than the button inside it
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
@@ -107,23 +134,23 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
             sort.onSort();
           }}
         >
-          {children}
-          {sort.direction === undefined ? null : (
-            <span className="table-sort-mark" aria-hidden="true">
-              {MARKS[sort.direction]}
-            </span>
-          )}
+          <span className="table-sort-label" ref={labelBox}>
+            {children}
+            {note}
+          </span>
+          <span className="table-sort-mark" aria-hidden="true">
+            {/* an unsorted heading's "↕" comes from the stylesheet, on hover and focus only, so it is no part of the heading's text */}
+            {sort.direction === undefined ? null : MARKS[sort.direction]}
+          </span>
         </button>
       )}
-      {masked ? <span className="table-heading-masked">{TABLE_COPY.masked}</span> : null}
-      {tip === undefined ? null : <span aria-hidden="true"> ⓘ</span>}
-      {place === undefined || tip === undefined
+      {shownTip === undefined
         ? null
         : createPortal(
-            <span id={tipId} role="tooltip" className="table-heading-tip" style={{ left: place.left, bottom: place.bottom }}>
-              {tip}
+            <span id={tipId} role="tooltip" className={shownTip.tip.kind === 'label' ? 'table-heading-tip table-heading-tip-label' : 'table-heading-tip'} style={{ left: shownTip.place.left, right: shownTip.place.right, bottom: shownTip.place.bottom }}>
+              {shownTip.tip.text}
             </span>,
-            place.host,
+            shownTip.place.host,
           )}
     </span>
   );

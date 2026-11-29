@@ -1,0 +1,123 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fireEvent, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { GraphProperty, SourceProfile } from '@neburyx/contracts';
+import { ENTITY_COLUMNS } from './columns.js';
+import { PACKS, packEdge, packNode, packOf, type Pack } from './table-kit.js';
+import { open, tableWorkspace } from './table-workspace-kit.js';
+
+const css = (name: string): string => readFileSync(join(import.meta.dirname, '../styles', name), 'utf8');
+const rule = (selector: string): string => {
+  const at = css('table.css').indexOf(`${selector} {`);
+  if (at < 0) throw new Error(`no rule for ${selector}`);
+  return css('table.css').slice(at, css('table.css').indexOf('}', at));
+};
+const token = (name: string): string => new RegExp(`${name}: ([^;]+);`).exec(css('tokens.css'))?.[1] ?? '';
+
+const grid = (): HTMLElement => screen.getByRole('grid');
+const heading = (name: string): HTMLElement => within(grid()).getByRole('columnheader', { name: new RegExp(`^${name.replace(/[()]/g, '\\$&')}`) });
+const turn = (label: RegExp): void => {
+  if (screen.queryByRole('dialog', { name: 'Columns' }) === null) fireEvent.click(screen.getByRole('button', { name: 'Table columns' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: label }));
+};
+/** jsdom lays nothing out, so a label is made to read as wider than its box. */
+const cut = (target: HTMLElement): void => {
+  const label = target.querySelector<HTMLElement>('.table-sort-label');
+  if (label === null) throw new Error('no label');
+  Object.defineProperty(label, 'scrollWidth', { configurable: true, value: 200 });
+  Object.defineProperty(label, 'clientWidth', { configurable: true, value: 100 });
+};
+
+function withNumber(pack: Pack): Pack {
+  const entityTypes = pack.profile.entityTypes.map((type): SourceProfile['entityTypes'][number] => ({ ...type, properties: [...type.properties, 'p-long', 'p-amount'], propertyDisplay: { 'p-long': { label: 'A label longer than its column' }, 'p-amount': { label: 'Amount', unit: 'u1' } }, filterKinds: { 'p-amount': 'number' } }));
+  return { ...pack, profile: { ...pack.profile, entityTypes } };
+}
+
+describe.each(PACKS)('the sortable headings over the %s pack', (name) => {
+  const pack = withNumber(packOf(name));
+  const [first] = pack.types;
+  const amount: GraphProperty = { key: 'p-amount', value: 3, dataClass: 'number', masked: false };
+  const a = packNode('e1', first.type, [amount]);
+  const b = packNode('e2', first.type);
+
+  it('put Last observed\'s ⓘ inside the label, before the mark, and keep its tip with the sort', async () => {
+    await tableWorkspace(pack, [a, b], [packEdge('r1', a, b, '2026-10-01T00:00:00Z')]);
+    open();
+    const last = heading('Last observed');
+    fireEvent.keyDown(last, { key: 'Enter' });
+    const button = within(last).getByRole('button');
+    expect([...button.children].map((part) => part.className)).toEqual(['table-sort-label', 'table-sort-mark']);
+    expect(button.querySelector('.table-sort-label')?.textContent).toBe('Last observed (UTC) ⓘ');
+    expect(button.querySelector('.table-sort-mark')?.textContent).toBe('↑');
+    fireEvent.mouseEnter(last);
+    expect(screen.getByRole('tooltip').textContent).toContain('From loaded relationships');
+  });
+
+  it('show a cut label in full in a tip at the column\'s left edge, at the right edge in a number column, and close it with Escape', async () => {
+    await tableWorkspace(pack, [a, b], []);
+    open();
+    turn(/^A label longer/);
+    turn(/^Amount/);
+    const long = heading('A label longer');
+    fireEvent.mouseEnter(long);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    cut(long);
+    fireEvent.mouseEnter(long);
+    const tip = screen.getByRole('tooltip');
+    expect(tip.textContent).toBe('A label longer than its column');
+    expect(tip.classList.contains('table-heading-tip-label')).toBe(true);
+    expect(tip.style.right).toBe('');
+    fireEvent.keyDown(long, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    const number = heading('Amount');
+    expect(number.classList.contains('table-cell-number')).toBe(true);
+    cut(number);
+    fireEvent.focus(number);
+    expect(screen.getByRole('tooltip').style.left).toBe('');
+    expect(screen.getByRole('tooltip').style.right).not.toBe('');
+  });
+
+  it('offer no sort on Inspect, and say "masked" with no button on a masked column', async () => {
+    const masked = packNode('e3', first.type, [{ key: 'p-amount', value: '•', dataClass: 'number', masked: true }]);
+    await tableWorkspace(pack, [a, b, masked], []);
+    open();
+    const inspect = within(grid()).getAllByRole('columnheader').at(-1);
+    expect(inspect?.querySelector('button')).toBeNull();
+    turn(/^Amount/);
+    expect(within(heading('Amount')).queryByRole('button')).toBeNull();
+    expect(heading('Amount').querySelector('.table-heading-masked')?.textContent).toBe('masked');
+    expect(heading('Amount').querySelector('.table-sort-mark')).toBeNull();
+  });
+});
+
+describe('the look of the sortable headings', () => {
+  it('draws the mark 12 px wide, 6 px from the label, Semi Bold in the accent when sorted and grey "↕" only on hover and focus', () => {
+    expect(token('--table-sort-mark-width')).toBe('12px');
+    expect(token('--table-sort-gap')).toBe('6px');
+    expect(token('--table-sort-idle')).toBe('#646d80');
+    expect(token('--color-accent')).toBe('#5264a7');
+    expect(rule('.table-sort-mark')).toMatch(/width: var\(--table-sort-mark-width\);[\s\S]*margin-left: var\(--table-sort-gap\);[\s\S]*color: var\(--color-accent\);[\s\S]*font-weight: var\(--font-weight-semibold\);/);
+    expect(rule('.table-sort:not([data-sorted]) .table-sort-mark')).toMatch(/display: none;[\s\S]*color: var\(--table-sort-idle\);/);
+    expect(rule('.table-sort:not([data-sorted]) .table-sort-mark::before')).toContain("content: '↕';");
+    expect(css('table.css')).toContain('.table-row-head .table-cell:hover .table-sort:not([data-sorted]) .table-sort-mark,\n.table-row-head .table-cell:focus-visible .table-sort:not([data-sorted]) .table-sort-mark {\n  display: inline-block;');
+  });
+
+  it('cuts the label, never the mark, puts a number column\'s mark before its label, and says "masked" 6 px after the label in 11 px grey', () => {
+    expect(rule('.table-sort-label')).toMatch(/min-width: 0;[\s\S]*text-overflow: ellipsis;/);
+    expect(rule('.table-sort-mark')).toContain('flex: none;');
+    expect(rule('.table-cell-number .table-sort')).toContain('flex-direction: row-reverse;');
+    expect(rule('.table-cell-number .table-sort-mark')).toMatch(/margin-right: var\(--table-sort-gap\);[\s\S]*margin-left: 0;/);
+    expect(rule('.table-heading-masked')).toMatch(/margin-left: var\(--table-sort-gap\);[\s\S]*color: var\(--table-sort-idle\);[\s\S]*font-size: var\(--font-size-caption\);/);
+    expect(token('--font-size-caption')).toBe('11px');
+  });
+
+  it('gives a cut label\'s tip one line up to 420 px, then wraps it', () => {
+    expect(token('--table-tip-width')).toBe('420px');
+    expect(rule('.table-heading-tip-label')).toMatch(/width: max-content;[\s\S]*max-width: var\(--table-tip-width\);/);
+  });
+
+  it('makes Neighbors (loaded) 144 px wide, so its label and mark fit uncut', () => {
+    expect(ENTITY_COLUMNS.find((spec) => spec.id === 'neighbors')?.width).toBe(144);
+  });
+});

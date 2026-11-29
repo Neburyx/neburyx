@@ -20,7 +20,7 @@ export interface ColumnSpec {
 
 const LAST_OBSERVED: ColumnSpec = { id: 'lastObserved', label: TABLE_COPY.lastObserved, width: 200, lastWidth: 304, shownByDefault: true };
 const SOURCE: ColumnSpec = { id: 'source', label: COLUMN_COPY.source, width: 120, shownByDefault: false };
-const NEIGHBORS: ColumnSpec = { id: 'neighbors', label: COLUMN_COPY.neighbors, width: 110, shownByDefault: false };
+const NEIGHBORS: ColumnSpec = { id: 'neighbors', label: COLUMN_COPY.neighbors, width: 144, shownByDefault: false };
 const PROPERTY_WIDTH = 124;
 
 export const ENTITY_COLUMNS: readonly ColumnSpec[] = [

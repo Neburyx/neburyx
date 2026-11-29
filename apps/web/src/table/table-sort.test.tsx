@@ -33,7 +33,8 @@ describe.each(PACKS)('sorting the Entities tab by its built-in columns over the 
     expect(sortButton('Entity').querySelector('.table-sort-mark')?.textContent).toBe('↓');
     fireEvent.click(sortButton('Entity'));
     expect(rowTitles()).toEqual(loadedOrder);
-    expect(sortButton('Entity').querySelector('.table-sort-mark')).toBeNull();
+    expect(sortButton('Entity').querySelector('.table-sort-mark')?.textContent).toBe('');
+    expect(sortButton('Entity').hasAttribute('data-sorted')).toBe(false);
   });
 
   it('cycles from Enter and Space on the heading, and sorting another column replaces the sort', async () => {

@@ -183,7 +183,7 @@ describe('property columns past the drawer width', () => {
       fireEvent.click(screen.getByRole('tab', { name: /^Entities/ }));
       const body = document.querySelector<HTMLElement>('.table-body');
       expect(body?.dataset['sideways']).toBe('');
-      expect(screen.getByRole('grid').style.getPropertyValue('--table-columns-sideways')).toBe('220px 144px 430px 200px 120px 110px 124px 124px 124px var(--table-inspect-width)');
+      expect(screen.getByRole('grid').style.getPropertyValue('--table-columns-sideways')).toBe('220px 144px 430px 200px 120px 144px 124px 124px 124px var(--table-inspect-width)');
     } finally {
       if (scroll !== undefined) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', scroll);
       if (client !== undefined) Object.defineProperty(HTMLElement.prototype, 'clientWidth', client);

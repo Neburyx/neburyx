@@ -156,6 +156,8 @@
 }
 
 .table-sort {
+  display: inline-flex;
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: none;
@@ -165,10 +167,58 @@
   cursor: pointer;
 }
 
+/* no room is kept for the mark at rest; when it shows, a label that no longer fits gives up the room and is cut, the mark never */
+.table-sort-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .table-sort-mark {
-  margin-left: var(--space-6);
+  flex: none;
+  width: var(--table-sort-mark-width);
+  margin-left: var(--table-sort-gap);
   color: var(--color-accent);
   font-weight: var(--font-weight-semibold);
+  text-align: center;
+}
+
+.table-sort:not([data-sorted]) .table-sort-mark {
+  display: none;
+  color: var(--table-sort-idle);
+}
+
+.table-sort:not([data-sorted]) .table-sort-mark::before {
+  content: '↕';
+}
+
+.table-row-head .table-cell:hover .table-sort:not([data-sorted]) .table-sort-mark,
+.table-row-head .table-cell:focus-visible .table-sort:not([data-sorted]) .table-sort-mark {
+  display: inline-block;
+}
+
+/* a number column is right-aligned, so its mark stands before the label and the label keeps its edge over the numbers */
+.table-cell-number .table-sort {
+  flex-direction: row-reverse;
+}
+
+.table-cell-number .table-sort-mark {
+  margin-right: var(--table-sort-gap);
+  margin-left: 0;
+}
+
+.table-heading-masked {
+  margin-left: var(--table-sort-gap);
+  color: var(--table-sort-idle);
+  font-size: var(--font-size-caption);
+}
+
+/* the tip of a cut label: one line up to its width, then it wraps, at the column's edge */
+.table-heading-tip-label {
+  width: max-content;
+  max-width: var(--table-tip-width);
+  transform: none;
 }
 
 .table-row:focus-visible {
