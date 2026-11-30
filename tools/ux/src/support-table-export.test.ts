@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { sourceProfileSchema, type GraphEdge, type GraphNode, type TableExportRequest } from '@neburyx/contracts';
+import { edgeSchema, nodeSchema, sourceProfileSchema, type GraphEdge, type GraphNode, type TableExportRequest } from '@neburyx/contracts';
 import { createServed } from './support-served.ts';
 import { tableFileOf } from './support-table-export.ts';
 
@@ -8,8 +8,8 @@ const profile = sourceProfileSchema.parse(JSON.parse(readFileSync(new URL('../fi
 const [type = 'account'] = profile.entityTypes.map((entry) => entry.type);
 const AT = new Date('2026-11-10T10:15:00.000Z');
 
-const node = (stableId: string, title: string): GraphNode => ({ ref: { sourceId: profile.sourceId, entityType: type, stableId }, display: { title, type }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } }) as unknown as GraphNode;
-const edge = (stableId: string, from: GraphNode, to: GraphNode): GraphEdge => ({ ref: { sourceId: profile.sourceId, type: 'LINKS', from: type, to: type, stableId }, from: from.ref, to: to.ref, type: 'LINKS', direction: 'from-to', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] }) as unknown as GraphEdge;
+const node = (stableId: string, title: string): GraphNode => nodeSchema.parse({ ref: { sourceId: profile.sourceId, entityType: type, stableId }, display: { title, type }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
+const edge = (stableId: string, from: GraphNode, to: GraphNode): GraphEdge => edgeSchema.parse({ ref: { sourceId: profile.sourceId, type: 'LINKS', from: type, to: type, stableId }, from: from.ref, to: to.ref, type: 'LINKS', direction: 'from-to', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] });
 const lines = (text: string): string[] => text.replace(/^﻿/, '').trimEnd().split('\r\n');
 
 describe('the support server table file', () => {

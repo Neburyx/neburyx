@@ -31,7 +31,8 @@ const TAB_NAMES = { entities: 'Entities', relationships: 'Relationships' } as co
 export type TableFile = { readonly ok: true; readonly text: string } | { readonly ok: false };
 
 function allOf<T>(items: readonly (T | undefined)[]): readonly T[] | undefined {
-  return items.every((item) => item !== undefined) ? (items as readonly T[]) : undefined;
+  const found = items.filter((item): item is T => item !== undefined);
+  return found.length === items.length ? found : undefined;
 }
 
 function headerLines(request: TableExportRequest, sourceId: string, rows: number, nodes: readonly GraphNode[], edges: readonly GraphEdge[], exportedAt: Date): readonly string[] {

@@ -215,8 +215,7 @@ export function createExportService(deps: Deps): ExportService {
     return (await deps.store.listSources()).find((row) => row.id === sourceId)?.alias ?? sourceId;
   }
 
-  /** A table export: the columns are checked before anything is read, every row is read through the gate, and the file is written from that read alone in the request's order. */
-  /** A Viewer may not export (TAS §10); the refusal comes before anything is read and is recorded through the queue, as the other refusals are. */
+  /** A Viewer may not export; the refusal comes before anything is read and is recorded through the queue, as the other refusals are. */
   async function refuseViewer(call: CreateExportCall & { readonly request: TableExportRequest }, sourceId: string): Promise<never> {
     await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: 'refused', sourceId, traceId: call.traceId, detail: { export: { format: 'csv', kind: 'table-csv', tab: call.request.tab, refusal: 'export-not-allowed' } } });
     throw new AppError('ACCESS_DENIED', { reason: 'export-not-allowed' });
