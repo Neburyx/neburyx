@@ -27,6 +27,8 @@ export interface Shape {
   readonly first: Row;
   readonly second: Row;
   readonly labelOf: ReadonlyMap<string, string>;
+  /** T3's relationship between A1 and A2 of one type, wholly inside that type's card: stored where the pack maps one, else aggregate, else rule-derived. */
+  readonly inside: string | undefined;
 }
 
 async function shapeOf(page: Page, origin: string, sourceId: string, fixture: FixtureName): Promise<Shape> {
@@ -35,7 +37,21 @@ async function shapeOf(page: Page, origin: string, sourceId: string, fixture: Fi
   const [first] = stored;
   const second = stored[1] ?? profile.relationshipTypes.find((row) => row.aggregate && row.from !== row.to && row.type !== first?.type);
   if (first === undefined || second === undefined || second.from !== first.from) throw new Error('the profile has not the shape these checks state');
-  return { sourceId, fixture, a: first.from, b: first.to, c: second.to, first, second, labelOf: new Map(profile.entityTypes.map((entry) => [entry.type, entry.displayName])) };
+  const types = [first.from, first.to, second.to];
+  const own = (row: { readonly from: string; readonly to: string }): boolean => row.from === row.to && types.includes(row.from);
+  const node = (type: string, index: number): string => JSON.stringify(['node', sourceId, type, `${fixture.toLowerCase()}-${index}`]);
+  const storedRow = profile.relationshipTypes.find((row) => own(row) && !row.aggregate && row.stableIdProperty !== null);
+  const aggregateRow = profile.relationshipTypes.find((row) => own(row) && row.aggregate);
+  const rule = profile.derivedRules.find(own);
+  const inside =
+    storedRow !== undefined
+      ? JSON.stringify(['edge', sourceId, 'stored', storedRow.type, storedRow.from, storedRow.to, `${fixture.toLowerCase()}-${storedRow.type.toLowerCase()}-9`])
+      : aggregateRow !== undefined
+        ? JSON.stringify(['edge', sourceId, 'aggregate', aggregateRow.type, node(aggregateRow.from, 1), node(aggregateRow.to, 2)])
+        : rule === undefined
+          ? undefined
+          : JSON.stringify(['edge', sourceId, 'derived', rule.id, node(rule.from, 1), node(rule.to, 2)]);
+  return { sourceId, fixture, a: first.from, b: first.to, c: second.to, first, second, labelOf: new Map(profile.entityTypes.map((entry) => [entry.type, entry.displayName])), inside: fixture === 'T3' ? inside : undefined };
 }
 
 export const entity = (shape: Shape, type: string, index: number): string => JSON.stringify(['node', shape.sourceId, type, `${shape.fixture.toLowerCase()}-${index}`]);

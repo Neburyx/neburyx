@@ -1,4 +1,4 @@
-import { sourceProfileSchema, type GraphEdge, type GraphNode, type GraphProperty, type SourceProfile } from '@neburyx/contracts';
+import { sourceProfileSchema, type DegreePreview, type GraphEdge, type GraphNode, type GraphProperty, type SourceProfile } from '@neburyx/contracts';
 
 /**
  * The named states the table checks start from, made from the served profile so that every name comes from the pack: T1 every property kind with empty, personal, decimal and very
@@ -18,10 +18,17 @@ export interface Fixture {
   readonly edges: readonly GraphEdge[];
   /** The entities the draft loads: every node but the end T5 leaves out. */
   readonly loadedNodes: readonly GraphNode[];
+  /** Relationships the source holds that the draft does not load: T5's one, which a preview counts, so the canvas draws a "not loaded" remainder. */
+  readonly unloadedEdges: readonly GraphEdge[];
 }
 
-/** The edge of a time window T2 tests: relationships are observed a millisecond before it, on it and a millisecond after it. */
+/**
+ * The edges of the time window T2 tests, from 5 to 31 October 2026: the window starts at 00:00 UTC of its first day and ends, exclusive, at 00:00 UTC of the day after its
+ * last. Relationships are observed a millisecond before each edge, on it and a millisecond after it.
+ */
 export const WINDOW_EDGE = '2026-10-05T00:00:00.000Z';
+export const WINDOW_END = '2026-11-01T00:00:00.000Z';
+const INSIDE_WINDOW = '2026-10-15T12:00:00.000Z';
 const ENTITIES_PER_TYPE = 3;
 const PERSONAL_NAMES = ['Ana Silva', 'Ben Okafor', 'Chen Liu'];
 const MASK = '•••';
@@ -120,23 +127,40 @@ export function makeFixture(name: FixtureName, sourceId: string, given: unknown,
     };
   };
   const edges: GraphEdge[] = [];
+  const around = (edge: string): string[] => [-1, 0, 1].map((step) => new Date(Date.parse(edge) + step).toISOString());
   if (first !== undefined) {
-    const times = name === 'T2' ? [Date.parse(WINDOW_EDGE) - 1, Date.parse(WINDOW_EDGE), Date.parse(WINDOW_EDGE) + 1].map((time) => new Date(time).toISOString()) : [];
+    const times = name === 'T2' ? around(WINDOW_EDGE) : [];
     // several between the same two types: drawn as one merged line when both are collapsed
     edges.push(stored(first, 1, 1, 1, times[0]), stored(first, 2, 1, 2, times[1]), stored(first, 3, 2, 3, times[2]));
+    // T2's far edge: A1, A2 and A3 to B3, a millisecond before the end, on it and after it
+    if (name === 'T2') edges.push(...around(WINDOW_END).map((time, at) => stored(first, at + 1, 3, at + 6, time)));
   }
   const aggregated = (row: Row, from: number, to: number): GraphEdge => ({ ref: { sourceId, aggregate: { type: row.type, from: ref(row.from, from), to: ref(row.to, to) } }, memberCount: { value: 3, quality: 'exact', scope: 'members' }, from: ref(row.from, from), to: ref(row.to, to), type: row.type, direction: 'from-to', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] });
-  if (second !== undefined) edges.push(...(second.aggregate ? [aggregated(second, 1, 1), aggregated(second, 2, 2)] : [stored(second, 1, 1, 4), stored(second, 2, 2, 5)]));
-  if (name === 'T3') {
-    const inside = profile.relationshipTypes.find((row) => row.from === row.to && types.includes(row.from) && !row.aggregate && row.stableIdProperty !== null);
-    if (inside !== undefined) edges.push(stored(inside, 1, 2, 6));
-  }
+  // inside T2's window, so only the first type's relationships meet its edges
+  if (second !== undefined) edges.push(...(second.aggregate ? [aggregated(second, 1, 1), aggregated(second, 2, 2)] : [stored(second, 1, 1, 4, name === 'T2' ? INSIDE_WINDOW : undefined), stored(second, 2, 2, 5, name === 'T2' ? INSIDE_WINDOW : undefined)]));
+  // T3: a relationship between two entities of one type, wholly inside that type's card when the canvas collapses it: stored where the pack maps one, else aggregate, else rule-derived
+  if (name === 'T3') edges.push(...insideOneType(profile, sourceId, name, types, stored).slice(0, 1));
   // one relationship per reference: an aggregate T4 adds may be one the set holds already
   if (name === 'T4') edges.push(...sourceOnly(profile, sourceId, name, types).filter((added) => !edges.some((held) => JSON.stringify(held.ref) === JSON.stringify(added.ref))));
   // T5 leaves out the end of the last relationship: it is loaded, but cannot be drawn
   const lastEnd = name === 'T5' ? edges.at(-1)?.to : undefined;
   const loadedNodes = lastEnd === undefined ? nodes : nodes.filter((node) => !(node.ref.entityType === lastEnd.entityType && node.ref.stableId === lastEnd.stableId));
-  return { name, profile, nodes, edges, loadedNodes };
+  // T5: A2 to B3 is held by the source and not loaded
+  const unloadedEdges = name === 'T5' && first !== undefined ? [stored(first, 2, 3, 6)] : [];
+  return { name, profile, nodes, edges, loadedNodes, unloadedEdges };
+}
+
+function insideOneType(profile: SourceProfile, sourceId: string, name: FixtureName, types: readonly string[], stored: (row: Row, from: number, to: number, at: number) => GraphEdge): GraphEdge[] {
+  const end = (type: string, index: number) => ({ sourceId, entityType: type, stableId: `${name.toLowerCase()}-${index}` });
+  const own = (row: { readonly from: string; readonly to: string }): boolean => row.from === row.to && types.includes(row.from);
+  const storedRow = profile.relationshipTypes.find((row) => own(row) && !row.aggregate && row.stableIdProperty !== null);
+  const aggregateRow = profile.relationshipTypes.find((row) => own(row) && row.aggregate);
+  const rule = profile.derivedRules.find(own);
+  return [
+    ...(storedRow === undefined ? [] : [stored(storedRow, 1, 2, 9)]),
+    ...(aggregateRow === undefined ? [] : [{ ref: { sourceId, aggregate: { type: aggregateRow.type, from: end(aggregateRow.from, 1), to: end(aggregateRow.to, 2) } }, memberCount: { value: 2, quality: 'exact' as const, scope: 'members' }, from: end(aggregateRow.from, 1), to: end(aggregateRow.to, 2), type: aggregateRow.type, direction: 'from-to' as const, semantics: 'stored' as const, properties: [], evidenceRefs: [], qualityFlags: [] }]),
+    ...(rule === undefined ? [] : [{ ref: { sourceId, derived: { ruleId: rule.id, from: end(rule.from, 1), to: end(rule.to, 2) } }, from: end(rule.from, 1), to: end(rule.to, 2), type: rule.id, direction: 'from-to' as const, semantics: 'derived' as const, derivation: { ruleId: rule.id, ruleVersion: rule.ruleVersion, supportingEdgeRefs: [] }, properties: [], evidenceRefs: [], qualityFlags: [] }]),
+  ];
 }
 
 /** An aggregate relationship between two loaded entities of a row the profile aggregates, and a rule-derived one of the profile's first rule, where they fit the loaded types. */
@@ -167,5 +191,36 @@ function disagreeingUnits(profile: SourceProfile, types: readonly string[]): Sou
   return {
     ...profile,
     entityTypes: profile.entityTypes.map((entry) => (entry.type === one || entry.type === other ? { ...entry, properties: entry.properties.includes(key) ? entry.properties : [...entry.properties, key], propertyDisplay: { ...entry.propertyDisplay, [key]: { label: key, unit: entry.type === one ? 'u1' : 'u2' } }, filterKinds: { ...entry.filterKinds, [key]: 'number' } } : entry)),
+  };
+}
+
+/**
+ * What the source answers a degree preview of one entity with while a fixture holds: every mapped relationship of the fixture at that entity, the ones the draft does not
+ * load included, so T5's A2 shows more neighbors than are loaded and the canvas draws a "not loaded" remainder. Rule-derived relationships are not mapped ones and are not
+ * counted.
+ */
+export function previewOf(fixture: Fixture, ref: { readonly entityType: string; readonly stableId: string }): DegreePreview {
+  const at = (end: { readonly entityType: string; readonly stableId: string }): boolean => end.entityType === ref.entityType && end.stableId === ref.stableId;
+  const touching = [...fixture.edges, ...fixture.unloadedEdges].filter((edge) => edge.semantics !== 'derived' && (at(edge.from) || at(edge.to)));
+  const exact = (value: number) => ({ value, quality: 'exact' as const, scope: 'relationships' });
+  const byType = new Map<string, { readonly direction: 'out' | 'in'; readonly neighbor: string; count: number }>();
+  const byNeighbor = new Map<string, number>();
+  for (const edge of touching) {
+    const direction = at(edge.from) ? 'out' : 'in';
+    const neighbor = direction === 'out' ? edge.to.entityType : edge.from.entityType;
+    const key = `${edge.type} ${direction}`;
+    const held = byType.get(key) ?? { direction, neighbor, count: 0 };
+    held.count += 1;
+    byType.set(key, held);
+    byNeighbor.set(neighbor, (byNeighbor.get(neighbor) ?? 0) + 1);
+  }
+  return {
+    ref: { sourceId: fixture.nodes[0]?.ref.sourceId ?? '', ...ref },
+    total: exact(touching.length),
+    byType: [...byType].map(([key, entry]) => ({ relationshipType: key.split(' ')[0] ?? '', direction: entry.direction, count: exact(entry.count), neighborTypes: [entry.neighbor] })),
+    byNeighborType: [...byNeighbor].map(([entityType, count]) => ({ entityType, count: exact(count) })),
+    warnings: [],
+    pageSize: 25,
+    heavyOpThreshold: 500,
   };
 }

@@ -3,9 +3,9 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readRefsResponseSchema, sourceProfileSchema, type GraphEdge } from '@neburyx/contracts';
+import { degreePreviewSchema, readRefsResponseSchema, sourceProfileSchema, type GraphEdge } from '@neburyx/contracts';
 import { INSURANCE_SOURCE, serveOptions, type ServeMode } from './serve-options.ts';
-import { FIXTURE_NAMES, makeFixture, WINDOW_EDGE } from './support-fixtures.ts';
+import { FIXTURE_NAMES, makeFixture, WINDOW_EDGE, WINDOW_END } from './support-fixtures.ts';
 import { createSupportServer } from './support-server.ts';
 
 let folder = '';
@@ -69,7 +69,7 @@ describe.each([
     }
   });
 
-  it('hold what each state needs: every property kind with empty and personal values (T1), the window edge to the millisecond (T2), source-only relationships (T4), an end not loaded (T5), disagreeing units (T6)', async () => {
+  it('hold what each state needs: every property kind with empty and personal values (T1), disagreeing units (T6)', async () => {
     const base = await start(mode);
     const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
     const t1 = makeFixture('T1', sourceId, profile, false);
@@ -78,11 +78,6 @@ describe.each([
     expect(t1.nodes.some((node) => node.properties.length < (profile.entityTypes.find((entry) => entry.type === node.ref.entityType)?.properties.length ?? 0))).toBe(true);
     expect(new Set(t1.nodes.map((node) => node.ref.entityType)).size).toBeGreaterThanOrEqual(2);
     expect(new Set(t1.edges.map((edge) => edge.type)).size).toBeGreaterThanOrEqual(2);
-    expect(makeFixture('T2', sourceId, profile, false).edges.slice(0, 3).map((edge) => Date.parse(edge.observedAt ?? '') - Date.parse(WINDOW_EDGE))).toEqual([-1, 0, 1]);
-    const t4 = makeFixture('T4', sourceId, profile, false);
-    expect(t4.edges.some((edge) => 'aggregate' in edge.ref && edge.memberCount?.quality === 'exact') || t4.edges.some((edge) => edge.semantics === 'derived')).toBe(true);
-    const t5 = makeFixture('T5', sourceId, profile, false);
-    expect(t5.loadedNodes).toHaveLength(t5.nodes.length - 1);
     const t6 = makeFixture('T6', sourceId, profile, false);
     // two types of the loaded entities list one property, each with its own unit, and their entities hold a value of it
     const loadedTypes = new Set(t6.nodes.map((node) => node.ref.entityType));
@@ -90,6 +85,51 @@ describe.each([
     expect(unitsOf.map((entry) => entry.unit).sort()).toEqual(['u1', 'u2']);
     expect(new Set(unitsOf.map((entry) => entry.key)).size).toBe(1);
     for (const { key, type } of unitsOf) expect(t6.nodes.filter((node) => node.ref.entityType === type).some((node) => node.properties.some((property) => property.key === key && typeof property.value === 'number'))).toBe(true);
+  });
+
+  it('T2: relationships observed a millisecond before each edge of the window, on it and after it', async () => {
+    const base = await start(mode);
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    const times = makeFixture('T2', sourceId, profile, false).edges.flatMap((edge) => (edge.observedAt === undefined ? [] : [Date.parse(edge.observedAt)]));
+    for (const edge of [WINDOW_EDGE, WINDOW_END]) expect(times.filter((time) => Math.abs(time - Date.parse(edge)) <= 1).sort((one, other) => one - other)).toEqual([-1, 0, 1].map((step) => Date.parse(edge) + step));
+  });
+
+  it('T3: one relationship between two entities of one loaded type, so a collapsed card of that type holds it', async () => {
+    const base = await start(mode);
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    const t3 = makeFixture('T3', sourceId, profile, false);
+    const loaded = new Set(t3.loadedNodes.map((node) => JSON.stringify(node.ref)));
+    const inside = t3.edges.filter((edge) => edge.from.entityType === edge.to.entityType && edge.from.stableId !== edge.to.stableId);
+    expect(inside).toHaveLength(1);
+    for (const edge of inside) expect([loaded.has(JSON.stringify(edge.from)), loaded.has(JSON.stringify(edge.to))]).toEqual([true, true]);
+  });
+
+  it('T4: an aggregate with an exact member count and a rule-derived relationship beside stored ones', async () => {
+    const base = await start(mode);
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    const t4 = makeFixture('T4', sourceId, profile, false);
+    expect(t4.edges.some((edge) => 'stableId' in edge.ref)).toBe(true);
+    expect(t4.edges.some((edge) => 'aggregate' in edge.ref && edge.memberCount?.quality === 'exact')).toBe(true);
+    expect(t4.edges.some((edge) => edge.semantics === 'derived' && 'derived' in edge.ref)).toBe(true);
+  });
+
+  it('T5: one entity left unloaded, the far end of a loaded relationship, and a relationship the source holds and the draft does not load, which a preview counts', async () => {
+    const base = await start(mode);
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    const t5 = makeFixture('T5', sourceId, profile, false);
+    const loaded = new Set(t5.loadedNodes.map((node) => JSON.stringify(node.ref)));
+    expect(t5.loadedNodes).toHaveLength(t5.nodes.length - 1);
+    expect(t5.edges.filter((edge) => !loaded.has(JSON.stringify(edge.to)))).toHaveLength(1);
+    expect(t5.unloadedEdges).toHaveLength(1);
+    const [held] = t5.unloadedEdges;
+    if (held === undefined) throw new Error('NO_UNLOADED_RELATIONSHIP');
+    await post(base, '/__support/fixture', { name: 'T5', sourceId });
+    const preview = degreePreviewSchema.parse(await (await post(base, '/v1/graph/preview-expansion', { sourceId, ref: { entityType: held.from.entityType, stableId: held.from.stableId } })).json());
+    const loadedThere = t5.edges.filter((edge) => JSON.stringify(edge.from) === JSON.stringify(held.from) || JSON.stringify(edge.to) === JSON.stringify(held.from)).length;
+    expect(preview.total.value).toBe(loadedThere + 1);
+    const read = readRefsResponseSchema.parse(await (await post(base, '/v1/graph/read-refs', askAgain(sourceId, t5.edges, t5.loadedNodes))).json());
+    expect(read.edges.map((edge) => JSON.stringify(edge.ref))).not.toContain(JSON.stringify(held.ref));
+    await post(base, '/__support/reset', {});
   });
 
   it('serve T6’s profile only while T6 holds, and reset puts every fixture back', async () => {

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { all, drawer, entity, expectOneSet, filtersButton, firstLink, joined, opened, rowAction, scope, secondLink, tab, without } from './support/fixture-shape.ts';
 import { INSURANCE_ORIGIN, INSURANCE_SOURCE } from './support/states.ts';
 import { canvasSet, expectSameKeys, tableSets } from './support/table-sets.ts';
-import { canvasOf, menuOf } from './support/workspace.ts';
+import { canvasOf, drawing, menuOf } from './support/workspace.ts';
 
 test.describe('the table and the canvas hold one set under each cause alone', () => {
   test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
@@ -40,31 +40,49 @@ test.describe('the table and the canvas hold one set under each cause alone', ()
     await expect(page.locator('.graph-scope')).toContainText('7 entities hidden by Show only these');
   });
 
-  test('a collapsed canvas group: its shown members are rows, and the relationships inside it and behind a merged line too', async ({ page }) => {
+  test('collapsed canvas groups: their members are rows, and the relationship inside a card and those behind a merged line are rows too', async ({ page }) => {
     const shape = await opened(page, 'T3');
-    const before = await canvasSet(page);
+    if (shape.inside === undefined) throw new Error('T3 has no relationship inside one type on this pack');
+    const set = all(shape);
+    await expectOneSet(page, { entities: set.entities, relationships: [...set.relationships, shape.inside] }, 'T3 before grouping');
     await page.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Group loaded nodes' }).click();
     const panel = page.locator('.group-panel');
     await panel.getByRole('radio', { name: 'Entity type' }).click();
     await panel.getByRole('button', { name: 'Collapse all' }).click();
     await page.keyboard.press('Escape');
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '0');
-    await expectOneSet(page, { entities: before.entities, relationships: before.relationships }, 'collapsed groups');
-    expect(shape.a).not.toBe(shape.b);
+    const cards = (await drawing(page)).cards;
+    expect(cards.flatMap((card) => card.inside)).toEqual([shape.inside]);
+    await expectOneSet(page, { entities: set.entities, relationships: [...set.relationships, shape.inside] }, 'collapsed groups');
   });
 
-  test('source-only relationships are rows that say what they are; a relationship with an end not loaded is not a row', async ({ page }) => {
-    const shape = await opened(page, 'T4');
+  test('source-only relationships are rows that say what they are: an aggregate with its member count and a rule-derived one', async ({ page }) => {
+    await opened(page, 'T4');
     await tab(page, 'Relationships').click();
     const listed = (await tableSets(page)).listed;
-    expect(listed.some((key) => key.includes('"aggregate"') || key.includes('"derived"'))).toBe(true);
-    await expect(drawer(page).getByRole('grid')).toContainText(/Aggregate · \d+ members · exact|Rule-derived/);
-    await page.request.post('/__support/reset');
+    expect(listed.filter((key) => key.includes('"aggregate"')).length).toBeGreaterThan(0);
+    expect(listed.filter((key) => key.includes('"derived"')).length).toBeGreaterThan(0);
+    await expect(drawer(page).getByRole('grid')).toContainText(/Aggregate · \d+ members · exact/);
+    await expect(drawer(page).getByRole('grid')).toContainText('Rule-derived');
+  });
+
+  test('a relationship with an end not loaded is not a row, and the "not loaded" remainder the canvas draws for it is not one either', async ({ page }) => {
     const ended = await opened(page, 'T5');
     const set = all(ended);
-    // the last relationship of the set lost its far end
-    await expectOneSet(page, { entities: without(set.entities, [entity(ended, ended.c, 2)]), relationships: without(set.relationships, [secondLink(ended, 2)]) }, 'an end not loaded');
-    expect(shape.sourceId).toBe(ended.sourceId);
+    // the last relationship of the set lost its far end, C2
+    const shown = { entities: without(set.entities, [entity(ended, ended.c, 2)]), relationships: without(set.relationships, [secondLink(ended, 2)]) };
+    await expectOneSet(page, shown, 'an end not loaded');
+    // opening A2's Expand panel touches it and holds its preview, which counts the end not loaded, so the canvas draws a remainder for it
+    await canvasOf(page).focus();
+    await page.keyboard.press('Enter');
+    for (let step = 0; step < 14 && (await canvasOf(page).getAttribute('data-focused-element')) !== entity(ended, ended.a, 2); step += 1) await page.keyboard.press('Tab');
+    await page.keyboard.press('ContextMenu');
+    await menuOf(page).first().getByRole('menuitem', { name: 'Expand by type', exact: true }).click();
+    await expect(page.getByRole('complementary', { name: 'Expand relationships' })).toBeVisible();
+    await expect.poll(async () => (await drawing(page)).remainders.length).toBeGreaterThan(0);
+    const remainders = (await drawing(page)).remainders.map((remainder) => remainder.id);
+    expect((await tableSets(page)).listed.filter((key) => remainders.includes(key))).toEqual([]);
+    await expectOneSet(page, shown, 'with the remainder drawn');
   });
 
   test('table-only causes change no canvas key and no scope line; the count line appears with the search and a filter, every row matching included', async ({ page }) => {
@@ -102,17 +120,16 @@ test.describe('the table and the canvas hold one set under each cause alone', ()
     await expectOneSet(page, { entities: all(shape).entities, relationships: [secondLink(shape, 1), secondLink(shape, 2)] }, 'relationship-type filter');
   });
 
-  test('a time window: a relationship observed a millisecond before its edge leaves both sides, the ones on and after it stay', async ({ page }) => {
+  test('a time window: relationships observed a millisecond before its start and on or after its end leave both sides, the ones on its start and just before its end stay', async ({ page }) => {
     const shape = await opened(page, 'T2');
     await filtersButton(page).click();
     await page.getByRole('combobox', { name: / · UTC$/ }).selectOption('Dates (UTC)');
     await page.getByRole('textbox', { name: 'From (UTC date)' }).fill('2026-10-05');
     await page.getByRole('textbox', { name: 'To (UTC date)' }).fill('2026-10-31');
     await page.keyboard.press('Tab');
-    await expect.poll(async () => (await canvasSet(page)).relationships.includes(firstLink(shape, 1))).toBe(false);
-    const shown = await canvasSet(page);
-    expect(shown.relationships).toEqual(expect.arrayContaining([firstLink(shape, 2), firstLink(shape, 3)]));
-    await expectOneSet(page, shown, 'time window');
+    // places 1 to 3 meet the start (1 ms before, on, 1 ms after), places 6 to 8 the end at 00:00 of 1 November (1 ms before, on, 1 ms after); the end is not in the window
+    const inWindow = [firstLink(shape, 2), firstLink(shape, 3), firstLink(shape, 6), secondLink(shape, 1), secondLink(shape, 2)];
+    await expectOneSet(page, { entities: all(shape).entities, relationships: inWindow }, 'time window');
   });
 
   test('neighbourhood focus: the focused entity and its neighbours on both sides, and the scope line counts the rest as outside focus', async ({ page }) => {
