@@ -16,6 +16,7 @@ const CHECKED = [
   'tests/table-keyboard.spec.ts',
   'tests/support/table-sets.ts',
   'tests/support/states.ts',
+  'tests/support/fixture-shape.ts',
 ];
 
 interface Profile {
