@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANCHOR_GAP, placeAbove, placeMenu, placeSubmenu, POINTER_OFFSET, SUBMENU_GAP, VIEWPORT_MARGIN } from './menu-placement.js';
+import { ANCHOR_GAP, placeAbove, placeGrown, placeMenu, placeSubmenu, POINTER_OFFSET, SUBMENU_GAP, VIEWPORT_MARGIN } from './menu-placement.js';
 
 const VIEWPORT = { width: 1000, height: 800 };
 const MENU = { width: 200, height: 100 };
@@ -52,6 +52,17 @@ describe('placing a menu', () => {
         expect(place.top + 150).toBeLessThanOrEqual(small.height - VIEWPORT_MARGIN);
       }
     }
+  });
+});
+
+describe('placing a menu that grows while open', () => {
+  it('leaves it where it stands while the new height fits', () => {
+    expect(placeGrown({ left: 40, top: 300 }, { width: 200, height: 400 }, VIEWPORT)).toEqual({ left: 40, top: 300 });
+  });
+
+  it('moves it up only as far as holds the new height 8 px inside the viewport, and never above the margin', () => {
+    expect(placeGrown({ left: 40, top: 700 }, { width: 200, height: 120 }, VIEWPORT)).toEqual({ left: 40, top: VIEWPORT.height - VIEWPORT_MARGIN - 120 });
+    expect(placeGrown({ left: 40, top: 300 }, { width: 200, height: 900 }, VIEWPORT)).toEqual({ left: 40, top: VIEWPORT_MARGIN });
   });
 });
 

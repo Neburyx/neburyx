@@ -398,6 +398,24 @@ test.describe('the actions of a table row', () => {
     expect((await boxOf(menu(page))).width).toBeCloseTo(248, 0);
   });
 
+  test('keeps a menu opened upward where it stands when a sentence comes at its foot', async ({ page }) => {
+    await openAccounts(page);
+    // the last row stands low enough that its menu opens above the pointer
+    const row = pick(dataRows(page).nth(2));
+    await row.click({ button: 'right' });
+    const paths = item(page, /^Find paths between/);
+    await expect(menu(page)).toBeVisible();
+    const [menuBefore, itemBefore] = [await boxOf(menu(page)), await boxOf(paths)];
+    expect(menuBefore.y).toBeLessThan((await boxOf(row)).y);
+    await paths.click();
+    await expect(menu(page).getByRole('status')).toHaveText('Select two entities.');
+    const [menuAfter, itemAfter] = [await boxOf(menu(page)), await boxOf(paths)];
+    expect(menuAfter.height).toBeGreaterThan(menuBefore.height);
+    expect(menuAfter.y + menuAfter.height).toBeLessThanOrEqual((page.viewportSize()?.height ?? 0) - 8);
+    // it moves only as far as the foot would leave the viewport
+    expect(itemBefore.y - itemAfter.y).toBeCloseTo(Math.max(0, menuBefore.y + menuAfter.height - ((page.viewportSize()?.height ?? 0) - 8)), 0);
+  });
+
   test('shows a refusal of the bar in its box under the bar', async ({ page }) => {
     await openTable(page, '?compare=on');
     await pick(dataRows(page).nth(0)).click();

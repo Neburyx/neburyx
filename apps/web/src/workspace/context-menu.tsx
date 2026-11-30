@@ -10,7 +10,7 @@ import { useStoreSelector } from '../state/store.js';
 import { useExpansionControls } from './expand-context.js';
 import { useKeyBindings } from './key-binding-registry.js';
 import { menuHeader } from './menu-header.js';
-import { placeMenu, type Placement } from './menu-placement.js';
+import { placeGrown, placeMenu, type Placement } from './menu-placement.js';
 import { stateOf, useMenuItems, type MenuContext, type RegisteredMenuItem } from './menu-registry.js';
 import { useSelectionActionsWhenProvided } from './selection-actions.js';
 import { rowMenuItems, rowMenuTargets } from '../table/row-menu-items.js';
@@ -113,7 +113,8 @@ export function ContextMenu() {
       return;
     }
     const size = holder.getBoundingClientRect();
-    const next = placeMenu({ x: shown.x, y: shown.y }, { width: size.width, height: size.height }, { width: window.innerWidth, height: window.innerHeight });
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const next = foot?.menu === shown && placement !== undefined ? placeGrown(placement, size, viewport) : placeMenu({ x: shown.x, y: shown.y }, size, viewport);
     if (placement === undefined || placement.left !== next.left || placement.top !== next.top) setPlacement(next);
   });
   useEffect(() => {

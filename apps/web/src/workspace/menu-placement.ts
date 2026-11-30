@@ -30,6 +30,11 @@ export function placeMenu(pointer: Point, size: Size, viewport: Size): Placement
   return { left: along(pointer.x, inside(size.width, viewport.width), viewport.width), top: along(pointer.y, inside(size.height, viewport.height), viewport.height) };
 }
 
+/** A menu that grows while open stays where it stands, moved up only as far as holds its new height inside the viewport, so what was pressed stays under the pointer. */
+export function placeGrown(at: Placement, size: Size, viewport: Size): Placement {
+  return { left: at.left, top: Math.max(VIEWPORT_MARGIN, Math.min(at.top, viewport.height - VIEWPORT_MARGIN - inside(size.height, viewport.height))) };
+}
+
 export interface Rect {
   readonly left: number;
   readonly top: number;
