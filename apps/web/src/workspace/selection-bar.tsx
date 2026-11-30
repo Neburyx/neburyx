@@ -48,8 +48,9 @@ export function SelectionBar() {
                 className="selection-action"
                 title={label}
                 onClick={() => {
-                  dismissCopyResult(state);
                   const note = action.run(selected);
+                  // only a message takes the copy's place: an action that says nothing leaves the result standing
+                  if (typeof note === 'string') dismissCopyResult(state);
                   setActionNote(typeof note === 'string' ? { selection, text: note } : undefined);
                 }}
               >

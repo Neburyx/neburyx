@@ -282,6 +282,21 @@ describe('the box a copy’s result is shown in', () => {
     expect(box()).toBeNull();
   });
 
+  it('leaves a result standing through an action that says nothing', async () => {
+    const state = loaded();
+    const registry = createSelectionActionRegistry();
+    const ran = vi.fn();
+    registry.register({ id: 'pin', label: 'Pin', icon: null, run: () => void ran() });
+    answers(false);
+    show(state, registry);
+    select(state, node1, node2);
+    await copy();
+    await act(async () => button('Pin').click());
+    expect(ran).toHaveBeenCalledOnce();
+    expect(box()?.textContent).toBe('Could not copy. Nothing was copied.');
+    expect(said(state).alert).toBe('Could not copy. Nothing was copied.');
+  });
+
   it('takes the place of an action’s note, which does not come back, and gives way to the next note', async () => {
     const state = loaded();
     const registry = createSelectionActionRegistry();

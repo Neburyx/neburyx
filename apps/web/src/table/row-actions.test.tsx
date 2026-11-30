@@ -441,6 +441,19 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       expect(told(state).alert).toBe('');
     });
 
+    it('keeps a refusal shown through Pin, which leaves the selection as it was', async () => {
+      vi.stubGlobal('navigator', { ...navigator, clipboard: undefined });
+      const { state, keys } = await workspace(pack);
+      press(state, (current) => current.presentation.select([keys[0] ?? '', keys[1] ?? '']));
+      await frames();
+      fireEvent.click(barButton('Copy IDs'));
+      await frames();
+      fireEvent.click(barButton('Pin'));
+      await frames();
+      expect(barButton('Unpin')).toBeTruthy();
+      expect(told(state).drawn).toBe('Could not copy. Nothing was copied.');
+    });
+
     it('says a copy once: not in the table’s own announcements, nor the canvas’s', async () => {
       written();
       const { state } = await workspace(pack);

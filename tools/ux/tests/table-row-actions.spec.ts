@@ -415,6 +415,10 @@ test.describe('the actions of a table row', () => {
     await expect(copyBox(page)).toHaveText('Could not copy. Nothing was copied.');
     await expectBoxLook(page, { background: 'rgb(253, 238, 238)', color: 'rgb(184, 38, 38)' });
     await expectUnderBar(page);
+    // an action that says nothing leaves the refusal standing
+    await bar(page).getByRole('button', { name: 'Pin' }).click();
+    await expect(bar(page).getByRole('button', { name: 'Unpin' })).toBeVisible();
+    await expect(copyBox(page)).toHaveText('Could not copy. Nothing was copied.');
     await pick(dataRows(page).nth(2)).click({ modifiers: ['Shift'] });
     await expect(copyBox(page)).toHaveCount(0);
   });
