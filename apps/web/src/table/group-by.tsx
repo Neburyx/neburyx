@@ -43,7 +43,13 @@ function spotOf(control: HTMLElement): Spot | undefined {
   return { host, left: box.left - frame.left, bottom: frame.height - foot, maxHeight: Math.min(MAX_HEIGHT, Math.max(0, foot - EDGE)) };
 }
 
-const nameOf = (choices: readonly GroupChoice[], id: string): string => choices.find((choice) => choice.id === id)?.name ?? GROUP_COPY.none;
+/** A choice's full name: its name and its unit. */
+export const choiceName = (choice: GroupChoice): string => (choice.unit === undefined ? choice.name : `${choice.name} (${choice.unit})`);
+
+const nameOf = (choices: readonly GroupChoice[], id: string): string => {
+  const choice = choices.find((candidate) => candidate.id === id);
+  return choice === undefined ? GROUP_COPY.none : choiceName(choice);
+};
 
 /**
  * The table's **Group by**: a button naming the grouping, and its menu opening upward. Enter, Space or ↓ open it on the chosen option; ↑, ↓, Home and End move; Enter or Space

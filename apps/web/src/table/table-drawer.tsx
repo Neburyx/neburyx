@@ -40,10 +40,12 @@ import { focusTableToggle } from './table-toggle.js';
 import { useShownRows } from './use-shown-rows.js';
 import { useDrawerFit, useSideways } from './use-drawer-fit.js';
 import { useTablePhase } from './use-table-phase.js';
-import { GroupBy, NO_GROUPING, type GroupChoice } from './group-by.js';
-import { GROUP_COPY, groupedAnnouncement } from './group-copy.js';
+import { choiceName, GroupBy, NO_GROUPING } from './group-by.js';
+import { GROUP_COPY, groupedAnnouncement, groupingDroppedAnnouncement, maskClearedGrouping } from './group-copy.js';
 import { groupRows, typeGroupCell, type GroupCell } from './row-groups.js';
+import { entityReader, relationshipReader } from './group-columns.js';
 import { useTabGroups } from './use-tab-groups.js';
+import { useTableGrouping } from './use-table-grouping.js';
 import type { TableGrouping } from '../state/presentation-state.js';
 
 const TABS = 'table';
@@ -195,6 +197,36 @@ function SortWatch({ say, sortTold }: { readonly say: (said: string) => void; re
   return null;
 }
 
+/**
+ * Drops a tab's grouping by a property once no loaded type lists the property, said in the grouping's status, and when the mask turned on hides it, said in the note bar, through
+ * the one action that sets a grouping; it watches while the drawer is closed too. A grouping by type is never dropped.
+ */
+function GroupingWatch({ say, onDrop }: { readonly say: (said: string) => void; readonly onDrop: (note: string) => void }) {
+  const state = useClientState();
+  const groupings = useStoreSelector(state.presentation.view, (current) => current.tableGrouping);
+  const { profile, entityProperties, relationshipProperties } = useSortableColumns();
+  const rereading = useStoreSelector(state.rereading, (current) => current);
+  const masking = useStoreSelector(state.mask, (mask) => mask);
+  // while the graph is read again no row is listed, so the profile says which entity columns the mask turned on hides; a relationship has no personal data
+  const personal = useMemo(() => (rereading && masking ? personalColumns(profile) : NONE), [rereading, masking, profile]);
+  const unsure = rereading || profile === undefined;
+  useLayoutEffect(() => {
+    for (const tab of TABLE_TABS) {
+      const grouping = groupings[tab]?.grouping;
+      if (grouping?.by !== 'property') continue;
+      if (tab === 'entities' && personal.has(grouping.column)) {
+        state.presentation.setTableGrouping(tab, undefined);
+        onDrop(maskClearedGrouping(grouping.name));
+        continue;
+      }
+      if (unsure || columnsOfTab(tab, tab === 'entities' ? entityProperties : relationshipProperties).some((spec) => spec.id === grouping.column)) continue;
+      state.presentation.setTableGrouping(tab, undefined);
+      say(groupingDroppedAnnouncement(grouping.name, 'gone'));
+    }
+  }, [groupings, personal, unsure, entityProperties, relationshipProperties, state, say, onDrop]);
+  return null;
+}
+
 interface NarrowingNote {
   readonly text: string;
   readonly dismiss: () => void;
@@ -209,6 +241,9 @@ interface OpenFilter {
 }
 
 const COUNT_PAUSE = 1000;
+
+const relationshipTypeCell = (row: RelationshipRow): GroupCell => typeGroupCell(row.name, row.name);
+const countGroups = <Row,>(rows: readonly Row[], cellOf: ((row: Row) => GroupCell) | undefined): number => (cellOf === undefined ? 0 : groupRows(rows, cellOf).length);
 
 /** The ID the menu gives a grouping. */
 const choiceOf = (grouping: TableGrouping | undefined): string => (grouping === undefined ? NO_GROUPING : grouping.by === 'type' ? 'type' : grouping.column);
@@ -242,16 +277,20 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
   const drill = useTableDrill({ ready: phase.kind === 'ready', tab, rows, links, drawer, scroller, showRow, announcer });
   const relationshipNarrowing = useNarrowed(drill.listed, relationshipColumnList, relationshipShown, narrowings.relationships);
   const orderedLinks = useMemo(() => sortedRows(relationshipNarrowing.narrowed, relationshipColumnList, sorts.relationships), [relationshipNarrowing.narrowed, relationshipColumnList, sorts.relationships]);
-  // the groups are over the rows the search and filters leave, in the sort's order
-  const typeOf = useMemo(() => new Map(loaded.nodes.map((node) => [elementKey(node.ref), node.ref.entityType])), [loaded]);
-  const entityCell = useMemo((): ((row: EntityRow) => GroupCell) | undefined => (groupings.entities?.grouping.by === 'type' ? (row) => typeGroupCell(typeOf.get(row.key) ?? row.typeName, row.typeName) : undefined), [groupings.entities, typeOf]);
-  const relationshipCell = useMemo((): ((row: RelationshipRow) => GroupCell) | undefined => (groupings.relationships?.grouping.by === 'type' ? (row) => typeGroupCell(row.name, row.name) : undefined), [groupings.relationships]);
-  const entityGroups = useTabGroups({ tab: 'entities', rows: orderedRows, grouping: groupings.entities, cellOf: entityCell, say: sayGroup });
-  const relationshipGroups = useTabGroups({ tab: 'relationships', rows: orderedLinks, grouping: groupings.relationships, cellOf: relationshipCell, say: sayGroup });
-  const groupChoices: readonly GroupChoice[] = [
-    { id: NO_GROUPING, name: GROUP_COPY.none },
-    { id: 'type', name: tab === 'entities' ? GROUP_COPY.type : GROUP_COPY.relationship },
-  ];
+  // the groups are over the rows the search and filters leave, in the sort's order; the mask rule is judged over those rows
+  const masking = useStoreSelector(state.mask, (mask) => mask);
+  const nodesByKey = useMemo(() => new Map(loaded.nodes.map((node) => [elementKey(node.ref), node])), [loaded]);
+  const edgesByKey = useMemo(() => new Map(loaded.edges.map((edge) => [edgeKey(edge.ref), edge])), [loaded]);
+  const entityRead = useMemo(() => entityReader(profile, nodesByKey), [profile, nodesByKey]);
+  const relationshipRead = useMemo(() => relationshipReader(profile, edgesByKey), [profile, edgesByKey]);
+  const entityListedMasked = useMemo(() => maskedEntityColumns(entityNarrowing.narrowed.flatMap((row) => nodesByKey.get(row.key) ?? []), profile, masking), [entityNarrowing.narrowed, nodesByKey, profile, masking]);
+  const relationshipListedMasked = useMemo(() => maskedRelationshipColumns(relationshipNarrowing.narrowed.flatMap((row) => edgesByKey.get(row.key) ?? [])), [relationshipNarrowing.narrowed, edgesByKey]);
+  const entityTypeCell = useCallback((row: EntityRow) => typeGroupCell(nodesByKey.get(row.key)?.ref.entityType ?? row.typeName, row.typeName), [nodesByKey]);
+  const entityGrouping = useTableGrouping({ tab: 'entities', grouping: groupings.entities?.grouping, typeCell: entityTypeCell, reader: entityRead, properties: entityProperties, shown: entityShown, masked: entityListedMasked });
+  const relationshipGrouping = useTableGrouping({ tab: 'relationships', grouping: groupings.relationships?.grouping, typeCell: relationshipTypeCell, reader: relationshipRead, properties: relationshipProperties, shown: relationshipShown, masked: relationshipListedMasked });
+  const entityGroups = useTabGroups({ tab: 'entities', rows: orderedRows, grouping: groupings.entities, cellOf: entityGrouping.cellOf, summariesOf: entityGrouping.summariesOf, say: sayGroup });
+  const relationshipGroups = useTabGroups({ tab: 'relationships', rows: orderedLinks, grouping: groupings.relationships, cellOf: relationshipGrouping.cellOf, summariesOf: relationshipGrouping.summariesOf, say: sayGroup });
+  const groupChoices = tab === 'entities' ? entityGrouping.choices : relationshipGrouping.choices;
   const groupBy = (id: string): void => {
     const choice = groupChoices.find((candidate) => candidate.id === id);
     if (id === NO_GROUPING || choice === undefined) {
@@ -259,12 +298,22 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
       sayGroup(GROUP_COPY.removed);
       return;
     }
-    const grouping: TableGrouping = { by: 'type', name: choice.name };
-    const cell = tab === 'entities' ? (row: EntityRow) => typeGroupCell(typeOf.get(row.key) ?? row.typeName, row.typeName) : undefined;
-    const count = cell === undefined ? groupRows(orderedLinks, (row) => typeGroupCell(row.name, row.name)).length : groupRows(orderedRows, cell).length;
+    const name = choiceName(choice);
+    const grouping: TableGrouping = id === 'type' ? { by: 'type', name } : { by: 'property', column: id, name };
+    const count = tab === 'entities' ? countGroups(orderedRows, entityGrouping.cellFor(grouping)) : countGroups(orderedLinks, relationshipGrouping.cellFor(grouping));
     state.presentation.setTableGrouping(tab, grouping);
-    sayGroup(groupedAnnouncement(choice.name, count));
+    sayGroup(groupedAnnouncement(name, count));
   };
+  // a grouping whose property takes a masked value in a listed row, as a filter is cleared or rows arrive, is dropped and said
+  useLayoutEffect(() => {
+    if (phase.kind !== 'ready') return;
+    for (const [at, masked] of [['entities', entityListedMasked], ['relationships', relationshipListedMasked]] as const) {
+      const grouping = groupings[at]?.grouping;
+      if (grouping?.by !== 'property' || !masked.has(grouping.column)) continue;
+      state.presentation.setTableGrouping(at, undefined);
+      sayGroup(groupingDroppedAnnouncement(grouping.name, 'masked'));
+    }
+  }, [phase.kind, groupings, entityListedMasked, relationshipListedMasked, state, sayGroup]);
   // the tab's shown rows, inside a drill the rows it lists, and how many of them its own search and filters leave
   const listed = tab === 'entities' ? rows.length : drill.listed.length;
   const narrowing = narrowings[tab];
@@ -479,13 +528,24 @@ export function TableDrawer() {
   const [narrowingNote, setNarrowingNote] = useState('');
   const [narrowingSaid, setNarrowingSaid] = useState({ text: '', count: 0 });
   const sayNarrowing = useCallback((text: string): void => setNarrowingSaid((before) => ({ text, count: before.count + 1 })), []);
+  // what the watches took away in one change, said together in one note once they have all run
+  const dropped = useRef<string[]>([]);
+  const [drops, setDrops] = useState(0);
   const onDrop = useCallback((note: string): void => {
+    dropped.current.push(note);
+    setDrops((count) => count + 1);
+  }, []);
+  useLayoutEffect(() => {
+    if (dropped.current.length === 0) return;
+    const note = dropped.current.join(' ');
+    dropped.current = [];
     setNarrowingNote(note);
     sayNarrowing(note);
-  }, [sayNarrowing]);
+  }, [drops, sayNarrowing]);
   const dismissNarrowingNote = useCallback((): void => setNarrowingNote(''), []);
   const [groupSaid, setGroupSaid] = useState({ text: '', count: 0 });
   const sayGroup = useCallback((text: string): void => setGroupSaid((before) => ({ text, count: before.count + 1 })), []);
+  const groupedByProperty = useStoreSelector(view, (current) => current.tableGrouping.entities?.grouping.by === 'property' || current.tableGrouping.relationships?.grouping.by === 'property');
   const sortTold = useRef(false);
   const note = useMemo((): NarrowingNote => ({ text: narrowingNote, dismiss: dismissNarrowingNote, sayCount: sayNarrowing }), [narrowingNote, dismissNarrowingNote, sayNarrowing]);
   return (
@@ -504,6 +564,7 @@ export function TableDrawer() {
       </p>
       {drill === undefined || drill.gone ? null : <DrillWatch drill={drill} />}
       {narrowed ? <NarrowingWatch onDrop={onDrop} sortTold={sortTold} /> : null}
+      {groupedByProperty ? <GroupingWatch say={sayGroup} onDrop={onDrop} /> : null}
       {sorted ? <SortWatch say={saySort} sortTold={sortTold} /> : null}
       {open ? <OpenDrawer saySort={saySort} sayGroup={sayGroup} narrowingNote={note} /> : null}
     </>

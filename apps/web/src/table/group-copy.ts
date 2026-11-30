@@ -23,4 +23,6 @@ const DROP_REASONS = { gone: 'no loaded item has the property', masked: 'its val
 export const groupedAnnouncement = (name: string, groups: number): string => `Grouped by ${name}, ${formatNumber(groups)} ${groups === 1 ? 'group' : 'groups'}.`;
 export const foldedAnnouncement = (group: string, folded: boolean): string => `${group} ${folded ? 'collapsed' : 'expanded'}.`;
 export const groupingDroppedAnnouncement = (name: string, reason: keyof typeof DROP_REASONS): string => `Grouping by ${name} removed: ${DROP_REASONS[reason]}.`;
+/** The note bar's words when the mask turned on clears a grouping by personal data. */
+export const maskClearedGrouping = (name: string): string => `Masking is on, so the grouping by ${name} was cleared.`;
 export const openedForSelection = (group: string): string => `${group} opened to show the selection.`;
