@@ -5,7 +5,7 @@ import { choiceKey, type CellReading, type ColumnFilter, type TabNarrowing, type
 const fold = (text: string): string => text.normalize('NFKC').toLowerCase();
 
 /** The text a cell shows that may be matched: its values, joined as the table joins key properties; nothing for a blank or a masked value. */
-export function matchableText(cell: CellReading): string | undefined {
+function matchableText(cell: CellReading): string | undefined {
   if ('blank' in cell) return undefined;
   if ('parts' in cell) {
     const texts = cell.parts.map(matchableText).filter((text): text is string => text !== undefined);
@@ -21,7 +21,7 @@ export function cellChoice(cell: CellReading): ValueChoice | undefined {
   return text === undefined ? undefined : { value: text };
 }
 
-export type BoundProblem = 'unreadable' | 'order';
+type BoundProblem = 'unreadable' | 'order';
 
 /** A range as typed: nothing set, bounds that cannot be used (which narrows nothing), or the bounds to apply. */
 type Range<Bound> = { readonly state: 'none' } | { readonly state: 'bad'; readonly problem: BoundProblem; readonly field: 'low' | 'high' } | { readonly state: 'ok'; readonly low?: Bound; readonly high?: Bound };
@@ -180,6 +180,14 @@ export const isNarrowing = (filter: ColumnFilter): boolean => cellTest(filter) !
 
 /** The search text as the words a row must each hold somewhere among its shown cells. */
 const searchWords = (search: string): readonly string[] => fold(search).split(/\s+/).filter((word) => word !== '');
+
+/** Whether a word of the search is contained in a cell's shown text; a blank or masked cell holds none. */
+export function holdsSearchWord(search: string, cell: CellReading): boolean {
+  const text = matchableText(cell);
+  if (text === undefined) return false;
+  const folded = fold(text);
+  return searchWords(search).some((word) => folded.includes(word));
+}
 
 /** Whether the search or any filter of the tab narrows its rows; the count and "Clear all" show while one does. */
 export const narrows = (narrowing: TabNarrowing): boolean => searchWords(narrowing.search).length > 0 || [...narrowing.filters.values()].some(isNarrowing);

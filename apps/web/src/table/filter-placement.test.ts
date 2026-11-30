@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { isFunnelInView, placePopover, type PlacementInput } from './filter-placement.js';
 
 // the 1440 frames: the canvas column from x 0, the drawer 1384 wide, its heading row at y 560 of the canvas region
-const wide: PlacementInput = { headingTop: 560, canvasTop: 0, drawerLeft: 0, drawerRight: 1384, labelLeft: 252, columnRight: 396, numeric: false, contentHeight: 222 };
+const wide: PlacementInput = { headingTop: 560, canvasTop: 0, drawerLeft: 0, drawerRight: 1384, labelLeft: 252, columnRight: 396, numeric: false };
 
 describe('where a filter popover stands', () => {
   it('opens upward with its foot 4 px above the heading row and its left edge 8 px before the label (T4a)', () => {
-    expect(placePopover(wide)).toEqual({ left: 244, top: 334, height: 222 });
+    expect(placePopover(wide)).toEqual({ left: 244, foot: 556, maxHeight: 320 });
   });
 
   it('lines a number column up by its right edge, 8 px past the column', () => {
@@ -21,13 +21,12 @@ describe('where a filter popover stands', () => {
   });
 
   it('is never more than 320 high, and never closer than 16 px to the canvas top in a short window (T4i)', () => {
-    expect(placePopover({ ...wide, contentHeight: 900 }).height).toBe(320);
-    const short = placePopover({ ...wide, headingTop: 300, contentHeight: 900 });
-    expect(short).toEqual({ left: 244, top: 16, height: 300 - 4 - 16 });
+    expect(placePopover(wide).maxHeight).toBe(320);
+    expect(placePopover({ ...wide, headingTop: 300 })).toEqual({ left: 244, foot: 296, maxHeight: 300 - 4 - 16 });
   });
 
   it('has no room left at all rather than a negative height when the heading row is at the canvas top', () => {
-    expect(placePopover({ ...wide, headingTop: 10 }).height).toBe(0);
+    expect(placePopover({ ...wide, headingTop: 10 }).maxHeight).toBe(0);
   });
 });
 

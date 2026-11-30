@@ -1,7 +1,7 @@
 // @vitest-environment node
-import type { GraphProperty } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { propertyFilterKind } from './filter-kind.js';
+import { propertyFilter } from './filter-kind.js';
+import { NARROWING_COPY } from './narrowing-copy.js';
 import type { CellReading } from './filter-model.js';
 import { valueEntries } from './filter-values.js';
 
@@ -33,22 +33,18 @@ describe('the choices of a values filter', () => {
   });
 });
 
-describe('the filter kind of a property column', () => {
-  const valued = (value: unknown, dataClass: GraphProperty['dataClass']): GraphProperty => ({ key: 'p', value, dataClass, masked: false });
-
-  it('is a number range for a declared number, or for loaded values that are all numbers when none is declared', () => {
-    expect(propertyFilterKind(['number'], [])).toBe('number');
-    expect(propertyFilterKind([undefined], [valued(1, 'number'), valued('2', 'number')])).toBe('number');
+describe('the filter of a property column, from the kind sort reads for it', () => {
+  it('is a number range with its unit for a number', () => {
+    expect(propertyFilter('number', 'unit-a')).toEqual({ kind: 'number', unit: 'unit-a' });
   });
 
-  it('is a date range only when every listing type declares a calendar kind', () => {
-    expect(propertyFilterKind(['date', 'dateTime'], [])).toBe('date');
-    expect(propertyFilterKind(['date', undefined], [])).toBe('values');
+  it('is a date range in UTC for a zoned time, and on the value as written for a date or a local time', () => {
+    expect(propertyFilter('dateTime', undefined)).toEqual({ kind: 'date', note: NARROWING_COPY.utc });
+    expect(propertyFilter('date', undefined)).toEqual({ kind: 'date', note: NARROWING_COPY.asWritten });
+    expect(propertyFilter('localDateTime', undefined)).toEqual({ kind: 'date', note: NARROWING_COPY.asWritten });
   });
 
-  it('is a choice of values otherwise, also for mixed loaded classes and times of day', () => {
-    expect(propertyFilterKind([undefined], [valued(1, 'number'), valued('x', 'text')])).toBe('values');
-    expect(propertyFilterKind(['time'], [])).toBe('values');
-    expect(propertyFilterKind(['boolean'], [])).toBe('values');
+  it('is a choice of values for words, true or false, and times of day', () => {
+    for (const kind of ['text', 'boolean', 'time', 'localTime'] as const) expect(propertyFilter(kind, undefined)).toEqual({ kind: 'values' });
   });
 });

@@ -8,6 +8,9 @@ import { aggregateOrigin } from './copy.js';
 import { PACKS, packEdge, packNode, packOf, textProperty, type Pack } from './table-kit.js';
 import { open, rowTitles, tableWorkspace } from './table-workspace-kit.js';
 
+// a heading also holds its column's filter funnel, named "Filter …"
+const SORT_BUTTON = { name: (name: string) => !name.startsWith('Filter ') };
+
 const grid = (): HTMLElement => screen.getByRole('grid');
 const heading = (name: string): HTMLElement => within(grid()).getByRole('columnheader', { name: new RegExp(`^${name.replace(/[()]/g, '\\$&')}`) });
 const press = (name: string): void => void fireEvent.keyDown(heading(name), { key: 'Enter' });
@@ -105,16 +108,16 @@ describe.each(PACKS)('sorting every column over the %s pack', (name) => {
     const answers: ((answer: ApiResult<ReadRefsResponse>) => void)[] = [];
     const { state, client } = await tableWorkspace(pack, [...nodes, masked], [], { readRefs: () => new Promise((resolve) => answers.push(resolve)) });
     open();
-    expect(within(heading('Key property')).queryByRole('button')).toBeNull();
+    expect(within(heading('Key property')).queryByRole('button', SORT_BUTTON)).toBeNull();
     expect(heading('Key property').textContent).toContain('masked');
     press('Key property');
     expect(heading('Key property').getAttribute('aria-sort')).toBeNull();
     turn('p-secret');
-    expect(within(heading('p-secret')).queryByRole('button')).not.toBeNull();
+    expect(within(heading('p-secret')).queryByRole('button', SORT_BUTTON)).not.toBeNull();
     await act(async () => maskSwitchOf(state, client).turn(true));
     // the graph read again under the mask holds the value of the personal property without a mask, as a policy may leave it
     await act(async () => answers.at(-1)?.({ ok: true, value: { nodes: [...nodes, masked], edges: [], missing: { entities: [], edges: [] } } }));
-    expect(within(heading('p-secret')).queryByRole('button')).toBeNull();
+    expect(within(heading('p-secret')).queryByRole('button', SORT_BUTTON)).toBeNull();
     expect(heading('p-secret').textContent).toBe('p-secretmasked');
   });
 

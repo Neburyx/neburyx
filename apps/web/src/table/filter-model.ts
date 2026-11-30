@@ -1,5 +1,5 @@
 /** Why a cell holds no value: it has no value, its item was not read, its type does not list the column, or the value is masked. */
-export type CellBlank = 'empty' | 'unavailable' | 'notMapped' | 'masked';
+type CellBlank = 'empty' | 'unavailable' | 'notMapped' | 'masked';
 
 /** What a cell holds for narrowing: a value with the text the table shows for it (and, when a values filter groups it under a shorter name, that name), several such values in turn, or why it has none. */
 export type CellReading =

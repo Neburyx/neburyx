@@ -16,6 +16,8 @@ interface Options {
   readonly scroller: RefObject<HTMLElement | null>;
   readonly height: number;
   readonly rowHeight: number;
+  /** A row held the focus and no row is left; true when the focus was put elsewhere, outside the grid. */
+  readonly onEmptied?: (() => boolean) | undefined;
 }
 
 /** Where a held column is now; a column turned off takes its place with it, so the place moves to the nearest column of the earlier order still shown, the one after it first. */
@@ -32,12 +34,29 @@ function columnOf(id: string, shown: readonly string[], before: readonly string[
   return Math.max(0, shown.length - 1);
 }
 
+/** Where a row whose item is gone stands now: at the next item of the earlier order still listed, else the one before it, else the nearest place. */
+function rowAfterGone(key: string, keys: readonly string[], before: readonly string[], fallback: number): number {
+  const was = before.indexOf(key);
+  if (was < 0) return fallback;
+  const now = new Map(keys.map((candidate, at) => [candidate, at]));
+  for (let at = was + 1; at < before.length; at += 1) {
+    const found = now.get(before[at] ?? '');
+    if (found !== undefined) return found;
+  }
+  for (let at = was - 1; at >= 0; at -= 1) {
+    const found = now.get(before[at] ?? '');
+    if (found !== undefined) return found;
+  }
+  return fallback;
+}
+
 /**
  * The one place of the grid the Tab key reaches, and where the arrows move it. The place follows its item when rows change, and goes to the nearest row when the item is gone; if the grid held the focus, it keeps it.
  */
-export function useGridFocus({ keys, columns, scroller, height, rowHeight }: Options) {
+export function useGridFocus({ keys, columns, scroller, height, rowHeight, onEmptied }: Options) {
   const [held, setHeld] = useState<Held>({ row: 0, column: undefined, key: undefined, columnId: undefined });
   const shownBefore = useRef(columns);
+  const keysBefore = useRef(keys);
   const grid = useRef<HTMLDivElement>(null);
   const within = useRef(false);
   const moved = useRef(false);
@@ -45,12 +64,15 @@ export function useGridFocus({ keys, columns, scroller, height, rowHeight }: Opt
   const at = held.key === undefined ? -1 : keys.indexOf(held.key);
   // the place is kept up with the item, so that the nearest row is known when the item goes
   if (at >= 0 && held.row !== HEADING_ROW && held.row !== at) setHeld({ ...held, row: at });
-  const row = held.row === HEADING_ROW ? HEADING_ROW : at >= 0 ? at : Math.max(0, Math.min(held.row, keys.length - 1));
+  const nearest = Math.max(0, Math.min(held.row, keys.length - 1));
+  const row = held.row === HEADING_ROW ? HEADING_ROW : at >= 0 ? at : held.key === undefined ? nearest : rowAfterGone(held.key, keys, keysBefore.current, nearest);
   const column = held.columnId === undefined ? undefined : columnOf(held.columnId, columns, shownBefore.current);
   // the place is kept up with its column too: a column that went is replaced in the place by the one it moved to, so later renders keep it there
   if (held.columnId !== undefined && column !== undefined && columns[column] !== held.columnId) setHeld({ ...held, column, columnId: columns[column] });
   useLayoutEffect(() => {
     shownBefore.current = columns;
+    // the order rows had while the held item was listed, so the row after it is known when it goes
+    if (held.key === undefined || keys.includes(held.key)) keysBefore.current = keys;
   });
   const spot: Spot = keys.length === 0 ? { row: HEADING_ROW, column: column ?? 0 } : { row, column };
 
@@ -68,9 +90,15 @@ export function useGridFocus({ keys, columns, scroller, height, rowHeight }: Opt
     const active = document.activeElement;
     const lost = active === null || active === document.body || grid.current?.contains(active) === true;
     if (!moved.current && !(within.current && lost)) return;
+    if (!moved.current && keys.length === 0 && held.row !== HEADING_ROW && onEmptied?.() === true) {
+      within.current = false;
+      return;
+    }
     const selector = spot.row === HEADING_ROW ? `[data-heading="${spot.column ?? 0}"]` : spot.column === undefined ? `[data-row="${spot.row}"]` : `[data-row="${spot.row}"] [data-column="${spot.column}"]`;
     const target = grid.current?.querySelector<HTMLElement>(selector);
-    if (target && target !== document.activeElement) target.focus({ preventScroll: true });
+    // a heading's funnel keeps the focus it holds; a cell gives it back to its row when the row is the place
+    const inHeading = spot.row === HEADING_ROW && target?.contains(document.activeElement) === true && !moved.current;
+    if (target && target !== document.activeElement && !inHeading) target.focus({ preventScroll: true });
     // a cell reached by key is brought clear of the pinned columns, which the scroller's padding keeps it from under
     if (moved.current && spot.column !== undefined) target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     moved.current = false;

@@ -6,7 +6,9 @@ import type { ColumnSpec } from './columns.js';
 import { inspectName, openInEntities, TABLE_COPY } from './copy.js';
 import { isNumericColumn, relationshipPropertyCell, relationshipRowsOf } from './property-cells.js';
 import type { CellValue, RelationshipRow } from './row-model.js';
-import { withMask, type Column } from './row-table.js';
+import { withMask, type Column, type ColumnFilterSpec, type Funnels } from './row-table.js';
+import { propertyFilter } from './filter-kind.js';
+import { NARROWING_COPY } from './narrowing-copy.js';
 import { blankKey, instantKey, propertySortKind, textKey, wordsKey, type SortKey } from './sort-keys.js';
 import { propertyCellKey } from './sort-rules.js';
 import { amountCell } from './number-format.js';
@@ -19,13 +21,19 @@ import { NameLink } from './table-link.js';
 /** An end is ordered by its shown title; a masked title stands after the others. */
 const endKey = (end: CellValue): SortKey => (end.masked ? blankKey('masked') : textKey(end.text));
 
+const TEXT: ColumnFilterSpec = { kind: 'text', keptUnderMask: true };
+const VALUES: ColumnFilterSpec = { kind: 'values' };
+
+/** The kind an origin is chosen by in a values filter: "Aggregate · 42 members · exact" is an Aggregate. */
+const originKind = (origin: string): string => origin.split(' · ')[0] ?? origin;
+
 const COLUMNS: readonly Column<RelationshipRow>[] = [
-  { id: 'relationship', header: TABLE_COPY.relationship, names: true, cell: (row) => <span className="table-value">{row.name}</span>, sortKey: (row) => textKey(row.name) },
-  { id: 'from', header: TABLE_COPY.from, className: 'table-cell-end', cell: (row) => <NameLink value={row.from} item={row.fromKey} step="open" tip={openInEntities(row.from.text)} />, sortKey: (row) => endKey(row.from) },
-  { id: 'to', header: TABLE_COPY.to, className: 'table-cell-end', cell: (row) => <NameLink value={row.to} item={row.toKey} step="open" tip={openInEntities(row.to.text)} />, sortKey: (row) => endKey(row.to) },
+  { id: 'relationship', header: TABLE_COPY.relationship, names: true, filter: VALUES, cell: (row) => <span className="table-value">{row.name}</span>, sortKey: (row) => textKey(row.name) },
+  { id: 'from', header: TABLE_COPY.from, className: 'table-cell-end', filter: TEXT, cell: (row) => <NameLink value={row.from} item={row.fromKey} step="open" tip={openInEntities(row.from.text)} />, sortKey: (row) => endKey(row.from) },
+  { id: 'to', header: TABLE_COPY.to, className: 'table-cell-end', filter: TEXT, cell: (row) => <NameLink value={row.to} item={row.toKey} step="open" tip={openInEntities(row.to.text)} />, sortKey: (row) => endKey(row.to) },
   // an origin is ordered by its words, so an aggregate's count, exact or not, never places it by a number
-  { id: 'origin', header: TABLE_COPY.origin, className: 'table-cell-muted', cell: (row) => row.origin, sortKey: (row) => wordsKey(row.origin) },
-  { id: 'lastObserved', header: TABLE_COPY.lastObserved, className: 'table-cell-time', cell: (row) => <ObservedTime instant={row.lastObserved} />, sortKey: (row) => (row.lastObserved === undefined ? blankKey('empty') : instantKey(row.lastObserved, formatUtcUnzoned(row.lastObserved))) },
+  { id: 'origin', header: TABLE_COPY.origin, className: 'table-cell-muted', filter: VALUES, cell: (row) => row.origin, sortKey: (row) => wordsKey(row.origin), cellKey: (row) => ({ kind: 'text', value: row.origin, text: row.origin, choice: originKind(row.origin) }) },
+  { id: 'lastObserved', header: TABLE_COPY.lastObserved, className: 'table-cell-time', filter: { kind: 'date', note: NARROWING_COPY.utc }, cell: (row) => <ObservedTime instant={row.lastObserved} />, sortKey: (row) => (row.lastObserved === undefined ? blankKey('empty') : instantKey(row.lastObserved, formatUtcUnzoned(row.lastObserved))) },
 ];
 
 const INSPECT: Column<RelationshipRow> = { id: 'inspect', header: '', headerName: TABLE_COPY.inspectColumn, className: 'table-cell-inspect', cell: (row) => <InspectButton name={inspectName(relationshipName(row))} /> };
@@ -51,6 +59,7 @@ function propertyColumn(spec: ColumnSpec, key: string, context: RelationshipColu
     id: spec.id,
     header: spec.label,
     className: numeric ? 'table-cell-muted table-cell-number' : 'table-cell-muted',
+    filter: propertyFilter(kind, spec.property?.unit),
     cell: (row) => {
       const edge = context.byKey.get(row.key);
       if (edge === undefined) return null;
@@ -66,7 +75,7 @@ function propertyColumn(spec: ColumnSpec, key: string, context: RelationshipColu
 
 /** The columns of the Relationships tab, each with its cell and the key it sorts by. */
 export function relationshipColumns(shown: readonly ColumnSpec[], context: RelationshipColumnsContext): readonly Column<RelationshipRow>[] {
-  const source: Column<RelationshipRow> = { id: 'source', header: COLUMN_COPY.source, className: 'table-cell-muted', cell: () => context.sourceName, sortKey: () => textKey(context.sourceName) };
+  const source: Column<RelationshipRow> = { id: 'source', header: COLUMN_COPY.source, className: 'table-cell-muted', filter: VALUES, cell: () => context.sourceName, sortKey: () => textKey(context.sourceName) };
   const properties = shown.flatMap((spec) => (spec.property === undefined ? [] : [propertyColumn(spec, spec.property.key, context)]));
   return withMask([...COLUMNS, source, ...properties], context.masked);
 }
@@ -81,8 +90,10 @@ interface RelationshipTableProps {
   readonly compact: boolean;
   readonly sort: TableSort | undefined;
   readonly onSort: (column: string, name: string) => void;
+  readonly funnels: Funnels;
+  readonly onEmptied: () => boolean;
 }
 
-export function RelationshipTable({ rows, columns, label, scroller, shown, compact, sort, onSort }: RelationshipTableProps) {
-  return <SelectableTable label={label} layout="table-relationships" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} />;
+export function RelationshipTable({ rows, columns, label, scroller, shown, compact, sort, onSort, funnels, onEmptied }: RelationshipTableProps) {
+  return <SelectableTable label={label} layout="table-relationships" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} />;
 }

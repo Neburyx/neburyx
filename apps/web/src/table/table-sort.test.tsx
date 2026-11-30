@@ -4,9 +4,12 @@ import { elementKey } from '../state/keys.js';
 import { PACKS, packEdge, packNode, packOf } from './table-kit.js';
 import { drawer, open, rowTitles, settle, tableWorkspace, toggle } from './table-workspace-kit.js';
 
+// a heading also holds its column's filter funnel, named "Filter …"
+const SORT_BUTTON = { name: (name: string) => !name.startsWith('Filter ') };
+
 const grid = (): HTMLElement => screen.getByRole('grid');
 const heading = (name: string): HTMLElement => within(grid()).getByRole('columnheader', { name: new RegExp(`^${name}`) });
-const sortButton = (name: string): HTMLElement => within(heading(name)).getByRole('button');
+const sortButton = (name: string): HTMLElement => within(heading(name)).getByRole('button', SORT_BUTTON);
 const status = (): string => document.querySelector('.table-sort-status')?.textContent ?? '';
 const firstRow = (): HTMLElement => within(grid()).getAllByRole('row')[1] as HTMLElement;
 

@@ -7,11 +7,11 @@ const chrome = (overrides: Partial<PopoverChrome> = {}): PopoverChrome => ({ sty
 
 describe('the funnel of a heading', () => {
   it('is named by its column, says when its filter is active, and says whether its popover is open', () => {
-    const { rerender } = render(<FilterFunnel column="Type" active={false} open={false} onToggle={() => undefined} />);
+    const { rerender } = render(<FilterFunnel id="c" column="Type" active={false} open={false} onToggle={() => undefined} />);
     const funnel = screen.getByRole('button', { name: 'Filter Type' });
     expect(funnel.getAttribute('aria-expanded')).toBe('false');
     expect(funnel.hasAttribute('data-active')).toBe(false);
-    rerender(<FilterFunnel column="Type" active open onToggle={() => undefined} />);
+    rerender(<FilterFunnel id="c" column="Type" active open onToggle={() => undefined} />);
     const active = screen.getByRole('button', { name: 'Filter Type, active' });
     expect(active.getAttribute('aria-expanded')).toBe('true');
     expect(active.hasAttribute('data-active')).toBe(true);
@@ -93,7 +93,7 @@ describe('how a popover takes and gives back focus', () => {
     const funnel = createRef<HTMLButtonElement>();
     render(
       <>
-        <FilterFunnel column="Entity" active={false} open onToggle={() => undefined} funnelRef={funnel} />
+        <FilterFunnel id="c" column="Entity" active={false} open onToggle={() => undefined} funnelRef={funnel} />
         <TextFilterPopover column="Entity" text="" chrome={chrome({ funnel, onClose: close })} onText={() => undefined} onClear={() => undefined} />
       </>,
     );
@@ -111,7 +111,7 @@ describe('how a popover takes and gives back focus', () => {
     render(
       <>
         <button type="button">elsewhere</button>
-        <FilterFunnel column="Entity" active={false} open onToggle={() => undefined} funnelRef={funnel} />
+        <FilterFunnel id="c" column="Entity" active={false} open onToggle={() => undefined} funnelRef={funnel} />
         <TextFilterPopover column="Entity" text="" chrome={chrome({ funnel, onDismiss: dismiss })} onText={() => undefined} onClear={() => undefined} />
       </>,
     );
@@ -156,11 +156,35 @@ describe('a values list', () => {
     const { container, unmount } = render(
       <ValuesFilterPopover column="Type" entries={[{ choice: { value: 'Kind one' }, count: 1 }, { choice: { blank: 'empty' }, count: 1 }]} chosen={[]} chrome={chrome()} onChosen={() => undefined} onClear={() => undefined} />,
     );
-    const items = [...container.querySelectorAll('.table-filter-values > li')].map((item) => item.className);
-    expect(items).toEqual(['table-filter-value', 'table-filter-divider', 'table-filter-value']);
+    // each item stands in its place in the list, which draws only those in view
+    const items = [...container.querySelectorAll<HTMLElement>('.table-filter-list > li')].sort((left, right) => parseFloat(left.style.top) - parseFloat(right.style.top)).map((item) => [item.className, item.style.top]);
+    expect(items).toEqual([
+      ['table-filter-value', '0px'],
+      ['table-filter-divider', '30px'],
+      ['table-filter-value', '35px'],
+    ]);
     unmount();
     const only = render(<ValuesFilterPopover column="Type" entries={[{ choice: { blank: 'empty' }, count: 1 }]} chosen={[]} chrome={chrome()} onChosen={() => undefined} onClear={() => undefined} />);
     expect(only.container.querySelector('.table-filter-divider')).toBeNull();
+  });
+
+  it('offers every one of 5,000 values, draws only those in view, and walks each choice by Tab, also those not drawn yet', () => {
+    const entries = Array.from({ length: 5000 }, (_, at) => ({ choice: { value: `Value ${String(at).padStart(4, '0')}` }, count: 1 }));
+    const { container } = render(<ValuesFilterPopover column="Type" entries={entries} chosen={[]} chrome={chrome()} onChosen={() => undefined} onClear={() => undefined} />);
+    const list = container.querySelector<HTMLElement>('.table-filter-list');
+    expect(list?.style.height).toBe(`${5000 * 30 - 4}px`);
+    const drawn = container.querySelectorAll('.table-filter-value');
+    expect(drawn.length).toBeGreaterThan(0);
+    expect(drawn.length).toBeLessThan(40);
+    const boxes = (): HTMLElement[] => [...container.querySelectorAll<HTMLElement>('.table-filter-check')];
+    let focused = boxes()[0];
+    for (let step = 0; step < 30; step += 1) {
+      fireEvent.keyDown(focused ?? document.body, { key: 'Tab' });
+      focused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    }
+    expect(focused?.dataset.index).toBe('30');
+    fireEvent.keyDown(focused ?? document.body, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement instanceof HTMLElement ? document.activeElement.dataset.index : undefined).toBe('29');
   });
 
   it('shows a cut value whole in a tip while its row is hovered, and no tip for a value that fits', () => {
@@ -186,7 +210,7 @@ describe('a press outside on something that cannot take focus', () => {
     render(
       <>
         <p>plain words</p>
-        <FilterFunnel column="Entity" active={false} open onToggle={() => undefined} funnelRef={funnel} />
+        <FilterFunnel id="c" column="Entity" active={false} open onToggle={() => undefined} funnelRef={funnel} />
         <TextFilterPopover column="Entity" text="" chrome={chrome({ funnel })} onText={() => undefined} onClear={() => undefined} />
       </>,
     );

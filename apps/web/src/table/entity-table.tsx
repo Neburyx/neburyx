@@ -6,7 +6,9 @@ import type { ColumnSpec } from './columns.js';
 import { inspectName, showRelationshipsOf, TABLE_COPY } from './copy.js';
 import { entityPropertyCell, isNumericColumn } from './property-cells.js';
 import type { EntityRow } from './row-model.js';
-import { withMask, type Column } from './row-table.js';
+import { withMask, type Column, type ColumnFilterSpec, type Funnels } from './row-table.js';
+import { propertyFilter } from './filter-kind.js';
+import { NARROWING_COPY } from './narrowing-copy.js';
 import { SelectableTable } from './selectable-table.js';
 import { NameLink } from './table-link.js';
 import { blankKey, instantKey, numberKey, propertySortKind, textKey } from './sort-keys.js';
@@ -16,8 +18,13 @@ import type { TableSort } from '../state/presentation-state.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { formatNumber } from '../workspace/scope-text.js';
 
+const TEXT: ColumnFilterSpec = { kind: 'text', keptUnderMask: true };
+const VALUES: ColumnFilterSpec = { kind: 'values' };
+const UTC_DATES: ColumnFilterSpec = { kind: 'date', note: NARROWING_COPY.utc };
+
 const KEY_PROPERTY: Column<EntityRow> = {
   id: 'keyProperty',
+  filter: TEXT,
   header: TABLE_COPY.keyProperty,
   className: 'table-cell-muted',
   cell: (row) =>
@@ -31,10 +38,10 @@ const KEY_PROPERTY: Column<EntityRow> = {
 };
 
 const COLUMNS: readonly Column<EntityRow>[] = [
-  { id: 'entity', header: TABLE_COPY.entity, className: 'table-cell-id', names: true, cell: (row) => <NameLink value={row.title} item={row.key} step="drill" tip={showRelationshipsOf(row.title.text)} />, sortKey: (row) => (row.title.masked ? blankKey('masked') : textKey(row.title.text)) },
-  { id: 'type', header: TABLE_COPY.type, cell: (row) => row.typeName, sortKey: (row) => textKey(row.typeName) },
+  { id: 'entity', header: TABLE_COPY.entity, className: 'table-cell-id', names: true, filter: TEXT, cell: (row) => <NameLink value={row.title} item={row.key} step="drill" tip={showRelationshipsOf(row.title.text)} />, sortKey: (row) => (row.title.masked ? blankKey('masked') : textKey(row.title.text)) },
+  { id: 'type', header: TABLE_COPY.type, filter: VALUES, cell: (row) => row.typeName, sortKey: (row) => textKey(row.typeName) },
   KEY_PROPERTY,
-  { id: 'lastObserved', header: TABLE_COPY.lastObserved, headerName: TABLE_COPY.lastObservedName, tip: COLUMN_COPY.lastObservedTip, className: 'table-cell-time', cell: (row) => <ObservedTime instant={row.lastObserved} />, sortKey: (row) => (row.lastObserved === undefined ? blankKey('empty') : instantKey(row.lastObserved, formatUtcUnzoned(row.lastObserved))) },
+  { id: 'lastObserved', header: TABLE_COPY.lastObserved, headerName: TABLE_COPY.lastObservedName, tip: COLUMN_COPY.lastObservedTip, className: 'table-cell-time', filter: UTC_DATES, cell: (row) => <ObservedTime instant={row.lastObserved} />, sortKey: (row) => (row.lastObserved === undefined ? blankKey('empty') : instantKey(row.lastObserved, formatUtcUnzoned(row.lastObserved))) },
 ];
 
 const INSPECT: Column<EntityRow> = { id: 'inspect', header: '', headerName: TABLE_COPY.inspectColumn, className: 'table-cell-inspect', cell: (row) => <InspectButton name={inspectName(row.title.text)} /> };
@@ -60,6 +67,7 @@ function propertyColumn(spec: ColumnSpec, key: string, context: EntityColumnsCon
     id: spec.id,
     header: spec.label,
     className: numeric ? 'table-cell-muted table-cell-number' : 'table-cell-muted',
+    filter: propertyFilter(kind, spec.property?.unit),
     cell: (row) => {
       const node = context.byKey.get(row.key);
       if (node === undefined) return null;
@@ -85,8 +93,8 @@ export function entityColumns(shown: readonly ColumnSpec[], context: EntityColum
   };
   const neighbors = (row: EntityRow): number => context.neighbors.get(row.key) ?? 0;
   const extra: Column<EntityRow>[] = [
-    { id: 'source', header: COLUMN_COPY.source, className: 'table-cell-muted', cell: () => context.sourceName, sortKey: () => textKey(context.sourceName) },
-    { id: 'neighbors', header: COLUMN_COPY.neighbors, className: 'table-cell-muted table-cell-number', cell: (row) => formatNumber(neighbors(row)), sortKey: (row) => numberKey(neighbors(row), formatNumber(neighbors(row))) },
+    { id: 'source', header: COLUMN_COPY.source, className: 'table-cell-muted', filter: VALUES, cell: () => context.sourceName, sortKey: () => textKey(context.sourceName) },
+    { id: 'neighbors', header: COLUMN_COPY.neighbors, className: 'table-cell-muted table-cell-number', filter: { kind: 'number' }, cell: (row) => formatNumber(neighbors(row)), sortKey: (row) => numberKey(neighbors(row), formatNumber(neighbors(row))) },
   ];
   const properties = shown.flatMap((spec) => (spec.property === undefined ? [] : [propertyColumn(spec, spec.property.key, context)]));
   return withMask([...COLUMNS.map((column) => (column.id === KEY_PROPERTY.id ? keyProperty : column)), ...extra, ...properties], context.masked);
@@ -102,8 +110,10 @@ interface EntityTableProps {
   readonly compact: boolean;
   readonly sort: TableSort | undefined;
   readonly onSort: (column: string, name: string) => void;
+  readonly funnels: Funnels;
+  readonly onEmptied: () => boolean;
 }
 
-export function EntityTable({ rows, columns, label, scroller, shown, compact, sort, onSort }: EntityTableProps) {
-  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} />;
+export function EntityTable({ rows, columns, label, scroller, shown, compact, sort, onSort, funnels, onEmptied }: EntityTableProps) {
+  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} />;
 }

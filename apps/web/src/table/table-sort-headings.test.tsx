@@ -7,6 +7,9 @@ import { ENTITY_COLUMNS } from './columns.js';
 import { PACKS, packEdge, packNode, packOf, type Pack } from './table-kit.js';
 import { open, tableWorkspace } from './table-workspace-kit.js';
 
+// a heading also holds its column's filter funnel, named "Filter …"
+const SORT_BUTTON = { name: (name: string) => !name.startsWith('Filter ') };
+
 const css = (name: string): string => readFileSync(join(import.meta.dirname, '../styles', name), 'utf8');
 const rule = (selector: string): string => {
   const at = css('table.css').indexOf(`${selector} {`);
@@ -46,7 +49,7 @@ describe.each(PACKS)('the sortable headings over the %s pack', (name) => {
     open();
     const last = heading('Last observed');
     fireEvent.keyDown(last, { key: 'Enter' });
-    const button = within(last).getByRole('button');
+    const button = within(last).getByRole('button', SORT_BUTTON);
     expect([...button.children].map((part) => part.className)).toEqual(['table-sort-label', 'table-sort-mark']);
     expect(button.querySelector('.table-sort-label')?.textContent).toBe('Last observed (UTC) ⓘ');
     expect(button.querySelector('.table-sort-mark')?.textContent).toBe('↑');
@@ -85,7 +88,7 @@ describe.each(PACKS)('the sortable headings over the %s pack', (name) => {
     const inspect = within(grid()).getAllByRole('columnheader').at(-1);
     expect(inspect?.querySelector('button')).toBeNull();
     turn(/^Amount/);
-    expect(within(heading('Amount')).queryByRole('button')).toBeNull();
+    expect(within(heading('Amount')).queryByRole('button', SORT_BUTTON)).toBeNull();
     expect(heading('Amount').querySelector('.table-heading-masked')?.textContent).toBe('masked');
     expect(heading('Amount').querySelector('.table-sort-mark')).toBeNull();
     // the label is cut, never the word

@@ -1,6 +1,6 @@
 /** Where a filter popover stands, from the frames: 232 wide, at most 320 high, 4 px above the heading row, held 16 px inside the drawer and 16 px below the canvas's top. */
-export const POPOVER_WIDTH = 232;
-export const POPOVER_MAX_HEIGHT = 320;
+const POPOVER_WIDTH = 232;
+const POPOVER_MAX_HEIGHT = 320;
 const HEADING_GAP = 4;
 const EDGE = 16;
 const LABEL_LEAD = 8;
@@ -15,14 +15,13 @@ export interface PlacementInput {
   readonly columnRight: number;
   /** A number column is right-aligned, so its popover lines up with the column's right edge. */
   readonly numeric: boolean;
-  /** The height the popover's content asks for. */
-  readonly contentHeight: number;
 }
 
+/** The popover's left edge, where its foot stands (it grows upward from there), and the most it may be high. */
 export interface Placement {
   readonly left: number;
-  readonly top: number;
-  readonly height: number;
+  readonly foot: number;
+  readonly maxHeight: number;
 }
 
 export function placePopover(input: PlacementInput): Placement {
@@ -33,8 +32,7 @@ export function placePopover(input: PlacementInput): Placement {
   const left = Math.max(lowest, Math.min(wanted, highest));
   const foot = input.headingTop - HEADING_GAP;
   const room = Math.max(0, foot - (input.canvasTop + EDGE));
-  const height = Math.min(input.contentHeight, POPOVER_MAX_HEIGHT, room);
-  return { left, top: foot - height, height };
+  return { left, foot, maxHeight: Math.min(POPOVER_MAX_HEIGHT, room) };
 }
 
 /** Whether a funnel can still be seen and pressed: not under the fixed first column or the pinned last one, and inside the drawer. Its popover closes when it is not. */

@@ -17,6 +17,7 @@ export const NARROWING_COPY = {
   to: 'To',
   anyTime: 'Any time',
   utc: 'Times are UTC.',
+  asWritten: 'Times are as written, with no time zone.',
   loadedCounts: 'Counts are loaded rows',
 } as const;
 

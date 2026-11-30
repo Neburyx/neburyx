@@ -47,3 +47,20 @@ export function nextSpot(spot: Spot, key: string, bounds: Bounds): Spot | undefi
       return undefined;
   }
 }
+
+/** Where an arrow key moves the focus within the heading row's funnels, or nothing when the grid moves it: Right from a label to its funnel, Left from a funnel to its label, and Left from a label to the funnel of the column before. */
+export function columnFocusKey(event: { readonly key: string; readonly target: EventTarget; readonly altKey: boolean; readonly ctrlKey: boolean; readonly metaKey: boolean; readonly shiftKey: boolean }, grid: HTMLElement | null): { readonly target: HTMLElement; readonly column: number | undefined } | undefined {
+  if (grid === null || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(event.target instanceof HTMLElement)) return undefined;
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return undefined;
+  const heading = event.target.closest<HTMLElement>('[role="columnheader"]');
+  if (heading === null) return undefined;
+  const onFunnel = event.target.closest('.table-funnel') !== null;
+  if (onFunnel) return event.key === 'ArrowLeft' ? { target: heading, column: undefined } : undefined;
+  if (event.key === 'ArrowRight') {
+    const funnel = heading.querySelector<HTMLElement>('.table-funnel');
+    return funnel === null ? undefined : { target: funnel, column: undefined };
+  }
+  const before = Number(heading.dataset.heading) - 1;
+  const funnel = grid.querySelector<HTMLElement>(`[data-heading="${before}"] .table-funnel`);
+  return funnel === null ? undefined : { target: funnel, column: before };
+}

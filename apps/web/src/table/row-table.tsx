@@ -1,8 +1,10 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { gridColumns, type ColumnSpec } from './columns.js';
 import { Heading } from './heading.js';
+import { columnFocusKey } from './grid-keys.js';
 import type { SortKey } from './sort-keys.js';
+import type { CellReading, FilterKind } from './filter-model.js';
 import type { TableSort } from '../state/presentation-state.js';
 import { HEADING_ROW } from './grid-keys.js';
 import { ShowRowContext } from './row-openers.js';
@@ -25,7 +27,25 @@ export interface Column<Row> {
   readonly sortKey?: ((row: Row) => SortKey) | undefined;
   /** The column offers no sort because it holds a masked value or personal data under the mask. */
   readonly masked?: true;
+  /** What the search and the filters read in a cell when it is not what the column sorts by, as an origin chosen by its kind; else they read `sortKey`, kept here when the mask takes the sort away. */
+  readonly cellKey?: ((row: Row) => CellReading) | undefined;
+  /** How the column is filtered; absent where its heading offers no funnel. */
+  readonly filter?: ColumnFilterSpec | undefined;
 }
+
+/** How a column is filtered: its kind, what its popover says of the values, and whether the funnel stays once the column holds a masked value. */
+export interface ColumnFilterSpec {
+  readonly kind: FilterKind;
+  /** A number column's unit, in its popover's title. */
+  readonly unit?: string | undefined;
+  /** How a date column's times are read, beside **Clear**. */
+  readonly note?: string;
+  /** A built-in column keeps its funnel under the mask, since a masked cell is never matched; a property column gives it up. */
+  readonly keptUnderMask?: true;
+}
+
+/** What a column's cell holds for the search and the filters: the key sort orders it by, or why it holds none. */
+export const cellReading = <Row,>(column: Column<Row>, row: Row): CellReading => (column.cellKey ?? column.sortKey)?.(row) ?? { blank: 'empty' };
 
 export interface TableProps<Row extends { readonly key: string }> {
   readonly label: string;
@@ -43,6 +63,17 @@ export interface TableProps<Row extends { readonly key: string }> {
   /** The tab's sort, and what a press on a sortable heading does with the column's ID and name; absent where the table does not sort. */
   readonly sort?: TableSort | undefined;
   readonly onSort?: ((column: string, name: string) => void) | undefined;
+  /** The tab's filters as the headings show them; absent where the table does not filter. */
+  readonly funnels?: Funnels | undefined;
+  /** A row held the focus and no row is left: puts the focus somewhere else and says so, or leaves it to the headings. */
+  readonly onEmptied?: (() => boolean) | undefined;
+}
+
+/** Which columns' filters narrow, whose popover is open, and what a press on a funnel does. */
+export interface Funnels {
+  readonly active: ReadonlySet<string>;
+  readonly open: string | undefined;
+  readonly onToggle: (column: string) => void;
 }
 
 function useViewport(scroller: RefObject<HTMLElement | null>): { readonly scrollTop: number; readonly height: number } {
@@ -69,7 +100,9 @@ function useViewport(scroller: RefObject<HTMLElement | null>): { readonly scroll
 
 /** The columns as they sort: one that holds a masked value offers no sort and says so in its heading. */
 export function withMask<Row>(columns: readonly Column<Row>[], masked: ReadonlySet<string>): readonly Column<Row>[] {
-  return columns.map((column) => (masked.has(column.id) ? { ...column, sortKey: undefined, masked: true } : column));
+  return columns.map((column) =>
+    masked.has(column.id) ? { ...column, sortKey: undefined, cellKey: column.cellKey ?? column.sortKey, masked: true, filter: column.filter?.keptUnderMask === true ? column.filter : undefined } : column,
+  );
 }
 
 const cellClass = (column: Column<never>): string => (column.className === undefined ? 'table-cell' : `table-cell ${column.className}`);
@@ -82,11 +115,11 @@ function holdTextSelection(event: MouseEvent<HTMLElement>): void {
   place.focus({ preventScroll: true });
 }
 
-export function RowTable<Row extends { readonly key: string }>({ label, layout, columns: every, inspect, shown, compact, rows, scroller, marks, sort, onSort }: TableProps<Row>) {
+export function RowTable<Row extends { readonly key: string }>({ label, layout, columns: every, inspect, shown, compact, rows, scroller, marks, sort, onSort, funnels, onEmptied }: TableProps<Row>) {
   const rowHeight = compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
   const columns = [...shown.flatMap((spec) => every.filter((column) => column.id === spec.id)), inspect];
   const { scrollTop, height } = useViewport(scroller);
-  const focus = useGridFocus({ keys: rows.map((row) => row.key), columns: columns.map((column) => column.id), scroller, height, rowHeight });
+  const focus = useGridFocus({ keys: rows.map((row) => row.key), columns: columns.map((column) => column.id), scroller, height, rowHeight, onEmptied });
   const { start, end } = rowWindow(rows.length, scrollTop, height, rowHeight);
   const showRow = useContext(ShowRowContext);
   useLayoutEffect(() => {
@@ -115,12 +148,24 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
   if (focus.spot.row >= end) drawn.push(focus.spot.row);
   if (focus.spot.row >= 0 && focus.spot.row < start) drawn.unshift(focus.spot.row);
   const stop = (row: number, column: number | undefined): 0 | -1 => (focus.spot.row === row && focus.spot.column === column ? 0 : -1);
+  // in the heading row the arrows step through each label and then its funnel
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const step = columnFocusKey(event, focus.grid.current);
+    if (step === undefined) {
+      focus.onKeyDown(event);
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (step.column !== undefined) focus.hold({ row: HEADING_ROW, column: step.column });
+    step.target.focus({ preventScroll: true });
+  };
   return (
-    <div role="grid" aria-label={label} aria-multiselectable={marks === undefined ? undefined : true} aria-rowcount={rows.length + 1} aria-colcount={columns.length} className={`table-grid ${layout}`} data-density={compact ? 'compact' : undefined} style={gridColumns(shown)} ref={focus.grid} onKeyDown={focus.onKeyDown} onBlur={(event) => focus.release(event.relatedTarget)}>
+    <div role="grid" aria-label={label} aria-multiselectable={marks === undefined ? undefined : true} aria-rowcount={rows.length + 1} aria-colcount={columns.length} className={`table-grid ${layout}`} data-density={compact ? 'compact' : undefined} style={gridColumns(shown)} ref={focus.grid} onKeyDown={onKeyDown} onBlur={(event) => focus.release(event.relatedTarget)}>
       <div role="rowgroup" className="table-head">
         <div role="row" aria-rowindex={1} className="table-row table-row-head">
           {columns.map((column, at) => (
-            <Heading key={column.id} tip={column.tip} className={cellClass(column)} label={column.headerName} heading={at} colIndex={at + 1} tabIndex={stop(HEADING_ROW, at)} onFocus={() => focus.hold({ row: HEADING_ROW, column: at })} sort={column.sortKey === undefined || onSort === undefined ? undefined : { direction: sort?.column === column.id ? sort.direction : undefined, onSort: () => onSort(column.id, column.header) }} masked={column.masked}>
+            <Heading key={column.id} tip={column.tip} className={cellClass(column)} label={column.headerName} heading={at} colIndex={at + 1} tabIndex={stop(HEADING_ROW, at)} onFocus={() => focus.hold({ row: HEADING_ROW, column: at })} sort={column.sortKey === undefined || onSort === undefined ? undefined : { direction: sort?.column === column.id ? sort.direction : undefined, onSort: () => onSort(column.id, column.header) }} masked={column.masked} column={column.id} funnel={column.filter === undefined || funnels === undefined ? undefined : { name: column.headerName ?? column.header, active: funnels.active.has(column.id), open: funnels.open === column.id, onToggle: () => funnels.onToggle(column.id) }}>
               {column.header}
             </Heading>
           ))}

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { SortDirection } from '../state/presentation-state.js';
 import { TABLE_COPY } from './copy.js';
+import { FilterFunnel } from './filter-popovers.js';
 
 const MARKS: Readonly<Record<SortDirection, string>> = { ascending: '↑', descending: '↓' };
 
@@ -31,6 +32,15 @@ function placeOf(heading: HTMLElement, edge: HTMLElement, atRight: boolean): Pla
   return atRight ? { host, right: frame.right - box.right, bottom } : { host, left: box.left - frame.left, bottom };
 }
 
+/** A heading's funnel: whether its filter narrows, whether its popover is open, and what a press does. */
+interface HeadingFunnel {
+  /** The column's name, in the funnel's own. */
+  readonly name: string;
+  readonly active: boolean;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}
+
 /** The tip a heading shows on hover and focus: the column's own sentence, marked "ⓘ", or the full label when the label is cut. */
 type Tip = { readonly kind: 'note'; readonly text: string } | { readonly kind: 'label'; readonly text: string };
 
@@ -46,6 +56,10 @@ interface Props {
   readonly sort?: HeadingSort | undefined;
   /** The column offers no sort because of a masked value, and says so. */
   readonly masked?: boolean | undefined;
+  /** Absent for a column that offers no filter. */
+  readonly funnel?: HeadingFunnel | undefined;
+  /** The column's ID, by which its popover finds the funnel. */
+  readonly column: string;
   readonly children: ReactNode;
 }
 
@@ -53,7 +67,7 @@ interface Props {
  * A column heading of the table; one with a tip marks it "ⓘ" and shows it on hover and on keyboard focus. A sortable heading's label is a button followed by its mark: the
  * direction while sorted, "↕" on hover and focus otherwise. A label cut to make room for the mark shows itself in full in a tip.
  */
-export function Heading({ tip, className, label, heading, colIndex, tabIndex, onFocus, sort, masked = false, children }: Props) {
+export function Heading({ tip, className, label, heading, colIndex, tabIndex, onFocus, sort, masked = false, funnel, column, children }: Props) {
   const [shownTip, setShownTip] = useState<{ readonly tip: Tip; readonly place: Place } | undefined>(undefined);
   const tipId = useId();
   const self = useRef<HTMLSpanElement>(null);
@@ -65,6 +79,8 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
     return box !== null && box.scrollWidth > box.clientWidth ? { kind: 'label', text: label ?? box.textContent } : undefined;
   };
   const show = (target: HTMLElement): void => {
+    // the open popover stands where the tip would
+    if (funnel?.open === true) return;
     const next = tipOf();
     // a cut label's tip stands at the label's edge, the column's own sentence where the heading begins
     const label = next?.kind === 'label' ? labelBox.current : null;
@@ -89,7 +105,7 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
     <span
       ref={self}
       role="columnheader"
-      className={className}
+      className={funnel === undefined ? className : `${className} table-heading-filtered`}
       aria-label={label}
       aria-colindex={colIndex}
       aria-sort={sort?.direction}
@@ -98,7 +114,8 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
       tabIndex={tabIndex}
       onFocus={(event) => {
         onFocus();
-        show(event.currentTarget);
+        if (!isFunnel(event.target)) show(event.currentTarget);
+        else hide();
       }}
       onBlur={hide}
       onMouseEnter={(event) => show(event.currentTarget)}
@@ -117,6 +134,7 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
         }
       }}
     >
+      {funnel === undefined || !atRight ? null : <FilterFunnel id={column} column={funnel.name} active={funnel.active} open={funnel.open} onToggle={funnel.onToggle} />}
       {sort === undefined && masked ? (
         // the label gives up room before the word, which is never cut
         <span className="table-heading-masked-line">
@@ -157,6 +175,7 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
           </span>
         </button>
       )}
+      {funnel === undefined || atRight ? null : <FilterFunnel id={column} column={funnel.name} active={funnel.active} open={funnel.open} onToggle={funnel.onToggle} />}
       {shownTip === undefined
         ? null
         : createPortal(
@@ -168,3 +187,5 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
     </span>
   );
 }
+
+const isFunnel = (target: EventTarget): boolean => target instanceof Element && target.closest('.table-funnel') !== null;
