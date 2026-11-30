@@ -8,7 +8,7 @@ import { menuOf } from './workspace.ts';
  * entities of each of the types A, B and C, where the profile's first relationship type with stable IDs runs from A to B and the second relationship type from A to C; on the
  * first, A1→B1, A2→B1 and A3→B2; on the second, A1→C1 and A2→C2.
  */
-export interface Row {
+interface Row {
   readonly type: string;
   readonly from: string;
   readonly to: string;
@@ -27,7 +27,7 @@ export interface Shape {
   readonly labelOf: ReadonlyMap<string, string>;
 }
 
-export async function shapeOf(page: Page, origin: string, sourceId: string, fixture: FixtureName): Promise<Shape> {
+async function shapeOf(page: Page, origin: string, sourceId: string, fixture: FixtureName): Promise<Shape> {
   const profile = (await (await page.request.get(`${origin}/v1/sources/${sourceId}/profile`)).json()) as { entityTypes: { type: string; displayName: string }[]; relationshipTypes: Row[] };
   const stored = profile.relationshipTypes.filter((row) => !row.aggregate && row.stableIdProperty !== null && row.from !== row.to);
   const [first] = stored;
