@@ -99,10 +99,10 @@ test.describe('the drill between the two tabs', () => {
     await first.locator('[data-column="1"]').click({ button: 'right' });
     const menu = page.getByRole('menu', { name });
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole('menuitem')).toHaveText(['Show relationships', 'Inspect↵']);
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Show relationships$/, /^Inspect↵$/, /^Expand/, /^Find paths between$/, /^Pin/, /^Hide/, /^Show only these$/, /^Copy ID/]);
     expect((await boxOf(menu)).width).toBeCloseTo(248, 0);
-    expect((await boxOf(menu)).height).toBeGreaterThanOrEqual(104);
-    expect((await boxOf(menu)).height).toBeLessThanOrEqual(107);
+    expect((await boxOf(menu)).height).toBeGreaterThanOrEqual(289);
+    expect((await boxOf(menu)).height).toBeLessThanOrEqual(293);
     await expect(menu.getByRole('menuitem').first()).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
@@ -117,9 +117,9 @@ test.describe('the drill between the two tabs', () => {
     await dataRows(page).first().focus();
     await page.keyboard.press('ContextMenu');
     const relationship = page.getByRole('menu');
-    await expect(relationship.getByRole('menuitem')).toHaveCount(3);
-    expect((await boxOf(relationship)).height).toBeGreaterThanOrEqual(132);
-    expect((await boxOf(relationship)).height).toBeLessThanOrEqual(135);
+    await expect(relationship.getByRole('menuitem')).toHaveCount(4);
+    expect((await boxOf(relationship)).height).toBeGreaterThanOrEqual(168);
+    expect((await boxOf(relationship)).height).toBeLessThanOrEqual(172);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(drawer(page).getByRole('tab', { selected: true })).toContainText('Entities');

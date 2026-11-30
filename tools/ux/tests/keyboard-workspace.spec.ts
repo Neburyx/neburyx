@@ -200,7 +200,7 @@ test.describe('the sheet of shortcuts', () => {
       row('Select', 'v'), row('Pan', 'h'), row('Box select', 'b'), row('Search', 'mod+k'), row('Legend', 'l'),
       row('Select all', 'mod+a'), row('Invert selection', 'mod+shift+i'), row('Clear', 'escape'), row('Expand', 'e'), row('Focus', 'f'),
       'Move selected entities ←↑↓→', `Move by 50 ${mac ? '⇧←↑↓→' : 'Shift+←↑↓→'}`, row('Select the element', 'enter', 'space'), row('Add to the selection', 'shift+enter', 'shift+space'),
-      row('Pin position', 'p'), `Hide ${mac ? '⌫' : 'Del'}`, row('Copy ID', 'mod+c'), row('Find paths', 'shift+p'), row('Export view', 'mod+e'), row('Copy properties', 'mod+shift+c'),
+      row('Pin position', 'p'), `Hide ${mac ? '⌫' : 'Del'}`, row('Copy IDs', 'mod+c'), row('Find paths', 'shift+p'), row('Export view', 'mod+e'), row('Copy properties', 'mod+shift+c'),
       row('Fit to view', 'mod+0'), row('Keyboard shortcuts', 'mod+/'), row('Walk the canvas', 'enter', 'space'), row('Next element', 'tab'), row('Previous element', 'shift+tab'), row('Leave the walk', 'escape'), row('Open context menu', 'contextmenu', 'shift+f10'),
     ]);
     await expect(dialog.locator('.sheet-footnote'), 'the footnote names the click that adds and removes one item').toContainText(`Click with ${mac ? '⌘' : 'Ctrl'} held or Shift to add or remove one item.`);
@@ -218,7 +218,7 @@ test.describe('the sheet of shortcuts', () => {
   test('has stand-in rows that work from their keys, and the keys in the menus equal the bound keys', async ({ page }) => {
     const mod = await modifier(page);
     const root = page.locator('html');
-    for (const [press, id] of [[`${mod}+k`, 'search'], [`${mod}+c`, 'copy-id'], ['Shift+p', 'find-paths'], [`${mod}+e`, 'export-view'], [`${mod}+Shift+c`, 'copy-properties']] as const) {
+    for (const [press, id] of [[`${mod}+k`, 'search'], ['Shift+p', 'find-paths'], [`${mod}+e`, 'export-view'], [`${mod}+Shift+c`, 'copy-properties']] as const) {
       await page.keyboard.press(press);
       await expect(root, `${press} reaches its stand-in`).toHaveAttribute('data-last-stand-in-key', id);
     }

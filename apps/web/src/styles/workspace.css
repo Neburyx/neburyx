@@ -979,7 +979,8 @@
 /* why an action of the bar did nothing, in a box under the bar */
 .selection-refusal {
   position: absolute;
-  top: calc(100% + var(--space-8));
+  /* 8 under the bar's outer edge, and 100% stops inside its border */
+  top: calc(100% + var(--space-8) + var(--border-width));
   left: 50%;
   box-sizing: border-box;
   width: var(--selection-refusal-width);
