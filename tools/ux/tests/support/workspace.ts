@@ -121,10 +121,22 @@ export interface DrawingEdge {
   readonly width: number;
   readonly focused: boolean;
   readonly selected: boolean;
+  /** The relationships a merged line is drawn for; none for a line drawn for itself. */
+  readonly standsFor: readonly string[];
+}
+
+/** A collapsed group's card: its pill, the walk's ring, the members it is drawn for and the relationships inside it. */
+export interface DrawingCard {
+  readonly id: string;
+  readonly pill: readonly string[];
+  readonly ringed: boolean;
+  readonly ring: boolean;
+  readonly members: readonly string[];
+  readonly inside: readonly string[];
 }
 
 /** What the renderer has drawn, read from the development canvas. */
-export async function drawing(page: Page): Promise<{ readonly nodes: readonly DrawingNode[]; readonly edges: readonly DrawingEdge[]; readonly cards: readonly { readonly id: string; readonly pill: readonly string[]; readonly ringed: boolean; readonly ring: boolean }[] }> {
+export async function drawing(page: Page): Promise<{ readonly nodes: readonly DrawingNode[]; readonly edges: readonly DrawingEdge[]; readonly cards: readonly DrawingCard[] }> {
   return canvasOf(page).evaluate((element) => {
     const inspect: unknown = Reflect.get(element, 'inspectDrawing');
     if (typeof inspect !== 'function') throw new Error('NO_INSPECTION');

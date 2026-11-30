@@ -13,6 +13,7 @@ import { GROUP_COPY, groupCount } from './group-copy.js';
 import type { RowGroup } from './row-groups.js';
 import { drawnSummaries, tableLines, type TableGroups, type TableLines } from './table-lines.js';
 import { keyboardFocused, useCutTip } from './cut-tip.js';
+import { publishTableSets } from '../dev/table-readout.js';
 import { treeLevel, treeRowCount, treeRowIndex } from './group-tree.js';
 import { useGridFocus } from './use-grid-focus.js';
 import type { RowMarks } from './use-row-selection.js';
@@ -200,6 +201,14 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
   const showRow = useContext(ShowRowContext);
   const revealing = useRef(false);
   useLayoutEffect(() => {
+    // development builds: the table's sets for a browser check, as the canvas gives its drawing
+    if (__DEV_TOOLS__ && focus.grid.current !== null) {
+      publishTableSets(focus.grid.current, () => {
+        const drawnRows = lines.flatMap((line) => (line.kind === 'row' ? [line.key] : []));
+        const kept = focus.spot.row >= 0 && (focus.spot.row < start || focus.spot.row >= end) ? focus.spot.row : undefined;
+        return { listed: rows.map((row) => row.key), lines: keys, drawn: drawnRows, carried: drawnRows, window: { start, end, kept } };
+      });
+    }
     const show = (key: string): HTMLElement | null => {
       if (keys.length === 0) return null;
       const index = Math.max(0, keys.indexOf(key));

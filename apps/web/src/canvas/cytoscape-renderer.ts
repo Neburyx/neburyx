@@ -1,6 +1,7 @@
 import type { IconKey, StyleTone } from '@neburyx/contracts';
 import cytoscape, { type Core, type EdgeSingular, type NodeSingular, type StylesheetJson } from 'cytoscape';
 import type { PointerTool, Position, Viewport } from '../state/presentation-state.js';
+import { isEdgeKey, nodeRefOfKey } from '../state/keys.js';
 import { CAPTION_HEIGHT, CAPTION_TOP, CAPTION_WIDTH } from './caption-layout.js';
 import { paintCaption, type CaptionPainter } from './caption-painter.js';
 import { glyphUri } from './glyphs.js';
@@ -267,6 +268,8 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
   let automatic = false;
   let flushViewport: (() => void) | undefined;
   let lastSource: string | null | undefined;
+  // what each item a collapsed group keeps off the drawing is drawn as, kept for the inspection of a development build
+  let standIns: ReadonlyMap<string, string> = new Map();
   // The entity being dragged, where it was at the grab, and whether the drag was interrupted: a cancelled drag keeps putting the entity back until the library sees the release.
   let dragging: { readonly id: string; readonly start: Position; readonly tool: PointerTool; readonly pinned: ReadonlySet<string>; cancelled: boolean } | undefined;
   let drawnPinned: ReadonlySet<string> = new Set();
@@ -790,6 +793,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
       }
       const cy = requireCore();
       tool = scene.tool;
+      standIns = scene.standIns ?? new Map();
       let anotherSource = false;
       if (scene.source !== lastSource) {
         cancelDrag();
@@ -955,6 +959,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
     },
     inspect(): Inspection {
       const cy = requireCore();
+      const standingFor = (id: string, relationships: boolean): string[] => [...standIns].filter(([key, at]) => at === id && (relationships ? isEdgeKey(key) : nodeRefOfKey(key) !== undefined)).map(([key]) => key);
       return {
         fits,
         viewport: { zoom: cy.zoom(), x: cy.pan().x, y: cy.pan().y },
@@ -963,7 +968,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
         interaction: { panning: cy.userPanningEnabled(), zooming: cy.userZoomingEnabled(), boxSelecting: cy.boxSelectionEnabled(), nodesGrabbable: cy.nodes().map((node) => node.grabbable()).includes(true), nodesSelectable: !cy.autounselectify() },
         cards: cy.nodes('[?group]').map((node) => {
           const lines: unknown = node.data('pill');
-          return { id: node.id(), pill: Array.isArray(lines) ? lines.map(String) : [], ringed: node.data('ringed') === true, ring: node.data('ring') === true };
+          return { id: node.id(), pill: Array.isArray(lines) ? lines.map(String) : [], ringed: node.data('ringed') === true, ring: node.data('ring') === true, members: standingFor(node.id(), false), inside: standingFor(node.id(), true) };
         }),
         remainders: cy.nodes('[?remainder][!group]').map((node) => ({ id: node.id(), caption: String(node.data('caption') ?? ''), grabbable: node.grabbable() })),
         nodes: cy.nodes('[!remainder]').map((node) => {
@@ -988,6 +993,7 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
           focused: parseFloat(edge.style('underlay-opacity')) > 0,
           lineOutline: parseFloat(edge.style('line-outline-width')),
           selected: edge.data('selected') === true,
+          standsFor: standingFor(edge.id(), true),
         })),
       };
     },

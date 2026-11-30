@@ -72,9 +72,10 @@ export interface Inspection {
   /** The aggregate nodes drawn and their captions; they are not among `nodes`. */
   readonly remainders: readonly { readonly id: string; readonly caption: string; readonly grabbable: boolean }[];
   readonly nodes: readonly { readonly id: string; readonly diameter: number; readonly outline: string; readonly outlineWidth: number; readonly halo: boolean; readonly images: readonly string[]; readonly caption: string; readonly captionShown: boolean; readonly glyphShown: boolean; readonly badgeShown: boolean; readonly focused: boolean; readonly selected: boolean }[];
-  readonly edges: readonly { readonly id: string; readonly source: string; readonly target: string; readonly width: number; readonly color: string; readonly lineStyle: string; readonly arrow: string; readonly label: string; readonly labelOutline: number; readonly labelShown: boolean; readonly lineShown: boolean; readonly focused: boolean; readonly lineOutline: number; readonly selected: boolean }[];
-  /** The cards of collapsed groups with the lines of their pill and whether the walk's ring is on them. */
-  readonly cards: readonly { readonly id: string; readonly pill: readonly string[]; readonly ringed: boolean; readonly ring: boolean }[];
+  /** `standsFor`: the relationships a merged line is drawn for, none for a line drawn for itself. */
+  readonly edges: readonly { readonly id: string; readonly source: string; readonly target: string; readonly width: number; readonly color: string; readonly lineStyle: string; readonly arrow: string; readonly label: string; readonly labelOutline: number; readonly labelShown: boolean; readonly lineShown: boolean; readonly focused: boolean; readonly lineOutline: number; readonly selected: boolean; readonly standsFor: readonly string[] }[];
+  /** The cards of collapsed groups with the lines of their pill and whether the walk's ring is on them; `members` are the members it is drawn for (those otherwise drawn, not those hidden or filtered out), and `inside` the relationships between them, which have no line. */
+  readonly cards: readonly { readonly id: string; readonly pill: readonly string[]; readonly ringed: boolean; readonly ring: boolean; readonly members: readonly string[]; readonly inside: readonly string[] }[];
 }
 
 /** A right-click: the drawn item it landed on, or none for empty canvas, and where the pointer was in the browser window. */

@@ -76,7 +76,7 @@ describe('the Cytoscape renderer with groups', () => {
   it('gives a card with something selected its pill, takes it away with the selection, and draws no ring or selection on the card', () => {
     const { renderer, core, images } = painted();
     renderer.draw(marked({}));
-    expect(renderer.inspect().cards).toEqual([{ id: 'group:g1', pill: [], ringed: false, ring: false }]);
+    expect(renderer.inspect().cards).toEqual([{ id: 'group:g1', pill: [], ringed: false, ring: false, members: [], inside: [] }]);
     renderer.draw(marked({ selected: 1 }));
     expect(renderer.inspect().cards[0]?.pill).toEqual(['1 of 3 selected']);
     expect(images()).toContain('1 of 3 selected');
@@ -139,3 +139,32 @@ describe('the Cytoscape renderer with groups', () => {
   });
 });
 
+
+describe('what the renderer gives for a development inspection of groups', () => {
+  const node = (id: string): string => JSON.stringify(['node', 's', 't', id]);
+  const edge = (id: string): string => JSON.stringify(['edge', 's', 'stored', 'r', 't', 't', id]);
+
+  it('gives a card the members it is drawn for and the relationships inside it, and a merged line the relationships it stands for, from the stand-ins of the scene', () => {
+    const { renderer } = mounted();
+    const standIns = new Map([
+      [node('m1'), 'group:g1'],
+      [node('m2'), 'group:g1'],
+      [edge('inside'), 'group:g1'],
+      [edge('x1'), 'ab'],
+      [edge('x2'), 'ab'],
+      ['remainder-of-m1', 'group:g1'],
+    ]);
+    renderer.draw({ ...groupedScene(), standIns });
+    const { cards, edges } = renderer.inspect();
+    expect(cards).toEqual([expect.objectContaining({ id: 'group:g1', members: [node('m1'), node('m2')], inside: [edge('inside')] })]);
+    expect(edges.find((line) => line.id === 'ab')?.standsFor).toEqual([edge('x1'), edge('x2')]);
+  });
+
+  it('gives a line drawn for itself and a card of a scene without stand-ins nothing they stand for', () => {
+    const { renderer } = mounted();
+    renderer.draw(groupedScene());
+    const { cards, edges } = renderer.inspect();
+    expect(cards[0]).toMatchObject({ members: [], inside: [] });
+    expect(edges.every((line) => line.standsFor.length === 0)).toBe(true);
+  });
+});
