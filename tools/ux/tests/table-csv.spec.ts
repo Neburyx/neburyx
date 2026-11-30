@@ -138,6 +138,8 @@ for (const pack of PACKS) {
       const names = await listedTitles(page);
       expect(names.length).toBeGreaterThan(1);
       const clipboard = await copied(page);
+      // every listed row carried, so the count has no "of"
+      await expect(copyAction(page)).toHaveText(`Copied ${names.length} rows · ${cellsOf(clipboard.split('\r\n')[0] ?? '').length} columns`);
       expect(clipboard.trimEnd().split('\r\n')).toHaveLength(names.length + 1);
       expect(clipboard).toContain(NAME);
       // the rows go in the order drawn: each From and To as the table draws it, row by row
@@ -247,8 +249,9 @@ test.describe('the keyboard path of the copy and export at 1440', () => {
       return { style: style.outlineStyle, width: style.outlineWidth, color: style.outlineColor, offset: style.outlineOffset };
     });
     expect(ring).toEqual({ style: 'solid', width: '2px', color: ACCENT, offset: '-1px' });
+    const listed = Number(await grid(page).getAttribute('aria-rowcount')) - 1;
     await page.keyboard.press('Enter');
-    await expect(copyAction(page)).toHaveText(/^Copied /);
+    await expect(copyAction(page)).toHaveText(`Copied ${listed} rows · 4 columns`);
     await expect(copyAction(page)).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(exportAction(page)).toBeFocused();
