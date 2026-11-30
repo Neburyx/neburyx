@@ -137,10 +137,9 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
           tabIndex={-1}
           className="table-sort"
           data-sorted={sort.direction}
-          // the heading keeps the focus, as the grid's place, rather than the button inside it
-          onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
-            self.current?.focus();
+            // a press puts the focus in the heading, the grid's place: the button takes it from the pointer itself, with no keyboard ring, and a click without one gives it to the heading
+            if (self.current?.contains(document.activeElement) !== true) self.current?.focus();
             sort.onSort();
           }}
         >

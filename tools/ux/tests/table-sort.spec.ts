@@ -109,3 +109,14 @@ test('offers no sort on a column of personal data once the mask is on, and says 
   await page.keyboard.press('Enter');
   await expect(heading(page, 'fullName')).not.toHaveAttribute('aria-sort', /.+/);
 });
+
+test('draws no keyboard ring on a heading sorted by a mouse press, even after a key was the last thing pressed, and keeps the focus in the heading', async ({ page }) => {
+  await openTable(page);
+  await canvasOf(page).focus();
+  await page.keyboard.press('Escape');
+  await heading(page, 'Type').getByRole('button').click();
+  await expect(heading(page, 'Type')).toHaveAttribute('aria-sort', 'ascending');
+  expect(await heading(page, 'Type').evaluate((cell) => cell.contains(document.activeElement) && !cell.matches(':focus-visible') && !(document.activeElement?.matches(':focus-visible') ?? false))).toBe(true);
+  await page.keyboard.press('ArrowDown');
+  await expect(grid(page).locator('[role="row"][data-row="0"] [data-column="1"]')).toBeFocused();
+});
