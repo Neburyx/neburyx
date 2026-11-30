@@ -1,4 +1,4 @@
-import { Fragment, useMemo, type RefObject } from 'react';
+import { Fragment, type RefObject } from 'react';
 import type { GraphNode, SourceProfile } from '@neburyx/contracts';
 import { InspectButton, ObservedTime, PropertyValue, Value } from './cells.js';
 import { COLUMN_COPY } from './column-copy.js';
@@ -9,7 +9,7 @@ import type { EntityRow } from './row-model.js';
 import { withMask, type Column } from './row-table.js';
 import { SelectableTable } from './selectable-table.js';
 import { NameLink } from './table-link.js';
-import { blankKey, instantKey, numberKey, propertySortKind, sortedRows, textKey } from './sort-keys.js';
+import { blankKey, instantKey, numberKey, propertySortKind, textKey } from './sort-keys.js';
 import { keyPropertyKey, keyPropertyKinds, propertyCellKey } from './sort-rules.js';
 import { amountCell } from './number-format.js';
 import type { TableSort } from '../state/presentation-state.js';
@@ -73,7 +73,8 @@ function propertyColumn(spec: ColumnSpec, key: string, context: EntityColumnsCon
   };
 }
 
-function entityColumns(shown: readonly ColumnSpec[], context: EntityColumnsContext): readonly Column<EntityRow>[] {
+/** The columns of the Entities tab, each with its cell and the key it sorts by. */
+export function entityColumns(shown: readonly ColumnSpec[], context: EntityColumnsContext): readonly Column<EntityRow>[] {
   const kinds = keyPropertyKinds(context.profile, [...context.byKey.values()]);
   const keyProperty: Column<EntityRow> = {
     ...KEY_PROPERTY,
@@ -92,18 +93,17 @@ function entityColumns(shown: readonly ColumnSpec[], context: EntityColumnsConte
 }
 
 interface EntityTableProps {
+  /** The rows in the tab's order. */
   readonly rows: readonly EntityRow[];
+  readonly columns: readonly Column<EntityRow>[];
   readonly label: string;
   readonly scroller: RefObject<HTMLElement | null>;
   readonly shown: readonly ColumnSpec[];
   readonly compact: boolean;
-  readonly context: EntityColumnsContext;
   readonly sort: TableSort | undefined;
   readonly onSort: (column: string, name: string) => void;
 }
 
-export function EntityTable({ rows, label, scroller, shown, compact, context, sort, onSort }: EntityTableProps) {
-  const columns = useMemo(() => entityColumns(shown, context), [shown, context]);
-  const ordered = useMemo(() => sortedRows(rows, columns, sort), [rows, columns, sort]);
-  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={ordered} scroller={scroller} sort={sort} onSort={onSort} />;
+export function EntityTable({ rows, columns, label, scroller, shown, compact, sort, onSort }: EntityTableProps) {
+  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} />;
 }

@@ -146,4 +146,29 @@ describe.each(PACKS)('sorting the Entities tab by its built-in columns over the 
     expect(state.presentation.view.getState().selection.size).toBe(1);
     expect(state.presentation.view.getState().tableSort.entities).toBeUndefined();
   });
+
+  it('names a column in the announcement by its visible label', async () => {
+    await tableWorkspace(pack, nodes, edges);
+    open();
+    fireEvent.click(sortButton('Last observed'));
+    expect(status()).toBe('Sorted by Last observed (UTC), ascending.');
+  });
+
+  it('says the same sentence again as a new announcement, and joins drops of both tabs into one', async () => {
+    const { state } = await tableWorkspace(pack, nodes, edges);
+    open();
+    fireEvent.click(sortButton('Type'));
+    const first = document.querySelector('.table-sort-status span');
+    // descending, removed, then ascending again: the first sentence once more
+    fireEvent.click(sortButton('Type'));
+    fireEvent.click(sortButton('Type'));
+    fireEvent.click(sortButton('Type'));
+    expect(status()).toBe('Sorted by Type, ascending.');
+    expect(document.querySelector('.table-sort-status span')).not.toBe(first);
+    act(() => {
+      state.presentation.setTableSort('entities', { column: 'property:gone-a', direction: 'ascending', name: 'gone-a' });
+      state.presentation.setTableSort('relationships', { column: 'property:gone-b', direction: 'ascending', name: 'gone-b' });
+    });
+    expect(status()).toBe('Sort by gone-a removed: no loaded item has the column. Sort by gone-b removed: no loaded item has the column.');
+  });
 });

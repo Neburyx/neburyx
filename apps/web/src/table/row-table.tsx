@@ -120,7 +120,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout, 
       <div role="rowgroup" className="table-head">
         <div role="row" aria-rowindex={1} className="table-row table-row-head">
           {columns.map((column, at) => (
-            <Heading key={column.id} tip={column.tip} className={cellClass(column)} label={column.headerName} heading={at} colIndex={at + 1} tabIndex={stop(HEADING_ROW, at)} onFocus={() => focus.hold({ row: HEADING_ROW, column: at })} sort={column.sortKey === undefined || onSort === undefined ? undefined : { direction: sort?.column === column.id ? sort.direction : undefined, onSort: () => onSort(column.id, column.headerName ?? column.header) }} masked={column.masked}>
+            <Heading key={column.id} tip={column.tip} className={cellClass(column)} label={column.headerName} heading={at} colIndex={at + 1} tabIndex={stop(HEADING_ROW, at)} onFocus={() => focus.hold({ row: HEADING_ROW, column: at })} sort={column.sortKey === undefined || onSort === undefined ? undefined : { direction: sort?.column === column.id ? sort.direction : undefined, onSort: () => onSort(column.id, column.header) }} masked={column.masked}>
               {column.header}
             </Heading>
           ))}

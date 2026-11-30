@@ -136,6 +136,14 @@ test('records the scroll of a table of 5,000 rows in Compact, in the app', async
   expect(run.medianFps).toBeGreaterThan(0);
 });
 
+/** Each step from the loaded order: ascending, descending, then another column, so every step reorders the rows. */
+const SORT_STEPS = [
+  ['Entity', 'ascending'],
+  ['Entity', 'descending'],
+  ['Type', 'ascending'],
+  ['Last observed', 'ascending'],
+] as const;
+
 /** Presses a heading's sort button and gives the time from the press to the next frame after the heading carries the new direction, which the rows are drawn in. */
 async function timedSort(page: Page, column: string, direction: 'ascending' | 'descending'): Promise<number> {
   return page
@@ -161,7 +169,12 @@ test('sorts a table of 5,000 rows with the canvas shown within the limit where o
   const captions = await captionsPainted(page, PROFILE === 'laptop' ? test.info().timeout : RUNNER_CAPTION_WAIT_MS);
   const limit = TABLE_RESPONSE_LIMIT_MS[PROFILE];
   const times: number[] = [];
-  for (const [column, direction] of [['Entity', 'ascending'], ['Entity', 'descending'], ['Type', 'ascending'], ['Last observed', 'ascending']] as const) times.push(await timedSort(page, column, direction));
-  process.stdout.write(`benchmark table sort ${JSON.stringify({ rows: 5000, times, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: limit ?? 'none: recorded' })}\n`);
+  for (const [column, direction] of SORT_STEPS) times.push(await timedSort(page, column, direction));
+  // the same changes at the frame-rate figures' 4x throttle, recorded and not held
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const throttled: number[] = [];
+  for (const [column, direction] of SORT_STEPS) throttled.push(await timedSort(page, column, direction));
+  process.stdout.write(`benchmark table sort ${JSON.stringify({ rows: 5000, times, throttled, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: limit ?? 'none: recorded' })}\n`);
   if (limit !== undefined) for (const time of times) expect(time, `a sort took ${time} ms`).toBeLessThanOrEqual(limit);
 });

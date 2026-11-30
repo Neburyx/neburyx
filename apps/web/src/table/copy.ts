@@ -148,7 +148,7 @@ export const noRelationshipOf = (name: string): string => `No loaded relationshi
 /** What the table's own status says when the sort of a tab changes. */
 export const sortedAnnouncement = (column: string, direction: SortDirection | undefined): string => (direction === undefined ? 'Sort removed. Rows are in loaded order.' : `Sorted by ${column}, ${direction}.`);
 
-const DROP_REASONS = { off: 'the column was turned off', gone: 'no listed row has the column', masked: 'its values are masked' } as const;
+const DROP_REASONS = { off: 'the column was turned off', gone: 'no loaded item has the column', masked: 'its values are masked' } as const;
 
 /** What the status says when a sort is dropped because its column was turned off, left the tab or became masked. */
 export const sortDroppedAnnouncement = (column: string, reason: keyof typeof DROP_REASONS): string => `Sort by ${column} removed: ${DROP_REASONS[reason]}.`;

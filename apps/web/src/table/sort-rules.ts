@@ -79,7 +79,8 @@ export function keyPropertyKey(node: GraphNode, profile: SourceProfile | undefin
       const property = node.properties.find((candidate) => candidate.key === name);
       if (property === undefined) return blankKey('unavailable');
       if (property.masked) return blankKey('masked');
-      if (property.value === undefined || property.value === null) return blankKey('empty');
+      // the cell writes a key value it has none of as "unavailable", so it sorts with those
+      if (property.value === undefined || property.value === null) return blankKey('unavailable');
       return valueKey(kinds.get(name) ?? 'text', property.value, propertyText(property));
     }),
   );
@@ -90,12 +91,12 @@ export type SortDrop = 'off' | 'gone' | 'masked';
 
 /**
  * Whether the sort of a tab is dropped, and why: its column was turned off, left the tab with the last type that listed it, or became one that offers no sort.
- * While the mask switch reads the graph again nothing is listed, so a column is not taken to have left: a sort is dropped then only when turned off or, with the mask turned
- * on, when its column holds personal data, and held otherwise.
+ * While the mask switch reads the graph again nothing is listed, and while the source profile is not read no property column is known, so a column is not taken to have left
+ * then (`unsure`): a sort is dropped only when turned off or, with the mask turned on, when its column holds personal data, and held otherwise.
  */
-export function sortDrop(sort: TableSort | undefined, tab: TableTab, shown: readonly ColumnSpec[], choices: TableColumnChoices, masked: ReadonlySet<string>, rereading: boolean): SortDrop | undefined {
+export function sortDrop(sort: TableSort | undefined, tab: TableTab, shown: readonly ColumnSpec[], choices: TableColumnChoices, masked: ReadonlySet<string>, unsure: boolean): SortDrop | undefined {
   if (sort === undefined) return undefined;
   if (choices[tab][sort.column] === false) return 'off';
   if (masked.has(sort.column)) return 'masked';
-  return !rereading && !shown.some((spec) => spec.id === sort.column) ? 'gone' : undefined;
+  return !unsure && !shown.some((spec) => spec.id === sort.column) ? 'gone' : undefined;
 }

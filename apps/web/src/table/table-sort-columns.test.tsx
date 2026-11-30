@@ -154,6 +154,34 @@ describe.each(PACKS)('sorting every column over the %s pack', (name) => {
     const { resultKeys } = state.investigation.getState();
     act(() => state.setLoaded(resultKeys, [ten, two, three].map((node) => node.ref), []));
     expect(state.presentation.view.getState().tableSort.entities).toBeUndefined();
-    expect(status()).toBe('Sort by p-other removed: no listed row has the column.');
+    expect(status()).toBe('Sort by p-other removed: no loaded item has the column.');
+  });
+
+  it('sorts a key value the cell writes as "unavailable" with those, after the values both ways', async () => {
+    const missing = packNode('e6', first.type, [{ key: key1, value: null, dataClass: 'text', masked: false }, textProperty(key2, 'w')]);
+    await tableWorkspace(pack, [missing, ten, two], []);
+    open();
+    press('Key property');
+    expect(rowTitles()).toEqual(['Title e2', 'Title e10', 'Title e6']);
+    press('Key property');
+    expect(rowTitles()).toEqual(['Title e10', 'Title e2', 'Title e6']);
+  });
+
+  it('holds a property sort while the source profile is not read, as no property column is known then', async () => {
+    const { state } = await tableWorkspace(pack, nodes, [], { getProfile: () => new Promise(() => undefined) });
+    open();
+    act(() => state.presentation.setTableSort('entities', { column: 'property:p-amount', direction: 'ascending', name: 'p-amount' }));
+    expect(state.presentation.view.getState().tableSort.entities?.column).toBe('property:p-amount');
+    expect(status()).toBe('');
+  });
+
+  it('holds a relationship sort while the graph is read again under the mask, even on a key an entity marks as personal data', async () => {
+    const answers: ((answer: ApiResult<ReadRefsResponse>) => void)[] = [];
+    const { state, client } = await tableWorkspace(pack, nodes, [{ ...packEdge('r1', ten, two), properties: [textProperty('p-secret', 'x')] }], { readRefs: () => new Promise((resolve) => answers.push(resolve)) });
+    open();
+    await act(async () => maskSwitchOf(state, client).turn(true));
+    expect(state.rereading.getState()).toBe(true);
+    act(() => state.presentation.setTableSort('relationships', { column: 'property:p-secret', direction: 'ascending', name: 'p-secret' }));
+    expect(state.presentation.view.getState().tableSort.relationships?.column).toBe('property:p-secret');
   });
 });

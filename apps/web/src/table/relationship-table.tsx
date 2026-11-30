@@ -1,4 +1,4 @@
-import { useMemo, type RefObject } from 'react';
+import type { RefObject } from 'react';
 import type { GraphEdge, SourceProfile } from '@neburyx/contracts';
 import { InspectButton, ObservedTime, PropertyValue } from './cells.js';
 import { COLUMN_COPY } from './column-copy.js';
@@ -7,7 +7,7 @@ import { inspectName, openInEntities, TABLE_COPY } from './copy.js';
 import { isNumericColumn, relationshipPropertyCell, relationshipRowsOf } from './property-cells.js';
 import type { CellValue, RelationshipRow } from './row-model.js';
 import { withMask, type Column } from './row-table.js';
-import { blankKey, instantKey, propertySortKind, sortedRows, textKey, wordsKey, type SortKey } from './sort-keys.js';
+import { blankKey, instantKey, propertySortKind, textKey, wordsKey, type SortKey } from './sort-keys.js';
 import { propertyCellKey } from './sort-rules.js';
 import { amountCell } from './number-format.js';
 import type { TableSort } from '../state/presentation-state.js';
@@ -64,25 +64,25 @@ function propertyColumn(spec: ColumnSpec, key: string, context: RelationshipColu
   };
 }
 
-function relationshipColumns(shown: readonly ColumnSpec[], context: RelationshipColumnsContext): readonly Column<RelationshipRow>[] {
+/** The columns of the Relationships tab, each with its cell and the key it sorts by. */
+export function relationshipColumns(shown: readonly ColumnSpec[], context: RelationshipColumnsContext): readonly Column<RelationshipRow>[] {
   const source: Column<RelationshipRow> = { id: 'source', header: COLUMN_COPY.source, className: 'table-cell-muted', cell: () => context.sourceName, sortKey: () => textKey(context.sourceName) };
   const properties = shown.flatMap((spec) => (spec.property === undefined ? [] : [propertyColumn(spec, spec.property.key, context)]));
   return withMask([...COLUMNS, source, ...properties], context.masked);
 }
 
 interface RelationshipTableProps {
+  /** The rows in the tab's order. */
   readonly rows: readonly RelationshipRow[];
+  readonly columns: readonly Column<RelationshipRow>[];
   readonly label: string;
   readonly scroller: RefObject<HTMLElement | null>;
   readonly shown: readonly ColumnSpec[];
   readonly compact: boolean;
-  readonly context: RelationshipColumnsContext;
   readonly sort: TableSort | undefined;
   readonly onSort: (column: string, name: string) => void;
 }
 
-export function RelationshipTable({ rows, label, scroller, shown, compact, context, sort, onSort }: RelationshipTableProps) {
-  const columns = useMemo(() => relationshipColumns(shown, context), [shown, context]);
-  const ordered = useMemo(() => sortedRows(rows, columns, sort), [rows, columns, sort]);
-  return <SelectableTable label={label} layout="table-relationships" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={ordered} scroller={scroller} sort={sort} onSort={onSort} />;
+export function RelationshipTable({ rows, columns, label, scroller, shown, compact, sort, onSort }: RelationshipTableProps) {
+  return <SelectableTable label={label} layout="table-relationships" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} />;
 }

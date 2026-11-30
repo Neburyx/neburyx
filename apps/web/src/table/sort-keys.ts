@@ -11,7 +11,6 @@ export type SortKey =
   | { readonly kind: FilterKind; readonly value: unknown; readonly text: string; readonly literal?: true }
   | { readonly parts: readonly SortKey[] };
 
-
 export const blankKey = (blank: Blank): SortKey => ({ blank });
 
 const EMPTY_PART: SortKey = { blank: 'empty' };

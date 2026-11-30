@@ -1,20 +1,20 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useProfile } from '../canvas/profile-context.js';
 import { panelId, tabId, TabList } from '../patterns/builder/tabs.js';
 import { useClientState, useLoadedGraph } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { entitiesTab, noRelationshipOf, relationshipsTab, selectionStatus, sortDroppedAnnouncement, sortedAnnouncement, TABLE_COPY } from './copy.js';
-import { nextSort } from './sort-keys.js';
+import { nextSort, sortedRows } from './sort-keys.js';
 import { maskedEntityColumns, maskedRelationshipColumns, personalColumns, sortDrop } from './sort-rules.js';
 import type { TableTab } from '../state/presentation-state.js';
 import { useBoundSourceName } from '../shell/use-current-source.js';
 import { shownColumns } from './columns.js';
 import { ColumnsMenu } from './columns-menu.js';
 import { EmptyView, UnreadView } from './empty-view.js';
-import { EntityTable, type EntityColumnsContext } from './entity-table.js';
+import { entityColumns, EntityTable, type EntityColumnsContext } from './entity-table.js';
 import { loadedNeighborCounts } from './neighbor-count.js';
 import { entityPropertyColumns, relationshipPropertyColumns } from './property-columns.js';
-import { RelationshipTable, type RelationshipColumnsContext } from './relationship-table.js';
+import { relationshipColumns, RelationshipTable, type RelationshipColumnsContext } from './relationship-table.js';
 import { entityRows, relationshipRows, type EntityRow, type RelationshipRow } from './row-model.js';
 import { SelectionAnnouncer, type Announcer } from './selection-announcer.js';
 import { DrillBar, GoneBar } from './drill-bar.js';
@@ -52,6 +52,7 @@ function useSortableColumns() {
 }
 
 const TABLE_TABS: readonly TableTab[] = ['entities', 'relationships'];
+const NONE: ReadonlySet<string> = new Set();
 
 /**
  * Drops a tab's sort once its column is turned off, leaves the tab or becomes masked, through the one action that sets a sort, so a column that returns finds none; it watches
@@ -63,17 +64,20 @@ function SortWatch({ say }: { readonly say: (said: string) => void }) {
   const { choices, profile, entityShown, relationshipShown, entityMasked, relationshipMasked } = useSortableColumns();
   const rereading = useStoreSelector(state.rereading, (current) => current);
   const masking = useStoreSelector(state.mask, (mask) => mask);
-  // while the graph is read again no row is listed, so the profile says which columns the mask turned on hides
+  // while the graph is read again no row is listed, so the profile says which entity columns the mask turned on hides; a relationship has no personal data
   const personal = useMemo(() => (rereading && masking ? personalColumns(profile) : new Set<string>()), [rereading, masking, profile]);
+  const unsure = rereading || profile === undefined;
   useLayoutEffect(() => {
+    const said: string[] = [];
     for (const tab of TABLE_TABS) {
       const sort = sorts[tab];
-      const reason = tab === 'entities' ? sortDrop(sort, tab, entityShown, choices, rereading ? personal : entityMasked, rereading) : sortDrop(sort, tab, relationshipShown, choices, rereading ? personal : relationshipMasked, rereading);
+      const reason = tab === 'entities' ? sortDrop(sort, tab, entityShown, choices, rereading ? personal : entityMasked, unsure) : sortDrop(sort, tab, relationshipShown, choices, rereading ? NONE : relationshipMasked, unsure);
       if (sort === undefined || reason === undefined) continue;
       state.presentation.setTableSort(tab, undefined);
-      say(sortDroppedAnnouncement(sort.name, reason));
+      said.push(sortDroppedAnnouncement(sort.name, reason));
     }
-  }, [sorts, choices, entityShown, relationshipShown, entityMasked, relationshipMasked, personal, rereading, state, say]);
+    if (said.length > 0) say(said.join(' '));
+  }, [sorts, choices, entityShown, relationshipShown, entityMasked, relationshipMasked, personal, rereading, unsure, state, say]);
   return null;
 }
 
@@ -93,6 +97,10 @@ function OpenDrawer({ saySort }: { readonly saySort: (said: string) => void }) {
   const sourceName = useBoundSourceName();
   const entityContext = useMemo((): EntityColumnsContext => ({ byKey: new Map(loaded.nodes.map((node) => [elementKey(node.ref), node])), neighbors: loadedNeighborCounts(loaded.nodes, loaded.edges), sourceName, profile, masked: entityMasked }), [loaded, sourceName, profile, entityMasked]);
   const relationshipContext = useMemo((): RelationshipColumnsContext => ({ byKey: new Map(loaded.edges.map((edge) => [edgeKey(edge.ref), edge])), sourceName, profile, masked: relationshipMasked }), [loaded, sourceName, profile, relationshipMasked]);
+  // each tab's one ordered list: what the table draws, and what selection, the drill and copy read in that order
+  const entityColumnList = useMemo(() => entityColumns(entityShown, entityContext), [entityShown, entityContext]);
+  const relationshipColumnList = useMemo(() => relationshipColumns(relationshipShown, relationshipContext), [relationshipShown, relationshipContext]);
+  const orderedRows = useMemo(() => sortedRows(rows, entityColumnList, sorts.entities), [rows, entityColumnList, sorts.entities]);
   const phase = useTablePhase();
   const unready = phase.kind === 'ready' ? undefined : phase.kind === 'reading' ? 'reading' : 'unread';
   const tabs = [
@@ -102,6 +110,7 @@ function OpenDrawer({ saySort }: { readonly saySort: (said: string) => void }) {
   const announcer = useRef<Announcer>(null);
   const showRow = useRef<ShowRow>(undefined);
   const drill = useTableDrill({ ready: phase.kind === 'ready', tab, rows, links, drawer, scroller, showRow, announcer });
+  const orderedLinks = useMemo(() => sortedRows(drill.listed, relationshipColumnList, sorts.relationships), [drill.listed, relationshipColumnList, sorts.relationships]);
   const listed = tab === 'entities' ? rows.length : drill.listed.length;
   const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
   const names = useMemo(() => rowNames(rows, links), [rows, links]);
@@ -168,9 +177,9 @@ function OpenDrawer({ saySort }: { readonly saySort: (said: string) => void }) {
         <ShowRowContext value={showRow}>
           <RowNoteContext value={note.say}>
             {tab === 'entities' ? (
-              <EntityTable rows={phase.kind === 'ready' ? rows : NO_ENTITY_ROWS} label={entitiesTab(unready ?? rows.length)} scroller={scroller} shown={entityShown} compact={compact} context={entityContext} sort={sorts.entities} onSort={sortBy} />
+              <EntityTable rows={phase.kind === 'ready' ? orderedRows : NO_ENTITY_ROWS} columns={entityColumnList} label={entitiesTab(unready ?? rows.length)} scroller={scroller} shown={entityShown} compact={compact} sort={sorts.entities} onSort={sortBy} />
             ) : (
-              <RelationshipTable rows={phase.kind === 'ready' ? drill.listed : NO_RELATIONSHIP_ROWS} label={relationshipsTab(unready ?? links.length)} scroller={scroller} shown={relationshipShown} compact={compact} context={relationshipContext} sort={sorts.relationships} onSort={sortBy} />
+              <RelationshipTable rows={phase.kind === 'ready' ? orderedLinks : NO_RELATIONSHIP_ROWS} columns={relationshipColumnList} label={relationshipsTab(unready ?? links.length)} scroller={scroller} shown={relationshipShown} compact={compact} sort={sorts.relationships} onSort={sortBy} />
             )}
           </RowNoteContext>
         </ShowRowContext>
@@ -195,16 +204,18 @@ export function TableDrawer() {
   const open = useStoreSelector(view, (current) => current.tableOpen);
   const drill = useStoreSelector(view, (current) => current.tableDrill);
   const sorted = useStoreSelector(view, (current) => current.tableSort.entities !== undefined || current.tableSort.relationships !== undefined);
-  const [sortSaid, setSortSaid] = useState('');
+  // each announcement is a new node in the status, so the same sentence said twice is read twice
+  const [sortSaid, setSortSaid] = useState({ text: '', count: 0 });
+  const saySort = useCallback((text: string): void => setSortSaid((before) => ({ text, count: before.count + 1 })), []);
   return (
     <>
       {/* the sort's own status, apart from the selection's, so neither cuts the other off; it stays while the drawer is closed, as a sort can be dropped then */}
       <p className="visually-hidden table-sort-status" role="status">
-        {sortSaid}
+        <span key={sortSaid.count}>{sortSaid.text}</span>
       </p>
       {drill === undefined || drill.gone ? null : <DrillWatch drill={drill} />}
-      {sorted ? <SortWatch say={setSortSaid} /> : null}
-      {open ? <OpenDrawer saySort={setSortSaid} /> : null}
+      {sorted ? <SortWatch say={saySort} /> : null}
+      {open ? <OpenDrawer saySort={saySort} /> : null}
     </>
   );
 }

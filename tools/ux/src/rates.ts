@@ -62,7 +62,8 @@ export const TABLE_SCROLL_THRESHOLD = { laptop: { medianFps: 55, p5Fps: 30 }, ru
 
 /**
  * How long a change of the table's order may take on a table of 5,000 rows with the canvas shown, from the press to the frame that draws the rows in their new order: 1 s, the
- * epic's own target. It has no measurement on the CI runner yet, so the runner records the time and holds no limit.
+ * epic's own target. The target names no CPU throttle (the 4x throttle belongs to the frame-rate figures), so it is held without one; the same changes at 4x throttle are
+ * recorded beside it. It has no measurement on the CI runner yet, so the runner records the times and holds no limit.
  */
 export const TABLE_RESPONSE_LIMIT_MS = { laptop: 1000, runner: undefined } as const satisfies Record<Profile, number | undefined>;
 
