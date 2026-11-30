@@ -191,6 +191,31 @@ test.describe('the table by keyboard and screen reader', () => {
     await expect(row).toBeFocused();
   });
 
+  test('reaches the scope line\'s Undo of Show only these from the grid by Shift+Tab alone, and undoes the step by Enter', async ({ page }) => {
+    await opened(page);
+    const first = grid(page).locator('[role="row"][data-row="0"]');
+    await first.focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+Space');
+    await page.keyboard.press('Shift+F10');
+    await menuOf(page).first().getByRole('menuitem', { name: /^Show only these/ }).focus();
+    await page.keyboard.press('Enter');
+    const undo = page.locator('.graph-scope').getByRole('button', { name: 'Undo Show only these' });
+    await expect(undo).toBeVisible();
+    expect((await tableSets(page)).listed).toHaveLength(2);
+    await grid(page).locator('[role="row"][data-row="0"]').focus();
+    const passed: string[] = [];
+    for (let step = 0; step < 40 && !(await undo.evaluate((button) => button === document.activeElement)); step += 1) {
+      await page.keyboard.press('Shift+Tab');
+      passed.push(await focusedName(page));
+    }
+    await expect(undo, `Shift+Tab from the grid passed ${JSON.stringify(passed)}`).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(undo).toHaveCount(0);
+    expect((await tableSets(page)).listed).toHaveLength(9);
+  });
+
   test('on the insurance pack\'s own source, names its types and headings from that profile', async ({ page }) => {
     const shape = await opened(page, 'T1', INSURANCE_ORIGIN, INSURANCE_SOURCE);
     const types = await grid(page).locator('[role="row"][data-item] [data-column="1"]').allTextContents();
