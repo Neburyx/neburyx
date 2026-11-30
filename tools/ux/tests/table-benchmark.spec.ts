@@ -1,6 +1,7 @@
 import { cpus } from 'node:os';
 import { expect, test, type Page } from '@playwright/test';
 import { profileFrom } from '../src/profile.ts';
+import { tableSets } from './support/table-sets.ts';
 import { shortfalls, TABLE_RESPONSE_LIMIT_MS, TABLE_SCROLL_THRESHOLD, type MeasuredRun } from '../src/rates.ts';
 
 const PROFILE = profileFrom(process.env);
@@ -311,4 +312,73 @@ test('groups a table of 5,000 rows with the canvas shown within the limit where 
   expect(lines).toBeGreaterThanOrEqual(10_000);
   expect(scroll.medianFps).toBeGreaterThan(0);
   if (limit !== undefined) for (const [step, time] of Object.entries(times)) expect(time, `grouping by ${step} took ${time} ms`).toBeLessThanOrEqual(limit);
+});
+
+test('records the sort, search and grouping times of a table of 20,000 rows with the canvas shown, not held', async ({ page }) => {
+  test.skip(PROFILE === 'runner', 'one measurement on the laptop is enough, and the runner has no time for it');
+  await openLargeTable(page, 20_000);
+  const captions = await captionsPainted(page, test.info().timeout);
+  const sorts: number[] = [];
+  for (const [column, direction] of SORT_STEPS) sorts.push(await timedSort(page, column, direction));
+  const searches = [await timedSearch(page, 'fixture-00'), await timedSearch(page, '')];
+  const groupings = { type: await timedGrouping(page, /^Type/), none: await timedGrouping(page, /^None/) };
+  process.stdout.write(`benchmark table 20000 responses ${JSON.stringify({ rows: 20_000, sorts, searches, groupings, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: 'none: recorded' })}\n`);
+  for (const time of [...sorts, ...searches, ...Object.values(groupings)]) expect(time).toBeGreaterThan(0);
+});
+
+const focused = (page: Page) => page.locator(':focus');
+
+/** Reaches the last and first lines by End and Home from a row deep in the table, and keeps the focused line through a scroll of the body. */
+async function keyboardThrough(page: Page, lines: number): Promise<void> {
+  const table = page.getByRole('region', { name: 'Table' });
+  // a window draws only the rows in view, so the first is brought back into it
+  await table.locator('.table-body').evaluate((body) => { body.scrollTop = 0; });
+  await table.locator('[role="row"][data-row="0"]').focus();
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press('PageDown');
+  await page.keyboard.press('End');
+  await expect(focused(page)).toHaveAttribute('aria-rowindex', String(lines + 1));
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press('PageUp');
+  await page.keyboard.press('Home');
+  await expect(focused(page)).toHaveAttribute('aria-rowindex', '2');
+  for (let step = 0; step < 4; step += 1) await page.keyboard.press('PageDown');
+  const index = await focused(page).getAttribute('aria-rowindex');
+  const item = await focused(page).getAttribute('data-row');
+  await table.locator('.table-body').evaluate((body) => { body.scrollTop = body.scrollHeight - body.clientHeight; });
+  await expect(focused(page)).toHaveAttribute('aria-rowindex', index ?? '');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await expect(focused(page)).toHaveAttribute('data-row', item ?? '');
+}
+
+test('at 5,000 rows, the grid counts its rows and the treegrid its lines, renumbered after a fold, and the keyboard reaches both ends and keeps the focus, grouped and not', async ({ page }) => {
+  await openLargeTable(page, 5000);
+  await showCanvas(page, false);
+  const table = page.getByRole('region', { name: 'Table' });
+  const grid = table.locator('[aria-rowcount]');
+  await expect(grid).toHaveAttribute('role', 'grid');
+  await expect(grid).toHaveAttribute('aria-rowcount', '5001');
+  await keyboardThrough(page, 5000);
+  await table.getByRole('button', { name: /^Group by: / }).click();
+  await page.getByRole('menu', { name: 'Group by' }).getByRole('menuitemradio', { name: /^Type/ }).click();
+  await expect(grid).toHaveAttribute('role', 'treegrid');
+  // the groups are counted from the readout, since a window draws only some of them
+  const grouped = await tableSets(page);
+  const groups = grouped.lines.length - grouped.listed.length;
+  expect(groups).toBeGreaterThan(1);
+  await expect(grid).toHaveAttribute('aria-rowcount', String(5000 + groups + 1));
+  await keyboardThrough(page, 5000 + groups);
+  await table.locator('.table-body').evaluate((body) => { body.scrollTop = 0; });
+  const first = grid.locator('[role="row"][data-row="0"]');
+  await expect(first).toHaveAttribute('data-group', /.*/);
+  const inFirst = Number(/[\d,]+/.exec((await first.locator('.table-group-count').textContent()) ?? '')?.[0]?.replaceAll(',', '') ?? '0');
+  expect(inFirst).toBeGreaterThan(0);
+  await first.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(first).toHaveAttribute('aria-expanded', 'false');
+  await expect(grid).toHaveAttribute('aria-rowcount', String(5000 - inFirst + groups + 1));
+  const second = grid.locator('[role="row"][data-row="1"]');
+  await expect(second).toHaveAttribute('data-group', /.*/);
+  await expect(second).toHaveAttribute('aria-rowindex', '3');
+  await expect(second).toHaveAttribute('aria-level', '1');
+  await keyboardThrough(page, 5000 - inFirst + groups);
 });
