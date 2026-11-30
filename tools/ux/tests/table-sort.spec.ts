@@ -6,6 +6,8 @@ const grid = (page: Page): Locator => drawer(page).getByRole('grid');
 const heading = (page: Page, name: string): Locator => grid(page).getByRole('columnheader', { name: new RegExp(`^${name.replace(/[()]/g, '\\$&')}`) });
 const sortStatus = (page: Page): Locator => page.locator('.table-sort-status');
 const tab = (page: Page, name: 'Entities' | 'Relationships'): Promise<void> => drawer(page).getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+// a heading also holds its column's filter funnel, named "Filter …"
+const SORT_BUTTON = { name: /^(?!Filter )/ };
 const COLLATOR = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 
 /** Every request the page makes to the API from now on. */
@@ -41,7 +43,7 @@ for (const [tabName, columns] of [
     const calls = apiCalls(page);
     for (const column of columns) {
       const loaded = await columnTexts(page, column);
-      const button = heading(page, column).getByRole('button');
+      const button = heading(page, column).getByRole('button', SORT_BUTTON);
       await button.click();
       await expect(heading(page, column)).toHaveAttribute('aria-sort', 'ascending');
       await expect(sortStatus(page)).toHaveText(new RegExp(`^Sorted by .+, ascending\\.$`));
@@ -59,9 +61,9 @@ for (const [tabName, columns] of [
 test('orders the Entity column by its titles, numbers within them read as numbers, the same way the drawn rows read', async ({ page }) => {
   await openTable(page);
   const titles = await columnTexts(page, 'Entity');
-  await heading(page, 'Entity').getByRole('button').click();
+  await heading(page, 'Entity').getByRole('button', SORT_BUTTON).click();
   expect(await columnTexts(page, 'Entity')).toEqual([...titles].sort(COLLATOR.compare));
-  await heading(page, 'Entity').getByRole('button').click();
+  await heading(page, 'Entity').getByRole('button', SORT_BUTTON).click();
   expect(await columnTexts(page, 'Entity')).toEqual([...titles].sort(COLLATOR.compare).reverse());
 });
 
@@ -96,7 +98,7 @@ test('offers no sort on a column of personal data once the mask is on, and says 
   await page.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Table columns' }).click();
   await page.getByRole('dialog', { name: 'Columns' }).getByRole('checkbox', { name: /^fullName/ }).click();
   await page.keyboard.press('Escape');
-  await expect(heading(page, 'fullName').getByRole('button')).toBeVisible();
+  await expect(heading(page, 'fullName').getByRole('button', SORT_BUTTON)).toBeVisible();
   await canvasOf(page).focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
@@ -104,7 +106,7 @@ test('offers no sort on a column of personal data once the mask is on, and says 
   await inspector.getByRole('tab', { name: 'Properties' }).click();
   await inspector.getByRole('switch', { name: 'Mask sensitive values' }).click();
   await expect(heading(page, 'fullName')).toHaveText('fullNamemasked');
-  await expect(heading(page, 'fullName').getByRole('button')).toHaveCount(0);
+  await expect(heading(page, 'fullName').getByRole('button', SORT_BUTTON)).toHaveCount(0);
   await heading(page, 'fullName').focus();
   await page.keyboard.press('Enter');
   await expect(heading(page, 'fullName')).not.toHaveAttribute('aria-sort', /.+/);
@@ -114,13 +116,13 @@ test('draws no keyboard ring on a heading sorted by a mouse press, even after a 
   await openTable(page);
   await canvasOf(page).focus();
   await page.keyboard.press('Escape');
-  await heading(page, 'Type').getByRole('button').click();
+  await heading(page, 'Type').getByRole('button', SORT_BUTTON).click();
   await expect(heading(page, 'Type')).toHaveAttribute('aria-sort', 'ascending');
   expect(await heading(page, 'Type').evaluate((cell) => cell.contains(document.activeElement) && !cell.matches(':focus-visible') && !(document.activeElement?.matches(':focus-visible') ?? false))).toBe(true);
   // a key pressed now rings the whole heading, not the button inside it
   await page.keyboard.press('Enter');
   await expect(heading(page, 'Type')).toHaveAttribute('aria-sort', 'descending');
-  expect(await heading(page, 'Type').evaluate((cell) => ({ ringed: cell.matches(':focus-visible, :has(:focus-visible)'), heading: getComputedStyle(cell).outlineStyle, button: getComputedStyle(cell.querySelector('button') ?? cell).outlineStyle }))).toEqual({ ringed: true, heading: 'solid', button: 'none' });
+  expect(await heading(page, 'Type').evaluate((cell) => ({ ringed: cell.matches(':focus-visible, :has(:focus-visible)'), heading: getComputedStyle(cell).outlineStyle, button: getComputedStyle(cell.querySelector('.table-sort') ?? cell).outlineStyle }))).toEqual({ ringed: true, heading: 'solid', button: 'none' });
   await page.keyboard.press('ArrowDown');
   await expect(grid(page).locator('[role="row"][data-row="0"] [data-column="1"]')).toBeFocused();
 });

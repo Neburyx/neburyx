@@ -46,6 +46,8 @@ test.describe('the drill between the two tabs', () => {
     const entity = await itemOf(dataRows(page).first());
     const name = (await link(dataRows(page).first()).textContent()) ?? '';
     await tabTo(page, drawer(page).getByRole('tab', { selected: true }));
+    // the tab, ⌄, Search rows, then the table
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await expect.poll(() => focusedItem(page)).toBe(entity);
@@ -196,7 +198,9 @@ for (const { width, beside, wide, lines } of [
       await expect(bar(page)).toHaveAttribute('data-lines', String(lines));
       const open = await boxOf(drawer(page));
       const box = await boxOf(bar(page));
-      const tabs = await boxOf(drawer(page).locator('.table-tabs'));
+      // under 1100 px the search and count stand on their own row between the tab strip and the bar
+      const controls = drawer(page).locator('.table-controls-row');
+      const tabs = await boxOf((await controls.count()) > 0 ? controls : drawer(page).locator('.table-tabs'));
       const head = await boxOf(drawer(page).getByRole('columnheader').first());
       expect(open.width).toBeCloseTo(wide, 0);
       expect(box.height).toBeCloseTo(lines * 32, 0);

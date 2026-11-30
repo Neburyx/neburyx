@@ -43,9 +43,9 @@ async function captionsPainted(page: Page, longest: number): Promise<number> {
   return before;
 }
 
-async function openLargeTable(page: Page, rows: number): Promise<void> {
+async function openLargeTable(page: Page, rows: number, ownValues = false): Promise<void> {
   await countEncodings(page);
-  await page.goto(`/dev/fixture?rows=${rows - FIXTURE_ENTITIES}`);
+  await page.goto(`/dev/fixture?rows=${rows - FIXTURE_ENTITIES}${ownValues ? '&values=own' : ''}`);
   await page.getByRole('button', { name: /^banking-demo/ }).first().click();
   await page.getByRole('button', { name: 'Load for the table' }).click();
   await page.getByRole('link', { name: 'Open Explore' }).click();
@@ -153,7 +153,7 @@ async function timedSort(page: Page, column: string, direction: 'ascending' | 'd
       (cell, wanted) =>
         new Promise<number>((resolve) => {
           const start = performance.now();
-          cell.querySelector('button')?.click();
+          cell.querySelector<HTMLElement>('.table-sort')?.click();
           const check = (): void => {
             if (cell.getAttribute('aria-sort') === wanted) requestAnimationFrame(() => resolve(performance.now() - start));
             else requestAnimationFrame(check);
@@ -177,4 +177,86 @@ test('sorts a table of 5,000 rows with the canvas shown within the limit where o
   for (const [column, direction] of SORT_STEPS) throttled.push(await timedSort(page, column, direction));
   process.stdout.write(`benchmark table sort ${JSON.stringify({ rows: 5000, times, throttled, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: limit ?? 'none: recorded' })}\n`);
   if (limit !== undefined) for (const time of times) expect(time, `a sort took ${time} ms`).toBeLessThanOrEqual(limit);
+});
+
+/** Types into **Search rows** and gives the time from the keystroke to the next frame after the count reads the new figure, which the rows are drawn in. */
+async function timedSearch(page: Page, text: string): Promise<number> {
+  return page
+    .getByRole('region', { name: 'Table' })
+    .getByRole('searchbox', { name: 'Search rows' })
+    .evaluate(
+      (field, typed) =>
+        new Promise<number>((resolve) => {
+          const input = field as HTMLInputElement;
+          const count = (): string => document.querySelector('.table-count')?.textContent ?? '';
+          const before = count();
+          const start = performance.now();
+          // the value is set as a keystroke sets it, so React reads the change
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, typed);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          const check = (): void => {
+            if (count() !== before) requestAnimationFrame(() => resolve(performance.now() - start));
+            else requestAnimationFrame(check);
+          };
+          check();
+        }),
+      text,
+    );
+}
+
+/** Presses a heading's funnel and gives the time to the next frame after its values list is drawn, then the time to draw the list scrolled to its end. */
+async function timedValues(page: Page, column: string): Promise<{ readonly open: number; readonly scrolled: number; readonly choices: number }> {
+  return page
+    .getByRole('region', { name: 'Table' })
+    .getByRole('columnheader', { name: new RegExp(`^${column}`) })
+    .evaluate(
+      (cell) =>
+        new Promise<{ open: number; scrolled: number; choices: number }>((resolve) => {
+          const start = performance.now();
+          cell.querySelector<HTMLElement>('.table-funnel')?.click();
+          const list = (): HTMLElement | null => document.querySelector<HTMLElement>('.table-filter-values');
+          const opened = (): void => {
+            const box = list();
+            if (box === null || box.querySelector('.table-filter-value') === null) {
+              requestAnimationFrame(opened);
+              return;
+            }
+            requestAnimationFrame(() => {
+              const open = performance.now() - start;
+              const choices = Math.round((box.querySelector<HTMLElement>('.table-filter-list')?.offsetHeight ?? 0) / 30);
+              const from = performance.now();
+              box.scrollTop = box.scrollHeight;
+              box.dispatchEvent(new Event('scroll'));
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve({ open, scrolled: performance.now() - from, choices })));
+            });
+          };
+          opened();
+        }),
+    );
+}
+
+test('narrows a table of 5,000 rows by the search and a values filter of 5,000 values with the canvas shown within the limit where one is set', async ({ page }) => {
+  // 5,000 copies of the first type's entities, each with a value of its own in the first property the type lists past its state
+  await openLargeTable(page, 5000 + FIXTURE_ENTITIES, true);
+  const captions = await captionsPainted(page, PROFILE === 'laptop' ? test.info().timeout : RUNNER_CAPTION_WAIT_MS);
+  const limit = TABLE_RESPONSE_LIMIT_MS[PROFILE];
+  const menu = page.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Table columns' });
+  await menu.click();
+  const property = page.getByRole('dialog', { name: 'Columns' }).locator('.table-columns-properties').getByRole('checkbox').first();
+  const column = (await property.evaluate((box) => box.closest('li')?.querySelector('.table-columns-label')?.textContent ?? '')).trim();
+  await property.check();
+  await page.keyboard.press('Escape');
+  const searches = [await timedSearch(page, 'fixture-00'), await timedSearch(page, 'fixture-001'), await timedSearch(page, '')];
+  const values = await timedValues(page, column);
+  await page.keyboard.press('Escape');
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const throttled = { searches: [await timedSearch(page, 'fixture-00'), await timedSearch(page, '')], values: await timedValues(page, column) };
+  process.stdout.write(`benchmark table filters ${JSON.stringify({ rows: 5000 + FIXTURE_ENTITIES, searches, values, throttled, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: limit ?? 'none: recorded' })}\n`);
+  expect(values.choices).toBeGreaterThanOrEqual(5000);
+  if (limit !== undefined) {
+    for (const time of searches) expect(time, `a search took ${time} ms`).toBeLessThanOrEqual(limit);
+    expect(values.open, `the values list took ${values.open} ms to open`).toBeLessThanOrEqual(limit);
+    expect(values.scrolled, `the values list took ${values.scrolled} ms to scroll`).toBeLessThanOrEqual(limit);
+  }
 });
