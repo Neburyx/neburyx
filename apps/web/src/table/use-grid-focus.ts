@@ -19,6 +19,10 @@ interface Options {
   readonly layout: RowLayout;
   /** A row held the focus and no row is left; true when the focus was put elsewhere, outside the grid. */
   readonly onEmptied?: (() => boolean) | undefined;
+  /** Whether a line is a group row, which has no cell stops. */
+  readonly isGroup?: ((row: number) => boolean) | undefined;
+  /** The line that takes the place of a held line that is gone, by key, when there is one: a group row's first row as the grouping is removed. */
+  readonly standIn?: ((key: string) => string | undefined) | undefined;
 }
 
 /** Where a held column is now; a column turned off takes its place with it, so the place moves to the nearest column of the earlier order still shown, the one after it first. */
@@ -54,7 +58,7 @@ function rowAfterGone(key: string, keys: readonly string[], before: readonly str
 /**
  * The one place of the grid the Tab key reaches, and where the arrows move it. The place follows its item when rows change, and goes to the nearest row when the item is gone; if the grid held the focus, it keeps it.
  */
-export function useGridFocus({ keys, columns, scroller, height, layout, onEmptied }: Options) {
+export function useGridFocus({ keys, columns, scroller, height, layout, onEmptied, isGroup, standIn }: Options) {
   const [held, setHeld] = useState<Held>({ row: 0, column: undefined, key: undefined, columnId: undefined });
   const shownBefore = useRef(columns);
   const keysBefore = useRef(keys);
@@ -62,7 +66,11 @@ export function useGridFocus({ keys, columns, scroller, height, layout, onEmptie
   const within = useRef(false);
   const moved = useRef(false);
 
-  const at = held.key === undefined ? -1 : keys.indexOf(held.key);
+  // a held line that is gone hands the place to its stand-in, kept as the held item from then on
+  const replaced = held.key === undefined || keys.includes(held.key) ? undefined : standIn?.(held.key);
+  const placed = replaced === undefined ? -1 : keys.indexOf(replaced);
+  if (replaced !== undefined && placed >= 0) setHeld({ row: placed, column: undefined, key: replaced, columnId: undefined });
+  const at = held.key === undefined ? -1 : placed >= 0 ? placed : keys.indexOf(held.key);
   // the place is kept up with the item, so that the nearest row is known when the item goes
   if (at >= 0 && held.row !== HEADING_ROW && held.row !== at) setHeld({ ...held, row: at });
   const nearest = Math.max(0, Math.min(held.row, keys.length - 1));
@@ -107,8 +115,10 @@ export function useGridFocus({ keys, columns, scroller, height, layout, onEmptie
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const next = nextSpot(spot, event.key, { rows: keys.length, columns: columns.length, page: (from, down) => pageFrom(layout, from, down, height) });
-    if (next === undefined) return;
+    const step = nextSpot(spot, event.key, { rows: keys.length, columns: columns.length, page: (from, down) => pageFrom(layout, from, down, height) });
+    if (step === undefined) return;
+    // a group row is one stop: the focus rests on the row, never in a cell of it
+    const next = step.row !== HEADING_ROW && isGroup?.(step.row) === true ? { row: step.row, column: undefined } : step;
     event.preventDefault();
     event.stopPropagation();
     moved.current = true;
@@ -121,6 +131,13 @@ export function useGridFocus({ keys, columns, scroller, height, layout, onEmptie
     grid,
     spot,
     onKeyDown,
+    /** Moves the focus to a line, as a key does, scrolling it into view. */
+    moveTo(index: number): void {
+      moved.current = true;
+      const box = scroller.current;
+      if (box !== null) box.scrollTop = scrollShowing(layout, index, box.scrollTop, height);
+      setHeld({ row: index, column: undefined, key: keys[index], columnId: undefined });
+    },
     /** Makes a row the grid's place, so that it is drawn wherever the list is scrolled. */
     point(index: number): void {
       setHeld({ row: index, column: undefined, key: keys[index], columnId: undefined });

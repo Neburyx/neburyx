@@ -105,8 +105,10 @@ export function GroupBy({ choices, chosen, onChoose }: Props) {
     setOpen(true);
   };
   const onMenuKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+    // the focus goes back to the button before Tab's own move, so Tab moves on from the control
     if (event.key === 'Tab') {
       setOpen(false);
+      button.current?.focus();
       return;
     }
     const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];

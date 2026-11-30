@@ -177,7 +177,13 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
   const { lines, keys, layout, groups } = own;
   const columns = [...shown.flatMap((spec) => every.filter((column) => column.id === spec.id)), inspect];
   const { scrollTop, height, width } = useViewport(scroller);
-  const focus = useGridFocus({ keys, columns: columns.map((column) => column.id), scroller, height, layout, onEmptied });
+  // a group row that is gone hands the focus on: to its first row as the grouping is removed, to the first line as it changes
+  const firstRows = useRef<ReadonlyMap<string, string | undefined>>(new Map());
+  useLayoutEffect(() => {
+    firstRows.current = new Map((groups?.groups ?? []).map((group) => [group.key, group.rows[0]?.key]));
+  });
+  const standIn = (key: string): string | undefined => (!firstRows.current.has(key) ? undefined : groups === undefined ? firstRows.current.get(key) : keys[0]);
+  const focus = useGridFocus({ keys, columns: columns.map((column) => column.id), scroller, height, layout, onEmptied, isGroup: (row) => lines[row]?.kind === 'group', standIn });
   const { start, end } = rowWindow(layout, scrollTop, height);
   const showRow = useContext(ShowRowContext);
   useLayoutEffect(() => {
@@ -213,8 +219,31 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
     if (folded && held?.kind === 'row' && held.group?.key === group.key) focus.point(keys.indexOf(group.key));
     groups.onFold(group, folded);
   };
+  // a group row folds by key: Enter and Space toggle it, → expands and ← collapses it; Shift+F10 and the menu key do nothing on it
+  const onGroupKey = (event: KeyboardEvent<HTMLDivElement>, group: RowGroup<Row>, expanded: boolean): void => {
+    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+    const menu = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+    const toggle = !event.shiftKey && (event.key === 'Enter' || event.key === ' ');
+    const unfold = !event.shiftKey && event.key === 'ArrowRight';
+    const foldUp = !event.shiftKey && event.key === 'ArrowLeft';
+    if (!menu && !toggle && !unfold && !foldUp) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (menu || (toggle && event.repeat)) return;
+    if (toggle) fold(group, expanded);
+    else if (unfold && !expanded) fold(group, false);
+    else if (foldUp && expanded) fold(group, true);
+  };
   // in the heading row the arrows step through each label and then its funnel
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    // ← on a row of a group, the row itself focused, goes to its group row
+    const held = lines[focus.spot.row];
+    if (event.key === 'ArrowLeft' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && held?.kind === 'row' && held.group !== undefined && focus.spot.column === undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      focus.moveTo(keys.indexOf(held.group.key));
+      return;
+    }
     const step = columnFocusKey(event, focus.grid.current);
     if (step === undefined) {
       focus.onKeyDown(event);
@@ -256,6 +285,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
                 data-group={line.key}
                 tabIndex={stop(index, undefined)}
                 onClick={() => fold(group, expanded)}
+                onKeyDown={(event) => onGroupKey(event, group, expanded)}
                 onFocus={(event) => {
                   if (event.target === event.currentTarget) focus.hold({ row: index, column: undefined });
                 }}
