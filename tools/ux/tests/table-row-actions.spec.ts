@@ -70,6 +70,23 @@ async function openAccounts(page: Page, pack: Pack = BANKING): Promise<void> {
   await page.mouse.move(0, 0);
 }
 
+/** An investigation of the pack whose source changed, read back with one saved relationship between its first two entities, with the table open. */
+async function openChangedAccounts(page: Page, pack: Pack, sourceState: 'repointed' | 'removed'): Promise<void> {
+  const id = await openWithDraft(page, [1, 2, 3].map((n) => `${pack.prefix}-${n}`), (index) => ({ x: -index * 200, y: index * 120 }), pack);
+  // the stand-in server cannot change the source of an investigation that already holds a relationship, so the read is answered as the API answers such a one
+  await page.route((url) => url.pathname === `/v1/investigations/${id}`, async (route) => {
+    const read = investigationResponseSchema.parse(await (await route.fetch()).json());
+    const edge = { t: 'LINK', from: { t: pack.type, id: `${pack.prefix}-1` }, to: { t: pack.type, id: `${pack.prefix}-2` }, id: 'L-1' };
+    const queryContext = { ...read.draft.queryContext, loaded: { ...read.draft.queryContext.loaded, edges: [edge] } };
+    await route.fulfill({ json: { ...read, investigation: { ...read.investigation, sourceState }, draft: { ...read.draft, queryContext } } });
+  });
+  await page.reload();
+  await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '3');
+  await page.waitForLoadState('networkidle');
+  await toggle(page).click();
+  await page.mouse.move(0, 0);
+}
+
 /** Adds relationship types named `LINK` to a source's profile, from the one type to each of the others given. */
 async function routeLinks(page: Page, source: string, from: (types: readonly string[]) => readonly (readonly [string, string])[], recordLink = false): Promise<void> {
   await page.route((url) => url.pathname === `/v1/sources/${source}/profile`, async (route) => {
@@ -198,6 +215,34 @@ for (const pack of [BANKING, CLAIMS]) {
       });
     }
   });
+}
+
+for (const pack of [BANKING, CLAIMS]) {
+  for (const sourceState of ['repointed', 'removed'] as const) {
+    test.describe(`a relationship row on ${pack.source} whose source was ${sourceState}`, () => {
+      test.use({ baseURL: pack.server });
+
+      test('has no Inspect link and no Inspect in its menu, as the canvas offers no evidence', async ({ page }) => {
+        await openChangedAccounts(page, pack, sourceState);
+        await expect(dataRows(page).first().locator('.table-inspect')).toBeVisible();
+        await drawer(page).getByRole('tab', { name: /^Relationships/ }).click();
+        await expect(dataRows(page)).toHaveCount(1);
+        await expect(dataRows(page).first().locator('.table-inspect')).toHaveCount(0);
+        await pick(dataRows(page).first()).click({ button: 'right' });
+        await expect(menu(page)).toBeVisible();
+        const offered = await reads(page);
+        expect(offered.filter((words) => /^(Inspect|Why is this|View supporting|Open source record)/.test(words))).toEqual([]);
+        expect(offered).toContain('Find paths between endpoints');
+        expect([offered[0], offered.at(-1)]).not.toContain('—');
+      });
+
+      test('keeps Inspect on an entity row, which opens the inspector', async ({ page }) => {
+        await openChangedAccounts(page, pack, sourceState);
+        await dataRows(page).first().locator('.table-inspect').click();
+        await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+      });
+    });
+  }
 }
 
 test.describe('the actions of a table row', () => {

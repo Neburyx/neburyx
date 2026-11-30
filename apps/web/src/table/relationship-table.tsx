@@ -1,5 +1,8 @@
 import type { RefObject } from 'react';
 import type { GraphEdge, SourceProfile } from '@neburyx/contracts';
+import { useClientState } from '../state/context.js';
+import { isSourceChanged } from '../state/investigation-state.js';
+import { useStoreSelector } from '../state/store.js';
 import { InspectButton, ObservedTime, PropertyValue } from './cells.js';
 import { COLUMN_COPY } from './column-copy.js';
 import type { ColumnSpec } from './columns.js';
@@ -38,6 +41,9 @@ const COLUMNS: readonly Column<RelationshipRow>[] = [
 ];
 
 const INSPECT: Column<RelationshipRow> = { id: 'inspect', header: '', headerName: TABLE_COPY.inspectColumn, className: 'table-cell-inspect', cell: (row) => <InspectButton name={inspectName(relationshipName(row))} /> };
+
+/** The same closing column without its control, where the source was re-pointed or removed and no evidence can be opened. */
+const NO_INSPECT: Column<RelationshipRow> = { ...INSPECT, cell: () => null };
 
 /** What the columns past the built-in ones read: the loaded relationships by key, the source's name and the profile. */
 export interface RelationshipColumnsContext {
@@ -97,5 +103,7 @@ interface RelationshipTableProps {
 }
 
 export function RelationshipTable({ rows, columns, label, scroller, shown, compact, sort, onSort, funnels, onEmptied, groups }: RelationshipTableProps) {
-  return <SelectableTable label={label} layout="table-relationships" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} groups={groups} />;
+  const state = useClientState();
+  const changed = useStoreSelector(state.investigation, (held) => isSourceChanged(held.record?.sourceState));
+  return <SelectableTable label={label} layout="table-relationships" columns={columns} inspect={changed ? NO_INSPECT : INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} groups={groups} />;
 }

@@ -207,6 +207,74 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
     });
   });
 
+  describe.each(['repointed', 'removed'] as const)('on an investigation whose source was %s', (sourceState) => {
+    const record = { title: 'T', caseRef: null, status: 'open' as const, readOnly: true, version: 1, save: { kind: 'unsaved' as const }, startingEntity: null };
+    /** The table of an investigation whose source changed: its saved items stand as placeholders that are never read. */
+    const changedWorkspace = async () => {
+      const given = packOf(pack);
+      const [first, second] = given.types;
+      const nodes = [first, second].map((type, at) => placeholderNode('a', { t: type.type, id: ['a', 'b'][at] ?? '' }));
+      const link = placeholderEdge('a', { t: 'link-a', id: 'saved', from: { t: first.type, id: 'a' }, to: { t: second.type, id: 'b' } });
+      const shown = await tableWorkspace(given, nodes, [link], {}, 'mac', true);
+      press(shown.state, (current) => current.describeInvestigation({ ...record, sourceState }));
+      open();
+      return { ...shown, link: edgeKey(link.ref) };
+    };
+
+    it('offers no Inspect in a relationship row’s menu, as the canvas offers no evidence', async () => {
+      await changedWorkspace();
+      tab(/^Relationships/);
+      await menuAt(0);
+      expect(reads()).toEqual([expect.stringMatching(/^Open .*\(From\)$/), expect.stringMatching(/^Open .*\(To\)$/), '—', 'Find paths between endpoints', '—', 'Copy ID⌘C']);
+    });
+
+    it('draws no Inspect link on a relationship row', async () => {
+      await changedWorkspace();
+      tab(/^Relationships/);
+      expect(row(0).querySelector('.table-inspect')).toBeNull();
+      expect(within(row(0)).queryByRole('button', { name: /^Inspect/ })).toBeNull();
+    });
+
+    it('offers none in the menu of several rows opened on a relationship', async () => {
+      const { state, link } = await changedWorkspace();
+      press(state, (current) => current.presentation.select([link, ...current.loadedGraph().nodes.map((node) => elementKey(node.ref))]));
+      tab(/^Relationships/);
+      await menuAt(0);
+      expect(labels().filter((label) => label.startsWith('Inspect'))).toEqual([]);
+      expect(reads()[0]).not.toBe('—');
+    });
+
+    it('keeps Inspect on an entity row, which opens the inspector', async () => {
+      const { state } = await changedWorkspace();
+      expect(row(0).querySelector('.table-inspect')).not.toBeNull();
+      await menuAt(0);
+      await choose(/^Inspect/);
+      expect(screen.getByRole('complementary', { name: 'Inspector' })).toBeTruthy();
+      expect(state.presentation.view.getState().selection.size).toBe(1);
+    });
+
+    it('selects a relationship row on Enter and says there is no evidence panel', async () => {
+      const { state, link, evidence } = await changedWorkspace();
+      tab(/^Relationships/);
+      await frames();
+      act(() => row(0).focus());
+      fireEvent.keyDown(row(0), { key: 'Enter' });
+      await frames();
+      expect([...state.presentation.view.getState().selection]).toEqual([link]);
+      expect(evidence.target.getState()).toBeUndefined();
+      expect(document.querySelector('.table-note')?.textContent).toBe('The evidence panel is not offered for this relationship.');
+    });
+
+    it('brings Inspect back once the source is as it was', async () => {
+      const { state } = await changedWorkspace();
+      tab(/^Relationships/);
+      press(state, (current) => current.describeInvestigation({ ...record, readOnly: false, sourceState: 'available' }));
+      expect(row(0).querySelector('.table-inspect')).not.toBeNull();
+      await menuAt(0);
+      expect(labels()).toContain('Inspect');
+    });
+  });
+
   describe('the hints and states', () => {
     it('shows E only with exactly one entity selected, and Del for the hide key away from macOS', async () => {
       const { state, keys } = await workspace(pack, 'other');
