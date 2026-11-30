@@ -28,10 +28,8 @@ const SELECTION: readonly { readonly id: SelectionCommandId; readonly keys: stri
 
 export const COPY_IDS_BINDING = 'copy-ids';
 
-/** Whether the key press is on the drawing or in the table's grid, where the selected items are what a copy means. */
 const onItems = (target: EventTarget | null | undefined): boolean => target instanceof Element && target.closest(`[${KEY_SCOPE_ATTRIBUTE}="canvas"], [role="grid"]`) !== null;
 
-/** The selected items that are drawn. */
 const selectedItems = (state: KeyContext['state']): string[] => {
   const drawn = drawnKeys(state.visibleGraph());
   return [...state.presentation.view.getState().selection].filter((key) => drawn.has(key));
@@ -205,7 +203,9 @@ export function registerBuiltInKeyBindings(registry: KeyBindingRegistry, schedul
       scope: 'workspace',
       when: ({ state, event }) => state.presentation.view.getState().openMenu === undefined && (window.getSelection()?.toString() ?? '') === '' && onItems(event?.target) && selectedItems(state).length > 0,
       run: ({ state, profile }) => {
-        void copySelectionIds(state.visibleGraph(), selectedItems(state), profile, state.mask.getState()).then((status) => state.presentation.announceMove(copyStatusText(status)));
+        void copySelectionIds(state, selectedItems(state), profile).then((status) => {
+          if (status !== undefined) state.presentation.announceMove(copyStatusText(status));
+        });
       },
     }),
     registry.register({

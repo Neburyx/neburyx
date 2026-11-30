@@ -45,7 +45,6 @@ function holderOf(state: ClientState): Held {
 
 export const showOnlyStepOf = (state: ClientState): ReadableStore<ShowOnlyStep | undefined> => holderOf(state).view;
 
-/** The entities the canvas draws: those not hidden, filtered out or outside the neighborhood focus. */
 function drawnEntities(state: ClientState): ReadonlySet<string> {
   const graph = state.loadedGraph();
   const { hidden, typeFilter, neighborhoodFocus } = state.presentation.view.getState();

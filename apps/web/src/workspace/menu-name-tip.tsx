@@ -1,11 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
-/** The parts of a row menu whose text can be cut. */
 const CUTTABLE = '.menu-header-title, .menu-label-head, .menu-label:not(.menu-label-split)';
 const GAP = 8;
 
 interface Shown {
-  /** The part that is cut. */
   readonly part: HTMLElement;
   readonly text: string;
 }
@@ -16,6 +14,19 @@ const cutOf = (part: Element | null | undefined): Shown | undefined => {
   const whole = part.closest('.menu-label-split') ?? part;
   return { part, text: whole.textContent ?? '' };
 };
+
+/**
+ * Where the tip stands in the window: left of the menu, or right of it where only that side takes it whole. Where neither does, it takes the wider side and wraps in it. It is moved up when it would pass the window's foot.
+ */
+export function tipPlace(menu: DOMRect, tip: HTMLElement, top: number, window: { readonly width: number; readonly height: number }): { readonly left: number; readonly top: number } {
+  const [before, after] = [menu.left - GAP * 2, window.width - menu.right - GAP * 2];
+  tip.style.maxWidth = '';
+  const whole = tip.getBoundingClientRect().width;
+  const left = whole <= before || (whole > after && before >= after);
+  tip.style.maxWidth = `${Math.max(0, left ? before : after)}px`;
+  const { width, height } = tip.getBoundingClientRect();
+  return { left: left ? menu.left - GAP - width : menu.right + GAP, top: Math.max(GAP, Math.min(top, window.height - GAP - height)) };
+}
 
 /** Whether the last thing the person did was press a key, so that a menu that opens now was opened with the keyboard. */
 export function useKeyboardLast(): RefObject<boolean> {
@@ -47,8 +58,8 @@ export function MenuNameTip({ menu, keyboard }: { readonly menu: RefObject<HTMLE
       const part = target?.closest(CUTTABLE) ?? target?.closest('[role="menuitem"]')?.querySelector(CUTTABLE);
       setShown(cutOf(part));
     };
-    const focused = (event: Event): void => {
-      const item = event.target instanceof Element ? event.target.closest('[role="menuitem"]') : null;
+    const focused = (target: EventTarget | null): void => {
+      const item = target instanceof Element ? target.closest('[role="menuitem"]') : null;
       const first = holder.querySelector('[role="menuitem"]');
       if (item === null) return;
       setShown(keyboard && item === first ? (cutOf(item.querySelector(CUTTABLE)) ?? cutOf(holder.querySelector('.menu-header-title'))) : undefined);
@@ -56,24 +67,25 @@ export function MenuNameTip({ menu, keyboard }: { readonly menu: RefObject<HTMLE
     const away = (): void => setShown(undefined);
     holder.addEventListener('mouseover', over);
     holder.addEventListener('mouseleave', away);
-    holder.addEventListener('focusin', focused);
-    // the first item may hold the focus already
-    if (document.activeElement !== null && holder.contains(document.activeElement)) focused({ target: document.activeElement } as unknown as Event);
+    const focusIn = (event: Event): void => focused(event.target);
+    holder.addEventListener('focusin', focusIn);
+    // the first item may hold the focus before this listens
+    if (holder.contains(document.activeElement)) focused(document.activeElement);
     return () => {
       holder.removeEventListener('mouseover', over);
       holder.removeEventListener('mouseleave', away);
-      holder.removeEventListener('focusin', focused);
+      holder.removeEventListener('focusin', focusIn);
     };
   }, [menu, keyboard]);
   useLayoutEffect(() => {
     const [holder, box] = [menu.current, tip.current];
     if (holder === null || box === null || shown === undefined) return;
     const frame = holder.getBoundingClientRect();
-    const width = box.getBoundingClientRect().width;
-    box.style.left = frame.left - GAP - width >= 0 ? `${-GAP - width}px` : `${frame.width + GAP}px`;
-    // the header's tip stands at the menu's top, an item's at the item's
     const row = shown.part.closest('[role="menuitem"]');
-    box.style.top = row === null ? '0px' : `${row.getBoundingClientRect().top - frame.top}px`;
+    const top = row === null ? frame.top : row.getBoundingClientRect().top;
+    const place = tipPlace(frame, box, top, { width: window.innerWidth, height: window.innerHeight });
+    box.style.left = `${place.left - frame.left}px`;
+    box.style.top = `${place.top - frame.top}px`;
   }, [menu, shown]);
   if (shown === undefined) return null;
   return (

@@ -1,13 +1,15 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import { placeholderNode } from '../draft/unmapped.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { placeholderEdge, placeholderNode } from '../draft/unmapped.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import type { Platform } from '../workspace/key-spec.js';
 import { PACKS, packEdge, packNode, packOf, type PackName } from './table-kit.js';
-import { open, press, tableWorkspace } from './table-workspace-kit.js';
+import { found, frames, open, press, rowAt as row, tableWorkspace } from './table-workspace-kit.js';
+import { cannotExpandText } from '../workspace/expand-copy.js';
 
-async function workspace(name: PackName, platform: Platform = 'mac') {
-  const pack = packOf(name);
+async function workspace(name: PackName, platform: Platform = 'mac', linked = false) {
+  const given = packOf(name);
+  const pack = linked ? { ...given, profile: { ...given.profile, relationshipTypes: [{ type: 'link-a', from: given.types[0].type, to: given.types[1].type, aggregate: false, observedAt: null, stableIdProperty: 'id', filterable: [], sortable: [], evidence: [], properties: ['id'], recordLink: true }] } } : given;
   const [first, second] = pack.types;
   const [a, b, c] = [packNode('a', first.type), packNode('b', second.type), packNode('c', second.type)];
   const links = [packEdge('out', a, b), packEdge('other', b, c)];
@@ -17,13 +19,7 @@ async function workspace(name: PackName, platform: Platform = 'mac') {
 }
 
 const region = (): HTMLElement => screen.getByRole('region', { name: 'Table' });
-const row = (at: number): HTMLElement => {
-  const found = within(screen.getByRole('grid')).getAllByRole('row')[at + 1];
-  if (found === undefined) throw new Error(`no row ${at}`);
-  return found;
-};
 const tab = (name: RegExp): void => void fireEvent.click(within(region()).getByRole('tab', { name }));
-const frames = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
 const menuAt = async (at: number): Promise<void> => {
   fireEvent.contextMenu(row(at));
   await frames();
@@ -38,6 +34,31 @@ const choose = async (name: RegExp): Promise<void> => {
   await frames();
 };
 const barButton = (name: string): HTMLElement => within(screen.getByRole('toolbar', { name: 'Selection actions' })).getByRole('button', { name });
+
+const written = (): string[] => {
+  const texts: string[] = [];
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (value: string) => void texts.push(value) } });
+  return texts;
+};
+/** The labels of the open menu's items, in order. */
+const labels = (): string[] => [...menu().querySelectorAll('[role="menuitem"] .menu-label')].map((label) => label.textContent ?? '');
+/** The ends handed to the Paths panel, read as they pass, since the panel takes them. */
+const handed = (state: Awaited<ReturnType<typeof workspace>>['state']): string[] => {
+  const seen: string[] = [];
+  state.presentation.view.subscribe(() => {
+    const ends = state.presentation.view.getState().pathsHandover;
+    const text = ends === undefined ? undefined : JSON.stringify(ends);
+    if (text !== undefined && !seen.includes(text)) seen.push(text);
+  });
+  return seen;
+};
+const TABLE_ONLY = /^(Open .*\((From|To)\)|Inspect|Copy ID)$/;
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
   describe('what each menu lists', () => {
@@ -91,6 +112,70 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
     });
   });
 
+  describe('a relationship row beside the canvas’s relationship menu', () => {
+    const openOnCanvas = async (state: Awaited<ReturnType<typeof workspace>>['state'], key: string): Promise<void> => {
+      press(state, (current) => {
+        current.presentation.select([key]);
+        current.presentation.setOpenMenu({ kind: 'relationship', key, x: 10, y: 10 });
+      });
+      await frames();
+    };
+
+    it.each([
+      ['with a record link', true],
+      ['without one', false],
+    ])('lists the same items in the same order and words, %s', async (_, linked) => {
+      const { state, linkKeys } = await workspace(pack, 'mac', linked);
+      tab(/^Relationships/);
+      await menuAt(0);
+      const inTable = labels().filter((label) => !TABLE_ONLY.test(label));
+      expect(menu().querySelector('.menu-icon, .icon')).toBeNull();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      await openOnCanvas(state, linkKeys[0] ?? '');
+      expect(inTable).toEqual(labels());
+      expect(inTable.includes('Open source record')).toBe(linked);
+    });
+
+    it.each(['Why is this relationship here?', 'View supporting records', 'Find paths between endpoints', 'Open source record'])('does with %s from the row what the canvas does, and asks the source for the same', async (name) => {
+      const outcome = async (from: 'row' | 'canvas') => {
+        const { state, linkKeys, requests, evidence } = await workspace(pack, 'mac', true);
+        tab(/^Relationships/);
+        press(state, (current) => current.presentation.select([linkKeys[0] ?? '']));
+        await frames();
+        const before = requests.length;
+        const ends = handed(state);
+        if (from === 'row') await menuAt(0);
+        else await openOnCanvas(state, linkKeys[0] ?? '');
+        await choose(new RegExp(`^${name.replace('?', '\\?')}`));
+        const view = state.presentation.view.getState();
+        const result = { evidence: evidence.target.getState(), paths: view.pathsOpen, ends, selection: [...view.selection], requests: requests.slice(before) };
+        document.body.innerHTML = '';
+        return result;
+      };
+      const byRow = await outcome('row');
+      expect(byRow).toEqual(await outcome('canvas'));
+      if (name.startsWith('Find paths')) expect(byRow.ends.join()).toMatch(/"a".*"b"|\\"a\\".*\\"b\\"/);
+      else expect(byRow.evidence).toBeDefined();
+    });
+
+    it('offers neither evidence item nor the record link on a relationship that is no longer mapped, as the canvas does not', async () => {
+      const given = packOf(pack);
+      const [a, b] = [packNode('a', given.types[0].type), packNode('b', given.types[1].type)];
+      const lost = placeholderEdge('a', { t: 'link-a', id: 'lost', from: { t: a.ref.entityType, id: 'a' }, to: { t: b.ref.entityType, id: 'b' } });
+      const { state } = await tableWorkspace(given, [a, b], [lost], {}, 'mac', true);
+      open();
+      tab(/^Relationships/);
+      await menuAt(0);
+      const inTable = labels().filter((label) => !TABLE_ONLY.test(label));
+      expect(inTable).not.toContain('Why is this relationship here?');
+      expect(inTable).not.toContain('View supporting records');
+      expect(inTable).not.toContain('Open source record');
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      await openOnCanvas(state, edgeKey(lost.ref));
+      expect(inTable).toEqual(labels());
+    });
+  });
+
   describe('the hints and states', () => {
     it('shows E only with exactly one entity selected, and Del for the hide key away from macOS', async () => {
       const { state, keys } = await workspace(pack, 'other');
@@ -127,10 +212,10 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
   describe('Hide and Pin from a row', () => {
     it.each(['Pin', 'Hide'])('does with %s what the bar does, and asks the source for the same', async (name) => {
       const outcome = async (from: 'row' | 'bar') => {
-        const { state, keys, calls } = await workspace(pack);
+        const { state, keys, requests } = await workspace(pack);
         press(state, (current) => current.presentation.select([keys[0] ?? '', keys[1] ?? '']));
         await frames();
-        const before = calls.length;
+        const before = requests.length;
         if (from === 'row') {
           await menuAt(0);
           await choose(new RegExp(`^${name}`));
@@ -139,14 +224,16 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
           await frames();
         }
         const view = state.presentation.view.getState();
-        const result = { pins: [...view.pins], hidden: [...view.hidden], selection: [...view.selection], calls: calls.slice(before) };
+        const result = { pins: [...view.pins], hidden: [...view.hidden], selection: [...view.selection], requests: requests.slice(before) };
         document.body.innerHTML = '';
         return result;
       };
       const byRow = await outcome('row');
       const byBar = await outcome('bar');
       expect(byRow).toEqual(byBar);
-      expect(name === 'Pin' ? byRow.pins : byRow.hidden).toHaveLength(2);
+      const keys = (await workspace(pack)).keys.slice(0, 2);
+      expect(name === 'Pin' ? byRow.pins : byRow.hidden).toEqual(keys);
+      expect(name === 'Pin' ? byRow.hidden : byRow.pins).toEqual([]);
     });
 
     it('hides the one entity of a single row, and leaves the others', async () => {
@@ -160,10 +247,11 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
 
   describe('Expand, Find paths between, Compare and the IDs from a row', () => {
     const outcomeOf = async (name: RegExp, bar: string | RegExp, from: 'row' | 'bar') => {
-      const { state, keys, calls, evidence } = await workspace(pack);
+      const { state, keys, requests, evidence } = await workspace(pack);
       press(state, (current) => current.presentation.select([keys[1] ?? '', keys[2] ?? '']));
       await frames();
-      const before = calls.length;
+      const before = requests.length;
+      const ends = handed(state);
       if (from === 'row') {
         await menuAt(1);
         await choose(name);
@@ -172,17 +260,46 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
         await frames();
       }
       const view = state.presentation.view.getState();
-      const result = { selection: [...view.selection], paths: view.pathsOpen, handover: (view as { pathsHandover?: unknown }).pathsHandover, comparing: screen.queryByRole('complementary', { name: 'Compare' })?.textContent, calls: calls.slice(before), evidence: evidence.target.getState() };
+      const result = { selection: [...view.selection], paths: view.pathsOpen, ends, comparing: screen.queryByRole('complementary', { name: /^Compar/ })?.textContent, requests: requests.slice(before), evidence: evidence.target.getState() };
       document.body.innerHTML = '';
       return result;
     };
 
     it.each([
-      [/^Expand/, 'Expand'],
-      [/^Find paths between/, 'Find paths between'],
-      [/^Compare/, /^Compare/],
-    ])('does what the bar does for %s, and asks the source for the same', async (name, bar) => {
-      expect(await outcomeOf(name, bar, 'row')).toEqual(await outcomeOf(name, bar, 'bar'));
+      ['Expand', /^Expand/, 'Expand'],
+      ['Find paths between', /^Find paths between/, 'Find paths between'],
+      ['Compare', /^Compare/, /^Compare/],
+    ])('does what the bar does for %s, and asks the source for the same', async (action, name, bar) => {
+      const byRow = await outcomeOf(name, bar, 'row');
+      expect(byRow).toEqual(await outcomeOf(name, bar, 'bar'));
+      if (action === 'Expand') {
+        const asked = byRow.requests.filter((request) => /^(previewExpansion|expandNeighbors) /.test(request)).join('\n');
+        expect(asked).toContain('"stableId":"b"');
+      }
+      if (action === 'Find paths between') {
+        expect(byRow.paths).toBe(true);
+        expect(byRow.ends.join()).toMatch(/b.*c/);
+      }
+      if (action === 'Compare') {
+        expect(byRow.comparing).toContain('Title b');
+        expect(byRow.comparing).toContain('Title c');
+      }
+    });
+
+    it('shows the sentence Expand answers for what it cannot expand', async () => {
+      const { actions } = await workspace(pack);
+      const expand = actions.view.getState().find((action) => action.id === 'expand');
+      let answer: unknown;
+      act(() => void (answer = expand?.run(['not-a-reference'])));
+      expect(answer).toBe(cannotExpandText(1));
+    });
+
+    it('keeps the menu open over any sentence an action answers, at its foot', async () => {
+      const { actions } = await workspace(pack);
+      act(() => void actions.register({ id: 'answers', label: 'Answers', icon: null, order: 90, run: () => cannotExpandText(2) }));
+      await menuAt(0);
+      await choose(/^Answers/);
+      expect(found('.menu-foot', menu()).textContent).toBe(cannotExpandText(2));
     });
 
     it('keeps the menu open over the canvas’s reason where paths need two entities, and says it at the foot', async () => {
@@ -211,16 +328,14 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       ['several rows', [0, 1], /^Copy IDs/, 'a\nb', 'Copied 2 IDs'],
       ['one row', [], /^Copy ID/, 'a', 'Copied 1 ID'],
     ])('copies the IDs of %s and says so once the menu has closed', async (_, chosen, name, text, said) => {
-      const written: string[] = [];
-      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (value: string) => void written.push(value) } });
+      const texts = written();
       const { state, keys } = await workspace(pack);
       press(state, (current) => current.presentation.select(chosen.map((at) => keys[at] ?? '')));
       await menuAt(0);
       await choose(name);
       expect(screen.queryByRole('menu')).toBeNull();
-      expect(written).toEqual([text]);
+      expect(texts).toEqual([text]);
       expect(within(region()).getAllByRole('status')[0]?.textContent?.trim()).toBe(said);
-      vi.unstubAllGlobals();
     });
 
     it('says that the clipboard cannot be written', async () => {
@@ -229,18 +344,74 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       await menuAt(0);
       await choose(/^Copy ID/);
       expect(within(region()).getAllByRole('status')[0]?.textContent?.trim()).toBe('CLIPBOARD_UNAVAILABLE');
-      vi.unstubAllGlobals();
     });
 
     it('copies a relationship’s ID from its row', async () => {
-      const written: string[] = [];
-      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (value: string) => void written.push(value) } });
+      const texts = written();
       await workspace(pack);
       tab(/^Relationships/);
       await menuAt(1);
       await choose(/^Copy ID/);
-      expect(written).toEqual(['other']);
-      vi.unstubAllGlobals();
+      expect(texts).toEqual(['other']);
+    });
+  });
+
+  describe('a copy that answers late', () => {
+    /** A clipboard whose writes are settled by the test, in the order they were asked. */
+    const held = (): { settle: (at: number, ok: boolean) => Promise<void> } => {
+      const asked: { resolve: () => void; reject: () => void }[] = [];
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: () => new Promise<void>((resolve, reject) => void asked.push({ resolve, reject: () => reject(new Error('refused')) })) } });
+      return {
+        settle: async (at, ok) => {
+          await act(async () => void (ok ? asked[at]?.resolve() : asked[at]?.reject()));
+          await frames();
+        },
+      };
+    };
+    const said = (): string | undefined => within(region()).getAllByRole('status')[0]?.textContent?.trim();
+
+    it('is not told over the result of a later one from a row menu', async () => {
+      const clipboard = held();
+      await workspace(pack);
+      for (const at of [0, 1]) {
+        await menuAt(at);
+        await choose(/^Copy ID/);
+      }
+      await clipboard.settle(1, true);
+      await clipboard.settle(0, false);
+      expect(said()).toBe('Copied 1 ID');
+    });
+
+    it('is not told over the result of a later one from the copy key', async () => {
+      const clipboard = held();
+      const { state, keys } = await workspace(pack);
+      press(state, (current) => current.presentation.select([keys[0] ?? '']));
+      act(() => row(0).focus());
+      for (let press_ = 0; press_ < 2; press_ += 1) fireEvent.keyDown(row(0), { key: 'c', metaKey: true });
+      await clipboard.settle(1, true);
+      await clipboard.settle(0, false);
+      expect(state.presentation.view.getState().moveNote?.text).toBe('Copied 1 ID');
+    });
+
+    it('is not told once another investigation is shown', async () => {
+      const clipboard = held();
+      const { state, keys } = await workspace(pack);
+      press(state, (current) => current.presentation.select([keys[0] ?? '']));
+      act(() => row(0).focus());
+      fireEvent.keyDown(row(0), { key: 'c', metaKey: true });
+      press(state, (current) => current.bindSource('b'));
+      await clipboard.settle(0, true);
+      expect(state.presentation.view.getState().moveNote).toBeUndefined();
+    });
+  });
+
+  describe('the cost of an action’s state', () => {
+    it('reads what is drawn once however many items Pin is asked about', async () => {
+      const { state, actions, keys } = await workspace(pack);
+      const pin = actions.view.getState().find((action) => action.id === 'pin');
+      const read = vi.spyOn(state, 'visibleGraph');
+      expect(pin?.state?.([...Array.from({ length: 50 }, (_, at) => `["edge",${at}]`), keys[0] ?? ''], state)).toBe('enabled');
+      expect(read).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -262,9 +433,9 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       cut('.menu-label-head, .menu-header-title');
       fireEvent.mouseOver(item(/\(From\)/));
       expect(tip()).toBe('Open Title a (From)');
-      fireEvent.mouseOver(document.querySelector('.menu-header-title') as HTMLElement);
+      fireEvent.mouseOver(found('.menu-header-title'));
       expect(tip()).toBe('link-a');
-      fireEvent.mouseLeave(document.querySelector('.context-menu') as HTMLElement);
+      fireEvent.mouseLeave(found('.context-menu'));
       expect(tip()).toBeUndefined();
     });
 
@@ -278,8 +449,8 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       fireEvent.keyDown(row(0), { key: 'F10', shiftKey: true });
       await frames();
       cut('.menu-label, .menu-header-title');
-      act(() => (document.activeElement as HTMLElement).blur());
-      act(() => (menu().querySelector('[role="menuitem"]') as HTMLElement).focus());
+      act(() => void (document.activeElement instanceof HTMLElement && document.activeElement.blur()));
+      act(() => found('[role="menuitem"]', menu()).focus());
       expect(tip()).toBe('Show relationships');
       fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowDown' });
       expect(tip()).toBeUndefined();

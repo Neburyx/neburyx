@@ -10,14 +10,15 @@ export function registerRowMenus(menus: MenuRegistry, commands: TableCommands): 
   const on = (run: (steps: TableSteps, item: string) => void) => ({ key }: MenuContext): void => {
     if (commands.current !== undefined && key !== undefined) run(commands.current, key);
   };
-  // in a menu about several items, the one row it inspects is named
   const label = ({ key, selection }: MenuContext): string => (selection.length > 1 ? inspectName(commands.current?.name(key ?? '') ?? '') : TABLE_COPY.inspectItem);
   const inspect = { id: 'inspect', label, icon: null, hint: TABLE_COPY.enterHint, run: on((steps, item) => steps.inspect(item)) };
   menus.register('table-entity', { id: 'show-relationships', label: TABLE_COPY.showRelationships, icon: null, group: MENU_GROUP['table-entity'].open, order: MENU_ORDER['table-entity'].showRelationships, run: on((steps, item) => steps.drill(item)) });
   menus.register('table-entity', { ...inspect, group: MENU_GROUP['table-entity'].inspect, order: MENU_ORDER['table-entity'].inspect });
   const copy = ({ state, selection, profile }: MenuContext): void => {
     const steps = commands.current;
-    void copySelectionIds(state.visibleGraph(), selection, profile, state.mask.getState()).then((status) => steps?.say(copyStatusText(status)));
+    void copySelectionIds(state, selection, profile).then((status) => {
+      if (status !== undefined) steps?.say(copyStatusText(status));
+    });
   };
   for (const kind of ['table-entity', 'table-relationship'] as const) {
     menus.register(kind, { id: COPY_ONE, label: TABLE_COPY.copyId, binding: COPY_IDS_BINDING, icon: null, group: MENU_GROUP[kind].inspect, order: MENU_ORDER[kind].inspect + 10, run: copy });

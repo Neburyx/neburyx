@@ -1,3 +1,4 @@
+import { degreePreviewRequestSchema, expandRequestSchema, investigationResponseSchema } from '@neburyx/contracts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { boxOf, styleOf } from './support/regions.ts';
 import { canvasOf, drawing, openSample, openWithDraft, tabTo } from './support/workspace.ts';
@@ -31,34 +32,179 @@ async function openAccounts(page: Page): Promise<void> {
   await page.mouse.move(0, 0);
 }
 
-/** What an action leaves and asks for: the scope lines, the drawn entities and the reads sent. */
-async function outcome(page: Page, act: () => Promise<void>): Promise<{ scope: string; drawn: string | null; rows: number; asked: string[] }> {
+/** Answers an expansion with one neighbor and the relationship to it, which the stand-in server cannot do. */
+async function routeExpansion(page: Page): Promise<void> {
+  await page.route((url) => url.pathname === '/v1/graph/preview-expansion', async (route) => {
+    const body = degreePreviewRequestSchema.parse(route.request().postDataJSON());
+    const total = { value: 1, quality: 'exact', scope: 'relationships' };
+    await route.fulfill({ json: { ref: { sourceId: body.sourceId, ...body.ref }, total, byType: [], byNeighborType: [{ entityType: body.ref.entityType, count: total }], warnings: [], pageSize: 25, heavyOpThreshold: 500 } });
+  });
+  await page.route((url) => url.pathname === '/v1/graph/expand', async (route) => {
+    const body = expandRequestSchema.parse(route.request().postDataJSON());
+    const type = body.neighborTypes[0] ?? body.ref.entityType;
+    const anchor = { sourceId: body.sourceId, ...body.ref };
+    const neighbor = { sourceId: body.sourceId, entityType: type, stableId: 'N-1' };
+    const edge = { ref: { sourceId: body.sourceId, type: 'LINK', from: anchor.entityType, to: type, stableId: 'R-1' }, from: anchor, to: neighbor, type: 'LINK', direction: 'from-to', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] };
+    const node = { ref: neighbor, display: { title: `${type} N-1`, type }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
+    await route.fulfill({ json: { ref: anchor, pageSize: 25, nodes: [node], edges: [edge], pages: body.neighborTypes.map((neighborType) => ({ neighborType, returned: neighborType === type ? 1 : 0, hasMore: false, matchingTotal: { value: neighborType === type ? 1 : 0, quality: 'exact', scope: 'relationships' } })), warnings: [] } });
+  });
+}
+
+const pathsPanel = (page: Page): Locator => page.getByRole('complementary', { name: 'Bounded path search' });
+const comparison = (page: Page): Locator => page.getByRole('complementary', { name: 'Compare' });
+
+interface Action {
+  readonly name: string;
+  /** Waits for what the action is seen to do, so nothing is read before it is done. */
+  readonly done: (page: Page, asked: readonly string[]) => Promise<void>;
+}
+
+const ACTIONS: readonly Action[] = [
+  { name: 'Hide', done: async (page) => expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1') },
+  { name: 'Pin', done: async (page) => expect(bar(page).getByRole('button', { name: 'Unpin' })).toBeVisible() },
+  { name: 'Expand', done: async (_, asked) => expect.poll(() => asked.filter((request) => request.includes('expand')).length).toBeGreaterThan(0) },
+  {
+    name: 'Find paths between',
+    done: async (page) => {
+      await expect(pathsPanel(page).getByLabel('From', { exact: true })).toHaveValue(/AC-1/);
+      await expect(pathsPanel(page).getByLabel('To', { exact: true })).toHaveValue(/AC-2/);
+    },
+  },
+  { name: 'Show only these', done: async (page) => expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '2') },
+  { name: 'Compare', done: async (page) => expect(comparison(page).getByRole('columnheader')).toHaveCount(3) },
+];
+
+/** What an action leaves on the canvas, the table, the scope lines and its panel, and every read it sends with what it sends. */
+async function outcome(page: Page, action: Action, act: () => Promise<void>): Promise<Record<string, unknown>> {
   await openAccounts(page);
   await pick(dataRows(page).nth(0)).click();
   await pick(dataRows(page).nth(1)).click({ modifiers: ['Shift'] });
   await page.waitForLoadState('networkidle');
   const asked: string[] = [];
-  const record = (request: { method(): string; url(): string }): void => {
-    const { pathname } = new URL(request.url());
-    if (pathname.startsWith('/v1') && !pathname.endsWith('/draft')) asked.push(`${request.method()} ${pathname}`);
+  const record = (request: { method(): string; url(): string; postData(): string | null }): void => {
+    const { pathname, search } = new URL(request.url());
+    if (!pathname.startsWith('/v1') || pathname.endsWith('/draft')) return;
+    // each run opens an investigation of its own
+    asked.push(`${request.method()} ${pathname}${search} ${request.postData() ?? ''}`.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, ':id'));
   };
   page.on('request', record);
   await act();
+  await action.done(page, asked);
   await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(500);
   page.off('request', record);
-  return { scope: await scope(page).innerText(), drawn: await canvasOf(page).getAttribute('data-drawn-entities'), rows: await dataRows(page).count(), asked: asked.sort() };
+  const panel = pathsPanel(page).or(comparison(page));
+  return {
+    scope: await scope(page).innerText(),
+    drawn: await canvasOf(page).getAttribute('data-drawn-entities'),
+    entities: await dataRows(page).getByRole('rowheader').allInnerTexts(),
+    tabs: await drawer(page).getByRole('tab').allInnerTexts(),
+    bar: await bar(page).getByRole('button').allInnerTexts(),
+    panel: (await panel.count()) === 0 ? '' : await panel.innerText(),
+    ends: await pathsPanel(page).getByRole('combobox', { name: /^(From|To)$/ }).evaluateAll((fields) => fields.map((field) => (field instanceof HTMLInputElement ? field.value : ''))),
+    asked: asked.sort(),
+  };
+}
+
+/** Moves down the open menu to the item and presses it. */
+async function chooseByKeyboard(page: Page, name: RegExp): Promise<void> {
+  await expect(menu(page)).toBeVisible();
+  const target = item(page, name);
+  for (let step = 0; step < 15; step += 1) {
+    if (await target.evaluate((element) => element === document.activeElement)) break;
+    await page.keyboard.press('ArrowDown');
+  }
+  await expect(target).toBeFocused();
+  await page.keyboard.press('Enter');
+}
+
+/** Selects the first two rows with the keyboard and opens the menu of the second. */
+async function menuOfTwoByKeyboard(page: Page): Promise<void> {
+  await dataRows(page).nth(0).focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Shift+Space');
+  await page.keyboard.press('Shift+F10');
 }
 
 test.describe('the actions of a table row', () => {
-  for (const name of ['Hide', 'Pin', 'Expand', 'Find paths between', 'Show only these', 'Compare']) {
-    test(`does with ${name} from a row what the selection bar does, and asks the same`, async ({ page }) => {
-      const byRow = await outcome(page, async () => {
+  for (const action of ACTIONS) {
+    test(`does with ${action.name} from a row what the selection bar does, and asks the same`, async ({ page }) => {
+      const byRow = await outcome(page, action, async () => {
         await pick(dataRows(page).nth(0)).click({ button: 'right' });
-        await item(page, new RegExp(`^${name}`)).click();
+        await item(page, new RegExp(`^${action.name}`)).click();
       });
-      const byBar = await outcome(page, () => bar(page).getByRole('button', { name: new RegExp(`^${name}`) }).click());
+      const byBar = await outcome(page, action, () => bar(page).getByRole('button', { name: new RegExp(`^${action.name}`) }).click());
       expect(byRow).toEqual(byBar);
+    });
+
+    test(`does ${action.name} by the keyboard alone from the row menu`, async ({ page }) => {
+      await openAccounts(page);
+      const asked: string[] = [];
+      page.on('request', (request) => void asked.push(new URL(request.url()).pathname));
+      await menuOfTwoByKeyboard(page);
+      await chooseByKeyboard(page, new RegExp(`^${action.name}`));
+      await action.done(page, asked);
+    });
+  }
+
+  for (const [name, done] of [
+    ['Why is this relationship here?', (page: Page) => expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible()],
+    ['View supporting records', (page: Page) => expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible()],
+  ] as const) {
+    test(`does ${name} by the keyboard from a relationship row`, async ({ page }) => {
+      await openTable(page, '?evidence=on');
+      await drawer(page).getByRole('tab', { name: /^Relationships/ }).click();
+      await dataRows(page).nth(0).focus();
+      await page.keyboard.press('Shift+F10');
+      await chooseByKeyboard(page, new RegExp(`^${name.replace('?', '\\?')}`));
+      await done(page);
+    });
+  }
+
+  // the sample page binds no path search, so this one runs on an investigation, whose relationship arrives by expanding
+  test('does Find paths between endpoints by the keyboard from a relationship row', async ({ page }) => {
+    await routeExpansion(page);
+    await openAccounts(page);
+    await dataRows(page).nth(0).focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('e');
+    const relationships = drawer(page).getByRole('tab', { name: /^Relationships [1-9]/ });
+    await expect(relationships).toBeVisible();
+    await relationships.click();
+    await dataRows(page).nth(0).focus();
+    await page.keyboard.press('Escape');
+    await expect(drawer(page).locator('[role="row"][aria-selected="true"]')).toHaveCount(0);
+    await page.keyboard.press('Shift+F10');
+    await chooseByKeyboard(page, /^Find paths between endpoints/);
+    await expect(pathsPanel(page).getByLabel('From', { exact: true })).toHaveValue(/\S/);
+    await expect(pathsPanel(page).getByLabel('To', { exact: true })).toHaveValue(/\S/);
+  });
+
+  for (const [side, column] of [['left', 0], ['right', -1]] as const) {
+    test(`keeps the whole tip of a long name on the screen, with the menu at the ${side} edge, by pointer and by keyboard`, async ({ page }) => {
+      await openTable(page, '');
+      const long = 'A name that no menu of this width can hold, '.repeat(12);
+      const cell = dataRows(page).nth(0).locator('[role="rowheader"], [role="gridcell"]').nth(column === 0 ? 0 : column);
+      for (const by of ['pointer', 'keyboard'] as const) {
+        if (by === 'pointer') await (column === 0 ? pick(dataRows(page).nth(0)).click({ button: 'right', position: { x: 1, y: 10 } }) : cell.click({ button: 'right' }));
+        else {
+          await dataRows(page).nth(0).focus();
+          await page.keyboard.press('Shift+F10');
+        }
+        await expect(menu(page)).toBeVisible();
+        const header = menu(page).locator('.menu-header-title');
+        await header.evaluate((element, text) => void (element.textContent = text), long);
+        await header.hover();
+        const tip = page.getByRole('tooltip').filter({ hasText: 'A name that no menu' });
+        await expect(tip).toBeVisible();
+        const [box, size] = [await boxOf(tip), page.viewportSize()];
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(size?.width ?? 0);
+        expect(box.y + box.height).toBeLessThanOrEqual(size?.height ?? 0);
+        await page.keyboard.press('Escape');
+        await page.mouse.move(0, 0);
+      }
     });
   }
 
@@ -83,7 +229,7 @@ test.describe('the actions of a table row', () => {
     await item(page, 'Show only these').click();
     await expect(scope(page).locator('p')).toHaveCount(3);
     const storedHidden = async (): Promise<number> => {
-      const body = (await (await page.request.get(`/v1/investigations/${id}`)).json()) as { draft: { layout: { nodes: { hidden: boolean }[] } } };
+      const body = investigationResponseSchema.parse(await (await page.request.get(`/v1/investigations/${id}`)).json());
       return body.draft.layout.nodes.filter((node) => node.hidden).length;
     };
     await expect.poll(storedHidden, { message: 'the autosave stored what the step hid', timeout: 20_000 }).toBe(2);

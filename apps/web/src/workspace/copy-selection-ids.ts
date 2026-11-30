@@ -1,5 +1,5 @@
 import type { SourceProfile } from '@neburyx/contracts';
-import type { LoadedGraph } from '../state/loaded-graph.js';
+import type { ClientState } from '../state/client-state.js';
 import { copyText, CLIPBOARD_UNAVAILABLE } from './clipboard.js';
 import { idsOfSelection } from './copy-ids.js';
 import { formatNumber } from './scope-text.js';
@@ -24,9 +24,25 @@ export const copyStatusText = (status: CopyStatus): string => {
   }
 };
 
-/** Puts the stable IDs of the items on the clipboard, one to a line, and says what came of it. Copy IDs on the selection bar and in the table's row menus is this. */
-export async function copySelectionIds(graph: LoadedGraph, keys: readonly string[], profile: SourceProfile | undefined, mask: boolean): Promise<CopyStatus> {
-  const { ids, withoutId } = idsOfSelection(graph, new Set(keys), profile, mask);
+const asked = new WeakMap<ClientState, number>();
+
+const shownIn = (state: ClientState): string => {
+  const { id, sourceId } = state.investigation.getState();
+  return JSON.stringify([id, sourceId]);
+};
+
+/**
+ * Puts the stable IDs of the drawn items on the clipboard, one to a line, and says what came of it. Answers nothing when a later copy was asked or another investigation shown meanwhile, so an old result is never told over a newer one.
+ */
+export async function copySelectionIds(state: ClientState, keys: readonly string[], profile: SourceProfile | undefined): Promise<CopyStatus | undefined> {
+  const request = (asked.get(state) ?? 0) + 1;
+  asked.set(state, request);
+  const shown = shownIn(state);
+  const status = await write(idsOfSelection(state.visibleGraph(), new Set(keys), profile, state.mask.getState()));
+  return asked.get(state) === request && shownIn(state) === shown ? status : undefined;
+}
+
+async function write({ ids, withoutId }: ReturnType<typeof idsOfSelection>): Promise<CopyStatus> {
   if (ids.length === 0) return { kind: 'nothing' };
   try {
     await copyText(ids.join('\n'));

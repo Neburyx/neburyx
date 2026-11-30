@@ -12,7 +12,6 @@ export interface SelectionAction {
   readonly order?: number;
   /** The id of the registered key binding a row menu shows as the action's hint; the bar shows no keys. */
   readonly binding?: string;
-  /** The binding acts only while one entity is selected. */
   readonly bindingNeedsOne?: true;
   /** Whether a row menu lists the action as enabled, disabled or not at all; enabled when not given. The bar draws every action. */
   readonly state?: (selection: readonly string[], state: ClientState) => MenuItemState;
@@ -79,7 +78,6 @@ export function useSelectionActionRegistry(): SelectionActionRegistry {
 const NO_ACTIONS: readonly SelectionAction[] = [];
 const NO_REGISTRY = readable(createStore<readonly SelectionAction[]>(NO_ACTIONS));
 
-/** The actions registered, and none in a part of the app drawn without a registry. */
 export function useSelectionActionsWhenProvided(): readonly SelectionAction[] {
   return useStoreSelector(useSelectionActionRegistryWhenProvided()?.view ?? NO_REGISTRY, (actions) => actions);
 }

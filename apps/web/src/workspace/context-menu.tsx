@@ -43,7 +43,6 @@ export function ContextMenu() {
   const graph = useDisplayGraph();
   const leaveOut = open?.leaveOut;
   const rowMenu = open?.kind === 'table-entity' || open?.kind === 'table-relationship' ? open : undefined;
-  // what a row menu is about, in selection order, of what is drawn
   const targets = useMemo(() => {
     if (rowMenu === undefined) return undefined;
     const drawn = drawnKeys(graph);

@@ -1,23 +1,24 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InvestigationRecord } from '../state/investigation-state.js';
 import type { Platform } from '../workspace/key-spec.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { PACKS, packEdge, packNode, packOf, type PackName } from './table-kit.js';
-import { open, press, tableWorkspace } from './table-workspace-kit.js';
+import { found, frames, open, press, rowAt as row, tableWorkspace } from './table-workspace-kit.js';
 
 async function workspace(name: PackName, platform: Platform = 'mac') {
-  const pack = packOf(name);
+  const given = packOf(name);
+  const [from, to] = given.types;
+  const pack = { ...given, profile: { ...given.profile, relationshipTypes: [{ type: 'link-a', from: from.type, to: to.type, aggregate: false, observedAt: null, stableIdProperty: 'id', filterable: [], sortable: [], evidence: [], properties: ['id'], recordLink: true }] } };
   const [first, second] = pack.types;
   const [a, b, c] = [packNode('a', first.type), packNode('b', second.type), packNode('c', second.type)];
   const links = [packEdge('ab', a, b)];
   const shown = await tableWorkspace(pack, [a, b, c], links, {}, platform, true);
   open();
-  return { ...shown, keys: [a, b, c].map((node) => elementKey(node.ref)) as [string, string, string], linkKey: edgeKey((links[0] ?? packEdge('ab', a, b)).ref) };
+  return { ...shown, keys: [elementKey(a.ref), elementKey(b.ref), elementKey(c.ref)] as const, linkKey: edgeKey(packEdge('ab', a, b).ref) };
 }
 
-const row = (at: number): HTMLElement => within(screen.getByRole('grid')).getAllByRole('row')[at + 1] as HTMLElement;
-const frames = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
+const record = (readOnly: boolean, status: InvestigationRecord['status'], sourceState: 'available' | 'repointed'): InvestigationRecord => ({ title: 'An investigation', caseRef: null, status, readOnly, version: 1, save: { kind: 'unsaved' }, sourceState });
 const clipboard = (): string[] => {
   const written: string[] = [];
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (value: string) => void written.push(value) } });
@@ -25,7 +26,11 @@ const clipboard = (): string[] => {
 };
 const on = (target: Element, key: string, held: object = {}): boolean => fireEvent.keyDown(target, { key, ...held });
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe.each(PACKS)('the canvas’s keys from the table, on the %s pack', (pack) => {
   it.each([
@@ -64,12 +69,13 @@ describe.each(PACKS)('the canvas’s keys from the table, on the %s pack', (pack
     const written = clipboard();
     const { state, keys } = await workspace(pack);
     press(state, (current) => current.presentation.select([keys[0]]));
-    vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'picked' } as Selection);
     act(() => row(0).focus());
+    window.getSelection()?.selectAllChildren(row(0));
+    expect(window.getSelection()?.toString()).not.toBe('');
     expect(on(row(0), 'c', { metaKey: true })).toBe(true);
     await frames();
     expect(written).toEqual([]);
-    vi.restoreAllMocks();
+    window.getSelection()?.removeAllRanges();
   });
 
   it('leaves ⌘C to the browser with nothing selected', async () => {
@@ -105,10 +111,57 @@ describe.each(PACKS)('the canvas’s keys from the table, on the %s pack', (pack
     expect(written).toEqual([]);
   });
 
+  it('expands the one selected entity with E, asking what the row menu’s Expand asks', async () => {
+    const asked = async (by: 'key' | 'menu'): Promise<string[]> => {
+      const { state, keys, requests } = await workspace(pack);
+      press(state, (current) => current.presentation.select([keys[0]]));
+      await frames();
+      const before = requests.length;
+      if (by === 'key') {
+        act(() => row(0).focus());
+        on(row(0), 'e');
+      } else {
+        fireEvent.contextMenu(row(0));
+        await frames();
+        fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /^Expand/ }));
+      }
+      await frames();
+      const sent = requests.slice(before).filter((request) => /^(previewExpansion|expandNeighbors) /.test(request));
+      document.body.innerHTML = '';
+      return sent;
+    };
+    const byKey = await asked('key');
+    expect(byKey.length).toBeGreaterThan(0);
+    expect(byKey).toEqual(await asked('menu'));
+  });
+
+  // the canvas's workspace keys act from the grid as they do on the drawing
+  it('also runs Focus, Legend, the pointer tools and Invert selection from the grid', async () => {
+    const { state, keys } = await workspace(pack);
+    const view = () => state.presentation.view.getState();
+    press(state, (current) => current.presentation.select([keys[0]]));
+    act(() => row(0).focus());
+    on(row(0), 'f');
+    expect(view().neighborhoodFocus).toBe(keys[0]);
+    on(row(0), 'f');
+    expect(view().neighborhoodFocus).toBeUndefined();
+    const legend = view().legendOpen;
+    on(row(0), 'l');
+    expect(view().legendOpen).toBe(!legend);
+    for (const [key, tool] of [['h', 'pan'], ['b', 'box'], ['v', 'select']] as const) {
+      on(row(0), key);
+      expect(view().tool).toBe(tool);
+    }
+    const before = view().selection.size;
+    on(row(0), 'i', { metaKey: true, shiftKey: true });
+    expect(view().selection.has(keys[0])).toBe(false);
+    expect(view().selection.size).not.toBe(before);
+  });
+
   it('does not hide with Delete typed in a text field', async () => {
     const { state, keys } = await workspace(pack);
     press(state, (current) => current.presentation.select([keys[0]]));
-    const field = document.querySelector('[data-key-scope="workspace"]')?.appendChild(document.createElement('input')) as HTMLInputElement;
+    const field = found('[data-key-scope="workspace"]').appendChild(document.createElement('input'));
     on(field, 'Delete');
     on(field, 'Backspace');
     expect(state.presentation.view.getState().hidden.size).toBe(0);
@@ -130,22 +183,29 @@ describe.each(PACKS)('the canvas’s keys from the table, on the %s pack', (pack
 describe.each(PACKS)('the row menu of an investigation that cannot be changed or read, on the %s pack', (pack) => {
   const listed = (): [string, boolean][] => [...screen.getByRole('menu').querySelectorAll('[role="menuitem"]')].map((item) => [item.textContent ?? '', item.getAttribute('aria-disabled') === 'true']);
 
-  it('disables nothing in a closed investigation that an open one leaves enabled', async () => {
-    const { state, keys } = await workspace(pack);
-    press(state, (current) => current.presentation.select([keys[0]]));
-    fireEvent.contextMenu(row(0));
-    await frames();
-    const open = listed();
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    press(state, (current) => current.describeInvestigation({ title: 'Closed', status: 'closed', readOnly: true, sourceState: 'available', save: { kind: 'unsaved' } } as unknown as InvestigationRecord));
-    fireEvent.contextMenu(row(0));
-    await frames();
-    expect(listed()).toEqual(open);
+  it.each([
+    ['a closed investigation', record(true, 'closed', 'available')],
+    ['an open investigation that is read only', record(true, 'open', 'available')],
+  ])('disables nothing in %s that an open one leaves enabled', async (_, shownAs) => {
+    for (const relationships of [false, true]) {
+      const { state, keys, linkKey } = await workspace(pack);
+      if (relationships) fireEvent.click(screen.getByRole('tab', { name: /^Relationships/ }));
+      press(state, (current) => current.presentation.select([relationships ? linkKey : keys[0]]));
+      fireEvent.contextMenu(row(0));
+      await frames();
+      const before = listed();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      press(state, (current) => current.describeInvestigation(shownAs));
+      fireEvent.contextMenu(row(0));
+      await frames();
+      expect(listed()).toEqual(before);
+      document.body.innerHTML = '';
+    }
   });
 
   it('sends no read with a changed source, from any item of the menu', async () => {
     const { state, keys, calls } = await workspace(pack);
-    press(state, (current) => current.describeInvestigation({ title: 'Moved', status: 'open', readOnly: true, sourceState: 'changed', save: { kind: 'unsaved' } } as unknown as InvestigationRecord));
+    press(state, (current) => current.describeInvestigation(record(true, 'open', 'repointed')));
     press(state, (current) => current.presentation.select([keys[0], keys[1]]));
     await frames();
     const before = calls.length;
@@ -156,6 +216,19 @@ describe.each(PACKS)('the row menu of an investigation that cannot be changed or
       await frames();
       if (screen.queryByRole('menu') !== null) fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     }
+    expect(calls.slice(before)).toEqual([]);
+  });
+
+  it.each(['Why is this relationship here?', 'View supporting records', 'Find paths between endpoints', 'Open source record'])('sends no read with a changed source from a relationship row’s %s', async (name) => {
+    const { state, calls } = await workspace(pack);
+    press(state, (current) => current.describeInvestigation(record(true, 'open', 'repointed')));
+    fireEvent.click(screen.getByRole('tab', { name: /^Relationships/ }));
+    await frames();
+    const before = calls.length;
+    fireEvent.contextMenu(row(0));
+    await frames();
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name }));
+    await frames();
     expect(calls.slice(before)).toEqual([]);
   });
 });

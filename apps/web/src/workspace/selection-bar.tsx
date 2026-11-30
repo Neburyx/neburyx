@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
-import { useClientState, useSessionMask, useVisibleGraph } from '../state/context.js';
+import { useClientState, useVisibleGraph } from '../state/context.js';
 import { drawnKeys } from '../state/loaded-graph.js';
 import { useStoreSelector } from '../state/store.js';
 import { runSelectionCommand } from '../canvas/selection-commands.js';
@@ -16,10 +16,8 @@ export function SelectionBar() {
   const graph = useVisibleGraph();
   const actions = useSelectionActions();
   const profile = useProfileWhenProvided();
-  const mask = useSessionMask();
   const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
   useStoreSelector(state.presentation.view, (current) => current.pins);
-  const requests = useRef(0);
   const [actionNote, setActionNote] = useState<{ readonly selection: ReadonlySet<string>; readonly text: string } | undefined>(undefined);
   const [copy, setCopy] = useState<{ readonly selection: ReadonlySet<string>; readonly status: CopyStatus } | undefined>(undefined);
   const drawn = drawnKeys(graph);
@@ -31,9 +29,8 @@ export function SelectionBar() {
   const status = copy?.selection === selection ? copy.status : undefined;
 
   const copyIds = async (): Promise<void> => {
-    const request = (requests.current += 1);
-    const status = await copySelectionIds(graph, selected, profile, mask);
-    if (request === requests.current) setCopy({ selection, status });
+    const status = await copySelectionIds(state, selected, profile);
+    if (status !== undefined) setCopy({ selection, status });
   };
 
   return (
