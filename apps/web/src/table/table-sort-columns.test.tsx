@@ -4,7 +4,7 @@ import type { Count, GraphEdge, GraphNode, GraphProperty, SourceProfile } from '
 import type { ApiResult } from '../api/client.js';
 import type { ReadRefsResponse } from '@neburyx/contracts';
 import { maskSwitchOf } from '../mask/mask-switch.js';
-import { aggregateOrigin } from './copy.js';
+import { aggregateOriginText as aggregateOrigin } from '@neburyx/contracts';
 import { PACKS, packEdge, packNode, packOf, textProperty, type Pack } from './table-kit.js';
 import { open, rowTitles, tableWorkspace } from './table-workspace-kit.js';
 

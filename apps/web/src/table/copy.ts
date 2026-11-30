@@ -1,4 +1,3 @@
-import type { Count } from '@neburyx/contracts';
 import { formatNumber, noRowsByShowOnlyLine } from '../workspace/scope-text.js';
 import type { Causes } from './empty-causes.js';
 import type { SortDirection } from '../state/presentation-state.js';
@@ -17,8 +16,6 @@ export const TABLE_COPY = {
   from: 'From',
   to: 'To',
   origin: 'Origin',
-  stored: 'Stored',
-  originNotStated: 'Origin not stated',
   savedRelationship: 'Saved relationship',
   unmappedRelationship: 'Unmapped relationship',
   inspect: 'Inspect →',
@@ -91,29 +88,6 @@ const counted = (name: string, count: Shown, separator: string): string => (coun
 export const toggleText = (count: Shown): string => counted('Table', count, ' · ');
 export const entitiesTab = (count: Shown): string => counted('Entities', count, ' ');
 export const relationshipsTab = (count: Shown): string => counted('Relationships', count, ' ');
-/** An aggregate's origin with the quality of its member count; no number when the count is unknown. */
-export function aggregateOrigin(count: Count): string {
-  if (count.value === undefined) return 'Aggregate · members';
-  const number = formatNumber(count.value);
-  const members = count.value === 1 ? 'member' : 'members';
-  switch (count.quality) {
-    case 'exact':
-      return `Aggregate · ${number} ${members} · exact`;
-    case 'estimated':
-      return `Aggregate · ~ ${number} ${members} (estimated)`;
-    case 'lowerBound':
-      return `Aggregate · ≥ ${number} ${members} · lower bound`;
-    case 'unknown':
-      return 'Aggregate · members';
-    default: {
-      const unreachable: never = count.quality;
-      return unreachable;
-    }
-  }
-}
-
-export const derivedOrigin = (rule: { readonly ruleId: string; readonly ruleVersion: number } | undefined): string => (rule === undefined ? 'Rule-derived' : `Rule-derived · ${rule.ruleId} v${rule.ruleVersion}`);
-
 export const inspectName = (title: string): string => `Inspect ${title}`;
 
 export const showRelationshipsOf = (name: string): string => `Show relationships of ${name}`;

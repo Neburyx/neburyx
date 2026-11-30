@@ -3,7 +3,7 @@ import type { Count, GraphEdge, SourceProfile } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { NOT_READ_FLAG, UNMAPPED_FLAG } from '../draft/unmapped.js';
 import { elementKey } from '../state/keys.js';
-import { aggregateOrigin, derivedOrigin } from './copy.js';
+import { aggregateOriginText as aggregateOrigin, derivedOriginText as derivedOrigin } from '@neburyx/contracts';
 import { entityRows, relationshipRows, relationshipsOf } from './row-model.js';
 import { PACKS, packEdge, packNode, packOf, textProperty } from './table-kit.js';
 

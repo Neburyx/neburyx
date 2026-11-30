@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FilterKind, GraphProperty } from '@neburyx/contracts';
-import { aggregateOrigin } from './copy.js';
+import { aggregateOriginText as aggregateOrigin } from '@neburyx/contracts';
 import { isNumericColumn } from './property-cells.js';
 import { blankKey, instantKey, numberKey, partsKey, propertySortKind, sortRows, textKey, wordsKey, type SortKey } from './sort-keys.js';
 import type { SortDirection } from '../state/presentation-state.js';

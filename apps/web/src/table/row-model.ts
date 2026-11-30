@@ -1,11 +1,11 @@
-import type { GraphEdge, GraphNode, SourceProfile } from '@neburyx/contracts';
+import { latestObservedOf, ORIGIN_WORDS, relationshipOriginText, tableEntityKey, type GraphEdge, type GraphNode, type SourceProfile } from '@neburyx/contracts';
 import { entityLook } from '../canvas/entity-look.js';
 import { isNotReadEdge, isNotReadNode, isUnmappedEdge, isUnmappedNode } from '../draft/unmapped.js';
 import { UNAVAILABLE } from '../inspector/copy.js';
 import { propertyText } from '../inspector/property-text.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { observedInterval } from '../state/time-window.js';
-import { aggregateOrigin, derivedOrigin, TABLE_COPY } from './copy.js';
+import { TABLE_COPY } from './copy.js';
 
 export interface CellValue {
   readonly text: string;
@@ -18,20 +18,6 @@ export interface EntityRow {
   readonly typeName: string;
   readonly keyValues: readonly CellValue[];
   readonly lastObserved: number | undefined;
-}
-
-/** The latest observed instant among the loaded relationships of each entity, at either end; an entity with no dated relationship has none. */
-function latestObserved(loaded: readonly GraphEdge[]): ReadonlyMap<string, number> {
-  const latest = new Map<string, number>();
-  for (const edge of loaded) {
-    const last = observedInterval(edge)?.[1];
-    if (last === undefined) continue;
-    for (const end of [edge.from, edge.to]) {
-      const key = elementKey(end);
-      latest.set(key, Math.max(last, latest.get(key) ?? last));
-    }
-  }
-  return latest;
 }
 
 const PLACEHOLDER = /\{([^{}]*)\}/g;
@@ -68,8 +54,8 @@ function rowOf(node: GraphNode, profile: SourceProfile | undefined, lastObserved
 
 /** One row for each entity of `shown`, in its order; times come from every loaded relationship, shown or not. */
 export function entityRows(shown: readonly GraphNode[], loaded: readonly GraphEdge[], profile: SourceProfile | undefined): readonly EntityRow[] {
-  const latest = latestObserved(loaded);
-  return shown.map((node) => rowOf(node, profile, latest.get(elementKey(node.ref))));
+  const latest = latestObservedOf(loaded);
+  return shown.map((node) => rowOf(node, profile, latest.get(tableEntityKey(node.ref))));
 }
 
 export interface RelationshipRow {
@@ -85,21 +71,9 @@ export interface RelationshipRow {
 }
 
 function nameAndOrigin(edge: GraphEdge): { readonly name: string; readonly origin: string } {
-  if (isNotReadEdge(edge)) return { name: TABLE_COPY.savedRelationship, origin: TABLE_COPY.originNotStated };
-  if (isUnmappedEdge(edge)) return { name: TABLE_COPY.unmappedRelationship, origin: TABLE_COPY.originNotStated };
-  if ('aggregate' in edge.ref && edge.memberCount !== undefined) return { name: edge.type, origin: aggregateOrigin(edge.memberCount) };
-  switch (edge.semantics) {
-    case 'stored':
-      return { name: edge.type, origin: TABLE_COPY.stored };
-    case 'derived':
-      return { name: edge.type, origin: derivedOrigin(edge.derivation) };
-    case 'unknown':
-      return { name: edge.type, origin: TABLE_COPY.originNotStated };
-    default: {
-      const unreachable: never = edge.semantics;
-      return unreachable;
-    }
-  }
+  if (isNotReadEdge(edge)) return { name: TABLE_COPY.savedRelationship, origin: ORIGIN_WORDS.notStated };
+  if (isUnmappedEdge(edge)) return { name: TABLE_COPY.unmappedRelationship, origin: ORIGIN_WORDS.notStated };
+  return { name: edge.type, origin: relationshipOriginText(edge) };
 }
 
 /** One row for each relationship of `drawn`, in its order; both ends of each are among `shown`. */
