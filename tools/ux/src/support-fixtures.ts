@@ -1,8 +1,8 @@
 import { sourceProfileSchema, type GraphEdge, type GraphNode, type GraphProperty, type SourceProfile } from '@neburyx/contracts';
 
 /**
- * The named states the table checks start from, made from the served profile so that every name comes from the pack: T1 every property kind with empty, personal, decimal and
- * very large values; T2 relationships observed just before, on and just after a time window's edge; T3 enough members of each type for the canvas's Group action, several
+ * The named states the table checks start from, made from the served profile so that every name comes from the pack: T1 every property kind with empty, personal, decimal and very
+ * large values; T2 relationships observed just before, on and just after a time window's edge; T3 enough members of each type for the canvas's Group action, several
  * relationships between two types (a merged line) and one between two entities of one type where the profile maps one (wholly inside a card); T4 aggregate and rule-derived
  * relationships beside stored ones; T5 a relationship whose one end is not loaded; T6 T1 with the units of one property disagreeing between two types (a profile in which no
  * two types list one property has no such pair, and its T6 is T1).
@@ -61,10 +61,12 @@ function kindsOf(keysByType: readonly { readonly type: string; readonly keys: re
   );
 }
 
-function properties(keys: readonly string[], kinds: ReadonlyMap<string, Kind> | undefined, personal: readonly string[], index: number, mask: boolean): GraphProperty[] {
+function properties(keys: readonly string[], kinds: ReadonlyMap<string, Kind> | undefined, personal: readonly string[], index: number, mask: boolean, byPolicy = false): GraphProperty[] {
   return keys.flatMap((key): GraphProperty[] => {
     if (personal.includes(key)) {
       const name = PERSONAL_NAMES[index] ?? 'Ana Silva';
+      // asked for, the third entity's personal data is masked by policy, so a masked value stands while the switch is off (and the switch holds on)
+      if (byPolicy && index === ENTITIES_PER_TYPE - 1) return [{ key, value: MASK, dataClass: 'name', masked: true, maskedBy: 'policy' }];
       return [mask ? { key, value: MASK, dataClass: 'name', masked: true, maskedBy: 'request' } : { key, value: name, dataClass: 'name', masked: false }];
     }
     const kind = kinds?.get(key) ?? 'text';
@@ -78,7 +80,7 @@ type Row = SourceProfile['relationshipTypes'][number];
 const storedRows = (profile: SourceProfile): readonly Row[] => profile.relationshipTypes.filter((row) => !row.aggregate && row.stableIdProperty !== null && row.from !== row.to);
 
 /** The fixture of a name for a source's profile, its entities read under the mask or not. */
-export function makeFixture(name: FixtureName, sourceId: string, given: unknown, mask: boolean): Fixture {
+export function makeFixture(name: FixtureName, sourceId: string, given: unknown, mask: boolean, maskedByPolicy = false): Fixture {
   const base = sourceProfileSchema.parse(given);
   const profile = name === 'T6' ? disagreeingUnits(base) : base;
   // a second stored type where the pack maps one, else an aggregated one, so the set holds two relationship types
@@ -94,7 +96,7 @@ export function makeFixture(name: FixtureName, sourceId: string, given: unknown,
       return {
         ref: { sourceId, entityType: type, stableId },
         display: { title: `${entry?.displayName ?? type} ${stableId}`, type },
-        properties: properties(entry?.properties ?? [], kinds.get(type), entry?.pii ?? [], index, mask),
+        properties: properties(entry?.properties ?? [], kinds.get(type), entry?.pii ?? [], index, mask, maskedByPolicy),
         qualityFlags: [],
         provenanceRefs: [],
         authorization: { canInspect: true, canExport: true },

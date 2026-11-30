@@ -325,14 +325,14 @@ function countsOf(stored: StoredInvestigation): { nodeCount: number; edgeCount: 
 /** The synthetic stand-in for the entity and investigation endpoints: it holds the investigations opened since it started, and an entity named `missing` does not exist. */
 /** The named fixture each source answers from, set by `POST /__support/fixture` and put back by `POST /__support/reset`: while one holds, its entities and relationships are read from it and, for T6, its profile is served. */
 function createFixtureState() {
-  const active = new Map<string, FixtureName>();
+  const active = new Map<string, { readonly name: FixtureName; readonly maskedByPolicy: boolean }>();
   return {
-    set: (sourceId: string, name: FixtureName): void => void active.set(sourceId, name),
+    set: (sourceId: string, name: FixtureName, maskedByPolicy: boolean): void => void active.set(sourceId, { name, maskedByPolicy }),
     clear: (): void => active.clear(),
     /** The fixture a source answers from now, made under the mask asked for. */
     of: (sourceId: string, profile: unknown, mask: boolean): Fixture | undefined => {
-      const name = active.get(sourceId);
-      return name === undefined ? undefined : makeFixture(name, sourceId, profile, mask);
+      const held = active.get(sourceId);
+      return held === undefined ? undefined : makeFixture(held.name, sourceId, profile, mask, held.maskedByPolicy);
     },
   };
 }
@@ -633,11 +633,12 @@ function createInvestigations(options: SupportServerOptions, served: Served, fix
       const given = typeof body === 'object' && body !== null && !Array.isArray(body) ? Object.fromEntries(Object.entries(body)) : undefined;
       const name = given?.['name'];
       const sourceId = given?.['sourceId'] ?? options.profile.sourceId;
-      if (!isFixtureName(name) || typeof sourceId !== 'string' || !readable(sourceId)) return json(response, 400, INVALID);
+      const maskedByPolicy = given?.['maskedByPolicy'] ?? false;
+      if (!isFixtureName(name) || typeof sourceId !== 'string' || !readable(sourceId) || typeof maskedByPolicy !== 'boolean') return json(response, 400, INVALID);
       const fixture = makeFixture(name, sourceId, profileOf(sourceId), false);
       const [start] = fixture.loadedNodes;
       if (start === undefined) return json(response, 400, INVALID);
-      fixtures.set(sourceId, name);
+      fixtures.set(sourceId, name, maskedByPolicy);
       served.clear();
       const at = new Date(Date.UTC(2026, 10, 5, 12)).toISOString();
       const draft = fixtureDraft(fixture);

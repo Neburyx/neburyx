@@ -138,8 +138,10 @@ test.describe('the table and the canvas hold one set under each cause alone', ()
 
   test('the mask: the same keys on both sides, read again under the mask', async ({ page }) => {
     const shape = await opened(page);
+    // from an entity whose data no policy masks: one masked by policy holds the switch on
     await canvasOf(page).focus();
     await page.keyboard.press('Enter');
+    for (let step = 0; step < 12 && (await canvasOf(page).getAttribute('data-focused-element')) !== entity(shape, shape.a, 1); step += 1) await page.keyboard.press('Tab');
     await page.keyboard.press('Space');
     const inspector = page.getByRole('complementary', { name: 'Inspector' });
     await inspector.getByRole('tab', { name: 'Properties' }).click();

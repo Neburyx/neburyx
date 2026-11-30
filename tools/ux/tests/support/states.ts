@@ -7,10 +7,11 @@ export const INSURANCE_SOURCE = 'insurance-demo';
 export type FixtureName = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6';
 
 /** Resets the server, opens an investigation of the named fixture (see the README) and waits until the page shows it: the support server answers its reads from the fixture until the next reset. */
-export async function openFixture(page: Page, name: FixtureName, options: { readonly origin?: string; readonly sourceId?: string } = {}): Promise<string> {
+/** `maskedByPolicy` masks the third entity's personal data by policy, as a source's policy does: a masked value stands while the switch is off, and the switch holds on. */
+export async function openFixture(page: Page, name: FixtureName, options: { readonly origin?: string; readonly sourceId?: string; readonly maskedByPolicy?: boolean } = {}): Promise<string> {
   const origin = options.origin ?? '';
   await page.request.post(`${origin}/__support/reset`);
-  const opened = await page.request.post(`${origin}/__support/fixture`, { data: { name, ...(options.sourceId === undefined ? {} : { sourceId: options.sourceId }) } });
+  const opened = await page.request.post(`${origin}/__support/fixture`, { data: { name, ...(options.sourceId === undefined ? {} : { sourceId: options.sourceId }), ...(options.maskedByPolicy === true ? { maskedByPolicy: true } : {}) } });
   expect(opened.status()).toBe(200);
   const { investigationId } = (await opened.json()) as { investigationId: string };
   await page.goto(`${origin}/explore/${investigationId}`);
