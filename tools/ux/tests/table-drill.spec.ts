@@ -46,7 +46,8 @@ test.describe('the drill between the two tabs', () => {
     const entity = await itemOf(dataRows(page).first());
     const name = (await link(dataRows(page).first()).textContent()) ?? '';
     await tabTo(page, drawer(page).getByRole('tab', { selected: true }));
-    // the tab, ⌄, Search rows, then the table
+    // the tab, ⌄, Group by, Search rows, then the table
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');

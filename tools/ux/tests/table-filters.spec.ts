@@ -67,13 +67,16 @@ test.describe('the table search and filters at 1440', () => {
     const field = await boxOf(search(page));
     const clear = await boxOf(clearAll(page));
     const counted = await boxOf(count(page));
+    const groupBy = await boxOf(drawer(page).getByRole('button', { name: /^Group by: / }));
     expect(open.x + open.width - (field.x + field.width)).toBeCloseTo(16, 0);
     expect(field.width).toBeCloseTo(240, 0);
     expect(field.height).toBeCloseTo(28, 0);
     // the field stands on the tab strip's middle, with the tabs
     expect(field.y + field.height / 2 - (tabs.y + tabs.height / 2)).toBeCloseTo(0, 0);
-    // the button reaches a pixel past its words on each side, for its ring; the words stand 12 px after the count and 16 px before the field
-    expect(field.x - (clear.x + clear.width)).toBeCloseTo(15, 0);
+    // the button reaches a pixel past its words on each side, for its ring; the words stand 12 px after the count and 16 px before Group by, which stands 16 px before the field
+    expect(groupBy.x - (clear.x + clear.width)).toBeCloseTo(15, 0);
+    expect(groupBy.width).toBeCloseTo(180, 0);
+    expect(field.x - (groupBy.x + groupBy.width)).toBeCloseTo(16, 0);
     expect(clear.x - (counted.x + counted.width)).toBeCloseTo(11, 0);
   });
 
@@ -104,6 +107,8 @@ test.describe('the table search and filters at 1440', () => {
     await tabTo(page, close);
     await page.keyboard.press('Tab');
     await expect(clearAll(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(drawer(page).getByRole('button', { name: /^Group by: / })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(search(page)).toBeFocused();
     await page.keyboard.press('Tab');
