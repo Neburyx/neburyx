@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { CreateExportResponse, ExportRequest } from '@neburyx/contracts';
+import type { CreateExportResponse, ExportRequest, PngExport } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient, ApiResult, DownloadedFile } from '../api/client.js';
 import { ApiClientProvider } from '../api/client-context.js';
@@ -188,5 +188,145 @@ describe('Export table (CSV) in the menu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
     expect(createExport).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Copy table as CSV' }).getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
+describe('the table export kept true to the investigation', () => {
+  const pending = () => {
+    let answer: (value: ApiResult<CreateExportResponse>) => void = () => undefined;
+    const createExport = vi.fn(() => new Promise<ApiResult<CreateExportResponse>>((resolve) => (answer = resolve)));
+    return { createExport, answer: (value: ApiResult<CreateExportResponse>) => answer(value) };
+  };
+
+  it('sets aside the answer to an export sent without the mask when the mask is switched on before it comes', async () => {
+    const asked = pending();
+    draw(state, fakeClient({ createExport: asked.createExport }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    act(() => state.setMask(true));
+    await act(async () => asked.answer({ ok: true, value: RECORD }));
+    expect(messages()).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Download CSV' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Export table (CSV)' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('keeps an export sent masked when the mask is switched on again', async () => {
+    act(() => state.setMask(true));
+    const asked = pending();
+    draw(state, fakeClient({ createExport: asked.createExport }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    act(() => state.setMask(true));
+    await act(async () => asked.answer({ ok: true, value: RECORD }));
+    expect(messages()).toEqual(['Export ready · 2 of 2 loaded rowsDownload CSV']);
+  });
+
+  it('drops the ready file when the source changes', async () => {
+    draw(state, fakeClient({ createExport: () => ok(RECORD) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    await settle();
+    const record = state.investigation.getState().record;
+    if (record === null) throw new Error('no record');
+    act(() => state.describeInvestigation({ ...record, sourceState: 'repointed' }));
+    expect(messages()).toEqual([]);
+  });
+
+  it('drops the ready file when the investigation is left', async () => {
+    draw(state, fakeClient({ createExport: () => ok(RECORD) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    await settle();
+    const id = state.investigation.getState().id;
+    if (id === null) throw new Error('no investigation');
+    act(() => state.forget(id));
+    expect(messages()).toEqual([]);
+  });
+
+  it('keeps a file that expires a month from now ready until then', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-11-01T10:15:00Z') });
+    draw(state, fakeClient({ createExport: () => ok({ ...RECORD, expiresAt: '2026-12-01T10:15:00Z' }) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    await settle();
+    await act(async () => vi.advanceTimersByTimeAsync(29 * 24 * 60 * 60 * 1000));
+    expect(messages()).toEqual(['Export ready · 2 of 2 loaded rowsDownload CSV']);
+    await act(async () => vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000));
+    expect(messages()).toEqual(['This export has expired. Export again to make a new file.']);
+  });
+
+  it('says the export failed, and offers Try again, when the answer holds no file', async () => {
+    const picture: PngExport = { format: 'png', filename: 'x.png', header: { source: 's', exported: '2026-11-27T10:15:00Z', scope: 'current view (partial)', coverage: { shown: 1, notRetrieved: { value: 0, quality: 'exact', scope: 's' }, uncounted: 0 }, masking: 'off', lines: [] } };
+    draw(state, fakeClient({ createExport: () => ok(picture) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    await settle();
+    expect(messages()).toEqual(['Export failed. No file was made.Try again']);
+  });
+
+  it('Export again opens the menu on the tab last exported and sends what is listed now with a new key', async () => {
+    const keys: string[] = [];
+    const download = (): Promise<ApiResult<DownloadedFile>> => Promise.resolve({ ok: false, failure: { code: 'ACCESS_DENIED', message: 'm', retryable: false, traceId: 'tr-2', details: { reason: 'access-changed' } } });
+    const drawn = draw(state, fakeClient({ createExport: (_id, _request, key) => (keys.push(key), ok(RECORD)), downloadExport: download }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    await settle();
+    act(() => state.presentation.setTableColumnsOpen(false));
+    act(() => drawn.banner.view.getState().banner?.actions.find((action) => action.label === 'Export again')?.run());
+    await settle();
+    expect(state.presentation.view.getState().tableColumnsOpen).toBe(true);
+    expect(state.presentation.view.getState().tableTab).toBe('entities');
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it('Export again only opens the menu when Export cannot be used now', async () => {
+    const createExport = vi.fn(() => ok(RECORD));
+    const download = (): Promise<ApiResult<DownloadedFile>> => Promise.resolve({ ok: false, failure: { code: 'ACCESS_DENIED', message: 'm', retryable: false, traceId: 'tr-2', details: { reason: 'access-changed' } } });
+    const banner = createBannerController();
+    const tree = (listed: ListedTable) => (
+      <ClientStateProvider state={state}>
+        <ApiClientProvider client={fakeClient({ createExport, downloadExport: download })}>
+          <BannerProvider controller={banner}>
+            <TableCsvSection listed={listed} />
+            <TableCsvAnnouncer />
+          </BannerProvider>
+        </ApiClientProvider>
+      </ClientStateProvider>
+    );
+    const view = render(tree(LISTED));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    await settle();
+    view.rerender(tree(NO_ROWS));
+    act(() => banner.view.getState().banner?.actions.find((action) => action.label === 'Export again')?.run());
+    await settle();
+    expect(state.presentation.view.getState().tableColumnsOpen).toBe(true);
+    expect(createExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the source-changed banner and drops the file when the source of the export changed', async () => {
+    const download = (): Promise<ApiResult<DownloadedFile>> => Promise.resolve({ ok: false, failure: { code: 'ACCESS_DENIED', message: 'm', retryable: false, traceId: 'tr-4', details: { reason: 'export-source-changed' } } });
+    const drawn = draw(state, fakeClient({ createExport: () => ok(RECORD), downloadExport: download }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    await settle();
+    expect(drawn.banner.view.getState().banner?.headline).toBeTruthy();
+    expect(drawn.banner.view.getState().banner?.actions).toEqual([]);
+    expect(messages()).toEqual([]);
+  });
+});
+
+describe('the table copy and export said aloud', () => {
+  it('says the same confirmation again when the same table is copied again', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+    draw(state, fakeClient());
+    const words = () => screen.getByRole('status').firstElementChild;
+    fireEvent.click(screen.getByRole('button', { name: 'Copy table as CSV' }));
+    await settle();
+    const first = words();
+    await act(async () => vi.advanceTimersByTimeAsync(4000));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy table as CSV' }));
+    await settle();
+    expect(words()?.textContent).toBe(first?.textContent);
+    expect(words()).not.toBe(first);
   });
 });

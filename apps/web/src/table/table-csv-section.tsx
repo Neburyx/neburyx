@@ -16,21 +16,21 @@ export function TableCsvSection({ listed }: { readonly listed: ListedTable | und
   const state = useClientState();
   const shell = useShellDataWhenProvided();
   const role = shell === undefined ? undefined : answeredData(shell.me)?.principal.role;
-  const csv = useTableCsv(listed, { state, client: useApiClient(), banner: useBanner(), sourceName: listed?.sourceName ?? '' });
+  const rows = listed === undefined ? 0 : listed.tab === 'entities' ? listed.entityRows.length : listed.relationshipRows.length;
+  const investigationId = useStoreSelector(state.investigation, (held) => held.id);
+  const blocked: Blocked = { viewer: role === 'viewer', noRows: rows === 0, noInvestigation: investigationId === null };
+  const csv = useTableCsv(listed, { state, client: useApiClient(), banner: useBanner(), sourceName: listed?.sourceName ?? '', blocked: blocked.viewer || blocked.noRows || blocked.noInvestigation });
   const exportRef = useRef<HTMLButtonElement>(null);
   const divider = useRef<HTMLHRElement>(null);
   const before = useRef(csv.csv.exporting.kind);
   const shown = `${csv.csv.copy.kind}:${csv.csv.exporting.kind}`;
-  // in a short window the menu's body scrolls: to its end, as T8c draws it, and then far enough back that the new message and the action that caused it are in view (designer's choice b)
+  // in a short window the menu's body scrolls: to its end, as T8c draws it, and then far enough back that the new message and the action that caused it are in view
   useEffect(() => {
     const actions = divider.current?.nextElementSibling;
     if (shown === 'idle:idle' || !(actions instanceof HTMLElement)) return;
     actions.parentElement?.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
     actions.scrollIntoView?.({ block: 'nearest' });
   }, [shown]);
-  const rows = listed === undefined ? 0 : listed.tab === 'entities' ? listed.entityRows.length : listed.relationshipRows.length;
-  const investigationId = useStoreSelector(state.investigation, (held) => held.id);
-  const blocked: Blocked = { viewer: role === 'viewer', noRows: rows === 0, noInvestigation: investigationId === null };
   // the menu closing ends its messages, except the ready file and the copy confirmation
   useEffect(() => () => closeMessages(tableCsvStore(state)), [state]);
   // a link that went away (Try again pressed, or the ready file expiring) leaves the focus on Export (T8s, rule 4)
@@ -57,7 +57,7 @@ export function TableCsvAnnouncer() {
   const said = useStoreSelector(tableCsvStore(state), (held) => held.said);
   return (
     <p className="visually-hidden" role="status" aria-live="polite">
-      {said.count === 0 ? '' : said.text}
+      <span key={said.count}>{said.count === 0 ? '' : said.text}</span>
     </p>
   );
 }

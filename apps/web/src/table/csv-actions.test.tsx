@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CsvActions, type Blocked, type CopyState, type ExportState } from './csv-actions.js';
 import { CSV_WORDS, tooLargeText } from './csv-words.js';
@@ -82,6 +82,19 @@ describe('the copy and export actions', () => {
     expect(later.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(later);
     expect(waiting.retry).not.toHaveBeenCalled();
+  });
+
+  it('counts the wait the server asks for down once a second, then offers Try again', async () => {
+    vi.useFakeTimers();
+    const calls = draw(IDLE, { kind: 'failed', sentence: CSV_WORDS.rateLimited, traceId: 'tr-2', retry: { kind: 'in', seconds: 3 } });
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByRole('button', { name: 'Try again in 2 s' }).getAttribute('aria-disabled')).toBe('true');
+    for (let tick = 0; tick < 2; tick += 1) await act(async () => vi.advanceTimersByTimeAsync(1000));
+    const now = screen.getByRole('button', { name: 'Try again' });
+    expect(now.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(now);
+    expect(calls.retry).toHaveBeenCalledOnce();
+    vi.useRealTimers();
   });
 
   it('offers no Try again where trying again cannot help, and no trace where the server was not reached', () => {

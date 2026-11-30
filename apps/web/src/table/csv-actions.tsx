@@ -1,4 +1,4 @@
-import { useId, type Ref } from 'react';
+import { useEffect, useId, useState, type Ref } from 'react';
 import { CSV_WORDS, copiedText, exportingText, readyText, traceText, tryAgainIn } from './csv-words.js';
 
 /** Where the copy stands: nothing yet, copied (shown for a few seconds), or refused by the browser. */
@@ -16,7 +16,7 @@ export type ExportState =
   | { readonly kind: 'refused'; readonly sentence: string }
   | { readonly kind: 'failed'; readonly sentence: string; readonly traceId?: string; readonly retry: Retry };
 
-/** Why the actions cannot be used: a Viewer may copy but not export; with no listed row there is nothing to carry. With both, the Viewer's reason is read (designer's choice c). With no investigation yet there is nothing to export from, and Export is unusable without a reason, as the view's Export is. */
+/** Why the actions cannot be used: a Viewer may copy but not export; with no listed row there is nothing to carry. With both, the Viewer's reason is read. With no investigation yet there is nothing to export from, and Export is unusable without a reason, as the view's Export is. */
 export interface Blocked {
   readonly viewer: boolean;
   readonly noRows: boolean;
@@ -46,8 +46,23 @@ function ReadyMessage({ rows, loaded, onDownload }: { readonly rows: number; rea
   );
 }
 
+const SECOND_MS = 1000;
+
+/** The seconds left of the server's wait, counted down once a second; 0 when trying again can help now. */
+function useSecondsLeft(retry: Retry): number {
+  const [left, setLeft] = useState(retry.kind === 'in' ? retry.seconds : 0);
+  useEffect(() => setLeft(retry.kind === 'in' ? retry.seconds : 0), [retry]);
+  useEffect(() => {
+    if (left <= 0) return undefined;
+    const tick = setTimeout(() => setLeft(left - 1), SECOND_MS);
+    return () => clearTimeout(tick);
+  }, [left]);
+  return left;
+}
+
 function FailedMessage({ state, onRetry }: { readonly state: Extract<ExportState, { kind: 'failed' }>; readonly onRetry: () => void }) {
-  const { retry } = state;
+  const left = useSecondsLeft(state.retry);
+  const retry: Retry = state.retry.kind === 'in' && left <= 0 ? { kind: 'now' } : state.retry.kind === 'in' ? { kind: 'in', seconds: left } : state.retry;
   return (
     <div className="table-csv-message" data-tone="failure">
       <p>{state.sentence}</p>

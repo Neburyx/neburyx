@@ -6,6 +6,7 @@ import { keyAfter, newExportKey } from '../exports/export-attempt.js';
 import { showDownloadRefused, showDownloadSourceChanged } from '../exports/refused-banner.js';
 import { saveFile } from '../exports/save-file.js';
 import type { ClientState } from '../state/client-state.js';
+import { exportBlockedOf } from '../state/investigation-state.js';
 import { createStore, useStoreSelector, type Store } from '../state/store.js';
 import type { CopyState, ExportState } from './csv-actions.js';
 import { exportFailureOf } from './csv-failure.js';
@@ -14,13 +15,15 @@ import { tableCopyOf, tableExportRequestOf, type ListedTable } from './table-csv
 
 /** How long the copy confirmation stays, as T8 draws it. */
 const COPIED_FOR_MS = 4000;
+/** The longest delay `setTimeout` keeps; a longer one fires at once. */
+const LONGEST_TIMER_MS = 2_147_483_647;
 
 interface ReadyFile {
   readonly id: string;
   readonly expiresAt: number;
 }
 
-/** The copy and export of the open investigation's table: kept while the menu is closed, so the ready file is offered again when it opens (question 14). */
+/** The copy and export of the open investigation's table: kept while the menu is closed, so the ready file is offered again when it opens. */
 export interface TableCsvState {
   readonly investigationId: string | null;
   readonly copy: CopyState;
@@ -28,16 +31,20 @@ export interface TableCsvState {
   readonly ready: ReadyFile | undefined;
   /** The key the next try sends: a new one for each export the person starts, the same one after an answer that never came. */
   readonly key: string;
+  /** The export in flight, counted so that an answer to one that was dropped or replaced is set aside. */
+  readonly attempt: number;
+  /** Whether the export in flight was asked for masked: the mask switched on drops one that was not. */
+  readonly sentMasked: boolean;
   /** The tab of the last export, which Export again opens. */
   readonly lastTab: TableTab;
   /** Export again was pressed: the menu exports once it is open on that tab. */
   readonly exportOnOpen: boolean;
-  /** What the live region says; the count makes the same words said twice heard twice. */
+  /** What the live region says, and how many times something was said, which the region keys its words by so the same words said again are heard again. */
   readonly said: { readonly text: string; readonly count: number };
 }
 
 const IDLE = { kind: 'idle' } as const;
-const initial = (investigationId: string | null): TableCsvState => ({ investigationId, copy: IDLE, exporting: IDLE, ready: undefined, key: newExportKey(), lastTab: 'entities', exportOnOpen: false, said: { text: '', count: 0 } });
+const initial = (investigationId: string | null): TableCsvState => ({ investigationId, copy: IDLE, exporting: IDLE, ready: undefined, key: newExportKey(), attempt: 0, sentMasked: false, lastTab: 'entities', exportOnOpen: false, said: { text: '', count: 0 } });
 
 const stores = new WeakMap<ClientState, Store<TableCsvState>>();
 
@@ -70,6 +77,8 @@ interface Deps {
   readonly client: ApiClient;
   readonly banner: BannerController;
   readonly sourceName: string;
+  /** Export cannot be used now (a Viewer, no listed row, no investigation): Export again then only opens the menu. */
+  readonly blocked: boolean;
   readonly writeText?: (text: string) => Promise<void>;
   readonly save?: typeof saveFile;
 }
@@ -106,9 +115,10 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     const rows = request.rows.length;
     const loaded = listed.shownRows;
     const key = store.getState().key;
-    update(store, () => ({ exporting: { kind: 'exporting', rows }, ready: undefined, lastTab: listed.tab, exportOnOpen: false }));
+    const attempt = store.getState().attempt + 1;
+    update(store, () => ({ exporting: { kind: 'exporting', rows }, ready: undefined, attempt, sentMasked: request.mask === true, lastTab: listed.tab, exportOnOpen: false }));
     const made = await client.createExport(investigationId, request, key);
-    if (store.getState().investigationId !== investigationId) return;
+    if (store.getState().investigationId !== investigationId || store.getState().attempt !== attempt) return;
     if (!made.ok) {
       update(store, (held) => {
         const failed = exportFailureOf(made.failure, sent, sourceName);
@@ -116,7 +126,10 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
       });
       return;
     }
-    if (!('id' in made.value)) return;
+    if (!('id' in made.value)) {
+      update(store, (held) => ({ exporting: { kind: 'failed', sentence: CSV_WORDS.failed, retry: { kind: 'now' } }, ...say(held, CSV_WORDS.failed) }));
+      return;
+    }
     const ready: ReadyFile = { id: made.value.id, expiresAt: Date.parse(made.value.expiresAt) };
     update(store, (held) => ({ exporting: { kind: 'ready', rows, loaded }, ready, key: newExportKey(), ...say(held, state.presentation.view.getState().tableColumnsOpen ? readyText(rows, loaded) : CSV_WORDS.readyClosed) }));
   }, [listed, state, store, client, sourceName]);
@@ -160,35 +173,47 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     update(store, (held) => ({ exporting: exportFailureOf(failure, { tab: held.lastTab, entities: 0, relationships: 0, aggregated: 0, supportingRelationships: 0, supportingAggregates: 0, computed: [] }, sourceName) }));
   }, [store, client, save, banner, exportAgain, sourceName]);
 
-  // Export again opened the menu: export what is listed now, once
+  // Export again opened the menu: export what is listed now, once, unless Export cannot be used now
   useEffect(() => {
-    if (menuOpen && csv.exportOnOpen && listed !== undefined && listed.tab === csv.lastTab) startExport();
-  }, [menuOpen, csv.exportOnOpen, csv.lastTab, listed, startExport]);
+    if (!menuOpen || !csv.exportOnOpen || listed === undefined || listed.tab !== csv.lastTab) return;
+    if (deps.blocked) update(store, () => ({ exportOnOpen: false }));
+    else startExport();
+  }, [menuOpen, csv.exportOnOpen, csv.lastTab, listed, startExport, deps.blocked, store]);
 
   return { csv, copy, startExport, retry: send, download };
 }
 
-/** Keeps the store true to the investigation: another investigation starts afresh, the mask switched on drops a file that may be less masked than the table (G8), and a file that expires says so. */
+/** Keeps the store true to the investigation: another investigation starts afresh, a changed source drops the ready file, the mask switched on drops a file (or an export in flight) that may be less masked than the table, and a file that expires says so. */
 export function useTableCsvLifecycle(state: ClientState, now: () => number = Date.now): void {
   const store = tableCsvStore(state);
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
   const masked = useStoreSelector(state.mask, (held) => held);
+  const sourceChanged = useStoreSelector(state.investigation, (held) => exportBlockedOf(held.record));
   const ready = useStoreSelector(store, (held) => held.ready);
   useEffect(() => {
     if (store.getState().investigationId !== investigationId) store.setState(initial(investigationId));
   }, [store, investigationId]);
   useEffect(() => {
-    if (masked) update(store, (held) => (held.ready === undefined && held.exporting.kind !== 'expired' ? {} : { exporting: IDLE, ready: undefined }));
+    if (!masked) return;
+    update(store, (held) => {
+      const unmaskedInFlight = held.exporting.kind === 'exporting' && !held.sentMasked;
+      return held.ready === undefined && held.exporting.kind !== 'expired' && !unmaskedInFlight ? {} : { exporting: IDLE, ready: undefined, attempt: held.attempt + 1 };
+    });
   }, [store, masked]);
+  useEffect(() => {
+    if (sourceChanged) update(store, (held) => ({ exporting: IDLE, ready: undefined, attempt: held.attempt + 1 }));
+  }, [store, sourceChanged]);
   useEffect(() => {
     if (ready === undefined) return undefined;
     const expire = (): void => update(store, (held) => (held.ready === ready ? { exporting: { kind: 'expired' }, ready: undefined } : {}));
-    const left = ready.expiresAt - now();
-    if (left <= 0) {
-      expire();
-      return undefined;
-    }
-    const timer = setTimeout(expire, left);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // a timer longer than the longest one a browser keeps fires at once, so a long wait is taken in turns
+    const wait = (): void => {
+      const left = ready.expiresAt - now();
+      if (left <= 0) expire();
+      else timer = setTimeout(wait, Math.min(left, LONGEST_TIMER_MS));
+    };
+    wait();
     return () => clearTimeout(timer);
   }, [store, ready, now]);
 }
