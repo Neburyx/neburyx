@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Page, Request } from '@playwright/test';
 
 /** What a recorded request is, by its route in the API contract (`packages/contracts/openapi.json`). */
-export type RequestClass = 'source read' | 'profile read' | 'draft write' | 'other';
+type RequestClass = 'source read' | 'profile read' | 'draft write' | 'other';
 
 export interface Recorded {
   readonly method: string;
