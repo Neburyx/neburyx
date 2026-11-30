@@ -82,12 +82,11 @@ export async function expectOneSet(page: Page, expected: { readonly entities: re
     await tab(page, name).click();
     const sets = await tableSets(page);
     expectSameKeys(sets.listed, keys, `${what}: the ${name} tab, listed`);
-    // with no table narrowing every listed row is a line, and the lines drawn are the window's, which the page's rows must match
+    // with no table grouping or narrowing every listed row is a line and a drawn row (drawn is every unfolded row, not the window), and carried follows drawn
     expectSameKeys(sets.lines, sets.listed, `${what}: the ${name} tab, lines`, true);
-    const { start, end, kept } = sets.window;
-    const inWindow = sets.lines.slice(start, end);
-    expectSameKeys(sets.drawn, kept === undefined ? inWindow : kept < start ? [sets.lines[kept] ?? '', ...inWindow] : [...inWindow, sets.lines[kept] ?? ''], `${what}: the ${name} tab, drawn`, true);
+    expectSameKeys(sets.drawn, sets.listed, `${what}: the ${name} tab, drawn`, true);
     expectSameKeys(sets.carried, sets.drawn, `${what}: the ${name} tab, carried against drawn`, true);
+    // the rows in the page are the window's lines
     await expectWindowAgrees(page, sets);
   }
   await tab(page, 'Entities').click();
