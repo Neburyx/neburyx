@@ -23,10 +23,11 @@ const exportAction = (page: Page): Locator => menu(page).getByRole('button', { n
 const patterns = (page: Page): Locator => page.getByRole('complementary', { name: 'Patterns' });
 
 /** Opens the personal entity of the pack and adds the pack's ring around it from its built-in pattern, so the table lists several entities and relationships. */
-async function ringOn(page: Page, pack: Pack): Promise<void> {
+async function ringOn(page: Page, pack: Pack, options: { readonly maskFirst?: boolean } = {}): Promise<void> {
   await page.request.post(`${pack.origin}/__support/reset`);
   await page.goto(`${pack.origin}/${pack.source}/entity/${pack.type}/${PERSONAL}`);
   await expect(page).toHaveURL(/\/explore\/[0-9a-f-]{36}$/);
+  if (options.maskFirst === true) await maskOn(page);
   await page.getByRole('button', { name: 'Patterns', exact: true }).click();
   await patterns(page).getByRole('button', { name: pack.pattern, exact: true }).click();
   await patterns(page).getByLabel(pack.start).selectOption({ index: 1 });
@@ -70,6 +71,19 @@ async function exported(page: Page): Promise<{ readonly file: string; readonly r
 
 /** The file's table: its header lines (each a `# ` cell) and byte order mark left off, so it reads as the copy does. */
 const tableOf = (file: string): string => `${file.replace(/^﻿/, '').split('\r\n').filter((line) => !line.startsWith('"# ')).join('\r\n')}`;
+/** The cells of a CSV line, unquoted. */
+const cellsOf = (line: string): string[] => [...line.matchAll(/"((?:[^"]|"")*)"|([^,]+)/g)].map((match) => (match[1] ?? match[2] ?? '').replaceAll('""', '"'));
+/** The column of the CSV under a heading, in its row order. */
+const csvColumn = (csv: string, heading: string): string[] => {
+  const [head = '', ...rows] = csv.trimEnd().split('\r\n');
+  const at = cellsOf(head).indexOf(heading);
+  return rows.map((line) => cellsOf(line)[at] ?? '');
+};
+/** The drawn cells of a column, in the order the table draws its rows. */
+async function drawnColumn(page: Page, heading: string): Promise<string[]> {
+  const index = await grid(page).locator('[role="columnheader"]').filter({ has: page.getByRole('button', { name: heading, exact: true }) }).getAttribute('aria-colindex');
+  return (await grid(page).locator(`[role="gridcell"][aria-colindex="${index}"], [role="rowheader"][aria-colindex="${index}"]`).allTextContents()).map((text) => text.trim());
+}
 const firstCells = (csv: string): string[] => csv.trimEnd().split('\r\n').slice(1).map((line) => /^"((?:[^"]|"")*)"/.exec(line)?.[1]?.replaceAll('""', '"') ?? '');
 
 async function maskOn(page: Page): Promise<void> {
@@ -126,6 +140,10 @@ for (const pack of PACKS) {
       const clipboard = await copied(page);
       expect(clipboard.trimEnd().split('\r\n')).toHaveLength(names.length + 1);
       expect(clipboard).toContain(NAME);
+      // the rows go in the order drawn: each From and To as the table draws it, row by row
+      expect(csvColumn(clipboard, 'From')).toEqual(await drawnColumn(page, 'From'));
+      expect(csvColumn(clipboard, 'To')).toEqual(await drawnColumn(page, 'To'));
+      expect(csvColumn(clipboard, 'Relationship')).toEqual(names);
       const { file } = await exported(page);
       expect(tableOf(file)).toBe(clipboard);
       expect(file).toContain(`"# table: Relationships · ${names.length} rows"`);
@@ -143,6 +161,69 @@ for (const pack of PACKS) {
       expect(tableOf(file)).toBe(clipboard);
       expect(file).not.toContain(NAME);
       expect(file).toMatch(/"# masking: (on|\d+ critical fields masked)/);
+    });
+
+    test('with the mask on, copies and exports the relationships with the masked name at their ends and never the name itself', async ({ page }) => {
+      // the mask goes on before the ring is added, so the relationships come masked rather than read again
+      await ringOn(page, pack, { maskFirst: true });
+      await drawer(page).getByRole('tab', { name: /^Relationships/ }).click();
+      await expect(grid(page).getByText(MASKED_NAME).first()).toBeVisible();
+      const clipboard = await copied(page);
+      expect(clipboard).toContain(MASKED_NAME);
+      expect(clipboard).not.toContain(NAME);
+      expect(csvColumn(clipboard, 'From')).toEqual(await drawnColumn(page, 'From'));
+      const { file, request } = await exported(page);
+      expect(JSON.parse(request)).toMatchObject({ kind: 'table-csv', tab: 'relationships', mask: true });
+      expect(tableOf(file)).toBe(clipboard);
+      expect(file).not.toContain(NAME);
+    });
+
+    test('refuses a table too large to export in amber, offering no file and no Try again', async ({ page }) => {
+      await ringOn(page, pack);
+      await page.request.post(`${pack.origin}/__support/export-mode`, { data: { mode: 'large' } });
+      try {
+        await openMenu(page);
+        await exportAction(page).click();
+        const message = menu(page).locator('.table-csv-message');
+        await expect(message).toHaveAttribute('data-tone', 'caution');
+        await expect(message).toHaveText(/^Too large to export: \d+ entities listed, the limit is 300\. Filter the table or hide items, then export again\.$/);
+        await expect(menu(page).getByRole('button', { name: /Download CSV|Try again/ })).toHaveCount(0);
+      } finally {
+        await page.request.post(`${pack.origin}/__support/export-mode`, { data: { mode: 'ok' } });
+      }
+    });
+
+    test('keeps both actions in the Tab order with no listed row, each reading why, and sends nothing', async ({ page }) => {
+      await ringOn(page, pack);
+      await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill('no row holds this');
+      await openMenu(page);
+      let sent = 0;
+      page.on('request', (request) => void (request.method() === 'POST' && request.url().includes('/exports') ? (sent += 1) : undefined));
+      for (const action of [copyAction(page), exportAction(page)]) {
+        await expect(action).toHaveAttribute('aria-disabled', 'true');
+        await expect(action).toHaveAccessibleDescription('No rows are listed.');
+        // a marked action still takes a press, which does nothing
+        await action.click({ force: true });
+      }
+      expect(sent).toBe(0);
+      await menu(page).getByRole('radio', { checked: true }).focus();
+      await page.keyboard.press('Tab');
+      await expect(copyAction(page)).toBeFocused();
+    });
+
+    test('lets a Viewer copy but not export, reading why', async ({ page }) => {
+      await page.route('**/v1/me', async (route) => {
+        const answered = await route.fetch();
+        const body = await answered.json();
+        await route.fulfill({ response: answered, json: { ...body, principal: { ...body.principal, role: 'viewer' } } });
+      });
+      await ringOn(page, pack);
+      await openMenu(page);
+      await expect(exportAction(page)).toHaveAttribute('aria-disabled', 'true');
+      await expect(exportAction(page)).toHaveAccessibleDescription('A Viewer cannot export.');
+      await expect(copyAction(page)).not.toHaveAttribute('aria-disabled', 'true');
+      const clipboard = await copied(page);
+      expect(clipboard.trimEnd().split('\r\n').length).toBeGreaterThan(1);
     });
   });
 }
