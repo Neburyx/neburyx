@@ -4,6 +4,7 @@ import { BENCHMARK, NARROW, ONLY_1280, patternOf, WIDE, WIDTH_DEPENDENT } from '
 const UX_PORT = 4173;
 const PRODUCTION_PORT = 4174;
 const TWO_SOURCES_PORT = 4175;
+const INSURANCE_PORT = 4176;
 const serve = (folder: string, port: number, mode = '') => ({
   command: `node src/serve.ts ${folder} ${port} ${mode}`.trim(),
   url: `http://127.0.0.1:${port}/healthz`,
@@ -33,5 +34,5 @@ export default defineConfig({
     // alone and last, so nothing else runs while a measurement is taken
     { name: BENCHMARK, testMatch: /benchmark/, dependencies: [WIDE, NARROW], use: { viewport: { width: 1280, height: 720 } } },
   ],
-  webServer: [serve('../../apps/web/dist-ux', UX_PORT), serve('../../apps/web/dist', PRODUCTION_PORT), serve('../../apps/web/dist-ux', TWO_SOURCES_PORT, 'two-sources')],
+  webServer: [serve('../../apps/web/dist-ux', UX_PORT), serve('../../apps/web/dist', PRODUCTION_PORT), serve('../../apps/web/dist-ux', TWO_SOURCES_PORT, 'two-sources'), serve('../../apps/web/dist-ux', INSURANCE_PORT, 'insurance')],
 });

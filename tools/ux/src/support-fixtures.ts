@@ -1,0 +1,163 @@
+import { sourceProfileSchema, type GraphEdge, type GraphNode, type GraphProperty, type SourceProfile } from '@neburyx/contracts';
+
+/**
+ * The named states the table checks start from, made from the served profile so that every name comes from the pack: T1 every property kind with empty, personal, decimal and
+ * very large values; T2 relationships observed just before, on and just after a time window's edge; T3 enough members of each type for the canvas's Group action, several
+ * relationships between two types (a merged line) and one between two entities of one type where the profile maps one (wholly inside a card); T4 aggregate and rule-derived
+ * relationships beside stored ones; T5 a relationship whose one end is not loaded; T6 T1 with the units of one property disagreeing between two types (a profile in which no
+ * two types list one property has no such pair, and its T6 is T1).
+ */
+export const FIXTURE_NAMES = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'] as const;
+export type FixtureName = (typeof FIXTURE_NAMES)[number];
+export const isFixtureName = (name: unknown): name is FixtureName => typeof name === 'string' && (FIXTURE_NAMES as readonly string[]).includes(name);
+
+export interface Fixture {
+  readonly name: FixtureName;
+  /** The profile served while the fixture holds: the source's own, but for T6. */
+  readonly profile: SourceProfile;
+  readonly nodes: readonly GraphNode[];
+  readonly edges: readonly GraphEdge[];
+  /** The entities the draft loads: every node but the end T5 leaves out. */
+  readonly loadedNodes: readonly GraphNode[];
+}
+
+/** The edge of a time window T2 tests: relationships are observed a millisecond before it, on it and a millisecond after it. */
+export const WINDOW_EDGE = '2026-10-05T00:00:00.000Z';
+const ENTITIES_PER_TYPE = 3;
+const PERSONAL_NAMES = ['Ana Silva', 'Ben Okafor', 'Chen Liu'];
+const MASK = '•••';
+
+type Kind = 'text' | 'number' | 'date' | 'dateTime' | 'boolean';
+const ROTATION: readonly Kind[] = ['text', 'number', 'date', 'dateTime', 'boolean'];
+
+/** What a value of a kind is for each of the three entities of a type: the third has none for most kinds, so a column holds an empty cell. */
+const VALUES: Readonly<Record<Kind, readonly (unknown | undefined)[]>> = {
+  text: ['alpha', 'Beta', undefined],
+  // a decimal, an integer beyond 2^53 sent as decimal text, and zero
+  number: [1250.5, '9007199254740993', 0],
+  date: ['2026-10-01', '2026-10-03', undefined],
+  dateTime: ['2026-10-01T09:40:00.000Z', '2026-10-03T18:05:30.000Z', undefined],
+  boolean: [true, false, undefined],
+};
+
+const isKind = (declared: string | undefined): declared is Kind => declared === 'number' || declared === 'boolean' || declared === 'date' || declared === 'dateTime' || declared === 'text';
+
+/** The kind of each property of each type: the declared one, else the next of the rotation, counted over the whole fixture so every kind occurs; one kind per property and type. */
+function kindsOf(keysByType: readonly { readonly type: string; readonly keys: readonly string[]; readonly declared: Readonly<Record<string, string>> | undefined; readonly personal: readonly string[] }[]): ReadonlyMap<string, ReadonlyMap<string, Kind>> {
+  let next = 0;
+  return new Map(
+    keysByType.map(({ type, keys, declared, personal }) => [
+      type,
+      new Map(
+        keys.filter((key) => !personal.includes(key)).map((key): [string, Kind] => {
+          const given = declared?.[key];
+          if (isKind(given)) return [key, given];
+          const kind = ROTATION[next % ROTATION.length] ?? 'text';
+          next += 1;
+          return [key, kind];
+        }),
+      ),
+    ]),
+  );
+}
+
+function properties(keys: readonly string[], kinds: ReadonlyMap<string, Kind> | undefined, personal: readonly string[], index: number, mask: boolean): GraphProperty[] {
+  return keys.flatMap((key): GraphProperty[] => {
+    if (personal.includes(key)) {
+      const name = PERSONAL_NAMES[index] ?? 'Ana Silva';
+      return [mask ? { key, value: MASK, dataClass: 'name', masked: true, maskedBy: 'request' } : { key, value: name, dataClass: 'name', masked: false }];
+    }
+    const kind = kinds?.get(key) ?? 'text';
+    const value = VALUES[kind][index];
+    return value === undefined ? [] : [{ key, value, dataClass: kind, masked: false }];
+  });
+}
+
+type Row = SourceProfile['relationshipTypes'][number];
+
+const storedRows = (profile: SourceProfile): readonly Row[] => profile.relationshipTypes.filter((row) => !row.aggregate && row.stableIdProperty !== null && row.from !== row.to);
+
+/** The fixture of a name for a source's profile, its entities read under the mask or not. */
+export function makeFixture(name: FixtureName, sourceId: string, given: unknown, mask: boolean): Fixture {
+  const base = sourceProfileSchema.parse(given);
+  const profile = name === 'T6' ? disagreeingUnits(base) : base;
+  // a second stored type where the pack maps one, else an aggregated one, so the set holds two relationship types
+  const [first, storedSecond] = storedRows(profile);
+  const second = storedSecond ?? profile.relationshipTypes.find((row) => row.aggregate && row.from !== row.to && row.type !== first?.type);
+  const types = [...new Set([first?.from, first?.to, second?.from, second?.to].filter((type): type is string => type !== undefined))];
+  const typeOf = new Map(profile.entityTypes.map((entry) => [entry.type, entry]));
+  const kinds = kindsOf(types.map((type) => ({ type, keys: typeOf.get(type)?.properties ?? [], declared: typeOf.get(type)?.filterKinds, personal: typeOf.get(type)?.pii ?? [] })));
+  const nodes = types.flatMap((type) =>
+    Array.from({ length: ENTITIES_PER_TYPE }, (_, index): GraphNode => {
+      const entry = typeOf.get(type);
+      const stableId = `${name.toLowerCase()}-${index + 1}`;
+      return {
+        ref: { sourceId, entityType: type, stableId },
+        display: { title: `${entry?.displayName ?? type} ${stableId}`, type },
+        properties: properties(entry?.properties ?? [], kinds.get(type), entry?.pii ?? [], index, mask),
+        qualityFlags: [],
+        provenanceRefs: [],
+        authorization: { canInspect: true, canExport: true },
+      };
+    }),
+  );
+  const ref = (type: string, index: number) => ({ sourceId, entityType: type, stableId: `${name.toLowerCase()}-${index}` });
+  const stored = (row: Row, from: number, to: number, at: number, observedAt?: string): GraphEdge => {
+    const observed = observedAt ?? `2026-10-0${(at % 5) + 1}T12:00:00.000Z`;
+    const keys = row.properties.filter((key) => key !== row.stableIdProperty && key !== row.observedAt);
+    return {
+      ref: { sourceId, type: row.type, from: row.from, to: row.to, stableId: `${name.toLowerCase()}-${row.type.toLowerCase()}-${at}` },
+      from: ref(row.from, from),
+      to: ref(row.to, to),
+      type: row.type,
+      direction: 'from-to',
+      semantics: 'stored',
+      properties: [...(row.stableIdProperty === null ? [] : [{ key: row.stableIdProperty, value: `${name}-${at}`, dataClass: 'text' as const, masked: false }]), ...(row.observedAt === null ? [] : [{ key: row.observedAt, value: observed, dataClass: 'dateTime' as const, masked: false }]), ...properties(keys, kindsOf([{ type: row.type, keys, declared: row.filterKinds, personal: [] }]).get(row.type), [], at % ENTITIES_PER_TYPE, mask)],
+      evidenceRefs: [],
+      observedAt: observed,
+      qualityFlags: [],
+    };
+  };
+  const edges: GraphEdge[] = [];
+  if (first !== undefined) {
+    const times = name === 'T2' ? [Date.parse(WINDOW_EDGE) - 1, Date.parse(WINDOW_EDGE), Date.parse(WINDOW_EDGE) + 1].map((time) => new Date(time).toISOString()) : [];
+    // several between the same two types: drawn as one merged line when both are collapsed
+    edges.push(stored(first, 1, 1, 1, times[0]), stored(first, 2, 1, 2, times[1]), stored(first, 3, 2, 3, times[2]));
+  }
+  const aggregated = (row: Row, from: number, to: number): GraphEdge => ({ ref: { sourceId, aggregate: { type: row.type, from: ref(row.from, from), to: ref(row.to, to) } }, memberCount: { value: 3, quality: 'exact', scope: 'members' }, from: ref(row.from, from), to: ref(row.to, to), type: row.type, direction: 'from-to', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] });
+  if (second !== undefined) edges.push(...(second.aggregate ? [aggregated(second, 1, 1), aggregated(second, 2, 2)] : [stored(second, 1, 1, 4), stored(second, 2, 2, 5)]));
+  if (name === 'T3') {
+    const inside = profile.relationshipTypes.find((row) => row.from === row.to && types.includes(row.from) && !row.aggregate && row.stableIdProperty !== null);
+    if (inside !== undefined) edges.push(stored(inside, 1, 2, 6));
+  }
+  // one relationship per reference: an aggregate T4 adds may be one the set holds already
+  if (name === 'T4') edges.push(...sourceOnly(profile, sourceId, name, types).filter((added) => !edges.some((held) => JSON.stringify(held.ref) === JSON.stringify(added.ref))));
+  // T5 leaves out the end of the last relationship: it is loaded, but cannot be drawn
+  const lastEnd = name === 'T5' ? edges.at(-1)?.to : undefined;
+  const loadedNodes = lastEnd === undefined ? nodes : nodes.filter((node) => !(node.ref.entityType === lastEnd.entityType && node.ref.stableId === lastEnd.stableId));
+  return { name, profile, nodes, edges, loadedNodes };
+}
+
+/** An aggregate relationship between two loaded entities of a row the profile aggregates, and a rule-derived one of the profile's first rule, where they fit the loaded types. */
+function sourceOnly(profile: SourceProfile, sourceId: string, name: FixtureName, types: readonly string[]): GraphEdge[] {
+  const end = (type: string, index: number) => ({ sourceId, entityType: type, stableId: `${name.toLowerCase()}-${index}` });
+  const aggregate = profile.relationshipTypes.find((row) => row.aggregate && types.includes(row.from) && types.includes(row.to));
+  const rule = profile.derivedRules.find((entry) => types.includes(entry.from) && types.includes(entry.to));
+  return [
+    ...(aggregate === undefined ? [] : [{ ref: { sourceId, aggregate: { type: aggregate.type, from: end(aggregate.from, 1), to: end(aggregate.to, aggregate.from === aggregate.to ? 2 : 1) } }, memberCount: { value: 4, quality: 'exact' as const, scope: 'members' }, from: end(aggregate.from, 1), to: end(aggregate.to, aggregate.from === aggregate.to ? 2 : 1), type: aggregate.type, direction: 'from-to' as const, semantics: 'stored' as const, properties: [], evidenceRefs: [], qualityFlags: [] }]),
+    ...(rule === undefined ? [] : [{ ref: { sourceId, derived: { ruleId: rule.id, from: end(rule.from, 1), to: end(rule.to, rule.from === rule.to ? 3 : 1) } }, from: end(rule.from, 1), to: end(rule.to, rule.from === rule.to ? 3 : 1), type: rule.id, direction: 'from-to' as const, semantics: 'derived' as const, derivation: { ruleId: rule.id, ruleVersion: rule.ruleVersion, supportingEdgeRefs: [] }, properties: [], evidenceRefs: [], qualityFlags: [] }]),
+  ];
+}
+
+/** The profile with the first property two types both list given a different unit by each, labelled the same. */
+function disagreeingUnits(profile: SourceProfile): SourceProfile {
+  const listed = new Map<string, string[]>();
+  for (const entry of profile.entityTypes) for (const key of entry.properties) listed.set(key, [...(listed.get(key) ?? []), entry.type]);
+  const shared = [...listed].find(([, types]) => types.length >= 2);
+  if (shared === undefined) return profile;
+  const [key, [one, other]] = shared as [string, [string, string]];
+  return {
+    ...profile,
+    entityTypes: profile.entityTypes.map((entry) => (entry.type === one || entry.type === other ? { ...entry, propertyDisplay: { ...entry.propertyDisplay, [key]: { label: key, unit: entry.type === one ? 'u1' : 'u2' } }, filterKinds: { ...entry.filterKinds, [key]: 'number' } } : entry)),
+  };
+}

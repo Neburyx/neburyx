@@ -11,3 +11,5 @@ writeFileSync(fileURLToPath(new URL('../fixtures/profile.json', import.meta.url)
 // The presets of the insurance pack, which the second source of the support server declares.
 const insurance = buildSourceProfile(parseMapping(readFileSync(`${root}domain-packs/insurance-claims/neburyx.yaml`, 'utf8'), 'neburyx.yaml').sources[0]);
 writeFileSync(fileURLToPath(new URL('../fixtures/presets-insurance.json', import.meta.url)), `${JSON.stringify(insurance.presets, null, 2)}\n`);
+// The whole insurance profile, which the fourth support server serves as its own source.
+writeFileSync(fileURLToPath(new URL('../fixtures/profile-insurance.json', import.meta.url)), `${JSON.stringify(insurance, null, 2)}\n`);

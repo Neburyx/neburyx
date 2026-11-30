@@ -6,6 +6,7 @@ import { createPatterns } from './support-patterns.ts';
 import { previewPattern, runPattern } from './support-pattern-runs.ts';
 import { createSavedPatterns } from './support-saved-patterns.ts';
 import { createServed, type Served } from './support-served.ts';
+import { isFixtureName, makeFixture, type Fixture, type FixtureName } from './support-fixtures.ts';
 import { tableFileOf } from './support-table-export.ts';
 import { exportRequestSchema, sourceProfileSchema, IDEMPOTENCY_KEY_PATTERN, deleteViewRequestSchema, restoreInvestigationRequestSchema, DEFAULT_INVESTIGATION_LIST_LIMIT, DEFAULT_VIEW_PAGE, MAX_INVESTIGATION_LIST_LIMIT, MAX_VIEW_PAGE, viewListQuerySchema, parseEdgeRefSegment, renameRequestSchema, renameViewRequestSchema, saveViewRequestSchema, statusChangeRequestSchema, investigationListCountsSchema, nodeSchema, investigationListQuerySchema, type Investigation, type LastTest, openInvestigationRequestSchema, SEARCH_GROUP_CAP, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, type SourceSummary, sourceSummaryFieldsSchema, sourceSummarySchema, type SourceTestReport, type EdgeReadRef, valueOfPathSegment } from '@neburyx/contracts';
 
@@ -322,8 +323,54 @@ function countsOf(stored: StoredInvestigation): { nodeCount: number; edgeCount: 
 }
 
 /** The synthetic stand-in for the entity and investigation endpoints: it holds the investigations opened since it started, and an entity named `missing` does not exist. */
-function createInvestigations(options: SupportServerOptions, served: Served) {
+/** The named fixture each source answers from, set by `POST /__support/fixture` and put back by `POST /__support/reset`: while one holds, its entities and relationships are read from it and, for T6, its profile is served. */
+function createFixtureState() {
+  const active = new Map<string, FixtureName>();
+  return {
+    set: (sourceId: string, name: FixtureName): void => void active.set(sourceId, name),
+    clear: (): void => active.clear(),
+    /** The fixture a source answers from now, made under the mask asked for. */
+    of: (sourceId: string, profile: unknown, mask: boolean): Fixture | undefined => {
+      const name = active.get(sourceId);
+      return name === undefined ? undefined : makeFixture(name, sourceId, profile, mask);
+    },
+  };
+}
+type FixtureState = ReturnType<typeof createFixtureState>;
+
+const sameRef = (one: unknown, other: unknown): boolean => JSON.stringify(one) === JSON.stringify(other);
+
+/** A read again answered from a fixture: the entities and relationships it holds, and the rest as missing. */
+function readFixture(fixture: Fixture, served: Served, sourceId: string, refs: readonly { readonly entityType: string; readonly stableId: string }[], given: Readonly<Record<string, unknown>> | undefined, mask: boolean, response: ServerResponse): void {
+  const asked = (field: string): unknown[] => (Array.isArray(given?.[field]) ? (given[field] as unknown[]) : []);
+  const nodes = refs.flatMap((ref) => fixture.nodes.filter((found) => found.ref.entityType === ref.entityType && found.ref.stableId === ref.stableId));
+  const edgeRefs = [...asked('edges'), ...asked('aggregates'), ...asked('derived')];
+  const edges = edgeRefs.flatMap((ref) => fixture.edges.filter((edge) => sameRef(edge.ref, ref)));
+  served.reread(mask, nodes);
+  served.added(mask, [], edges);
+  json(response, 200, {
+    nodes,
+    edges,
+    missing: { entities: refs.filter((ref) => !nodes.some((found) => found.ref.entityType === ref.entityType && found.ref.stableId === ref.stableId)).map((ref) => ({ sourceId, ...ref })), edges: edgeRefs.filter((ref) => !edges.some((edge) => sameRef(edge.ref, ref))) },
+  });
+}
+
+/** A draft that loads a fixture's items as the page saves them. */
+function fixtureDraft(fixture: Fixture): { readonly layout: unknown; readonly queryContext: unknown } {
+  const entry = (ref: { readonly entityType: string; readonly stableId: string }) => ({ t: ref.entityType, id: ref.stableId });
+  const edges = fixture.edges.map((edge) => ({ t: edge.type, from: entry(edge.from), to: entry(edge.to), ...('stableId' in edge.ref ? { id: edge.ref.stableId } : 'derived' in edge.ref ? { ruleId: edge.ref.derived.ruleId } : {}) }));
+  const nodes = fixture.loadedNodes.map((node) => entry(node.ref));
+  return {
+    layout: { schemaVersion: 1, layout: 'force', nodes: nodes.map((node) => ({ ...node, pinned: false, hidden: false, groupId: null })), edges: edges.map((edge) => ({ ...edge, hidden: false })), groups: [] },
+    queryContext: { schemaVersion: 1, loaded: { nodes, edges }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } },
+  };
+}
+
+function createInvestigations(options: SupportServerOptions, served: Served, fixtures: FixtureState) {
   const held = new Map<string, StoredInvestigation>();
+  const profileOf = (sourceId: string): unknown => profilesOf(options).find((profile) => profile.sourceId === sourceId);
+  /** An entity as the source answers it: from the fixture the source answers from, when it holds the entity. */
+  const answered = (sourceId: string, entityType: string, stableId: string, mask = false): unknown => fixtures.of(sourceId, profileOf(sourceId), mask)?.nodes.find((found) => found.ref.entityType === entityType && found.ref.stableId === stableId) ?? node(sourceId, entityType, stableId, mask);
   const exports = new Map<string, { readonly contentType: string; readonly filename: string; readonly body: string }>();
   let exportMode: 'ok' | 'refused' | 'source-changed' | 'failed' | 'large' | 'large-ends' | 'not-found' | 'download-failed' = 'ok';
   /** The investigation as the routes that are not restore see it: a deleted one is not there. */
@@ -340,7 +387,7 @@ function createInvestigations(options: SupportServerOptions, served: Served) {
   return {
     entity(sourceId: string, entityType: string, stableId: string, response: ServerResponse, masked = false): void {
       if (!readable(sourceId) || !exists(sourceId, entityType, stableId)) return json(response, 404, NOT_FOUND);
-      json(response, 200, node(sourceId, entityType, stableId, masked));
+      json(response, 200, answered(sourceId, entityType, stableId, masked));
     },
     read(id: string, response: ServerResponse): void {
       const stored = live(id);
@@ -573,10 +620,30 @@ function createInvestigations(options: SupportServerOptions, served: Served) {
         const ref = typeof entry === 'object' && entry !== null ? Object.fromEntries(Object.entries(entry)) : {};
         return typeof ref['entityType'] === 'string' && typeof ref['stableId'] === 'string' ? [{ entityType: ref['entityType'], stableId: ref['stableId'] }] : [];
       });
+      const mask = given?.['mask'] === true;
+      const fixture = fixtures.of(sourceId, profileOf(sourceId), mask);
+      if (fixture !== undefined) return readFixture(fixture, served, sourceId, refs, given, mask, response);
       const found = refs.filter((ref) => exists(sourceId, ref.entityType, ref.stableId));
-      const nodes = found.map((ref) => node(sourceId, ref.entityType, ref.stableId, given?.['mask'] === true));
-      served.reread(given?.['mask'] === true, nodes);
+      const nodes = found.map((ref) => node(sourceId, ref.entityType, ref.stableId, mask));
+      served.reread(mask, nodes);
       json(response, 200, { nodes, edges: [], missing: { entities: refs.filter((ref) => !found.includes(ref)).map((ref) => ({ sourceId, ...ref })), edges: [] } });
+    },
+    /** Opens a new investigation whose draft loads a named fixture's items, and makes the source answer from that fixture; an unknown name or source changes nothing. */
+    openFixture(body: unknown, response: ServerResponse): void {
+      const given = typeof body === 'object' && body !== null && !Array.isArray(body) ? Object.fromEntries(Object.entries(body)) : undefined;
+      const name = given?.['name'];
+      const sourceId = given?.['sourceId'] ?? options.profile.sourceId;
+      if (!isFixtureName(name) || typeof sourceId !== 'string' || !readable(sourceId)) return json(response, 400, INVALID);
+      const fixture = makeFixture(name, sourceId, profileOf(sourceId), false);
+      const [start] = fixture.loadedNodes;
+      if (start === undefined) return json(response, 400, INVALID);
+      fixtures.set(sourceId, name);
+      served.clear();
+      const at = new Date(Date.UTC(2026, 10, 5, 12)).toISOString();
+      const draft = fixtureDraft(fixture);
+      const stored: StoredInvestigation = { id: randomUUID(), sourceId, title: `Fixture ${name}`, status: 'open', version: 1, caseRef: `REF-${name}`, entityType: start.ref.entityType, stableId: start.ref.stableId, createdAt: at, lastEditedAt: at, draftVersion: 1, draftNotes: null, basedOnViewId: null, views: [], draftLayout: draft.layout, draftQueryContext: draft.queryContext };
+      held.set(stored.id, stored);
+      json(response, 200, { investigationId: stored.id });
     },
     /** The named views the list counts: none until a spec sets them, because nothing in the app saves one. */
     holdNamedViews(body: unknown, response: ServerResponse): void {
@@ -691,11 +758,11 @@ function createInvestigations(options: SupportServerOptions, served: Served) {
       if (typesOf.get(sourceId)?.has(entityType) !== true) return json(response, 400, INVALID);
       if (!exists(sourceId, entityType, stableId)) return json(response, 404, NOT_FOUND);
       const existing = caseRef === null ? undefined : [...held.values()].find((stored) => stored.sourceId === sourceId && stored.caseRef === caseRef && stored.entityType === entityType && stored.stableId === stableId);
-      if (existing !== undefined) return json(response, 200, { investigation: shown(existing), created: false, draft: { version: existing.draftVersion, notes: existing.draftNotes, basedOnViewId: existing.basedOnViewId }, ...(isRepointed(existing.caseRef) ? {} : { entity: node(sourceId, entityType, stableId) }) });
+      if (existing !== undefined) return json(response, 200, { investigation: shown(existing), created: false, draft: { version: existing.draftVersion, notes: existing.draftNotes, basedOnViewId: existing.basedOnViewId }, ...(isRepointed(existing.caseRef) ? {} : { entity: answered(sourceId, entityType, stableId) }) });
       const createdAt = new Date().toISOString();
       const stored: StoredInvestigation = { id: randomUUID(), sourceId, title: `${entityType} ${stableId}`, status: 'open', version: 1, caseRef, entityType, stableId, createdAt, lastEditedAt: createdAt, draftVersion: 1, draftNotes: null, basedOnViewId: null, views: [] };
       held.set(stored.id, stored);
-      const opened = node(sourceId, entityType, stableId, parsed.data.mask === true);
+      const opened = answered(sourceId, entityType, stableId, parsed.data.mask === true);
       // a new investigation holds only what is answered for it from now on
       served.clear();
       served.added(parsed.data.mask === true, [opened]);
@@ -944,14 +1011,16 @@ function createPreferences() {
   };
 }
 
-function api(path: string, options: SupportServerOptions, response: ServerResponse): void {
+function api(path: string, options: SupportServerOptions, response: ServerResponse, fixtures: FixtureState): void {
   const profiles = profilesOf(options);
   if (path === '/healthz' || path === '/readyz') return json(response, 200, { status: 'ok' });
   if (path === '/v1/me') return json(response, 200, me(profiles.map((profile) => profile.sourceId)));
   if (path === '/v1/ai/status') return json(response, 200, { ask: { available: false }, summary: { available: false }, assistant: { available: false } });
   const profile = profiles.find((candidate) => path === `/v1/sources/${encodeURIComponent(candidate.sourceId)}/profile`);
-  if (profile !== undefined) return json(response, 200, profile);
-  json(response, 404, { error: { code: 'NOT_FOUND' } });
+  // T6 serves its own profile while it holds
+  if (profile === undefined) return json(response, 404, { error: { code: 'NOT_FOUND' } });
+  const fixture = fixtures.of(profile.sourceId, profile, false);
+  json(response, 200, fixture?.name === 'T6' ? fixture.profile : profile);
 }
 
 async function bodyOf(request: IncomingMessage): Promise<unknown> {
@@ -976,7 +1045,8 @@ async function file(root: string, path: string): Promise<{ readonly body: Buffer
 export function createSupportServer(options: SupportServerOptions): Server {
   const root = normalize(options.root);
   const served = createServed();
-  const investigations = createInvestigations(options, served);
+  const fixtures = createFixtureState();
+  const investigations = createInvestigations(options, served, fixtures);
   const search = createSearch(options);
   const sources = createSources(options);
   const patterns = createPatterns(() => profilesOf(options), served);
@@ -1041,6 +1111,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
       if (request.method === 'POST' && path === '/v1/search/entities') return search.run(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/v1/search/entities/more') return search.more(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/__support/seed-investigations') return investigations.seed(await bodyOf(request), response);
+      if (request.method === 'POST' && path === '/__support/fixture') return investigations.openFixture(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/__support/named-views') return investigations.holdNamedViews(await bodyOf(request), response);
       if (request.method === 'POST' && path === '/__support/forget-investigations') {
         investigations.forgetInvestigations();
@@ -1050,6 +1121,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
       if (request.method === 'POST' && path === '/__support/preferences') return preferences.control(await bodyOf(request), response);
       if (request.method === 'POST' && path.startsWith('/__support/')) {
         if (path === '/__support/reset') {
+          fixtures.clear();
           investigations.forgetNamedViews();
           savedPatterns.reset();
           preferences.reset();
@@ -1073,7 +1145,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
         if (kind === 'investigations' && parts.length === 3) return investigations.list(new URL(request.url ?? '/', 'http://localhost').searchParams, response);
         if (kind === 'investigations' && parts.length === 4 && first !== undefined) return investigations.read(first, response);
         if (kind === 'sources' && parts.length === 3) return sources.list(response);
-        return api(path, options, response);
+        return api(path, options, response, fixtures);
       }
       const found = (await file(root, path)) ?? (await file(root, 'index.html'));
       if (found === undefined) return json(response, 404, { error: { code: 'NOT_FOUND' } });

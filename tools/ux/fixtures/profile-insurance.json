@@ -1,0 +1,413 @@
+{
+  "sourceId": "insurance-demo",
+  "synthetic": true,
+  "vocabulary": {
+    "caseRef": "Claim no."
+  },
+  "entityTypes": [
+    {
+      "type": "claim",
+      "label": "Claim",
+      "description": "A request to the insurer for payment after a loss, with a date and a status.",
+      "keyed": false,
+      "stableIdProperty": "claimNumber",
+      "displayName": "Claim",
+      "icon": "folder",
+      "title": "Claim {claimNumber}",
+      "titleUsesPii": false,
+      "keyProperties": [
+        "lossType",
+        "status",
+        "filedOn"
+      ],
+      "stateProperty": "status",
+      "searchable": [
+        "claimNumber"
+      ],
+      "filterable": [
+        "status",
+        "lossType"
+      ],
+      "filterKinds": {
+        "status": "unknown",
+        "lossType": "unknown"
+      },
+      "sortable": [],
+      "pii": [],
+      "properties": [
+        "claimNumber",
+        "status",
+        "lossType",
+        "filedOn"
+      ],
+      "recordLink": "always"
+    },
+    {
+      "type": "policy",
+      "label": "Policy",
+      "description": "The insurance contract under which a claim is made.",
+      "keyed": false,
+      "stableIdProperty": "policyNumber",
+      "displayName": "Policy",
+      "icon": "shield",
+      "title": "Policy {policyNumber}",
+      "titleUsesPii": false,
+      "keyProperties": [
+        "cover",
+        "startedOn"
+      ],
+      "stateProperty": null,
+      "searchable": [
+        "policyNumber"
+      ],
+      "filterable": [
+        "cover"
+      ],
+      "filterKinds": {
+        "cover": "unknown"
+      },
+      "sortable": [],
+      "pii": [],
+      "properties": [
+        "policyNumber",
+        "cover",
+        "startedOn"
+      ],
+      "recordLink": "none"
+    },
+    {
+      "type": "claimant",
+      "label": "Claimant",
+      "description": "A person who makes a claim.",
+      "keyed": false,
+      "stableIdProperty": "claimantId",
+      "displayName": "Claimant",
+      "icon": "person",
+      "title": "{fullName}",
+      "titleUsesPii": true,
+      "keyProperties": [
+        "claimantId"
+      ],
+      "stateProperty": null,
+      "searchable": [
+        "claimantId",
+        "fullName"
+      ],
+      "filterable": [],
+      "filterKinds": {},
+      "sortable": [],
+      "pii": [
+        "fullName",
+        "dateOfBirth"
+      ],
+      "properties": [
+        "claimantId",
+        "fullName",
+        "dateOfBirth"
+      ],
+      "recordLink": "none"
+    },
+    {
+      "type": "vehicle",
+      "label": "Vehicle",
+      "description": "A vehicle that is named in a claim.",
+      "keyed": false,
+      "stableIdProperty": "vin",
+      "displayName": "Vehicle",
+      "icon": "car",
+      "title": "{vin}",
+      "titleUsesPii": false,
+      "keyProperties": [
+        "make",
+        "model",
+        "year"
+      ],
+      "stateProperty": null,
+      "searchable": [
+        "vin"
+      ],
+      "filterable": [
+        "make"
+      ],
+      "filterKinds": {
+        "make": "unknown"
+      },
+      "sortable": [],
+      "pii": [],
+      "properties": [
+        "vin",
+        "make",
+        "model",
+        "year"
+      ],
+      "recordLink": "none"
+    },
+    {
+      "type": "repairer",
+      "label": "Repairer",
+      "description": "A business that repairs vehicles.",
+      "keyed": false,
+      "stableIdProperty": "repairerId",
+      "displayName": "Repairer",
+      "icon": "wrench",
+      "title": "{name}",
+      "titleUsesPii": false,
+      "keyProperties": [
+        "repairerId",
+        "name"
+      ],
+      "stateProperty": null,
+      "searchable": [
+        "repairerId",
+        "name"
+      ],
+      "filterable": [],
+      "filterKinds": {},
+      "sortable": [],
+      "pii": [],
+      "properties": [
+        "repairerId",
+        "name"
+      ],
+      "recordLink": "none"
+    },
+    {
+      "type": "address",
+      "label": "Address",
+      "description": "A street address recorded for a person.",
+      "keyed": false,
+      "stableIdProperty": "addressId",
+      "displayName": "Address",
+      "icon": "house",
+      "title": "{addressId}",
+      "titleUsesPii": false,
+      "keyProperties": [
+        "line1",
+        "city"
+      ],
+      "stateProperty": null,
+      "searchable": [
+        "addressId",
+        "line1"
+      ],
+      "filterable": [],
+      "filterKinds": {},
+      "sortable": [],
+      "pii": [],
+      "properties": [
+        "addressId",
+        "line1",
+        "city"
+      ],
+      "recordLink": "none"
+    },
+    {
+      "type": "phone",
+      "label": "Phone",
+      "description": "A phone number recorded for a person.",
+      "keyed": false,
+      "stableIdProperty": "number",
+      "displayName": "Phone",
+      "icon": "telephone",
+      "title": "{number}",
+      "titleUsesPii": false,
+      "keyProperties": [
+        "number"
+      ],
+      "stateProperty": null,
+      "searchable": [
+        "number"
+      ],
+      "filterable": [],
+      "filterKinds": {},
+      "sortable": [],
+      "pii": [
+        "owner"
+      ],
+      "properties": [
+        "number",
+        "owner"
+      ],
+      "recordLink": "none"
+    }
+  ],
+  "relationshipTypes": [
+    {
+      "type": "UNDER_POLICY",
+      "from": "claim",
+      "to": "policy",
+      "description": "The claim is made under the policy.",
+      "aggregate": true,
+      "observedAt": null,
+      "stableIdProperty": null,
+      "filterable": [],
+      "filterKinds": {},
+      "sortable": [],
+      "evidence": [],
+      "properties": [],
+      "recordLink": false
+    },
+    {
+      "type": "FILED_BY",
+      "from": "claim",
+      "to": "claimant",
+      "description": "The claim was filed by the claimant.",
+      "aggregate": false,
+      "observedAt": "filedAt",
+      "stableIdProperty": "eventId",
+      "filterable": [
+        "channel"
+      ],
+      "filterKinds": {
+        "channel": "unknown"
+      },
+      "sortable": [],
+      "evidence": [
+        "sourceRecordId"
+      ],
+      "properties": [
+        "eventId",
+        "filedAt",
+        "sourceRecordId",
+        "channel"
+      ],
+      "recordLink": true
+    },
+    {
+      "type": "INVOLVES_VEHICLE",
+      "from": "claim",
+      "to": "vehicle",
+      "description": "The claim names the vehicle.",
+      "aggregate": true,
+      "observedAt": null,
+      "stableIdProperty": null,
+      "filterable": [],
+      "filterKinds": {},
+      "sortable": [],
+      "evidence": [],
+      "properties": [],
+      "recordLink": false
+    },
+    {
+      "type": "REPAIRED_BY",
+      "from": "claim",
+      "to": "repairer",
+      "description": "The vehicle was repaired by the repairer.",
+      "aggregate": true,
+      "observedAt": null,
+      "stableIdProperty": null,
+      "filterable": [],
+      "filterKinds": {},
+      "sortable": [],
+      "evidence": [],
+      "properties": [],
+      "recordLink": false
+    },
+    {
+      "type": "LIVES_AT",
+      "from": "claimant",
+      "to": "address",
+      "description": "The claimant has the address recorded.",
+      "aggregate": true,
+      "observedAt": null,
+      "stableIdProperty": null,
+      "filterable": [],
+      "filterKinds": {},
+      "sortable": [],
+      "evidence": [],
+      "properties": [],
+      "recordLink": false
+    },
+    {
+      "type": "REACHED_AT",
+      "from": "claimant",
+      "to": "phone",
+      "description": "The claimant has the phone number recorded.",
+      "aggregate": true,
+      "observedAt": null,
+      "stableIdProperty": null,
+      "filterable": [],
+      "filterKinds": {},
+      "sortable": [],
+      "evidence": [],
+      "properties": [],
+      "recordLink": false
+    }
+  ],
+  "derivedRules": [
+    {
+      "id": "shared-phone",
+      "from": "claimant",
+      "to": "claimant",
+      "via": [
+        "REACHED_AT",
+        "phone",
+        "REACHED_AT"
+      ],
+      "ruleVersion": 1
+    }
+  ],
+  "presets": [
+    {
+      "id": "shared-addresses",
+      "name": "Shared addresses",
+      "template": "shared-attribute",
+      "bind": {
+        "anchor": "claimant",
+        "attribute": "address",
+        "via": "LIVES_AT"
+      },
+      "labels": [
+        {
+          "key": "anchor",
+          "text": "Starting claimant"
+        },
+        {
+          "key": "limit",
+          "text": "Max matching claimants"
+        }
+      ]
+    },
+    {
+      "id": "claimant-claims",
+      "name": "Claims by claimant",
+      "template": "linked-entities",
+      "bind": {
+        "anchor": "claimant",
+        "target": "claim",
+        "via": "FILED_BY"
+      },
+      "labels": [
+        {
+          "key": "anchor",
+          "text": "Starting claimant"
+        },
+        {
+          "key": "limit",
+          "text": "Max claims"
+        }
+      ]
+    }
+  ],
+  "styleRules": [
+    {
+      "id": "claim-under-review",
+      "label": "Claim under review",
+      "appliesTo": "claim",
+      "effect": {
+        "badge": "amber"
+      },
+      "condition": "status = review"
+    },
+    {
+      "id": "denied-claim",
+      "label": "Denied claim",
+      "appliesTo": "claim",
+      "effect": {
+        "color": "red"
+      },
+      "condition": "status = denied"
+    }
+  ],
+  "mappingExcerpt": "entities:\n  - {type: claim, label: Claim, stable_id: claimNumber, title: \"Claim {claimNumber}\", search: [claimNumber], filterable: [status, lossType], display: {icon: folder, key_properties: [lossType, status, filedOn], state_property: status}}\n  - {type: policy, label: Policy, stable_id: policyNumber, title: \"Policy {policyNumber}\", search: [policyNumber], filterable: [cover], display: {icon: shield, key_properties: [cover, startedOn]}}\n  - {type: claimant, label: Claimant, stable_id: claimantId, title: \"{fullName}\", search: [claimantId, fullName], pii: [fullName, dateOfBirth], display: {icon: person}}\n  - {type: vehicle, label: Vehicle, stable_id: vin, search: [vin], filterable: [make], display: {icon: car, key_properties: [make, model, year]}}\n  - {type: repairer, label: Repairer, stable_id: repairerId, title: \"{name}\", search: [repairerId, name], display: {icon: wrench}}\n  - {type: address, label: Address, stable_id: addressId, search: [addressId, line1], display: {icon: house, key_properties: [line1, city]}}\n  - {type: phone, label: Phone, stable_id: number, search: [number], pii: [owner], display: {icon: telephone}}\nrelationships:\n  - {type: UNDER_POLICY, from: claim, to: policy}\n  - {type: FILED_BY, from: claim, to: claimant, stable_id: eventId, observed_at: filedAt, evidence: [sourceRecordId], filterable: [channel]}\n  - {type: INVOLVES_VEHICLE, from: claim, to: vehicle}\n  - {type: REPAIRED_BY, from: claim, to: repairer}\n  - {type: LIVES_AT, from: claimant, to: address}\n  - {type: REACHED_AT, from: claimant, to: phone}\nderived:\n  - {id: shared-phone, from: claimant, to: claimant, via: [REACHED_AT, phone, REACHED_AT], rule_version: 1, stop_list_property: isShared}\npatterns:\n  - {id: shared-addresses, name: Shared addresses, template: shared-attribute, bind: {anchor: claimant, attribute: address, via: LIVES_AT}, labels: {anchor: Starting claimant, limit: Max matching claimants}}\n  - {id: claimant-claims, name: Claims by claimant, template: linked-entities, bind: {anchor: claimant, target: claim, via: FILED_BY}, labels: {anchor: Starting claimant, limit: Max claims}}\n"
+}
