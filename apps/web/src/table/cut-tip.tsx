@@ -13,7 +13,7 @@ interface Spot {
   readonly bottom?: number | undefined;
 }
 
-export const isCut = (text: HTMLElement | null): boolean => text !== null && text.scrollWidth > text.clientWidth;
+const isCut = (text: HTMLElement | null): boolean => text !== null && text.scrollWidth > text.clientWidth;
 
 /** Above `anchor`, at the left edge of `edge`, in the canvas column, since the drawer cuts off what reaches past its top. */
 function aboveSpot(anchor: HTMLElement, edge: HTMLElement): Spot | undefined {

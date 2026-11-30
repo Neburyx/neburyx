@@ -5,6 +5,8 @@ import { summaryWidth, wrapSummaries, type Measure } from './group-wrap.js';
 
 /** A tab's grouping as the table draws it. */
 export interface TableGroups<Row> {
+  /** What the rows are grouped by: the same while the grouping holds, whatever its groups. */
+  readonly id: string;
   readonly groups: readonly RowGroup<Row>[];
   readonly folded: ReadonlySet<string>;
   /** Each group row's summary lines, by the group's key; a group with none takes one line. */
@@ -19,7 +21,7 @@ export interface TableGroups<Row> {
 }
 
 /** One line the table draws: a row, or while grouped a group row or a row of an expanded group. */
-export type TableLine<Row> = { readonly kind: 'row'; readonly key: string; readonly row: Row; readonly group?: undefined } | TreeEntry<Row>;
+type TableLine<Row> = { readonly kind: 'row'; readonly key: string; readonly row: Row; readonly group?: undefined } | TreeEntry<Row>;
 
 export interface TableLines<Row> {
   readonly lines: readonly TableLine<Row>[];
@@ -33,7 +35,7 @@ export interface TableLines<Row> {
 export const drawnSummaries = <Row,>(groups: TableGroups<Row>, key: string): readonly string[] => groups.drawn?.get(key) ?? groups.summaries.get(key) ?? [];
 
 /** How many lines a group row takes: its summary lines beside the name, or, under 1100 px, the name's line and the summary lines under it. */
-export function groupLines<Row>(groups: TableGroups<Row>, key: string): number {
+function groupLines<Row>(groups: TableGroups<Row>, key: string): number {
   const lines = drawnSummaries(groups, key).length;
   return groups.narrow === true ? 1 + lines : Math.max(1, lines);
 }

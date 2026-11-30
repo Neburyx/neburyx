@@ -125,6 +125,19 @@ describe.each(PACKS)('groups as the table filters, sorts, drills, selects and lo
       expect(groupRow(second.label).getAttribute('aria-expanded')).toBe('true');
     });
 
+    it('folds a group opened for the selection again after the drawer was closed while the selection left it', async () => {
+      const { state } = await grouped(compact);
+      fireEvent.click(groupRow(first.label));
+      act(() => state.presentation.select([keys[0] ?? '']));
+      await settle();
+      expect(groupRow(first.label).getAttribute('aria-expanded')).toBe('true');
+      act(() => state.presentation.setTableOpen(false));
+      act(() => state.presentation.select([keys[1] ?? '']));
+      act(() => state.presentation.setTableOpen(true));
+      await settle();
+      expect(groupRow(first.label).getAttribute('aria-expanded')).toBe('false');
+    });
+
     it('leaves a group the person folded or unfolded since as they left it', async () => {
       const { state } = await grouped(compact);
       fireEvent.click(groupRow(first.label));

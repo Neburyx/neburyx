@@ -166,8 +166,9 @@ function GroupCell<Row>({ group, expanded, summaries, narrow, selected, columns 
       </span>
       {summaries.length === 0 ? null : (
         <span className="table-group-lines">
-          {summaries.map((line) => (
-            <span key={line} className="table-group-line">
+          {summaries.map((line, at) => (
+            // two lines may read the same, as two wrapped columns' counts can, so a line is known by its place
+            <span key={at} className="table-group-line">
               {line}
             </span>
           ))}
@@ -183,24 +184,23 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
   const columns = [...shown.flatMap((spec) => every.filter((column) => column.id === spec.id)), inspect];
   const { scrollTop, height, width } = useViewport(scroller, measured);
   // a group row that is gone hands the focus on: to its first row as the grouping is removed, to the first line as it changes
-  const firstRows = useRef<ReadonlyMap<string, string | undefined>>(new Map());
+  // a group row that goes while the grouping holds, as a filter empties it, gives the focus to the nearest line instead, as any line that goes does
+  const before = useRef<{ readonly id: string | undefined; readonly firstRows: ReadonlyMap<string, string | undefined> }>({ id: undefined, firstRows: new Map() });
   useLayoutEffect(() => {
-    firstRows.current = new Map((groups?.groups ?? []).map((group) => [group.key, group.rows[0]?.key]));
+    before.current = { id: groups?.id, firstRows: new Map((groups?.groups ?? []).map((group) => [group.key, group.rows[0]?.key])) };
   });
-  const standIn = (key: string): string | undefined => (!firstRows.current.has(key) ? undefined : groups === undefined ? firstRows.current.get(key) : keys[0]);
+  const standIn = (key: string): string | undefined => {
+    const { id, firstRows } = before.current;
+    if (!firstRows.has(key)) return undefined;
+    if (groups === undefined) return firstRows.get(key);
+    return groups.id === id ? undefined : keys[0];
+  };
   const focus = useGridFocus({ keys, columns: columns.map((column) => column.id), scroller, height, layout, onEmptied, isGroup: (row) => lines[row]?.kind === 'group', standIn });
   const { start, end } = rowWindow(layout, scrollTop, height);
   const showRow = useContext(ShowRowContext);
+  const revealing = useRef(false);
   useLayoutEffect(() => {
-    showRow.current = (key) => {
-      // a row inside a folded group opens its group first, and is then shown by the table drawn again
-      if (!keys.includes(key) && groups?.reveal !== undefined) {
-        let opened = false;
-        flushSync(() => {
-          opened = groups.reveal?.(key) === true;
-        });
-        if (opened) return showRow.current?.(key) ?? null;
-      }
+    const show = (key: string): HTMLElement | null => {
       if (keys.length === 0) return null;
       const index = Math.max(0, keys.indexOf(key));
       flushSync(() => focus.point(index));
@@ -208,6 +208,21 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
       // measured now: what took height from the list is on the page before the list's own size is read again
       if (box !== null) box.scrollTop = scrollShowing(layout, index, box.scrollTop, box.clientHeight || height);
       return focus.grid.current?.querySelector<HTMLElement>(`[data-row="${index}"]`) ?? null;
+    };
+    showRow.current = (key) => {
+      // a row inside a folded group opens its group first, once, and is then shown by the table drawn again; a row its group's opening did not draw is shown as any other
+      if (keys.includes(key) || groups?.reveal === undefined || revealing.current) return show(key);
+      let opened = false;
+      flushSync(() => {
+        opened = groups.reveal?.(key) === true;
+      });
+      if (!opened) return show(key);
+      revealing.current = true;
+      try {
+        return showRow.current?.(key) ?? null;
+      } finally {
+        revealing.current = false;
+      }
     };
   });
   // a change of density moves every line, as a change of width moves the lines after a group row whose summaries wrap again, so the scroll is carried over and the focused line kept in view

@@ -9,7 +9,7 @@ describe('the table grouping of the presentation state', () => {
     const presentation = store();
     const before = presentation.view.getState();
     presentation.setTableGrouping('entities', TYPE);
-    expect(presentation.view.getState().tableGrouping.entities).toEqual({ grouping: TYPE, folded: new Set() });
+    expect(presentation.view.getState().tableGrouping.entities).toEqual({ grouping: TYPE, folded: new Set(), opened: new Set() });
     expect(presentation.view.getState().tableGrouping.relationships).toBeUndefined();
     expect({ ...presentation.view.getState(), tableGrouping: before.tableGrouping }).toEqual(before);
   });
@@ -28,6 +28,17 @@ describe('the table grouping of the presentation state', () => {
     presentation.setTableGrouping('entities', undefined);
     presentation.setTableGrouping('entities', { by: 'property', column: 'property:status', name: 'status' });
     expect(presentation.view.getState().tableGrouping.entities?.folded).toEqual(new Set());
+  });
+
+  it('remembers a group opened for a selection until it is folded or unfolded again, by anyone', () => {
+    const presentation = store();
+    presentation.setTableGrouping('entities', TYPE);
+    presentation.setTableGroupFolded('entities', 'group:value:type:a', true);
+    presentation.setTableGroupFolded('entities', 'group:value:type:a', false, true);
+    expect(presentation.view.getState().tableGrouping.entities?.opened).toEqual(new Set(['group:value:type:a']));
+    expect(presentation.view.getState().tableGrouping.entities?.folded).toEqual(new Set());
+    presentation.setTableGroupFolded('entities', 'group:value:type:a', false);
+    expect(presentation.view.getState().tableGrouping.entities?.opened).toEqual(new Set());
   });
 
   it('folds nothing on a tab with no grouping', () => {

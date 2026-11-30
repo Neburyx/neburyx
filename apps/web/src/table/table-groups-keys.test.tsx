@@ -2,6 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { PACKS, packNode, packOf } from './table-kit.js';
 import { open, settle, tableWorkspace } from './table-workspace-kit.js';
+import { NO_NARROWING, withSearch } from './filter-model.js';
 
 const tree = (): HTMLElement => screen.getByRole('treegrid');
 const lines = (): HTMLElement[] => within(tree()).getAllByRole('row').slice(1);
@@ -131,6 +132,14 @@ describe.each(PACKS)('a grouped table by keyboard and screen reader over the %s 
     act(() => state.presentation.setTableGrouping('entities', { by: 'property', column: `property:${first.keys[0] ?? ''}`, name: first.keys[0] ?? '' }));
     await settle();
     expect(document.activeElement).toBe(lines()[0]);
+  });
+
+  it('gives the focus on a group row a filter empties to the nearest line, not the first, while the grouping holds', async () => {
+    const { state } = await grouped();
+    act(() => groupRow(second.label).focus());
+    act(() => state.presentation.setTableNarrowing('entities', withSearch(NO_NARROWING, 'e3')));
+    await settle();
+    expect(focused()).toBe('row Title e3');
   });
 
   it('opens Group by with ↓ on the chosen option, moves with ↑, ↓, Home and End, chooses with Enter, and closes to the control with Esc or Tab', async () => {

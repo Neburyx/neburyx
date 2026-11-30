@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useStoreSelector } from '../state/store.js';
 import { useClientState } from '../state/context.js';
 import type { TabGrouping, TableTab } from '../state/presentation-state.js';
@@ -29,36 +29,34 @@ export function useTabGroups<Row extends { readonly key: string }>({ tab, rows, 
   const summaries = useMemo(() => (groups === undefined || summariesOf === undefined ? NO_SUMMARIES : summariesOf(groups)), [groups, summariesOf]);
   const folded = grouping?.folded;
   const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
-  // a group opened to show a row the table brought into view folds again once no selected item is left in it, unless the person folded or unfolded it since
-  const opened = useRef(new Set<string>());
+  // a group opened to show a row the table brought into view folds again once no selected item is left in it, unless the person folded or unfolded it since; kept with the grouping, so a closed drawer does not lose it
+  const opened = grouping?.opened;
   useEffect(() => {
-    for (const key of [...opened.current]) {
+    for (const key of opened ?? []) {
       const group = groups?.find((candidate) => candidate.key === key);
       if (group !== undefined && group.rows.some((row) => selection.has(row.key))) continue;
-      opened.current.delete(key);
-      if (group !== undefined) state.presentation.setTableGroupFolded(tab, key, true);
+      state.presentation.setTableGroupFolded(tab, key, group !== undefined);
     }
-  }, [selection, groups, state, tab]);
+  }, [opened, selection, groups, state, tab]);
   return useMemo(() => {
     if (groups === undefined || folded === undefined) return undefined;
     return {
+      id: grouping?.grouping.by === 'property' ? grouping.grouping.column : 'type',
       groups,
       folded,
       summaries,
       narrow,
       onFold: (group, fold) => {
-        opened.current.delete(group.key);
         state.presentation.setTableGroupFolded(tab, group.key, fold);
         say(foldedAnnouncement(group.name, fold));
       },
       reveal: (item) => {
         const group = groups.find((candidate) => folded.has(candidate.key) && candidate.rows.some((row) => row.key === item));
         if (group === undefined) return false;
-        opened.current.add(group.key);
-        state.presentation.setTableGroupFolded(tab, group.key, false);
+        state.presentation.setTableGroupFolded(tab, group.key, false, true);
         say(openedForSelection(group.name));
         return true;
       },
     };
-  }, [groups, folded, summaries, narrow, state, tab, say]);
+  }, [grouping, groups, folded, summaries, narrow, state, tab, say]);
 }

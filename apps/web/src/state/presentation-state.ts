@@ -78,6 +78,8 @@ export type TableGrouping = { readonly by: 'type'; readonly name: string } | { r
 export interface TabGrouping {
   readonly grouping: TableGrouping;
   readonly folded: ReadonlySet<string>;
+  /** The groups opened to show a row the table brought into view, which fold again once no selected item is left in them. */
+  readonly opened: ReadonlySet<string>;
 }
 
 type TableGroupings = Readonly<Record<TableTab, TabGrouping | undefined>>;
@@ -429,8 +431,8 @@ export interface PresentationActions {
   setTableNarrowing(tab: TableTab, narrowing: TabNarrowing): void;
   /** Groups a tab's rows, every group expanded, or removes its grouping; the grouping it holds already is kept with its folds. */
   setTableGrouping(tab: TableTab, grouping: TableGrouping | undefined): void;
-  /** Folds or unfolds one group of the tab's grouping. */
-  setTableGroupFolded(tab: TableTab, group: string, folded: boolean): void;
+  /** Folds or unfolds one group of the tab's grouping; `forSelection` unfolds it to show a row the table brought into view, to fold again later. */
+  setTableGroupFolded(tab: TableTab, group: string, folded: boolean, forSelection?: boolean): void;
   setSearchOpen(open: boolean): void;
   setSearchTab(tab: SearchTab): void;
   /** Opens the Search panel, or asks an open one to focus its box again. */
@@ -827,16 +829,20 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       const current = store.getState().tableGrouping;
       const held = current[tab];
       if (grouping === undefined ? held === undefined : held !== undefined && sameGrouping(held.grouping, grouping)) return;
-      store.setState({ ...store.getState(), tableGrouping: { ...current, [tab]: grouping === undefined ? undefined : { grouping, folded: new Set<string>() } } });
+      store.setState({ ...store.getState(), tableGrouping: { ...current, [tab]: grouping === undefined ? undefined : { grouping, folded: new Set<string>(), opened: new Set<string>() } } });
     },
-    setTableGroupFolded(tab, group, folded) {
+    setTableGroupFolded(tab, group, folded, forSelection = false) {
       const current = store.getState().tableGrouping;
       const held = current[tab];
-      if (held === undefined || held.folded.has(group) === folded) return;
+      const opening = forSelection && !folded;
+      if (held === undefined || (held.folded.has(group) === folded && held.opened.has(group) === opening)) return;
       const next = new Set(held.folded);
       if (folded) next.add(group);
       else next.delete(group);
-      store.setState({ ...store.getState(), tableGrouping: { ...current, [tab]: { ...held, folded: next } } });
+      const opened = new Set(held.opened);
+      if (opening) opened.add(group);
+      else opened.delete(group);
+      store.setState({ ...store.getState(), tableGrouping: { ...current, [tab]: { ...held, folded: next, opened } } });
     },
     setTableDensity(tableDensity) {
       if (store.getState().tableDensity === tableDensity) return;

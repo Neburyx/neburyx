@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { useRef } from 'react';
+import { createRef, useRef, type RefObject } from 'react';
+import { vi } from 'vitest';
+import { ShowRowContext, type ShowRow } from './row-openers.js';
 import { describe, expect, it } from 'vitest';
 import { elementKey } from '../state/keys.js';
 import { groupRows, typeGroupCell } from './row-groups.js';
@@ -122,12 +124,15 @@ interface Item {
 const COLUMNS: readonly Column<Item>[] = [{ id: 'name', header: 'Name', names: true, cell: (item) => <span className="table-value">{item.key}</span> }];
 const LAST: Column<Item> = { id: 'end', header: '', cell: () => null };
 
-function Grouped({ items, groups, compact }: { readonly items: readonly Item[]; readonly groups: TableGroups<Item>; readonly compact: boolean }) {
+function Grouped({ items, groups, compact, show }: { readonly items: readonly Item[]; readonly groups: TableGroups<Item>; readonly compact: boolean; readonly show?: RefObject<ShowRow | undefined> }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const own = useRef<ShowRow>(undefined);
   return (
-    <div ref={scroller}>
-      <RowTable label="Items" layout="table-entities" columns={COLUMNS} inspect={LAST} shown={[{ id: 'name', label: 'Name', width: 200, shownByDefault: true }]} compact={compact} rows={items} scroller={scroller} groups={groups} />
-    </div>
+    <ShowRowContext value={show ?? own}>
+      <div ref={scroller}>
+        <RowTable label="Items" layout="table-entities" columns={COLUMNS} inspect={LAST} shown={[{ id: 'name', label: 'Name', width: 200, shownByDefault: true }]} compact={compact} rows={items} scroller={scroller} groups={groups} />
+      </div>
+    </ShowRowContext>
   );
 }
 
@@ -138,7 +143,7 @@ describe.each([
   const items: Item[] = Array.from({ length: 9 }, (_, at) => ({ key: `item ${at}`, type: ['one', 'two', 'three'][at % 3] ?? 'one' }));
   const groups = groupRows(items, (item) => typeGroupCell(item.type, item.type));
   const summaries = new Map(groups.map((group, at) => [group.key, Array.from({ length: at + 1 }, (_, line) => `line ${line + 1}`)]));
-  const grouping: TableGroups<Item> = { groups, folded: new Set(), summaries, onFold: () => undefined };
+  const grouping: TableGroups<Item> = { id: 'type', groups, folded: new Set(), summaries, onFold: () => undefined };
 
   it('stand each line right under the one before, a group row 17 px taller for each further line, the list as tall as all of them', () => {
     render(<Grouped items={items} groups={grouping} compact={compact} />);
@@ -150,5 +155,26 @@ describe.each([
     const list = screen.getByRole('treegrid').querySelector<HTMLElement>('.table-rows');
     expect(Number.parseFloat(list?.style.height ?? '')).toBe(heights.reduce((sum, height) => sum + height, 0));
     expect(lines.filter((line) => line.dataset.group !== undefined).map((line) => line.querySelectorAll('.table-group-line').length)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('a group row as drawn', () => {
+  const items: Item[] = [{ key: 'item 0', type: 'one' }, { key: 'item 1', type: 'one' }];
+  const groups = groupRows(items, (item) => typeGroupCell(item.type, item.type));
+  const key = groups[0]?.key ?? '';
+
+  it('draws every summary line, two that read the same included, with no clash of keys', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(<Grouped items={items} groups={{ id: 'type', groups, folded: new Set(), summaries: new Map([[key, ['1 empty', '1 empty']]]), onFold: () => undefined }} compact={false} />);
+    expect([...document.querySelectorAll('.table-group-line')].map((line) => line.textContent)).toEqual(['1 empty', '1 empty']);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('opens a folded group once to show a row, and shows the row as any other when the opening did not draw it', () => {
+    const reveal = vi.fn(() => true);
+    const show = createRef<ShowRow>() as RefObject<ShowRow | undefined>;
+    render(<Grouped items={items} groups={{ id: 'type', groups, folded: new Set([key]), summaries: new Map(), onFold: () => undefined, reveal }} compact={false} show={show} />);
+    expect(() => act(() => void show.current?.('item 1'))).not.toThrow();
+    expect(reveal).toHaveBeenCalledTimes(1);
   });
 });
