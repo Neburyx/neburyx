@@ -155,6 +155,16 @@
   line-height: var(--table-head-cell-height);
 }
 
+/* a key pressed after a mouse press leaves the focus on the button: the ring is the heading's, drawn around the whole heading */
+.table-sort:focus-visible {
+  outline: none;
+}
+
+.table-row-head .table-cell:has(.table-sort:focus-visible) {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
 .table-sort {
   display: inline-flex;
   max-width: 100%;
@@ -194,7 +204,8 @@
 }
 
 .table-row-head .table-cell:hover .table-sort:not([data-sorted]) .table-sort-mark,
-.table-row-head .table-cell:focus-visible .table-sort:not([data-sorted]) .table-sort-mark {
+.table-row-head .table-cell:focus-visible .table-sort:not([data-sorted]) .table-sort-mark,
+.table-row-head .table-cell:has(.table-sort:focus-visible) .table-sort:not([data-sorted]) .table-sort-mark {
   display: inline-block;
 }
 

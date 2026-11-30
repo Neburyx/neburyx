@@ -171,4 +171,14 @@ describe.each(PACKS)('sorting the Entities tab by its built-in columns over the 
     });
     expect(status()).toBe('Sort by gone-a removed: no loaded item has the column. Sort by gone-b removed: no loaded item has the column.');
   });
+
+  it('sorts once for a held key on the focused sort button', async () => {
+    await tableWorkspace(pack, nodes, edges);
+    open();
+    const button = sortButton('Entity');
+    button.focus();
+    const held = fireEvent.keyDown(button, { key: 'Enter', repeat: true });
+    expect(held).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+  });
 });

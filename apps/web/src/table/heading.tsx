@@ -137,6 +137,10 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
           tabIndex={-1}
           className="table-sort"
           data-sorted={sort.direction}
+          onKeyDown={(event) => {
+            // a held key repeats the button's click; one sort for each press
+            if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+          }}
           onClick={() => {
             // a press puts the focus in the heading, the grid's place: the button takes it from the pointer itself, with no keyboard ring, and a click without one gives it to the heading
             if (self.current?.contains(document.activeElement) !== true) self.current?.focus();

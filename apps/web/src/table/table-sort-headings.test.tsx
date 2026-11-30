@@ -105,7 +105,13 @@ describe('the look of the sortable headings', () => {
     expect(rule('.table-sort-mark')).toMatch(/width: var\(--table-sort-mark-width\);[\s\S]*margin-left: var\(--table-sort-gap\);[\s\S]*color: var\(--color-accent\);[\s\S]*font-weight: var\(--font-weight-semibold\);/);
     expect(rule('.table-sort:not([data-sorted]) .table-sort-mark')).toMatch(/display: none;[\s\S]*color: var\(--table-sort-idle\);/);
     expect(rule('.table-sort:not([data-sorted]) .table-sort-mark::before')).toContain("content: '↕';");
-    expect(css('table.css')).toContain('.table-row-head .table-cell:hover .table-sort:not([data-sorted]) .table-sort-mark,\n.table-row-head .table-cell:focus-visible .table-sort:not([data-sorted]) .table-sort-mark {\n  display: inline-block;');
+    expect(css('table.css')).toContain('.table-row-head .table-cell:hover .table-sort:not([data-sorted]) .table-sort-mark,\n.table-row-head .table-cell:focus-visible .table-sort:not([data-sorted]) .table-sort-mark,\n.table-row-head .table-cell:has(.table-sort:focus-visible) .table-sort:not([data-sorted]) .table-sort-mark {\n  display: inline-block;');
+  });
+
+  it('draws the heading\'s ring, and no ring of the button, when a key is pressed with the focus on the button', () => {
+    expect(rule('.table-sort:focus-visible')).toContain('outline: none;');
+    expect(rule('.table-row-head .table-cell:has(.table-sort:focus-visible)')).toMatch(/outline: var\(--border-width-thick\) solid var\(--color-accent\);[\s\S]*outline-offset: calc\(-1 \* var\(--border-width-thick\)\);/);
+    expect(css('table.css')).toContain('.table-row-head .table-cell:has(.table-sort:focus-visible) .table-sort:not([data-sorted]) .table-sort-mark {');
   });
 
   it('cuts the label, never the mark, puts a number column\'s mark before its label, and says "masked" 6 px after the label in 11 px grey', () => {

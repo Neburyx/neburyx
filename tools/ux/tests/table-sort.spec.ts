@@ -117,6 +117,10 @@ test('draws no keyboard ring on a heading sorted by a mouse press, even after a 
   await heading(page, 'Type').getByRole('button').click();
   await expect(heading(page, 'Type')).toHaveAttribute('aria-sort', 'ascending');
   expect(await heading(page, 'Type').evaluate((cell) => cell.contains(document.activeElement) && !cell.matches(':focus-visible') && !(document.activeElement?.matches(':focus-visible') ?? false))).toBe(true);
+  // a key pressed now rings the whole heading, not the button inside it
+  await page.keyboard.press('Enter');
+  await expect(heading(page, 'Type')).toHaveAttribute('aria-sort', 'descending');
+  expect(await heading(page, 'Type').evaluate((cell) => ({ ringed: cell.matches(':focus-visible, :has(:focus-visible)'), heading: getComputedStyle(cell).outlineStyle, button: getComputedStyle(cell.querySelector('button') ?? cell).outlineStyle }))).toEqual({ ringed: true, heading: 'solid', button: 'none' });
   await page.keyboard.press('ArrowDown');
   await expect(grid(page).locator('[role="row"][data-row="0"] [data-column="1"]')).toBeFocused();
 });
