@@ -19,11 +19,11 @@ interface Place {
   readonly bottom: number;
 }
 
-/** Where the tip stands: over the heading, in the canvas column, since the drawer cuts off what reaches past its top. */
-function placeOf(heading: HTMLElement, atRight: boolean): Place | undefined {
+/** Where the tip stands: over the heading, in the canvas column, since the drawer cuts off what reaches past its top; at the edge of `edge`, the heading or its label. */
+function placeOf(heading: HTMLElement, edge: HTMLElement, atRight: boolean): Place | undefined {
   const host = heading.closest<HTMLElement>('.canvas-column');
   if (host === null) return undefined;
-  const box = heading.getBoundingClientRect();
+  const box = edge.getBoundingClientRect();
   // the tip stands its gap above the heading row, which begins a pixel above the heading's own box
   const row = heading.closest<HTMLElement>('[role="row"]')?.getBoundingClientRect() ?? box;
   const frame = host.getBoundingClientRect();
@@ -66,7 +66,9 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
   };
   const show = (target: HTMLElement): void => {
     const next = tipOf();
-    const place = next === undefined ? undefined : placeOf(target, atRight && next.kind === 'label');
+    // a cut label's tip stands at the label's edge, the column's own sentence where the heading begins
+    const label = next?.kind === 'label' ? labelBox.current : null;
+    const place = next === undefined ? undefined : placeOf(target, label ?? target, label !== null && atRight);
     setShownTip(next === undefined || place === undefined ? undefined : { tip: next, place });
   };
   const hide = (): void => setShownTip(undefined);
@@ -115,10 +117,18 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
         }
       }}
     >
-      {sort === undefined ? (
+      {sort === undefined && masked ? (
+        // the label gives up room before the word, which is never cut
+        <span className="table-heading-masked-line">
+          <span className="table-sort-label" ref={labelBox}>
+            {children}
+            {note}
+          </span>
+          <span className="table-heading-masked">{TABLE_COPY.masked}</span>
+        </span>
+      ) : sort === undefined ? (
         <>
           {children}
-          {masked ? <span className="table-heading-masked">{TABLE_COPY.masked}</span> : null}
           {note}
         </>
       ) : (

@@ -88,6 +88,11 @@ describe.each(PACKS)('the sortable headings over the %s pack', (name) => {
     expect(within(heading('Amount')).queryByRole('button')).toBeNull();
     expect(heading('Amount').querySelector('.table-heading-masked')?.textContent).toBe('masked');
     expect(heading('Amount').querySelector('.table-sort-mark')).toBeNull();
+    // the label is cut, never the word
+    expect(heading('Amount').querySelector('.table-heading-masked-line > .table-sort-label')?.textContent).toBe('Amount (u1)');
+    cut(heading('Amount'));
+    fireEvent.mouseEnter(heading('Amount'));
+    expect(screen.getByRole('tooltip').textContent).toBe('Amount (u1)');
   });
 });
 
@@ -108,13 +113,15 @@ describe('the look of the sortable headings', () => {
     expect(rule('.table-sort-mark')).toContain('flex: none;');
     expect(rule('.table-cell-number .table-sort')).toContain('flex-direction: row-reverse;');
     expect(rule('.table-cell-number .table-sort-mark')).toMatch(/margin-right: var\(--table-sort-gap\);[\s\S]*margin-left: 0;/);
+    expect(rule('.table-heading-masked-line')).toMatch(/display: inline-flex;[\s\S]*max-width: 100%;/);
+    expect(rule('.table-heading-masked')).toContain('flex: none;');
     expect(rule('.table-heading-masked')).toMatch(/margin-left: var\(--table-sort-gap\);[\s\S]*color: var\(--table-sort-idle\);[\s\S]*font-size: var\(--font-size-caption\);/);
     expect(token('--font-size-caption')).toBe('11px');
   });
 
   it('gives a cut label\'s tip one line up to 420 px, then wraps it', () => {
     expect(token('--table-tip-width')).toBe('420px');
-    expect(rule('.table-heading-tip-label')).toMatch(/width: max-content;[\s\S]*max-width: var\(--table-tip-width\);/);
+    expect(rule('.table-heading-tip.table-heading-tip-label')).toMatch(/width: max-content;[\s\S]*max-width: var\(--table-tip-width\);/);
   });
 
   it('makes Neighbors (loaded) 144 px wide, so its label and mark fit uncut', () => {

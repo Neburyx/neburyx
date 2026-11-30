@@ -208,14 +208,20 @@
   margin-left: 0;
 }
 
+.table-heading-masked-line {
+  display: inline-flex;
+  max-width: 100%;
+}
+
 .table-heading-masked {
+  flex: none;
   margin-left: var(--table-sort-gap);
   color: var(--table-sort-idle);
   font-size: var(--font-size-caption);
 }
 
 /* the tip of a cut label: one line up to its width, then it wraps, at the column's edge */
-.table-heading-tip-label {
+.table-heading-tip.table-heading-tip-label {
   width: max-content;
   max-width: var(--table-tip-width);
   transform: none;
