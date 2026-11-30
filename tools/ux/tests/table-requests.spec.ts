@@ -2,7 +2,7 @@ import { expandRequestSchema, readRefsRequestSchema } from '@neburyx/contracts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { all, drawer, entity, firstLink, opened, tab, type Shape } from './support/fixture-shape.ts';
 import { asked, expectNoSourceRead, investigationOf, recordRequests, sourceReadCounts, type Recorded } from './support/requests.ts';
-import { asViewer, changedSource, closedInvestigation, holdOrFail, openFixture } from './support/states.ts';
+import { asViewer, closedInvestigation, holdOrFail, openFixture } from './support/states.ts';
 import { canvasOf, menuOf } from './support/workspace.ts';
 
 type Recorder = ReturnType<typeof recordRequests>;
@@ -21,11 +21,16 @@ async function fresh(page: Page, recorder: Recorder): Promise<Shape> {
 }
 
 /** What one way of doing a thing asks, from the moment it starts until nothing it started is open and nothing new is asked. */
-async function asks(page: Page, recorder: Recorder, act: () => Promise<void>): Promise<readonly string[]> {
+/** What an action sends, as recorded: every request from its start until the page is quiet, before any comparison drops or rewrites one. */
+async function captured(recorder: Recorder, act: () => Promise<void>): Promise<readonly Recorded[]> {
   recorder.take();
   await act();
   await recorder.settled();
-  return asked(recorder.take(), investigationOf(page));
+  return recorder.take();
+}
+
+async function asks(page: Page, recorder: Recorder, act: () => Promise<void>): Promise<readonly string[]> {
+  return asked(await captured(recorder, act), investigationOf(page));
 }
 
 async function columnsMenu(page: Page): Promise<Locator> {
@@ -252,16 +257,8 @@ interface Keys {
 
 /** Opens the state afresh with the table open and nothing left to ask. A Viewer's route is set by the test, once; a closed investigation is opened again by the server's reset after the test. */
 async function startIn(page: Page, recorder: Recorder, state: Restricted): Promise<Keys> {
-  if (changed(state)) {
-    await changedSource(page, state);
-    await page.locator('.table-toggle').click();
-    const first = drawer(page).locator('[role="row"][data-item]').first();
-    await expect(first).toBeVisible();
-    await recorder.settled();
-    recorder.take();
-    return { one: (await first.getAttribute('data-item')) ?? '' };
-  }
-  const shape = await opened(page);
+  // a changed source is opened on the whole fixture, so the several-row and relationship actions have items to act on
+  const shape = await opened(page, 'T1', '', 'banking-demo', false, changed(state) ? state : undefined);
   if (state === 'closed') {
     await closedInvestigation(page, investigationOf(page));
     await page.reload();
@@ -323,6 +320,11 @@ const LINK_ACTIONS: readonly LinkAction[] = [
   { table: 'Open source record', canvas: { menu: 'Open source record' }, done: menuClosed },
 ];
 
+/** The relationship actions that read the source again, which neither menu offers once the source has changed. */
+const SOURCE_READING_LINKS: readonly string[] = ['Why is this relationship here?', 'View supporting records', 'Open source record'];
+/** What a relationship row's menu offers in a state: on a changed source, the source-reading actions and Inspect (whose canvas counterpart is one of them) are not offered. */
+const linkActionsIn = (state: Restricted): readonly LinkAction[] => (changed(state) ? LINK_ACTIONS.filter((action) => !SOURCE_READING_LINKS.includes(action.table) && action.table !== 'Inspect') : LINK_ACTIONS);
+
 test.describe('the requests table work makes', () => {
   test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
   test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
@@ -358,6 +360,16 @@ test.describe('the requests table work makes', () => {
     await page.evaluate(() => fetch('/v1/graph/coverage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
     await recorder.settled();
     expect(() => expectNoSourceRead(recorder.take(), 'sort')).toThrow('sort read the source: POST /v1/graph/coverage');
+  });
+
+  test('(canary) the check fails on an entity read by GET, as for an action with no canvas counterpart, from the requests as captured', async ({ page }) => {
+    const recorder = recordRequests(page);
+    await fresh(page, recorder);
+    const sent = await captured(recorder, async () => {
+      await drawer(page).getByRole('columnheader', { name: /^Entity/ }).getByRole('button').first().click();
+      await page.evaluate(() => fetch('/v1/entities/any-source/any-type/any-id'));
+    });
+    expect(() => expectNoSourceRead(sent, 'sort')).toThrow('sort read the source: GET /v1/entities/{sourceId}/{entityType}/{stableId}');
   });
 
   test('(canary) a read that an answer starts is waited for and recorded, so a chain of reads cannot pass as one', async ({ page }) => {
@@ -752,12 +764,12 @@ test.describe('the requests table work makes', () => {
           }
           await selectOnCanvas(page, keys.one);
           await recorder.settled();
-          const fromRow = await asks(page, recorder, byRow);
+          const sent = await captured(recorder, byRow);
+          const fromRow = asked(sent, investigationOf(page));
           const saidOnRow = await said(page);
           if (disabled) expect(fromRow, `${action.table} is not available here and asks nothing`).toEqual([]);
           if (typeof action.canvas === 'object' && 'none' in action.canvas) {
-            expectNoSourceRead(recorder.take(), action.table);
-            expect(fromRow.filter((line) => !line.startsWith('GET ') && !line.startsWith('PUT '))).toEqual([]);
+            expectNoSourceRead(sent, action.table);
             return;
           }
           keys = await startIn(page, recorder, state);
@@ -796,16 +808,6 @@ test.describe('the requests table work makes', () => {
         expect(drilled).toEqual(selected);
       });
 
-      if (changed(state)) {
-        test('holds one entity and no relationship, so the several-row actions and the relationship rows have nothing to act on', async ({ page }) => {
-          const recorder = recordRequests(page);
-          await startIn(page, recorder, state);
-          await expect(tab(page, 'Entities')).toHaveText('Entities 1');
-          await expect(tab(page, 'Relationships')).toHaveText('Relationships 0');
-          await expect(bar(page)).toHaveCount(0);
-        });
-        return;
-      }
 
       test('the several-row menu holds exactly the actions these checks run, each as available as the selection bar\'s, and the bar\'s Group has no row counterpart', async ({ page }) => {
         if (state === 'Viewer') await asViewer(page);
@@ -864,15 +866,33 @@ test.describe('the requests table work makes', () => {
         await page.keyboard.press('Shift+F10');
         const tableItems = await itemStates(page);
         await page.keyboard.press('Escape');
-        expect(tableItems.map((item) => item.split(':')[0]?.replace(/^Open .*\((From|To)\)$/, 'Open ($1)'))).toEqual(LINK_ACTIONS.map((action) => action.table));
+        const offered = tableItems.map((item) => item.split(':')[0]?.replace(/^Open .*\((From|To)\)$/, 'Open ($1)'));
+        // Inspect's own place on a changed source is checked apart, as the product still offers it there
+        expect(offered.filter((item) => !(changed(state) && item === 'Inspect'))).toEqual(linkActionsIn(state).map((action) => action.table));
         await walkTo(page, keys.link ?? '');
         await page.keyboard.press('ContextMenu');
         const canvasItems = await itemStates(page);
         await page.keyboard.press('Escape');
-        for (const action of LINK_ACTIONS) if (typeof action.canvas === 'object') expect(stateOf(canvasItems, action.canvas.menu), action.table).toBe(stateOf(tableItems, action.table.replace(/^Open \((From|To)\)$/, 'Open')) ?? 'false');
+        for (const action of linkActionsIn(state)) if (typeof action.canvas === 'object') expect(stateOf(canvasItems, action.canvas.menu), action.table).toBe(stateOf(tableItems, action.table.replace(/^Open \((From|To)\)$/, 'Open')) ?? 'false');
+        if (changed(state)) for (const item of SOURCE_READING_LINKS) {
+          expect(stateOf(canvasItems, item), `the canvas offers no ${item} on a changed source`).toBeUndefined();
+          expect(stateOf(tableItems, item), `the row offers no ${item} on a changed source`).toBeUndefined();
+        }
       });
 
-      for (const action of LINK_ACTIONS) {
+      if (changed(state)) {
+        test('offers no Inspect on a relationship row, as the canvas offers no Why is this relationship here? on a changed source', async ({ page }) => {
+          test.fail(true, 'the row menu and the row offer Inspect on a changed source, and it opens nothing; the canvas withholds its counterpart');
+          const recorder = recordRequests(page);
+          const keys = await startIn(page, recorder, state);
+          await tab(page, 'Relationships').click();
+          await row(page, keys.link ?? '').focus();
+          await page.keyboard.press('Shift+F10');
+          expect(stateOf(await itemStates(page), 'Inspect')).toBeUndefined();
+        });
+      }
+
+      for (const action of linkActionsIn(state)) {
         test(`${action.table} on a relationship row asks what ${typeof action.canvas === 'object' ? `the canvas relationship menu's ${action.canvas.menu}` : action.canvas === 'copy key' ? 'the copy key on the relationship on the canvas' : 'selecting that end on the canvas'} asks`, async ({ page }) => {
           if (state === 'Viewer') await asViewer(page);
           page.context().on('page', (other) => void other.close());
@@ -922,7 +942,7 @@ test.describe('the requests table work makes', () => {
         });
       }
 
-      test('Inspect → and each end\'s link on a relationship row ask what the canvas\'s Why is this relationship here? and selecting that end ask', async ({ page }) => {
+      test('Inspect → (where the canvas has a counterpart) and each end\'s link on a relationship row ask what the canvas\'s Why is this relationship here? and selecting that end ask', async ({ page }) => {
         if (state === 'Viewer') await asViewer(page);
         const recorder = recordRequests(page);
         let keys = await startIn(page, recorder, state);
@@ -931,20 +951,23 @@ test.describe('the requests table work makes', () => {
           await recorder.settled();
           recorder.take();
         };
-        await onRelationships();
-        const inspected = await asks(page, recorder, async () => {
-          await row(page, keys.link ?? '').locator('.table-inspect').click();
-          await expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible();
-        });
-        keys = await startIn(page, recorder, state);
-        expect(inspected).toEqual(
-          await asks(page, recorder, async () => {
-            await walkTo(page, keys.link ?? '');
-            await page.keyboard.press('ContextMenu');
-            await menuItem(page, 'Why is this relationship here?').click();
+        // on a changed source the canvas has no counterpart to the row's Inspect; the case above holds what it should do there
+        if (!changed(state)) {
+          await onRelationships();
+          const inspected = await asks(page, recorder, async () => {
+            await row(page, keys.link ?? '').locator('.table-inspect').click();
             await expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible();
-          }),
-        );
+          });
+          keys = await startIn(page, recorder, state);
+          expect(inspected).toEqual(
+            await asks(page, recorder, async () => {
+              await walkTo(page, keys.link ?? '');
+              await page.keyboard.press('ContextMenu');
+              await menuItem(page, 'Why is this relationship here?').click();
+              await expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible();
+            }),
+          );
+        }
         for (const [at, end] of [[0, 'from'], [1, 'to']] as const) {
           keys = await startIn(page, recorder, state);
           await onRelationships();

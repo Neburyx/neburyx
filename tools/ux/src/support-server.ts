@@ -639,7 +639,9 @@ function createInvestigations(options: SupportServerOptions, served: Served, fix
       const sourceId = given?.['sourceId'] ?? options.profile.sourceId;
       const maskedByPolicy = given?.['maskedByPolicy'] ?? false;
       const personalAmount = given?.['personalAmount'] ?? false;
-      if (!isFixtureName(name) || typeof sourceId !== 'string' || !readable(sourceId) || typeof maskedByPolicy !== 'boolean' || typeof personalAmount !== 'boolean') return json(response, 400, INVALID);
+      // a fixture opened as one whose source changed reads back, with its whole saved layout, as the case references below make it
+      const sourceState = given?.['sourceState'] ?? 'available';
+      if (!isFixtureName(name) || typeof sourceId !== 'string' || !readable(sourceId) || typeof maskedByPolicy !== 'boolean' || typeof personalAmount !== 'boolean' || (sourceState !== 'available' && sourceState !== REPOINTED_CASE_REF && sourceState !== REMOVED_CASE_REF)) return json(response, 400, INVALID);
       const fixture = makeFixture(name, sourceId, profileOf(sourceId), false, false, personalAmount);
       const [start] = fixture.loadedNodes;
       if (start === undefined) return json(response, 400, INVALID);
@@ -647,7 +649,7 @@ function createInvestigations(options: SupportServerOptions, served: Served, fix
       served.clear();
       const at = new Date(Date.UTC(2026, 10, 5, 12)).toISOString();
       const draft = fixtureDraft(fixture);
-      const stored: StoredInvestigation = { id: randomUUID(), sourceId, title: `Fixture ${name}`, status: 'open', version: 1, caseRef: `REF-${name}`, entityType: start.ref.entityType, stableId: start.ref.stableId, createdAt: at, lastEditedAt: at, draftVersion: 1, draftNotes: null, basedOnViewId: null, views: [], draftLayout: draft.layout, draftQueryContext: draft.queryContext };
+      const stored: StoredInvestigation = { id: randomUUID(), sourceId, title: `Fixture ${name}`, status: 'open', version: 1, caseRef: sourceState === 'available' ? `REF-${name}` : `${sourceState}-${name}`, entityType: start.ref.entityType, stableId: start.ref.stableId, createdAt: at, lastEditedAt: at, draftVersion: 1, draftNotes: null, basedOnViewId: null, views: [], draftLayout: draft.layout, draftQueryContext: draft.queryContext };
       held.set(stored.id, stored);
       json(response, 200, { investigationId: stored.id });
     },
