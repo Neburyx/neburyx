@@ -4,12 +4,6 @@ import { INSURANCE_ORIGIN, INSURANCE_SOURCE } from './support/states.ts';
 import { canvasSet, expectSameKeys, tableSets } from './support/table-sets.ts';
 import { canvasOf, menuOf } from './support/workspace.ts';
 
-/**
- * The table and the canvas hold one set under every cause alone: the keys are stated by hand from the fixture's shape (`src/support-fixtures.ts`), never by the product's rules.
- * The shape, with every name read from the served profile: three entities of each of the types A, B and C, where the profile's first relationship type with stable IDs runs
- * from A to B and the second relationship type from A to C; on the first, A1→B1, A2→B1 and A3→B2; on the second, A1→C1 and A2→C2.
- */
-
 test.describe('the table and the canvas hold one set under each cause alone', () => {
   test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
 

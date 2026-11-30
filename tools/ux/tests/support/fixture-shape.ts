@@ -1,4 +1,6 @@
+import { sourceProfileSchema } from '@neburyx/contracts';
 import { expect, type Page } from '@playwright/test';
+import { countPattern } from '../../src/key-sets.ts';
 import { canvasSet, expectSameKeys, tableSets } from './table-sets.ts';
 import { openFixture, type FixtureName } from './states.ts';
 import { menuOf } from './workspace.ts';
@@ -28,7 +30,7 @@ export interface Shape {
 }
 
 async function shapeOf(page: Page, origin: string, sourceId: string, fixture: FixtureName): Promise<Shape> {
-  const profile = (await (await page.request.get(`${origin}/v1/sources/${sourceId}/profile`)).json()) as { entityTypes: { type: string; displayName: string }[]; relationshipTypes: Row[] };
+  const profile = sourceProfileSchema.parse(await (await page.request.get(`${origin}/v1/sources/${sourceId}/profile`)).json());
   const stored = profile.relationshipTypes.filter((row) => !row.aggregate && row.stableIdProperty !== null && row.from !== row.to);
   const [first] = stored;
   const second = stored[1] ?? profile.relationshipTypes.find((row) => row.aggregate && row.from !== row.to && row.type !== first?.type);
@@ -54,7 +56,7 @@ export const drawer = (page: Page) => page.getByRole('region', { name: 'Table', 
 export const tab = (page: Page, name: 'Entities' | 'Relationships') => drawer(page).getByRole('tab', { name: new RegExp(`^${name}`) });
 export const scope = (page: Page) => page.locator('.graph-scope p');
 
-/** One set on both sides: the canvas's, each tab's listing, the tabs' counts, the toggle's and the scope line's "n shown" (V3, no table narrowing). */
+/** One set on both sides: the canvas's, each tab's listing, the tabs' counts, the toggle's and the scope line's "n shown", with no table narrowing. */
 export async function expectOneSet(page: Page, expected: { readonly entities: readonly string[]; readonly relationships: readonly string[] }, what: string): Promise<void> {
   await expect.poll(async () => (await canvasSet(page)).entities.length, { message: `${what}: the canvas` }).toBe(expected.entities.length);
   const shown = await canvasSet(page);
@@ -67,8 +69,8 @@ export async function expectOneSet(page: Page, expected: { readonly entities: re
   await tab(page, 'Entities').click();
   await expect(tab(page, 'Entities')).toHaveText(`Entities ${expected.entities.length}`);
   await expect(tab(page, 'Relationships')).toHaveText(`Relationships ${expected.relationships.length}`);
-  await expect(page.locator('.table-toggle')).toContainText(`${expected.entities.length}`);
-  await expect(scope(page).filter({ hasText: / shown/ }).first()).toContainText(`${expected.entities.length} shown`);
+  await expect(page.locator('.table-toggle')).toHaveText(new RegExp(`^Table · ${expected.entities.length}(?![\\d,])`));
+  await expect(scope(page).filter({ hasText: / shown/ }).first()).toHaveText(countPattern(expected.entities.length, 'shown'));
 }
 
 export async function opened(page: Page, fixture: FixtureName = 'T1', origin = '', sourceId = 'banking-demo', maskedByPolicy = false): Promise<Shape> {

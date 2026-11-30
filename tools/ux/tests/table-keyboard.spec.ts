@@ -4,8 +4,6 @@ import { INSURANCE_ORIGIN, INSURANCE_SOURCE } from './support/states.ts';
 import { tableSets } from './support/table-sets.ts';
 import { menuOf } from './support/workspace.ts';
 
-/** The whole table by keyboard and screen reader: the Tab order of the drawer, the Columns tool, the grid's keys, the names and states a screen reader reads, and the focus kept through scrolling and changes. */
-
 const grid = (page: Page) => drawer(page).locator('[aria-rowcount]');
 const focusedName = (page: Page): Promise<string> => page.evaluate(() => {
   const active = document.activeElement;

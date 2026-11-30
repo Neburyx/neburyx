@@ -4,12 +4,6 @@ import { holdOrFail } from './support/states.ts';
 import { tableSets } from './support/table-sets.ts';
 import { canvasOf } from './support/workspace.ts';
 
-/**
- * The mask wins over every table control: turned on, it drops a sort, a filter, the search and a grouping that name personal data as the read again starts, and offers none of
- * them over a masked value. The personal property is the first the A type marks as personal data, read from the profile; where a masked value must stand while the switch is
- * off, the fixture masks the third A entity's by policy.
- */
-
 async function personalOf(page: Page, shape: Shape): Promise<string> {
   const profile = (await (await page.request.get(`/v1/sources/${shape.sourceId}/profile`)).json()) as { entityTypes: { type: string; pii: string[] }[] };
   const key = profile.entityTypes.find((entry) => entry.type === shape.a)?.pii[0];

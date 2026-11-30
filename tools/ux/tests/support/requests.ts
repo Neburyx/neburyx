@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Page, Request } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 
 /** What a recorded request is, by its route in the API contract (`packages/contracts/openapi.json`). */
 type RequestClass = 'source read' | 'profile read' | 'draft write' | 'other';
@@ -8,6 +8,7 @@ export interface Recorded {
   readonly method: string;
   /** The contract's route the path matched, such as `/v1/entities/{sourceId}/{entityType}/{stableId}`. */
   readonly route: string;
+  /** The path with its query parameters, sorted, so that two reads that differ only in a parameter (the mask flag, say) are told apart. */
   readonly path: string;
   /** The body, which names the items a read is for. */
   readonly body: string;
@@ -54,20 +55,37 @@ function classOf(method: string, route: string): RequestClass {
   return 'other';
 }
 
-/** Records every request to the API from now on, classified; `take` gives what was recorded since the last take. */
-export function recordRequests(page: Page): { readonly take: () => readonly Recorded[] } {
+const withQuery = (url: URL): string => {
+  const query = [...url.searchParams].sort(([one], [other]) => one.localeCompare(other));
+  return query.length === 0 ? url.pathname : `${url.pathname}?${new URLSearchParams(query).toString()}`;
+};
+
+/**
+ * Records every request to the API from now on, classified; `take` gives what was recorded since the last take, and `settled` waits until the page has painted twice and
+ * no request it started is still open, so what an operation asks has been asked.
+ */
+export function recordRequests(page: Page): { readonly take: () => readonly Recorded[]; readonly settled: () => Promise<void> } {
   let held: Recorded[] = [];
+  const open = new Set<Request>();
+  const done = (request: Request): void => void open.delete(request);
   page.on('request', (request: Request) => {
-    const path = new URL(request.url()).pathname;
-    if (!path.startsWith('/v1/')) return;
-    const route = ROUTES.find((candidate) => candidate.pattern.test(path))?.route ?? path;
-    held.push({ method: request.method(), route, path, body: request.postData() ?? '', kind: classOf(request.method(), route) });
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith('/v1/')) return;
+    open.add(request);
+    const route = ROUTES.find((candidate) => candidate.pattern.test(url.pathname))?.route ?? url.pathname;
+    held.push({ method: request.method(), route, path: withQuery(url), body: request.postData() ?? '', kind: classOf(request.method(), route) });
   });
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
   return {
     take: () => {
       const taken = held;
       held = [];
       return taken;
+    },
+    settled: async () => {
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await expect.poll(() => open.size, { message: 'requests still open' }).toBe(0);
     },
   };
 }

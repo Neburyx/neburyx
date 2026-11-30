@@ -4,8 +4,6 @@ import { INSURANCE_ORIGIN, INSURANCE_SOURCE } from './support/states.ts';
 import { canvasSet, expectSameKeys, tableSets } from './support/table-sets.ts';
 import { menuOf } from './support/workspace.ts';
 
-/** Pairs of causes and the sequences in which order changes the result: after every step the keys stated by hand from the fixture's shape hold on both sides. */
-
 const typeOff = async (page: Page, shape: Shape, type: string): Promise<void> => {
   if (!(await page.getByRole('group', { name: 'Entity types' }).isVisible())) await filtersButton(page).click();
   await page.getByRole('group', { name: 'Entity types' }).getByRole('button', { name: new RegExp(`^${shape.labelOf.get(type) ?? type}`) }).click();

@@ -1,3 +1,4 @@
+import { investigationResponseSchema, meResponseSchema, sourceProfileSchema } from '@neburyx/contracts';
 import { expect, test } from '@playwright/test';
 import { canvasSet, expectSameKeys, tableSets } from './support/table-sets.ts';
 import { asViewer, changedSource, closedInvestigation, holdOrFail, INSURANCE_ORIGIN, INSURANCE_SOURCE, openFixture, type FixtureName } from './support/states.ts';
@@ -27,7 +28,7 @@ test.describe('the named states the table checks start from', () => {
 
 test('T6 on banking-demo: two loaded types give one property two units, so its column, its menu row and its group lines name no unit and sum nothing', async ({ page }) => {
   await openFixture(page, 'T6');
-  const profile = (await (await page.request.get('/v1/sources/banking-demo/profile')).json()) as { entityTypes: { type: string; propertyDisplay?: Record<string, { unit?: string }> }[] };
+  const profile = sourceProfileSchema.parse(await (await page.request.get('/v1/sources/banking-demo/profile')).json());
   const units = profile.entityTypes.flatMap((entry) => Object.entries(entry.propertyDisplay ?? {}).flatMap(([key, display]) => (display.unit === 'u1' || display.unit === 'u2' ? [{ key, type: entry.type, unit: display.unit }] : [])));
   expect(units.map((entry) => entry.unit).sort()).toEqual(['u1', 'u2']);
   const key = units[0]?.key ?? '';
@@ -59,37 +60,38 @@ test('T6 on banking-demo: two loaded types give one property two units, so its c
 test('opens an investigation whose source changed, read-only as the canvas reads it', async ({ page }) => {
   await page.request.post('/__support/reset');
   const id = await changedSource(page, 'repointed');
-  const answered = (await (await page.request.get(`/v1/investigations/${id}`)).json()) as { investigation: { sourceState: string } };
+  const answered = investigationResponseSchema.parse(await (await page.request.get(`/v1/investigations/${id}`)).json());
   expect(answered.investigation.sourceState).toBe('repointed');
   await page.request.post('/__support/reset');
 });
 
-test.describe.serial('the helpers of a Viewer, a closed investigation and a held read', () => {
-  let id = '';
-
-  test('set their states and undo them', async ({ page }) => {
-    id = await openFixture(page, 'T1');
+test('sets a Viewer, a closed investigation and a held read, and their undo leaves none behind in the same page: the investigation open, no route, no read held', async ({ page }) => {
+  const id = await openFixture(page, 'T1');
+  try {
     const viewer = await asViewer(page);
     const closed = await closedInvestigation(page, id);
     const held = await holdOrFail(page, '/v1/graph/read-refs', 'hold');
     try {
       await page.reload();
       await expect.poll(held.count).toBeGreaterThan(0);
+      const me = meResponseSchema.parse(await page.evaluate(async (): Promise<unknown> => (await fetch('/v1/me')).json()));
+      expect(me.principal.role).toBe('viewer');
     } finally {
       await held.undo();
       await closed.undo();
       await viewer.undo();
     }
-  });
-
-  test('leave nothing behind for the next test: the investigation open, no route, no read held', async ({ page }) => {
-    const answered = (await (await page.request.get(`/v1/investigations/${id}`)).json()) as { investigation: { status: string } };
-    expect(answered.investigation.status).toBe('open');
-    await page.goto(`/explore/${id}`);
+    const after = await page.evaluate(async (investigation) => {
+      const read = await fetch('/v1/graph/read-refs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ investigationId: investigation, refs: [] }) });
+      return { me: (await (await fetch('/v1/me')).json()) as unknown, opened: (await (await fetch(`/v1/investigations/${investigation}`)).json()) as unknown, readAnswered: read.status };
+    }, id);
+    expect(meResponseSchema.parse(after.me).principal.role).not.toBe('viewer');
+    expect(investigationResponseSchema.parse(after.opened).investigation.status).toBe('open');
+    expect(after.readAnswered).not.toBe(503);
+    await page.reload();
     await page.locator('.table-toggle').click();
     expect((await tableSets(page)).listed.length).toBeGreaterThan(1);
-    const me = (await (await page.request.get('/v1/me')).json()) as { principal: { role: string } };
-    expect(me.principal.role).not.toBe('viewer');
+  } finally {
     await page.request.post('/__support/reset');
-  });
+  }
 });

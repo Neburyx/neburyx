@@ -1,3 +1,4 @@
+import { meResponseSchema } from '@neburyx/contracts';
 import { expect, type Page, type Route } from '@playwright/test';
 
 /** The fourth support server, which lists the insurance pack's own source. */
@@ -13,7 +14,9 @@ export async function openFixture(page: Page, name: FixtureName, options: { read
   await page.request.post(`${origin}/__support/reset`);
   const opened = await page.request.post(`${origin}/__support/fixture`, { data: { name, ...(options.sourceId === undefined ? {} : { sourceId: options.sourceId }), ...(options.maskedByPolicy === true ? { maskedByPolicy: true } : {}) } });
   expect(opened.status()).toBe(200);
-  const { investigationId } = (await opened.json()) as { investigationId: string };
+  const body: unknown = await opened.json();
+  const investigationId: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'investigationId') : undefined;
+  if (typeof investigationId !== 'string') throw new Error(`FIXTURE_NOT_OPENED: ${JSON.stringify(body)}`);
   await page.goto(`${origin}/explore/${investigationId}`);
   await expect(page.locator('.graph-canvas')).toHaveAttribute('data-dev-readout', /.+/);
   return investigationId;
@@ -24,24 +27,24 @@ export interface Held {
   readonly undo: () => Promise<void>;
 }
 
-/** T12: the person is a Viewer, by answering `/v1/me` with that role; `undo` removes the route. */
+/** The person is a Viewer, by answering `/v1/me` with that role; `undo` removes the route. */
 export async function asViewer(page: Page): Promise<Held> {
   const handler = async (route: Route): Promise<void> => {
     const answered = await route.fetch();
-    const body = (await answered.json()) as { principal: Record<string, unknown> };
+    const body = meResponseSchema.parse(await answered.json());
     await route.fulfill({ response: answered, json: { ...body, principal: { ...body.principal, role: 'viewer' } } });
   };
   await page.route('**/v1/me', handler);
   return { undo: () => page.unroute('**/v1/me', handler) };
 }
 
-/** T12: the investigation is closed on the server; `undo` opens it again. */
+/** The investigation is closed on the server; `undo` opens it again. */
 export async function closedInvestigation(page: Page, id: string, origin = ''): Promise<Held> {
   expect((await page.request.post(`${origin}/__support/set-status`, { data: { id, status: 'closed' } })).status()).toBe(200);
   return { undo: async () => void (await page.request.post(`${origin}/__support/set-status`, { data: { id, status: 'open' } })) };
 }
 
-/** T12: an investigation whose source now points at another database or is gone, opened and loaded again (as `source-changed.spec.ts` opens one); the server holds it until its next reset. */
+/** An investigation whose source now points at another database or is gone, opened and loaded again (as `source-changed.spec.ts` opens one); the server holds it until its next reset. */
 export async function changedSource(page: Page, kind: 'repointed' | 'removed'): Promise<string> {
   await page.goto('/dev/open-entity');
   await page.getByRole('button', { name: 'banking-demo' }).click();
@@ -64,7 +67,7 @@ export interface HeldRead extends Held {
 }
 
 /**
- * T14: the requests to a route held (the mask switch's read again, the profile read) or failed with a retryable error, as specs already hold and fail reads.
+ * The requests to a route held (the mask switch's read again, the profile read) or failed with a retryable error, as specs already hold and fail reads.
  * `path` is matched on the URL's path.
  */
 export async function holdOrFail(page: Page, path: string, how: 'hold' | 'fail'): Promise<HeldRead> {
@@ -78,7 +81,10 @@ export async function holdOrFail(page: Page, path: string, how: 'hold' | 'fail')
   };
   await page.route(matches, handler);
   const release = async (): Promise<void> => {
-    for (const route of held.splice(0)) await route.continue().catch(() => undefined);
+    // a held request whose page has closed, or that the browser already gave up, has nothing to let through; any other failure is the test's
+    for (const route of held.splice(0)) await route.continue().catch((error: unknown) => {
+      if (!(error instanceof Error && /closed|already handled/i.test(error.message))) throw error;
+    });
   };
   return {
     count: () => seen,

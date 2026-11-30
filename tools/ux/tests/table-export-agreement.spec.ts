@@ -4,11 +4,6 @@ import { drawer, entity, expectOneSet, opened, rowAction, type Shape } from './s
 import { tableSets } from './support/table-sets.ts';
 import { menuOf } from './support/workspace.ts';
 
-/**
- * After Show only these and after its Undo, the canvas, the table, the scope lines and the export agree: the export's request names the kept rows in the drawn order, and the
- * file the server makes holds the same rows under its header, each stated by hand from the fixture's shape.
- */
-
 const row = (page: Page, key: string) => drawer(page).locator(`[role="row"][data-item="${key.replaceAll('"', '\\"')}"]`);
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Columns' });
 

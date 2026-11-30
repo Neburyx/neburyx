@@ -4,8 +4,6 @@ import { asked, expectNoSourceRead, recordRequests } from './support/requests.ts
 import { asViewer, closedInvestigation, holdOrFail, openFixture } from './support/states.ts';
 import { canvasOf, menuOf } from './support/workspace.ts';
 
-/** The table adds no source read: each table operation asks the API for nothing that reads the source, and what the table does that the canvas does asks exactly what the canvas asks. */
-
 const row = (page: Page, key: string) => drawer(page).locator(`[role="row"][data-item="${key.replaceAll('"', '\\"')}"]`);
 const settle = (page: Page) => page.waitForTimeout(400);
 
