@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_LAST_CALL_SENTENCE } from '@neburyx/contracts';
 import { removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
@@ -24,13 +24,8 @@ const hungry = (body: string): string => {
   return JSON.stringify({ tool: 'widgetById', values: { id: `W-${asked + 1}` } });
 };
 
-let stub: ModelStub;
-beforeAll(async () => {
-  stub = await startModelStub(hungry);
-});
-afterAll(async () => {
+afterAll(() => {
   removeAskFolders();
-  await stub.close();
 });
 
 /** An answer of the Ask path that carries follow-up chips (an agent answer carries none): an earlier agent turn puts W-1 into the thread, a question that names it by a key the thread does not hold is clarified, and the pick of the candidate runs the intent through the gate with no model call. Returns the choice of the first chip. */
@@ -59,6 +54,8 @@ interface Turn {
 
 async function turnWith(options: { maxSteps?: number; maxCalls?: number; settings?: Record<string, string>; delayMs?: number }): Promise<Turn> {
   asked = 0;
+  // a stand-in of its own: a call an earlier turn gave up at its time limit can still be on its way, and would be counted as this turn's
+  const stub = await startModelStub(hungry);
   const rig = await startAssistantRig({
     stub,
     maxSteps: options.maxSteps ?? 8,
@@ -73,6 +70,7 @@ async function turnWith(options: { maxSteps?: number; maxCalls?: number; setting
   const answer = await rig.turn('Show W-1 and keep looking', []);
   const turn: Turn = { body: answer.body, reads: rig.reads().slice(before).filter((read) => read.templateId === 'entity-load').length, calls: stub.requests.length, events: rig.events() };
   await rig.close();
+  await stub.close();
   return turn;
 }
 
