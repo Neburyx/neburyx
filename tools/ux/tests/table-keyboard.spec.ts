@@ -1,7 +1,9 @@
+import { expandRequestSchema, sourceProfileSchema } from '@neburyx/contracts';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { makeFixture } from '../src/support-fixtures.ts';
 import { drawer, entity, opened, tab } from './support/fixture-shape.ts';
 import { INSURANCE_ORIGIN, INSURANCE_SOURCE } from './support/states.ts';
-import { tableSets } from './support/table-sets.ts';
+import { expectSameKeys, tableSets } from './support/table-sets.ts';
 import { menuOf } from './support/workspace.ts';
 
 const grid = (page: Page) => drawer(page).locator('[aria-rowcount]');
@@ -176,8 +178,8 @@ test.describe('the table by keyboard and screen reader', () => {
     await expect(row).toBeFocused();
     const before = (await tableSets(page)).listed;
     for (const route of held.splice(0)) {
-      const body = route.request().postDataJSON() as { neighborTypes?: string[] };
-      await route.fulfill({ json: { ref: from, pageSize: 25, nodes: arrived, edges: links, pages: (body.neighborTypes ?? [shape.b]).map((neighborType) => ({ neighborType, returned: neighborType === shape.b ? 2 : 0, hasMore: false, matchingTotal: { value: neighborType === shape.b ? 2 : 0, quality: 'exact', scope: 'expand:page' } })), warnings: [] } });
+      const body = expandRequestSchema.parse(route.request().postDataJSON());
+      await route.fulfill({ json: { ref: from, pageSize: 25, nodes: arrived, edges: links, pages: body.neighborTypes.map((neighborType) => ({ neighborType, returned: neighborType === shape.b ? 2 : 0, hasMore: false, matchingTotal: { value: neighborType === shape.b ? 2 : 0, quality: 'exact', scope: 'expand:page' } })), warnings: [] } });
     }
     await expect.poll(async () => (await tableSets(page)).listed.length).toBe(before.length + 2);
     const after = (await tableSets(page)).listed;
@@ -300,6 +302,52 @@ test.describe('the table by keyboard and screen reader', () => {
     await expect(page.locator(':focus')).toHaveJSProperty('tagName', 'INPUT');
     await page.keyboard.press('Escape');
     expect(await focusedName(page)).toMatch(/^button:Filter Last observed(?!.*, active$)/);
+  });
+
+  test('opens a number column\'s filter by the keyboard: Right arrow to its funnel, Enter into Minimum, a range typed and applied, Esc back to the funnel, which reads active', async ({ page }) => {
+    const shape = await opened(page);
+    const profile = sourceProfileSchema.parse(await (await page.request.get(`/v1/sources/${shape.sourceId}/profile`)).json());
+    const fixture = makeFixture(shape.fixture, shape.sourceId, profile, false);
+    const typeA = profile.entityTypes.find((entry) => entry.type === shape.a);
+    // a number property of A that no one masks, and the value A1 holds in it
+    const first = fixture.loadedNodes.find((node) => node.ref.entityType === shape.a && node.ref.stableId === `${shape.fixture.toLowerCase()}-1`);
+    const finite = (value: unknown): value is number => Number.isFinite(value);
+    const chosen = first?.properties.find((property) => finite(property.value) && !property.masked && !(typeA?.pii ?? []).includes(property.key));
+    if (chosen === undefined || !finite(chosen.value)) throw new Error('A1 holds no plain number on this pack');
+    const value = chosen.value;
+    const label = typeA?.propertyDisplay?.[chosen.key]?.label ?? chosen.key;
+    const unit = typeA?.propertyDisplay?.[chosen.key]?.unit;
+    const heading = unit === undefined ? label : `${label} (${unit})`;
+    // the rows whose value for the property is exactly A1's: the range is that one value
+    const expected = fixture.loadedNodes.filter((node) => node.properties.some((property) => property.key === chosen.key && property.value === value)).map((node) => JSON.stringify(['node', shape.sourceId, node.ref.entityType, node.ref.stableId]));
+    // the range keeps some rows and drops others
+    expect(expected.length).toBeGreaterThan(0);
+    expect(expected.length).toBeLessThan(fixture.loadedNodes.length);
+    const tool = page.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Table columns' });
+    await tool.click();
+    const menu = page.getByRole('dialog', { name: 'Columns' });
+    await menu.locator('.table-columns-properties li').filter({ has: page.locator('.table-columns-label', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) }).getByRole('checkbox').check();
+    await page.keyboard.press('Escape');
+    await grid(page).locator('[role="row"][data-row="0"]').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowUp');
+    const funnel = `button:Filter ${heading}`;
+    for (let step = 0; step < 24 && (await focusedName(page)) !== funnel; step += 1) await page.keyboard.press('ArrowRight');
+    expect(await focusedName(page)).toBe(funnel);
+    await page.keyboard.press('Enter');
+    const popover = page.locator('.table-filter');
+    await expect(popover.getByRole('textbox', { name: 'Minimum' })).toBeFocused();
+    await expect(popover.getByRole('textbox', { name: 'Maximum' })).toHaveCount(1);
+    await page.keyboard.type(String(value));
+    await page.keyboard.press('Tab');
+    await expect(popover.getByRole('textbox', { name: 'Maximum' })).toBeFocused();
+    await page.keyboard.type(String(value));
+    await page.keyboard.press('Tab');
+    await expect.poll(async () => (await tableSets(page)).listed.length).toBe(expected.length);
+    expectSameKeys((await tableSets(page)).listed, expected, 'the number range');
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+    expect(await focusedName(page)).toBe(`${funnel}, active`);
   });
 
   test('says an export ready and an export refused in the table\'s polite status, the menu\'s buttons named', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { cpus } from 'node:os';
-import { sourceProfileSchema } from '@neburyx/contracts';
+import { expandRequestSchema, sourceProfileSchema } from '@neburyx/contracts';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { profileFrom } from '../src/profile.ts';
 import { tableSets } from './support/table-sets.ts';
@@ -457,8 +457,8 @@ async function heldExpansion(page: Page, key: string, tag: string): Promise<{ re
     asked: () => held.length,
     release: async () => {
       for (const route of held.splice(0)) {
-        const body = route.request().postDataJSON() as { neighborTypes?: string[] };
-        await route.fulfill({ json: { ref: from, pageSize: 25, nodes: arrived, edges: links, pages: (body.neighborTypes ?? [other]).map((neighborType) => ({ neighborType, returned: neighborType === other ? 2 : 0, hasMore: false, matchingTotal: { value: neighborType === other ? 2 : 0, quality: 'exact', scope: 'expand:page' } })), warnings: [] } });
+        const body = expandRequestSchema.parse(route.request().postDataJSON());
+        await route.fulfill({ json: { ref: from, pageSize: 25, nodes: arrived, edges: links, pages: body.neighborTypes.map((neighborType) => ({ neighborType, returned: neighborType === other ? 2 : 0, hasMore: false, matchingTotal: { value: neighborType === other ? 2 : 0, quality: 'exact', scope: 'expand:page' } })), warnings: [] } });
       }
       await page.unroute(expanding);
       await page.unroute(previewing);
