@@ -1,0 +1,446 @@
+/* the table's search, its count and Clear all, the column funnels and their popovers */
+
+.table-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+}
+
+/* under 1100 px the controls stand on their own 40 px row, held right, the field at its top */
+.table-controls.table-controls-row {
+  box-sizing: border-box;
+  align-items: flex-start;
+  justify-content: flex-end;
+  height: var(--table-tabs-height);
+  margin-left: 0;
+  padding: 0 var(--space-16);
+}
+
+.table-controls-row > * {
+  height: var(--table-search-height);
+}
+
+.table-count {
+  display: flex;
+  align-items: center;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.table-clear-all {
+  margin-left: var(--table-count-gap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  line-height: var(--table-line-height);
+  cursor: pointer;
+}
+
+.table-clear-all:focus-visible {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: var(--border-width-thick);
+}
+
+.table-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: var(--table-search-width);
+  height: var(--table-search-height);
+  margin-left: var(--space-16);
+}
+
+.table-controls[data-width='narrowest'] .table-search {
+  width: var(--table-search-narrow-width);
+}
+
+.table-search-icon {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  top: 50%;
+  left: var(--table-search-icon-left);
+  width: var(--table-search-icon);
+  height: var(--table-search-icon);
+  background: var(--table-funnel-color);
+  transform: translateY(-50%);
+  mask: url('../assets/table-search.svg') center / contain no-repeat;
+  -webkit-mask: url('../assets/table-search.svg') center / contain no-repeat;
+}
+
+.table-search-field {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--table-search-clear-size) 0 calc(var(--table-search-text-left) - var(--border-width));
+  border: var(--border-width) solid var(--table-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+/* a focused field shows a 2 px accent border, its own 1 px border and an outline inside it, so the words do not move */
+.table-search-field:focus,
+.table-filter-field:focus {
+  border-color: var(--color-accent);
+  outline: var(--border-width) solid var(--color-accent);
+  outline-offset: calc(-2 * var(--border-width));
+}
+
+.table-search-field::placeholder {
+  color: var(--table-chip-text);
+}
+
+.table-search-field::-webkit-search-cancel-button {
+  display: none;
+}
+
+.table-search-clear {
+  position: absolute;
+  top: 50%;
+  right: var(--table-search-clear-right);
+  width: var(--table-search-clear-size);
+  height: var(--table-search-clear-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--table-chip-text);
+  font: inherit;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.table-search-clear:focus-visible {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
+/* a heading with a funnel: label (and mark), then the funnel 6 px after; a number column mirrors, funnel first at the cell's start, label held right */
+.table-row-head .table-heading-filtered {
+  display: flex;
+  align-items: center;
+}
+
+.table-heading-filtered > .table-sort,
+.table-heading-filtered > .table-heading-masked-line {
+  min-width: 0;
+}
+
+.table-funnel {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--table-funnel-size);
+  height: var(--table-funnel-size);
+  margin: 0 calc((var(--table-funnel-icon-width) - var(--table-funnel-size)) / 2);
+  margin-left: calc(var(--table-sort-gap) + (var(--table-funnel-icon-width) - var(--table-funnel-size)) / 2);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--table-funnel-color);
+  cursor: pointer;
+}
+
+.table-cell-number.table-heading-filtered > .table-funnel {
+  margin-left: calc((var(--table-funnel-icon-width) - var(--table-funnel-size)) / 2);
+}
+
+.table-cell-number.table-heading-filtered > .table-sort,
+.table-cell-number.table-heading-filtered > .table-heading-masked-line {
+  margin-left: auto;
+}
+
+.table-funnel:focus-visible {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
+.table-funnel-icon {
+  width: var(--table-funnel-icon-width);
+  height: var(--table-funnel-icon-height);
+  background: currentcolor;
+  mask: url('../assets/table-funnel.svg') center / contain no-repeat;
+  -webkit-mask: url('../assets/table-funnel.svg') center / contain no-repeat;
+}
+
+.table-funnel[data-active] {
+  color: var(--color-accent);
+}
+
+.table-funnel[data-active] .table-funnel-icon {
+  mask-image: url('../assets/table-funnel-active.svg');
+  -webkit-mask-image: url('../assets/table-funnel-active.svg');
+}
+
+/* a popover over the canvas, its foot 4 px above the heading row; it grows upward and its list scrolls past 320 */
+.table-filter {
+  position: absolute;
+  z-index: var(--layer-menu);
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  width: var(--table-filter-width);
+  padding: var(--space-8) var(--space-10) var(--space-12);
+  border: var(--border-width) solid var(--color-workspace-border);
+  border-radius: var(--table-filter-radius);
+  background: var(--color-surface);
+  box-shadow: var(--table-filter-shadow);
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+  line-height: var(--table-line-height);
+}
+
+.table-filter-title {
+  flex: none;
+  margin: 0;
+  overflow: hidden;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-filter-label {
+  color: var(--table-chip-text);
+}
+
+.table-filter > .table-filter-label {
+  margin-top: calc(var(--space-8) - var(--border-width));
+}
+
+.table-filter-field {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--table-filter-field-height);
+  margin: var(--space-3) 0 0;
+  padding: 0 var(--space-8);
+  border: var(--border-width) solid var(--table-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.table-filter-field[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.table-filter-field::placeholder {
+  color: var(--table-chip-text);
+}
+
+.table-filter-range {
+  display: flex;
+  gap: var(--space-12);
+  margin-top: calc(var(--space-8) - var(--border-width));
+}
+
+.table-filter-range > .table-filter-bound {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.table-filter-dates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-top: calc(var(--space-8) - var(--border-width));
+}
+
+.table-filter-dates > .table-filter-bound {
+  display: grid;
+  grid-template-columns: var(--table-filter-date-label) 1fr;
+  align-items: center;
+}
+
+.table-filter-dates .table-filter-field {
+  margin: 0;
+}
+
+.table-filter-problem {
+  margin: var(--space-8) 0 0;
+  color: var(--color-danger);
+  font-size: var(--font-size-caption);
+}
+
+.table-filter-hint {
+  margin: var(--table-filter-hint-gap) 0 0;
+  color: var(--table-chip-text);
+  font-size: var(--font-size-caption);
+}
+
+.table-filter-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-16);
+  margin-top: var(--table-filter-foot-gap);
+}
+
+.table-filter-hint + .table-filter-foot {
+  margin-top: calc(var(--space-12) - var(--border-width));
+}
+
+.table-filter-dates ~ .table-filter-foot {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  margin-top: var(--table-filter-dates-foot-gap);
+}
+
+.table-filter-clear {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.table-filter-clear:focus-visible {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: var(--border-width-thick);
+}
+
+.table-filter-note {
+  color: var(--table-chip-text);
+  font-size: var(--font-size-caption);
+}
+
+.table-filter-values {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: var(--space-4) calc(-1 * var(--space-5)) 0;
+  overflow-y: auto;
+  scrollbar-color: var(--table-scrollbar-color) transparent;
+  scrollbar-width: thin;
+}
+
+/* the list is as high as all its choices; only those in view are drawn, each in its place */
+.table-filter-list {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.table-filter-values ~ .table-filter-foot {
+  margin-top: var(--table-filter-value-foot-gap);
+}
+
+.table-filter-value {
+  position: absolute;
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: var(--table-filter-value-row);
+  padding: 0 var(--space-5);
+}
+
+.table-filter-choice {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+  font-size: var(--font-size-body);
+  cursor: pointer;
+}
+
+/* the native box covers the row, unseen, so a press anywhere on the row ticks it and its focus ring rings the row */
+input[type='checkbox'].table-filter-check {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+}
+
+input[type='checkbox'].table-filter-check:checked,
+input[type='checkbox'].table-filter-check:hover {
+  border: 0;
+  background: none;
+}
+
+input[type='checkbox'].table-filter-check:focus-visible {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
+.table-filter-box {
+  box-sizing: border-box;
+  flex: none;
+  width: var(--checkbox-size);
+  height: var(--checkbox-size);
+  border: var(--border-width) solid var(--color-icon);
+  border-radius: var(--radius-tag);
+  background: var(--color-surface) no-repeat center / 100%;
+}
+
+.table-filter-check:checked + .table-filter-box {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+  background-image: url('../assets/checkbox-check.svg');
+}
+
+.table-filter-choice-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-filter-value[data-blank] .table-filter-choice-text {
+  color: var(--color-workspace-muted);
+}
+
+.table-filter-count {
+  flex: none;
+  color: var(--table-chip-text);
+}
+
+.table-filter-divider {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: var(--border-width);
+  margin: 0 var(--space-5);
+  background: var(--color-workspace-border);
+}
+
+/* a cut value shown whole, 8 px to the popover's left */
+.table-filter-tip {
+  position: absolute;
+  z-index: var(--layer-tip);
+  right: calc(100% + var(--space-8));
+  box-sizing: border-box;
+  max-width: var(--table-filter-tip-width);
+  padding: var(--space-5) var(--space-10);
+  border-radius: var(--radius-small);
+  background: var(--color-text);
+  color: var(--color-surface);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.table-filter-tip[data-below] {
+  right: auto;
+  left: var(--space-10);
+}
+
+.table-no-match {
+  padding-top: var(--table-empty-top);
+}
