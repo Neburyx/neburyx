@@ -111,6 +111,16 @@ describe.each(PACKS)('grouping by a property and the group rows’ summaries ove
     expect(groupTexts()[1]).toEqual([`${second.label} · 1 loaded row`, `Amount (${UNIT}): sum 0.1 · min 0.1 · max 0.1 · 1 of 1 row has a value`]);
   });
 
+  it('names a number group as its cells write it: with separators for an amount, as written for a number without a unit', async () => {
+    const big = [packNode('e8', first.type, [number('p-amount', 1234567.5), number('p-score', 1234567)])];
+    await tableWorkspace(pack, big, []);
+    open();
+    choose('p-score');
+    expect(groupTexts().map(([head]) => head)).toEqual(['1234567 · 1 loaded row']);
+    choose('Amount');
+    expect(groupTexts().map(([head]) => head)).toEqual(['1,234,567.5 · 1 loaded row']);
+  });
+
   it('says a group has no value to sum, and that no row of it maps the first column when none maps any', async () => {
     const none = packNode('e5', first.type, [textProperty('p-status', 'Open')]);
     await tableWorkspace(pack, [none, packNode('e6', second.type)], []);

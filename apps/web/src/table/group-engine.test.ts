@@ -22,7 +22,7 @@ describe.each(PACKS)('the group engine over the %s pack', (packName) => {
   const [first, second] = pack.types;
   const [key = ''] = first.keys;
   const property = (raw: unknown, dataClass: GraphProperty['dataClass']): GraphProperty => ({ key, value: raw, dataClass, masked: false });
-  const cellOf = (raw: unknown, text: string, kind: FilterKind, dataClass: GraphProperty['dataClass'] = 'text'): GroupCell => propertyGroupCell(value(text), property(raw, dataClass), kind);
+  const cellOf = (raw: unknown, text: string, kind: FilterKind, dataClass: GraphProperty['dataClass'] = 'text', amount = false): GroupCell => propertyGroupCell(value(text), property(raw, dataClass), kind, amount);
 
   it('puts each row in exactly one group, named groups in the order of their first row, then empty, unavailable and not mapped', () => {
     const rows: Row[] = [
@@ -40,14 +40,18 @@ describe.each(PACKS)('the group engine over the %s pack', (packName) => {
     expect(groups.map((group) => group.key).every((groupKey) => groupKey.startsWith('group:'))).toBe(true);
   });
 
-  it(`groups ${key} numbers by value (1, 1.0, 1.00 and the text "1.00" together), named with separators as the first row writes it`, () => {
+  // a number cell carries separators only in a column with a unit, so a group is named as its cells write it
+  it.each([
+    ['an amount, with separators', true, ['1,250', '7', '9,007,199,254,740,993']],
+    ['a number without a unit, as its cell writes it', false, ['1250', '7', '9007199254740993']],
+  ] as const)(`groups ${key} numbers by value (1, 1.0, 1.00 and the text "1.00" together), named as the first row writes it: %s`, (_case, amount, named) => {
     const rows: Row[] = [
-      { key: 'a', cell: cellOf(1250, '1250', 'number', 'number') },
-      { key: 'b', cell: cellOf('1250.00', '1250.00', 'number', 'number') },
-      { key: 'c', cell: cellOf(7, '7', 'number', 'number') },
-      { key: 'd', cell: cellOf('9007199254740993', '9007199254740993', 'number', 'number') },
+      { key: 'a', cell: cellOf(1250, '1250', 'number', 'number', amount) },
+      { key: 'b', cell: cellOf('1250.00', '1250.00', 'number', 'number', amount) },
+      { key: 'c', cell: cellOf(7, '7', 'number', 'number', amount) },
+      { key: 'd', cell: cellOf('9007199254740993', '9007199254740993', 'number', 'number', amount) },
     ];
-    expect(names(groupRows(rows, (row) => row.cell))).toEqual([['1,250', 'a', 'b'], ['7', 'c'], ['9,007,199,254,740,993', 'd']]);
+    expect(names(groupRows(rows, (row) => row.cell))).toEqual([[named[0], 'a', 'b'], [named[1], 'c'], [named[2], 'd']]);
   });
 
   it('groups words by their exact text, moments by instant, booleans by true and false, and a value of another kind by its words', () => {

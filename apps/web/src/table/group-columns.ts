@@ -55,12 +55,15 @@ export function groupChoices(tab: 'entities' | 'relationships', properties: read
   ];
 }
 
-/** Where each row goes when grouped by a property, read as the property's kind; a row whose item is gone is unavailable. */
-export function propertyGrouper(reader: PropertyReader, key: string): (item: string) => GroupCell {
+/** Where each row goes when grouped by a property, read as the property's kind, a number group named as its cells write it; a row whose item is gone is unavailable. */
+export function propertyGrouper(reader: PropertyReader, property: PropertyColumn): (item: string) => GroupCell {
+  const { key } = property;
   const kind = propertySortKind(reader.declared(key), reader.values(key));
+  // an amount's cells carry separators; an identifier without a unit stays as written
+  const amount = property.unit !== undefined && isNumericColumn(reader.declared(key), reader.values(key));
   return (item) => {
     const read = reader.cell(key, item);
-    return read === undefined ? { kind: 'blank', blank: 'unavailable' } : propertyGroupCell(read.cell, read.property, kind);
+    return read === undefined ? { kind: 'blank', blank: 'unavailable' } : propertyGroupCell(read.cell, read.property, kind, amount);
   };
 }
 

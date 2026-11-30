@@ -37,7 +37,7 @@ export function useTableGrouping<Row extends { readonly key: string }>({ tab, gr
       if (masked.has(wanted.column)) return undefined;
       const property = properties.find((candidate) => propertySpec(candidate).id === wanted.column);
       if (property === undefined) return undefined;
-      const grouper = propertyGrouper(reader, property.key);
+      const grouper = propertyGrouper(reader, property);
       return (row) => grouper(row.key);
     },
     [typeCell, properties, reader, masked],

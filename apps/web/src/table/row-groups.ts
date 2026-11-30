@@ -52,11 +52,11 @@ export function groupRows<Row>(rows: readonly Row[], cellOf: (row: Row) => Group
 export const typeGroupCell = (identity: string, name: string): GroupCell => ({ kind: 'value', key: `type:${identity}`, name });
 
 /**
- * The group of a row by a property's value, read as the column's kind: numbers by their one canonical decimal text (1, 1.0 and 1.00 together), named with separators as
- * the first row writes it; moments by instant, named by the first row's text; booleans by true and false; words by exact text. A value that cannot be read as the kind is
+ * The group of a row by a property's value, read as the column's kind: numbers by their one canonical decimal text (1, 1.0 and 1.00 together), named as the first row's cell
+ * writes it, with separators only for an amount (a number column with an agreed unit, as the cells write it); moments by instant, named by the first row's text; booleans by true and false; words by exact text. A value that cannot be read as the kind is
  * grouped by its words. The words "empty", "unavailable" and "not mapped" are blank groups. A masked value is never grouped by: a column holding one offers no grouping.
  */
-export function propertyGroupCell(cell: PropertyCell, property: GraphProperty | undefined, kind: FilterKind): GroupCell {
+export function propertyGroupCell(cell: PropertyCell, property: GraphProperty | undefined, kind: FilterKind, amount = false): GroupCell {
   if (cell.kind === 'word') return { kind: 'blank', blank: cell.text === COLUMN_COPY.notMapped ? 'notMapped' : cell.text === COLUMN_COPY.unavailable ? 'unavailable' : 'empty' };
   if (cell.value.masked || property === undefined) throw new Error('MASKED_VALUE_GROUPED');
   const words: GroupCell = { kind: 'value', key: `text:${cell.value.text}`, name: cell.value.text };
@@ -64,7 +64,7 @@ export function propertyGroupCell(cell: PropertyCell, property: GraphProperty | 
   switch (kind) {
     case 'number': {
       const text = canonicalNumberText(value);
-      return text === undefined ? words : { kind: 'value', key: `number:${text}`, name: groupedNumber(value) ?? cell.value.text };
+      return text === undefined ? words : { kind: 'value', key: `number:${text}`, name: amount ? (groupedNumber(value) ?? cell.value.text) : cell.value.text };
     }
     case 'boolean':
       return typeof value === 'boolean' ? { kind: 'value', key: `boolean:${String(value)}`, name: cell.value.text } : words;
