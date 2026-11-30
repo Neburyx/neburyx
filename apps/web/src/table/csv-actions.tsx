@@ -17,10 +17,12 @@ export type ExportState =
   | { readonly kind: 'refused'; readonly sentence: string }
   | { readonly kind: 'failed'; readonly sentence: string; readonly traceId?: string; readonly retry: Retry };
 
-/** Why the actions cannot be used: a Viewer may copy but not export; with no listed row there is nothing to carry. With both, the Viewer's reason is read. With no investigation yet there is nothing to export from, and Export is unusable without a reason, as the view's Export is. */
+/** Why the actions cannot be used: a Viewer may copy but not export; with no listed row, or with every group collapsed, there is nothing to carry. With both, the Viewer's reason is read. With no investigation yet there is nothing to export from, and Export is unusable without a reason, as the view's Export is. */
 export interface Blocked {
   readonly viewer: boolean;
   readonly noRows: boolean;
+  /** The table is grouped and every group is collapsed: rows are listed, none is carried. */
+  readonly allCollapsed: boolean;
   readonly noInvestigation: boolean;
 }
 
@@ -117,7 +119,8 @@ function ExportMessage({ exporting, onDownload, onRetry }: Pick<CsvActionsProps,
 export function CsvActions(props: CsvActionsProps) {
   const reasonId = useId();
   const { copy, exporting, blocked } = props;
-  const reason = blocked.viewer ? CSV_WORDS.viewer : blocked.noRows ? CSV_WORDS.noRows : undefined;
+  const nothingCarried = blocked.noRows || blocked.allCollapsed;
+  const reason = blocked.viewer ? CSV_WORDS.viewer : blocked.noRows ? CSV_WORDS.noRows : blocked.allCollapsed ? CSV_WORDS.allCollapsed : undefined;
   return (
     <div className="table-csv-actions">
       {/* one button through the confirmation too, so the focus it holds stays when the copy is confirmed and when it goes back; an action that cannot be used stays in the Tab order and reads its reason, so it is marked rather than disabled (T8s, rule 3) */}
@@ -125,9 +128,9 @@ export function CsvActions(props: CsvActionsProps) {
         type="button"
         className="table-csv-action"
         data-done={copy.kind === 'copied' ? '' : undefined}
-        aria-disabled={blocked.noRows ? true : undefined}
-        aria-describedby={blocked.noRows ? reasonId : undefined}
-        onClick={blocked.noRows || copy.kind === 'copied' ? undefined : props.onCopy}
+        aria-disabled={nothingCarried ? true : undefined}
+        aria-describedby={nothingCarried ? reasonId : undefined}
+        onClick={nothingCarried || copy.kind === 'copied' ? undefined : props.onCopy}
       >
         <span className={`icon icon-${copy.kind === 'copied' ? 'check' : 'copy'}`} aria-hidden="true" />
         {copy.kind === 'copied' ? copiedText(copy.rows, copy.of, copy.columns) : CSV_WORDS.copy}
@@ -143,16 +146,23 @@ export function CsvActions(props: CsvActionsProps) {
         ref={props.exportRef}
         className="table-csv-action"
         data-busy={exporting.kind === 'exporting' ? '' : undefined}
-        aria-disabled={exporting.kind === 'exporting' || blocked.viewer || blocked.noRows || blocked.noInvestigation ? true : undefined}
+        aria-disabled={exporting.kind === 'exporting' || blocked.viewer || nothingCarried || blocked.noInvestigation ? true : undefined}
         aria-describedby={reason === undefined || exporting.kind === 'exporting' ? undefined : reasonId}
-        onClick={exporting.kind === 'exporting' || blocked.viewer || blocked.noRows || blocked.noInvestigation ? undefined : props.onExport}
+        onClick={exporting.kind === 'exporting' || blocked.viewer || nothingCarried || blocked.noInvestigation ? undefined : props.onExport}
       >
         {exporting.kind === 'exporting' ? <span className="table-csv-spinner" aria-hidden="true" /> : <span className="icon icon-download" aria-hidden="true" />}
         {exporting.kind === 'exporting' ? exportingText(exporting.rows) : CSV_WORDS.export}
       </button>
       {reason === undefined ? null : (
         <p id={reasonId} className="table-csv-note">
-          {reason}
+          {typeof reason === 'string'
+            ? reason
+            : reason.map((sentence, at) => (
+                <span key={sentence}>
+                  {at === 0 ? null : <br />}
+                  {sentence}
+                </span>
+              ))}
         </p>
       )}
       <ExportMessage exporting={exporting} onDownload={props.onDownload} onRetry={props.onRetry} />

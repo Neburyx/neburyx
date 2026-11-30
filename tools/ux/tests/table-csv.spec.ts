@@ -228,6 +228,11 @@ for (const pack of PACKS) {
         await action.click({ force: true });
       }
       expect(sent).toBe(0);
+      // the reason stands at the foot of the Export row, the note's divider 12 px under it (T8s)
+      const reasonBox = await boxOf(menu(page).locator('.table-csv-note'));
+      const exportBox = await boxOf(exportAction(page));
+      expect(reasonBox.y - (exportBox.y + exportBox.height)).toBeCloseTo(0, 0);
+      expect((await boxOf(menu(page).locator('.table-columns-divider').last())).y - (reasonBox.y + reasonBox.height)).toBeCloseTo(12, 0);
       await menu(page).getByRole('radio', { checked: true }).focus();
       await page.keyboard.press('Tab');
       await expect(copyAction(page)).toBeFocused();
@@ -296,6 +301,50 @@ test.describe('the keyboard path of the copy and export at 1440', () => {
     await page.keyboard.press('Enter');
     await expect(menu(page).getByText(/^Export ready · /)).toBeVisible();
     await expect(exportAction(page)).toBeFocused();
+  });
+});
+
+/** T8e: every group collapsed, measured against it (menu 327:308, reason 327:371). */
+test.describe('the T8e state', () => {
+  const [pack] = PACKS;
+  test.use({ baseURL: pack.origin, viewport: { width: 1440, height: 900 } });
+
+  test('says every group is collapsed under Export, both actions unusable and in the Tab order, and expanding a group ends it', async ({ page }) => {
+    await ringOn(page, pack);
+    await drawer(page).getByRole('button', { name: /^Group by: / }).click();
+    await page.getByRole('menu', { name: 'Group by' }).getByRole('menuitemradio', { name: /^Type/ }).click();
+    const groups = drawer(page).getByRole('treegrid').locator('[data-group]');
+    for (let at = 0; at < (await groups.count()); at += 1) await groups.nth(at).click();
+    for (let at = 0; at < (await groups.count()); at += 1) await expect(groups.nth(at)).toHaveAttribute('aria-expanded', 'false');
+    await openMenu(page);
+    const reason = menu(page).locator('.table-csv-note');
+    await expect(reason).toHaveText('Every group is collapsed.Expand a group to copy or export its rows.');
+    for (const action of [copyAction(page), exportAction(page)]) {
+      await expect(action).toHaveAttribute('aria-disabled', 'true');
+      await expect(action).toHaveAccessibleDescription(/^Every group is collapsed\.\s*Expand a group to copy or export its rows\.$/);
+    }
+    const box = await boxOf(menu(page));
+    const exportBox = await boxOf(exportAction(page));
+    const reasonBox = await boxOf(reason);
+    const divider = await boxOf(menu(page).locator('.table-columns-divider').last());
+    // T8e: the reason at x 40, at the foot of the Export row as every reason stands, 226 × 26 (two lines), and the note's divider 12 px under it
+    expect(reasonBox.x - box.x).toBeCloseTo(40, 0);
+    expect(reasonBox.y - (exportBox.y + exportBox.height)).toBeCloseTo(0, 0);
+    expect(Math.abs(reasonBox.width - 226)).toBeLessThanOrEqual(1);
+    expect(reasonBox.height).toBeCloseTo(26, 0);
+    expect(divider.y - (reasonBox.y + reasonBox.height)).toBeCloseTo(12, 0);
+    expect(await reason.evaluate((element) => getComputedStyle(element).color)).toBe('rgb(100, 109, 128)');
+    expect(await exportAction(page).evaluate((element) => getComputedStyle(element).opacity)).toBe('0.45');
+    await menu(page).getByRole('radio', { checked: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(copyAction(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(exportAction(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await groups.first().click();
+    await openMenu(page);
+    await expect(menu(page).locator('.table-csv-note')).toHaveCount(0);
+    await expect(exportAction(page)).not.toHaveAttribute('aria-disabled', 'true');
   });
 });
 

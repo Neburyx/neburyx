@@ -69,9 +69,9 @@
   }
 }
 
-/* "A Viewer cannot export." sits under the action's label, flush with its foot. */
+/* A reason ("A Viewer cannot export.", and the others) sits under the action's label, flush with its foot, with the note's divider 12 px under it (T8s, T8e). */
 .table-csv-note {
-  margin: calc(-1 * var(--space-8)) 0 0 var(--table-csv-note-indent);
+  margin: calc(-1 * var(--space-8)) 0 var(--space-4) var(--table-csv-note-indent);
   color: var(--color-flyout-hint);
   font-size: var(--font-size-caption);
   line-height: var(--table-menu-caption-line);

@@ -329,8 +329,10 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
   const listedTable = useMemo((): ListedTable | undefined => {
     if (phase.kind !== 'ready' || profile === undefined) return undefined;
     const entities = tab === 'entities';
-    return { tab, columns: entities ? entityShown : relationshipShown, entityRows: entities ? carriedEntities : rows, relationshipRows: entities ? [] : carriedLinks, shownRows: entities ? rows.length : links.length, loaded, profile, sourceName };
-  }, [phase.kind, profile, tab, entityShown, relationshipShown, carriedEntities, rows, carriedLinks, links, loaded, sourceName]);
+    const groups = entities ? entityGroups : relationshipGroups;
+    const allCollapsed = groups !== undefined && groups.groups.length > 0 && groups.groups.every((group) => groups.folded.has(group.key));
+    return { tab, columns: entities ? entityShown : relationshipShown, entityRows: entities ? carriedEntities : rows, relationshipRows: entities ? [] : carriedLinks, shownRows: entities ? rows.length : links.length, loaded, profile, sourceName, allCollapsed };
+  }, [phase.kind, profile, tab, entityShown, relationshipShown, carriedEntities, rows, carriedLinks, links, loaded, sourceName, entityGroups, relationshipGroups]);
   // a selected row inside a folded group is not drawn, so the status counts it as not listed
   const drawnRows: readonly { readonly key: string }[] = tab === 'entities' ? carriedEntities : carriedLinks;
   const synced = selection.size === 0 ? TABLE_COPY.synced : selectionStatus(selection.size, notListed(selection, drawnRows));

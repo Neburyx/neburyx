@@ -18,8 +18,9 @@ export function TableCsvSection({ listed }: { readonly listed: ListedTable | und
   const role = shell === undefined ? undefined : answeredData(shell.me)?.principal.role;
   const rows = listed === undefined ? 0 : listed.tab === 'entities' ? listed.entityRows.length : listed.relationshipRows.length;
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
-  const blocked: Blocked = { viewer: role === 'viewer', noRows: rows === 0, noInvestigation: investigationId === null };
-  const csv = useTableCsv(listed, { state, client: useApiClient(), banner: useBanner(), sourceName: listed?.sourceName ?? '', blocked: blocked.viewer || blocked.noRows || blocked.noInvestigation });
+  const allCollapsed = rows === 0 && listed?.allCollapsed === true;
+  const blocked: Blocked = { viewer: role === 'viewer', noRows: rows === 0 && !allCollapsed, allCollapsed, noInvestigation: investigationId === null };
+  const csv = useTableCsv(listed, { state, client: useApiClient(), banner: useBanner(), sourceName: listed?.sourceName ?? '', blocked: blocked.viewer || blocked.noRows || blocked.allCollapsed || blocked.noInvestigation });
   const exportRef = useRef<HTMLButtonElement>(null);
   const divider = useRef<HTMLHRElement>(null);
   const before = useRef(csv.csv.exporting.kind);

@@ -19,6 +19,8 @@ export interface ListedTable {
   readonly loaded: { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[] };
   readonly profile: SourceProfile;
   readonly sourceName: string;
+  /** The tab is grouped and every one of its groups is collapsed, so rows are listed but none is carried. */
+  readonly allCollapsed?: boolean;
 }
 
 /** The copy of the listed table: its CSV text and how many rows and columns it carries. */

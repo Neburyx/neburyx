@@ -95,15 +95,37 @@ describe.each(PACKS)('copy and export of the table as the drawer lists it, over 
     expect(columnsMenu().textContent).toMatch(/Copied 1 of 3 rows · \d+ columns/);
   });
 
-  it('lists no row to copy or export with every group folded', async () => {
+  /** Groups the Entities tab by type and folds every group; returns the group keys. */
+  function foldAll(state: ClientState): readonly string[] {
+    act(() => state.presentation.setTableGrouping('entities', { by: 'type', name: 'Type' }));
+    const groups = within(screen.getByRole('treegrid')).getAllByRole('row').flatMap((row) => (row.dataset.group === undefined ? [] : [row.dataset.group]));
+    for (const group of groups) act(() => state.presentation.setTableGroupFolded('entities', group, true));
+    return groups;
+  }
+
+  it('says every group is collapsed, under Export, with both actions unusable and in the Tab order, and expanding a group ends it', async () => {
+    const { state } = await tableWorkspace(pack, nodes, edges);
+    asInvestigation(state);
+    open();
+    const [first = ''] = foldAll(state);
+    for (const name of ['Copy table as CSV', 'Export table (CSV)']) {
+      expect(action(name).getAttribute('aria-disabled')).toBe('true');
+      expect(action(name).hasAttribute('disabled')).toBe(false);
+    }
+    expect(columnsMenu().querySelector('.table-csv-note')?.textContent).toBe('Every group is collapsed.Expand a group to copy or export its rows.');
+    expect(columnsMenu().textContent).not.toContain('No rows are listed.');
+    act(() => state.presentation.setTableGroupFolded('entities', first, false));
+    expect(columnsMenu().querySelector('.table-csv-note')).toBeNull();
+    expect(action('Export table (CSV)').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('keeps "No rows are listed." when grouped rows are all left out by the search, not by the groups', async () => {
     const { state } = await tableWorkspace(pack, nodes, edges);
     asInvestigation(state);
     open();
     act(() => state.presentation.setTableGrouping('entities', { by: 'type', name: 'Type' }));
-    for (const row of within(screen.getByRole('treegrid')).getAllByRole('row').filter((candidate) => candidate.dataset.group !== undefined)) act(() => state.presentation.setTableGroupFolded('entities', row.dataset.group ?? '', true));
-    expect(action('Copy table as CSV').getAttribute('aria-disabled')).toBe('true');
-    expect(action('Export table (CSV)').getAttribute('aria-disabled')).toBe('true');
-    expect(columnsMenu().textContent).toContain('No rows are listed.');
+    type('no row holds this');
+    expect(columnsMenu().querySelector('.table-csv-note')?.textContent).toBe('No rows are listed.');
   });
 
   it('exports, while grouped, the references of the rows of expanded groups only, leaving out the rows of a folded group', async () => {

@@ -13,6 +13,8 @@ export const CSV_WORDS = {
   tryAgain: 'Try again',
   viewer: 'A Viewer cannot export.',
   noRows: 'No rows are listed.',
+  /** Every group of the table is collapsed, so no row is carried; one sentence to a line. */
+  allCollapsed: ['Every group is collapsed.', 'Expand a group to copy or export its rows.'],
   expired: 'This export has expired. Export again to make a new file.',
   viewChanged: 'Some listed items are no longer available to you. No file was made. Reload the view, then export again.',
   readyClosed: 'Table export ready. Open the Columns menu to download.',
