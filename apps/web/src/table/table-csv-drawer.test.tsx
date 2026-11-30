@@ -81,6 +81,18 @@ describe.each(PACKS)('copy and export of the table as the drawer lists it, over 
     expect(JSON.stringify(request)).not.toContain('AC-');
   });
 
+  it('carries, while grouped, the rows of expanded groups only, and leaves out the rows of a folded group', async () => {
+    const writeText = clipboard();
+    const { state } = await tableWorkspace(pack, nodes, edges);
+    open();
+    act(() => state.presentation.setTableGrouping('entities', { by: 'type', name: 'Type' }));
+    const firstGroup = [...within(screen.getByRole('treegrid')).getAllByRole('row')].find((row) => row.dataset.group !== undefined)?.dataset.group ?? '';
+    act(() => state.presentation.setTableGroupFolded('entities', firstGroup, true));
+    const pressed = action('Copy table as CSV');
+    await act(async () => void fireEvent.click(pressed));
+    expect(firstCells(writeText.mock.calls[0]?.[0] ?? '')).toEqual(['"Title e3"']);
+  });
+
   it('carries on Relationships only the rows its search leaves, in the order drawn', async () => {
     const writeText = clipboard();
     await tableWorkspace(pack, nodes, edges);
