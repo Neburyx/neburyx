@@ -54,9 +54,9 @@ export function useCutTip() {
     return () => document.removeEventListener('scroll', follow, true);
   }, [open]);
   return {
-    /** Shows `text` above `anchor`, at the left of `name`, when `name` is cut. */
-    above(anchor: HTMLElement, name: HTMLElement | null, text: string): void {
-      show(() => (name !== null && name.isConnected && isCut(name) ? aboveSpot(anchor, name) : undefined), text);
+    /** Shows `text` above `anchor`, at the left of `edge` (the cut name's own, unless given), when `name` is cut. */
+    above(anchor: HTMLElement, name: HTMLElement | null, text: string, edge: HTMLElement | null = name): void {
+      show(() => (name !== null && edge !== null && name.isConnected && isCut(name) ? aboveSpot(anchor, edge) : undefined), text);
     },
     /** Shows `text` beside the menu, level with `row`, when `name` is cut. */
     beside(menu: HTMLElement | null, row: HTMLElement, name: HTMLElement | null, text: string, need: number): void {

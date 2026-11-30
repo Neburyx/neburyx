@@ -72,7 +72,8 @@ export function GroupBy({ choices, chosen, onChoose }: Props) {
   const measure = useTextMeasure();
   const label = groupByLabel(nameOf(choices, chosen));
   const showControlTip = (control: HTMLElement): void => {
-    if (!open) tip.above(control, control.querySelector('.table-group-by-label'), label);
+    // the control's tip stands at the control's own left edge
+    if (!open) tip.above(control, control.querySelector('.table-group-by-label'), label, control);
   };
   const showOptionTip = (row: HTMLElement, choice: GroupChoice): void => {
     const text = choiceName(choice);
