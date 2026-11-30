@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Platform } from '../workspace/key-spec.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { PACKS, packEdge, packNode, packOf, textProperty, type PackName } from './table-kit.js';
-import { open, press, tableWorkspace } from './table-workspace-kit.js';
+import { frames, open, press, tableWorkspace } from './table-workspace-kit.js';
 
 async function workspace(name: PackName, platform: Platform = 'mac', count = 3) {
   const pack = packOf(name);
@@ -25,13 +25,16 @@ const row = (at: number): HTMLElement => {
 const marked = (): (string | null)[] => rows().filter((one) => one.getAttribute('aria-selected') === 'true').map((one) => one.getAttribute('aria-rowindex'));
 const tab = (name: RegExp): void => void fireEvent.click(within(screen.getByRole('region', { name: 'Table' })).getByRole('tab', { name }));
 const panel = (): HTMLElement => within(screen.getByRole('region', { name: 'Table' })).getByRole('tabpanel');
-const frames = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
 const space = (held: object = {}): boolean => fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ', ...held });
 const said = (): string => within(screen.getByRole('region', { name: 'Table' })).getAllByRole('status')[0]?.textContent ?? '';
 const noted = (): string => document.querySelector('.table-note')?.textContent ?? '';
 const shownNote = (): string | undefined => document.querySelector('.table-note-words')?.textContent ?? undefined;
 const inspect = (at: number): void => void fireEvent.click(within(row(at)).getByRole('button', { name: /^Inspect / }));
 const inspector = (): HTMLElement | null => screen.queryByRole('complementary', { name: 'Inspector' });
+
+// the canvas is moved two animation frames after it is asked, which a wait on the wall clock misses on a loaded machine
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
 
 describe.each(PACKS)('the selection of the table, on the %s pack', (pack) => {
   it('selects a row alone on a click, and adds and removes with Shift and ⌘, entities and relationships together', async () => {

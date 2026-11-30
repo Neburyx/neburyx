@@ -1,16 +1,18 @@
 import { fireEvent, screen, within, act } from '@testing-library/react';
 import type { GraphEdge } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOT_AVAILABLE_TITLE } from '../evidence/copy.js';
 import { detailOf } from '../evidence/evidence-kit.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { PACKS, packEdge, packNode, packOf } from './table-kit.js';
-import { open, tableWorkspace } from './table-workspace-kit.js';
+import { frames, open, tableWorkspace } from './table-workspace-kit.js';
 
-const frames = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
 const drawer = (): HTMLElement => screen.getByRole('region', { name: 'Table' });
 const rows = (): HTMLElement[] => within(within(drawer()).getByRole('grid')).getAllByRole('row').slice(1);
 const dock = (): HTMLElement => screen.getByRole('complementary', { name: 'Relationship evidence' });
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
 
 describe.each(PACKS)('Inspect on a relationship row, on the %s pack', (name) => {
   const pack = packOf(name);
@@ -57,16 +59,17 @@ describe.each(PACKS)('Inspect on a relationship row, on the %s pack', (name) => 
   });
 
   it('comes back to the first row, drawn again, when the inspected relationship left a list that is scrolled away', async () => {
-    const ends = Array.from({ length: 201 }, (_, at) => packNode(`m${String(at).padStart(3, '0')}`, pack.types[0].type));
+    // enough rows to scroll the first out of the drawn window; each more adds to the mounting time, which counts against the test's time limit
+    const ends = Array.from({ length: 61 }, (_, at) => packNode(`m${String(at).padStart(3, '0')}`, pack.types[0].type));
     const hub = ends[0] ?? a;
     const links = ends.slice(1).map((end, at) => packEdge(`l${String(at).padStart(3, '0')}`, hub, end));
     const { state, evidence } = await tableWorkspace(pack, ends, links, { getEdge: () => new Promise(() => {}) });
     open();
     fireEvent.click(within(drawer()).getByRole('tab', { name: /^Relationships/ }));
     const body = (): HTMLElement => within(drawer()).getByRole('tabpanel');
-    body().scrollTop = 5000;
+    body().scrollTop = 1500;
     fireEvent.scroll(body());
-    const far = rows().find((row) => Number(row.getAttribute('aria-rowindex')) > 140);
+    const far = rows().find((row) => Number(row.getAttribute('aria-rowindex')) > 30);
     if (far === undefined) throw new Error('no far row');
     const at = Number(far.getAttribute('aria-rowindex')) - 2;
     // a press gives the row the focus before it clicks, which this document does not do by itself
