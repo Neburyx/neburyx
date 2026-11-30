@@ -170,7 +170,7 @@ test.describe('the export after Show only these and its Undo, on both tabs', () 
     expect(undoneLinks.rows).toEqual(shownPlaces.map(relationshipCells));
   });
 
-  test('with a column filter that drops rows and a folded group, the request and the file hold the carried rows only, in the drawn order, on both tabs', async ({ page }) => {
+  test('with a column filter that drops rows and a folded group, the request and the file hold the carried rows only, in the drawn order, on both tabs, each fold of the Relationships tab\'s groups', async ({ page }) => {
     const shape = await opened(page);
     test.skip(shape.second.aggregate, 'the cells are stated for a pack whose second relationship type is stored');
     const cells = await cellsOf(page, shape);
@@ -198,34 +198,47 @@ test.describe('the export after Show only these and its Undo, on both tabs', () 
       [cells.title(shape.a, 3), label(shape.a), cells.keyCell(shape.a, 3), observedAt(3)],
     ]);
 
-    // the Relationships tab: its Relationship filter keeps the second type, dropping the first's three rows
+    // the Relationships tab: a Last observed range of 2 to 5 October drops place 5 (observed on 1 October); grouped by relationship, both types keep a group, and each is folded in turn
     await tab(page, 'Relationships').click();
-    await drawer(page).getByRole('columnheader', { name: /^Relationship/ }).getByRole('button', { name: /^Filter Relationship/ }).click();
-    await page.locator('.table-filter').getByRole('checkbox', { name: new RegExp(`^${shape.second.type}`) }).check();
+    await drawer(page).getByRole('columnheader', { name: /^Last observed/ }).getByRole('button', { name: /^Filter Last observed/ }).click();
+    await page.locator('.table-filter').getByRole('textbox', { name: 'From' }).fill('2026-10-02');
+    await page.locator('.table-filter').getByRole('textbox', { name: 'To' }).fill('2026-10-05');
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Escape');
-    expect((await tableSets(page)).carried).toEqual([secondLink(shape, 1), secondLink(shape, 2)]);
-    const links = await exported(page);
-    const second = PLACES.filter((place) => !place.first);
-    expect(links.request).toMatchObject({ tab: 'relationships', columns: RELATIONSHIP_COLUMNS, rows: second.map((place) => placeRef(shape, place)) });
-    expect(links.header).toEqual(headerOf(shape, 'Relationships', 2));
-    expect(links.headings).toEqual(RELATIONSHIP_HEADINGS);
-    expect(links.rows).toEqual(second.map((place) => [shape.second.type, cells.title(shape.a, place.from), cells.title(shape.c, place.to), 'Stored', observedAt(place.place)]));
+    await expect(drawer(page).locator('.table-count')).toHaveText(/^4 of 5 /);
+    const inRange = PLACES.filter((place) => place.place !== 5);
+    expect((await tableSets(page)).listed).toEqual([firstLink(shape, 1), firstLink(shape, 2), firstLink(shape, 3), secondLink(shape, 1)]);
+    await drawer(page).getByRole('button', { name: /^Group by: / }).click();
+    await page.getByRole('menu', { name: 'Group by' }).getByRole('menuitemradio', { name: /^Relationship/ }).click();
+    const linkGroups = drawer(page).locator('[data-group]');
+    const names = await linkGroups.evaluateAll((found) => found.map((group) => group.querySelector('.table-group-name')?.textContent ?? ''));
+    expect([...names].sort()).toEqual([shape.first.type, shape.second.type].sort());
+    const groupOf = (type: string) => linkGroups.nth(names.indexOf(type));
+    const cellsAt = (place: Place): string[] => [place.first ? shape.first.type : shape.second.type, cells.title(shape.a, place.from), cells.title(place.first ? shape.b : shape.c, place.to), 'Stored', observedAt(place.place)];
+    for (const [folded, keptFirst] of [[shape.first.type, false], [shape.second.type, true]] as const) {
+      await groupOf(folded).click();
+      await expect(groupOf(folded)).toHaveAttribute('aria-expanded', 'false');
+      const carried = inRange.filter((place) => place.first === keptFirst);
+      expect((await tableSets(page)).carried, `${folded} folded`).toEqual(carried.map((place) => (place.first ? firstLink(shape, place.place) : secondLink(shape, place.from))));
+      const links = await exported(page);
+      expect(links.request).toMatchObject({ tab: 'relationships', columns: RELATIONSHIP_COLUMNS, rows: carried.map((place) => placeRef(shape, place)) });
+      expect(links.header).toEqual(headerOf(shape, 'Relationships', carried.length));
+      expect(links.headings).toEqual(RELATIONSHIP_HEADINGS);
+      expect(links.rows).toEqual(carried.map(cellsAt));
+      await groupOf(folded).click();
+    }
   });
 
   test('(failure path) a size refusal downloads no file and says so', async ({ page }) => {
     await opened(page);
-    // the server's reset does not put the export mode back, so the case does, or every later export on this server is refused
+    // the reset after each case puts the export mode back
     await page.request.post('/__support/export-mode', { data: { mode: 'large' } });
-    try {
-      await openMenu(page);
-      let downloaded = false;
-      page.on('download', () => void (downloaded = true));
-      await menu(page).getByRole('button', { name: /^Export table \(CSV\)/ }).click();
-      await expect(menu(page).getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
-      await expect(menu(page).locator('.table-csv-message, [role="status"], [role="alert"]').filter({ hasText: /too large|limit/i }).first()).toBeVisible();
-      expect(downloaded).toBe(false);
-    } finally {
-      await page.request.post('/__support/export-mode', { data: { mode: 'ok' } });
-    }
+    await openMenu(page);
+    let downloaded = false;
+    page.on('download', () => void (downloaded = true));
+    await menu(page).getByRole('button', { name: /^Export table \(CSV\)/ }).click();
+    await expect(menu(page).getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
+    await expect(menu(page).locator('.table-csv-message, [role="status"], [role="alert"]').filter({ hasText: /too large|limit/i }).first()).toBeVisible();
+    expect(downloaded).toBe(false);
   });
 });
