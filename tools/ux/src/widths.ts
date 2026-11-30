@@ -62,6 +62,10 @@ export const EXEMPT: Readonly<Record<string, string>> = {
   'search-filters.spec.ts': 'sets its own 640 px width',
   'search-tool.spec.ts': 'brings an entity to the middle of the canvas box, relative to the box',
   'search.spec.ts': 'reads the project name only to make a search text unique',
+  'table-columns.spec.ts': 'sets 1440 x 900 and its 1280 windows itself, and measures the menu from the window, the inspector and the drawer it stands in',
+  'table-drill.spec.ts': 'sets 1440 and 1280 (beside the comparison too) itself for the bar, and measures the rest from the canvas and the drawer',
+  'table-filters.spec.ts': 'sets 1440 and its 912 drawer under 1100 px itself',
+  'table-selection.spec.ts': 'sets 1440 and 1280 (beside the comparison too) itself for the rows and the note, and measures the pans from the canvas and its covers',
   'sources-controls.spec.ts': 'asserts a button is narrower than 200 px and not as wide as its section, which the wider window tests more strictly',
 };
 
