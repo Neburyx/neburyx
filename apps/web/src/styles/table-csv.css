@@ -1,13 +1,5 @@
 /* The copy and export actions of the Columns menu and their messages (frame T8). */
 .table-csv-actions {
-  --table-csv-icon: 15px;
-  --table-csv-row: 24px;
-  --table-csv-gap: 10px;
-  --table-csv-message-pad-y: 7px;
-  --table-csv-message-pad-x: 10px;
-  --table-csv-message-line: 16px;
-  --table-csv-message-step: 2px;
-  --table-csv-note-indent: 25px;
   --table-csv-busy: 0.45;
 
   display: flex;
@@ -23,8 +15,8 @@
   align-items: center;
   gap: var(--table-csv-gap);
   height: var(--table-csv-row);
-  margin: 0;
-  padding: 4px 0;
+  margin: 0 calc(-1 * var(--table-csv-ring-reach));
+  padding: var(--space-4) var(--table-csv-ring-reach);
   border: 0;
   background: none;
   color: var(--color-text-strong);
@@ -82,7 +74,7 @@
   margin: calc(-1 * var(--space-8)) 0 0 var(--table-csv-note-indent);
   color: var(--color-flyout-hint);
   font-size: var(--font-size-caption);
-  line-height: 13px;
+  line-height: var(--table-menu-caption-line);
 }
 
 .table-csv-message {
@@ -92,7 +84,7 @@
   align-items: flex-start;
   gap: var(--table-csv-message-step);
   padding: var(--table-csv-message-pad-y) var(--table-csv-message-pad-x);
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-size: var(--font-size-small);
   line-height: var(--table-csv-message-line);
 }
@@ -123,19 +115,20 @@
 
 /* T8 draws the refused copy 7 px under its action and 6 px above the next one. */
 .table-csv-message[data-after='copy'] {
-  margin: -1px 0 -2px;
+  margin: calc(-1 * var(--border-width)) 0 calc(-1 * var(--space-2));
 }
 
 .table-csv-trace {
-  margin-top: -1px;
+  margin-top: calc(-1 * var(--border-width));
   color: var(--color-flyout-hint);
   font-size: var(--font-size-caption);
-  line-height: 15px;
+  line-height: var(--line-height-tip);
 }
 
 .table-csv-link {
   position: relative;
-  padding: 0;
+  margin: 0 calc(-1 * var(--border-width));
+  padding: 0 var(--border-width);
   border: 0;
   background: none;
   color: var(--color-accent);
@@ -148,25 +141,15 @@
   cursor: default;
 }
 
-/* T8s: the ring is 2 px in the accent colour, round the action's row and 6 px each side, and 4 px round a message link (3 px above and below its line). */
-.table-csv-action:focus-visible,
+/* T8s: the ring is 2 px in the accent colour, round the action's row and 6 px each side, and 4 px round a message link (3 px above and below its line). The action reaches 5 px each side, so its ring, set 1 px in, ends 6 px out. */
+.table-csv-action:focus-visible {
+  border-radius: var(--radius-tag);
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width));
+}
+
 .table-csv-link:focus-visible {
-  outline: none;
-}
-
-.table-csv-action:focus-visible::after,
-.table-csv-link:focus-visible::after {
-  position: absolute;
-  border: 2px solid var(--color-accent);
-  border-radius: 4px;
-  content: '';
-  pointer-events: none;
-}
-
-.table-csv-action:focus-visible::after {
-  inset: -1px -6px;
-}
-
-.table-csv-link:focus-visible::after {
-  inset: -3px -4px;
+  border-radius: var(--border-width);
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: var(--border-width);
 }

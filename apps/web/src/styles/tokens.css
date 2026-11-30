@@ -242,6 +242,15 @@
   --table-filter-scroll-strip: 8px;
   --table-filter-date-label-top: 5px;
   --table-no-match-hint-gap: 14px;
+  --table-csv-icon: 15px;
+  --table-csv-row: 24px;
+  --table-csv-gap: 10px;
+  --table-csv-message-pad-y: 7px;
+  --table-csv-message-pad-x: 10px;
+  --table-csv-message-line: 16px;
+  --table-csv-message-step: 2px;
+  --table-csv-note-indent: 25px;
+  --table-csv-ring-reach: 5px;
   --region-top: 64px;
   --tool-strip-clear: calc(var(--space-16) * 4 + var(--space-8));
   --sources-icon-size: 10px;
