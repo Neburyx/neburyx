@@ -3,7 +3,7 @@ import { tableEntityKey, type ElementRef, type GraphEdge, type GraphNode } from 
 type Ref = Pick<ElementRef, 'entityType' | 'stableId'>;
 
 /** The key of a relationship by its reference, the same for an answer and for the request that names it. */
-export const servedEdgeKey = (ref: GraphEdge['ref']): string => JSON.stringify(ref);
+const servedEdgeKey = (ref: GraphEdge['ref']): string => JSON.stringify(ref);
 
 /**
  * What the support server has answered of each entity and relationship, with the mask it answered under, as the page holds it: a first answer is kept when a later run names the same item again,
