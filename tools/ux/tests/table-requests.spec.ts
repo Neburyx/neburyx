@@ -1,7 +1,7 @@
-import { expandRequestSchema } from '@neburyx/contracts';
+import { expandRequestSchema, readRefsRequestSchema } from '@neburyx/contracts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { all, drawer, entity, firstLink, opened, tab, type Shape } from './support/fixture-shape.ts';
-import { asked, expectNoSourceRead, recordRequests, sourceReadCounts, type Recorded } from './support/requests.ts';
+import { asked, expectNoSourceRead, investigationOf, recordRequests, sourceReadCounts, type Recorded } from './support/requests.ts';
 import { asViewer, changedSource, closedInvestigation, holdOrFail, openFixture } from './support/states.ts';
 import { canvasOf, menuOf } from './support/workspace.ts';
 
@@ -20,12 +20,12 @@ async function fresh(page: Page, recorder: Recorder): Promise<Shape> {
   return shape;
 }
 
-/** What one way of doing a thing asks, from the moment it starts until nothing it started is open. */
-async function asks(recorder: Recorder, act: () => Promise<void>): Promise<readonly string[]> {
+/** What one way of doing a thing asks, from the moment it starts until nothing it started is open and nothing new is asked. */
+async function asks(page: Page, recorder: Recorder, act: () => Promise<void>): Promise<readonly string[]> {
   recorder.take();
   await act();
   await recorder.settled();
-  return asked(recorder.take());
+  return asked(recorder.take(), investigationOf(page));
 }
 
 async function columnsMenu(page: Page): Promise<Locator> {
@@ -235,6 +235,94 @@ const ONE_ROW: readonly (readonly [string, string])[] = [
   ['Hide', 'Hide from view'],
 ];
 
+type Restricted = 'Viewer' | 'closed' | 'repointed' | 'removed';
+const RESTRICTED: readonly Restricted[] = ['Viewer', 'closed', 'repointed', 'removed'];
+const changed = (state: Restricted): state is 'repointed' | 'removed' => state === 'repointed' || state === 'removed';
+
+/** The draft's autosave delay (`apps/web/src/draft/draft-sync.ts`), which the page's clock is moved past to see a write it holds back. */
+const AUTOSAVE_DELAY_MS = 3000;
+
+interface Keys {
+  readonly one: string;
+  readonly other?: string;
+  readonly link?: string;
+  readonly from?: string;
+  readonly to?: string;
+}
+
+/** Opens the state afresh with the table open and nothing left to ask. A Viewer's route is set by the test, once; a closed investigation is opened again by the server's reset after the test. */
+async function startIn(page: Page, recorder: Recorder, state: Restricted): Promise<Keys> {
+  if (changed(state)) {
+    await changedSource(page, state);
+    await page.locator('.table-toggle').click();
+    const first = drawer(page).locator('[role="row"][data-item]').first();
+    await expect(first).toBeVisible();
+    await recorder.settled();
+    recorder.take();
+    return { one: (await first.getAttribute('data-item')) ?? '' };
+  }
+  const shape = await opened(page);
+  if (state === 'closed') {
+    await closedInvestigation(page, investigationOf(page));
+    await page.reload();
+    await page.locator('.table-toggle').click();
+  }
+  await expect(drawer(page).locator('[aria-rowcount]')).toBeVisible();
+  await recorder.settled();
+  recorder.take();
+  // place 3 joins A3 to B2
+  return { one: entity(shape, shape.a, 2), other: entity(shape, shape.b, 1), link: firstLink(shape, 3), from: entity(shape, shape.a, 3), to: entity(shape, shape.b, 2) };
+}
+
+/** What the page says after an action: its copy result and any menu foot, the words both ways must share. */
+const said = (page: Page): Promise<readonly string[]> => page.locator('.copy-result, .menu-foot').allTextContents();
+
+/** The actions a changed source makes unavailable, on the row and on the canvas alike. */
+const DISABLED: Readonly<Record<Restricted, readonly string[]>> = { Viewer: [], closed: [], repointed: ['Expand'], removed: ['Expand'] };
+
+interface OneRowAction {
+  readonly table: string;
+  /** Its counterpart: an item of the canvas's node menu, selecting the entity on the canvas, the copy key, or none, with why. */
+  readonly canvas: { readonly menu: string } | 'select' | 'copy key' | { readonly none: string };
+  readonly done: (page: Page, keys: Keys) => Promise<void>;
+}
+
+const menuClosed = (page: Page): Promise<void> => expect(menuOf(page)).toHaveCount(0);
+
+const ONE_ROW_ACTIONS: readonly OneRowAction[] = [
+  { table: 'Show relationships', canvas: 'select', done: async (page) => expect(tab(page, 'Relationships')).toHaveAttribute('aria-selected', 'true') },
+  { table: 'Inspect', canvas: 'select', done: async (page) => expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible() },
+  { table: 'Expand', canvas: { menu: 'Expand neighbors' }, done: menuClosed },
+  // with one entity it is refused in the menu's foot; the canvas finds paths between entities only from the selection bar, which shows for several
+  { table: 'Find paths between', canvas: { none: 'the canvas finds paths between entities only from the selection bar, which shows only for several selected entities' }, done: async (page) => expect(menuOf(page).locator('.menu-foot')).toHaveText('Select two entities.') },
+  { table: 'Pin', canvas: { menu: 'Pin position' }, done: menuClosed },
+  { table: 'Hide', canvas: { menu: 'Hide from view' }, done: menuClosed },
+  { table: 'Show only these', canvas: { none: 'the canvas offers Show only these on the selection bar, which shows only for several selected entities' }, done: async (page) => expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1') },
+  { table: 'Copy ID', canvas: 'copy key', done: async (page) => expect(page.locator('.copy-result')).toBeVisible() },
+];
+
+/** The several-row menu's actions in its order; Inspect opens the row the menu is for, the rest act on the selection as the bar's buttons of the same names do. */
+const SEVERAL_ACTIONS: readonly string[] = ['Inspect', 'Expand', 'Find paths between', 'Compare', 'Pin', 'Hide', 'Show only these', 'Copy IDs'];
+
+interface LinkAction {
+  readonly table: string;
+  readonly canvas: { readonly menu: string } | 'from' | 'to' | 'copy key';
+  readonly done: (page: Page, keys: Keys) => Promise<void>;
+}
+
+const evidenceOpen = async (page: Page): Promise<void> => expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible();
+
+const LINK_ACTIONS: readonly LinkAction[] = [
+  { table: 'Open (From)', canvas: 'from', done: async (page, keys) => expect(row(page, keys.from ?? '')).toHaveAttribute('aria-selected', 'true') },
+  { table: 'Open (To)', canvas: 'to', done: async (page, keys) => expect(row(page, keys.to ?? '')).toHaveAttribute('aria-selected', 'true') },
+  { table: 'Inspect', canvas: { menu: 'Why is this relationship here?' }, done: evidenceOpen },
+  { table: 'Why is this relationship here?', canvas: { menu: 'Why is this relationship here?' }, done: evidenceOpen },
+  { table: 'View supporting records', canvas: { menu: 'View supporting records' }, done: menuClosed },
+  { table: 'Find paths between endpoints', canvas: { menu: 'Find paths between endpoints' }, done: menuClosed },
+  { table: 'Copy ID', canvas: 'copy key', done: async (page) => expect(page.locator('.copy-result')).toBeVisible() },
+  { table: 'Open source record', canvas: { menu: 'Open source record' }, done: menuClosed },
+];
+
 test.describe('the requests table work makes', () => {
   test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
   test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
@@ -272,22 +360,27 @@ test.describe('the requests table work makes', () => {
     expect(() => expectNoSourceRead(recorder.take(), 'sort')).toThrow('sort read the source: POST /v1/graph/coverage');
   });
 
-  test('(canary) the comparison tells apart two reads that differ only in a parameter, and counts each read', () => {
-    const read = (path: string): Recorded => ({ method: 'GET', route: '/v1/entities/{sourceId}/{entityType}/{stableId}', path, body: '', kind: 'source read' });
-    expect(asked([read('/v1/entities/s/t/1?mask=true')])).not.toEqual(asked([read('/v1/entities/s/t/1')]));
-    expect(sourceReadCounts([read('/a'), read('/b')])).toEqual({ 'GET /v1/entities/{sourceId}/{entityType}/{stableId}': 2 });
+  test('(canary) a read that an answer starts is waited for and recorded, so a chain of reads cannot pass as one', async ({ page }) => {
+    const recorder = recordRequests(page);
+    await fresh(page, recorder);
+    await page.evaluate(() => {
+      const ask = (): Promise<Response> => fetch('/v1/graph/coverage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      void ask().then(ask);
+    });
+    await recorder.settled();
+    expect(sourceReadCounts(recorder.take())).toEqual({ 'POST /v1/graph/coverage': 2 });
   });
 
   test('a selection made in the table asks what the same selection on the canvas asks', async ({ page }) => {
     const recorder = recordRequests(page);
     const shape = await fresh(page, recorder);
     const key = entity(shape, shape.a, 1);
-    const fromTable = await asks(recorder, async () => {
+    const fromTable = await asks(page, recorder, async () => {
       await pick(row(page, key)).click();
       await expect(row(page, key)).toHaveAttribute('aria-selected', 'true');
     });
     await fresh(page, recorder);
-    const fromCanvas = await asks(recorder, () => selectOnCanvas(page, key));
+    const fromCanvas = await asks(page, recorder, () => selectOnCanvas(page, key));
     expect(fromTable).toEqual(fromCanvas);
     expect(fromTable.length).toBeGreaterThan(0);
   });
@@ -296,12 +389,12 @@ test.describe('the requests table work makes', () => {
     const recorder = recordRequests(page);
     const shape = await fresh(page, recorder);
     const key = entity(shape, shape.a, 2);
-    const fromTable = await asks(recorder, async () => {
+    const fromTable = await asks(page, recorder, async () => {
       await row(page, key).locator('.table-inspect').click();
       await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
     });
     await fresh(page, recorder);
-    const fromCanvas = await asks(recorder, async () => {
+    const fromCanvas = await asks(page, recorder, async () => {
       await selectOnCanvas(page, key);
       await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
     });
@@ -314,12 +407,12 @@ test.describe('the requests table work makes', () => {
     const link = firstLink(shape, 3);
     await tab(page, 'Relationships').click();
     await recorder.settled();
-    const fromTable = await asks(recorder, async () => {
+    const fromTable = await asks(page, recorder, async () => {
       await row(page, link).locator('.table-inspect').click();
       await expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible();
     });
     await fresh(page, recorder);
-    const fromCanvas = await asks(recorder, async () => {
+    const fromCanvas = await asks(page, recorder, async () => {
       await walkTo(page, link);
       await page.keyboard.press('ContextMenu');
       await menuItem(page, 'Why is this relationship here?').click();
@@ -332,7 +425,7 @@ test.describe('the requests table work makes', () => {
     const recorder = recordRequests(page);
     const shape = await fresh(page, recorder);
     const key = entity(shape, shape.a, 1);
-    const fromDrill = await asks(recorder, async () => {
+    const fromDrill = await asks(page, recorder, async () => {
       await row(page, key).locator('.table-link').click();
       await expect(tab(page, 'Relationships')).toHaveAttribute('aria-selected', 'true');
     });
@@ -341,7 +434,7 @@ test.describe('the requests table work makes', () => {
     await recorder.settled();
     expectNoSourceRead(recorder.take(), 'the drill\'s way back');
     await fresh(page, recorder);
-    expect(fromDrill).toEqual(await asks(recorder, () => selectOnCanvas(page, key)));
+    expect(fromDrill).toEqual(await asks(page, recorder, () => selectOnCanvas(page, key)));
   });
 
   for (const end of ['from', 'to'] as const) {
@@ -353,12 +446,12 @@ test.describe('the requests table work makes', () => {
       const target = end === 'from' ? entity(shape, shape.a, 3) : entity(shape, shape.b, 2);
       await tab(page, 'Relationships').click();
       await recorder.settled();
-      const fromDrill = await asks(recorder, async () => {
+      const fromDrill = await asks(page, recorder, async () => {
         await row(page, link).locator('.table-link').nth(end === 'from' ? 0 : 1).click();
         await expect(row(page, target)).toHaveAttribute('aria-selected', 'true');
       });
       await fresh(page, recorder);
-      expect(fromDrill).toEqual(await asks(recorder, () => selectOnCanvas(page, target)));
+      expect(fromDrill).toEqual(await asks(page, recorder, () => selectOnCanvas(page, target)));
     });
   }
 
@@ -371,7 +464,7 @@ test.describe('the requests table work makes', () => {
       const done = (): Promise<void> => expect(menuOf(page)).toHaveCount(0);
       await selectOnCanvas(page, key);
       await recorder.settled();
-      const fromRow = await asks(recorder, async () => {
+      const fromRow = await asks(page, recorder, async () => {
         await row(page, key).press('Shift+F10');
         await menuItem(page, onRow).click();
         await done();
@@ -379,7 +472,7 @@ test.describe('the requests table work makes', () => {
       await fresh(page, recorder);
       await selectOnCanvas(page, key);
       await recorder.settled();
-      const fromCanvas = await asks(recorder, async () => {
+      const fromCanvas = await asks(page, recorder, async () => {
         await page.keyboard.press('ContextMenu');
         await menuItem(page, onCanvas).click();
         await done();
@@ -394,7 +487,7 @@ test.describe('the requests table work makes', () => {
     const key = entity(shape, shape.a, 2);
     await selectOnCanvas(page, key);
     await recorder.settled();
-    const fromRow = await asks(recorder, async () => {
+    const fromRow = await asks(page, recorder, async () => {
       await row(page, key).press('Shift+F10');
       await menuItem(page, 'Copy ID').click();
       await expect(page.locator('.copy-result')).toBeVisible();
@@ -402,7 +495,7 @@ test.describe('the requests table work makes', () => {
     await fresh(page, recorder);
     await selectOnCanvas(page, key);
     await recorder.settled();
-    const fromCanvas = await asks(recorder, async () => {
+    const fromCanvas = await asks(page, recorder, async () => {
       await page.keyboard.press('ControlOrMeta+c');
       await expect(page.locator('.copy-result')).toBeVisible();
     });
@@ -419,7 +512,7 @@ test.describe('the requests table work makes', () => {
         await selectRows(page, keys);
         await expect(bar(page)).toContainText('2 selected');
         await recorder.settled();
-        return asks(recorder, async () => {
+        return asks(page, recorder, async () => {
           if (way === 'row') {
             await row(page, keys[1] ?? '').press('Shift+F10');
             await menuItem(page, action).click();
@@ -442,14 +535,14 @@ test.describe('the requests table work makes', () => {
       const link = firstLink(shape, 3);
       await tab(page, 'Relationships').click();
       await recorder.settled();
-      const fromRow = await asks(recorder, async () => {
+      const fromRow = await asks(page, recorder, async () => {
         await row(page, link).focus();
         await page.keyboard.press('Shift+F10');
         await menuItem(page, action).click();
         await expect(menuOf(page)).toHaveCount(0);
       });
       await fresh(page, recorder);
-      const fromCanvas = await asks(recorder, async () => {
+      const fromCanvas = await asks(page, recorder, async () => {
         await walkTo(page, link);
         await page.keyboard.press('ContextMenu');
         await menuItem(page, action).click();
@@ -465,14 +558,14 @@ test.describe('the requests table work makes', () => {
     const link = firstLink(shape, 3);
     await tab(page, 'Relationships').click();
     await recorder.settled();
-    const fromRow = await asks(recorder, async () => {
+    const fromRow = await asks(page, recorder, async () => {
       await row(page, link).focus();
       await page.keyboard.press('Shift+F10');
       await menuItem(page, 'Copy ID').click();
       await expect(page.locator('.copy-result')).toBeVisible();
     });
     await fresh(page, recorder);
-    const fromCanvas = await asks(recorder, async () => {
+    const fromCanvas = await asks(page, recorder, async () => {
       await selectOnCanvas(page, link);
       await page.keyboard.press('ControlOrMeta+c');
       await expect(page.locator('.copy-result')).toBeVisible();
@@ -488,17 +581,17 @@ test.describe('the requests table work makes', () => {
       const target = end === 'From' ? entity(shape, shape.a, 3) : entity(shape, shape.b, 2);
       await tab(page, 'Relationships').click();
       await recorder.settled();
-      const onRowMenu = await asks(recorder, async () => {
+      const onRowMenu = await asks(page, recorder, async () => {
         await row(page, link).focus();
         await page.keyboard.press('Shift+F10');
         await expect(menuOf(page)).toHaveCount(1);
       });
-      const fromMenu = await asks(recorder, async () => {
+      const fromMenu = await asks(page, recorder, async () => {
         await menuOf(page).first().getByRole('menuitem', { name: new RegExp(`^Open .*\\(${end}\\)`) }).click();
         await expect(row(page, target)).toHaveAttribute('aria-selected', 'true');
       });
       await fresh(page, recorder);
-      const onCanvasMenu = await asks(recorder, async () => {
+      const onCanvasMenu = await asks(page, recorder, async () => {
         await walkTo(page, link);
         await page.keyboard.press('ContextMenu');
         await expect(menuOf(page)).toHaveCount(1);
@@ -507,7 +600,7 @@ test.describe('the requests table work makes', () => {
       await recorder.settled();
       recorder.take();
       expect(onRowMenu).toEqual(onCanvasMenu);
-      expect(fromMenu).toEqual(await asks(recorder, () => selectOnCanvas(page, target)));
+      expect(fromMenu).toEqual(await asks(page, recorder, () => selectOnCanvas(page, target)));
     });
   }
 
@@ -554,128 +647,316 @@ test.describe('the requests table work makes', () => {
     await expect(drawer(page).locator('.table-synced')).not.toHaveText('Reading again…');
     await recorder.settled();
     const onRetry = recorder.take();
-    const refsOf = (entries: readonly Recorded[]): { entities: string[]; edges: string[]; mask: unknown }[] =>
+    const refsOf = (entries: readonly Recorded[]): { sourceId: string; entities: string[]; edges: string[]; mask: boolean | undefined }[] =>
       entries
         .filter((entry) => entry.route === '/v1/graph/read-refs')
         .map((entry) => {
-          const body = JSON.parse(entry.body) as { mask?: unknown; entities?: { entityType: string; stableId: string }[]; edges?: { type: string; from: string; to: string; stableId: string }[] };
+          const body = readRefsRequestSchema.parse(JSON.parse(entry.body));
           return {
+            sourceId: body.sourceId,
             mask: body.mask,
-            entities: (body.entities ?? []).map((ref) => JSON.stringify(['node', shape.sourceId, ref.entityType, ref.stableId])).sort(),
-            edges: (body.edges ?? []).map((ref) => JSON.stringify(['edge', shape.sourceId, 'stored', ref.type, ref.from, ref.to, ref.stableId])).sort(),
+            entities: body.entities.map((ref) => JSON.stringify(['node', ref.sourceId, ref.entityType, ref.stableId])).sort(),
+            edges: body.edges.map((ref) => JSON.stringify(['edge', ref.sourceId, 'stored', ref.type, ref.from, ref.to, ref.stableId])).sort(),
           };
         });
     const entities = all(shape).entities.sort();
     const edges = all(shape).relationships.sort();
     // the entities are read again first and the relationships after them: the failed switch never reached the relationships; Try again reads both
-    expect(refsOf(onFailure)).toEqual([{ mask: true, entities, edges: [] }]);
+    expect(refsOf(onFailure)).toEqual([{ sourceId: shape.sourceId, mask: true, entities, edges: [] }]);
     expect(refsOf(onRetry)).toEqual([
-      { mask: true, entities, edges: [] },
-      { mask: true, entities: [], edges },
+      { sourceId: shape.sourceId, mask: true, entities, edges: [] },
+      { sourceId: shape.sourceId, mask: true, entities: [], edges },
     ]);
     // besides, the coverage of the loaded entities once and the entity open in the inspector once, under the mask
     expect(sourceReadCounts([...onFailure, ...onRetry])).toEqual({ 'POST /v1/graph/read-refs': 3, 'POST /v1/graph/coverage': 1, 'GET /v1/entities/{sourceId}/{entityType}/{stableId}': 1 });
     expect(onRetry.filter((entry) => entry.route === '/v1/entities/{sourceId}/{entityType}/{stableId}').map((entry) => entry.path)).toEqual([`/v1/entities/${shape.sourceId}/${shape.a}/${shape.fixture.toLowerCase()}-1?mask=true`]);
   });
 
-  test('a Viewer\'s row actions are the canvas\'s and ask what the canvas asks', async ({ page }) => {
-    await routeExpand(page);
-    const viewer = await asViewer(page);
-    try {
-      const recorder = recordRequests(page);
-      const shape = await fresh(page, recorder);
-      const key = entity(shape, shape.a, 1);
-      await selectOnCanvas(page, key);
-      await recorder.settled();
-      await row(page, key).press('Shift+F10');
-      const tableItems = await itemStates(page);
-      await page.keyboard.press('Escape');
-      await selectOnCanvas(page, key);
-      await page.keyboard.press('ContextMenu');
-      const canvasItems = await itemStates(page);
-      await page.keyboard.press('Escape');
-      for (const [onRow, onCanvas] of ONE_ROW) expect(stateOf(tableItems, onRow), `${onRow}: table ${JSON.stringify(tableItems)}, canvas ${JSON.stringify(canvasItems)}`).toBe(stateOf(canvasItems, onCanvas));
-      const fromRow = await asks(recorder, async () => {
-        await row(page, key).press('Shift+F10');
-        await menuItem(page, 'Hide').click();
-        await expect(menuOf(page)).toHaveCount(0);
-      });
-      await fresh(page, recorder);
-      await selectOnCanvas(page, key);
-      await recorder.settled();
-      const fromCanvas = await asks(recorder, async () => {
-        await page.keyboard.press('ContextMenu');
-        await menuItem(page, 'Hide from view').click();
-        await expect(menuOf(page)).toHaveCount(0);
-      });
-      expect(fromRow).toEqual(fromCanvas);
-    } finally {
-      await viewer.undo();
-    }
-  });
-
-  test('on a closed investigation Hide and Pin still act for the session and write no draft', async ({ page }) => {
+  test('(canary) a draft write held back by the autosave delay is recorded once the page\'s clock passes it, on an open investigation', async ({ page }) => {
+    await page.clock.install();
     const recorder = recordRequests(page);
     const shape = await fresh(page, recorder);
-    const id = await openFixture(page, 'T1');
-    const closed = await closedInvestigation(page, id);
-    try {
-      await page.reload();
-      await page.locator('.table-toggle').click();
-      await recorder.settled();
-      recorder.take();
-      for (const action of ['Pin', 'Hide']) {
-        await pick(row(page, entity(shape, shape.a, 2))).click();
-        await row(page, entity(shape, shape.a, 2)).press('Shift+F10');
-        await menuItem(page, action).click();
-        await expect(menuOf(page)).toHaveCount(0);
-      }
-      await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '8');
-      await recorder.settled();
-      expect(recorder.take().filter((entry) => entry.kind === 'draft write')).toEqual([]);
-    } finally {
-      await closed.undo();
-    }
+    await selectOnCanvas(page, entity(shape, shape.a, 2));
+    await row(page, entity(shape, shape.a, 2)).press('Shift+F10');
+    await menuItem(page, 'Hide').click();
+    await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '8');
+    await recorder.settled();
+    expect(recorder.take().filter((entry) => entry.kind === 'draft write')).toEqual([]);
+    await page.clock.runFor(AUTOSAVE_DELAY_MS + 500);
+    await recorder.settled();
+    expect(recorder.take().filter((entry) => entry.kind === 'draft write')).toHaveLength(1);
   });
 
-  for (const kind of ['repointed', 'removed'] as const) {
-    test(`on an investigation whose source was ${kind}, each row action is the canvas's and asks what the canvas asks`, async ({ page }) => {
-      await routeExpand(page);
-      const recorder = recordRequests(page);
-      await changedSource(page, kind);
-      await page.locator('.table-toggle').click();
-      const first = drawer(page).locator('[role="row"][data-item]').first();
-      await expect(first).toBeVisible();
-      const key = (await first.getAttribute('data-item')) ?? '';
-      await recorder.settled();
-      await first.press('Shift+F10');
-      const tableItems = await itemStates(page);
-      await page.keyboard.press('Escape');
-      await selectOnCanvas(page, key);
-      await page.keyboard.press('ContextMenu');
-      const canvasItems = await itemStates(page);
-      await page.keyboard.press('Escape');
-      for (const [onRow, onCanvas] of ONE_ROW) expect(stateOf(tableItems, onRow), `${onRow}: table ${JSON.stringify(tableItems)}, canvas ${JSON.stringify(canvasItems)}`).toBe(stateOf(canvasItems, onCanvas));
-      for (const [onRow, onCanvas] of ONE_ROW.filter(([onRow]) => onRow === 'Pin' || onRow === 'Expand')) {
-        if (stateOf(tableItems, onRow) !== 'false') continue;
-        await page.reload();
-        await page.locator('.table-toggle').click();
-        await recorder.settled();
-        const fromRow = await asks(recorder, async () => {
-          await drawer(page).locator('[role="row"][data-item]').first().press('Shift+F10');
-          await menuItem(page, onRow).click();
-          await expect(menuOf(page)).toHaveCount(0);
+  test('on a closed investigation, Pin, Hide and Show only these act for the session and write no draft once the autosave delay has passed', async ({ page }) => {
+    await page.clock.install();
+    const recorder = recordRequests(page);
+    const keys = await startIn(page, recorder, 'closed');
+    for (const action of ['Pin', 'Hide']) {
+      await pick(row(page, keys.one)).click();
+      await row(page, keys.one).press('Shift+F10');
+      await menuItem(page, action).click();
+      await expect(menuOf(page)).toHaveCount(0);
+    }
+    await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '8');
+    await selectRows(page, [keys.other ?? '', keys.from ?? '']);
+    await row(page, keys.from ?? '').press('Shift+F10');
+    await menuItem(page, 'Show only these').click();
+    await expect(page.locator('.graph-scope')).toContainText('hidden by Show only these');
+    await page.clock.runFor(AUTOSAVE_DELAY_MS + 500);
+    await recorder.settled();
+    expect(recorder.take().filter((entry) => entry.kind === 'draft write')).toEqual([]);
+  });
+
+  for (const state of RESTRICTED) {
+    test.describe(`on ${state === 'Viewer' ? 'a Viewer\'s investigation' : state === 'closed' ? 'a closed investigation' : `an investigation whose source was ${state}`}`, () => {
+      test('the one-row menu holds exactly the actions these checks run, each as available as its canvas counterpart', async ({ page }) => {
+        if (state === 'Viewer') await asViewer(page);
+        const recorder = recordRequests(page);
+        const keys = await startIn(page, recorder, state);
+        await selectOnCanvas(page, keys.one);
+        await row(page, keys.one).press('Shift+F10');
+        const tableItems = await itemStates(page);
+        await page.keyboard.press('Escape');
+        expect(tableItems.map((item) => item.split(':')[0])).toEqual(ONE_ROW_ACTIONS.map((action) => action.table));
+        for (const action of ONE_ROW_ACTIONS) expect(stateOf(tableItems, action.table), action.table).toBe(DISABLED[state].includes(action.table) ? 'true' : 'false');
+        await selectOnCanvas(page, keys.one);
+        await page.keyboard.press('ContextMenu');
+        const canvasItems = await itemStates(page);
+        await page.keyboard.press('Escape');
+        for (const action of ONE_ROW_ACTIONS) {
+          if (typeof action.canvas === 'object' && 'menu' in action.canvas) expect(stateOf(canvasItems, action.canvas.menu), `${action.table} as ${action.canvas.menu}`).toBe(stateOf(tableItems, action.table));
+          // an action with no counterpart on the canvas has no item there of its name
+          if (typeof action.canvas === 'object' && 'none' in action.canvas) expect(stateOf(canvasItems, action.table), action.table).toBeUndefined();
+        }
+      });
+
+      for (const action of ONE_ROW_ACTIONS) {
+        test(`${action.table} on one row ${typeof action.canvas === 'object' && 'none' in action.canvas ? `asks nothing of the source and does its part (no canvas counterpart: ${action.canvas.none})` : 'asks what its canvas counterpart asks, and says the same'}`, async ({ page }) => {
+          if (state === 'Viewer') await asViewer(page);
+          await routeExpand(page);
+          const recorder = recordRequests(page);
+          let keys = await startIn(page, recorder, state);
+          const disabled = DISABLED[state].includes(action.table);
+          const byRow = async (): Promise<void> => {
+            await row(page, keys.one).press('Shift+F10');
+            // an item that says it is not available is pressed all the same, to see that it does nothing
+            await menuItem(page, action.table).click({ force: disabled });
+            if (disabled) await expect(menuOf(page)).toHaveCount(1);
+            else await action.done(page, keys);
+          };
+          if (action.canvas === 'select') {
+            const fromRow = await asks(page, recorder, byRow);
+            keys = await startIn(page, recorder, state);
+            expect(fromRow).toEqual(await asks(page, recorder, () => selectOnCanvas(page, keys.one)));
+            return;
+          }
+          await selectOnCanvas(page, keys.one);
+          await recorder.settled();
+          const fromRow = await asks(page, recorder, byRow);
+          const saidOnRow = await said(page);
+          if (disabled) expect(fromRow, `${action.table} is not available here and asks nothing`).toEqual([]);
+          if (typeof action.canvas === 'object' && 'none' in action.canvas) {
+            expectNoSourceRead(recorder.take(), action.table);
+            expect(fromRow.filter((line) => !line.startsWith('GET ') && !line.startsWith('PUT '))).toEqual([]);
+            return;
+          }
+          keys = await startIn(page, recorder, state);
+          await selectOnCanvas(page, keys.one);
+          await recorder.settled();
+          const fromCanvas = await asks(page, recorder, async () => {
+            if (action.canvas === 'copy key') await page.keyboard.press('ControlOrMeta+c');
+            else if (typeof action.canvas === 'object' && 'menu' in action.canvas) {
+              await page.keyboard.press('ContextMenu');
+              await menuItem(page, action.canvas.menu).click({ force: disabled });
+            }
+            if (disabled) await expect(menuOf(page)).toHaveCount(1);
+            else await action.done(page, keys);
+          });
+          expect(fromRow).toEqual(fromCanvas);
+          expect(saidOnRow).toEqual(await said(page));
         });
-        await page.reload();
-        await recorder.settled();
-        const fromCanvas = await asks(recorder, async () => {
-          await selectOnCanvas(page, key);
-          await page.keyboard.press('ContextMenu');
-          await menuItem(page, onCanvas).click();
-          await expect(menuOf(page)).toHaveCount(0);
-        });
-        expect(fromRow, onRow).toEqual(fromCanvas);
       }
+
+      test('Inspect → and the drill on an entity row ask what selecting the entity on the canvas asks', async ({ page }) => {
+        if (state === 'Viewer') await asViewer(page);
+        const recorder = recordRequests(page);
+        let keys = await startIn(page, recorder, state);
+        const inspected = await asks(page, recorder, async () => {
+          await row(page, keys.one).locator('.table-inspect').click();
+          await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+        });
+        keys = await startIn(page, recorder, state);
+        const drilled = await asks(page, recorder, async () => {
+          await row(page, keys.one).locator('.table-link').click();
+          await expect(tab(page, 'Relationships')).toHaveAttribute('aria-selected', 'true');
+        });
+        keys = await startIn(page, recorder, state);
+        const selected = await asks(page, recorder, () => selectOnCanvas(page, keys.one));
+        expect(inspected).toEqual(selected);
+        expect(drilled).toEqual(selected);
+      });
+
+      if (changed(state)) {
+        test('holds one entity and no relationship, so the several-row actions and the relationship rows have nothing to act on', async ({ page }) => {
+          const recorder = recordRequests(page);
+          await startIn(page, recorder, state);
+          await expect(tab(page, 'Entities')).toHaveText('Entities 1');
+          await expect(tab(page, 'Relationships')).toHaveText('Relationships 0');
+          await expect(bar(page)).toHaveCount(0);
+        });
+        return;
+      }
+
+      test('the several-row menu holds exactly the actions these checks run, each as available as the selection bar\'s, and the bar\'s Group has no row counterpart', async ({ page }) => {
+        if (state === 'Viewer') await asViewer(page);
+        const recorder = recordRequests(page);
+        const keys = await startIn(page, recorder, state);
+        await selectRows(page, [keys.one, keys.other ?? '']);
+        await row(page, keys.other ?? '').press('Shift+F10');
+        const tableItems = await itemStates(page);
+        await page.keyboard.press('Escape');
+        expect(tableItems.map((item) => item.split(':')[0]?.replace(/^Inspect .*/, 'Inspect'))).toEqual(SEVERAL_ACTIONS);
+        const barItems = await bar(page).getByRole('button').evaluateAll((buttons) => buttons.flatMap((button) => (button.textContent === '' ? [] : [`${button.textContent ?? ''}:${button.getAttribute('aria-disabled') ?? 'false'}`])));
+        for (const action of SEVERAL_ACTIONS.filter((name) => name !== 'Inspect')) expect(stateOf(barItems, action), action).toBe(stateOf(tableItems, action));
+        // Group gathers several entities into one card of the canvas: an action of the canvas's selection, not of a table row
+        expect(stateOf(barItems, 'Group')).toBe('false');
+        expect(stateOf(tableItems, 'Group')).toBeUndefined();
+      });
+
+      for (const action of SEVERAL_ACTIONS) {
+        test(`${action} on two selected rows ${action === 'Inspect' ? 'opens the inspector on the row the menu is for and reads only that entity (the bar has no Inspect)' : 'asks what the selection bar\'s asks, and says the same'}`, async ({ page }) => {
+          if (state === 'Viewer') await asViewer(page);
+          await routeExpand(page);
+          const recorder = recordRequests(page);
+          let keys = await startIn(page, recorder, state);
+          const run = async (way: 'row' | 'bar'): Promise<readonly string[]> => {
+            await selectRows(page, [keys.one, keys.other ?? '']);
+            await expect(bar(page)).toContainText('2 selected');
+            await recorder.settled();
+            return asks(page, recorder, async () => {
+              if (way === 'row') {
+                await row(page, keys.other ?? '').press('Shift+F10');
+                await menuItem(page, action).click();
+              } else await bar(page).getByRole('button', { name: new RegExp(`^${action}`) }).click();
+              await expect(menuOf(page)).toHaveCount(0);
+            });
+          };
+          const fromRow = await run('row');
+          if (action === 'Inspect') {
+            await expect(page.getByRole('complementary', { name: 'Inspector' })).toBeVisible();
+            const stableId = JSON.parse(keys.other ?? '[]').at(-1) as string;
+            expect(fromRow.filter((line) => !line.includes(stableId)), 'every read names the inspected entity').toEqual([]);
+            return;
+          }
+          const saidOnRow = await said(page);
+          keys = await startIn(page, recorder, state);
+          expect(fromRow).toEqual(await run('bar'));
+          expect(saidOnRow).toEqual(await said(page));
+        });
+      }
+
+      test('a relationship row\'s menu holds exactly the actions these checks run, and the canvas\'s relationship menu the same as available', async ({ page }) => {
+        if (state === 'Viewer') await asViewer(page);
+        const recorder = recordRequests(page);
+        const keys = await startIn(page, recorder, state);
+        await tab(page, 'Relationships').click();
+        await row(page, keys.link ?? '').focus();
+        await page.keyboard.press('Shift+F10');
+        const tableItems = await itemStates(page);
+        await page.keyboard.press('Escape');
+        expect(tableItems.map((item) => item.split(':')[0]?.replace(/^Open .*\((From|To)\)$/, 'Open ($1)'))).toEqual(LINK_ACTIONS.map((action) => action.table));
+        await walkTo(page, keys.link ?? '');
+        await page.keyboard.press('ContextMenu');
+        const canvasItems = await itemStates(page);
+        await page.keyboard.press('Escape');
+        for (const action of LINK_ACTIONS) if (typeof action.canvas === 'object') expect(stateOf(canvasItems, action.canvas.menu), action.table).toBe(stateOf(tableItems, action.table.replace(/^Open \((From|To)\)$/, 'Open')) ?? 'false');
+      });
+
+      for (const action of LINK_ACTIONS) {
+        test(`${action.table} on a relationship row asks what ${typeof action.canvas === 'object' ? `the canvas relationship menu's ${action.canvas.menu}` : action.canvas === 'copy key' ? 'the copy key on the relationship on the canvas' : 'selecting that end on the canvas'} asks`, async ({ page }) => {
+          if (state === 'Viewer') await asViewer(page);
+          page.context().on('page', (other) => void other.close());
+          const recorder = recordRequests(page);
+          let keys = await startIn(page, recorder, state);
+          await tab(page, 'Relationships').click();
+          await recorder.settled();
+          recorder.take();
+          const openedOnRow = await asks(page, recorder, async () => {
+            await row(page, keys.link ?? '').focus();
+            await page.keyboard.press('Shift+F10');
+            await expect(menuOf(page)).toHaveCount(1);
+          });
+          const fromRow = await asks(page, recorder, async () => {
+            await menuOf(page).first().getByRole('menuitem', { name: new RegExp(`^${action.table.replace(/^Open \((From|To)\)$/, 'Open .*\\($1\\)').replace(/[?]/g, '\\$&')}`) }).click();
+            await action.done(page, keys);
+          });
+          const saidOnRow = await said(page);
+          keys = await startIn(page, recorder, state);
+          let fromCanvas: readonly string[];
+          if (action.canvas === 'from' || action.canvas === 'to') {
+            const end = (action.canvas === 'from' ? keys.from : keys.to) ?? '';
+            fromCanvas = await asks(page, recorder, () => selectOnCanvas(page, end));
+          } else if (action.canvas === 'copy key') {
+            await selectOnCanvas(page, keys.link ?? '');
+            await recorder.settled();
+            fromCanvas = await asks(page, recorder, async () => {
+              await page.keyboard.press('ControlOrMeta+c');
+              await action.done(page, keys);
+            });
+          } else {
+            const menu = action.canvas.menu;
+            await walkTo(page, keys.link ?? '');
+            await recorder.settled();
+            const openedOnCanvas = await asks(page, recorder, async () => {
+              await page.keyboard.press('ContextMenu');
+              await expect(menuOf(page)).toHaveCount(1);
+            });
+            expect(openedOnRow, 'opening the menus').toEqual(openedOnCanvas);
+            fromCanvas = await asks(page, recorder, async () => {
+              await menuItem(page, menu).click();
+              await action.done(page, keys);
+            });
+          }
+          expect(fromRow).toEqual(fromCanvas);
+          if (action.canvas === 'copy key' || typeof action.canvas === 'object') expect(saidOnRow).toEqual(await said(page));
+        });
+      }
+
+      test('Inspect → and each end\'s link on a relationship row ask what the canvas\'s Why is this relationship here? and selecting that end ask', async ({ page }) => {
+        if (state === 'Viewer') await asViewer(page);
+        const recorder = recordRequests(page);
+        let keys = await startIn(page, recorder, state);
+        const onRelationships = async (): Promise<void> => {
+          await tab(page, 'Relationships').click();
+          await recorder.settled();
+          recorder.take();
+        };
+        await onRelationships();
+        const inspected = await asks(page, recorder, async () => {
+          await row(page, keys.link ?? '').locator('.table-inspect').click();
+          await expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible();
+        });
+        keys = await startIn(page, recorder, state);
+        expect(inspected).toEqual(
+          await asks(page, recorder, async () => {
+            await walkTo(page, keys.link ?? '');
+            await page.keyboard.press('ContextMenu');
+            await menuItem(page, 'Why is this relationship here?').click();
+            await expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible();
+          }),
+        );
+        for (const [at, end] of [[0, 'from'], [1, 'to']] as const) {
+          keys = await startIn(page, recorder, state);
+          await onRelationships();
+          const target = (end === 'from' ? keys.from : keys.to) ?? '';
+          const drilled = await asks(page, recorder, async () => {
+            await row(page, keys.link ?? '').locator('.table-link').nth(at).click();
+            await expect(row(page, target)).toHaveAttribute('aria-selected', 'true');
+          });
+          keys = await startIn(page, recorder, state);
+          expect(drilled, end).toEqual(await asks(page, recorder, () => selectOnCanvas(page, (end === 'from' ? keys.from : keys.to) ?? '')));
+        }
+      });
     });
   }
 });
