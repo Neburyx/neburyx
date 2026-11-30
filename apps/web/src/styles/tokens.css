@@ -233,6 +233,8 @@
   --table-filter-problem-dates-foot-gap: 13px;
   --table-filter-tip-width: 280px;
   --table-no-match-button-gap: 16px;
+  --table-filter-scroll-strip: 8px;
+  --table-filter-date-label-top: 5px;
   --table-no-match-hint-gap: 14px;
   --region-top: 64px;
   --tool-strip-clear: calc(var(--space-16) * 4 + var(--space-8));

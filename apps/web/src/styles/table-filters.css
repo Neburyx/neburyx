@@ -269,7 +269,12 @@
 .table-filter-dates > .table-filter-bound {
   display: grid;
   grid-template-columns: var(--table-filter-date-label) 1fr;
-  align-items: center;
+  align-items: start;
+}
+
+/* the label stands 5 px below its field's top, as drawn, not on the half pixel that centring gives */
+.table-filter-dates .table-filter-label {
+  margin-top: var(--table-filter-date-label-top);
 }
 
 .table-filter-dates .table-filter-field {
@@ -315,6 +320,12 @@
   margin-top: var(--table-filter-dates-foot-gap);
 }
 
+/* Clear stands a pixel above the note beside it, as drawn */
+.table-filter-dates ~ .table-filter-foot .table-filter-clear {
+  position: relative;
+  top: calc(-1 * var(--border-width));
+}
+
 .table-filter-clear {
   padding: 0;
   border: 0;
@@ -342,10 +353,21 @@
 .table-filter-values {
   flex: 0 1 auto;
   min-height: 0;
-  margin: var(--space-4) calc(-1 * var(--space-6)) 0;
+  /* the list reaches past the rows on the right by the scroll strip, so a list that scrolls keeps a 4 px thumb 4 px in from the popover's edge, as drawn, and narrows its rows */
+  margin: var(--space-4) calc(-1 * var(--table-filter-scroll-strip)) 0 calc(-1 * var(--space-6));
+  padding-right: calc(var(--table-filter-scroll-strip) - var(--space-6));
   overflow-y: auto;
-  scrollbar-color: var(--table-scrollbar-color) transparent;
-  scrollbar-width: thin;
+}
+
+.table-filter-values::-webkit-scrollbar {
+  width: var(--table-filter-scroll-strip);
+}
+
+.table-filter-values::-webkit-scrollbar-thumb {
+  border-left: var(--table-scrollbar-thumb) solid transparent;
+  border-radius: var(--radius-tag);
+  background: var(--table-scrollbar-color);
+  background-clip: padding-box;
 }
 
 /* the list is as high as all its choices; only those in view are drawn, each in its place */
