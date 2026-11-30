@@ -1,7 +1,7 @@
 import { cpus } from 'node:os';
 import { expect, test, type Page } from '@playwright/test';
 import { profileFrom } from '../src/profile.ts';
-import { shortfalls, TABLE_SCROLL_THRESHOLD, type MeasuredRun } from '../src/rates.ts';
+import { shortfalls, TABLE_RESPONSE_LIMIT_MS, TABLE_SCROLL_THRESHOLD, type MeasuredRun } from '../src/rates.ts';
 
 const PROFILE = profileFrom(process.env);
 const THRESHOLD = TABLE_SCROLL_THRESHOLD[PROFILE];
@@ -134,4 +134,34 @@ for (const [rows, canvas] of [[5000, 'alone'], [20_000, 'alone'], [20_000, 'in t
 test('records the scroll of a table of 5,000 rows in Compact, in the app', async ({ page }) => {
   const run = await measured(page, 5000, 'in the app', 'none', 'compact');
   expect(run.medianFps).toBeGreaterThan(0);
+});
+
+/** Presses a heading's sort button and gives the time from the press to the next frame after the heading carries the new direction, which the rows are drawn in. */
+async function timedSort(page: Page, column: string, direction: 'ascending' | 'descending'): Promise<number> {
+  return page
+    .getByRole('region', { name: 'Table' })
+    .getByRole('columnheader', { name: new RegExp(`^${column}`) })
+    .evaluate(
+      (cell, wanted) =>
+        new Promise<number>((resolve) => {
+          const start = performance.now();
+          cell.querySelector('button')?.click();
+          const check = (): void => {
+            if (cell.getAttribute('aria-sort') === wanted) requestAnimationFrame(() => resolve(performance.now() - start));
+            else requestAnimationFrame(check);
+          };
+          check();
+        }),
+      direction,
+    );
+}
+
+test('sorts a table of 5,000 rows with the canvas shown within the limit where one is set', async ({ page }) => {
+  await openLargeTable(page, 5000);
+  const captions = await captionsPainted(page, PROFILE === 'laptop' ? test.info().timeout : RUNNER_CAPTION_WAIT_MS);
+  const limit = TABLE_RESPONSE_LIMIT_MS[PROFILE];
+  const times: number[] = [];
+  for (const [column, direction] of [['Entity', 'ascending'], ['Entity', 'descending'], ['Type', 'ascending'], ['Last observed', 'ascending']] as const) times.push(await timedSort(page, column, direction));
+  process.stdout.write(`benchmark table sort ${JSON.stringify({ rows: 5000, times, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: limit ?? 'none: recorded' })}\n`);
+  if (limit !== undefined) for (const time of times) expect(time, `a sort took ${time} ms`).toBeLessThanOrEqual(limit);
 });

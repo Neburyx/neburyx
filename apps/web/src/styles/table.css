@@ -453,21 +453,21 @@
   line-height: var(--table-head-height);
 }
 
-.canvas-column .canvas-region:has(+ .table-drawer)[data-panels-right] .region-zoom-controls {
+.canvas-column .canvas-region:has(~ .table-drawer)[data-panels-right] .region-zoom-controls {
   right: calc(var(--panel-reserved-right) + var(--space-16));
 }
 
-.canvas-column .canvas-region:has(+ .table-drawer)[data-zoom-raised] .region-zoom-controls {
+.canvas-column .canvas-region:has(~ .table-drawer)[data-zoom-raised] .region-zoom-controls {
   bottom: var(--table-zoom-raised);
 }
 
 /* the Assistant is sized to the window, so above an open drawer it takes the height its floating panel has, with the composer at its foot */
-.canvas-column .canvas-region:has(+ .table-drawer) .floating-panel .panel-content:has(.assistant-panel) {
+.canvas-column .canvas-region:has(~ .table-drawer) .floating-panel .panel-content:has(.assistant-panel) {
   display: flex;
   flex-direction: column;
 }
 
-.canvas-column .canvas-region:has(+ .table-drawer) .floating-panel .assistant-panel {
+.canvas-column .canvas-region:has(~ .table-drawer) .floating-panel .assistant-panel {
   flex: 0 1 auto;
   min-height: 0;
 }
