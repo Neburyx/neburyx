@@ -18,6 +18,7 @@ const CHECKED = [
   'tests/support/states.ts',
   'tests/support/fixture-shape.ts',
   'tests/support/requests.ts',
+  'tests/support/one-set-causes.ts',
 ];
 
 interface Profile {

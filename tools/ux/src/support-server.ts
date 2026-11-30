@@ -551,6 +551,10 @@ function createInvestigations(options: SupportServerOptions, served: Served, fix
       json(response, 200, { investigation: shown(stored) }, { etag: `"${stored.version}"` });
     },
     /** How the stand-in answers an export: normally, refused as if access changed or as if the source of the export changed, failed, as if the view were too large (or a table's relationships had too many ends), or with a download that fails while the file is kept. */
+    /** Puts exports back to answering normally, as a reset does. */
+    resetExportMode(): void {
+      exportMode = 'ok';
+    },
     setExportMode(body: unknown, response: ServerResponse): void {
       const given = typeof body === 'object' && body !== null && !Array.isArray(body) ? Object.fromEntries(Object.entries(body)) : {};
       const mode = given['mode'];
@@ -1130,6 +1134,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
       if (request.method === 'POST' && path.startsWith('/__support/')) {
         if (path === '/__support/reset') {
           fixtures.clear();
+          investigations.resetExportMode();
           investigations.forgetNamedViews();
           savedPatterns.reset();
           preferences.reset();

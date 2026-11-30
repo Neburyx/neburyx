@@ -87,6 +87,20 @@ describe.each([
     for (const { key, type } of unitsOf) expect(t6.nodes.filter((node) => node.ref.entityType === type).some((node) => node.properties.some((property) => property.key === key && typeof property.value === 'number'))).toBe(true);
   });
 
+  it('fill a title the profile builds from personal data from the entity\'s own values, masked when the value is masked, and leave every other title as the type and the stable ID', async () => {
+    const base = await start(mode);
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    for (const mask of [false, true]) {
+      const t1 = makeFixture('T1', sourceId, profile, mask);
+      for (const node of t1.nodes) {
+        const entry = profile.entityTypes.find((candidate) => candidate.type === node.ref.entityType);
+        const personal = entry?.titleUsesPii === true && (entry.pii.some((key) => entry.title.includes(`{${key}}`)));
+        if (!personal) expect(node.display.title).toBe(`${entry?.displayName ?? node.ref.entityType} ${node.ref.stableId}`);
+        else expect(node.display.title).toBe(mask ? '•••' : (node.properties.find((property) => entry.title.includes(`{${property.key}}`))?.value ?? ''));
+      }
+    }
+  });
+
   it('T2: relationships observed a millisecond before each edge of the window, on it and after it', async () => {
     const base = await start(mode);
     const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
@@ -130,6 +144,31 @@ describe.each([
     const read = readRefsResponseSchema.parse(await (await post(base, '/v1/graph/read-refs', askAgain(sourceId, t5.edges, t5.loadedNodes))).json());
     expect(read.edges.map((edge) => JSON.stringify(edge.ref))).not.toContain(JSON.stringify(held.ref));
     await post(base, '/__support/reset', {});
+  });
+
+  it('answers exports normally again after a reset, a refusal mode set before it included', async () => {
+    const base = await start(mode);
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    const t1 = makeFixture('T1', sourceId, profile, false);
+    const [row] = t1.loadedNodes;
+    if (row === undefined) throw new Error('NO_ROW');
+    // an export names rows the page was given, so the fixture is opened and read as the page reads it before each one
+    const exportOne = async (key: string): Promise<Response> => {
+      const opened: unknown = await (await post(base, '/__support/fixture', { name: 'T1', sourceId })).json();
+      const id = typeof opened === 'object' && opened !== null ? Reflect.get(opened, 'investigationId') : undefined;
+      if (typeof id !== 'string') throw new Error('FIXTURE_NOT_OPENED');
+      await post(base, '/v1/graph/read-refs', askAgain(sourceId, t1.edges, t1.loadedNodes));
+      return fetch(`${base}/v1/investigations/${id}/exports`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body: JSON.stringify({ kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity'], rows: [row.ref] }) });
+    };
+    await post(base, '/__support/export-mode', { mode: 'large' });
+    const refused = await exportOne('refused-before-reset-1');
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain('export-too-large');
+    await post(base, '/__support/reset', {});
+    const again = await exportOne('answered-after-reset-1');
+    const text = await again.text();
+    expect(text).not.toContain('export-too-large');
+    expect(again.status, text).toBeLessThan(300);
   });
 
   it('serve T6’s profile only while T6 holds, and reset puts every fixture back', async () => {

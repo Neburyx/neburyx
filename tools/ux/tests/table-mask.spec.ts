@@ -1,14 +1,17 @@
+import { sourceProfileSchema } from '@neburyx/contracts';
 import { expect, test, type Page } from '@playwright/test';
-import { all, drawer, entity, expectOneSet, opened, rowAction, without, type Shape } from './support/fixture-shape.ts';
-import { holdOrFail } from './support/states.ts';
-import { tableSets } from './support/table-sets.ts';
+import { all, drawer, entity, expectOneSet, firstLink, opened, rowAction, secondLink, tab, without, type Shape } from './support/fixture-shape.ts';
+import { holdOrFail, INSURANCE_ORIGIN, INSURANCE_SOURCE } from './support/states.ts';
+import { expectSameKeys, tableSets } from './support/table-sets.ts';
 import { canvasOf } from './support/workspace.ts';
 
-async function personalOf(page: Page, shape: Shape): Promise<string> {
-  const profile = (await (await page.request.get(`/v1/sources/${shape.sourceId}/profile`)).json()) as { entityTypes: { type: string; pii: string[] }[] };
-  const key = profile.entityTypes.find((entry) => entry.type === shape.a)?.pii[0];
-  if (key === undefined) throw new Error('the A type marks no personal data');
-  return key;
+/** The first personal property of a type, by the name its column shows. */
+async function personalOf(page: Page, shape: Shape, type = shape.a, origin = ''): Promise<string> {
+  const profile = sourceProfileSchema.parse(await (await page.request.get(`${origin}/v1/sources/${shape.sourceId}/profile`)).json());
+  const entry = profile.entityTypes.find((candidate) => candidate.type === type);
+  const key = entry?.pii[0];
+  if (entry === undefined || key === undefined) throw new Error(`the type ${type} marks no personal data`);
+  return entry.propertyDisplay?.[key]?.label ?? key;
 }
 
 const heading = (page: Page, name: string) => drawer(page).getByRole('columnheader', { name: new RegExp(`^${name}`) });
@@ -46,7 +49,10 @@ async function offered(page: Page): Promise<string[]> {
 }
 
 test.describe('the mask under every table control', () => {
-  test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
+  test.afterEach(async ({ page }) => {
+    await page.request.post('/__support/reset');
+    await page.request.post(`${INSURANCE_ORIGIN}/__support/reset`);
+  });
 
   test('drops a sort on personal data and says so as the read again starts, shows its reading state while held, and holds one set after', async ({ page }) => {
     const shape = await opened(page);
@@ -93,7 +99,9 @@ test.describe('the mask under every table control', () => {
     await drawer(page).getByRole('button', { name: 'Try again' }).click();
     await expect(drawer(page).getByRole('textbox', { name: 'Search rows' })).toHaveValue('');
     await expect(drawer(page).locator('.table-count')).toHaveCount(0);
-    await expect.poll(async () => (await tableSets(page)).listed.length).toBe(all(shape).entities.length - 1);
+    await expect(drawer(page).locator('.table-synced')).not.toHaveText('Reading again…');
+    expectSameKeys((await tableSets(page)).listed, without(all(shape).entities, [entity(shape, shape.a, 3)]), 'after the retry');
+    await expect(note(page)).toContainText(`the filter on ${personal}`);
   });
 
   test('drops a grouping by personal data in the note bar, and offers no grouping over it while the mask is on', async ({ page }) => {
@@ -107,6 +115,96 @@ test.describe('the mask under every table control', () => {
     expect((await offered(page)).some((name) => name.startsWith(personal))).toBe(false);
   });
 
+  test('drops a grouping by personal data as the read again starts, offers no grouping over it while the read is held, and after the read keeps the same keys', async ({ page }) => {
+    const shape = await opened(page);
+    const personal = await personalOf(page, shape);
+    await rowAction(page, entity(shape, shape.a, 3), 'Hide');
+    await groupBy(page, personal);
+    const held = await holdOrFail(page, '/v1/graph/read-refs', 'hold');
+    try {
+      await maskOn(page, shape);
+      await expect.poll(held.count).toBeGreaterThan(0);
+      await expect(drawer(page).locator('.table-synced')).toHaveText('Reading again…');
+      await expect(note(page)).toContainText(`Masking is on, so the grouping by ${personal} was cleared.`);
+      await expect(drawer(page).getByRole('button', { name: /^Group by: / })).toHaveText(/^Group by: None/);
+      expect((await offered(page)).some((name) => name.startsWith(personal))).toBe(false);
+    } finally {
+      await held.undo();
+    }
+    await expect(drawer(page).locator('.table-synced')).not.toHaveText('Reading again…');
+    expectSameKeys((await tableSets(page)).listed, without(all(shape).entities, [entity(shape, shape.a, 3)]), 'after the read again');
+  });
+
+  test('with the mask on, a personal column offers no sort, no filter and no grouping, and masked titles stand after the others in a sort and match neither the search nor the title filter', async ({ page }) => {
+    const shape = await opened(page, 'T1', INSURANCE_ORIGIN, INSURANCE_SOURCE);
+    // the B type's title is built from its personal data, so its rows' titles carry the first personal names before the mask
+    const named = entity(shape, shape.b, 1);
+    await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill('Ana');
+    expectSameKeys((await tableSets(page)).listed, [named], 'the search before the mask');
+    await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill('');
+    const personal = await personalOf(page, shape, shape.b, INSURANCE_ORIGIN);
+    await maskOn(page, shape);
+    await expect(drawer(page).locator('.table-synced')).not.toHaveText('Reading again…');
+    await expect(drawer(page).locator(`[role="row"][data-item="${named.replaceAll('"', '\\"')}"] [role="rowheader"]`)).toHaveText(/•••/);
+    await showColumn(page, personal);
+    await expect(heading(page, personal)).toContainText('masked');
+    expect(await heading(page, personal).locator('.table-sort').count()).toBe(0);
+    expect(await heading(page, personal).locator('.table-funnel').count()).toBe(0);
+    expect((await offered(page)).some((name) => name.startsWith(personal))).toBe(false);
+    const masked = [1, 2, 3].map((index) => entity(shape, shape.b, index));
+    const others = (direction: 'up' | 'down') => (direction === 'up' ? [shape.a, shape.c] : [shape.c, shape.a]).flatMap((type) => (direction === 'up' ? [1, 2, 3] : [3, 2, 1]).map((index) => entity(shape, type, index)));
+    await heading(page, 'Entity').getByRole('button').first().click();
+    await expect(heading(page, 'Entity')).toHaveAttribute('aria-sort', 'ascending');
+    let listed = (await tableSets(page)).listed;
+    expectSameKeys(listed.slice(0, 6), others('up'), 'ascending: the titles shown', true);
+    expectSameKeys(listed.slice(6), masked, 'ascending: the masked titles last');
+    await heading(page, 'Entity').getByRole('button').first().click();
+    await expect(heading(page, 'Entity')).toHaveAttribute('aria-sort', 'descending');
+    listed = (await tableSets(page)).listed;
+    expectSameKeys(listed.slice(0, 6), others('down'), 'descending: the titles shown', true);
+    expectSameKeys(listed.slice(6), masked, 'descending: the masked titles still last');
+    for (const text of ['Ana', '•••']) {
+      await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill(text);
+      expectSameKeys((await tableSets(page)).listed, [], `the search for ${text}`);
+    }
+    await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill('');
+    await heading(page, 'Entity').getByRole('button', { name: /^Filter Entity/ }).click();
+    for (const text of ['Ana', '•••']) {
+      await page.locator('.table-filter').getByRole('textbox', { name: 'Contains' }).fill(text);
+      expectSameKeys((await tableSets(page)).listed, [], `the title filter for ${text}`);
+    }
+    await page.keyboard.press('Escape');
+    await page.request.post(`${INSURANCE_ORIGIN}/__support/reset`);
+  });
+
+  test('with the mask on, masked end titles stand after the others in a sort by that end and match no search', async ({ page }) => {
+    const shape = await opened(page, 'T1', INSURANCE_ORIGIN, INSURANCE_SOURCE);
+    await tab(page, 'Relationships').click();
+    // the first relationship type ends at B, whose titles are personal; the second ends at C
+    await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill('Ana');
+    expectSameKeys((await tableSets(page)).listed, [firstLink(shape, 1), firstLink(shape, 2)], 'the search before the mask');
+    await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill('');
+    await maskOn(page, shape);
+    await expect(drawer(page).locator('.table-synced')).not.toHaveText('Reading again…');
+    await tab(page, 'Relationships').click();
+    const toB = [1, 2, 3].map((at) => firstLink(shape, at));
+    await heading(page, 'To').getByRole('button').first().click();
+    await expect(heading(page, 'To')).toHaveAttribute('aria-sort', 'ascending');
+    let listed = (await tableSets(page)).listed;
+    expectSameKeys(listed.slice(0, 2), [secondLink(shape, 1), secondLink(shape, 2)], 'ascending: the end titles shown', true);
+    expectSameKeys(listed.slice(2), toB, 'ascending: the masked end titles last');
+    await heading(page, 'To').getByRole('button').first().click();
+    await expect(heading(page, 'To')).toHaveAttribute('aria-sort', 'descending');
+    listed = (await tableSets(page)).listed;
+    expectSameKeys(listed.slice(0, 2), [secondLink(shape, 2), secondLink(shape, 1)], 'descending: the end titles shown', true);
+    expectSameKeys(listed.slice(2), toB, 'descending: the masked end titles still last');
+    for (const text of ['Ana', '•••']) {
+      await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill(text);
+      expectSameKeys((await tableSets(page)).listed, [], `the search for ${text}`);
+    }
+    await page.request.post(`${INSURANCE_ORIGIN}/__support/reset`);
+  });
+
   test('with masked values listed while the switch is off, offers no sort or grouping over them, and the masked row matches no search', async ({ page }) => {
     const shape = await opened(page, 'T1', '', 'banking-demo', true);
     const personal = await personalOf(page, shape);
@@ -114,17 +212,59 @@ test.describe('the mask under every table control', () => {
     await expect(heading(page, personal)).toContainText('masked');
     expect(await heading(page, personal).locator('.table-sort').count()).toBe(0);
     expect((await offered(page)).some((name) => name.startsWith(personal))).toBe(false);
+    expect(await heading(page, personal).locator('.table-funnel').count()).toBe(0);
     await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill('•••');
-    expect((await tableSets(page)).listed).toEqual([]);
+    expectSameKeys((await tableSets(page)).listed, [], 'the search for the mask');
+  });
+
+  test('with a title masked by policy while the switch is off, the masked title stands last in a sort both ways and matches neither its old name, the mask nor the title filter', async ({ page }) => {
+    const shape = await opened(page, 'T1', INSURANCE_ORIGIN, INSURANCE_SOURCE, true);
+    const masked = entity(shape, shape.b, 3);
+    await expect(drawer(page).locator(`[role="row"][data-item="${masked.replaceAll('"', '\\"')}"] [role="rowheader"]`)).toHaveText(/•••/);
+    for (const direction of ['ascending', 'descending'] as const) {
+      await heading(page, 'Entity').getByRole('button').first().click();
+      await expect(heading(page, 'Entity')).toHaveAttribute('aria-sort', direction);
+      expect((await tableSets(page)).listed.at(-1), direction).toBe(masked);
+    }
+    for (const text of ['Chen', '•••']) {
+      await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill(text);
+      expectSameKeys((await tableSets(page)).listed, [], `the search for ${text}`);
+    }
+    await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill('');
+    await heading(page, 'Entity').getByRole('button', { name: /^Filter Entity/ }).click();
+    await page.locator('.table-filter').getByRole('textbox', { name: 'Contains' }).fill('•••');
+    expectSameKeys((await tableSets(page)).listed, [], 'the title filter for the mask');
+    await page.keyboard.press('Escape');
+    await page.request.post(`${INSURANCE_ORIGIN}/__support/reset`);
   });
 
   test('drops a grouping when clearing the search lets a masked row back into the listing, says why, and lists the row with its mask', async ({ page }) => {
     const shape = await opened(page, 'T1', '', 'banking-demo', true);
     const personal = await personalOf(page, shape);
+    await showColumn(page, personal);
     await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill(`${shape.fixture.toLowerCase()}-1`);
     await groupBy(page, personal);
     await drawer(page).getByRole('textbox', { name: 'Search rows' }).fill('');
     await expect(groupStatus(page)).toHaveText(`Grouping by ${personal} removed: its values are masked.`);
-    expect((await tableSets(page)).listed).toContain(entity(shape, shape.a, 3));
+    expectSameKeys((await tableSets(page)).listed, all(shape).entities, 'every row back, the masked one with it');
+    await expect(drawer(page).locator(`[role="row"][data-item="${entity(shape, shape.a, 3).replaceAll('"', '\\"')}"]`)).toContainText('•••');
+    await expect(drawer(page).locator('.table-group-line')).toHaveCount(0);
+  });
+
+  test('drops a sort by personal data when showing a hidden entity lets a masked row back in, says why, and offers no filter or count over the column', async ({ page }) => {
+    const shape = await opened(page, 'T1', '', 'banking-demo', true);
+    const personal = await personalOf(page, shape);
+    await showColumn(page, personal);
+    // a sort over personal data is judged on the shown rows, so the masked row is hidden rather than searched away
+    await rowAction(page, entity(shape, shape.a, 3), 'Hide');
+    await heading(page, personal).getByRole('button').first().click();
+    await expect(heading(page, personal)).toHaveAttribute('aria-sort', 'ascending');
+    await page.locator('.graph-scope').getByRole('button', { name: /^Show 1 hidden/ }).click();
+    await expect(sortStatus(page)).toHaveText(`Sort by ${personal} removed: its values are masked.`);
+    await expect(heading(page, personal)).not.toHaveAttribute('aria-sort', /.+/);
+    expectSameKeys((await tableSets(page)).listed, all(shape).entities, 'every row back');
+    expect(await heading(page, personal).locator('.table-sort, .table-funnel').count()).toBe(0);
+    await groupBy(page, 'Type');
+    expect(await drawer(page).locator('.table-group-line').allTextContents()).not.toContainEqual(expect.stringContaining(personal));
   });
 });

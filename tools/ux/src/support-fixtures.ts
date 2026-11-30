@@ -81,6 +81,17 @@ function properties(keys: readonly string[], kinds: ReadonlyMap<string, Kind> | 
   });
 }
 
+/** A title the type builds from personal data, filled as the gate fills it: each placeholder's value, or the mask where that value is masked; none when a value is missing. */
+function personalTitle(template: string, held: readonly GraphProperty[]): string | undefined {
+  let complete = true;
+  const title = template.replace(/\{([^{}]*)\}/g, (_, key: string) => {
+    const property = held.find((candidate) => candidate.key === key);
+    if (property === undefined) complete = false;
+    return property?.masked === true ? MASK : String(property?.value ?? '');
+  });
+  return complete ? title : undefined;
+}
+
 type Row = SourceProfile['relationshipTypes'][number];
 
 const storedRows = (profile: SourceProfile): readonly Row[] => profile.relationshipTypes.filter((row) => !row.aggregate && row.stableIdProperty !== null && row.from !== row.to);
@@ -99,10 +110,11 @@ export function makeFixture(name: FixtureName, sourceId: string, given: unknown,
     Array.from({ length: ENTITIES_PER_TYPE }, (_, index): GraphNode => {
       const entry = typeOf.get(type);
       const stableId = `${name.toLowerCase()}-${index + 1}`;
+      const held = properties(entry?.properties ?? [], kinds.get(type), entry?.pii ?? [], index, mask, maskedByPolicy);
       return {
         ref: { sourceId, entityType: type, stableId },
-        display: { title: `${entry?.displayName ?? type} ${stableId}`, type },
-        properties: properties(entry?.properties ?? [], kinds.get(type), entry?.pii ?? [], index, mask, maskedByPolicy),
+        display: { title: (entry?.titleUsesPii === true ? personalTitle(entry.title, held) : undefined) ?? `${entry?.displayName ?? type} ${stableId}`, type },
+        properties: held,
         qualityFlags: [],
         provenanceRefs: [],
         authorization: { canInspect: true, canExport: true },
