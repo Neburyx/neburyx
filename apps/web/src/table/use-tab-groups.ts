@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useStoreSelector } from '../state/store.js';
 import { useClientState } from '../state/context.js';
 import type { TabGrouping, TableTab } from '../state/presentation-state.js';
-import { foldedAnnouncement } from './group-copy.js';
+import { foldedAnnouncement, openedForSelection } from './group-copy.js';
 import { groupRows, type GroupCell, type RowGroup } from './row-groups.js';
 import type { TableGroups } from './table-lines.js';
 
@@ -22,11 +23,22 @@ interface Options<Row> {
 }
 
 /** A tab's grouping as its table draws it, over the rows its search and filters leave; nothing while its rows are not grouped. */
-export function useTabGroups<Row>({ tab, rows, grouping, cellOf, summariesOf, narrow, say }: Options<Row>): TableGroups<Row> | undefined {
+export function useTabGroups<Row extends { readonly key: string }>({ tab, rows, grouping, cellOf, summariesOf, narrow, say }: Options<Row>): TableGroups<Row> | undefined {
   const state = useClientState();
   const groups = useMemo(() => (grouping === undefined || cellOf === undefined ? undefined : groupRows(rows, cellOf)), [grouping, rows, cellOf]);
   const summaries = useMemo(() => (groups === undefined || summariesOf === undefined ? NO_SUMMARIES : summariesOf(groups)), [groups, summariesOf]);
   const folded = grouping?.folded;
+  const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
+  // a group opened to show a row the table brought into view folds again once no selected item is left in it, unless the person folded or unfolded it since
+  const opened = useRef(new Set<string>());
+  useEffect(() => {
+    for (const key of [...opened.current]) {
+      const group = groups?.find((candidate) => candidate.key === key);
+      if (group !== undefined && group.rows.some((row) => selection.has(row.key))) continue;
+      opened.current.delete(key);
+      if (group !== undefined) state.presentation.setTableGroupFolded(tab, key, true);
+    }
+  }, [selection, groups, state, tab]);
   return useMemo(() => {
     if (groups === undefined || folded === undefined) return undefined;
     return {
@@ -35,8 +47,17 @@ export function useTabGroups<Row>({ tab, rows, grouping, cellOf, summariesOf, na
       summaries,
       narrow,
       onFold: (group, fold) => {
+        opened.current.delete(group.key);
         state.presentation.setTableGroupFolded(tab, group.key, fold);
         say(foldedAnnouncement(group.name, fold));
+      },
+      reveal: (item) => {
+        const group = groups.find((candidate) => folded.has(candidate.key) && candidate.rows.some((row) => row.key === item));
+        if (group === undefined) return false;
+        opened.current.add(group.key);
+        state.presentation.setTableGroupFolded(tab, group.key, false);
+        say(openedForSelection(group.name));
+        return true;
       },
     };
   }, [groups, folded, summaries, narrow, state, tab, say]);

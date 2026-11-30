@@ -13,6 +13,8 @@ export function SelectableTable<Row extends { readonly key: string }>(props: Omi
   // a group row's summary lines wrap to the view's width, which sets its height
   const drawn = useMemo(() => (groups === undefined ? undefined : withDrawnSummaries(groups, view.width, measure)), [groups, view.width, measure]);
   const lines = useMemo(() => tableLines(rows, drawn, compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT), [rows, drawn, compact]);
-  const marks = useRowSelection(lines.keys, scroller, lines.layout);
+  // the rows in the order they stand in, group by group while grouped, folded groups too
+  const order = useMemo(() => (groups === undefined ? rows : groups.groups.flatMap((group) => group.rows)).map((row) => row.key), [rows, groups]);
+  const marks = useRowSelection(lines.keys, scroller, lines.layout, order, drawn?.reveal);
   return <RowTable {...props} groups={drawn} lines={lines} view={view} marks={marks} />;
 }

@@ -14,6 +14,8 @@ export interface TableGroups<Row> {
   /** Each group row's summary lines as drawn, wrapped at " · " to the view's width, by the group's key; else the summaries as they are. */
   readonly drawn?: ReadonlyMap<string, readonly string[]> | undefined;
   readonly onFold: (group: RowGroup<Row>, folded: boolean) => void;
+  /** Opens the folded group that holds an item's row, as the table brings the row into view; true when it opened one. */
+  readonly reveal?: ((item: string) => boolean) | undefined;
 }
 
 /** One line the table draws: a row, or while grouped a group row or a row of an expanded group. */

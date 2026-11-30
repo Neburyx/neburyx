@@ -25,15 +25,29 @@ export interface RowMarks {
 /**
  * The rows' view of the one selection. A selection the table did not make brings the first marked row into view, without moving the focus.
  */
-export function useRowSelection(keys: readonly string[], scroller: RefObject<HTMLElement | null>, layout: RowLayout): RowMarks {
+export function useRowSelection(keys: readonly string[], scroller: RefObject<HTMLElement | null>, layout: RowLayout, order: readonly string[] = keys, reveal?: (item: string) => boolean): RowMarks {
   const state = useClientState();
   const platform = useKeyBindingRegistry().platform;
   const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
   const listed = useRef(keys);
   const placed = useRef(layout);
+  const ordered = useRef(order);
+  const opening = useRef(reveal);
   useLayoutEffect(() => {
     listed.current = keys;
     placed.current = layout;
+    ordered.current = order;
+    opening.current = reveal;
+  });
+  // a row inside a folded group is shown once its group has opened for it
+  const pending = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const item = pending.current;
+    const at = item === undefined ? -1 : keys.indexOf(item);
+    const box = scroller.current;
+    if (at < 0 || box === null) return;
+    pending.current = undefined;
+    box.scrollTop = scrollShowing(layout, at, box.scrollTop, box.clientHeight || UNMEASURED_HEIGHT);
   });
   const seen = useRef<ReadonlySet<string>>(undefined);
   const filled = keys.length > 0;
@@ -47,7 +61,10 @@ export function useRowSelection(keys: readonly string[], scroller: RefObject<HTM
     if (!filled || (seen.current !== undefined && sameMembers(seen.current, selection))) return;
     seen.current = selection;
     const box = scroller.current;
-    const first = listed.current.findIndex((key) => selection.has(key));
+    // the first marked row in the tab's order, which opens its group when that is folded
+    const item = ordered.current.find((key) => selection.has(key));
+    const first = item === undefined ? -1 : listed.current.indexOf(item);
+    if (item !== undefined && first < 0 && opening.current?.(item) === true) pending.current = item;
     if (box !== null && first >= 0) box.scrollTop = scrollShowing(placed.current, first, box.scrollTop, box.clientHeight || UNMEASURED_HEIGHT);
   }, [selection, filled, scroller]);
 

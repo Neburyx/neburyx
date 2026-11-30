@@ -46,6 +46,7 @@ import { groupRows, typeGroupCell, type GroupCell } from './row-groups.js';
 import { entityReader, relationshipReader } from './group-columns.js';
 import { useTabGroups } from './use-tab-groups.js';
 import { useTableGrouping } from './use-table-grouping.js';
+import { carriedRows } from './group-tree.js';
 import type { TableGrouping } from '../state/presentation-state.js';
 
 const TABS = 'table';
@@ -321,13 +322,18 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
   const matching = tab === 'entities' ? entityNarrowing.narrowed.length : relationshipNarrowing.narrowed.length;
   const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
   const names = useMemo(() => rowNames(rows, links), [rows, links]);
-  // what Copy and Export carry: the tab's rows after its search, filters, drill and sort, in the order drawn; on Relationships the shown entities name the ends
+  // the rows drawn: while grouped, those of expanded groups, group by group
+  const carriedEntities = useMemo(() => (entityGroups === undefined ? orderedRows : carriedRows(entityGroups.groups, entityGroups.folded)), [entityGroups, orderedRows]);
+  const carriedLinks = useMemo(() => (relationshipGroups === undefined ? orderedLinks : carriedRows(relationshipGroups.groups, relationshipGroups.folded)), [relationshipGroups, orderedLinks]);
+  // what Copy and Export carry: the tab's rows after its search, filters, drill and sort, in the order drawn, and while grouped the rows of expanded groups only, group by group; on Relationships the shown entities name the ends
   const listedTable = useMemo((): ListedTable | undefined => {
     if (phase.kind !== 'ready' || profile === undefined) return undefined;
     const entities = tab === 'entities';
-    return { tab, columns: entities ? entityShown : relationshipShown, entityRows: entities ? orderedRows : rows, relationshipRows: entities ? [] : orderedLinks, shownRows: entities ? rows.length : links.length, loaded, profile, sourceName };
-  }, [phase.kind, profile, tab, entityShown, relationshipShown, orderedRows, rows, orderedLinks, links, loaded, sourceName]);
-  const synced = selection.size === 0 ? TABLE_COPY.synced : selectionStatus(selection.size, notListed(selection, tab === 'entities' ? entityNarrowing.narrowed : relationshipNarrowing.narrowed));
+    return { tab, columns: entities ? entityShown : relationshipShown, entityRows: entities ? carriedEntities : rows, relationshipRows: entities ? [] : carriedLinks, shownRows: entities ? rows.length : links.length, loaded, profile, sourceName };
+  }, [phase.kind, profile, tab, entityShown, relationshipShown, carriedEntities, rows, carriedLinks, links, loaded, sourceName]);
+  // a selected row inside a folded group is not drawn, so the status counts it as not listed
+  const drawnRows: readonly { readonly key: string }[] = tab === 'entities' ? carriedEntities : carriedLinks;
+  const synced = selection.size === 0 ? TABLE_COPY.synced : selectionStatus(selection.size, notListed(selection, drawnRows));
   const searchField = useRef<HTMLInputElement>(null);
   const [openFilter, setOpenFilter] = useState<OpenFilter | undefined>(undefined);
   const { dismiss: dismissNarrowingNote, sayCount } = narrowingNote;

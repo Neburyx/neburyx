@@ -193,6 +193,14 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
   const showRow = useContext(ShowRowContext);
   useLayoutEffect(() => {
     showRow.current = (key) => {
+      // a row inside a folded group opens its group first, and is then shown by the table drawn again
+      if (!keys.includes(key) && groups?.reveal !== undefined) {
+        let opened = false;
+        flushSync(() => {
+          opened = groups.reveal?.(key) === true;
+        });
+        if (opened) return showRow.current?.(key) ?? null;
+      }
       if (keys.length === 0) return null;
       const index = Math.max(0, keys.indexOf(key));
       flushSync(() => focus.point(index));
