@@ -89,6 +89,11 @@ export function hiddenFromViewLine(hidden: number): string | undefined {
 }
 
 export const SHOW_ONLY_THESE = 'Show only these';
+export const UNDO = 'Undo';
+export const UNDO_SHOW_ONLY = `${UNDO} ${SHOW_ONLY_THESE}`;
+
+/** Why a table tab has no rows, when the last Show only these is the only reason. */
+export const noRowsByShowOnlyLine = (items: 'entity' | 'relationship'): string => `No rows: ${SHOW_ONLY_THESE} has hidden every loaded ${items} on the canvas.`;
 
 /** The line of the last Show only these, which counts what that step hid. */
 export function hiddenByShowOnlyLine(hidden: number): string {

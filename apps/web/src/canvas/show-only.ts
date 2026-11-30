@@ -77,10 +77,15 @@ export function showOnlyThese(state: ClientState, selection: readonly string[]):
   step.setState({ keys: new Set(rest) });
 }
 
-/** Shows exactly what the step hid, so entities hidden before it stay hidden, and puts the focus on the canvas, since the control that was used goes with the line. */
-export function undoShowOnlyAndFocusCanvas(state: ClientState): void {
+/** Shows exactly what the step hid, so entities hidden before it stay hidden. Tells whether there was a step to undo. */
+export function undoShowOnly(state: ClientState): boolean {
   const current = holderOf(state).step.getState();
-  if (current === undefined) return;
+  if (current === undefined) return false;
   state.presentation.showHidden([...current.keys]);
-  document.querySelector<HTMLElement>('[data-key-scope="canvas"]')?.focus();
+  return true;
+}
+
+/** Undo from the scope line: the focus goes to the canvas, since the control that was used goes with the line. */
+export function undoShowOnlyAndFocusCanvas(state: ClientState): void {
+  if (undoShowOnly(state)) document.querySelector<HTMLElement>('[data-key-scope="canvas"]')?.focus();
 }

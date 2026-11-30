@@ -14,7 +14,7 @@ import { showOnlyStepOf, undoShowOnlyAndFocusCanvas } from '../canvas/show-only.
 import { leaveFocusAndFocusCanvas } from '../canvas/focus-commands.js';
 import { useUtcDay } from '../state/utc-day.js';
 import { isSourceChanged } from '../state/investigation-state.js';
-import { filteredOnlyCount, hiddenByFiltersLine, hiddenByShowOnlyLine, hiddenFromViewLine, outsideFocusLine, formatNumber, loadedLine, notDrawnLine, remainderLine, savedLayoutLine, savedLayoutShownLine, shownCount, UNKNOWN_REMAINDER } from './scope-text.js';
+import { filteredOnlyCount, hiddenByFiltersLine, hiddenByShowOnlyLine, hiddenFromViewLine, outsideFocusLine, formatNumber, loadedLine, notDrawnLine, remainderLine, savedLayoutLine, savedLayoutShownLine, shownCount, UNDO, UNDO_SHOW_ONLY, UNKNOWN_REMAINDER } from './scope-text.js';
 
 const NOTHING_ASKED: ReadableStore<RequestState<NotRetrieved>> = readable(createStore<RequestState<NotRetrieved>>({ phase: 'idle' }));
 
@@ -103,8 +103,8 @@ export function GraphScopeLines({ graph, hidden, filtered, outside = NO_KEYS, on
       {step === undefined || stepCount === 0 ? null : (
         <p>
           {hiddenByShowOnlyLine(stepCount)} ·{' '}
-          <button type="button" className="graph-scope-show" aria-label="Undo Show only these" onClick={step.onUndo}>
-            Undo
+          <button type="button" className="graph-scope-show" aria-label={UNDO_SHOW_ONLY} onClick={step.onUndo}>
+            {UNDO}
           </button>
           {show === null ? null : <> · {show}</>}
         </p>

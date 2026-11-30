@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { boxOf, styleOf } from './support/regions.ts';
-import { canvasOf, openSample, openWithDraft, tabTo } from './support/workspace.ts';
+import { canvasOf, drawing, openSample, openWithDraft, tabTo } from './support/workspace.ts';
 
 const toggle = (page: Page): Locator => page.locator('.table-toggle');
 const drawer = (page: Page): Locator => page.getByRole('region', { name: 'Table', exact: true });
@@ -74,6 +74,52 @@ test.describe('the actions of a table row', () => {
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '3');
     await expect(dataRows(page)).toHaveCount(3);
     await expect(scope(page).locator('p')).toHaveCount(2);
+  });
+
+  test('counts the step’s entities as hidden from view, with Show, after a reload', async ({ page }) => {
+    await openAccounts(page);
+    const id = page.url().split('/').pop() ?? '';
+    await pick(dataRows(page).nth(0)).click({ button: 'right' });
+    await item(page, 'Show only these').click();
+    await expect(scope(page).locator('p')).toHaveCount(3);
+    const storedHidden = async (): Promise<number> => {
+      const body = (await (await page.request.get(`/v1/investigations/${id}`)).json()) as { draft: { layout: { nodes: { hidden: boolean }[] } } };
+      return body.draft.layout.nodes.filter((node) => node.hidden).length;
+    };
+    await expect.poll(storedHidden, { message: 'the autosave stored what the step hid', timeout: 20_000 }).toBe(2);
+    await page.reload();
+    await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1');
+    await expect(scope(page).locator('p')).toHaveCount(2);
+    await expect(scope(page).locator('p').nth(0)).toContainText('2 hidden from view · Show 2');
+    await toggle(page).click();
+    await expect(dataRows(page)).toHaveCount(1);
+    await scope(page).getByRole('button', { name: /^Show 2/ }).click();
+    await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '3');
+    await expect(dataRows(page)).toHaveCount(3);
+  });
+
+  test('keeps only the kept member’s group of collapsed groups, and Undo brings every group back', async ({ page }) => {
+    await openSample(page);
+    await page.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Group loaded nodes' }).click();
+    const panel = page.locator('.group-panel');
+    await panel.getByRole('radio', { name: 'Entity type' }).click();
+    await panel.getByRole('button', { name: 'Collapse all' }).click();
+    await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '0');
+    const cards = async (): Promise<number> => (await drawing(page)).cards.length;
+    await expect.poll(cards).toBeGreaterThan(1);
+    const groups = await cards();
+    await toggle(page).click();
+    await expect(dataRows(page)).toHaveCount(10);
+    await pick(dataRows(page).nth(0)).click({ button: 'right' });
+    await item(page, 'Show only these').click();
+    await expect(dataRows(page)).toHaveCount(1);
+    await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '0');
+    await expect(scope(page).locator('p').nth(2)).toHaveText('9 entities hidden by Show only these · Undo · Show 9');
+    // a group with no kept member is not drawn
+    await expect.poll(cards).toBe(1);
+    await scope(page).getByRole('button', { name: 'Undo Show only these' }).click();
+    await expect(dataRows(page)).toHaveCount(10);
+    await expect.poll(cards).toBe(groups);
   });
 
   test('opens and acts by the keyboard alone, and copies the IDs to the clipboard', async ({ page, context }) => {
