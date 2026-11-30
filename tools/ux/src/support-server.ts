@@ -325,14 +325,14 @@ function countsOf(stored: StoredInvestigation): { nodeCount: number; edgeCount: 
 /** The synthetic stand-in for the entity and investigation endpoints: it holds the investigations opened since it started, and an entity named `missing` does not exist. */
 /** The named fixture each source answers from, set by `POST /__support/fixture` and put back by `POST /__support/reset`: while one holds, its entities and relationships are read from it and, for T6, its profile is served. */
 function createFixtureState() {
-  const active = new Map<string, { readonly name: FixtureName; readonly maskedByPolicy: boolean }>();
+  const active = new Map<string, { readonly name: FixtureName; readonly maskedByPolicy: boolean; readonly personalAmount: boolean }>();
   return {
-    set: (sourceId: string, name: FixtureName, maskedByPolicy: boolean): void => void active.set(sourceId, { name, maskedByPolicy }),
+    set: (sourceId: string, name: FixtureName, maskedByPolicy: boolean, personalAmount: boolean): void => void active.set(sourceId, { name, maskedByPolicy, personalAmount }),
     clear: (): void => active.clear(),
     /** The fixture a source answers from now, made under the mask asked for. */
     of: (sourceId: string, profile: unknown, mask: boolean): Fixture | undefined => {
       const held = active.get(sourceId);
-      return held === undefined ? undefined : makeFixture(held.name, sourceId, profile, mask, held.maskedByPolicy);
+      return held === undefined ? undefined : makeFixture(held.name, sourceId, profile, mask, held.maskedByPolicy, held.personalAmount);
     },
   };
 }
@@ -638,11 +638,12 @@ function createInvestigations(options: SupportServerOptions, served: Served, fix
       const name = given?.['name'];
       const sourceId = given?.['sourceId'] ?? options.profile.sourceId;
       const maskedByPolicy = given?.['maskedByPolicy'] ?? false;
-      if (!isFixtureName(name) || typeof sourceId !== 'string' || !readable(sourceId) || typeof maskedByPolicy !== 'boolean') return json(response, 400, INVALID);
-      const fixture = makeFixture(name, sourceId, profileOf(sourceId), false);
+      const personalAmount = given?.['personalAmount'] ?? false;
+      if (!isFixtureName(name) || typeof sourceId !== 'string' || !readable(sourceId) || typeof maskedByPolicy !== 'boolean' || typeof personalAmount !== 'boolean') return json(response, 400, INVALID);
+      const fixture = makeFixture(name, sourceId, profileOf(sourceId), false, false, personalAmount);
       const [start] = fixture.loadedNodes;
       if (start === undefined) return json(response, 400, INVALID);
-      fixtures.set(sourceId, name, maskedByPolicy);
+      fixtures.set(sourceId, name, maskedByPolicy, personalAmount);
       served.clear();
       const at = new Date(Date.UTC(2026, 10, 5, 12)).toISOString();
       const draft = fixtureDraft(fixture);
@@ -1022,10 +1023,10 @@ function api(path: string, options: SupportServerOptions, response: ServerRespon
   if (path === '/v1/me') return json(response, 200, me(profiles.map((profile) => profile.sourceId)));
   if (path === '/v1/ai/status') return json(response, 200, { ask: { available: false }, summary: { available: false }, assistant: { available: false } });
   const profile = profiles.find((candidate) => path === `/v1/sources/${encodeURIComponent(candidate.sourceId)}/profile`);
-  // T6 serves its own profile while it holds
+  // T6, and a fixture asked with the personal amount, serve their own profile while they hold
   if (profile === undefined) return json(response, 404, { error: { code: 'NOT_FOUND' } });
   const fixture = fixtures.of(profile.sourceId, profile, false);
-  json(response, 200, fixture?.name === 'T6' ? fixture.profile : profile);
+  json(response, 200, fixture?.servesOwnProfile === true ? fixture.profile : profile);
 }
 
 async function bodyOf(request: IncomingMessage): Promise<unknown> {

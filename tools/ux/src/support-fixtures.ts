@@ -12,8 +12,10 @@ export const isFixtureName = (name: unknown): name is FixtureName => typeof name
 
 export interface Fixture {
   readonly name: FixtureName;
-  /** The profile served while the fixture holds: the source's own, but for T6. */
+  /** The profile served while the fixture holds: the source's own, but for T6 and a fixture asked with the personal amount. */
   readonly profile: SourceProfile;
+  /** Whether the server serves `profile` in place of the source's own while the fixture holds. */
+  readonly servesOwnProfile: boolean;
   readonly nodes: readonly GraphNode[];
   readonly edges: readonly GraphEdge[];
   /** The entities the draft loads: every node but the end T5 leaves out. */
@@ -30,6 +32,12 @@ export const WINDOW_EDGE = '2026-10-05T00:00:00.000Z';
 export const WINDOW_END = '2026-11-01T00:00:00.000Z';
 const INSIDE_WINDOW = '2026-10-15T12:00:00.000Z';
 const ENTITIES_PER_TYPE = 3;
+
+/**
+ * A personal number with a unit, added to the first type when a fixture is asked with it, so a group row's summary of personal data can be checked: A1, A2 and A3 hold
+ * these values; A3's is masked by policy where the fixture masks the third entity's personal data.
+ */
+export const PERSONAL_AMOUNT = { key: 'syntheticPersonalAmount', label: 'Synthetic personal amount', unit: 'u9', values: [1250.5, 30, 100.25] } as const;
 const PERSONAL_NAMES = ['Ana Silva', 'Ben Okafor', 'Chen Liu'];
 const MASK = '•••';
 
@@ -69,6 +77,10 @@ function kindsOf(keysByType: readonly { readonly type: string; readonly keys: re
 
 function properties(keys: readonly string[], kinds: ReadonlyMap<string, Kind> | undefined, personal: readonly string[], index: number, mask: boolean, byPolicy = false): GraphProperty[] {
   return keys.flatMap((key): GraphProperty[] => {
+    if (key === PERSONAL_AMOUNT.key) {
+      if (byPolicy && index === ENTITIES_PER_TYPE - 1) return [{ key, value: MASK, dataClass: 'number', masked: true, maskedBy: 'policy' }];
+      return [mask ? { key, value: MASK, dataClass: 'number', masked: true, maskedBy: 'request' } : { key, value: PERSONAL_AMOUNT.values[index] ?? 0, dataClass: 'number', masked: false }];
+    }
     if (personal.includes(key)) {
       const name = PERSONAL_NAMES[index] ?? 'Ana Silva';
       // asked for, the third entity's personal data is masked by policy, so a masked value stands while the switch is off (and the switch holds on)
@@ -97,13 +109,14 @@ type Row = SourceProfile['relationshipTypes'][number];
 const storedRows = (profile: SourceProfile): readonly Row[] => profile.relationshipTypes.filter((row) => !row.aggregate && row.stableIdProperty !== null && row.from !== row.to);
 
 /** The fixture of a name for a source's profile, its entities read under the mask or not. */
-export function makeFixture(name: FixtureName, sourceId: string, given: unknown, mask: boolean, maskedByPolicy = false): Fixture {
+export function makeFixture(name: FixtureName, sourceId: string, given: unknown, mask: boolean, maskedByPolicy = false, personalAmount = false): Fixture {
   const base = sourceProfileSchema.parse(given);
   // a second stored type where the pack maps one, else an aggregated one, so the set holds two relationship types
   const [first, storedSecond] = storedRows(base);
   const second = storedSecond ?? base.relationshipTypes.find((row) => row.aggregate && row.from !== row.to && row.type !== first?.type);
   const types = [...new Set([first?.from, first?.to, second?.from, second?.to].filter((type): type is string => type !== undefined))];
-  const profile = name === 'T6' ? disagreeingUnits(base, types) : base;
+  const units = name === 'T6' ? disagreeingUnits(base, types) : base;
+  const profile = personalAmount ? withPersonalAmount(units, types[0]) : units;
   const typeOf = new Map(profile.entityTypes.map((entry) => [entry.type, entry]));
   const kinds = kindsOf(types.map((type) => ({ type, keys: typeOf.get(type)?.properties ?? [], declared: typeOf.get(type)?.filterKinds, personal: typeOf.get(type)?.pii ?? [] })));
   const nodes = types.flatMap((type) =>
@@ -159,7 +172,7 @@ export function makeFixture(name: FixtureName, sourceId: string, given: unknown,
   const loadedNodes = lastEnd === undefined ? nodes : nodes.filter((node) => !(node.ref.entityType === lastEnd.entityType && node.ref.stableId === lastEnd.stableId));
   // T5: A2 to B3 is held by the source and not loaded
   const unloadedEdges = name === 'T5' && first !== undefined ? [stored(first, 2, 3, 6)] : [];
-  return { name, profile, nodes, edges, loadedNodes, unloadedEdges };
+  return { name, profile, servesOwnProfile: name === 'T6' || personalAmount, nodes, edges, loadedNodes, unloadedEdges };
 }
 
 function insideOneType(profile: SourceProfile, sourceId: string, name: FixtureName, types: readonly string[], stored: (row: Row, from: number, to: number, at: number) => GraphEdge): GraphEdge[] {
@@ -234,5 +247,14 @@ export function previewOf(fixture: Fixture, ref: { readonly entityType: string; 
     warnings: [],
     pageSize: 25,
     heavyOpThreshold: 500,
+  };
+}
+
+/** The profile with the personal amount listed last by one type, personal, a number, labelled with its unit; the first personal property stays first. */
+function withPersonalAmount(profile: SourceProfile, type: string | undefined): SourceProfile {
+  const { key, label, unit } = PERSONAL_AMOUNT;
+  return {
+    ...profile,
+    entityTypes: profile.entityTypes.map((entry) => (entry.type === type ? { ...entry, properties: [...entry.properties, key], pii: [...entry.pii, key], filterKinds: { ...entry.filterKinds, [key]: 'number' }, propertyDisplay: { ...entry.propertyDisplay, [key]: { label, unit } } } : entry)),
   };
 }

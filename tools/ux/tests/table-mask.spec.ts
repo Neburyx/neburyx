@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { all, drawer, entity, expectOneSet, firstLink, opened, rowAction, secondLink, tab, without, type Shape } from './support/fixture-shape.ts';
 import { holdOrFail, INSURANCE_ORIGIN, INSURANCE_SOURCE } from './support/states.ts';
 import { expectSameKeys, tableSets } from './support/table-sets.ts';
+import { PERSONAL_AMOUNT } from '../src/support-fixtures.ts';
 import { canvasOf } from './support/workspace.ts';
 
 /** The first personal property of a type, by the name its column shows. */
@@ -47,6 +48,29 @@ async function offered(page: Page): Promise<string[]> {
   await page.keyboard.press('Escape');
   return names;
 }
+
+/** T1 again with the personal amount on the first type: the same keys, and a personal number with a unit that a group row summarises. */
+async function withPersonalAmount(page: Page, maskedByPolicy = false): Promise<void> {
+  await page.request.post('/__support/reset');
+  const answer = await page.request.post('/__support/fixture', { data: { name: 'T1', personalAmount: true, ...(maskedByPolicy ? { maskedByPolicy: true } : {}) } });
+  expect(answer.status()).toBe(200);
+  const body: unknown = await answer.json();
+  const id: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'investigationId') : undefined;
+  if (typeof id !== 'string') throw new Error(`FIXTURE_NOT_OPENED: ${JSON.stringify(body)}`);
+  await page.goto(`/explore/${id}`);
+  await expect(page.locator('.graph-canvas')).toHaveAttribute('data-dev-readout', /.+/);
+  await page.locator('.table-toggle').click();
+}
+
+/** The summary lines of the group row called `title`. */
+const linesOf = (page: Page, title: string): Promise<string[]> =>
+  drawer(page)
+    .locator('[data-group]')
+    .filter({ has: page.locator('.table-group-name', { hasText: new RegExp(`^${title}$`) }) })
+    .locator('.table-group-line')
+    .allTextContents();
+
+const AMOUNT_LINE = `${PERSONAL_AMOUNT.label} (${PERSONAL_AMOUNT.unit})`;
 
 test.describe('the mask under every table control', () => {
   test.afterEach(async ({ page }) => {
@@ -266,5 +290,41 @@ test.describe('the mask under every table control', () => {
     expect(await heading(page, personal).locator('.table-sort, .table-funnel').count()).toBe(0);
     await groupBy(page, 'Type');
     expect(await drawer(page).locator('.table-group-line').allTextContents()).not.toContainEqual(expect.stringContaining(personal));
+  });
+
+  test('summarises a personal number in its group row while the mask is off, by hand: sum 1,380.75, minimum 30, maximum 1,250.5 over 3 of 3; with the mask on the line and its figures are gone, and back when it is off', async ({ page }) => {
+    const shape = await opened(page);
+    await withPersonalAmount(page);
+    await showColumn(page, PERSONAL_AMOUNT.label);
+    await groupBy(page, 'Type');
+    const group = shape.labelOf.get(shape.a) ?? shape.a;
+    // A1 1250.5, A2 30, A3 100.25
+    await expect.poll(() => linesOf(page, group)).toContainEqual(`${AMOUNT_LINE}: sum 1,380.75 · min 30 · max 1,250.5 · 3 of 3 rows have a value`);
+    await maskOn(page, shape);
+    await expect.poll(async () => (await linesOf(page, group)).filter((line) => line.startsWith(PERSONAL_AMOUNT.label))).toEqual([]);
+    expect((await drawer(page).locator('.table-group-line').allTextContents()).filter((line) => line.includes(PERSONAL_AMOUNT.label) || line.includes('1,380.75'))).toEqual([]);
+    // the rows are listed again once the read under the mask has answered
+    await expect.poll(async () => (await tableSets(page)).listed.length).toBe(all(shape).entities.length);
+    expectSameKeys((await tableSets(page)).listed, all(shape).entities, 'the rows under the mask');
+    await page.getByRole('complementary', { name: 'Inspector' }).getByRole('switch', { name: 'Mask sensitive values' }).click();
+    await expect.poll(() => linesOf(page, group)).toContainEqual(`${AMOUNT_LINE}: sum 1,380.75 · min 30 · max 1,250.5 · 3 of 3 rows have a value`);
+  });
+
+  test('with a personal number masked by policy in a listed row, no group row summarises it; with that row searched away the others are summarised by hand, and the line drops when the row returns', async ({ page }) => {
+    const shape = await opened(page);
+    await withPersonalAmount(page, true);
+    await showColumn(page, PERSONAL_AMOUNT.label);
+    await groupBy(page, 'Type');
+    const group = shape.labelOf.get(shape.a) ?? shape.a;
+    // A3's amount is masked by policy and listed: the column is summarised nowhere
+    await expect(drawer(page).locator('[data-group]').first()).toBeVisible();
+    expect((await drawer(page).locator('.table-group-line').allTextContents()).filter((line) => line.includes(PERSONAL_AMOUNT.label))).toEqual([]);
+    const search = drawer(page).getByRole('textbox', { name: 'Search rows' });
+    await search.fill(`${shape.fixture.toLowerCase()}-1`);
+    expectSameKeys((await tableSets(page)).listed, [shape.a, shape.b, shape.c].map((type) => entity(shape, type, 1)), 'A3 searched away');
+    await expect.poll(() => linesOf(page, group)).toContainEqual(`${AMOUNT_LINE}: sum 1,250.5 · min 1,250.5 · max 1,250.5 · 1 of 1 row has a value`);
+    await search.fill('');
+    expectSameKeys((await tableSets(page)).listed, all(shape).entities, 'A3 back');
+    await expect.poll(async () => (await drawer(page).locator('.table-group-line').allTextContents()).filter((line) => line.includes(PERSONAL_AMOUNT.label))).toEqual([]);
   });
 });

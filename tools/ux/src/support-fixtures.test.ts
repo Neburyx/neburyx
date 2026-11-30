@@ -3,9 +3,9 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { degreePreviewSchema, readRefsResponseSchema, sourceProfileSchema, type GraphEdge } from '@neburyx/contracts';
+import { degreePreviewSchema, investigationResponseSchema, readRefsResponseSchema, sourceProfileSchema, sourcesResponseSchema, type GraphEdge } from '@neburyx/contracts';
 import { INSURANCE_SOURCE, serveOptions, type ServeMode } from './serve-options.ts';
-import { FIXTURE_NAMES, makeFixture, WINDOW_EDGE, WINDOW_END } from './support-fixtures.ts';
+import { FIXTURE_NAMES, makeFixture, PERSONAL_AMOUNT, WINDOW_EDGE, WINDOW_END } from './support-fixtures.ts';
 import { createSupportServer } from './support-server.ts';
 
 let folder = '';
@@ -33,6 +33,14 @@ async function start(mode: ServeMode): Promise<string> {
 
 const post = (base: string, path: string, body: unknown): Promise<Response> => fetch(`${base}${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
 
+/** The investigation a fixture opened, from the support server's own answer, which has no contract of its own. */
+async function investigationIdOf(opened: Response): Promise<string> {
+  const body: unknown = await opened.json();
+  const id: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'investigationId') : undefined;
+  if (typeof id !== 'string') throw new Error(`FIXTURE_NOT_OPENED: ${JSON.stringify(body)}`);
+  return id;
+}
+
 /** Every reference a fixture's draft loads, as the page asks for them again. */
 function askAgain(sourceId: string, edges: readonly GraphEdge[], nodes: readonly { readonly ref: { readonly entityType: string; readonly stableId: string } }[], mask = false): unknown {
   return {
@@ -55,8 +63,8 @@ describe.each([
     for (const name of FIXTURE_NAMES) {
       const opened = await post(base, '/__support/fixture', { name, sourceId });
       expect(opened.status).toBe(200);
-      const { investigationId } = (await opened.json()) as { investigationId: string };
-      const { draft } = (await (await fetch(`${base}/v1/investigations/${investigationId}`)).json()) as { draft: { queryContext: { loaded: { nodes: unknown[]; edges: unknown[] } } } };
+      const investigationId = await investigationIdOf(opened);
+      const { draft } = investigationResponseSchema.parse(await (await fetch(`${base}/v1/investigations/${investigationId}`)).json());
       const fixture = makeFixture(name, sourceId, profile, false);
       expect(draft.queryContext.loaded.nodes).toHaveLength(fixture.loadedNodes.length);
       expect(draft.queryContext.loaded.edges).toHaveLength(fixture.edges.length);
@@ -154,9 +162,7 @@ describe.each([
     if (row === undefined) throw new Error('NO_ROW');
     // an export names rows the page was given, so the fixture is opened and read as the page reads it before each one
     const exportOne = async (key: string): Promise<Response> => {
-      const opened: unknown = await (await post(base, '/__support/fixture', { name: 'T1', sourceId })).json();
-      const id = typeof opened === 'object' && opened !== null ? Reflect.get(opened, 'investigationId') : undefined;
-      if (typeof id !== 'string') throw new Error('FIXTURE_NOT_OPENED');
+      const id = await investigationIdOf(await post(base, '/__support/fixture', { name: 'T1', sourceId }));
       await post(base, '/v1/graph/read-refs', askAgain(sourceId, t1.edges, t1.loadedNodes));
       return fetch(`${base}/v1/investigations/${id}/exports`, { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key }, body: JSON.stringify({ kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity'], rows: [row.ref] }) });
     };
@@ -169,6 +175,34 @@ describe.each([
     const text = await again.text();
     expect(text).not.toContain('export-too-large');
     expect(again.status, text).toBeLessThan(300);
+  });
+
+  it('asked with the personal amount, add a personal number with a unit to the first type alone, served while the fixture holds, and change nothing else', async () => {
+    const base = await start(mode);
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    const plain = makeFixture('T1', sourceId, profile, false);
+    const asked = makeFixture('T1', sourceId, profile, false, false, true);
+    const [first] = new Set(plain.nodes.map((node) => node.ref.entityType));
+    const entry = asked.profile.entityTypes.find((candidate) => candidate.type === first);
+    expect(entry?.properties.at(-1)).toBe(PERSONAL_AMOUNT.key);
+    expect(entry?.pii.at(-1)).toBe(PERSONAL_AMOUNT.key);
+    expect(entry?.pii.slice(0, -1)).toEqual(profile.entityTypes.find((candidate) => candidate.type === first)?.pii);
+    expect(entry?.filterKinds?.[PERSONAL_AMOUNT.key]).toBe('number');
+    expect(entry?.propertyDisplay?.[PERSONAL_AMOUNT.key]).toEqual({ label: PERSONAL_AMOUNT.label, unit: PERSONAL_AMOUNT.unit });
+    expect(asked.profile.entityTypes.filter((candidate) => candidate.type !== first)).toEqual(profile.entityTypes.filter((candidate) => candidate.type !== first));
+    const amounts = (fixture: typeof asked): unknown[] => fixture.nodes.filter((node) => node.ref.entityType === first).map((node) => node.properties.find((property) => property.key === PERSONAL_AMOUNT.key));
+    expect(amounts(asked)).toEqual(PERSONAL_AMOUNT.values.map((value) => ({ key: PERSONAL_AMOUNT.key, value, dataClass: 'number', masked: false })));
+    expect(amounts(makeFixture('T1', sourceId, profile, true, false, true)).every((property) => typeof property === 'object' && property !== null && Reflect.get(property, 'masked') === true)).toBe(true);
+    expect(amounts(makeFixture('T1', sourceId, profile, false, true, true)).map((property) => (typeof property === 'object' && property !== null ? Reflect.get(property, 'maskedBy') : undefined))).toEqual([undefined, undefined, 'policy']);
+    // the rest of every entity and every relationship is as without it
+    expect(asked.nodes.map((node) => ({ ...node, properties: node.properties.filter((property) => property.key !== PERSONAL_AMOUNT.key) }))).toEqual(plain.nodes);
+    expect(asked.edges).toEqual(plain.edges);
+    expect(await investigationIdOf(await post(base, '/__support/fixture', { name: 'T1', sourceId, personalAmount: true }))).toMatch(/.+/);
+    const served = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    expect(served.entityTypes.find((candidate) => candidate.type === first)?.properties).toContain(PERSONAL_AMOUNT.key);
+    await post(base, '/__support/reset', {});
+    expect(sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json())).toEqual(profile);
+    expect((await post(base, '/__support/fixture', { name: 'T1', sourceId, personalAmount: 'yes' })).status).toBe(400);
   });
 
   it('serve T6’s profile only while T6 holds, and reset puts every fixture back', async () => {
@@ -194,7 +228,7 @@ describe.each([
 describe('the fourth support server', () => {
   it('lists only the insurance pack’s own source, with that pack’s profile', async () => {
     const base = await start('insurance');
-    const listed = (await (await fetch(`${base}/v1/sources`)).json()) as { items: { id: string }[] };
+    const listed = sourcesResponseSchema.parse(await (await fetch(`${base}/v1/sources`)).json());
     expect(listed.items.map((item) => item.id)).toEqual([INSURANCE_SOURCE]);
     const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${INSURANCE_SOURCE}/profile`)).json());
     expect(profile.sourceId).toBe(INSURANCE_SOURCE);
