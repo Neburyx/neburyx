@@ -29,8 +29,9 @@
 }
 
 .table-clear-all {
-  margin-left: var(--table-count-gap);
-  padding: 0;
+  /* a pixel either side, so the ring stands 4 px out at the sides and 3 px above and below, as drawn */
+  margin-left: calc(var(--table-count-gap) - var(--border-width));
+  padding: 0 var(--border-width);
   border: 0;
   border-radius: var(--radius-small);
   background: none;
@@ -42,7 +43,7 @@
 
 .table-clear-all:focus-visible {
   outline: var(--border-width-thick) solid var(--color-accent);
-  outline-offset: var(--border-width-thick);
+  outline-offset: var(--border-width);
 }
 
 .table-search {
@@ -51,7 +52,7 @@
   align-items: center;
   width: var(--table-search-width);
   height: var(--table-search-height);
-  margin-left: var(--space-16);
+  margin-left: calc(var(--space-16) - var(--border-width));
 }
 
 .table-controls[data-width='narrowest'] .table-search {
@@ -184,7 +185,7 @@
   box-sizing: border-box;
   flex-direction: column;
   width: var(--table-filter-width);
-  padding: var(--space-8) var(--space-10) var(--space-12);
+  padding: var(--table-filter-pad-top) var(--table-filter-pad-side) var(--table-filter-pad-text);
   border: var(--border-width) solid var(--color-workspace-border);
   border-radius: var(--table-filter-radius);
   background: var(--color-surface);
@@ -192,6 +193,19 @@
   color: var(--color-text);
   font-size: var(--font-size-small);
   line-height: var(--table-line-height);
+}
+
+/* each kind is drawn with its own space under Clear */
+.table-filter[data-kind='number'] {
+  padding-bottom: var(--table-filter-pad-number);
+}
+
+.table-filter[data-kind='date'] {
+  padding-bottom: var(--table-filter-pad-date);
+}
+
+.table-filter[data-kind='values'] {
+  padding-bottom: var(--table-filter-pad-values);
 }
 
 .table-filter-title {
@@ -208,7 +222,7 @@
 }
 
 .table-filter > .table-filter-label {
-  margin-top: calc(var(--space-8) - var(--border-width));
+  margin-top: var(--table-filter-label-gap);
 }
 
 .table-filter-field {
@@ -235,7 +249,7 @@
 .table-filter-range {
   display: flex;
   gap: var(--space-12);
-  margin-top: calc(var(--space-8) - var(--border-width));
+  margin-top: var(--table-filter-label-gap);
 }
 
 .table-filter-range > .table-filter-bound {
@@ -249,7 +263,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  margin-top: calc(var(--space-8) - var(--border-width));
+  margin-top: var(--table-filter-label-gap);
 }
 
 .table-filter-dates > .table-filter-bound {
@@ -263,9 +277,18 @@
 }
 
 .table-filter-problem {
-  margin: var(--space-8) 0 0;
+  margin: var(--table-filter-problem-gap) 0 0;
   color: var(--color-danger);
   font-size: var(--font-size-caption);
+  line-height: var(--table-filter-problem-line);
+}
+
+.table-filter-problem + .table-filter-hint {
+  margin-top: var(--table-filter-problem-gap);
+}
+
+.table-filter-dates ~ .table-filter-problem ~ .table-filter-foot {
+  margin-top: var(--table-filter-problem-dates-foot-gap);
 }
 
 .table-filter-hint {
@@ -283,7 +306,7 @@
 }
 
 .table-filter-hint + .table-filter-foot {
-  margin-top: calc(var(--space-12) - var(--border-width));
+  margin-top: var(--table-filter-hint-foot-gap);
 }
 
 .table-filter-dates ~ .table-filter-foot {
@@ -312,10 +335,14 @@
   font-size: var(--font-size-caption);
 }
 
+.table-filter[data-kind='values'] .table-filter-note {
+  margin-left: auto;
+}
+
 .table-filter-values {
   flex: 0 1 auto;
   min-height: 0;
-  margin: var(--space-4) calc(-1 * var(--space-5)) 0;
+  margin: var(--space-4) calc(-1 * var(--space-6)) 0;
   overflow-y: auto;
   scrollbar-color: var(--table-scrollbar-color) transparent;
   scrollbar-width: thin;
@@ -342,7 +369,7 @@
   align-items: center;
   gap: var(--space-8);
   height: var(--table-filter-value-row);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-6);
 }
 
 .table-filter-choice {
@@ -361,13 +388,13 @@ input[type='checkbox'].table-filter-check {
   inset: 0;
   width: 100%;
   height: 100%;
-  border: 0;
   border-radius: var(--radius-small);
-  background: none;
 }
 
-input[type='checkbox'].table-filter-check:checked,
-input[type='checkbox'].table-filter-check:hover {
+/* the box that covers the row draws nothing in any state the shared checkbox styles: the square beside it does */
+.table-filter-value input[type='checkbox'].table-filter-check:not([role='switch']),
+.table-filter-value input[type='checkbox'].table-filter-check:not([role='switch']):checked:hover:not(:disabled),
+.table-filter-value input[type='checkbox'].table-filter-check:not([role='switch']):hover:not(:disabled):not(:checked) {
   border: 0;
   background: none;
 }
@@ -385,6 +412,10 @@ input[type='checkbox'].table-filter-check:focus-visible {
   border: var(--border-width) solid var(--color-icon);
   border-radius: var(--radius-tag);
   background: var(--color-surface) no-repeat center / 100%;
+}
+
+.table-filter-value:hover .table-filter-check:not(:checked) + .table-filter-box {
+  border-color: var(--color-accent);
 }
 
 .table-filter-check:checked + .table-filter-box {
@@ -413,7 +444,7 @@ input[type='checkbox'].table-filter-check:focus-visible {
   right: 0;
   left: 0;
   height: var(--border-width);
-  margin: 0 var(--space-5);
+  margin: 0 var(--space-6);
   background: var(--color-workspace-border);
 }
 
@@ -437,6 +468,27 @@ input[type='checkbox'].table-filter-check:focus-visible {
   left: var(--space-10);
 }
 
+/* the no-match words stand in the middle of the room under the headings */
+.table-body:has(> .table-no-match) {
+  display: flex;
+  flex-direction: column;
+}
+
 .table-no-match {
-  padding-top: var(--table-empty-top);
+  flex: 1;
+  justify-content: center;
+  gap: 0;
+  padding: 0 var(--space-16);
+}
+
+.table-no-match .table-empty-controls {
+  margin-top: var(--table-no-match-button-gap);
+}
+
+.table-no-match .table-empty-controls button.secondary {
+  padding: 0 var(--space-16);
+}
+
+.table-no-match .table-empty-hint {
+  margin-top: var(--table-no-match-hint-gap);
 }

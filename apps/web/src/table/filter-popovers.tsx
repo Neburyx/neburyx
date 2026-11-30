@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { formatNumber } from '../workspace/scope-text.js';
 import { COLUMN_COPY } from './column-copy.js';
-import { choiceKey, type ValueChoice } from './filter-model.js';
+import { choiceKey, type FilterKind, type ValueChoice } from './filter-model.js';
 import type { ValueEntry } from './filter-values.js';
 import { dateRange, numberRange } from './filter-match.js';
 import { crossedDates, crossedNumbers, filterName, NARROWING_COPY, numberFilterTitle, textFilterTitle, unreadableDate, unreadableNumber, valuesFilterTitle } from './narrowing-copy.js';
@@ -38,6 +38,8 @@ export interface PopoverChrome {
 const FIRST_CONTROL = 'input, button';
 
 interface FrameProps {
+  /** Which popover it is, for the spacing each is drawn with. */
+  readonly kind: FilterKind;
   readonly title: string;
   /** The words beside **Clear** at the popover's foot. */
   readonly note?: string;
@@ -50,7 +52,7 @@ interface FrameProps {
  * The box every filter popover shares: its title, its fields, and **Clear**, which removes only this column's filter. Opening it puts focus on its first control; Shift+Tab from
  * there goes back to the funnel, Esc closes it onto the funnel, and a press outside it closes it where the press landed.
  */
-function PopoverFrame({ title, note, chrome, onClear, children }: FrameProps) {
+function PopoverFrame({ kind, title, note, chrome, onClear, children }: FrameProps) {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
   const { funnel, onClose, onDismiss } = chrome;
@@ -83,7 +85,7 @@ function PopoverFrame({ title, note, chrome, onClear, children }: FrameProps) {
     funnel.current?.focus();
   };
   return (
-    <div ref={box} role="dialog" aria-labelledby={titleId} className="table-filter" style={chrome.style} onKeyDown={onKeyDown}>
+    <div ref={box} role="dialog" aria-labelledby={titleId} className="table-filter" data-kind={kind} style={chrome.style} onKeyDown={onKeyDown}>
       <p id={titleId} className="table-filter-title">
         {title}
       </p>
@@ -110,7 +112,7 @@ interface TextProps {
 export function TextFilterPopover({ column, text, chrome, onText, onClear }: TextProps) {
   const fieldId = useId();
   return (
-    <PopoverFrame title={textFilterTitle(column)} chrome={chrome} onClear={onClear}>
+    <PopoverFrame kind="text" title={textFilterTitle(column)} chrome={chrome} onClear={onClear}>
       <label htmlFor={fieldId} className="table-filter-label">
         {NARROWING_COPY.contains}
       </label>
@@ -212,7 +214,7 @@ function RangeFields({ low, high, words, placeholder, problem, onLow, onHigh }: 
 /** A number column's filter: an inclusive range, either end open; a row with no value is left out. A range that does not read is said once a field is left, and narrows nothing. */
 export function NumberFilterPopover({ column, unit, low, high, chrome, onLow, onHigh, onClear }: RangeProps & { readonly unit: string | undefined }) {
   return (
-    <PopoverFrame title={numberFilterTitle(column, unit)} chrome={chrome} onClear={onClear}>
+    <PopoverFrame kind="number" title={numberFilterTitle(column, unit)} chrome={chrome} onClear={onClear}>
       <RangeFields low={low} high={high} words={NUMBER_WORDS} problem={problemOf(numberRange(low, high))} onLow={onLow} onHigh={onHigh} />
       <p className="table-filter-hint">{NARROWING_COPY.noValueLeftOut}</p>
     </PopoverFrame>
@@ -222,7 +224,7 @@ export function NumberFilterPopover({ column, unit, low, high, chrome, onLow, on
 /** A time column's filter: From and To, either one "Any time". `note` says how the times are read. */
 export function DateFilterPopover({ column, low, high, chrome, note, onLow, onHigh, onClear }: RangeProps & { readonly note: string }) {
   return (
-    <PopoverFrame title={column} note={note} chrome={chrome} onClear={onClear}>
+    <PopoverFrame kind="date" title={column} note={note} chrome={chrome} onClear={onClear}>
       <RangeFields low={low} high={high} words={DATE_WORDS} placeholder={NARROWING_COPY.anyTime} problem={problemOf(dateRange(low, high))} onLow={onLow} onHigh={onHigh} />
     </PopoverFrame>
   );
@@ -329,7 +331,7 @@ export function ValuesFilterPopover({ column, entries, chosen, chrome, onChosen,
     setPending(next);
   };
   return (
-    <PopoverFrame title={valuesFilterTitle(column)} note={NARROWING_COPY.loadedCounts} chrome={chrome} onClear={onClear}>
+    <PopoverFrame kind="values" title={valuesFilterTitle(column)} note={NARROWING_COPY.loadedCounts} chrome={chrome} onClear={onClear}>
       <div
         ref={scroller}
         className="table-filter-values"
