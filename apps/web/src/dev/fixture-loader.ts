@@ -16,12 +16,15 @@ export interface LoaderOptions {
   readonly withoutEntities?: number;
   /** The extra entities are copies of the first type, each with a value of its own in one property. */
   readonly ownValues?: boolean;
+  /** The extra entities are copies of the first type that lists a number property with a unit, each with a decimal value in it; `masked` masks the last copy's value. */
+  readonly amounts?: 'plain' | 'masked';
 }
 
 /** Fills the client state from a profile: records to server state, refs and a synthetic investigation record to investigation state, pins to presentation state. A refused profile changes nothing. */
 export function loadFixture(state: ClientState, profile: SourceProfile, principalId: string, seed: number, options: LoaderOptions = {}): void {
   const generated = generateFixtureGraph(profile, seed);
-  const graph = { ...generated, nodes: [...generated.nodes, ...copiesOf(profile, generated.nodes, options.extraEntities ?? 0, options.ownValues === true)] };
+  const extra = options.amounts === undefined ? copiesOf(profile, generated.nodes, options.extraEntities ?? 0, options.ownValues === true) : amountCopies(profile, generated.nodes, options.extraEntities ?? 0, options.amounts === 'masked');
+  const graph = { ...generated, nodes: [...generated.nodes, ...extra] };
   const connected = new Set(graph.edges.flatMap((edge) => [elementKey(edge.from), elementKey(edge.to)]));
   const left = new Set(graph.nodes.map((node) => elementKey(node.ref)).filter((id) => connected.has(id)).slice(0, options.withoutEntities ?? 0));
   const key = { sourceId: profile.sourceId, principalId, policyVersion: DEFAULT_POLICY_VERSION, filterHash: DEFAULT_FILTER_HASH, params: `${LOADER_MARKER}:seed=${seed}`, mask: false };
@@ -47,6 +50,28 @@ function copiesOf(profile: SourceProfile, nodes: readonly GraphNode[], count: nu
     if (node === undefined) return [];
     const stableId = `${node.ref.stableId}-copy-${at}`;
     const properties = own === undefined ? node.properties : [...node.properties.filter((property) => property.key !== own.key), { key: own.key, value: stableId, dataClass: 'text' as const, masked: false }];
+    return [{ ...node, ref: { ...node.ref, stableId }, display: { ...node.display, title: `${node.display.title} ${at}` }, properties }];
+  });
+}
+
+/** The first number property with a unit, and the first type that lists it. */
+function amountProperty(profile: SourceProfile): { readonly type: string; readonly key: string } | undefined {
+  for (const entry of profile.entityTypes) {
+    const key = entry.properties.find((name) => entry.filterKinds?.[name] === 'number' && entry.propertyDisplay?.[name]?.unit !== undefined);
+    if (key !== undefined) return { type: entry.type, key };
+  }
+  return undefined;
+}
+
+/** Copies of the entities of the type with an amount, each with a decimal amount of its own, up to 999.99; with `maskLast`, the last copy's amount is masked. */
+function amountCopies(profile: SourceProfile, nodes: readonly GraphNode[], count: number, maskLast: boolean): GraphNode[] {
+  const amount = amountProperty(profile);
+  const pool = amount === undefined ? [] : nodes.filter((node) => node.ref.entityType === amount.type);
+  return Array.from({ length: count }, (_, at) => pool[at % pool.length]).flatMap((node, at) => {
+    if (node === undefined || amount === undefined) return [];
+    const stableId = `${node.ref.stableId}-amount-${at}`;
+    const value = maskLast && at === count - 1 ? { value: '•••', dataClass: 'text' as const, masked: true } : { value: ((at * 7919) % 100_000) / 100, dataClass: 'number' as const, masked: false };
+    const properties = [...node.properties.filter((property) => property.key !== amount.key), { key: amount.key, ...value }];
     return [{ ...node, ref: { ...node.ref, stableId }, display: { ...node.display, title: `${node.display.title} ${at}` }, properties }];
   });
 }

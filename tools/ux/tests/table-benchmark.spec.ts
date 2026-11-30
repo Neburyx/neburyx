@@ -265,3 +265,50 @@ test('narrows a table of 5,000 rows by the search and a values filter of 5,000 v
     expect(values.scrolled, `the values list took ${values.scrolled} ms to scroll`).toBeLessThanOrEqual(limit);
   }
 });
+
+/** Chooses an option of **Group by** and gives the time from the choice to the next frame after the table carries the new grouping, which its lines are drawn in. */
+async function timedGrouping(page: Page, option: RegExp): Promise<number> {
+  await page.getByRole('region', { name: 'Table' }).getByRole('button', { name: /^Group by: / }).click();
+  return page
+    .getByRole('menu', { name: 'Group by' })
+    .getByRole('menuitemradio', { name: option })
+    .evaluate(
+      (item) =>
+        new Promise<number>((resolve) => {
+          const grid = document.querySelector('.table-drawer [aria-rowcount]');
+          const shape = (): string => `${grid?.getAttribute('role') ?? ''} ${grid?.getAttribute('aria-rowcount') ?? ''}`;
+          const before = shape();
+          const start = performance.now();
+          (item as HTMLElement).click();
+          const check = (): void => {
+            if (shape() !== before) requestAnimationFrame(() => resolve(performance.now() - start));
+            else requestAnimationFrame(check);
+          };
+          check();
+        }),
+    );
+}
+
+test('groups a table of 5,000 rows with the canvas shown within the limit where one is set, a group for each row too, and records the scroll while grouped', async ({ page }) => {
+  // 5,000 copies of the first type's entities, each with a value of its own in the first property the type lists past its state: the worst case, a group for each row
+  await openLargeTable(page, 5000 + FIXTURE_ENTITIES, true);
+  const captions = await captionsPainted(page, PROFILE === 'laptop' ? test.info().timeout : RUNNER_CAPTION_WAIT_MS);
+  const limit = TABLE_RESPONSE_LIMIT_MS[PROFILE];
+  // the first property the menu offers is the one each copy holds a value of its own in
+  await page.getByRole('region', { name: 'Table' }).getByRole('button', { name: /^Group by: / }).click();
+  const property = (await page.getByRole('menu', { name: 'Group by' }).getByRole('menuitemradio').nth(2).textContent()) ?? '';
+  await page.keyboard.press('Escape');
+  const ownProperty = new RegExp(`^${property.replace(/[()]/g, '\\$&')}`);
+  const times = { type: await timedGrouping(page, /^Type/), none: await timedGrouping(page, /^None/), own: await timedGrouping(page, ownProperty) };
+  const lines = Number(await page.locator('.table-drawer [role="treegrid"]').getAttribute('aria-rowcount')) - 1;
+  await timedGrouping(page, /^Type/);
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const throttled = { none: await timedGrouping(page, /^None/), type: await timedGrouping(page, /^Type/) };
+  await page.waitForTimeout(1000);
+  const scroll = await scrolled(page);
+  process.stdout.write(`benchmark table groups ${JSON.stringify({ rows: 5000 + FIXTURE_ENTITIES, times, lines, throttled, scroll, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: limit ?? 'none: recorded' })}\n`);
+  expect(lines).toBeGreaterThanOrEqual(10_000);
+  expect(scroll.medianFps).toBeGreaterThan(0);
+  if (limit !== undefined) for (const [step, time] of Object.entries(times)) expect(time, `grouping by ${step} took ${time} ms`).toBeLessThanOrEqual(limit);
+});

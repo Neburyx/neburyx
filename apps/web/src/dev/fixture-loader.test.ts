@@ -30,6 +30,23 @@ describe('loadFixture', () => {
     expect(state.presentation.view.getState().pins.size).toBeLessThanOrEqual(10);
   });
 
+  it('gives the extra entities decimal amounts of their own in the first number property with a unit, the last one masked when asked', () => {
+    const base = testProfile();
+    const [first, ...rest] = base.entityTypes;
+    if (first === undefined) throw new Error('no type');
+    const profile = { ...base, entityTypes: [{ ...first, properties: [...first.properties, 'p-amount'], filterKinds: { 'p-amount': 'number' as const }, propertyDisplay: { 'p-amount': { unit: 'u1' } } }, ...rest] };
+    for (const amounts of ['plain', 'masked'] as const) {
+      const state = createClientState();
+      loadFixture(state, profile, 'principal-1', 1, { extraEntities: 5, amounts });
+      const copies = state.loadedGraph().nodes.filter((node) => node.ref.stableId.includes('-amount-'));
+      expect(copies).toHaveLength(5);
+      expect(copies.every((node) => node.ref.entityType === first.type)).toBe(true);
+      const values = copies.map((node) => node.properties.find((property) => property.key === 'p-amount'));
+      expect(values.slice(0, 4).map((value) => value?.value)).toEqual([0, 79.19, 158.38, 237.57]);
+      expect(values[4]?.masked).toBe(amounts === 'masked');
+    }
+  });
+
   it('loads every entity when none is asked to be left out', () => {
     const state = createClientState();
     loadFixture(state, testProfile(), 'principal-1', 1, { withoutEntities: 0 });
