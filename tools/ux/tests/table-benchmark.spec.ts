@@ -1,7 +1,9 @@
 import { cpus } from 'node:os';
-import { expect, test, type Page } from '@playwright/test';
+import { sourceProfileSchema } from '@neburyx/contracts';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { profileFrom } from '../src/profile.ts';
 import { tableSets } from './support/table-sets.ts';
+import { menuOf } from './support/workspace.ts';
 import { shortfalls, TABLE_RESPONSE_LIMIT_MS, TABLE_SCROLL_THRESHOLD, type MeasuredRun } from '../src/rates.ts';
 
 const PROFILE = profileFrom(process.env);
@@ -267,6 +269,53 @@ test('narrows a table of 5,000 rows by the search and a values filter of 5,000 v
   }
 });
 
+/** Ticks the first value of a values filter and gives the time from the tick to the next frame after the count reads the narrowed rows, which the rows are drawn in; the popover is closed after. */
+async function timedFilter(page: Page, column: string): Promise<number> {
+  const heading = page.getByRole('region', { name: 'Table' }).getByRole('columnheader', { name: new RegExp(`^${column}`) });
+  await heading.getByRole('button', { name: new RegExp(`^Filter ${column}`) }).click();
+  const value = page.locator('.table-filter').getByRole('checkbox').first();
+  await expect(value).toBeVisible();
+  const time = await value.evaluate(
+    (box) =>
+      new Promise<number>((resolve) => {
+        const count = (): string => document.querySelector('.table-count')?.textContent ?? '';
+        const before = count();
+        const start = performance.now();
+        (box as HTMLElement).click();
+        const check = (): void => {
+          if (count() !== before) requestAnimationFrame(() => resolve(performance.now() - start));
+          else requestAnimationFrame(check);
+        };
+        check();
+      }),
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.table-filter')).toHaveCount(0);
+  return time;
+}
+
+/** Clears every table filter and the search by **Clear all**. */
+async function clearAll(page: Page): Promise<void> {
+  await page.getByRole('region', { name: 'Table' }).getByRole('button', { name: 'Clear all filters and search' }).click();
+  await expect(page.locator('.table-count')).toHaveCount(0);
+}
+
+test('applies a column filter to a table of 5,000 rows with the canvas shown within the limit where one is set, recorded at 4x throttle too', async ({ page }) => {
+  await openLargeTable(page, 5000);
+  const captions = await captionsPainted(page, PROFILE === 'laptop' ? test.info().timeout : RUNNER_CAPTION_WAIT_MS);
+  const limit = TABLE_RESPONSE_LIMIT_MS[PROFILE];
+  const times: number[] = [];
+  for (let run = 0; run < 3; run += 1) {
+    times.push(await timedFilter(page, 'Type'));
+    await clearAll(page);
+  }
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const throttled = await timedFilter(page, 'Type');
+  process.stdout.write(`benchmark table filter ${JSON.stringify({ rows: 5000, times, throttled, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: limit ?? 'none: recorded' })}\n`);
+  if (limit !== undefined) for (const time of times) expect(time, `a filter took ${time} ms`).toBeLessThanOrEqual(limit);
+});
+
 /** Chooses an option of **Group by** and gives the time from the choice to the next frame after the table carries the new grouping, which its lines are drawn in. */
 async function timedGrouping(page: Page, option: RegExp): Promise<number> {
   await page.getByRole('region', { name: 'Table' }).getByRole('button', { name: /^Group by: / }).click();
@@ -314,7 +363,7 @@ test('groups a table of 5,000 rows with the canvas shown within the limit where 
   if (limit !== undefined) for (const [step, time] of Object.entries(times)) expect(time, `grouping by ${step} took ${time} ms`).toBeLessThanOrEqual(limit);
 });
 
-test('records the sort, search and grouping times of a table of 20,000 rows with the canvas shown, not held', async ({ page }) => {
+test('records the sort, search, grouping and filter times of a table of 20,000 rows with the canvas shown, not held', async ({ page }) => {
   test.skip(PROFILE === 'runner', 'one measurement on the laptop is enough, and the runner has no time for it');
   await openLargeTable(page, 20_000);
   const captions = await captionsPainted(page, test.info().timeout);
@@ -322,8 +371,10 @@ test('records the sort, search and grouping times of a table of 20,000 rows with
   for (const [column, direction] of SORT_STEPS) sorts.push(await timedSort(page, column, direction));
   const searches = [await timedSearch(page, 'fixture-00'), await timedSearch(page, '')];
   const groupings = { type: await timedGrouping(page, /^Type/), none: await timedGrouping(page, /^None/) };
-  process.stdout.write(`benchmark table 20000 responses ${JSON.stringify({ rows: 20_000, sorts, searches, groupings, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: 'none: recorded' })}\n`);
-  for (const time of [...sorts, ...searches, ...Object.values(groupings)]) expect(time).toBeGreaterThan(0);
+  const filter = await timedFilter(page, 'Type');
+  await clearAll(page);
+  process.stdout.write(`benchmark table 20000 responses ${JSON.stringify({ rows: 20_000, sorts, searches, groupings, filter, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: 'none: recorded' })}\n`);
+  for (const time of [...sorts, ...searches, ...Object.values(groupings), filter]) expect(time).toBeGreaterThan(0);
 });
 
 const focused = (page: Page) => page.locator(':focus');
@@ -381,4 +432,77 @@ test('at 5,000 rows, the grid counts its rows and the treegrid its lines, renumb
   await expect(second).toHaveAttribute('aria-rowindex', '3');
   await expect(second).toHaveAttribute('aria-level', '1');
   await keyboardThrough(page, 5000 - inFirst + groups);
+});
+
+/** Holds the next expansion, and on `release` answers it with two entities of a type linked to the expanded one by a relationship the profile maps, titled so that the Entity sort places them before that type's other entities. */
+async function heldExpansion(page: Page, key: string, tag: string): Promise<{ readonly release: () => Promise<readonly string[]>; readonly asked: () => number }> {
+  const [, sourceId = '', entityType = '', stableId = ''] = JSON.parse(key) as string[];
+  const profile = sourceProfileSchema.parse(await (await page.request.get(`/v1/sources/${sourceId}/profile`)).json());
+  // a mapped relationship at the expanded entity's type, either way, and the type at its other end
+  const row = profile.relationshipTypes.find((entry) => !entry.aggregate && entry.from !== entry.to && (entry.from === entityType || entry.to === entityType));
+  if (row === undefined) throw new Error(`NO_RELATIONSHIP_AT ${entityType}`);
+  const outward = row.from === entityType;
+  const other = outward ? row.to : row.from;
+  const label = profile.entityTypes.find((entry) => entry.type === other)?.displayName ?? other;
+  const from = { sourceId, entityType, stableId };
+  const arrived = [1, 2].map((index) => ({ ref: { sourceId, entityType: other, stableId: `0-${tag}-${index}` }, display: { title: `${label} 0-${tag}-${index}`, type: other }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } }));
+  const links = arrived.map((node, at) => ({ ref: { sourceId, type: row.type, from: row.from, to: row.to, stableId: `${tag}-${at}` }, from: outward ? from : node.ref, to: outward ? node.ref : from, type: row.type, direction: 'from-to', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] }));
+  const exact = (value: number) => ({ value, quality: 'exact', scope: 'relationships' });
+  const previewing = (url: URL): boolean => url.pathname === '/v1/graph/preview-expansion';
+  const expanding = (url: URL): boolean => url.pathname === '/v1/graph/expand';
+  await page.route(previewing, (route) => route.fulfill({ json: { ref: from, total: exact(2), byType: [], byNeighborType: [{ entityType: other, count: exact(2) }], warnings: [], pageSize: 25, heavyOpThreshold: 500 } }));
+  const held: Route[] = [];
+  await page.route(expanding, (route) => void held.push(route));
+  return {
+    asked: () => held.length,
+    release: async () => {
+      for (const route of held.splice(0)) {
+        const body = route.request().postDataJSON() as { neighborTypes?: string[] };
+        await route.fulfill({ json: { ref: from, pageSize: 25, nodes: arrived, edges: links, pages: (body.neighborTypes ?? [other]).map((neighborType) => ({ neighborType, returned: neighborType === other ? 2 : 0, hasMore: false, matchingTotal: { value: neighborType === other ? 2 : 0, quality: 'exact', scope: 'expand:page' } })), warnings: [] } });
+      }
+      await page.unroute(expanding);
+      await page.unroute(previewing);
+      return arrived.map((node) => JSON.stringify(['node', sourceId, node.ref.entityType, node.ref.stableId]));
+    },
+  };
+}
+
+/** Expands the last line from its menu, holds the expansion until the menu has given the focus back to that line, then lets two entities arrive before it. */
+async function arriveBeforeLast(page: Page, tag: string): Promise<void> {
+  const table = page.getByRole('region', { name: 'Table' });
+  await table.locator('.table-body').evaluate((body) => { body.scrollTop = 0; });
+  await table.locator('[role="row"][data-row="0"]').focus();
+  await page.keyboard.press('End');
+  const last = await focused(page).getAttribute('data-item');
+  if (last === null) throw new Error('THE_LAST_LINE_IS_NO_ROW');
+  const before = await tableSets(page);
+  const expansion = await heldExpansion(page, last, tag);
+  await page.keyboard.press('Shift+F10');
+  // the fixture page's menu holds a second Expand, without the key hint, that asks nothing; the one with the hint is the row's
+  await menuOf(page).first().getByRole('menuitem', { name: /^Expand/ }).last().click();
+  await expect.poll(expansion.asked).toBeGreaterThan(0);
+  const row = table.locator(`[role="row"][data-item="${last.replaceAll('"', '\\"')}"]`);
+  await row.focus();
+  const arrived = await expansion.release();
+  await expect.poll(async () => (await tableSets(page)).listed.length).toBe(before.listed.length + 2);
+  const after = await tableSets(page);
+  for (const key of arrived) expect(after.lines.indexOf(key), 'an arrival stands before the focused line').toBeLessThan(after.lines.indexOf(last));
+  await expect(row).toBeFocused();
+  await expect(row).toHaveAttribute('aria-rowindex', String(after.lines.indexOf(last) + 2));
+  expect(after.lines.indexOf(last)).toBe(before.lines.indexOf(last) + 2);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowDown');
+  await expect(row).toBeFocused();
+}
+
+test('at 5,000 rows, keeps the focus on the last line while rows arrive before it, its aria-rowindex following, grouped and not', async ({ page }) => {
+  await openLargeTable(page, 5000);
+  const table = page.getByRole('region', { name: 'Table' });
+  await table.getByRole('columnheader', { name: /^Entity/ }).getByRole('button').first().click();
+  await expect(table.getByRole('columnheader', { name: /^Entity/ })).toHaveAttribute('aria-sort', 'ascending');
+  await arriveBeforeLast(page, 'plain');
+  await table.getByRole('button', { name: /^Group by: / }).click();
+  await page.getByRole('menu', { name: 'Group by' }).getByRole('menuitemradio', { name: /^Type/ }).click();
+  await expect(table.locator('[aria-rowcount]')).toHaveAttribute('role', 'treegrid');
+  await arriveBeforeLast(page, 'grouped');
 });

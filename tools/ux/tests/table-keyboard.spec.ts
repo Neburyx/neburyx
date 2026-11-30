@@ -214,6 +214,180 @@ test.describe('the table by keyboard and screen reader', () => {
     expect((await tableSets(page)).listed).toHaveLength(9);
   });
 
+  test('opens a data row\'s menu by the context-menu key and closes it to the row by Esc; Ctrl or ⌘+Enter and Shift+Enter do nothing, Enter inspects', async ({ page }) => {
+    const shape = await opened(page);
+    const row = grid(page).locator('[role="row"][data-row="0"]');
+    await row.focus();
+    await page.keyboard.press('ContextMenu');
+    await expect(menuOf(page).first()).toBeVisible();
+    await expect(menuOf(page).first().getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menuOf(page)).toHaveCount(0);
+    await expect(row).toBeFocused();
+    // the menu selected the first row; the chords are tried on the second, which nothing has opened yet
+    await page.keyboard.press('ArrowDown');
+    const second = grid(page).locator('[role="row"][data-row="1"]');
+    await expect(second).toBeFocused();
+    const inspector = page.getByRole('complementary', { name: 'Inspector' }).getByRole('heading', { name: (await second.locator('[role="rowheader"]').textContent()) ?? '' });
+    await expect(inspector).toHaveCount(0);
+    const selected = () => grid(page).locator('[role="row"][aria-selected="true"]').evaluateAll((rows) => rows.map((line) => line.getAttribute('data-item')));
+    const before = await selected();
+    for (const chord of ['ControlOrMeta+Enter', 'Shift+Enter']) {
+      await page.keyboard.press(chord);
+      await expect(second).toBeFocused();
+      expect(await selected(), chord).toEqual(before);
+      await expect(inspector, chord).toHaveCount(0);
+    }
+    await page.keyboard.press('Enter');
+    await expect(inspector).toBeVisible();
+    expect(shape.a).not.toBe('');
+  });
+
+  test('takes the drill\'s bar into the Tab order: Shift+Tab from the grid passes Show all, Back, then every stop to the tab, each named; Back by Enter returns to the row', async ({ page }) => {
+    await opened(page);
+    const row = grid(page).locator('[role="row"][data-row="0"]');
+    const key = (await row.getAttribute('data-item')) ?? '';
+    const name = (await row.locator('.table-link').first().textContent()) ?? '';
+    await row.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(drawer(page).locator('.table-drill-bar')).toBeVisible();
+    await expect(tab(page, 'Relationships')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator(':focus')).toHaveAttribute('role', /row|gridcell|rowheader/);
+    const stops: string[] = [];
+    for (let step = 0; step < 6; step += 1) {
+      await page.keyboard.press('Shift+Tab');
+      stops.push(await focusedName(page));
+    }
+    // the Relationships tab has no search or filter of its own yet, so Clear all and the search's × are not stops
+    expect(stops.slice(0, 5)).toEqual(['button:Show all relationships', `button:Back to ${name} in Entities`, 'textbox:Search rows', 'button:Group by: None▾', 'button:Close table']);
+    expect(stops[5]).toMatch(/^tab:Relationships/);
+    for (let step = 0; step < 4; step += 1) await page.keyboard.press('Tab');
+    expect(await focusedName(page)).toBe(`button:Back to ${name} in Entities`);
+    await page.keyboard.press('Enter');
+    await expect(tab(page, 'Entities')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator(':focus')).toHaveAttribute('data-item', key);
+  });
+
+  test('opens each kind of column filter by the keyboard: Right arrow to the funnel, Enter puts the focus inside, Esc gives it back to the funnel, which then reads active', async ({ page }) => {
+    const shape = await opened(page);
+    await grid(page).locator('[role="row"][data-row="0"]').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowUp');
+    await expect(grid(page).locator('[data-heading="0"]')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    expect(await focusedName(page)).toBe('button:Filter Entity');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.table-filter')).toBeVisible();
+    await expect(page.locator(':focus')).toHaveJSProperty('tagName', 'INPUT');
+    await page.keyboard.type(`${shape.fixture.toLowerCase()}-1`);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.table-filter')).toHaveCount(0);
+    expect(await focusedName(page)).toBe('button:Filter Entity, active');
+    await expect.poll(async () => (await tableSets(page)).listed.length).toBe(3);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    expect(await focusedName(page)).toBe('button:Filter Type');
+    await page.keyboard.press('Enter');
+    await expect(page.locator(':focus')).toHaveAttribute('type', 'checkbox');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Escape');
+    expect(await focusedName(page)).toBe('button:Filter Type, active');
+    await expect.poll(async () => (await tableSets(page)).listed.length).toBe(1);
+    for (let step = 0; step < 4 && !(await focusedName(page)).startsWith('button:Filter Last observed'); step += 1) await page.keyboard.press('ArrowRight');
+    expect(await focusedName(page)).toMatch(/^button:Filter Last observed/);
+    await page.keyboard.press('Enter');
+    await expect(page.locator(':focus')).toHaveJSProperty('tagName', 'INPUT');
+    await page.keyboard.press('Escape');
+    expect(await focusedName(page)).toMatch(/^button:Filter Last observed(?!.*, active$)/);
+  });
+
+  test('says an export ready and an export refused in the table\'s polite status, the menu\'s buttons named', async ({ page }) => {
+    await opened(page);
+    const said = page.locator('p.visually-hidden[aria-live="polite"]').filter({ hasText: /Export|export/ });
+    const tool = page.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Table columns' });
+    await tool.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('dialog', { name: 'Columns' });
+    await menu.getByRole('button', { name: /^Export table \(CSV\)/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(menu.getByRole('button', { name: 'Download CSV' })).toBeVisible();
+    await expect(said).toHaveText('Export ready · 9 of 9 loaded rows');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.request.post('/__support/export-mode', { data: { mode: 'large' } });
+    await page.request.post('/__support/reset');
+    await opened(page);
+    await page.request.post('/__support/export-mode', { data: { mode: 'large' } });
+    await tool.focus();
+    await page.keyboard.press('Enter');
+    await menu.getByRole('button', { name: /^Export table \(CSV\)/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(said).toHaveText(/^Too large to export/);
+    await expect(menu.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
+  });
+
+  test('is a treegrid while grouped: group rows at level 1 with their counts and members at level 2, consecutive indices; Space on a group row folds it and selects nothing, Shift+F10 and the menu key open nothing there', async ({ page }) => {
+    await opened(page);
+    await drawer(page).getByRole('button', { name: /^Group by: / }).click();
+    await page.getByRole('menu', { name: 'Group by' }).getByRole('menuitemradio', { name: /^Type/ }).click();
+    await expect(grid(page)).toHaveAttribute('role', 'treegrid');
+    const lines = await grid(page).locator('.table-rows [role="row"]').evaluateAll((rows) => rows.map((line) => ({ group: line.hasAttribute('data-group'), level: line.getAttribute('aria-level'), index: Number(line.getAttribute('aria-rowindex')), selected: line.getAttribute('aria-selected'), count: line.querySelector('.table-group-count')?.textContent ?? '' })));
+    expect(lines).toHaveLength(12);
+    expect(lines.map((line) => line.index)).toEqual(lines.map((_, at) => at + 2));
+    expect(lines.filter((line) => line.group).map((line) => line.level)).toEqual(['1', '1', '1']);
+    expect(lines.filter((line) => !line.group).every((line) => line.level === '2')).toBe(true);
+    expect(lines.filter((line) => line.group).map((line) => line.count)).toEqual(['3 loaded rows', '3 loaded rows', '3 loaded rows']);
+    expect(lines.filter((line) => line.group).every((line) => line.selected === null)).toBe(true);
+    const group = grid(page).locator('[data-group]').first();
+    await group.focus();
+    for (const key of ['Shift+F10', 'ContextMenu']) {
+      await page.keyboard.press(key);
+      await expect(menuOf(page), key).toHaveCount(0);
+    }
+    await page.keyboard.press('Space');
+    await expect(group).toHaveAttribute('aria-expanded', 'false');
+    await expect(grid(page).locator('[role="row"][aria-selected="true"]')).toHaveCount(0);
+    await expect(grid(page)).toHaveAttribute('aria-rowcount', '10');
+  });
+
+  test.describe('Copy IDs by its key', () => {
+    test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+    test('copies the selected rows\' IDs from the grid, said in the canvas\'s polite status; in Search rows the chords select and copy the field\'s text and leave the rows alone', async ({ page }) => {
+      const shape = await opened(page);
+      const first = grid(page).locator('[role="row"][data-row="0"]');
+      await first.focus();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Shift+Space');
+      await page.keyboard.press('ControlOrMeta+c');
+      await expect(page.locator('[aria-live="polite"]').filter({ hasText: 'Copied 2 IDs' })).toHaveCount(1);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      for (const index of [1, 2]) expect(copied).toContain(`${shape.fixture.toLowerCase()}-${index}`);
+      const search = drawer(page).getByRole('textbox', { name: 'Search rows' });
+      await search.fill('field text');
+      await search.focus();
+      await page.keyboard.press('ControlOrMeta+a');
+      expect(await search.evaluate((field) => [(field as HTMLInputElement).selectionStart, (field as HTMLInputElement).selectionEnd])).toEqual([0, 10]);
+      await expect(drawer(page).locator('.table-synced')).toHaveText(/^2 selected/);
+      await page.keyboard.press('ControlOrMeta+c');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('field text');
+    });
+
+    test('says a refused copy as an alert', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('refused')), readText: () => Promise.resolve('') }, configurable: true });
+      });
+      await opened(page);
+      await grid(page).locator('[role="row"][data-row="0"]').focus();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('ControlOrMeta+c');
+      await expect(page.getByRole('alert').filter({ hasText: 'Could not copy' })).toHaveText('Could not copy. Nothing was copied.');
+    });
+  });
+
   test('on the insurance pack\'s own source, names its types and headings from that profile', async ({ page }) => {
     const shape = await opened(page, 'T1', INSURANCE_ORIGIN, INSURANCE_SOURCE);
     const types = await grid(page).locator('[role="row"][data-item] [data-column="1"]').allTextContents();
