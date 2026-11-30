@@ -6,8 +6,8 @@ const RAIL = 56;
 const HEADER = 48;
 const HEAD = 28;
 const EXTRA_ROWS = 6;
-/** The menu over the sample, ending at its footnote: 496 with a full property list, less the 94 px list plus the sample's one 26 px property row. */
-const MENU_HEIGHT = 496 - 94 + 26;
+/** The menu over the sample, ending at its footnote: 569 with a full property list (496, plus 73 for the copy and export actions and their divider), less the 94 px list plus the sample's one 26 px property row. */
+const MENU_HEIGHT = 569 - 94 + 26;
 
 const drawer = (page: Page): Locator => page.getByRole('region', { name: 'Table', exact: true });
 const tool = (page: Page): Locator => page.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Table columns' });
@@ -112,10 +112,10 @@ test.describe('where the Columns menu stands', () => {
     expect(box.y).toBeLessThan(HEADER + 182);
   });
 
-  test('at 182 still where it fits, in 1280 by 720 and 1440 by 760 windows', async ({ page }) => {
+  test('at 182 still where it fits in a 1440 by 760 window, and raised just enough in a 1280 by 720 one', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openMenu(page);
-    expect((await boxOf(menu(page))).y).toBe(HEADER + 182);
+    expect((await boxOf(menu(page))).y).toBe(Math.min(HEADER + 182, 720 - 16 - MENU_HEIGHT));
     await page.setViewportSize({ width: 1440, height: 760 });
     await openMenu(page);
     const box = await boxOf(menu(page));
