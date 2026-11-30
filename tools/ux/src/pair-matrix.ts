@@ -5,7 +5,7 @@ export const TABLE_CAUSES = ['column filter', 'search', 'sort', 'grouping with a
 
 export type CanvasCause = (typeof CANVAS_CAUSES)[number];
 export type TableCause = (typeof TABLE_CAUSES)[number];
-export type Cause = CanvasCause | TableCause;
+type Cause = CanvasCause | TableCause;
 export type Pair = readonly [Cause, Cause];
 
 const pairsOf = <One extends Cause, Other extends Cause>(ones: readonly One[], others: readonly Other[], within: boolean): Pair[] =>
