@@ -128,6 +128,26 @@ for (const pack of PACKS) {
       expect(request).not.toContain(NAME);
     });
 
+    test('copies and exports, while grouped, only the rows of expanded groups, in their groups\' order, and the file holds the same table as the copy', async ({ page }) => {
+      await ringOn(page, pack);
+      await drawer(page).getByRole('button', { name: /^Group by: / }).click();
+      await page.getByRole('menu', { name: 'Group by' }).getByRole('menuitemradio', { name: /^Type/ }).click();
+      const tree = drawer(page).getByRole('treegrid');
+      const groups = tree.locator('[data-group]');
+      expect(await groups.count()).toBeGreaterThan(1);
+      await groups.first().click();
+      await expect(groups.first()).toHaveAttribute('aria-expanded', 'false');
+      const drawn = (await tree.locator('[role="rowheader"] .table-value').allTextContents()).map((text) => text.trim());
+      expect(drawn.length).toBeGreaterThan(0);
+      const clipboard = await copied(page);
+      expect(firstCells(clipboard)).toEqual(drawn);
+      const { file, request } = await exported(page);
+      expect(tableOf(file)).toBe(clipboard);
+      expect(file).toContain(`"# table: Entities · ${drawn.length} ${drawn.length === 1 ? 'row' : 'rows'}"`);
+      const sent: unknown = JSON.parse(request);
+      expect(sent).toHaveProperty('rows.length', drawn.length);
+    });
+
     test('copies and exports exactly the listed relationships, sorted, with their ends named', async ({ page }) => {
       await ringOn(page, pack);
       await drawer(page).getByRole('tab', { name: /^Relationships/ }).click();

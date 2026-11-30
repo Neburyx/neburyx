@@ -91,6 +91,35 @@ describe.each(PACKS)('copy and export of the table as the drawer lists it, over 
     const pressed = action('Copy table as CSV');
     await act(async () => void fireEvent.click(pressed));
     expect(firstCells(writeText.mock.calls[0]?.[0] ?? '')).toEqual(['"Title e3"']);
+    // a folded group leaves its rows out, so they count as not carried among the shown rows
+    expect(columnsMenu().textContent).toMatch(/Copied 1 of 3 rows · \d+ columns/);
+  });
+
+  it('lists no row to copy or export with every group folded', async () => {
+    const { state } = await tableWorkspace(pack, nodes, edges);
+    asInvestigation(state);
+    open();
+    act(() => state.presentation.setTableGrouping('entities', { by: 'type', name: 'Type' }));
+    for (const row of within(screen.getByRole('treegrid')).getAllByRole('row').filter((candidate) => candidate.dataset.group !== undefined)) act(() => state.presentation.setTableGroupFolded('entities', row.dataset.group ?? '', true));
+    expect(action('Copy table as CSV').getAttribute('aria-disabled')).toBe('true');
+    expect(action('Export table (CSV)').getAttribute('aria-disabled')).toBe('true');
+    expect(columnsMenu().textContent).toContain('No rows are listed.');
+  });
+
+  it('exports, while grouped, the references of the rows of expanded groups only, leaving out the rows of a folded group', async () => {
+    const createExport = vi.fn<ApiClient['createExport']>(async () => ({ ok: true, value: { id: 'x-1', expiresAt: new Date(Date.now() + 60_000).toISOString() } }) as Awaited<ReturnType<ApiClient['createExport']>>);
+    const { state } = await tableWorkspace(pack, nodes, edges, { createExport });
+    asInvestigation(state);
+    open();
+    act(() => state.presentation.setTableGrouping('entities', { by: 'type', name: 'Type' }));
+    const firstGroup = [...within(screen.getByRole('treegrid')).getAllByRole('row')].find((row) => row.dataset.group !== undefined)?.dataset.group ?? '';
+    act(() => state.presentation.setTableGroupFolded('entities', firstGroup, true));
+    const pressed = action('Export table (CSV)');
+    await act(async () => void fireEvent.click(pressed));
+    await settle();
+    const request = createExport.mock.calls[0]?.[1] as Extract<ExportRequest, { kind: 'table-csv' }> | undefined;
+    expect(request?.rows).toEqual([three.ref]);
+    expect(columnsMenu().textContent).toContain('Export ready · 1 of 3 loaded rows');
   });
 
   it('carries on Relationships only the rows its search leaves, in the order drawn', async () => {
