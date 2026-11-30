@@ -228,11 +228,11 @@ for (const pack of PACKS) {
         await action.click({ force: true });
       }
       expect(sent).toBe(0);
-      // the reason stands at the foot of the Export row, the note's divider 12 px under it (T8s)
+      // the reason stands at the foot of the Export row, the note's divider 11 px under it (T8s)
       const reasonBox = await boxOf(menu(page).locator('.table-csv-note'));
       const exportBox = await boxOf(exportAction(page));
       expect(reasonBox.y - (exportBox.y + exportBox.height)).toBeCloseTo(0, 0);
-      expect((await boxOf(menu(page).locator('.table-columns-divider').last())).y - (reasonBox.y + reasonBox.height)).toBeCloseTo(12, 0);
+      expect((await boxOf(menu(page).locator('.table-columns-divider').last())).y - (reasonBox.y + reasonBox.height)).toBeCloseTo(11, 0);
       await menu(page).getByRole('radio', { checked: true }).focus();
       await page.keyboard.press('Tab');
       await expect(copyAction(page)).toBeFocused();
@@ -327,12 +327,12 @@ test.describe('the T8e state', () => {
     const exportBox = await boxOf(exportAction(page));
     const reasonBox = await boxOf(reason);
     const divider = await boxOf(menu(page).locator('.table-columns-divider').last());
-    // T8e: the reason at x 40, at the foot of the Export row as every reason stands, 226 × 26 (two lines), and the note's divider 12 px under it
+    // T8e: the reason at x 40, at the foot of the Export row as every reason stands, 226 × 26 (two lines), and the note's divider 11 px under it
     expect(reasonBox.x - box.x).toBeCloseTo(40, 0);
     expect(reasonBox.y - (exportBox.y + exportBox.height)).toBeCloseTo(0, 0);
     expect(Math.abs(reasonBox.width - 226)).toBeLessThanOrEqual(1);
     expect(reasonBox.height).toBeCloseTo(26, 0);
-    expect(divider.y - (reasonBox.y + reasonBox.height)).toBeCloseTo(12, 0);
+    expect(divider.y - (reasonBox.y + reasonBox.height)).toBeCloseTo(11, 0);
     expect(await reason.evaluate((element) => getComputedStyle(element).color)).toBe('rgb(100, 109, 128)');
     expect(await exportAction(page).evaluate((element) => getComputedStyle(element).opacity)).toBe('0.45');
     await menu(page).getByRole('radio', { checked: true }).focus();
