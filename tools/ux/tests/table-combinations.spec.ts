@@ -1,9 +1,13 @@
+import { DATA_CLASSES } from '@neburyx/contracts';
 import { expect, test, type Page } from '@playwright/test';
-import { CANVAS_CAUSES, PAIRS, TABLE_CAUSES, type CanvasCause, type TableCause } from '../src/pair-matrix.ts';
+import { CANVAS_CAUSES, COLUMN_FILTERS, PAIRS, TABLE_CAUSES, type CanvasCause, type ColumnFilter, type TableCause } from '../src/pair-matrix.ts';
 import { all, drawer, entity, expectOneSet, filtersButton, firstLink, joined, opened, rowAction, scope, secondLink, tab, without, type Shape } from './support/fixture-shape.ts';
+import { expectScope, fixtureOf, type ScopeParts } from './support/one-set-causes.ts';
 import { INSURANCE_ORIGIN, INSURANCE_SOURCE } from './support/states.ts';
 import { canvasSet, expectSameKeys, tableSets } from './support/table-sets.ts';
 import { canvasOf, menuOf } from './support/workspace.ts';
+
+const [, FIGURE, , DAY, MOMENT] = DATA_CLASSES;
 
 interface Keys {
   readonly entities: readonly string[];
@@ -147,74 +151,244 @@ function shownUnder(shape: Shape, causes: readonly CanvasCause[]): Keys {
   return { entities, relationships };
 }
 
-interface TableView {
-  readonly listed: readonly string[];
-  readonly drawn: readonly string[];
-  /** The Relationships tab's listing while the drill holds. */
-  readonly drilled?: readonly string[];
-  readonly counted: boolean;
+/**
+ * The scope parts a set of canvas causes leaves, stated by hand per cause and put together by V3's partition of the loaded entities: hidden by hand (Hide, and the entities
+ * Show only these hid), outside focus (not counting those hidden by hand), hidden by filters (not counting either), and shown (the rest). Show only these hides the shown
+ * entities it does not keep, so it comes last.
+ */
+function partsUnder(shape: Shape, causes: readonly CanvasCause[]): ScopeParts {
+  const loaded = all(shape).entities;
+  const byHand = causes.includes('Hide') ? [entity(shape, shape.a, 3)] : [];
+  const focusNear = causes.includes('neighbourhood focus') ? [entity(shape, shape.a, 1), entity(shape, shape.b, 1), entity(shape, shape.c, 1)] : undefined;
+  const filterCauses = causes.filter((cause) => FILTERS.includes(cause));
+  const filterOut = new Set([...filterCauses.flatMap((cause) => CANVAS[cause].removes(shape).entities), ...JOINTLY.filter((joint) => joint.causes.every((cause) => causes.includes(cause))).flatMap((joint) => joint.removes(shape).entities)]);
+  const outsideBefore = focusNear === undefined ? [] : loaded.filter((key) => !focusNear.includes(key) && !byHand.includes(key));
+  const shownBefore = loaded.filter((key) => !byHand.includes(key) && !filterOut.has(key) && !outsideBefore.includes(key));
+  const keptByStep = [entity(shape, shape.a, 1), entity(shape, shape.c, 1)];
+  const step = causes.includes('Show only these') ? shownBefore.filter((key) => !keptByStep.includes(key)) : [];
+  const hidden = [...byHand, ...step];
+  const outside = focusNear === undefined ? [] : loaded.filter((key) => !focusNear.includes(key) && !hidden.includes(key));
+  const filtered = [...filterOut].filter((key) => !hidden.includes(key) && !outside.includes(key));
+  const shown = loaded.filter((key) => !hidden.includes(key) && !filterOut.has(key) && !outside.includes(key));
+  return {
+    entities: loaded.length,
+    relationships: all(shape).relationships.length,
+    shown: shown.length,
+    ...(byHand.length === 0 ? {} : { hiddenByHand: byHand.length }),
+    ...(focusNear === undefined ? {} : { outsideFocus: outside.length }),
+    ...(filtered.length === 0 ? {} : { filtered: filtered.length }),
+    ...(step.length === 0 ? {} : { step: step.length }),
+  };
 }
 
-/** Each table cause: what it does to the Entities tab, from the rows the canvas shows. Column filter: types A and C; search: the first of each type; fold: C's group; drill: A1. */
-const TABLE: Record<TableCause, { readonly apply: (page: Page, shape: Shape) => Promise<void>; readonly narrows: (shape: Shape, view: TableView, shown: Keys) => TableView }> = {
-  'column filter': {
-    apply: async (page, shape) => {
-      await drawer(page).getByRole('columnheader', { name: /^Type/ }).getByRole('button', { name: /^Filter Type/ }).click();
-      for (const type of [shape.a, shape.c]) await page.locator('.table-filter').getByRole('checkbox', { name: new RegExp(`^${escaped(labelOf(shape, type))}`) }).check();
-      await page.keyboard.press('Escape');
+/** The canvas causes that filter: what they remove counts as hidden by filters. */
+const FILTERS: readonly CanvasCause[] = ['entity-type filter', 'relationship-type filter', 'entity property filter', 'relationship property filter', 'time window'];
+
+/** The table on its active tab: the listed and drawn keys and, while a filter or the search is set on that tab, the count line's "of" figure. */
+interface View {
+  readonly tab: 'Entities' | 'Relationships';
+  readonly listed: readonly string[];
+  readonly drawn: readonly string[];
+  readonly of?: number;
+}
+
+const kept = (view: View, keep: readonly string[], of: number): View => ({ ...view, listed: view.listed.filter((key) => keep.includes(key)), drawn: view.drawn.filter((key) => keep.includes(key)), of });
+
+/** A property column of a kind, the first of the fixture's types or relationship types that holds one: its key and the heading the drawer gives it. */
+interface Column {
+  readonly owner: string;
+  readonly key: string;
+  readonly heading: string;
+}
+
+interface Columns {
+  readonly entity: (dataClass: string) => Column;
+  readonly relationship: (dataClass: string) => Column;
+}
+
+async function columnsOf(page: Page, shape: Shape, origin = ''): Promise<Columns> {
+  const fixture = await fixtureOf(page, shape, origin);
+  const headingOf = (type: string, key: string): string => fixture.profile.entityTypes.find((entry) => entry.type === type)?.propertyDisplay?.[key]?.label ?? key;
+  return {
+    entity: (dataClass) => {
+      for (const type of [shape.a, shape.b, shape.c]) {
+        const key = fixture.nodes.find((held) => held.ref.entityType === type)?.properties.find((property) => property.dataClass === dataClass)?.key;
+        if (key !== undefined) return { owner: type, key, heading: headingOf(type, key) };
+      }
+      throw new Error(`no entity property of class ${dataClass}`);
     },
-    narrows: (shape, view) => {
-      const kept = (key: string): boolean => ![...ofType(shape, shape.b)].includes(key);
-      return { ...view, listed: view.listed.filter(kept), drawn: view.drawn.filter(kept), counted: true };
+    relationship: (dataClass) => {
+      const key = fixture.edges.filter((edge) => edge.type === shape.first.type).flatMap((edge) => edge.properties).find((property) => property.dataClass === dataClass)?.key;
+      if (key === undefined) throw new Error(`no relationship property of class ${dataClass}`);
+      return { owner: shape.first.type, key, heading: key };
+    },
+  };
+}
+
+async function showColumn(page: Page, key: string): Promise<void> {
+  await page.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Table columns' }).click();
+  const menu = page.getByRole('dialog', { name: 'Columns' });
+  await menu.locator('.table-columns-properties li').filter({ has: page.locator('.table-columns-label', { hasText: new RegExp(`^${escaped(key)}$`) }) }).getByRole('checkbox').check();
+  await page.keyboard.press('Escape');
+}
+
+async function funnel(page: Page, heading: string) {
+  const cell = drawer(page).getByRole('columnheader', { name: new RegExp(`^${escaped(heading)}`) });
+  await cell.evaluate((element) => element.scrollIntoView({ block: 'nearest', inline: 'center' }));
+  await cell.locator('.table-funnel').click();
+  return page.locator('.table-filter');
+}
+
+interface ColumnFilterCase {
+  /** On the Entities tab. Entity 1 of a type holds the first value of each kind (1250.5, 1 October 2026, 1 October 09:40 UTC), entity 2 the second (9007199254740993, 3 October, 3 October 18:05:30 UTC), entity 3 none or 0. */
+  readonly onEntities: { readonly apply: (page: Page, shape: Shape, columns: Columns) => Promise<void>; readonly keeps: (shape: Shape, columns: Columns) => readonly string[] };
+  /** Inside a drill of A1, on the Relationships tab: A1's relationships are place 1 (to B1, observed 2 October at 12:00, the first type's number 9007199254740993) and place 4 (to C1, 5 October, no number). Absent for a kind no relationship column has. */
+  readonly inDrill?: { readonly apply: (page: Page, shape: Shape, columns: Columns) => Promise<void>; readonly keeps: (shape: Shape) => readonly string[] };
+}
+
+const COLUMN: Record<ColumnFilter, ColumnFilterCase> = {
+  'text filter': {
+    onEntities: { apply: async (page, shape) => void (await (await funnel(page, 'Entity')).getByRole('textbox').fill(`${shape.fixture.toLowerCase()}-2`)), keeps: (shape) => [shape.a, shape.b, shape.c].map((type) => entity(shape, type, 2)) },
+    inDrill: { apply: async (page, shape) => void (await (await funnel(page, 'To')).getByRole('textbox').fill(labelOf(shape, shape.b))), keeps: (shape) => [firstLink(shape, 1)] },
+  },
+  'values filter': {
+    onEntities: {
+      apply: async (page, shape) => {
+        const filter = await funnel(page, 'Type');
+        for (const type of [shape.a, shape.c]) await filter.getByRole('checkbox', { name: new RegExp(`^${escaped(labelOf(shape, type))}`) }).check();
+      },
+      keeps: (shape) => [...ofType(shape, shape.a), ...ofType(shape, shape.c)],
+    },
+    inDrill: { apply: async (page, shape) => void (await (await funnel(page, 'Relationship')).getByRole('checkbox', { name: new RegExp(`^${escaped(shape.first.type)}`) }).check()), keeps: (shape) => [firstLink(shape, 1)] },
+  },
+  'number filter': {
+    // 1250.5 and 9007199254740993 are at least 1,000; 0 is not, and a row of a type without the property has no value and is left out
+    onEntities: {
+      apply: async (page, _shape, columns) => {
+        const column = columns.entity(FIGURE);
+        await showColumn(page, column.key);
+        await (await funnel(page, column.heading)).getByRole('textbox', { name: 'Minimum' }).fill('1000');
+      },
+      keeps: (shape, columns) => [1, 2].map((index) => entity(shape, columns.entity(FIGURE).owner, index)),
+    },
+    inDrill: {
+      apply: async (page, _shape, columns) => {
+        const column = columns.relationship(FIGURE);
+        await showColumn(page, column.key);
+        await (await funnel(page, column.heading)).getByRole('textbox', { name: 'Minimum' }).fill('1000');
+      },
+      keeps: (shape) => [firstLink(shape, 1)],
     },
   },
-  search: {
-    apply: (page, shape) => search(page).fill(`${shape.fixture.toLowerCase()}-1`),
-    narrows: (shape, view) => {
-      const firsts = [shape.a, shape.b, shape.c].map((type) => entity(shape, type, 1));
-      return { ...view, listed: view.listed.filter((key) => firsts.includes(key)), drawn: view.drawn.filter((key) => firsts.includes(key)), counted: true };
+  // no relationship property of these packs is a date as written, so this kind applies on the Entities tab alone
+  'date filter': {
+    onEntities: {
+      apply: async (page, _shape, columns) => {
+        const column = columns.entity(DAY);
+        await showColumn(page, column.key);
+        await (await funnel(page, column.heading)).getByRole('textbox', { name: 'From' }).fill('2026-10-02');
+      },
+      keeps: (shape, columns) => [entity(shape, columns.entity(DAY).owner, 2)],
     },
   },
-  sort: {
-    apply: async (page) => {
-      const heading = drawer(page).getByRole('columnheader', { name: /^Entity/ });
-      await heading.getByRole('button').first().click();
-      await expect(heading).toHaveAttribute('aria-sort', 'ascending');
+  'date-and-time filter': {
+    onEntities: {
+      apply: async (page, _shape, columns) => {
+        const column = columns.entity(MOMENT);
+        await showColumn(page, column.key);
+        await (await funnel(page, column.heading)).getByRole('textbox', { name: 'To' }).fill('2026-10-02');
+      },
+      keeps: (shape, columns) => [entity(shape, columns.entity(MOMENT).owner, 1)],
     },
-    narrows: (_shape, view) => view,
-  },
-  'grouping with a fold': {
-    apply: async (page, shape) => {
-      await groupByType(page);
-      await foldGroup(page, labelOf(shape, shape.c));
-    },
-    narrows: (shape, view) => ({ ...view, drawn: view.drawn.filter((key) => !ofType(shape, shape.c).includes(key)) }),
-  },
-  drill: {
-    apply: async (page, shape) => {
-      await row(page, entity(shape, shape.a, 1)).locator('.table-link').click();
-      await expect(tab(page, 'Relationships')).toHaveAttribute('aria-selected', 'true');
-    },
-    narrows: (shape, view, shown) => ({ ...view, drilled: shown.relationships.filter((key) => [firstLink(shape, 1), secondLink(shape, 1)].includes(key)) }),
+    inDrill: { apply: async (page) => void (await (await funnel(page, 'Last observed')).getByRole('textbox', { name: 'To' }).fill('2026-10-03')), keeps: (shape) => [firstLink(shape, 1)] },
   },
 };
 
-/** Checks the table against its view: the drill's listing first, then, back on the Entities tab, the listed and drawn keys and the count line. */
-async function expectTable(page: Page, view: TableView, shown: Keys, what: string): Promise<void> {
-  if (view.drilled !== undefined) {
-    expectSameKeys((await tableSets(page)).listed, view.drilled, `${what}: the drill's relationships`);
-    await drawer(page).getByRole('button', { name: /^Back to / }).click();
-    await expect(tab(page, 'Entities')).toHaveAttribute('aria-selected', 'true');
-  }
+/** The table controls other than column filters: on the Entities tab, and inside a drill of A1 on the Relationships tab. */
+const OTHER: Record<Exclude<TableCause, ColumnFilter | 'drill'>, { readonly onEntities: { readonly apply: (page: Page, shape: Shape) => Promise<void>; readonly narrows: (shape: Shape, view: View, of: number) => View }; readonly inDrill: { readonly apply: (page: Page, shape: Shape) => Promise<void>; readonly narrows: (shape: Shape, view: View, of: number) => View } }> = {
+  search: {
+    onEntities: { apply: (page, shape) => search(page).fill(`${shape.fixture.toLowerCase()}-1`), narrows: (shape, view, of) => kept(view, [shape.a, shape.b, shape.c].map((type) => entity(shape, type, 1)), of) },
+    // place 1's To is B1, whose title holds B's label; place 4's To is C1
+    inDrill: { apply: (page, shape) => search(page).fill(labelOf(shape, shape.b)), narrows: (shape, view, of) => kept(view, [firstLink(shape, 1)], of) },
+  },
+  sort: {
+    onEntities: { apply: (page) => sortBy(page, 'Entity'), narrows: (_shape, view) => view },
+    inDrill: { apply: (page) => sortBy(page, 'Relationship'), narrows: (_shape, view) => view },
+  },
+  'grouping with a fold': {
+    onEntities: {
+      // A's group, which every cause and filter of the matrix leaves at least one row in
+      apply: async (page, shape) => {
+        await groupBy(page, /^Type/);
+        await foldGroup(page, labelOf(shape, shape.a));
+      },
+      narrows: (shape, view) => ({ ...view, drawn: view.drawn.filter((key) => !ofType(shape, shape.a).includes(key)) }),
+    },
+    inDrill: {
+      apply: async (page, shape) => {
+        await groupBy(page, /^Relationship/);
+        await foldGroup(page, shape.first.type);
+      },
+      narrows: (shape, view) => ({ ...view, drawn: view.drawn.filter((key) => key !== firstLink(shape, 1)) }),
+    },
+  },
+};
+
+async function sortBy(page: Page, column: string): Promise<void> {
+  const heading = drawer(page).getByRole('columnheader', { name: new RegExp(`^${column}`) });
+  await heading.getByRole('button').first().click();
+  await expect(heading).toHaveAttribute('aria-sort', 'ascending');
+}
+
+async function groupBy(page: Page, option: RegExp): Promise<void> {
+  await drawer(page).getByRole('button', { name: /^Group by: / }).click();
+  await page.getByRole('menu', { name: 'Group by' }).getByRole('menuitemradio', { name: option }).click();
+}
+
+const isColumnFilter = (cause: TableCause): cause is ColumnFilter => (COLUMN_FILTERS as readonly string[]).includes(cause);
+
+/** Drills from an entity's row: the Relationships tab lists the entity's shown relationships, with no count line of its own. */
+async function drill(page: Page, shape: Shape, key: string, shown: Keys): Promise<View> {
+  await row(page, key).locator('.table-link').click();
+  await expect(tab(page, 'Relationships')).toHaveAttribute('aria-selected', 'true');
+  const at = [entity(shape, shape.a, 1), entity(shape, shape.a, 2)].indexOf(key);
+  const own = at === 0 ? [firstLink(shape, 1), secondLink(shape, 1)] : [firstLink(shape, 2), secondLink(shape, 2)];
+  const listed = shown.relationships.filter((link) => own.includes(link));
+  return { tab: 'Relationships', listed, drawn: listed };
+}
+
+/** V3 after a step: the canvas's keys, every scope part, then the active tab's listed, drawn and carried keys and the count line. */
+async function expectStep(page: Page, shape: Shape, causes: readonly CanvasCause[], view: View, what: string): Promise<void> {
+  const shown = shownUnder(shape, causes);
+  // a read again under the mask draws the canvas anew, so its entities are awaited before they are compared
+  await expect.poll(async () => (await canvasSet(page)).entities.length, { message: `${what}: the canvas` }).toBe(shown.entities.length);
+  const canvas = await canvasSet(page);
+  expectSameKeys(canvas.entities, shown.entities, `${what}: the canvas's entities`);
+  expectSameKeys(canvas.relationships, shown.relationships, `${what}: the canvas's relationships`);
+  await expectScope(page, partsUnder(shape, causes), what);
+  await expect(tab(page, view.tab), `${what}: the active tab`).toHaveAttribute('aria-selected', 'true');
   const sets = await tableSets(page);
   expectSameKeys(sets.listed, view.listed, `${what}: listed`);
   expectSameKeys(sets.drawn, view.drawn, `${what}: drawn`);
+  expectSameKeys(sets.carried, sets.drawn, `${what}: carried against drawn`, true);
   const count = drawer(page).locator('.table-count');
-  if (view.counted) await expect(count).toHaveText(`${view.listed.length} of ${shown.entities.length} loaded rows`);
-  else await expect(count).toHaveCount(0);
+  if (view.of === undefined) await expect(count, `${what}: no count line`).toHaveCount(0);
+  else await expect(count, `${what}: the count line`).toHaveText(`${view.listed.length} of ${view.of} loaded rows`);
 }
 
-const fresh = (shown: Keys): TableView => ({ listed: shown.entities, drawn: shown.entities, counted: false });
+const entitiesView = (shown: Keys): View => ({ tab: 'Entities', listed: shown.entities, drawn: shown.entities });
+
+/** A table cause on the Entities tab, from a view, giving the next view. */
+async function onEntities(page: Page, shape: Shape, columns: Columns, cause: Exclude<TableCause, 'drill'>, view: View, shown: Keys): Promise<View> {
+  const of = shown.entities.length;
+  if (isColumnFilter(cause)) {
+    await COLUMN[cause].onEntities.apply(page, shape, columns);
+    await page.keyboard.press('Escape');
+    return kept(view, COLUMN[cause].onEntities.keeps(shape, columns), of);
+  }
+  await OTHER[cause].onEntities.apply(page, shape);
+  return OTHER[cause].onEntities.narrows(shape, view, view.of ?? of);
+}
 
 test.describe('every pair of causes, the canvas and the table one set after each step', () => {
   test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
@@ -227,26 +401,57 @@ test.describe('every pair of causes, the canvas and the table one set after each
       if (canvasOne && canvasOther) {
         await CANVAS[one as CanvasCause].apply(page, shape);
         await expectOneSet(page, shownUnder(shape, [one as CanvasCause]), one);
+        await expectScope(page, partsUnder(shape, [one as CanvasCause]), one);
         await CANVAS[other as CanvasCause].apply(page, shape);
         await expectOneSet(page, shownUnder(shape, [one as CanvasCause, other as CanvasCause]), `${one} + ${other}`);
+        await expectScope(page, partsUnder(shape, [one as CanvasCause, other as CanvasCause]), `${one} + ${other}`);
         return;
       }
-      const canvasCauses = canvasOne ? [one as CanvasCause] : [];
-      const tableCauses = [one, other].filter((cause): cause is TableCause => (TABLE_CAUSES as readonly string[]).includes(cause));
-      for (const cause of canvasCauses) await CANVAS[cause].apply(page, shape);
-      const shown = shownUnder(shape, canvasCauses);
-      await expectOneSet(page, shown, canvasCauses.join(' + ') || 'no canvas cause');
+      const columns = await columnsOf(page, shape);
+      const causes = canvasOne ? [one as CanvasCause] : [];
+      for (const cause of causes) await CANVAS[cause].apply(page, shape);
+      const shown = shownUnder(shape, causes);
+      let view = entitiesView(shown);
+      await expectStep(page, shape, causes, view, causes.join(' + ') || 'no canvas cause');
+      const table = [one, other].filter((cause): cause is TableCause => (TABLE_CAUSES as readonly string[]).includes(cause));
       const lines = await scope(page).allTextContents();
-      let view = fresh(shown);
-      for (const cause of tableCauses) {
-        await TABLE[cause].apply(page, shape);
-        view = TABLE[cause].narrows(shape, view, shown);
+      const [first, second] = table;
+      if (second === 'drill' && first !== undefined && first !== 'drill') {
+        // the other control applies inside the drill, on the Relationships tab; a kind no relationship column has applies on the Entities tab first, and the drill is then of an entity it keeps
+        const inside = isColumnFilter(first) ? COLUMN[first].inDrill : OTHER[first].inDrill;
+        if (inside === undefined) {
+          view = await onEntities(page, shape, columns, first, view, shown);
+          await expectStep(page, shape, causes, view, `${first}`);
+          const target = view.listed.includes(entity(shape, shape.a, 1)) ? entity(shape, shape.a, 1) : entity(shape, shape.a, 2);
+          const entities = view;
+          view = await drill(page, shape, target, shown);
+          await expectStep(page, shape, causes, view, `${first} + drill`);
+          await drawer(page).getByRole('button', { name: /^Back to / }).click();
+          await expectStep(page, shape, causes, entities, `${first} + drill, back`);
+        } else {
+          view = await drill(page, shape, entity(shape, shape.a, 1), shown);
+          await expectStep(page, shape, causes, view, 'drill');
+          await inside.apply(page, shape, columns);
+          if (isColumnFilter(first)) await page.keyboard.press('Escape');
+          const drilled = view.listed.length;
+          view = isColumnFilter(first) ? kept(view, (COLUMN[first].inDrill?.keeps ?? (() => []))(shape), drilled) : OTHER[first].inDrill.narrows(shape, view, drilled);
+          await expectStep(page, shape, causes, view, `drill + ${first}`);
+          await drawer(page).getByRole('button', { name: /^Back to / }).click();
+          await expectStep(page, shape, causes, entitiesView(shown), `drill + ${first}, back`);
+        }
+      } else {
+        for (const cause of table) {
+          if (cause === 'drill') {
+            const entities = view;
+            view = await drill(page, shape, entity(shape, shape.a, 1), shown);
+            await expectStep(page, shape, causes, view, `${one} + drill`);
+            await drawer(page).getByRole('button', { name: /^Back to / }).click();
+            view = entities;
+          } else view = await onEntities(page, shape, columns, cause, view, shown);
+          await expectStep(page, shape, causes, view, `${one} + ${other}: after ${cause}`);
+        }
       }
-      const canvas = await canvasSet(page);
-      expectSameKeys(canvas.entities, shown.entities, `${one} + ${other}: the canvas's entities`);
-      expectSameKeys(canvas.relationships, shown.relationships, `${one} + ${other}: the canvas's relationships`);
       expect(await scope(page).allTextContents(), 'a table cause changes no scope line').toEqual(lines);
-      await expectTable(page, view, shown, `${one} + ${other}`);
     });
   }
 });
@@ -257,19 +462,15 @@ test.describe('ordered sequences, the stated keys after every step', () => {
   test('(sequence) the mask on after a column filter: the filter on the type stays, the keys stay', async ({ page }) => {
     const shape = await opened(page);
     const shown = all(shape);
-    await TABLE['column filter'].apply(page, shape);
-    const filtered = TABLE['column filter'].narrows(shape, fresh(shown), shown);
-    await expectTable(page, filtered, shown, 'column filter');
+    const filtered = await onEntities(page, shape, await columnsOf(page, shape), 'values filter', entitiesView(shown), shown);
+    await expectStep(page, shape, [], filtered, 'values filter');
     await CANVAS.mask.apply(page, shape);
-    await expect.poll(async () => (await canvasSet(page)).entities.length, { message: 'the canvas under the mask' }).toBe(shown.entities.length);
-    expectSameKeys((await canvasSet(page)).entities, shown.entities, 'the canvas under the mask');
-    await expectTable(page, filtered, shown, 'then the mask');
+    await expectStep(page, shape, ['mask'], filtered, 'then the mask');
   });
 
   test('(sequence) Show only these that leaves out the drill\'s entity ends the drill with its message bar', async ({ page }) => {
     const shape = await opened(page);
-    await TABLE.drill.apply(page, shape);
-    expectSameKeys((await tableSets(page)).listed, [firstLink(shape, 1), secondLink(shape, 1)], 'the drill');
+    await expectStep(page, shape, [], await drill(page, shape, entity(shape, shape.a, 1), all(shape)), 'the drill');
     await showOnly(page, [entity(shape, shape.b, 1)]);
     await tab(page, 'Relationships').click();
     await expect(drawer(page).locator('.table-bar').filter({ hasText: 'is no longer shown' })).toBeVisible();
@@ -278,8 +479,7 @@ test.describe('ordered sequences, the stated keys after every step', () => {
 
   test('(sequence) an entity-type filter that leaves out the drill\'s entity ends the drill with its message bar', async ({ page }) => {
     const shape = await opened(page);
-    await TABLE.drill.apply(page, shape);
-    expectSameKeys((await tableSets(page)).listed, [firstLink(shape, 1), secondLink(shape, 1)], 'the drill');
+    await expectStep(page, shape, [], await drill(page, shape, entity(shape, shape.a, 1), all(shape)), 'the drill');
     await typeOff(page, shape, shape.a);
     await expect(drawer(page).locator('.table-bar').filter({ hasText: 'is no longer shown' })).toBeVisible();
     await expectOneSet(page, { entities: [...ofType(shape, shape.b), ...ofType(shape, shape.c)], relationships: [] }, 'after the filter');
@@ -313,10 +513,11 @@ test.describe('ordered sequences, the stated keys after every step', () => {
   test('one table control removed while others remain leaves the others\' rows; none left, the canvas\'s', async ({ page }) => {
     const shape = await opened(page);
     await search(page).fill(`${shape.fixture.toLowerCase()}-2`);
-    await TABLE.sort.apply(page, shape);
+    await sortBy(page, 'Entity');
     const seconds = [shape.a, shape.b, shape.c].map((type) => entity(shape, type, 2));
     expectSameKeys((await tableSets(page)).listed, seconds, 'search and sort');
-    await TABLE['column filter'].apply(page, shape);
+    await COLUMN['values filter'].onEntities.apply(page, shape, await columnsOf(page, shape));
+    await page.keyboard.press('Escape');
     expectSameKeys((await tableSets(page)).listed, [entity(shape, shape.a, 2), entity(shape, shape.c, 2)], 'search, sort and a values filter');
     await search(page).fill('');
     expectSameKeys((await tableSets(page)).listed, [...ofType(shape, shape.a), ...ofType(shape, shape.c)], 'the filter left alone');
@@ -335,11 +536,11 @@ test.describe('on the insurance pack\'s own source, an entity-type filter with e
       const shown = shownUnder(shape, ['entity-type filter']);
       await CANVAS['entity-type filter'].apply(page, shape);
       await expectOneSet(page, shown, 'insurance: entity-type filter');
+      await expectStep(page, shape, ['entity-type filter'], entitiesView(shown), 'insurance: entity-type filter');
       const lines = await scope(page).allTextContents();
-      await TABLE[cause].apply(page, shape);
-      expectSameKeys((await canvasSet(page)).entities, shown.entities, `insurance: the canvas under the ${cause}`);
+      const view = cause === 'drill' ? await drill(page, shape, entity(shape, shape.a, 1), shown) : await onEntities(page, shape, await columnsOf(page, shape, INSURANCE_ORIGIN), cause, entitiesView(shown), shown);
+      await expectStep(page, shape, ['entity-type filter'], view, `insurance: entity-type filter + ${cause}`);
       expect(await scope(page).allTextContents()).toEqual(lines);
-      await expectTable(page, TABLE[cause].narrows(shape, fresh(shown), shown), shown, `insurance: entity-type filter + ${cause}`);
     });
   }
 });
