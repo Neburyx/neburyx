@@ -322,7 +322,7 @@ const LINK_ACTIONS: readonly LinkAction[] = [
 
 /** The relationship actions that read the source again, which neither menu offers once the source has changed. */
 const SOURCE_READING_LINKS: readonly string[] = ['Why is this relationship here?', 'View supporting records', 'Open source record'];
-/** What a relationship row's menu offers in a state: on a changed source, the source-reading actions and Inspect (whose canvas counterpart is one of them) are not offered. */
+/** What a relationship row's menu offers in a state: on a changed source, neither the source-reading actions nor Inspect, whose canvas counterpart is one of them. */
 const linkActionsIn = (state: Restricted): readonly LinkAction[] => (changed(state) ? LINK_ACTIONS.filter((action) => !SOURCE_READING_LINKS.includes(action.table) && action.table !== 'Inspect') : LINK_ACTIONS);
 
 test.describe('the requests table work makes', () => {
@@ -867,8 +867,7 @@ test.describe('the requests table work makes', () => {
         const tableItems = await itemStates(page);
         await page.keyboard.press('Escape');
         const offered = tableItems.map((item) => item.split(':')[0]?.replace(/^Open .*\((From|To)\)$/, 'Open ($1)'));
-        // Inspect's own place on a changed source is checked apart, as the product still offers it there
-        expect(offered.filter((item) => !(changed(state) && item === 'Inspect'))).toEqual(linkActionsIn(state).map((action) => action.table));
+        expect(offered).toEqual(linkActionsIn(state).map((action) => action.table));
         await walkTo(page, keys.link ?? '');
         await page.keyboard.press('ContextMenu');
         const canvasItems = await itemStates(page);
@@ -881,14 +880,23 @@ test.describe('the requests table work makes', () => {
       });
 
       if (changed(state)) {
-        test('offers no Inspect on a relationship row, as the canvas offers no Why is this relationship here? on a changed source', async ({ page }) => {
-          test.fail(true, 'the row menu and the row offer Inspect on a changed source, and it opens nothing; the canvas withholds its counterpart');
+        test('offers no Inspect on a relationship row, in its menu or as a link, as the canvas offers no Why is this relationship here? on a changed source; Enter says the evidence panel is not offered', async ({ page }) => {
           const recorder = recordRequests(page);
           const keys = await startIn(page, recorder, state);
           await tab(page, 'Relationships').click();
-          await row(page, keys.link ?? '').focus();
+          const link = row(page, keys.link ?? '');
+          await expect(link.locator('.table-inspect')).toHaveCount(0);
+          await link.focus();
           await page.keyboard.press('Shift+F10');
           expect(stateOf(await itemStates(page), 'Inspect')).toBeUndefined();
+          await page.keyboard.press('Escape');
+          await expect(link).toBeFocused();
+          const sent = await captured(recorder, async () => {
+            await page.keyboard.press('Enter');
+            await expect(drawer(page).locator('.table-note')).toHaveText('The evidence panel is not offered for this relationship.');
+          });
+          expectNoSourceRead(sent, 'Enter on a relationship row of a changed source');
+          await expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toHaveCount(0);
         });
       }
 
@@ -951,7 +959,7 @@ test.describe('the requests table work makes', () => {
           await recorder.settled();
           recorder.take();
         };
-        // on a changed source the canvas has no counterpart to the row's Inspect; the case above holds what it should do there
+        // on a changed source neither side offers Inspect; the case above checks that
         if (!changed(state)) {
           await onRelationships();
           const inspected = await asks(page, recorder, async () => {
