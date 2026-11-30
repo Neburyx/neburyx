@@ -5,7 +5,9 @@ import { extname, join, normalize, sep } from 'node:path';
 import { createPatterns } from './support-patterns.ts';
 import { previewPattern, runPattern } from './support-pattern-runs.ts';
 import { createSavedPatterns } from './support-saved-patterns.ts';
-import { exportRequestSchema, IDEMPOTENCY_KEY_PATTERN, deleteViewRequestSchema, restoreInvestigationRequestSchema, DEFAULT_INVESTIGATION_LIST_LIMIT, DEFAULT_VIEW_PAGE, MAX_INVESTIGATION_LIST_LIMIT, MAX_VIEW_PAGE, viewListQuerySchema, parseEdgeRefSegment, renameRequestSchema, renameViewRequestSchema, saveViewRequestSchema, statusChangeRequestSchema, investigationListCountsSchema, nodeSchema, investigationListQuerySchema, type Investigation, type LastTest, openInvestigationRequestSchema, SEARCH_GROUP_CAP, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, type SourceSummary, sourceSummaryFieldsSchema, sourceSummarySchema, type SourceTestReport, type EdgeReadRef, valueOfPathSegment } from '@neburyx/contracts';
+import { createServed, type Served } from './support-served.ts';
+import { tableFileOf } from './support-table-export.ts';
+import { exportRequestSchema, sourceProfileSchema, IDEMPOTENCY_KEY_PATTERN, deleteViewRequestSchema, restoreInvestigationRequestSchema, DEFAULT_INVESTIGATION_LIST_LIMIT, DEFAULT_VIEW_PAGE, MAX_INVESTIGATION_LIST_LIMIT, MAX_VIEW_PAGE, viewListQuerySchema, parseEdgeRefSegment, renameRequestSchema, renameViewRequestSchema, saveViewRequestSchema, statusChangeRequestSchema, investigationListCountsSchema, nodeSchema, investigationListQuerySchema, type Investigation, type LastTest, openInvestigationRequestSchema, SEARCH_GROUP_CAP, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, type SourceSummary, sourceSummaryFieldsSchema, sourceSummarySchema, type SourceTestReport, type EdgeReadRef, valueOfPathSegment } from '@neburyx/contracts';
 
 interface SupportProfile {
   readonly sourceId: string;
@@ -21,6 +23,12 @@ export interface SupportServerOptions {
   readonly otherProfiles?: readonly SupportProfile[];
   readonly refusedSources?: readonly string[];
 }
+
+/** How long a table file stays ready: the page drops a file whose expiry has passed, so it is counted from now. */
+const TABLE_FILE_KEPT_MS = 60 * 60 * 1000;
+
+/** The time every export of the support server says it was made. */
+const EXPORTED_AT = new Date('2026-11-10T10:15:00.000Z');
 
 const profilesOf = (options: SupportServerOptions): readonly SupportProfile[] => [options.profile, ...(options.otherProfiles ?? [])];
 
@@ -314,9 +322,9 @@ function countsOf(stored: StoredInvestigation): { nodeCount: number; edgeCount: 
 }
 
 /** The synthetic stand-in for the entity and investigation endpoints: it holds the investigations opened since it started, and an entity named `missing` does not exist. */
-function createInvestigations(options: SupportServerOptions) {
+function createInvestigations(options: SupportServerOptions, served: Served) {
   const held = new Map<string, StoredInvestigation>();
-  const exports = new Map<string, { readonly format: 'json' | 'csv'; readonly filename: string }>();
+  const exports = new Map<string, { readonly contentType: string; readonly filename: string; readonly body: string }>();
   let exportMode: 'ok' | 'refused' | 'source-changed' | 'failed' | 'large' | 'not-found' = 'ok';
   /** The investigation as the routes that are not restore see it: a deleted one is not there. */
   const live = (id: string): StoredInvestigation | undefined => {
@@ -521,8 +529,17 @@ function createInvestigations(options: SupportServerOptions) {
         return json(response, 201, { format: 'png', filename: 'neburyx-export-20261110T101500Z.png', header });
       }
       const exportId = randomUUID();
+      if (parsed.data.kind === 'table-csv') {
+        const profile = sourceProfileSchema.safeParse(profilesOf(options).find((entry) => entry.sourceId === found.sourceId));
+        if (!profile.success) return json(response, 500, { error: { code: 'EXPORT_FAILED', message: 'The export could not be created.', retryable: true, traceId: 'support' } });
+        const file = tableFileOf(parsed.data, profile.data, found.sourceId, served, EXPORTED_AT);
+        if (!file.ok) return json(response, 400, { error: { code: 'INVALID_REQUEST', message: 'Some listed items are no longer available.', retryable: false, traceId: 'support', details: { reason: 'export-view-changed' } } });
+        const tableName = 'neburyx-table-20261110T101500Z.csv';
+        exports.set(exportId, { contentType: 'text/csv; charset=utf-8', filename: tableName, body: file.text });
+        return json(response, 201, { id: exportId, status: 'ready', format: 'csv', filename: tableName, sizeBytes: Buffer.byteLength(file.text), createdAt: EXPORTED_AT.toISOString(), expiresAt: new Date(Date.now() + TABLE_FILE_KEPT_MS).toISOString() });
+      }
       const filename = parsed.data.format === 'json' ? 'neburyx-export-20261110T101500Z.json' : 'neburyx-export-20261110T101500Z.zip';
-      exports.set(exportId, { format: parsed.data.format, filename });
+      exports.set(exportId, { contentType: parsed.data.format === 'json' ? 'application/json' : 'application/zip', filename, body: '{}' });
       json(response, 201, { id: exportId, status: 'ready', format: parsed.data.format, filename, sizeBytes: 2, createdAt: '2026-11-10T10:15:00.000Z', expiresAt: '2026-11-17T10:15:00.000Z' });
     },
     downloadExport(id: string, response: ServerResponse): void {
@@ -530,8 +547,8 @@ function createInvestigations(options: SupportServerOptions) {
       if (stored === undefined) return json(response, 404, NOT_FOUND);
       if (exportMode === 'refused') return json(response, 403, { error: { code: 'ACCESS_DENIED', message: 'Your access changed since this export was made. Export again to get a file that matches your current access.', retryable: false, traceId: 'support', details: { reason: 'access-changed' } } });
       if (exportMode === 'source-changed') return json(response, 403, { error: { code: 'ACCESS_DENIED', message: 'The source of this export changed since it was made. The file is no longer available.', retryable: false, traceId: 'support', details: { reason: 'export-source-changed' } } });
-      response.writeHead(200, { 'content-type': stored.format === 'json' ? 'application/json' : 'application/zip', 'content-disposition': `attachment; filename="${stored.filename}"`, 'cache-control': 'no-store' });
-      response.end('{}');
+      response.writeHead(200, { 'content-type': stored.contentType, 'content-disposition': `attachment; filename="${stored.filename}"`, 'cache-control': 'no-store' });
+      response.end(stored.body);
     },
     /** Changes the status behind the page's back, as another tab would. */
     setStatus(body: unknown, response: ServerResponse): void {
@@ -554,7 +571,9 @@ function createInvestigations(options: SupportServerOptions) {
         return typeof ref['entityType'] === 'string' && typeof ref['stableId'] === 'string' ? [{ entityType: ref['entityType'], stableId: ref['stableId'] }] : [];
       });
       const found = refs.filter((ref) => exists(sourceId, ref.entityType, ref.stableId));
-      json(response, 200, { nodes: found.map((ref) => node(sourceId, ref.entityType, ref.stableId, given?.['mask'] === true)), edges: [], missing: { entities: refs.filter((ref) => !found.includes(ref)).map((ref) => ({ sourceId, ...ref })), edges: [] } });
+      const nodes = found.map((ref) => node(sourceId, ref.entityType, ref.stableId, given?.['mask'] === true));
+      served.reread(given?.['mask'] === true, nodes);
+      json(response, 200, { nodes, edges: [], missing: { entities: refs.filter((ref) => !found.includes(ref)).map((ref) => ({ sourceId, ...ref })), edges: [] } });
     },
     /** The named views the list counts: none until a spec sets them, because nothing in the app saves one. */
     holdNamedViews(body: unknown, response: ServerResponse): void {
@@ -673,7 +692,11 @@ function createInvestigations(options: SupportServerOptions) {
       const createdAt = new Date().toISOString();
       const stored: StoredInvestigation = { id: randomUUID(), sourceId, title: `${entityType} ${stableId}`, status: 'open', version: 1, caseRef, entityType, stableId, createdAt, lastEditedAt: createdAt, draftVersion: 1, draftNotes: null, basedOnViewId: null, views: [] };
       held.set(stored.id, stored);
-      json(response, 201, { investigation: shown(stored, true), created: true, draft: { version: 1, notes: null, basedOnViewId: null }, entity: node(sourceId, entityType, stableId, parsed.data.mask === true) });
+      const opened = node(sourceId, entityType, stableId, parsed.data.mask === true);
+      // a new investigation holds only what is answered for it from now on
+      served.clear();
+      served.added(parsed.data.mask === true, [opened]);
+      json(response, 201, { investigation: shown(stored, true), created: true, draft: { version: 1, notes: null, basedOnViewId: null }, entity: opened });
     },
   };
 }
@@ -949,10 +972,11 @@ async function file(root: string, path: string): Promise<{ readonly body: Buffer
 /** Answers the few API reads the pages make with synthetic bodies and serves a built web app, with the app's navigation fallback for a path that is not a file. */
 export function createSupportServer(options: SupportServerOptions): Server {
   const root = normalize(options.root);
-  const investigations = createInvestigations(options);
+  const served = createServed();
+  const investigations = createInvestigations(options, served);
   const search = createSearch(options);
   const sources = createSources(options);
-  const patterns = createPatterns(() => profilesOf(options));
+  const patterns = createPatterns(() => profilesOf(options), served);
   const savedPatterns = createSavedPatterns(
     runPattern,
     (presetId, body, response, request) => patterns.run(presetId, body, response, request),

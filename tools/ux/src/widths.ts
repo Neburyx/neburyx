@@ -67,6 +67,7 @@ export const EXEMPT: Readonly<Record<string, string>> = {
   'table-drill.spec.ts': 'sets 1440 and 1280 (beside the comparison too) itself for the bar, and measures the rest from the canvas and the drawer',
   'table-filters.spec.ts': 'sets 1440 and its 912 drawer under 1100 px itself',
   'table-selection.spec.ts': 'sets 1440 and 1280 (beside the comparison too) itself for the rows and the note, and measures the pans from the canvas and its covers',
+  'table-csv.spec.ts': 'sets 1440 × 900, 1440 × 760 and 1280 × 720 itself for the measured boxes and the keyboard path; the copy and the export compare text, not boxes',
   'sources-controls.spec.ts': 'asserts a button is narrower than 200 px and not as wide as its section, which the wider window tests more strictly',
 };
 

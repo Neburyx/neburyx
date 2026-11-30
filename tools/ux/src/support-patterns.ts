@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { paramsJsonSchemaOf, patternProblemsOf, patternValidateRequestSchema, templateRunRequestSchema, templateRunResponseSchema, type TemplateRunResponse } from '@neburyx/contracts';
+import type { Served } from './support-served.ts';
 
 interface PatternProfile {
   readonly sourceId: string;
@@ -116,7 +117,7 @@ const TYPOLOGIES = [
 ];
 
 /** `GET /v1/templates` and `POST /v1/templates/{id}/run`, scripted: the list is the profile's presets (or none while the mode says so) and the run answers by the limit of the request. */
-export function createPatterns(profiles: () => readonly PatternProfile[]) {
+export function createPatterns(profiles: () => readonly PatternProfile[], served: Served) {
   let noPresets = false;
   let typologies = false;
   return {
@@ -162,8 +163,9 @@ export function createPatterns(profiles: () => readonly PatternProfile[]) {
       if (params?.['minShared'] === HEAVY_MIN_SHARED && parsed.data.continue !== true) {
         return json(response, 200, templateRunResponseSchema.parse({ status: 'heavy', templateId: 'shared-attribute', templateVersion: '1', presetId, estimate: { value: 500, quality: 'lowerBound', scope: 'matches' }, threshold: 500, continueLimit: Math.min(CONTINUE_LIMIT, limit ?? CONTINUE_LIMIT), notices: [], warnings: [] }));
       }
-      if (presetId === 'connected-accounts') return json(response, 200, linked(sourceId, anchor, presetId));
-      json(response, 200, ring(sourceId, anchor, limit === LIMITS.none ? 0 : typesOfSource(sourceId).mates, presetId, { cut: limit === LIMITS.cut, stopList: limit === LIMITS.stopList }));
+      const answer = presetId === 'connected-accounts' ? linked(sourceId, anchor, presetId) : ring(sourceId, anchor, limit === LIMITS.none ? 0 : typesOfSource(sourceId).mates, presetId, { cut: limit === LIMITS.cut, stopList: limit === LIMITS.stopList });
+      if (answer.status === 'ok') served.added(parsed.data.mask === true, answer.nodes, answer.edges);
+      json(response, 200, answer);
     },
   };
 }
