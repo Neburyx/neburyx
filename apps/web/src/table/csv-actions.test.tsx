@@ -5,7 +5,7 @@ import { CSV_WORDS, tooLargeText } from './csv-words.js';
 
 afterEach(cleanup);
 
-function draw(copy: CopyState, exporting: ExportState, blocked: Blocked = { viewer: false, noRows: false }) {
+function draw(copy: CopyState, exporting: ExportState, blocked: Blocked = { viewer: false, noRows: false, noInvestigation: false }) {
   const calls = { copy: vi.fn(), export: vi.fn(), download: vi.fn(), retry: vi.fn() };
   render(<CsvActions copy={copy} exporting={exporting} blocked={blocked} onCopy={calls.copy} onExport={calls.export} onDownload={calls.download} onRetry={calls.retry} />);
   return calls;
@@ -93,7 +93,7 @@ describe('the copy and export actions', () => {
   });
 
   it('keeps the export in the Tab order for a Viewer, reading why, and leaves the copy usable', () => {
-    const calls = draw(IDLE, IDLE, { viewer: true, noRows: false });
+    const calls = draw(IDLE, IDLE, { viewer: true, noRows: false, noInvestigation: false });
     const action = screen.getByRole('button', { name: 'Export table (CSV)' });
     expect(action.getAttribute('aria-disabled')).toBe('true');
     expect(action.hasAttribute('disabled')).toBe(false);
@@ -105,7 +105,7 @@ describe('the copy and export actions', () => {
   });
 
   it('marks both actions unusable with no listed row, each reading why', () => {
-    const calls = draw(IDLE, IDLE, { viewer: false, noRows: true });
+    const calls = draw(IDLE, IDLE, { viewer: false, noRows: true, noInvestigation: false });
     for (const name of ['Copy table as CSV', 'Export table (CSV)']) {
       const action = screen.getByRole('button', { name });
       expect(action.getAttribute('aria-disabled')).toBe('true');
@@ -115,8 +115,18 @@ describe('the copy and export actions', () => {
     expect([calls.copy.mock.calls.length, calls.export.mock.calls.length]).toEqual([0, 0]);
   });
 
+  it('leaves Copy usable and Export unusable, with no reason, before there is an investigation to export from', () => {
+    const calls = draw(IDLE, IDLE, { viewer: false, noRows: false, noInvestigation: true });
+    const exporting = screen.getByRole('button', { name: 'Export table (CSV)' });
+    expect(exporting.getAttribute('aria-disabled')).toBe('true');
+    expect(exporting.getAttribute('aria-describedby')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy table as CSV' }).getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(exporting);
+    expect(calls.export.mock.calls.length).toBe(0);
+  });
+
   it('reads the Viewer\'s reason on both actions when a Viewer has no listed row', () => {
-    draw(IDLE, IDLE, { viewer: true, noRows: true });
+    draw(IDLE, IDLE, { viewer: true, noRows: true, noInvestigation: false });
     for (const name of ['Copy table as CSV', 'Export table (CSV)']) {
       const action = screen.getByRole('button', { name });
       expect(action.getAttribute('aria-disabled')).toBe('true');

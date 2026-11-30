@@ -16,10 +16,11 @@ export type ExportState =
   | { readonly kind: 'refused'; readonly sentence: string }
   | { readonly kind: 'failed'; readonly sentence: string; readonly traceId?: string; readonly retry: Retry };
 
-/** Why the actions cannot be used: a Viewer may copy but not export; with no listed row there is nothing to carry. With both, the Viewer's reason is read (designer's choice c). */
+/** Why the actions cannot be used: a Viewer may copy but not export; with no listed row there is nothing to carry. With both, the Viewer's reason is read (designer's choice c). With no investigation yet there is nothing to export from, and Export is unusable without a reason, as the view's Export is. */
 export interface Blocked {
   readonly viewer: boolean;
   readonly noRows: boolean;
+  readonly noInvestigation: boolean;
 }
 
 interface CsvActionsProps {
@@ -124,9 +125,9 @@ export function CsvActions(props: CsvActionsProps) {
         ref={props.exportRef}
         className="table-csv-action"
         data-busy={exporting.kind === 'exporting' ? '' : undefined}
-        aria-disabled={exporting.kind === 'exporting' || blocked.viewer || blocked.noRows ? true : undefined}
+        aria-disabled={exporting.kind === 'exporting' || blocked.viewer || blocked.noRows || blocked.noInvestigation ? true : undefined}
         aria-describedby={reason === undefined || exporting.kind === 'exporting' ? undefined : reasonId}
-        onClick={exporting.kind === 'exporting' || blocked.viewer || blocked.noRows ? undefined : props.onExport}
+        onClick={exporting.kind === 'exporting' || blocked.viewer || blocked.noRows || blocked.noInvestigation ? undefined : props.onExport}
       >
         {exporting.kind === 'exporting' ? <span className="table-csv-spinner" aria-hidden="true" /> : <span className="icon icon-download" aria-hidden="true" />}
         {exporting.kind === 'exporting' ? exportingText(exporting.rows) : CSV_WORDS.export}

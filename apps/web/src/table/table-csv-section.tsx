@@ -27,7 +27,8 @@ export function TableCsvSection({ listed }: { readonly listed: ListedTable | und
     if (shown !== 'idle:idle' && actions instanceof HTMLElement) actions.scrollIntoView?.({ block: 'nearest' });
   }, [shown]);
   const rows = listed === undefined ? 0 : listed.tab === 'entities' ? listed.entityRows.length : listed.relationshipRows.length;
-  const blocked: Blocked = { viewer: role === 'viewer', noRows: rows === 0 };
+  const investigationId = useStoreSelector(state.investigation, (held) => held.id);
+  const blocked: Blocked = { viewer: role === 'viewer', noRows: rows === 0, noInvestigation: investigationId === null };
   // the menu closing ends its messages, except the ready file and the copy confirmation
   useEffect(() => () => closeMessages(tableCsvStore(state)), [state]);
   // a link that went away (Try again pressed, or the ready file expiring) leaves the focus on Export (T8s, rule 4)
