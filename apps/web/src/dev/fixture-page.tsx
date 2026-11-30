@@ -40,6 +40,7 @@ function LoadFixture({ profile }: { readonly profile: SourceProfile }) {
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
   const [search] = useSearchParams();
   const extra = Number(search.get('rows') ?? 0) || 0;
+  const ownValues = search.get('values') === 'own';
   const { me } = useShellData();
   const principalId = answeredData(me)?.principal.id;
   const meFailure = retainedFailure(me);
@@ -78,7 +79,7 @@ function LoadFixture({ profile }: { readonly profile: SourceProfile }) {
         Load with entities left out
       </button>
       {extra > 0 ? (
-        <button type="button" onClick={() => onLoad({ extraEntities: extra })} disabled={principalId === undefined}>
+        <button type="button" onClick={() => onLoad({ extraEntities: extra, ownValues })} disabled={principalId === undefined}>
           Load for the table
         </button>
       ) : null}
