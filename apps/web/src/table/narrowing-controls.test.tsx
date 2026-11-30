@@ -12,14 +12,14 @@ function Search({ initial = '' }: { readonly initial?: string }) {
 describe('the Search rows field', () => {
   it('offers no clear button while it is empty', () => {
     render(<Search />);
-    expect(screen.getByRole('searchbox', { name: 'Search rows' }).getAttribute('placeholder')).toBe('Search rows');
+    expect(screen.getByRole('textbox', { name: 'Search rows' }).getAttribute('placeholder')).toBe('Search rows');
     expect(screen.queryByRole('button', { name: 'Clear the search' })).toBeNull();
   });
 
   it('clears its text with "×" and keeps the focus in the field', () => {
     render(<Search initial="ac" />);
     fireEvent.click(screen.getByRole('button', { name: 'Clear the search' }));
-    const field = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search rows' });
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search rows' });
     expect(field.value).toBe('');
     expect(document.activeElement).toBe(field);
   });
@@ -30,7 +30,7 @@ describe('the Search rows field given a ref', () => {
     const field = createRef<HTMLInputElement>();
     render(<SearchRows text="" onText={() => undefined} fieldRef={field} />);
     field.current?.focus();
-    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search rows' }));
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search rows' }));
   });
 });
 

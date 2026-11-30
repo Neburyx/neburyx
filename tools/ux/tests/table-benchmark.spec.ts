@@ -183,7 +183,7 @@ test('sorts a table of 5,000 rows with the canvas shown within the limit where o
 async function timedSearch(page: Page, text: string): Promise<number> {
   return page
     .getByRole('region', { name: 'Table' })
-    .getByRole('searchbox', { name: 'Search rows' })
+    .getByRole('textbox', { name: 'Search rows' })
     .evaluate(
       (field, typed) =>
         new Promise<number>((resolve) => {
@@ -206,9 +206,10 @@ async function timedSearch(page: Page, text: string): Promise<number> {
 
 /** Presses a heading's funnel and gives the time to the next frame after its values list is drawn, then the time to draw the list scrolled to its end. */
 async function timedValues(page: Page, column: string): Promise<{ readonly open: number; readonly scrolled: number; readonly choices: number }> {
-  return page
-    .getByRole('region', { name: 'Table' })
-    .getByRole('columnheader', { name: new RegExp(`^${column}`) })
+  const heading = page.getByRole('region', { name: 'Table' }).getByRole('columnheader', { name: new RegExp(`^${column}`) });
+  // a funnel under the pinned last column cannot be pressed, and its popover closes, so the column is brought into view first
+  await heading.evaluate((cell) => cell.scrollIntoView({ block: 'nearest', inline: 'center' }));
+  return heading
     .evaluate(
       (cell) =>
         new Promise<{ open: number; scrolled: number; choices: number }>((resolve) => {
@@ -248,12 +249,16 @@ test('narrows a table of 5,000 rows by the search and a values filter of 5,000 v
   await page.keyboard.press('Escape');
   const searches = [await timedSearch(page, 'fixture-00'), await timedSearch(page, 'fixture-001'), await timedSearch(page, '')];
   const values = await timedValues(page, column);
+  // the popover is closed before the next opening is timed, so that one draws its own list
+  await page.locator('.table-filter').getByRole('button', { name: 'Clear' }).focus();
   await page.keyboard.press('Escape');
+  await expect(page.locator('.table-filter')).toHaveCount(0);
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const throttled = { searches: [await timedSearch(page, 'fixture-00'), await timedSearch(page, '')], values: await timedValues(page, column) };
   process.stdout.write(`benchmark table filters ${JSON.stringify({ rows: 5000 + FIXTURE_ENTITIES, searches, values, throttled, captions, cpu: cpus()[0]?.model ?? 'unknown', limit: limit ?? 'none: recorded' })}\n`);
   expect(values.choices).toBeGreaterThanOrEqual(5000);
+  expect(throttled.values.choices).toBeGreaterThanOrEqual(5000);
   if (limit !== undefined) {
     for (const time of searches) expect(time, `a search took ${time} ms`).toBeLessThanOrEqual(limit);
     expect(values.open, `the values list took ${values.open} ms to open`).toBeLessThanOrEqual(limit);

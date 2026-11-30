@@ -171,6 +171,8 @@ const DATE_WORDS: RangeWords = { low: NARROWING_COPY.from, high: NARROWING_COPY.
 /** The problem a range shows once a field is left: which field is marked and what is said, or nothing while the range reads. */
 function useRangeProblem(problem: { readonly kind: 'unreadable' | 'order'; readonly field: End } | undefined, words: RangeWords) {
   const [left, setLeft] = useState<End | undefined>(undefined);
+  // once the range reads, a problem made by later typing waits for the next Enter or leaving
+  if (problem === undefined && left !== undefined) setLeft(undefined);
   const shown = problem !== undefined && left !== undefined;
   const marked: End | undefined = !shown ? undefined : problem.kind === 'unreadable' ? problem.field : left;
   const text = !shown ? undefined : problem.kind === 'order' ? words.crossed : words.unreadable(problem.field === 'low' ? words.low : words.high);

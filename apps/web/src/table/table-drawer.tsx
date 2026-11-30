@@ -10,7 +10,7 @@ import type { TableTab } from '../state/presentation-state.js';
 import { columnsOfTab } from './columns.js';
 import { NO_NARROWING, withFilter, withSearch, type ColumnFilter, type TabNarrowing } from './filter-model.js';
 import { holdsSearchWord, isNarrowing, narrowRows, narrows } from './filter-match.js';
-import { valueEntries } from './filter-values.js';
+import { valueEntries, type ValueEntry } from './filter-values.js';
 import { FilterHost, type CloseTo } from './filter-host.js';
 import { matchingRows } from './narrowing-copy.js';
 import { NarrowingCount, NoMatch, SearchRows } from './narrowing-controls.js';
@@ -104,7 +104,10 @@ function searchTouches<Row>(search: string, rows: readonly Row[], columns: reado
  * Drops what a tab's search and filters can no longer stand on, through the one action that sets them, and says what went in the note bar: a filter whose column is turned off or
  * left the tab or took a masked value, and, when the mask is turned on, every filter on personal data and a search that matched it. It watches while the drawer is closed too.
  */
-function NarrowingWatch({ onDrop }: { readonly onDrop: (note: string) => void }) {
+/** Set by the narrowing's watch when its note named the sort the mask cleared, so the sort's own watch does not say it again; read once, in the same commit. */
+type SortTold = { current: boolean };
+
+function NarrowingWatch({ onDrop, sortTold }: { readonly onDrop: (note: string) => void; readonly sortTold: SortTold }) {
   const state = useClientState();
   const narrowings = useStoreSelector(state.presentation.view, (current) => current.tableNarrowing);
   const sorts = useStoreSelector(state.presentation.view, (current) => current.tableSort);
@@ -129,6 +132,7 @@ function NarrowingWatch({ onDrop }: { readonly onDrop: (note: string) => void })
     const turnedOn = masking && !wasMasking.current;
     wasMasking.current = masking;
     const said: string[] = [];
+    sortTold.current = false;
     for (const tab of TABLE_TABS) for (const spec of columnsOfTab(tab, tab === 'entities' ? entityProperties : relationshipProperties)) names.current.set(spec.id, spec.label);
     for (const tab of TABLE_TABS) {
       const list: readonly Column<never>[] = tab === 'entities' ? entityColumnList : relationshipColumnList;
@@ -144,10 +148,11 @@ function NarrowingWatch({ onDrop }: { readonly onDrop: (note: string) => void })
       });
       if (drops.narrowing !== narrowings[tab]) state.presentation.setTableNarrowing(tab, drops.narrowing);
       if (drops.note !== undefined) said.push(drops.note);
+      if (drops.toldSort) sortTold.current = true;
     }
     if (reading !== undefined) before.current = reading;
     if (said.length > 0) onDrop(said.join(' '));
-  }, [masking, narrowings, entityColumnList, relationshipColumnList, entityProperties, relationshipProperties, entityShown, relationshipShown, choices, unsure, reading, state, onDrop]);
+  }, [masking, narrowings, entityColumnList, relationshipColumnList, entityProperties, relationshipProperties, entityShown, relationshipShown, choices, unsure, reading, state, onDrop, sortTold]);
   return null;
 }
 
@@ -158,7 +163,7 @@ const NONE: ReadonlySet<string> = new Set();
  * Drops a tab's sort once its column is turned off, leaves the tab or becomes masked, through the one action that sets a sort, so a column that returns finds none; it watches
  * while the drawer is closed too. The scroll and the focus stay as they are.
  */
-function SortWatch({ say }: { readonly say: (said: string) => void }) {
+function SortWatch({ say, sortTold }: { readonly say: (said: string) => void; readonly sortTold: SortTold }) {
   const state = useClientState();
   const sorts = useStoreSelector(state.presentation.view, (current) => current.tableSort);
   const { choices, profile, entityShown, relationshipShown, entityMasked, relationshipMasked } = useSortableColumns();
@@ -174,10 +179,13 @@ function SortWatch({ say }: { readonly say: (said: string) => void }) {
       const reason = tab === 'entities' ? sortDrop(sort, tab, entityShown, choices, rereading ? personal : entityMasked, unsure) : sortDrop(sort, tab, relationshipShown, choices, rereading ? NONE : relationshipMasked, unsure);
       if (sort === undefined || reason === undefined) continue;
       state.presentation.setTableSort(tab, undefined);
+      // the mask's note already named this sort
+      if (reason === 'masked' && sortTold.current) continue;
       said.push(sortDroppedAnnouncement(sort.name, reason));
     }
+    sortTold.current = false;
     if (said.length > 0) say(said.join(' '));
-  }, [sorts, choices, entityShown, relationshipShown, entityMasked, relationshipMasked, personal, rereading, unsure, state, say]);
+  }, [sorts, choices, entityShown, relationshipShown, entityMasked, relationshipMasked, personal, rereading, unsure, state, say, sortTold]);
   return null;
 }
 
@@ -260,34 +268,49 @@ function OpenDrawer({ saySort, narrowingNote }: { readonly saySort: (said: strin
   }, []);
   const tabColumns: readonly Column<never>[] = tab === 'entities' ? entityColumnList : relationshipColumnList;
   const tabShown = tab === 'entities' ? entityShown : relationshipShown;
-  const filterColumn = openFilter?.tab === tab && tabShown.some((spec) => spec.id === openFilter.column) ? tabColumns.find((column) => column.id === openFilter.column && column.filter !== undefined) : undefined;
+  // a popover is open only over rows that are read, on its own tab, while its column is shown and offers its funnel
+  const filterColumn = phase.kind === 'ready' && openFilter?.tab === tab && tabShown.some((spec) => spec.id === openFilter.column) ? tabColumns.find((column) => column.id === openFilter.column && column.filter !== undefined) : undefined;
+  // a popover whose funnel went, as its column took a masked value, closes; the focus it held goes to the column's heading
+  useLayoutEffect(() => {
+    if (openFilter === undefined || filterColumn !== undefined) return;
+    setOpenFilter(undefined);
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const heading = [...(scroller.current?.querySelectorAll<HTMLElement>('[role="columnheader"]') ?? [])].find((candidate) => candidate.dataset.columnId === openFilter.column);
+    heading?.focus({ preventScroll: true });
+  }, [openFilter, filterColumn]);
   const funnels = useMemo((): Funnels => ({
     active: new Set([...narrowing.filters].filter(([, filter]) => isNarrowing(filter)).map(([column]) => column)),
     open: filterColumn?.id,
-    onToggle: (column) => setOpenFilter((held) => (held?.tab === tab && held.column === column ? undefined : { tab, column })),
-  }), [narrowing, filterColumn, tab]);
+    onToggle: (column) => {
+      if (phase.kind === 'ready') setOpenFilter((held) => (held?.tab === tab && held.column === column ? undefined : { tab, column }));
+    },
+  }), [narrowing, filterColumn, tab, phase.kind]);
   const closeFilter = useCallback((to: CloseTo): void => {
     const column = openFilter?.column;
     setOpenFilter(undefined);
     if (column === undefined || to === 'stay') return;
     const funnel = [...(scroller.current?.querySelectorAll<HTMLElement>('.table-funnel') ?? [])].find((candidate) => candidate.dataset.funnel === column);
-    const target = to === 'funnel' ? funnel : funnel?.closest<HTMLElement>('[role="columnheader"]');
+    const heading = [...(scroller.current?.querySelectorAll<HTMLElement>('[role="columnheader"]') ?? [])].find((candidate) => candidate.dataset.columnId === column);
+    const target = to === 'funnel' ? funnel : heading;
     target?.focus({ preventScroll: true });
   }, [openFilter]);
   const setFilter = (column: string, filter: ColumnFilter | undefined): void => narrowTo(withFilter(narrowing, column, filter));
-  const valuesOf = (column: string) => (): ReturnType<typeof valueEntries> => {
-    const chosen = narrowing.filters.get(column);
+  // the values of the open popover's column among the rows the other filters and the search leave, counted once for each change of them
+  const valuesColumn = filterColumn !== undefined && (narrowing.filters.get(filterColumn.id)?.kind ?? filterColumn.filter?.kind) === 'values' ? filterColumn.id : undefined;
+  const { readCell: readEntity, ids: entityIds } = entityNarrowing;
+  const { readCell: readLink, ids: linkIds } = relationshipNarrowing;
+  const values = useMemo((): readonly ValueEntry[] => {
+    if (valuesColumn === undefined) return [];
+    const chosen = narrowing.filters.get(valuesColumn);
     const chosenValues = chosen?.kind === 'values' ? chosen.chosen : [];
-    if (tab === 'entities') {
-      const left = narrowRows(rows, narrowing, entityNarrowing.ids, entityNarrowing.readCell, column);
-      return valueEntries(left.map((row) => entityNarrowing.readCell(row, column)), chosenValues);
-    }
-    const left = narrowRows(drill.listed, narrowing, relationshipNarrowing.ids, relationshipNarrowing.readCell, column);
-    return valueEntries(left.map((row) => relationshipNarrowing.readCell(row, column)), chosenValues);
-  };
+    if (tab === 'entities') return valueEntries(narrowRows(rows, narrowing, entityIds, readEntity, valuesColumn).map((row) => readEntity(row, valuesColumn)), chosenValues);
+    return valueEntries(narrowRows(drill.listed, narrowing, linkIds, readLink, valuesColumn).map((row) => readLink(row, valuesColumn)), chosenValues);
+  }, [valuesColumn, narrowing, tab, rows, drill.listed, entityIds, readEntity, linkIds, readLink]);
   const controls = phase.kind === 'failed' ? null : (
     <div className={narrow ? 'table-controls table-controls-row' : 'table-controls'} data-width={width}>
-      {narrowed ? <NarrowingCount listed={matching} shown={listed} onClearAll={clearAll} /> : null}
+      {/* while the rows are read again the tabs count "…", so no figure stands here */}
+      {narrowed && phase.kind === 'ready' ? <NarrowingCount listed={matching} shown={listed} onClearAll={clearAll} /> : null}
       <SearchRows text={narrowing.search} onText={(text) => narrowTo(withSearch(narrowing, text))} fieldRef={searchField} />
     </div>
   );
@@ -391,7 +414,7 @@ function OpenDrawer({ saySort, narrowingNote }: { readonly saySort: (said: strin
         name={filterColumn.headerName ?? filterColumn.header}
         spec={filterColumn.filter}
         filter={narrowing.filters.get(filterColumn.id)}
-        entries={valuesOf(filterColumn.id)}
+        entries={values}
         drawer={drawer}
         scroller={scroller}
         onFilter={(filter) => setFilter(filterColumn.id, filter)}
@@ -421,6 +444,7 @@ export function TableDrawer() {
     sayNarrowing(note);
   }, [sayNarrowing]);
   const dismissNarrowingNote = useCallback((): void => setNarrowingNote(''), []);
+  const sortTold = useRef(false);
   const note = useMemo((): NarrowingNote => ({ text: narrowingNote, dismiss: dismissNarrowingNote, sayCount: sayNarrowing }), [narrowingNote, dismissNarrowingNote, sayNarrowing]);
   return (
     <>
@@ -433,8 +457,8 @@ export function TableDrawer() {
         <span key={narrowingSaid.count}>{narrowingSaid.text}</span>
       </p>
       {drill === undefined || drill.gone ? null : <DrillWatch drill={drill} />}
-      {narrowed ? <NarrowingWatch onDrop={onDrop} /> : null}
-      {sorted ? <SortWatch say={saySort} /> : null}
+      {narrowed ? <NarrowingWatch onDrop={onDrop} sortTold={sortTold} /> : null}
+      {sorted ? <SortWatch say={saySort} sortTold={sortTold} /> : null}
       {open ? <OpenDrawer saySort={saySort} narrowingNote={note} /> : null}
     </>
   );

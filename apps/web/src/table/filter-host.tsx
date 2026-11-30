@@ -25,8 +25,8 @@ interface Props {
   readonly name: string;
   readonly spec: ColumnFilterSpec;
   readonly filter: ColumnFilter | undefined;
-  /** The values list, read only for a values filter. */
-  readonly entries: () => readonly ValueEntry[];
+  /** The values list of a values filter. */
+  readonly entries: readonly ValueEntry[];
   readonly drawer: RefObject<HTMLElement | null>;
   readonly scroller: RefObject<HTMLElement | null>;
   readonly onFilter: (filter: ColumnFilter | undefined) => void;
@@ -63,13 +63,14 @@ export function FilterHost({ id, name, spec, filter, entries, drawer, scroller, 
   const funnel = useRef<HTMLElement>(null);
   const closing = useRef(onClose);
   closing.current = onClose;
+  const measuring = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
     const measure = (): void => {
       const box = scroller.current;
       const host = drawer.current?.closest<HTMLElement>('.canvas-column');
       const anchor = box === null ? undefined : anchorOf(box, id);
       if (box === null || host === null || host === undefined || anchor === undefined) {
-        closing.current('stay');
+        closing.current('heading');
         return;
       }
       funnel.current = anchor.funnel;
@@ -92,14 +93,23 @@ export function FilterHost({ id, name, spec, filter, entries, drawer, scroller, 
       });
       setSpot((held) => (held?.host === host && held.left === placed.left && held.bottom === frame.height - placed.foot && held.maxHeight === placed.maxHeight ? held : { host, left: placed.left, bottom: frame.height - placed.foot, maxHeight: placed.maxHeight }));
     };
+    measuring.current = measure;
     measure();
+    // the drawer narrows when a dock opens beside it, and its heading row moves when a bar above it comes or goes
+    const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    if (drawer.current !== null) sizes?.observe(drawer.current);
+    const row = scroller.current?.querySelector('.table-row-head');
+    if (row !== null && row !== undefined) sizes?.observe(row);
     document.addEventListener('scroll', measure, true);
     window.addEventListener('resize', measure);
     return () => {
+      sizes?.disconnect();
       document.removeEventListener('scroll', measure, true);
       window.removeEventListener('resize', measure);
     };
   }, [id, drawer, scroller]);
+  // a render of the drawer can move the heading row without resizing it, as a note bar going above it
+  useLayoutEffect(() => measuring.current());
   const chrome = useMemo(
     (): PopoverChrome | undefined => (spot === undefined ? undefined : { style: { left: spot.left, bottom: spot.bottom, maxHeight: spot.maxHeight }, funnel, onClose: () => closing.current('funnel'), onDismiss: () => closing.current('stay') }),
     [spot],
@@ -116,7 +126,7 @@ export function FilterHost({ id, name, spec, filter, entries, drawer, scroller, 
       case 'date':
         return <DateFilterPopover column={name} note={spec.note ?? NARROWING_COPY.utc} low={current.from} high={current.to} chrome={chrome} onLow={(from) => onFilter({ ...current, from })} onHigh={(to) => onFilter({ ...current, to })} onClear={clear} />;
       case 'values':
-        return <ValuesFilterPopover column={name} entries={entries()} chosen={current.chosen} chrome={chrome} onChosen={(chosen) => onFilter({ kind: 'values', chosen })} onClear={clear} />;
+        return <ValuesFilterPopover column={name} entries={entries} chosen={current.chosen} chrome={chrome} onChosen={(chosen) => onFilter({ kind: 'values', chosen })} onClear={clear} />;
       default: {
         const unreachable: never = current;
         return unreachable;

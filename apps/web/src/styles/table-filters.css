@@ -96,10 +96,6 @@
   color: var(--table-chip-text);
 }
 
-.table-search-field::-webkit-search-cancel-button {
-  display: none;
-}
-
 .table-search-clear {
   position: absolute;
   top: 50%;

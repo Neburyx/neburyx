@@ -111,6 +111,7 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
       aria-sort={sort?.direction}
       aria-describedby={shownTip === undefined ? undefined : tipId}
       data-heading={heading}
+      data-column-id={column}
       tabIndex={tabIndex}
       onFocus={(event) => {
         onFocus();

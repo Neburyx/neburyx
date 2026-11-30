@@ -1,16 +1,17 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GraphProperty, ReadRefsResponse, SourceProfile } from '@neburyx/contracts';
 import type { ApiResult } from '../api/client.js';
 import { maskSwitchOf } from '../mask/mask-switch.js';
 import { elementKey } from '../state/keys.js';
 import { NO_NARROWING } from './filter-model.js';
+import { loadGraph } from '../workspace/context-menu-kit.js';
 import { PACKS, packEdge, packNode, packOf, textProperty, type Pack } from './table-kit.js';
 import { open, rowTitles, settle, tableWorkspace, toggle } from './table-workspace-kit.js';
 
 const region = (): HTMLElement => screen.getByRole('region', { name: 'Table' });
 const grid = (): HTMLElement => screen.getByRole('grid');
-const search = (): HTMLInputElement => within(region()).getByRole('searchbox', { name: 'Search rows' });
+const search = (): HTMLInputElement => within(region()).getByRole('textbox', { name: 'Search rows' });
 const type = (text: string): void => void fireEvent.change(search(), { target: { value: text } });
 const count = (): string | undefined => region().querySelector('.table-count')?.textContent ?? undefined;
 const clearAll = (): HTMLElement => within(region()).getByRole('button', { name: 'Clear all filters and search' });
@@ -33,6 +34,10 @@ function withProperties(pack: Pack, extra: readonly string[], personal: readonly
   const entityTypes = pack.profile.entityTypes.map((entry, at): SourceProfile['entityTypes'][number] => (at === 0 ? { ...entry, properties: [...entry.properties, ...extra], pii: [...personal], titleUsesPii: titled } : { ...entry, pii: [] }));
   return { ...pack, profile: { ...pack.profile, entityTypes } };
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe.each(PACKS)('the table search and filters over the %s pack', (name) => {
   const base = packOf(name);
@@ -256,6 +261,64 @@ describe.each(PACKS)('the table search and filters over the %s pack', (name) => 
       expect(note()).toBe('Masking is on, so the filter on p-secret and the search were cleared.');
     });
 
+    it('drops the filter of a property column a masked value enters, keeps the filter of Key property, and gives the focus the popover held to the column\'s heading', async () => {
+      const { state } = await tableWorkspace(pack, nodes, edges);
+      open();
+      turn('p-amount');
+      fireEvent.click(funnel('Key property'));
+      fireEvent.change(within(popover()).getByRole('textbox', { name: 'Contains' }), { target: { value: 'AC' } });
+      fireEvent.keyDown(within(popover()).getByRole('textbox', { name: 'Contains' }), { key: 'Escape' });
+      fireEvent.click(funnel('p-amount'));
+      fireEvent.change(within(popover()).getByRole('textbox', { name: 'Minimum' }), { target: { value: '1' } });
+      const masked = packNode('e5', first.type, [textProperty(key1, 'AC-5'), { key: 'p-amount', value: '•••', dataClass: 'number', masked: true }]);
+      act(() => loadGraph(state, [...nodes, masked], edges));
+      await settle();
+      expect([...state.presentation.view.getState().tableNarrowing.entities.filters.keys()]).toEqual(['keyProperty']);
+      expect(note()).toBe('Masking is on, so the filter on p-amount was cleared.');
+      expect(screen.queryByRole('dialog', { name: (name) => name !== 'Columns' })).toBeNull();
+      expect(document.activeElement).toBe(heading('p-amount'));
+    });
+
+    it('follows its heading row when the note bar above it goes while the popover is open', async () => {
+      await tableWorkspace(pack, nodes, edges);
+      open();
+      turn('p-amount');
+      fireEvent.click(funnel('p-amount'));
+      fireEvent.change(within(popover()).getByRole('textbox', { name: 'Minimum' }), { target: { value: '100' } });
+      turn('p-amount');
+      await settle();
+      expect(note()).toBeDefined();
+      turn('p-amount');
+      // the heading row stands lower while the note bar is shown, as it does on the page
+      const rowTop = (): number => (region().querySelector('.table-note-bar') === null ? 100 : 132);
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const top = this.classList.contains('table-row-head') ? rowTop() : 0;
+        return { top, bottom: top, left: 0, right: 0, x: 0, y: top, width: 0, height: 0, toJSON: () => ({}) };
+      });
+      fireEvent.click(funnel('p-amount'));
+      const before = popover().style.bottom;
+      fireEvent.change(within(popover()).getByRole('textbox', { name: 'Minimum' }), { target: { value: '1' } });
+      expect(note()).toBeUndefined();
+      expect(popover().style.bottom).not.toBe(before);
+    });
+
+    it('shows no count and closes its popover while the graph is read again, and says the sort the mask cleared once', async () => {
+      const answers: ((answer: ApiResult<ReadRefsResponse>) => void)[] = [];
+      const { state, client } = await tableWorkspace(pack, nodes, edges, { readRefs: () => new Promise((resolve) => answers.push(resolve)) });
+      open();
+      turn('p-secret');
+      fireEvent.keyDown(heading('p-secret'), { key: 'Enter' });
+      fireEvent.click(funnel('p-secret'));
+      fireEvent.click(within(popover()).getByRole('checkbox', { name: 'Holder' }));
+      expect(count()).toBe('1 of 3 loaded rows');
+      await act(async () => maskSwitchOf(state, client).turn(true));
+      expect(count()).toBeUndefined();
+      expect(screen.queryByRole('dialog', { name: (name) => name !== 'Columns' })).toBeNull();
+      expect(document.querySelector('.table-narrowing-status')?.textContent).toBe('Masking is on, so the filter on p-secret and the sort were cleared.');
+      // the sort's own status says nothing new: it still holds the sort as chosen
+      expect(document.querySelector('.table-sort-status')?.textContent).toBe('Sorted by p-secret, ascending.');
+    });
+
     it('keeps a search that matched no personal data as the mask turns on', async () => {
       const answers: ((answer: ApiResult<ReadRefsResponse>) => void)[] = [];
       const { state, client } = await tableWorkspace(pack, nodes, edges, { readRefs: () => new Promise((resolve) => answers.push(resolve)) });
@@ -317,6 +380,17 @@ describe.each(PACKS)('the table search and filters over the %s pack', (name) => 
       await pause(80);
       expect(search().value).toBe('e3');
       expect(count()).toBe('1 of 2 loaded rows');
+    });
+
+    it('shows the no-match words under the drill bar when its rows leave none', async () => {
+      await tableWorkspace(pack, nodes, edges);
+      open();
+      fireEvent.click(within(grid()).getAllByRole('link')[1] as HTMLElement);
+      await pause(80);
+      type('nothing holds this');
+      expect(count()).toBe('0 of 2 loaded rows');
+      expect(region().querySelector('.table-drill-bar')).not.toBeNull();
+      expect(region().querySelector('.table-no-match')?.textContent).toContain('No rows match the search and filters.');
     });
   });
 });

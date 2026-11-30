@@ -17,7 +17,7 @@ export function SearchRows({ text, onText, fieldRef }: SearchProps) {
       <span className="table-search-icon" aria-hidden="true" />
       <input
         ref={field}
-        type="search"
+        type="text"
         className="table-search-field"
         aria-label={NARROWING_COPY.search}
         placeholder={NARROWING_COPY.search}

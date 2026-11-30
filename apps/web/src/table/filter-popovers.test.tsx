@@ -149,6 +149,19 @@ describe('a range that does not read', () => {
     rerender(<DateFilterPopover column="Last observed (UTC)" low="28 Oct 2026" high="" note="Times are UTC." chrome={chrome()} onLow={() => undefined} onHigh={() => undefined} onClear={() => undefined} />);
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('waits again for the field to be left once the value has read, so later typing is not interrupted', () => {
+    const popover = (low: string) => <NumberFilterPopover column="balance" unit={undefined} low={low} high="" chrome={chrome()} onLow={() => undefined} onHigh={() => undefined} onClear={() => undefined} />;
+    const { rerender } = render(popover('x'));
+    fireEvent.blur(screen.getByRole('textbox', { name: 'Minimum' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    rerender(popover('12'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    rerender(popover('12x'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Minimum' }), { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toBe('Minimum is not a number. This filter is not applied.');
+  });
 });
 
 describe('a values list', () => {

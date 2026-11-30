@@ -27,10 +27,11 @@ interface DropInput {
   readonly mask: MaskTurnedOn | undefined;
 }
 
-/** The narrowing left, and the note that says what went; the same narrowing and no note when nothing went. */
+/** The narrowing left, the note that says what went (the same narrowing and no note when nothing went), and whether the note names the sort the mask cleared, which is then not said again. */
 export interface Drops {
   readonly narrowing: TabNarrowing;
   readonly note: string | undefined;
+  readonly toldSort: boolean;
 }
 
 /**
@@ -53,8 +54,9 @@ export function narrowingDrops({ tab, narrowing, names, shown, filterable, choic
   }
   const searchGoes = mask?.searchMatched === true && narrowing.search.trim() !== '';
   if (searchGoes) left = withSearch(left, '');
-  const notes = [...off.map(columnOffNote), ...(masked.length > 0 || searchGoes ? [maskClearedNote(masked, searchGoes, mask?.sortCleared === true)] : [])];
-  return { narrowing: left, note: notes.length === 0 ? undefined : notes.join(' ') };
+  const maskNote = masked.length > 0 || searchGoes;
+  const notes = [...off.map(columnOffNote), ...(maskNote ? [maskClearedNote(masked, searchGoes, mask?.sortCleared === true)] : [])];
+  return { narrowing: left, note: notes.length === 0 ? undefined : notes.join(' '), toldSort: maskNote && mask?.sortCleared === true };
 }
 
 const titledWithPii = (profile: SourceProfile | undefined): ReadonlySet<string> => new Set((profile?.entityTypes ?? []).filter((type) => type.titleUsesPii).map((type) => type.type));

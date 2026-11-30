@@ -6,7 +6,7 @@ const drawer = (page: Page): Locator => page.getByRole('region', { name: 'Table'
 const grid = (page: Page): Locator => drawer(page).getByRole('grid');
 const heading = (page: Page, name: string): Locator => grid(page).getByRole('columnheader', { name: new RegExp(`^${name.replace(/[()]/g, '\\$&')}`) });
 const funnel = (page: Page, name: string): Locator => heading(page, name).getByRole('button', { name: new RegExp(`^Filter ${name.replace(/[()]/g, '\\$&')}`) });
-const search = (page: Page): Locator => drawer(page).getByRole('searchbox', { name: 'Search rows' });
+const search = (page: Page): Locator => drawer(page).getByRole('textbox', { name: 'Search rows' });
 const clearAll = (page: Page): Locator => drawer(page).locator('.table-tabs, .table-controls-row').getByRole('button', { name: 'Clear all filters and search' });
 const count = (page: Page): Locator => drawer(page).locator('.table-count');
 const popover = (page: Page): Locator => page.locator('.table-filter');
@@ -133,6 +133,13 @@ test.describe('the table search and filters at 1440', () => {
     await expect(funnel(page, 'Entity')).toBeFocused();
   });
 
+  test('leave the search text as it is when Esc is pressed in the field', async ({ page }) => {
+    await openTable(page);
+    await search(page).fill('kept');
+    await search(page).press('Escape');
+    await expect(search(page)).toHaveValue('kept');
+  });
+
   test('close a popover on a press outside, with the focus where the press put it', async ({ page }) => {
     await openTable(page);
     await funnel(page, 'Type').click();
@@ -155,6 +162,18 @@ test.describe('the table search and filters at 1440', () => {
 
 test.describe('the table controls in a drawer under 1100 px', () => {
   test.use({ viewport: { width: 912, height: 900 } });
+
+  test('close a popover whose funnel the table scrolls under its fixed first column, with the focus on that column\'s heading', async ({ page }) => {
+    await openTable(page);
+    await expect(drawer(page).locator('.table-body')).toHaveAttribute('data-sideways', '');
+    await funnel(page, 'Type').click();
+    await expect(popover(page)).toBeVisible();
+    await drawer(page).locator('.table-body').evaluate((body) => {
+      body.scrollLeft = 200;
+    });
+    await expect(popover(page)).toHaveCount(0);
+    await expect(heading(page, 'Type')).toBeFocused();
+  });
 
   test('stand on their own 40 px row under the tab strip, held right, and the headings keep their funnels', async ({ page }) => {
     await openTable(page);

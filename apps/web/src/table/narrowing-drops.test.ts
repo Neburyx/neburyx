@@ -16,7 +16,7 @@ const input = { tab: 'entities' as const, names, shown, filterable, choices: { e
 describe('what the search and the filters of a tab lose', () => {
   it('keeps everything while every filtered column is shown and offers its funnel', () => {
     const kept = narrowing('a', 'type', 'property:property-a');
-    expect(narrowingDrops({ ...input, narrowing: kept })).toEqual({ narrowing: kept, note: undefined });
+    expect(narrowingDrops({ ...input, narrowing: kept })).toEqual({ narrowing: kept, note: undefined, toldSort: false });
   });
 
   it('drops the filter of a column turned off and names it', () => {
@@ -27,7 +27,7 @@ describe('what the search and the filters of a tab lose', () => {
 
   it('drops without a word the filter of a property that left the tab, but not while the graph is read again', () => {
     const left = narrowing('', 'property:property-b');
-    expect(narrowingDrops({ ...input, narrowing: left })).toEqual({ narrowing: narrowing(''), note: undefined });
+    expect(narrowingDrops({ ...input, narrowing: left })).toEqual({ narrowing: narrowing(''), note: undefined, toldSort: false });
     expect(narrowingDrops({ ...input, narrowing: left, unsure: true }).narrowing).toBe(left);
   });
 
@@ -42,10 +42,11 @@ describe('what the search and the filters of a tab lose', () => {
     expect([...drops.narrowing.filters.keys()]).toEqual(['type']);
     expect(drops.narrowing.search).toBe('');
     expect(drops.note).toBe('Masking is on, so 2 filters, the search and the sort were cleared.');
+    expect(drops.toldSort).toBe(true);
   });
 
   it('keeps a search that matched no personal data as the mask turns on', () => {
     const kept = narrowing('a');
-    expect(narrowingDrops({ ...input, narrowing: kept, mask: { personal: new Set(['entity']), searchMatched: false, sortCleared: false } })).toEqual({ narrowing: kept, note: undefined });
+    expect(narrowingDrops({ ...input, narrowing: kept, mask: { personal: new Set(['entity']), searchMatched: false, sortCleared: false } })).toEqual({ narrowing: kept, note: undefined, toldSort: false });
   });
 });
