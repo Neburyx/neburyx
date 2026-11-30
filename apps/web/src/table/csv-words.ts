@@ -1,3 +1,5 @@
+import { COPY_REFUSED_SENTENCE } from '../workspace/clipboard.js';
+
 const count = (value: number): string => value.toLocaleString('en-US');
 const rowsWord = (value: number): string => `${count(value)} ${value === 1 ? 'row' : 'rows'}`;
 const columnsWord = (value: number): string => `${count(value)} ${value === 1 ? 'column' : 'columns'}`;
@@ -6,7 +8,7 @@ const columnsWord = (value: number): string => `${count(value)} ${value === 1 ? 
 export const CSV_WORDS = {
   copy: 'Copy table as CSV',
   export: 'Export table (CSV)',
-  copyRefused: 'Could not copy. Nothing was copied.',
+  copyRefused: COPY_REFUSED_SENTENCE,
   download: 'Download CSV',
   tryAgain: 'Try again',
   viewer: 'A Viewer cannot export.',
