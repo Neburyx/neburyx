@@ -225,6 +225,8 @@ test.describe('the copy and export blocks measured against the frames', () => {
       await expect(ready).toHaveText(/^Export ready · /);
       await expect(exportAction(page)).toBeInViewport();
       await expect(ready).toBeInViewport();
+      // a body that scrolls is scrolled to its end, the note under the message in view (T8c)
+      await expect(menu(page).locator('.table-columns-note')).toBeInViewport();
       const message = await boxOf(ready);
       const after = await boxOf(exportAction(page));
       const divider = await boxOf(menu(page).locator('.table-columns-divider').last());

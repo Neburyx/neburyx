@@ -21,10 +21,12 @@ export function TableCsvSection({ listed }: { readonly listed: ListedTable | und
   const divider = useRef<HTMLHRElement>(null);
   const before = useRef(csv.csv.exporting.kind);
   const shown = `${csv.csv.copy.kind}:${csv.csv.exporting.kind}`;
-  // in a short window the menu's body scrolls: a new message and the action that caused it are brought into view (designer's choice b)
+  // in a short window the menu's body scrolls: to its end, as T8c draws it, and then far enough back that the new message and the action that caused it are in view (designer's choice b)
   useEffect(() => {
     const actions = divider.current?.nextElementSibling;
-    if (shown !== 'idle:idle' && actions instanceof HTMLElement) actions.scrollIntoView?.({ block: 'nearest' });
+    if (shown === 'idle:idle' || !(actions instanceof HTMLElement)) return;
+    actions.parentElement?.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
+    actions.scrollIntoView?.({ block: 'nearest' });
   }, [shown]);
   const rows = listed === undefined ? 0 : listed.tab === 'entities' ? listed.entityRows.length : listed.relationshipRows.length;
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
