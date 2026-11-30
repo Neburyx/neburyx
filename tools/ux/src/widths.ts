@@ -41,6 +41,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'table.spec.ts',
   'table-one-set.spec.ts',
   'table-requests.spec.ts',
+  'table-export-agreement.spec.ts',
   'table-combinations.spec.ts',
   'table-mask.spec.ts',
   'tour.spec.ts',
