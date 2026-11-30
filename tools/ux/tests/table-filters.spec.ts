@@ -72,8 +72,9 @@ test.describe('the table search and filters at 1440', () => {
     expect(field.height).toBeCloseTo(28, 0);
     // the field stands on the tab strip's middle, with the tabs
     expect(field.y + field.height / 2 - (tabs.y + tabs.height / 2)).toBeCloseTo(0, 0);
-    expect(field.x - (clear.x + clear.width)).toBeCloseTo(16, 0);
-    expect(clear.x - (counted.x + counted.width)).toBeCloseTo(12, 0);
+    // the button reaches a pixel past its words on each side, for its ring; the words stand 12 px after the count and 16 px before the field
+    expect(field.x - (clear.x + clear.width)).toBeCloseTo(15, 0);
+    expect(clear.x - (counted.x + counted.width)).toBeCloseTo(11, 0);
   });
 
   test('open a popover above its heading, 4 px clear of the heading row, its left edge 8 px before the label, with the focus on its first control', async ({ page }) => {
@@ -162,6 +163,20 @@ test.describe('the table search and filters at 1440', () => {
 
 test.describe('the table controls in a drawer under 1100 px', () => {
   test.use({ viewport: { width: 912, height: 900 } });
+
+  test('open a popover from a funnel that stands right against the pinned last column, and keep it open', async ({ page }) => {
+    await openTable(page);
+    await expect(drawer(page).locator('.table-body')).toHaveAttribute('data-sideways', '');
+    // the table is scrolled so the Key property funnel's right edge meets the pinned Inspect column, as a focus scroll can leave it
+    await funnel(page, 'Key property').evaluate((button) => {
+      const body = button.closest<HTMLElement>('.table-body');
+      const last = button.closest('[role="row"]')?.lastElementChild;
+      if (body === null || last === null || last === undefined) return;
+      body.scrollLeft += button.getBoundingClientRect().right - last.getBoundingClientRect().left + 0.4;
+    });
+    await funnel(page, 'Key property').click();
+    await expect(popover(page).getByRole('textbox', { name: 'Contains' })).toBeFocused();
+  });
 
   test('close a popover whose funnel the table scrolls under its fixed first column, with the focus on that column\'s heading', async ({ page }) => {
     await openTable(page);

@@ -35,5 +35,11 @@ export function placePopover(input: PlacementInput): Placement {
   return { left, foot, maxHeight: Math.min(POPOVER_MAX_HEIGHT, room) };
 }
 
-/** Whether a funnel can still be seen and pressed: not under the fixed first column or the pinned last one, and inside the drawer. Its popover closes when it is not. */
-export const isFunnelInView = (funnel: { readonly left: number; readonly right: number }, open: { readonly left: number; readonly right: number }): boolean => funnel.left >= open.left && funnel.right <= open.right;
+/**
+ * Whether a funnel can still be seen and pressed: its middle not under the fixed first column or the pinned last one, and inside the drawer. Its popover closes when it is not.
+ * The middle, not the edges, so a funnel the browser scrolls to stand against a pinned column, as focusing it can, keeps its popover open.
+ */
+export function isFunnelInView(funnel: { readonly left: number; readonly right: number }, open: { readonly left: number; readonly right: number }): boolean {
+  const middle = (funnel.left + funnel.right) / 2;
+  return middle >= open.left && middle <= open.right;
+}

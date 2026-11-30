@@ -41,4 +41,9 @@ describe('whether a funnel is in view while the drawer scrolls sideways', () => 
   it('is in view between them', () => {
     expect(isFunnelInView({ left: 286, right: 296 }, open)).toBe(true);
   });
+
+  it('is still in view when it stands against a pinned column, its edge a fraction past it', () => {
+    expect(isFunnelInView({ left: 1171.4, right: 1191.4 }, { left: 300, right: 1191 })).toBe(true);
+    expect(isFunnelInView({ left: 1185, right: 1205 }, { left: 300, right: 1191 })).toBe(false);
+  });
 });

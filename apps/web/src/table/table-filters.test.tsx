@@ -155,6 +155,17 @@ describe.each(PACKS)('the table search and filters over the %s pack', (name) => 
       expect(document.activeElement).toBe(funnel('Entity'));
     });
 
+    it('names each heading by its label, and "masked" where shown, never by its funnel too', async () => {
+      const masked = packNode('e5', first.type, [{ key: key1, value: '•••', dataClass: 'text', masked: true }]);
+      await tableWorkspace(pack, [...nodes, masked], edges);
+      open();
+      turn('Neighbors (loaded)');
+      expect(within(grid()).getByRole('columnheader', { name: 'Entity' })).toBeTruthy();
+      expect(within(grid()).getByRole('columnheader', { name: 'Neighbors (loaded)' })).toBeTruthy();
+      expect(within(grid()).getByRole('columnheader', { name: 'Key property masked' })).toBeTruthy();
+      expect(funnel('Neighbors (loaded)')).toBeTruthy();
+    });
+
     it('lists the values with their loaded counts, narrows to the ticked ones, and combines with the search and the other filters', async () => {
       await tableWorkspace(pack, nodes, edges);
       open();

@@ -70,6 +70,10 @@ interface Props {
 export function Heading({ tip, className, label, heading, colIndex, tabIndex, onFocus, sort, masked = false, funnel, column, children }: Props) {
   const [shownTip, setShownTip] = useState<{ readonly tip: Tip; readonly place: Place } | undefined>(undefined);
   const tipId = useId();
+  const labelId = useId();
+  const maskedId = useId();
+  // a heading with a funnel is named by its label (and "masked"), not by its funnel's own name too
+  const labelledBy = funnel === undefined || label !== undefined ? undefined : masked && sort === undefined ? `${labelId} ${maskedId}` : labelId;
   const self = useRef<HTMLSpanElement>(null);
   const labelBox = useRef<HTMLSpanElement>(null);
   const atRight = className.includes('table-cell-number');
@@ -107,6 +111,7 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
       role="columnheader"
       className={funnel === undefined ? className : `${className} table-heading-filtered`}
       aria-label={label}
+      aria-labelledby={labelledBy}
       aria-colindex={colIndex}
       aria-sort={sort?.direction}
       aria-describedby={shownTip === undefined ? undefined : tipId}
@@ -139,17 +144,17 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
       {sort === undefined && masked ? (
         // the label gives up room before the word, which is never cut
         <span className="table-heading-masked-line">
-          <span className="table-sort-label" ref={labelBox}>
+          <span id={labelId} className="table-sort-label" ref={labelBox}>
             {children}
             {note}
           </span>
-          <span className="table-heading-masked">{TABLE_COPY.masked}</span>
+          <span id={maskedId} className="table-heading-masked">{TABLE_COPY.masked}</span>
         </span>
       ) : sort === undefined ? (
-        <>
+        <span id={labelId}>
           {children}
           {note}
-        </>
+        </span>
       ) : (
         <button
           type="button"
@@ -166,7 +171,7 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
             sort.onSort();
           }}
         >
-          <span className="table-sort-label" ref={labelBox}>
+          <span id={labelId} className="table-sort-label" ref={labelBox}>
             {children}
             {note}
           </span>
