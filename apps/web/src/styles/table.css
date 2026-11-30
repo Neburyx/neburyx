@@ -155,11 +155,7 @@
   line-height: var(--table-head-cell-height);
 }
 
-/* a key pressed after a mouse press leaves the focus on the button: the ring is the heading's, drawn around the whole heading */
-.table-sort:focus-visible {
-  outline: none;
-}
-
+/* a key pressed after a mouse press leaves the focus on the button: the ring is the heading's, drawn around the whole heading (the button's own is removed in base.css) */
 .table-row-head .table-cell:has(.table-sort:focus-visible) {
   outline: var(--border-width-thick) solid var(--color-accent);
   outline-offset: calc(-1 * var(--border-width-thick));

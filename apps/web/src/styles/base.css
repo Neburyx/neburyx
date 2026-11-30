@@ -295,6 +295,11 @@ h1[tabindex='-1']:focus-visible,
   outline: none;
 }
 
+/* a column heading's sort button draws its ring around the whole heading instead (table.css) */
+.table-sort:focus-visible {
+  outline: none;
+}
+
 .waiting-line {
   display: flex;
   align-items: center;

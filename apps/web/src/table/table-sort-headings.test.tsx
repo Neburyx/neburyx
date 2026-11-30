@@ -109,7 +109,8 @@ describe('the look of the sortable headings', () => {
   });
 
   it('draws the heading\'s ring, and no ring of the button, when a key is pressed with the focus on the button', () => {
-    expect(rule('.table-sort:focus-visible')).toContain('outline: none;');
+    // the one sheet where a control's own outline may be removed, beside the ring drawn in its place
+    expect(css('base.css')).toMatch(/\.table-sort:focus-visible \{\s*outline: none;\s*\}/);
     expect(rule('.table-row-head .table-cell:has(.table-sort:focus-visible)')).toMatch(/outline: var\(--border-width-thick\) solid var\(--color-accent\);[\s\S]*outline-offset: calc\(-1 \* var\(--border-width-thick\)\);/);
     expect(css('table.css')).toContain('.table-row-head .table-cell:has(.table-sort:focus-visible) .table-sort:not([data-sorted]) .table-sort-mark {');
   });
