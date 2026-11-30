@@ -84,11 +84,12 @@ describe.each([
     const t5 = makeFixture('T5', sourceId, profile, false);
     expect(t5.loadedNodes).toHaveLength(t5.nodes.length - 1);
     const t6 = makeFixture('T6', sourceId, profile, false);
-    const units = t6.profile.entityTypes.flatMap((entry) => Object.values(entry.propertyDisplay ?? {}).flatMap((display) => (display.unit === undefined ? [] : [display.unit])));
-    // only a profile in which two types list one property can disagree on its unit
-    const shared = new Set(profile.entityTypes.flatMap((entry) => entry.properties).filter((key, at, all) => all.indexOf(key) !== at)).size > 0;
-    if (shared) expect(units).toEqual(expect.arrayContaining(['u1', 'u2']));
-    else expect(t6.profile).toEqual(profile);
+    // two types of the loaded entities list one property, each with its own unit, and their entities hold a value of it
+    const loadedTypes = new Set(t6.nodes.map((node) => node.ref.entityType));
+    const unitsOf = t6.profile.entityTypes.filter((entry) => loadedTypes.has(entry.type)).flatMap((entry) => Object.entries(entry.propertyDisplay ?? {}).flatMap(([key, display]) => (display.unit === undefined ? [] : [{ key, type: entry.type, unit: display.unit }])));
+    expect(unitsOf.map((entry) => entry.unit).sort()).toEqual(['u1', 'u2']);
+    expect(new Set(unitsOf.map((entry) => entry.key)).size).toBe(1);
+    for (const { key, type } of unitsOf) expect(t6.nodes.filter((node) => node.ref.entityType === type).some((node) => node.properties.some((property) => property.key === key && typeof property.value === 'number'))).toBe(true);
   });
 
   it('serve T6’s profile only while T6 holds, and reset puts every fixture back', async () => {

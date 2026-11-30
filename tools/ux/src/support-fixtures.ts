@@ -4,8 +4,7 @@ import { sourceProfileSchema, type GraphEdge, type GraphNode, type GraphProperty
  * The named states the table checks start from, made from the served profile so that every name comes from the pack: T1 every property kind with empty, personal, decimal and very
  * large values; T2 relationships observed just before, on and just after a time window's edge; T3 enough members of each type for the canvas's Group action, several
  * relationships between two types (a merged line) and one between two entities of one type where the profile maps one (wholly inside a card); T4 aggregate and rule-derived
- * relationships beside stored ones; T5 a relationship whose one end is not loaded; T6 T1 with the units of one property disagreeing between two types (a profile in which no
- * two types list one property has no such pair, and its T6 is T1).
+ * relationships beside stored ones; T5 a relationship whose one end is not loaded; T6 T1 with the units of one property disagreeing between two of its types.
  */
 export const FIXTURE_NAMES = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
@@ -82,11 +81,11 @@ const storedRows = (profile: SourceProfile): readonly Row[] => profile.relations
 /** The fixture of a name for a source's profile, its entities read under the mask or not. */
 export function makeFixture(name: FixtureName, sourceId: string, given: unknown, mask: boolean, maskedByPolicy = false): Fixture {
   const base = sourceProfileSchema.parse(given);
-  const profile = name === 'T6' ? disagreeingUnits(base) : base;
   // a second stored type where the pack maps one, else an aggregated one, so the set holds two relationship types
-  const [first, storedSecond] = storedRows(profile);
-  const second = storedSecond ?? profile.relationshipTypes.find((row) => row.aggregate && row.from !== row.to && row.type !== first?.type);
+  const [first, storedSecond] = storedRows(base);
+  const second = storedSecond ?? base.relationshipTypes.find((row) => row.aggregate && row.from !== row.to && row.type !== first?.type);
   const types = [...new Set([first?.from, first?.to, second?.from, second?.to].filter((type): type is string => type !== undefined))];
+  const profile = name === 'T6' ? disagreeingUnits(base, types) : base;
   const typeOf = new Map(profile.entityTypes.map((entry) => [entry.type, entry]));
   const kinds = kindsOf(types.map((type) => ({ type, keys: typeOf.get(type)?.properties ?? [], declared: typeOf.get(type)?.filterKinds, personal: typeOf.get(type)?.pii ?? [] })));
   const nodes = types.flatMap((type) =>
@@ -151,15 +150,22 @@ function sourceOnly(profile: SourceProfile, sourceId: string, name: FixtureName,
   ];
 }
 
-/** The profile with the first property two types both list given a different unit by each, labelled the same. */
-function disagreeingUnits(profile: SourceProfile): SourceProfile {
+/**
+ * The profile with one property of two of the fixture's types given a different unit by each, labelled the same, so the loaded rows disagree on it: the first property two of
+ * them list, or else the first plain property of the first type (not personal, not its stable ID or state, of no declared kind), listed by the second type too.
+ */
+function disagreeingUnits(profile: SourceProfile, types: readonly string[]): SourceProfile {
   const listed = new Map<string, string[]>();
-  for (const entry of profile.entityTypes) for (const key of entry.properties) listed.set(key, [...(listed.get(key) ?? []), entry.type]);
-  const shared = [...listed].find(([, types]) => types.length >= 2);
-  if (shared === undefined) return profile;
-  const [key, [one, other]] = shared as [string, [string, string]];
+  for (const entry of profile.entityTypes) if (types.includes(entry.type)) for (const key of entry.properties) listed.set(key, [...(listed.get(key) ?? []), entry.type]);
+  const shared = [...listed].find(([, holders]) => holders.length >= 2);
+  const [a, b] = types;
+  const first = profile.entityTypes.find((entry) => entry.type === a);
+  const plain = first?.properties.find((key) => !first.pii.includes(key) && key !== first.stableIdProperty && key !== first.stateProperty && first.filterKinds?.[key] === undefined);
+  const chosen: readonly [string, string, string] | undefined = shared === undefined ? (plain === undefined || a === undefined || b === undefined ? undefined : [plain, a, b]) : [shared[0], shared[1][0] ?? '', shared[1][1] ?? ''];
+  if (chosen === undefined) return profile;
+  const [key, one, other] = chosen;
   return {
     ...profile,
-    entityTypes: profile.entityTypes.map((entry) => (entry.type === one || entry.type === other ? { ...entry, propertyDisplay: { ...entry.propertyDisplay, [key]: { label: key, unit: entry.type === one ? 'u1' : 'u2' } }, filterKinds: { ...entry.filterKinds, [key]: 'number' } } : entry)),
+    entityTypes: profile.entityTypes.map((entry) => (entry.type === one || entry.type === other ? { ...entry, properties: entry.properties.includes(key) ? entry.properties : [...entry.properties, key], propertyDisplay: { ...entry.propertyDisplay, [key]: { label: key, unit: entry.type === one ? 'u1' : 'u2' } }, filterKinds: { ...entry.filterKinds, [key]: 'number' } } : entry)),
   };
 }
