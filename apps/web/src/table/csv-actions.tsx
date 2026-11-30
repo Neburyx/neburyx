@@ -35,16 +35,6 @@ interface CsvActionsProps {
   readonly exportRef?: Ref<HTMLButtonElement>;
 }
 
-/** An action that cannot be used stays in the Tab order and reads its reason, so it is marked rather than disabled (T8s, rule 3). */
-function ActionButton({ label, icon, unusable, describedBy, onPress }: { readonly label: string; readonly icon: 'copy' | 'download'; readonly unusable: boolean; readonly describedBy?: string; readonly onPress: () => void }) {
-  return (
-    <button type="button" className="table-csv-action" aria-disabled={unusable ? true : undefined} aria-describedby={describedBy} onClick={unusable ? undefined : onPress}>
-      <span className={`icon icon-${icon}`} aria-hidden="true" />
-      {label}
-    </button>
-  );
-}
-
 function ReadyMessage({ rows, loaded, onDownload }: { readonly rows: number; readonly loaded: number; readonly onDownload: () => void }) {
   return (
     <div className="table-csv-message" data-tone="success">
@@ -106,14 +96,18 @@ export function CsvActions(props: CsvActionsProps) {
   const reason = blocked.viewer ? CSV_WORDS.viewer : blocked.noRows ? CSV_WORDS.noRows : undefined;
   return (
     <div className="table-csv-actions">
-      {copy.kind === 'copied' ? (
-        <p className="table-csv-action" data-done="">
-          <span className="icon icon-check" aria-hidden="true" />
-          {copiedText(copy.rows, copy.of, copy.columns)}
-        </p>
-      ) : (
-        <ActionButton label={CSV_WORDS.copy} icon="copy" unusable={blocked.noRows} {...(blocked.noRows ? { describedBy: reasonId } : {})} onPress={props.onCopy} />
-      )}
+      {/* one button through the confirmation too, so the focus it holds stays when the copy is confirmed and when it goes back; an action that cannot be used stays in the Tab order and reads its reason, so it is marked rather than disabled (T8s, rule 3) */}
+      <button
+        type="button"
+        className="table-csv-action"
+        data-done={copy.kind === 'copied' ? '' : undefined}
+        aria-disabled={blocked.noRows ? true : undefined}
+        aria-describedby={blocked.noRows ? reasonId : undefined}
+        onClick={blocked.noRows || copy.kind === 'copied' ? undefined : props.onCopy}
+      >
+        <span className={`icon icon-${copy.kind === 'copied' ? 'check' : 'copy'}`} aria-hidden="true" />
+        {copy.kind === 'copied' ? copiedText(copy.rows, copy.of, copy.columns) : CSV_WORDS.copy}
+      </button>
       {copy.kind === 'refused' ? (
         <div className="table-csv-message" data-tone="failure" data-after="copy">
           <p>{CSV_WORDS.copyRefused}</p>

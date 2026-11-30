@@ -62,18 +62,24 @@ afterEach(() => {
 });
 
 describe('Copy table as CSV in the menu', () => {
-  it('puts the listed table on the clipboard, says what was copied, and goes back after 4 s', async () => {
+  it('puts the listed table on the clipboard, says what was copied, and goes back after 4 s, the focus staying on the action throughout', async () => {
     vi.useFakeTimers();
     const writeText = vi.fn((_text: string) => Promise.resolve());
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     draw(state, fakeClient());
-    fireEvent.click(screen.getByRole('button', { name: 'Copy table as CSV' }));
+    const action = screen.getByRole('button', { name: 'Copy table as CSV' });
+    action.focus();
+    fireEvent.click(action);
     await settle();
+    expect(document.activeElement).toBe(action);
     expect(writeText.mock.calls[0]?.[0]).toMatch(/^"Entity","Type","Key property","Last observed \(UTC\)"\r\n"Title A-1"/);
     expect(document.querySelector('.table-csv-action[data-done]')?.textContent).toBe('Copied 2 rows · 4 columns');
     expect(said()).toBe('Copied 2 rows · 4 columns');
+    fireEvent.click(action);
+    expect(writeText.mock.calls).toHaveLength(1);
     await act(async () => vi.advanceTimersByTimeAsync(4000));
-    expect(screen.getByRole('button', { name: 'Copy table as CSV' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy table as CSV' })).toBe(action);
+    expect(document.activeElement).toBe(action);
   });
 
   it('says the copy was refused when the browser refuses, until the menu closes', async () => {
