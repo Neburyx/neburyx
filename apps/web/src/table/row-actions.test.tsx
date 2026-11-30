@@ -362,12 +362,38 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       expect(within(region()).getAllByRole('status')[0]?.textContent?.trim()).toBe(said);
     });
 
-    it('says that the clipboard cannot be written', async () => {
-      vi.stubGlobal('navigator', { ...navigator, clipboard: undefined });
-      await workspace(pack);
-      await menuAt(0);
-      await choose(/^Copy ID/);
-      expect(within(region()).getAllByRole('status')[0]?.textContent?.trim()).toBe('CLIPBOARD_UNAVAILABLE');
+    describe.each([
+      ['has no clipboard', undefined],
+      ['refuses the write', { writeText: async () => Promise.reject(new Error('denied')) }],
+    ])('when the browser %s', (_, clipboard) => {
+      const refused = 'Could not copy. Nothing was copied.';
+      beforeEach(() => void vi.stubGlobal('navigator', { ...navigator, clipboard }));
+
+      it('says in the table that nothing was copied from a row menu', async () => {
+        await workspace(pack);
+        await menuAt(0);
+        await choose(/^Copy ID/);
+        expect(within(region()).getAllByRole('status')[0]?.textContent?.trim()).toBe(refused);
+      });
+
+      it('says it as an alert in the selection’s bar, and keeps the selection', async () => {
+        const { state, keys } = await workspace(pack);
+        press(state, (current) => current.presentation.select([keys[0] ?? '', keys[1] ?? '']));
+        await frames();
+        fireEvent.click(barButton('Copy IDs'));
+        await frames();
+        expect(within(screen.getByRole('toolbar', { name: 'Selection actions' })).getByRole('alert').textContent).toBe(refused);
+        expect(state.presentation.view.getState().selection.size).toBe(2);
+      });
+
+      it('announces it after the copy key', async () => {
+        const { state, keys } = await workspace(pack);
+        press(state, (current) => current.presentation.select([keys[0] ?? '']));
+        act(() => row(0).focus());
+        fireEvent.keyDown(row(0), { key: 'c', metaKey: true });
+        await frames();
+        expect(state.presentation.view.getState().moveNote?.text).toBe(refused);
+      });
     });
 
     it('copies a relationship’s ID from its row', async () => {

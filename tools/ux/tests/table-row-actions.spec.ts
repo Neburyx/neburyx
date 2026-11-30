@@ -374,6 +374,27 @@ test.describe('the actions of a table row', () => {
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '0');
   });
 
+  test('says on the bar, in its own words and inside the window, that a refused copy copied nothing', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } });
+    });
+    await openAccounts(page);
+    await pick(dataRows(page).nth(0)).click();
+    await pick(dataRows(page).nth(1)).click({ modifiers: ['Shift'] });
+    await bar(page).getByRole('button', { name: 'Copy IDs' }).click();
+    const said = bar(page).getByRole('alert');
+    await expect(said).toHaveText('Could not copy. Nothing was copied.');
+    expect(await css(said, 'font-family')).toBe(await css(bar(page), 'font-family'));
+    // one line, inside the bar, and the bar inside the window, once the bar has found its place at its new width
+    await expect
+      .poll(async () => {
+        const [words, around] = [await boxOf(said), await boxOf(bar(page))];
+        const width = page.viewportSize()?.width ?? 0;
+        return words.height < around.height && words.x + words.width <= around.x + around.width && around.x >= 0 && around.x + around.width <= width;
+      })
+      .toBe(true);
+  });
+
   test('draws the menus at the size of their frames', async ({ page }) => {
     await openTable(page, '?compare=on&evidence=on');
     await pick(dataRows(page).nth(0)).click({ button: 'right' });

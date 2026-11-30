@@ -6,7 +6,6 @@ import { createClientState, type ClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { edge, edgeRef, key, node, ref } from '../state/test-data.js';
-import { CLIPBOARD_UNAVAILABLE } from './clipboard.js';
 import { createSelectionActionRegistry, SelectionActionsProvider, type SelectionAction, type SelectionActionRegistry } from './selection-actions.js';
 import { SelectionBar } from './selection-bar.js';
 
@@ -134,26 +133,26 @@ describe('Copy IDs in the selection action bar', () => {
     expect(screen.getByRole('status').textContent).toBe('No IDs to copy');
   });
 
-  it('shows CLIPBOARD_UNAVAILABLE as an alert when the write is refused, and keeps the selection and the bar', async () => {
+  it('says the copy was refused, as an alert, when the write is refused, and keeps the selection and the bar', async () => {
     const state = loaded();
     const user = userEvent.setup();
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
     show(state);
     select(state, node1, node2);
     await user.click(button('Copy IDs'));
-    expect(screen.getByRole('alert').textContent).toBe(CLIPBOARD_UNAVAILABLE);
+    expect(screen.getByRole('alert').textContent).toBe('Could not copy. Nothing was copied.');
     expect(state.presentation.view.getState().selection.size).toBe(2);
     expect(screen.getByRole('toolbar')).not.toBeNull();
   });
 
-  it('shows CLIPBOARD_UNAVAILABLE when the browser has no clipboard', async () => {
+  it('says the copy was refused when the browser has no clipboard', async () => {
     const state = loaded();
     const user = userEvent.setup();
     show(state);
     select(state, node1, node2);
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
     await user.click(button('Copy IDs'));
-    expect(screen.getByRole('alert').textContent).toBe(CLIPBOARD_UNAVAILABLE);
+    expect(screen.getByRole('alert').textContent).toBe('Could not copy. Nothing was copied.');
   });
 
   it('shows the result of the latest request when an earlier one finishes after it', async () => {

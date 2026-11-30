@@ -1,6 +1,6 @@
 import type { SourceProfile } from '@neburyx/contracts';
 import type { ClientState } from '../state/client-state.js';
-import { copyText, CLIPBOARD_UNAVAILABLE } from './clipboard.js';
+import { copyText, COPY_REFUSED_SENTENCE } from './clipboard.js';
 import { idsOfSelection } from './copy-ids.js';
 import { formatNumber } from './scope-text.js';
 
@@ -16,7 +16,7 @@ export const copyStatusText = (status: CopyStatus): string => {
     case 'nothing':
       return 'No IDs to copy';
     case 'failed':
-      return CLIPBOARD_UNAVAILABLE;
+      return COPY_REFUSED_SENTENCE;
     default: {
       const unreachable: never = status;
       return unreachable;

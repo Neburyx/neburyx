@@ -1,4 +1,4 @@
-export const CLIPBOARD_UNAVAILABLE = 'CLIPBOARD_UNAVAILABLE';
+const CLIPBOARD_UNAVAILABLE = 'CLIPBOARD_UNAVAILABLE';
 
 /** What a copy the browser refused says, for every copy action that writes to the clipboard. */
 export const COPY_REFUSED_SENTENCE = 'Could not copy. Nothing was copied.';
@@ -9,7 +9,7 @@ export async function copyText(text: string): Promise<void> {
     if (navigator.clipboard === undefined) throw new Error(CLIPBOARD_UNAVAILABLE);
     await navigator.clipboard.writeText(text);
   } catch {
-    // the notice names the stable code; the browser's own reason is not shown
+    // the browser's own reason is not shown: each copy action says its own words for a refusal
     throw new Error(CLIPBOARD_UNAVAILABLE);
   }
 }

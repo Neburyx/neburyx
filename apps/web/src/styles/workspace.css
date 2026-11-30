@@ -975,6 +975,11 @@
   color: var(--color-workspace-muted);
 }
 
+/* a refused copy is a sentence, set as the bar's own text rather than as an alert's code */
+.selection-status[role='alert'] {
+  font-family: var(--font-family);
+}
+
 .selection-refusal {
   position: absolute;
   /* 8 under the bar's outer edge, and 100% stops inside its border */
