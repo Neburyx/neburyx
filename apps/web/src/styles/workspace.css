@@ -986,17 +986,16 @@
   min-height: var(--selection-refusal-height);
   padding: var(--selection-refusal-pad) var(--space-14);
   border-radius: var(--radius);
+  box-shadow: var(--selection-refusal-shadow);
   line-height: var(--table-line-height);
 }
 
 .selection-refusal {
   background: var(--color-caution-surface);
-  box-shadow: var(--selection-refusal-shadow);
   color: var(--color-caution-text);
 }
 
 .copy-result {
-  box-shadow: var(--copy-result-shadow);
   font-size: var(--font-size-small);
 }
 

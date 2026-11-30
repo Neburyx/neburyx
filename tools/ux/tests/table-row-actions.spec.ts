@@ -512,5 +512,6 @@ test.describe('the actions of a table row', () => {
     expect(Math.abs(box.x + box.width / 2 - (over.x + over.width / 2))).toBeLessThan(1);
     expect(await css(refusal, 'background-color')).toBe('rgb(255, 243, 215)');
     expect(await css(refusal, 'color')).toBe('rgb(153, 97, 13)');
+    expect(await css(refusal, 'box-shadow')).toBe('rgba(38, 49, 73, 0.12) 0px 4px 14px 0px');
   });
 });
