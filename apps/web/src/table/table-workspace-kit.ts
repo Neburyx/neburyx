@@ -75,7 +75,6 @@ export const rowTitles = (): string[] => within(screen.getByRole('grid')).queryA
 export const tabNames = (): string[] => screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
 export const press = (state: ClientState, change: (state: ClientState) => void): void => void act(() => change(state));
 
-/** Runs what is due in the next few frames; for tests with fake timers. */
 export const frames = (): Promise<void> => act(async () => void (await vi.advanceTimersByTimeAsync(80)));
 
 export function found(selector: string, inside: ParentNode = document): HTMLElement {

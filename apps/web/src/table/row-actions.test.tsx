@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiClient } from '../api/client.js';
 import { placeholderEdge, placeholderNode } from '../draft/unmapped.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import type { Platform } from '../workspace/key-spec.js';
@@ -7,13 +8,13 @@ import { PACKS, packEdge, packNode, packOf, type PackName } from './table-kit.js
 import { found, frames, open, press, rowAt as row, tableWorkspace } from './table-workspace-kit.js';
 import { cannotExpandText } from '../workspace/expand-copy.js';
 
-async function workspace(name: PackName, platform: Platform = 'mac', linked = false) {
+async function workspace(name: PackName, platform: Platform = 'mac', linked = false, answers: Partial<ApiClient> = {}) {
   const given = packOf(name);
   const pack = linked ? { ...given, profile: { ...given.profile, relationshipTypes: [{ type: 'link-a', from: given.types[0].type, to: given.types[1].type, aggregate: false, observedAt: null, stableIdProperty: 'id', filterable: [], sortable: [], evidence: [], properties: ['id'], recordLink: true }] } } : given;
   const [first, second] = pack.types;
   const [a, b, c] = [packNode('a', first.type), packNode('b', second.type), packNode('c', second.type)];
   const links = [packEdge('out', a, b), packEdge('other', b, c)];
-  const shown = await tableWorkspace(pack, [a, b, c], links, {}, platform, true);
+  const shown = await tableWorkspace(pack, [a, b, c], links, answers, platform, true);
   open();
   return { ...shown, keys: [a, b, c].map((node) => elementKey(node.ref)), linkKeys: links.map((link) => edgeKey(link.ref)) };
 }
@@ -25,7 +26,6 @@ const menuAt = async (at: number): Promise<void> => {
   await frames();
 };
 const menu = (): HTMLElement => screen.getByRole('menu');
-/** The menu as it reads: each item's text, and a line where parts are divided. */
 const reads = (): string[] => [...menu().querySelectorAll('[role="menuitem"], [role="separator"]')].map((part) => (part.getAttribute('role') === 'separator' ? '—' : (part.textContent ?? '')));
 const item = (name: RegExp): HTMLElement => within(menu()).getByRole('menuitem', { name });
 const disabled = (name: RegExp): boolean => item(name).getAttribute('aria-disabled') === 'true';
@@ -40,7 +40,6 @@ const written = (): string[] => {
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (value: string) => void texts.push(value) } });
   return texts;
 };
-/** The labels of the open menu's items, in order. */
 const labels = (): string[] => [...menu().querySelectorAll('[role="menuitem"] .menu-label')].map((label) => label.textContent ?? '');
 /** The ends handed to the Paths panel, read as they pass, since the panel takes them. */
 const handed = (state: Awaited<ReturnType<typeof workspace>>['state']): string[] => {
@@ -51,6 +50,29 @@ const handed = (state: Awaited<ReturnType<typeof workspace>>['state']): string[]
     if (text !== undefined && !seen.includes(text)) seen.push(text);
   });
   return seen;
+};
+/** Each asked entity gets one new neighbor, of the first type asked, and the relationship to it. */
+const expands: Partial<ApiClient> = {
+  previewExpansion: async ({ sourceId, ref }) => {
+    const total = { value: 1, quality: 'exact' as const, scope: 'relationships' };
+    return { ok: true, value: { ref: { sourceId, ...ref }, total, byType: [], byNeighborType: [{ entityType: ref.entityType, count: total }], warnings: [], pageSize: 25, heavyOpThreshold: 500 } };
+  },
+  expandNeighbors: async ({ sourceId, ref, neighborTypes }) => {
+    const type = neighborTypes[0] ?? ref.entityType;
+    const anchor = { sourceId, ...ref };
+    const neighbor = packNode(`next-${ref.stableId}`, type);
+    return {
+      ok: true,
+      value: {
+        ref: anchor,
+        pageSize: 25,
+        nodes: [neighbor],
+        edges: [packEdge(`to-${ref.stableId}`, packNode(ref.stableId, ref.entityType), neighbor)],
+        pages: neighborTypes.map((neighborType) => ({ neighborType, returned: neighborType === type ? 1 : 0, hasMore: false, matchingTotal: { value: neighborType === type ? 1 : 0, quality: 'exact' as const, scope: 'relationships' } })),
+        warnings: [],
+      },
+    };
+  },
 };
 const TABLE_ONLY = /^(Open .*\((From|To)\)|Inspect|Copy ID)$/;
 
@@ -247,7 +269,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
 
   describe('Expand, Find paths between, Compare and the IDs from a row', () => {
     const outcomeOf = async (name: RegExp, bar: string | RegExp, from: 'row' | 'bar') => {
-      const { state, keys, requests, evidence } = await workspace(pack);
+      const { state, keys, requests, evidence } = await workspace(pack, 'mac', false, expands);
       press(state, (current) => current.presentation.select([keys[1] ?? '', keys[2] ?? '']));
       await frames();
       const before = requests.length;
@@ -260,7 +282,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
         await frames();
       }
       const view = state.presentation.view.getState();
-      const result = { selection: [...view.selection], paths: view.pathsOpen, ends, comparing: screen.queryByRole('complementary', { name: /^Compar/ })?.textContent, requests: requests.slice(before), evidence: evidence.target.getState() };
+      const result = { selection: [...view.selection], paths: view.pathsOpen, ends, comparing: screen.queryByRole('complementary', { name: /^Compar/ })?.textContent, requests: requests.slice(before), evidence: evidence.target.getState(), nodes: state.loadedGraph().nodes.map((node) => node.ref.stableId).sort(), edges: state.loadedGraph().edges.map((edge) => `${edge.from.stableId}>${edge.to.stableId}`).sort() };
       document.body.innerHTML = '';
       return result;
     };
@@ -273,8 +295,10 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       const byRow = await outcomeOf(name, bar, 'row');
       expect(byRow).toEqual(await outcomeOf(name, bar, 'bar'));
       if (action === 'Expand') {
-        const asked = byRow.requests.filter((request) => /^(previewExpansion|expandNeighbors) /.test(request)).join('\n');
-        expect(asked).toContain('"stableId":"b"');
+        expect(byRow.requests.filter((request) => request.startsWith('expandNeighbors '))).toHaveLength(2);
+        expect(byRow.nodes).toEqual(['a', 'b', 'c', 'next-b', 'next-c']);
+        expect(byRow.edges).toEqual(['a>b', 'b>c', 'b>next-b', 'c>next-c']);
+        expect(byRow.selection).toHaveLength(2);
       }
       if (action === 'Find paths between') {
         expect(byRow.paths).toBe(true);
@@ -391,6 +415,18 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       await clipboard.settle(1, true);
       await clipboard.settle(0, false);
       expect(state.presentation.view.getState().moveNote?.text).toBe('Copied 1 ID');
+    });
+
+    it('is not told after the source changed and changed back', async () => {
+      const clipboard = held();
+      const { state, keys } = await workspace(pack);
+      press(state, (current) => current.presentation.select([keys[0] ?? '']));
+      act(() => row(0).focus());
+      fireEvent.keyDown(row(0), { key: 'c', metaKey: true });
+      press(state, (current) => current.bindSource('b'));
+      press(state, (current) => current.bindSource('a'));
+      await clipboard.settle(0, true);
+      expect(state.presentation.view.getState().moveNote).toBeUndefined();
     });
 
     it('is not told once another investigation is shown', async () => {

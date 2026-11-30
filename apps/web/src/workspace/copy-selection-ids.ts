@@ -24,22 +24,32 @@ export const copyStatusText = (status: CopyStatus): string => {
   }
 };
 
-const asked = new WeakMap<ClientState, number>();
+/** What makes an answer late: a later copy, or the investigation or source changing meanwhile, even if it changes back. */
+const generations = new WeakMap<ClientState, { current: number }>();
 
-const shownIn = (state: ClientState): string => {
-  const { id, sourceId } = state.investigation.getState();
-  return JSON.stringify([id, sourceId]);
-};
+function generationOf(state: ClientState): { current: number } {
+  const known = generations.get(state);
+  if (known !== undefined) return known;
+  const generation = { current: 0 };
+  generations.set(state, generation);
+  let { id, sourceId } = state.investigation.getState();
+  state.investigation.subscribe(() => {
+    const now = state.investigation.getState();
+    if (now.id === id && now.sourceId === sourceId) return;
+    ({ id, sourceId } = now);
+    generation.current += 1;
+  });
+  return generation;
+}
 
 /**
- * Puts the stable IDs of the drawn items on the clipboard, one to a line, and says what came of it. Answers nothing when a later copy was asked or another investigation shown meanwhile, so an old result is never told over a newer one.
+ * Puts the stable IDs of the drawn items on the clipboard, one to a line, and says what came of it. Answers nothing when a later copy was asked or another investigation or source was shown meanwhile, so an old result is never told over a newer one.
  */
 export async function copySelectionIds(state: ClientState, keys: readonly string[], profile: SourceProfile | undefined): Promise<CopyStatus | undefined> {
-  const request = (asked.get(state) ?? 0) + 1;
-  asked.set(state, request);
-  const shown = shownIn(state);
+  const generation = generationOf(state);
+  const asked = (generation.current += 1);
   const status = await write(idsOfSelection(state.visibleGraph(), new Set(keys), profile, state.mask.getState()));
-  return asked.get(state) === request && shownIn(state) === shown ? status : undefined;
+  return generation.current === asked ? status : undefined;
 }
 
 async function write({ ids, withoutId }: ReturnType<typeof idsOfSelection>): Promise<CopyStatus> {

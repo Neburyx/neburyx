@@ -1,4 +1,4 @@
-import { degreePreviewRequestSchema, expandRequestSchema, investigationResponseSchema } from '@neburyx/contracts';
+import { degreePreviewRequestSchema, expandRequestSchema, investigationResponseSchema, sourceProfileSchema } from '@neburyx/contracts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { boxOf, styleOf } from './support/regions.ts';
 import { canvasOf, drawing, openSample, openWithDraft, tabTo } from './support/workspace.ts';
@@ -13,7 +13,6 @@ const scope = (page: Page): Locator => page.getByRole('group', { name: 'Graph sc
 const css = async (target: Locator, property: string): Promise<string | undefined> => (await styleOf(target, [property]))[property];
 const pick = (row: Locator): Locator => row.locator('[data-column="1"]');
 
-/** The menu as it reads, with a line where parts are divided. */
 const reads = (page: Page): Promise<string[]> => menu(page).locator('[role="menuitem"], [role="separator"]').evaluateAll((parts) => parts.map((part) => (part.getAttribute('role') === 'separator' ? '—' : (part.textContent ?? ''))));
 
 async function openTable(page: Page, query: string): Promise<void> {
@@ -32,7 +31,7 @@ async function openAccounts(page: Page): Promise<void> {
   await page.mouse.move(0, 0);
 }
 
-/** Answers an expansion with one neighbor and the relationship to it, which the stand-in server cannot do. */
+/** Answers each expansion with one new neighbor and the relationship to it, which the stand-in server cannot do. */
 async function routeExpansion(page: Page): Promise<void> {
   await page.route((url) => url.pathname === '/v1/graph/preview-expansion', async (route) => {
     const body = degreePreviewRequestSchema.parse(route.request().postDataJSON());
@@ -43,9 +42,9 @@ async function routeExpansion(page: Page): Promise<void> {
     const body = expandRequestSchema.parse(route.request().postDataJSON());
     const type = body.neighborTypes[0] ?? body.ref.entityType;
     const anchor = { sourceId: body.sourceId, ...body.ref };
-    const neighbor = { sourceId: body.sourceId, entityType: type, stableId: 'N-1' };
-    const edge = { ref: { sourceId: body.sourceId, type: 'LINK', from: anchor.entityType, to: type, stableId: 'R-1' }, from: anchor, to: neighbor, type: 'LINK', direction: 'from-to', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] };
-    const node = { ref: neighbor, display: { title: `${type} N-1`, type }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
+    const neighbor = { sourceId: body.sourceId, entityType: type, stableId: `N-${body.ref.stableId}` };
+    const edge = { ref: { sourceId: body.sourceId, type: 'LINK', from: anchor.entityType, to: type, stableId: `R-${body.ref.stableId}` }, from: anchor, to: neighbor, type: 'LINK', direction: 'from-to', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] };
+    const node = { ref: neighbor, display: { title: `${type} ${neighbor.stableId}`, type }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
     await route.fulfill({ json: { ref: anchor, pageSize: 25, nodes: [node], edges: [edge], pages: body.neighborTypes.map((neighborType) => ({ neighborType, returned: neighborType === type ? 1 : 0, hasMore: false, matchingTotal: { value: neighborType === type ? 1 : 0, quality: 'exact', scope: 'relationships' } })), warnings: [] } });
   });
 }
@@ -55,14 +54,21 @@ const comparison = (page: Page): Locator => page.getByRole('complementary', { na
 
 interface Action {
   readonly name: string;
-  /** Waits for what the action is seen to do, so nothing is read before it is done. */
-  readonly done: (page: Page, asked: readonly string[]) => Promise<void>;
+  readonly done: (page: Page) => Promise<void>;
 }
 
 const ACTIONS: readonly Action[] = [
   { name: 'Hide', done: async (page) => expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1') },
   { name: 'Pin', done: async (page) => expect(bar(page).getByRole('button', { name: 'Unpin' })).toBeVisible() },
-  { name: 'Expand', done: async (_, asked) => expect.poll(() => asked.filter((request) => request.includes('expand')).length).toBeGreaterThan(0) },
+  {
+    name: 'Expand',
+    done: async (page) => {
+      await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '5');
+      await expect(drawer(page).getByRole('tab', { name: /^Relationships/ })).toHaveText('Relationships 2');
+      await expect(dataRows(page).getByRole('rowheader').filter({ hasText: 'N-AC-' })).toHaveCount(2);
+      await expect(bar(page)).toContainText('2 selected');
+    },
+  },
   {
     name: 'Find paths between',
     done: async (page) => {
@@ -76,6 +82,7 @@ const ACTIONS: readonly Action[] = [
 
 /** What an action leaves on the canvas, the table, the scope lines and its panel, and every read it sends with what it sends. */
 async function outcome(page: Page, action: Action, act: () => Promise<void>): Promise<Record<string, unknown>> {
+  await routeExpansion(page);
   await openAccounts(page);
   await pick(dataRows(page).nth(0)).click();
   await pick(dataRows(page).nth(1)).click({ modifiers: ['Shift'] });
@@ -89,7 +96,7 @@ async function outcome(page: Page, action: Action, act: () => Promise<void>): Pr
   };
   page.on('request', record);
   await act();
-  await action.done(page, asked);
+  await action.done(page);
   await page.waitForLoadState('networkidle');
   page.off('request', record);
   const panel = pathsPanel(page).or(comparison(page));
@@ -105,7 +112,6 @@ async function outcome(page: Page, action: Action, act: () => Promise<void>): Pr
   };
 }
 
-/** Moves down the open menu to the item and presses it. */
 async function chooseByKeyboard(page: Page, name: RegExp): Promise<void> {
   await expect(menu(page)).toBeVisible();
   const target = item(page, name);
@@ -117,7 +123,6 @@ async function chooseByKeyboard(page: Page, name: RegExp): Promise<void> {
   await page.keyboard.press('Enter');
 }
 
-/** Selects the first two rows with the keyboard and opens the menu of the second. */
 async function menuOfTwoByKeyboard(page: Page): Promise<void> {
   await dataRows(page).nth(0).focus();
   await page.keyboard.press('Space');
@@ -138,12 +143,11 @@ test.describe('the actions of a table row', () => {
     });
 
     test(`does ${action.name} by the keyboard alone from the row menu`, async ({ page }) => {
+      await routeExpansion(page);
       await openAccounts(page);
-      const asked: string[] = [];
-      page.on('request', (request) => void asked.push(new URL(request.url()).pathname));
       await menuOfTwoByKeyboard(page);
       await chooseByKeyboard(page, new RegExp(`^${action.name}`));
-      await action.done(page, asked);
+      await action.done(page);
     });
   }
 
@@ -178,6 +182,31 @@ test.describe('the actions of a table row', () => {
     await chooseByKeyboard(page, /^Find paths between endpoints/);
     await expect(pathsPanel(page).getByLabel('From', { exact: true })).toHaveValue(/\S/);
     await expect(pathsPanel(page).getByLabel('To', { exact: true })).toHaveValue(/\S/);
+  });
+
+  test('does Open source record by the keyboard from a relationship row that offers it', async ({ page }) => {
+    await routeExpansion(page);
+    await page.route((url) => url.pathname === '/v1/sources/banking-demo/profile', async (route) => {
+      const profile = sourceProfileSchema.parse(await (await route.fetch()).json());
+      const [first] = profile.relationshipTypes;
+      if (first === undefined) throw new Error('NO_RELATIONSHIP_TYPE');
+      const linked = profile.entityTypes.map((type) => ({ ...first, type: 'LINK', from: 'account', to: type.type, recordLink: true }));
+      await route.fulfill({ json: { ...profile, relationshipTypes: [...profile.relationshipTypes, ...linked] } });
+    });
+    await openAccounts(page);
+    await dataRows(page).nth(0).focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('e');
+    const relationships = drawer(page).getByRole('tab', { name: /^Relationships [1-9]/ });
+    await expect(relationships).toBeVisible();
+    await relationships.click();
+    await dataRows(page).nth(0).focus();
+    await page.keyboard.press('Escape');
+    await expect(drawer(page).locator('[role="row"][aria-selected="true"]')).toHaveCount(0);
+    await page.keyboard.press('Shift+F10');
+    await chooseByKeyboard(page, /^Open source record/);
+    // with no record read yet, the item opens the evidence that holds the records
+    await expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible();
   });
 
   for (const [side, column] of [['left', 0], ['right', -1]] as const) {

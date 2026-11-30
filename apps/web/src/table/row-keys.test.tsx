@@ -135,7 +135,6 @@ describe.each(PACKS)('the canvas’s keys from the table, on the %s pack', (pack
     expect(byKey).toEqual(await asked('menu'));
   });
 
-  // the canvas's workspace keys act from the grid as they do on the drawing
   it('also runs Focus, Legend, the pointer tools and Invert selection from the grid', async () => {
     const { state, keys } = await workspace(pack);
     const view = () => state.presentation.view.getState();
