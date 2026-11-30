@@ -1,5 +1,6 @@
 import type { Count } from '@neburyx/contracts';
-import { formatNumber } from '../workspace/scope-text.js';
+import { formatNumber, noRowsByShowOnlyLine } from '../workspace/scope-text.js';
+import type { Causes } from './empty-causes.js';
 import type { SortDirection } from '../state/presentation-state.js';
 
 export const TABLE_COPY = {
@@ -70,9 +71,10 @@ export function selectionChange(before: ReadonlySet<string>, after: ReadonlySet<
 
 export type Items = 'entity' | 'relationship';
 
-export function noRowsSentence(items: Items, causes: { readonly filtered: boolean; readonly focus: boolean; readonly hidden: number }): string {
-  const count = [causes.filtered, causes.focus, causes.hidden > 0].filter(Boolean).length;
+export function noRowsSentence(items: Items, causes: Causes): string {
+  const count = [causes.filtered, causes.focus, causes.hidden > 0, causes.step].filter(Boolean).length;
   if (count !== 1) return `No rows: every loaded ${items} is hidden or filtered out on the canvas.`;
+  if (causes.step) return noRowsByShowOnlyLine(items);
   if (causes.filtered) return `No rows: every loaded ${items} is filtered out on the canvas.`;
   if (causes.focus) return `No rows: neighborhood focus leaves no loaded ${items} on the canvas.`;
   return `No rows: every loaded ${items} is hidden on the canvas.`;

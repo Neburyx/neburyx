@@ -1,19 +1,25 @@
 import { useMemo } from 'react';
 import { leaveFocus } from '../canvas/focus-commands.js';
+import { showOnlyStepOf, undoShowOnly } from '../canvas/show-only.js';
 import { FailureNotice } from '../failure-notice.js';
 import { useClientState, useLoadedGraph, useSessionMask } from '../state/context.js';
 import { filteredRelationshipsOf } from '../state/filtered-relationships.js';
 import { filteredKeys, outsideFocusKeys } from '../state/loaded-graph.js';
 import { useStoreSelector } from '../state/store.js';
 import { useUtcDay } from '../state/utc-day.js';
+import { UNDO, UNDO_SHOW_ONLY } from '../workspace/scope-text.js';
 import { noRowsSentence, readingLine, showHidden, TABLE_COPY, type Items } from './copy.js';
 import { entityCauses, relationshipCauses, type Causes } from './empty-causes.js';
 import { gridColumns, skeletonBar, type ColumnSpec } from './columns.js';
 import type { TablePhase } from './use-table-phase.js';
 
+const NO_STEP: ReadonlySet<string> = new Set();
+
 /** The causes that leave the loaded items of one tab off the canvas, read from the same view state the canvas draws from. */
 function useCauses(items: Items): Causes | undefined {
-  const view = useClientState().presentation.view;
+  const state = useClientState();
+  const view = state.presentation.view;
+  const step = useStoreSelector(showOnlyStepOf(state), (current) => current?.keys ?? NO_STEP);
   const hidden = useStoreSelector(view, (current) => current.hidden);
   const focus = useStoreSelector(view, (current) => current.neighborhoodFocus);
   const typeFilter = useStoreSelector(view, (current) => current.typeFilter);
@@ -21,9 +27,9 @@ function useCauses(items: Items): Causes | undefined {
   const day = useUtcDay();
   return useMemo(() => {
     const timedOut = filteredRelationshipsOf(graph, typeFilter).relationships;
-    const left = { hidden, filtered: filteredKeys(graph, typeFilter), outside: outsideFocusKeys(graph, focus, hidden), relationships: (key: string, type: string) => typeFilter.offRelationshipTypes.has(type) || timedOut.has(key) };
+    const left = { hidden, step, filtered: filteredKeys(graph, typeFilter), outside: outsideFocusKeys(graph, focus, hidden), relationships: (key: string, type: string) => typeFilter.offRelationshipTypes.has(type) || timedOut.has(key) };
     return items === 'entity' ? entityCauses(graph, left) : relationshipCauses(graph, left);
-  }, [items, graph, hidden, focus, typeFilter, day]);
+  }, [items, graph, hidden, step, focus, typeFilter, day]);
 }
 
 /** What stands in the table in place of rows: nothing loaded, or why every loaded item is off the canvas with the canvas's own ways back. */
@@ -39,7 +45,7 @@ export function EmptyView({ items, onAct }: { readonly items: Items; readonly on
       </div>
     );
   }
-  if (causes === undefined || (!causes.filtered && !causes.focus && causes.hidden === 0)) {
+  if (causes === undefined || (!causes.filtered && !causes.focus && causes.hidden === 0 && !causes.step)) {
     return (
       <div className="table-empty table-empty-unrelated">
         <p className="table-empty-text">{TABLE_COPY.noRelationship}</p>
@@ -74,6 +80,11 @@ export function EmptyView({ items, onAct }: { readonly items: Items; readonly on
         {causes.hidden > 0 ? (
           <button type="button" className="secondary" onClick={act(() => state.presentation.showAllHidden())}>
             {showHidden(causes.hidden)}
+          </button>
+        ) : null}
+        {causes.step ? (
+          <button type="button" className="secondary" aria-label={UNDO_SHOW_ONLY} onClick={act(() => undoShowOnly(state))}>
+            {UNDO}
           </button>
         ) : null}
       </div>
