@@ -11,6 +11,7 @@ const LINE_END = '\r\n';
 export interface ListedTable {
   readonly tab: TableTab;
   readonly columns: readonly ColumnSpec[];
+  /** On Entities the listed rows in their order; on Relationships the shown entities, which name the ends. */
   readonly entityRows: readonly EntityRow[];
   readonly relationshipRows: readonly RelationshipRow[];
   /** How many rows the tab lists of the loaded, shown items before the table's own filters, drill and groups narrow them: the "m" of "n of m rows". */

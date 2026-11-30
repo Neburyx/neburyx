@@ -20,6 +20,7 @@ import { useDrawerWidth } from './use-drawer-width.js';
 import { useBoundSourceName } from '../shell/use-current-source.js';
 import { shownColumns } from './columns.js';
 import { ColumnsMenu } from './columns-menu.js';
+import type { ListedTable } from './table-csv.js';
 import { EmptyView, UnreadView } from './empty-view.js';
 import { entityColumns, EntityTable, type EntityColumnsContext } from './entity-table.js';
 import { loadedNeighborCounts } from './neighbor-count.js';
@@ -73,7 +74,7 @@ function useTableModel() {
   // each tab's one ordered list: what the table draws, and what selection, the drill and copy read in that order
   const entityColumnList = useMemo(() => entityColumns(entityShown, entityContext), [entityShown, entityContext]);
   const relationshipColumnList = useMemo(() => relationshipColumns(relationshipShown, relationshipContext), [relationshipShown, relationshipContext]);
-  return { ...base, rows, links, entityColumnList, relationshipColumnList };
+  return { ...base, sourceName, rows, links, entityColumnList, relationshipColumnList };
 }
 
 /** The shown columns of a tab as the search and the filters read them, by ID. */
@@ -211,7 +212,7 @@ function OpenDrawer({ saySort, narrowingNote }: { readonly saySort: (said: strin
   const compact = useStoreSelector(state.presentation.view, (current) => current.tableDensity === 'compact');
   const sorts = useStoreSelector(state.presentation.view, (current) => current.tableSort);
   const narrowings = useStoreSelector(state.presentation.view, (current) => current.tableNarrowing);
-  const { loaded, shown, entityProperties, relationshipProperties, entityShown, relationshipShown, rows, links, entityColumnList, relationshipColumnList } = useTableModel();
+  const { profile, sourceName, loaded, shown, entityProperties, relationshipProperties, entityShown, relationshipShown, rows, links, entityColumnList, relationshipColumnList } = useTableModel();
   const scroller = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const height = useDrawerFit(drawer);
@@ -239,6 +240,12 @@ function OpenDrawer({ saySort, narrowingNote }: { readonly saySort: (said: strin
   const matching = tab === 'entities' ? entityNarrowing.narrowed.length : relationshipNarrowing.narrowed.length;
   const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
   const names = useMemo(() => rowNames(rows, links), [rows, links]);
+  // what Copy and Export carry: the tab's rows after its search, filters, drill and sort, in the order drawn; on Relationships the shown entities name the ends
+  const listedTable = useMemo((): ListedTable | undefined => {
+    if (phase.kind !== 'ready' || profile === undefined) return undefined;
+    const entities = tab === 'entities';
+    return { tab, columns: entities ? entityShown : relationshipShown, entityRows: entities ? orderedRows : rows, relationshipRows: entities ? [] : orderedLinks, shownRows: entities ? rows.length : links.length, loaded, profile, sourceName };
+  }, [phase.kind, profile, tab, entityShown, relationshipShown, orderedRows, rows, orderedLinks, links, loaded, sourceName]);
   const synced = selection.size === 0 ? TABLE_COPY.synced : selectionStatus(selection.size, notListed(selection, tab === 'entities' ? entityNarrowing.narrowed : relationshipNarrowing.narrowed));
   const searchField = useRef<HTMLInputElement>(null);
   const [openFilter, setOpenFilter] = useState<OpenFilter | undefined>(undefined);
@@ -421,7 +428,7 @@ function OpenDrawer({ saySort, narrowingNote }: { readonly saySort: (said: strin
         onClose={closeFilter}
       />
     )}
-    {menuOpen ? <ColumnsMenu properties={tab === 'entities' ? entityProperties : relationshipProperties} hasItems={(tab === 'entities' ? loaded.nodes : loaded.edges).length > 0} /> : null}
+    {menuOpen ? <ColumnsMenu properties={tab === 'entities' ? entityProperties : relationshipProperties} hasItems={(tab === 'entities' ? loaded.nodes : loaded.edges).length > 0} listed={listedTable} /> : null}
     </>
   );
 }
