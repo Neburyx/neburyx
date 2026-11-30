@@ -1,13 +1,13 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import type { GraphEdge, ReadRefsResponse } from '@neburyx/contracts';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiResult } from '../api/client.js';
 import { maskSwitchOf } from '../mask/mask-switch.js';
 import type { Platform } from '../workspace/key-spec.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { PACKS, packEdge, packNode, packOf, type Pack, type PackName } from './table-kit.js';
 import { loadGraph } from '../workspace/context-menu-kit.js';
-import { open, press, settle, tableWorkspace } from './table-workspace-kit.js';
+import { frames, open, press, settle, tableWorkspace } from './table-workspace-kit.js';
 
 /** The pack with the second type's first key property filterable, and a time on the relationships that end or start at it. */
 function withFilters(pack: Pack): Pack {
@@ -44,7 +44,6 @@ const cell = (at: number, column: number): HTMLElement => row(at).querySelector<
 const link = (at: number, column = 0): HTMLElement => within(cell(at, column)).getByRole('link');
 const tab = (name: RegExp): void => void fireEvent.click(within(region()).getByRole('tab', { name }));
 const selectedTab = (): string => within(region()).getByRole('tab', { selected: true }).textContent ?? '';
-const frames = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
 const said = (): string => (within(region()).getAllByRole('status')[0]?.textContent ?? '').trimEnd();
 const status = (): string => document.querySelector('.table-synced')?.textContent ?? '';
 const drillBarText = (): string | undefined => document.querySelector('.table-drill-bar .table-bar-sentence')?.textContent ?? undefined;
@@ -64,6 +63,10 @@ const drill = async (at = 0): Promise<void> => {
 
 /** What the panels read for a selected entity, however it was selected. */
 const SELECTION_READS = ['getEntity', 'previewExpansion', 'derivedNeighbors'];
+
+// the canvas is moved two animation frames after it is asked, which a wait on the wall clock misses on a loaded machine
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
 
 describe.each(PACKS)('the drill of the table, on the %s pack', (pack) => {
   describe('the ends of a relationship', () => {
