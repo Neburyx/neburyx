@@ -22,13 +22,36 @@ async function openTable(page: Page, query: string): Promise<void> {
   await page.mouse.move(0, 0);
 }
 
-async function openAccounts(page: Page): Promise<void> {
-  await openWithDraft(page, ['AC-1', 'AC-2', 'AC-3'], (index) => ({ x: -index * 200, y: index * 120 }));
+interface Pack {
+  readonly source: string;
+  readonly type: string;
+  readonly prefix: string;
+  /** The stand-in server that has the source. */
+  readonly server: string;
+}
+
+const BANKING: Pack = { source: 'banking-demo', type: 'account', prefix: 'AC', server: 'http://127.0.0.1:4173' };
+const CLAIMS: Pack = { source: 'claims-demo', type: 'claimant', prefix: 'CL', server: 'http://127.0.0.1:4175' };
+
+/** An investigation of three loaded entities of the pack's source, with the table open. */
+async function openAccounts(page: Page, pack: Pack = BANKING): Promise<void> {
+  await openWithDraft(page, [1, 2, 3].map((n) => `${pack.prefix}-${n}`), (index) => ({ x: -index * 200, y: index * 120 }), pack);
   await page.reload();
   await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '3');
   await page.waitForLoadState('networkidle');
   await toggle(page).click();
   await page.mouse.move(0, 0);
+}
+
+/** Adds relationship types named `LINK` to a source's profile, from the one type to each of the others given. */
+async function routeLinks(page: Page, source: string, from: (types: readonly string[]) => readonly (readonly [string, string])[], recordLink = false): Promise<void> {
+  await page.route((url) => url.pathname === `/v1/sources/${source}/profile`, async (route) => {
+    const profile = sourceProfileSchema.parse(await (await route.fetch()).json());
+    const [first] = profile.relationshipTypes;
+    if (first === undefined) throw new Error('NO_RELATIONSHIP_TYPE');
+    const linked = from(profile.entityTypes.map((entry) => entry.type)).map(([start, end]) => ({ ...first, type: 'LINK', from: start, to: end, recordLink }));
+    await route.fulfill({ json: { ...profile, relationshipTypes: [...profile.relationshipTypes, ...linked] } });
+  });
 }
 
 /** Answers each expansion with one new neighbor and the relationship to it, which the stand-in server cannot do. */
@@ -54,7 +77,7 @@ const comparison = (page: Page): Locator => page.getByRole('complementary', { na
 
 interface Action {
   readonly name: string;
-  readonly done: (page: Page) => Promise<void>;
+  readonly done: (page: Page, pack: Pack) => Promise<void>;
 }
 
 const ACTIONS: readonly Action[] = [
@@ -62,18 +85,18 @@ const ACTIONS: readonly Action[] = [
   { name: 'Pin', done: async (page) => expect(bar(page).getByRole('button', { name: 'Unpin' })).toBeVisible() },
   {
     name: 'Expand',
-    done: async (page) => {
+    done: async (page, pack) => {
       await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '5');
       await expect(drawer(page).getByRole('tab', { name: /^Relationships/ })).toHaveText('Relationships 2');
-      await expect(dataRows(page).getByRole('rowheader').filter({ hasText: 'N-AC-' })).toHaveCount(2);
+      await expect(dataRows(page).getByRole('rowheader').filter({ hasText: `N-${pack.prefix}-` })).toHaveCount(2);
       await expect(bar(page)).toContainText('2 selected');
     },
   },
   {
     name: 'Find paths between',
-    done: async (page) => {
-      await expect(pathsPanel(page).getByLabel('From', { exact: true })).toHaveValue(/AC-1/);
-      await expect(pathsPanel(page).getByLabel('To', { exact: true })).toHaveValue(/AC-2/);
+    done: async (page, pack) => {
+      await expect(pathsPanel(page).getByLabel('From', { exact: true })).toHaveValue(new RegExp(`${pack.prefix}-1`));
+      await expect(pathsPanel(page).getByLabel('To', { exact: true })).toHaveValue(new RegExp(`${pack.prefix}-2`));
     },
   },
   { name: 'Show only these', done: async (page) => expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '2') },
@@ -81,9 +104,11 @@ const ACTIONS: readonly Action[] = [
 ];
 
 /** What an action leaves on the canvas, the table, the scope lines and its panel, and every read it sends with what it sends. */
-async function outcome(page: Page, action: Action, act: () => Promise<void>): Promise<Record<string, unknown>> {
+async function outcome(page: Page, pack: Pack, action: Action, act: () => Promise<void>): Promise<Record<string, unknown>> {
   await routeExpansion(page);
-  await openAccounts(page);
+  // the stand-in claims source maps no relationship of its own, so nothing would be offered to expand
+  if (pack === CLAIMS) await routeLinks(page, pack.source, () => [[pack.type, pack.type]]);
+  await openAccounts(page, pack);
   await pick(dataRows(page).nth(0)).click();
   await pick(dataRows(page).nth(1)).click({ modifiers: ['Shift'] });
   await page.waitForLoadState('networkidle');
@@ -96,7 +121,7 @@ async function outcome(page: Page, action: Action, act: () => Promise<void>): Pr
   };
   page.on('request', record);
   await act();
-  await action.done(page);
+  await action.done(page, pack);
   await page.waitForLoadState('networkidle');
   page.off('request', record);
   const panel = pathsPanel(page).or(comparison(page));
@@ -131,23 +156,31 @@ async function menuOfTwoByKeyboard(page: Page): Promise<void> {
   await page.keyboard.press('Shift+F10');
 }
 
+for (const pack of [BANKING, CLAIMS]) {
+  test.describe(`the actions of a table row beside the selection bar’s, on ${pack.source}`, () => {
+    test.use({ baseURL: pack.server });
+
+    for (const action of ACTIONS) {
+      test(`does with ${action.name} from a row what the selection bar does, and asks the same`, async ({ page }) => {
+        const byRow = await outcome(page, pack, action, async () => {
+          await pick(dataRows(page).nth(0)).click({ button: 'right' });
+          await item(page, new RegExp(`^${action.name}`)).click();
+        });
+        const byBar = await outcome(page, pack, action, () => bar(page).getByRole('button', { name: new RegExp(`^${action.name}`) }).click());
+        expect(byRow).toEqual(byBar);
+      });
+    }
+  });
+}
+
 test.describe('the actions of a table row', () => {
   for (const action of ACTIONS) {
-    test(`does with ${action.name} from a row what the selection bar does, and asks the same`, async ({ page }) => {
-      const byRow = await outcome(page, action, async () => {
-        await pick(dataRows(page).nth(0)).click({ button: 'right' });
-        await item(page, new RegExp(`^${action.name}`)).click();
-      });
-      const byBar = await outcome(page, action, () => bar(page).getByRole('button', { name: new RegExp(`^${action.name}`) }).click());
-      expect(byRow).toEqual(byBar);
-    });
-
     test(`does ${action.name} by the keyboard alone from the row menu`, async ({ page }) => {
       await routeExpansion(page);
       await openAccounts(page);
       await menuOfTwoByKeyboard(page);
       await chooseByKeyboard(page, new RegExp(`^${action.name}`));
-      await action.done(page);
+      await action.done(page, BANKING);
     });
   }
 
@@ -186,13 +219,7 @@ test.describe('the actions of a table row', () => {
 
   test('does Open source record by the keyboard from a relationship row that offers it', async ({ page }) => {
     await routeExpansion(page);
-    await page.route((url) => url.pathname === '/v1/sources/banking-demo/profile', async (route) => {
-      const profile = sourceProfileSchema.parse(await (await route.fetch()).json());
-      const [first] = profile.relationshipTypes;
-      if (first === undefined) throw new Error('NO_RELATIONSHIP_TYPE');
-      const linked = profile.entityTypes.map((type) => ({ ...first, type: 'LINK', from: 'account', to: type.type, recordLink: true }));
-      await route.fulfill({ json: { ...profile, relationshipTypes: [...profile.relationshipTypes, ...linked] } });
-    });
+    await routeLinks(page, 'banking-demo', (types) => types.map((type) => ['account', type] as const), true);
     await openAccounts(page);
     await dataRows(page).nth(0).focus();
     await page.keyboard.press('Space');
@@ -251,6 +278,32 @@ test.describe('the actions of a table row', () => {
     await expect(scope(page).locator('p')).toHaveCount(2);
   });
 
+  test('offers the step’s Undo where Show only these has left the table no row, and it brings canvas, table and scope lines back', async ({ page }) => {
+    await routeExpansion(page);
+    await openAccounts(page);
+    await dataRows(page).nth(0).focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('e');
+    await expect(drawer(page).getByRole('tab', { name: /^Relationships/ })).toHaveText('Relationships 1');
+    await dataRows(page).filter({ hasText: /AC-2/ }).click({ button: 'right', position: { x: 60, y: 10 } });
+    await item(page, 'Show only these').click();
+    await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1');
+    await drawer(page).getByRole('tab', { name: /^Relationships/ }).click();
+    const empty = drawer(page).locator('.table-empty');
+    await expect(empty.locator('.table-empty-text')).toHaveText('No rows: Show only these has hidden every loaded relationship on the canvas.');
+    await expect(empty.getByRole('button')).toHaveText(['Undo']);
+    await expect(scope(page).locator('p').nth(2)).toHaveText('3 entities hidden by Show only these · Undo · Show 3');
+    const undo = empty.getByRole('button', { name: 'Undo Show only these' });
+    expect((await boxOf(undo)).height).toBeCloseTo(32, 0);
+    await tabTo(page, undo);
+    await page.keyboard.press('Enter');
+    await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '4');
+    await expect(drawer(page).getByRole('tab', { name: /^Relationships/ })).toHaveText('Relationships 1');
+    await expect(dataRows(page)).toHaveCount(1);
+    await expect(dataRows(page).nth(0)).toBeFocused();
+    await expect(scope(page).locator('p')).toHaveCount(2);
+  });
+
   test('counts the step’s entities as hidden from view, with Show, after a reload', async ({ page }) => {
     await openAccounts(page);
     const id = page.url().split('/').pop() ?? '';
@@ -301,8 +354,7 @@ test.describe('the actions of a table row', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openAccounts(page);
     await tabTo(page, drawer(page).getByRole('tab', { selected: true }));
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
+    await tabTo(page, dataRows(page).nth(0));
     await expect(dataRows(page).nth(0)).toBeFocused();
     await page.keyboard.press('Space');
     await page.keyboard.press('ControlOrMeta+c');

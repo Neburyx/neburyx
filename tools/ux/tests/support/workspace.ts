@@ -232,17 +232,18 @@ export function apartFromInspector(requests: readonly string[], selected = 1): s
 
 const NO_FILTERS = { entityTypes: [], relTypes: [], time: null, properties: [] };
 
-/** Opens `AC-1` from the open-an-entity page and gives its investigation a stored draft of the named accounts, each at the place `at` gives; the page is not reloaded. */
-export async function openWithDraft(page: Page, ids: readonly string[], at: (index: number) => { readonly x: number; readonly y: number }): Promise<string> {
+/** Opens the first named entity from the open-an-entity page and gives its investigation a stored draft of the named ones, accounts of the banking source unless `from` says otherwise, each at the place `at` gives; the page is not reloaded. */
+export async function openWithDraft(page: Page, ids: readonly string[], at: (index: number) => { readonly x: number; readonly y: number }, from: { readonly source: string; readonly type: string } = { source: 'banking-demo', type: 'account' }): Promise<string> {
   await page.goto('/dev/open-entity');
-  await page.getByRole('button', { name: 'banking-demo' }).click();
+  await page.getByRole('button', { name: from.source }).click();
   const form = page.getByRole('form', { name: 'Open an entity' });
-  await form.getByLabel('Stable ID').fill('AC-1');
+  await form.getByLabel('Entity type').selectOption(from.type);
+  await form.getByLabel('Stable ID').fill(ids[0] ?? '');
   await form.getByRole('button', { name: 'Open' }).click();
   await expect(page).toHaveURL(/\/explore\/[0-9a-f-]{36}$/);
   const id = page.url().split('/').pop() ?? '';
-  const layout = { schemaVersion: 1, layout: 'force', nodes: ids.map((stable, index) => ({ t: 'account', id: stable, pinned: false, hidden: false, groupId: null, ...at(index) })), edges: [], groups: [] };
-  const queryContext = { schemaVersion: 1, loaded: { nodes: ids.map((stable) => ({ t: 'account', id: stable })), edges: [] }, expansions: [], filters: NO_FILTERS };
+  const layout = { schemaVersion: 1, layout: 'force', nodes: ids.map((stable, index) => ({ t: from.type, id: stable, pinned: false, hidden: false, groupId: null, ...at(index) })), edges: [], groups: [] };
+  const queryContext = { schemaVersion: 1, loaded: { nodes: ids.map((stable) => ({ t: from.type, id: stable })), edges: [] }, expansions: [], filters: NO_FILTERS };
   expect((await page.request.put(`/v1/investigations/${id}/draft`, { headers: { 'If-Match': '"1"' }, data: { layout, queryContext, notes: null } })).status()).toBe(200);
   return id;
 }

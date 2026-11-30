@@ -26,6 +26,12 @@ const clipboard = (): string[] => {
 };
 const on = (target: Element, key: string, held: object = {}): boolean => fireEvent.keyDown(target, { key, ...held });
 
+const searchRows = (): Element => screen.getByRole('textbox', { name: 'Search rows' });
+const filterField = (): Element => {
+  fireEvent.click(screen.getByRole('button', { name: /^Filter Entity/ }));
+  return within(screen.getByRole('dialog', { name: (name) => name !== 'Columns' })).getByRole('textbox');
+};
+
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
   vi.useRealTimers();
@@ -90,12 +96,8 @@ describe.each(PACKS)('the canvas’s keys from the table, on the %s pack', (pack
   it.each([
     ['the inspector', () => screen.getByRole('complementary', { name: 'Inspector' })],
     ['a text field', () => document.body.appendChild(document.createElement('input'))],
-    ['a filter’s popover', () => {
-      const popover = document.createElement('div');
-      popover.setAttribute('role', 'dialog');
-      document.querySelector('[data-key-scope="workspace"]')?.appendChild(popover);
-      return popover;
-    }],
+    ['Search rows', () => searchRows()],
+    ['a column filter’s popover', () => filterField()],
     ['a row menu', () => {
       fireEvent.contextMenu(row(0));
       return screen.getByRole('menu');
@@ -157,12 +159,16 @@ describe.each(PACKS)('the canvas’s keys from the table, on the %s pack', (pack
     expect(view().selection.size).not.toBe(before);
   });
 
-  it('does not hide with Delete typed in a text field', async () => {
+  it.each([
+    ['Search rows', searchRows],
+    ['a column filter’s popover', filterField],
+  ])('does not hide with Delete or Backspace typed in %s', async (_, place) => {
     const { state, keys } = await workspace(pack);
     press(state, (current) => current.presentation.select([keys[0]]));
-    const field = found('[data-key-scope="workspace"]').appendChild(document.createElement('input'));
-    on(field, 'Delete');
-    on(field, 'Backspace');
+    await frames();
+    const field = place();
+    expect(on(field, 'Delete')).toBe(true);
+    expect(on(field, 'Backspace')).toBe(true);
     expect(state.presentation.view.getState().hidden.size).toBe(0);
   });
 
