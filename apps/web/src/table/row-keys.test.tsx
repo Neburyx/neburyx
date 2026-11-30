@@ -68,7 +68,7 @@ describe.each(PACKS)('the canvas’s keys from the table, on the %s pack', (pack
     expect(on(row(0), 'c', { metaKey: true })).toBe(false);
     await frames();
     expect(written).toEqual(['a\nb']);
-    expect(state.presentation.view.getState().moveNote?.text).toBe('Copied 2 IDs');
+    expect(document.querySelector('.copy-result')?.textContent).toBe('Copied 2 IDs');
   });
 
   it('leaves ⌘C to the browser with text selected', async () => {

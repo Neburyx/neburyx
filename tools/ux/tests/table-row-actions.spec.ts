@@ -1,6 +1,6 @@
 import { degreePreviewRequestSchema, expandRequestSchema, investigationResponseSchema, sourceProfileSchema } from '@neburyx/contracts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { boxOf, styleOf } from './support/regions.ts';
+import { boxOf, expectBox, styleOf } from './support/regions.ts';
 import { canvasOf, drawing, openSample, openWithDraft, tabTo } from './support/workspace.ts';
 
 const toggle = (page: Page): Locator => page.locator('.table-toggle');
@@ -12,6 +12,33 @@ const bar = (page: Page): Locator => page.getByRole('toolbar', { name: 'Selectio
 const scope = (page: Page): Locator => page.getByRole('group', { name: 'Graph scope' });
 const css = async (target: Locator, property: string): Promise<string | undefined> => (await styleOf(target, [property]))[property];
 const pick = (row: Locator): Locator => row.locator('[data-column="1"]');
+const copyBox = (page: Page): Locator => page.locator('.copy-result');
+
+/** The result box as the frames draw it: 380 by 32, its words 14 in and 7.5 down, in Inter 12 on 17. */
+async function expectBoxLook(page: Page, tone: { readonly background: string; readonly color: string }): Promise<void> {
+  await expectBox('the result box', copyBox(page), { width: 380, height: 32 });
+  expect(await styleOf(copyBox(page), ['background-color', 'color', 'font-size', 'line-height', 'border-radius', 'box-shadow', 'padding-left', 'padding-top'])).toEqual({
+    'background-color': tone.background,
+    color: tone.color,
+    'font-size': '12px',
+    'line-height': '17px',
+    'border-radius': '6px',
+    'box-shadow': 'rgba(38, 49, 73, 0.12) 0px 4px 14px 0px',
+    'padding-left': '14px',
+    'padding-top': '7.5px',
+  });
+  expect(await css(copyBox(page), 'font-family')).toBe(await css(page.locator('body'), 'font-family'));
+}
+
+/** 8 under the bar's outer edge and centred on it, once the bar has found its place. */
+async function expectUnderBar(page: Page): Promise<void> {
+  await expect
+    .poll(async () => {
+      const [box, above] = [await boxOf(copyBox(page)), await boxOf(bar(page))];
+      return { gap: Math.round(box.y - above.y - above.height), centred: Math.abs(box.x + box.width / 2 - (above.x + above.width / 2)) <= 0.5 };
+    })
+    .toEqual({ gap: 8, centred: true });
+}
 
 const reads = (page: Page): Promise<string[]> => menu(page).locator('[role="menuitem"], [role="separator"]').evaluateAll((parts) => parts.map((part) => (part.getAttribute('role') === 'separator' ? '—' : (part.textContent ?? ''))));
 
@@ -367,14 +394,16 @@ test.describe('the actions of a table row', () => {
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).not.toBe(one);
     expect((await page.evaluate(() => navigator.clipboard.readText())).split('\n')).toHaveLength(3);
-    await expect(drawer(page).getByRole('status').first()).toContainText('Copied 3 IDs');
+    await expect(copyBox(page)).toHaveText('Copied 3 IDs');
+    // the box takes no focus: it stays in the table, where the menu was
+    await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.table-drawer') !== null)).toBe(true);
     await page.keyboard.press('p');
     await expect(bar(page).getByRole('button', { name: 'Unpin' })).toBeVisible();
     await page.keyboard.press('Delete');
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '0');
   });
 
-  test('says on the bar, in its own words and inside the window, that a refused copy copied nothing', async ({ page }) => {
+  test('says under the bar, in a red box of the frames’ size, that a refused copy copied nothing', async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } });
     });
@@ -382,17 +411,44 @@ test.describe('the actions of a table row', () => {
     await pick(dataRows(page).nth(0)).click();
     await pick(dataRows(page).nth(1)).click({ modifiers: ['Shift'] });
     await bar(page).getByRole('button', { name: 'Copy IDs' }).click();
-    const said = bar(page).getByRole('alert');
-    await expect(said).toHaveText('Could not copy. Nothing was copied.');
-    expect(await css(said, 'font-family')).toBe(await css(bar(page), 'font-family'));
-    // one line, inside the bar, and the bar inside the window, once the bar has found its place at its new width
+    await expect(page.locator('.copy-announcement[role="alert"]')).toHaveText('Could not copy. Nothing was copied.');
+    await expect(copyBox(page)).toHaveText('Could not copy. Nothing was copied.');
+    await expectBoxLook(page, { background: 'rgb(253, 238, 238)', color: 'rgb(184, 38, 38)' });
+    await expectUnderBar(page);
+    await pick(dataRows(page).nth(2)).click({ modifiers: ['Shift'] });
+    await expect(copyBox(page)).toHaveCount(0);
+  });
+
+  test('says under the bar, in a green box, how many IDs it copied, and takes the box away after 4 seconds', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openAccounts(page);
+    await pick(dataRows(page).nth(0)).click();
+    await pick(dataRows(page).nth(1)).click({ modifiers: ['Shift'] });
+    await page.clock.install();
+    await bar(page).getByRole('button', { name: 'Copy IDs' }).click();
+    await expect(copyBox(page)).toHaveText('Copied 2 IDs');
+    await expectBoxLook(page, { background: 'rgb(234, 245, 238)', color: 'rgb(41, 92, 61)' });
+    await expectUnderBar(page);
+    await page.clock.runFor(4000);
+    await expect(copyBox(page)).toHaveCount(0);
+  });
+
+  test('stands the box where the bar would when one row is copied from its menu', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openAccounts(page);
+    await pick(dataRows(page).nth(0)).click({ button: 'right' });
+    await item(page, /^Copy ID/).click();
+    await expect(bar(page)).toHaveCount(0);
+    await expect(copyBox(page)).toHaveText('Copied 1 ID');
+    await expectBoxLook(page, { background: 'rgb(234, 245, 238)', color: 'rgb(41, 92, 61)' });
+    // centred on the canvas, at the bar's height or clear below the scope lines, over neither them nor the tool strip
     await expect
       .poll(async () => {
-        const [words, around] = [await boxOf(said), await boxOf(bar(page))];
-        const width = page.viewportSize()?.width ?? 0;
-        return words.height < around.height && words.x + words.width <= around.x + around.width && around.x >= 0 && around.x + around.width <= width;
+        const [box, canvas, lines, tools] = await Promise.all([boxOf(copyBox(page)), boxOf(page.locator('.canvas-region')), boxOf(scope(page)), boxOf(page.locator('.region-tool-strip'))]);
+        const apart = (other: typeof box): boolean => box.x >= other.x + other.width || other.x >= box.x + box.width || box.y >= other.y + other.height || other.y >= box.y + box.height;
+        return { centred: Math.abs(box.x + box.width / 2 - (canvas.x + canvas.width / 2)) <= 1, top: box.y - canvas.y, clear: apart(lines) && apart(tools) };
       })
-      .toBe(true);
+      .toEqual({ centred: true, top: 22, clear: true });
   });
 
   test('draws the menus at the size of their frames', async ({ page }) => {

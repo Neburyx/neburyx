@@ -970,31 +970,63 @@
   margin: calc(var(--space-6) * -1);
 }
 
-.selection-status {
-  padding-left: var(--space-8);
-  color: var(--color-workspace-muted);
-}
-
-/* a refused copy is a sentence, set as the bar's own text rather than as an alert's code */
-.selection-status[role='alert'] {
-  font-family: var(--font-family);
-}
-
-.selection-refusal {
+.selection-refusal,
+.selection-bar > .copy-result {
   position: absolute;
   /* 8 under the bar's outer edge, and 100% stops inside its border */
   top: calc(100% + var(--space-8) + var(--border-width));
   left: 50%;
+  transform: translateX(-50%);
+}
+
+.selection-refusal,
+.copy-result {
   box-sizing: border-box;
   width: var(--selection-refusal-width);
   min-height: var(--selection-refusal-height);
   padding: var(--selection-refusal-pad) var(--space-14);
   border-radius: var(--radius);
+  line-height: var(--table-line-height);
+}
+
+.selection-refusal {
   background: var(--color-caution-surface);
   box-shadow: var(--selection-refusal-shadow);
   color: var(--color-caution-text);
-  line-height: var(--table-line-height);
-  transform: translateX(-50%);
+}
+
+.copy-result {
+  box-shadow: var(--copy-result-shadow);
+  font-size: var(--font-size-small);
+}
+
+.copy-result[data-tone='success'] {
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
+}
+
+.copy-result[data-tone='neutral'] {
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral-text);
+}
+
+.copy-result[data-tone='refused'] {
+  background: var(--color-failure-surface);
+  color: var(--color-danger-action);
+}
+
+/* with no bar, the result stands where the bar would, by the bar's own placing */
+.copy-result-alone {
+  position: absolute;
+  top: var(--selection-bar-place-top, var(--selection-bar-top));
+  left: var(--selection-bar-place-left, 50%);
+  width: max-content;
+  max-width: var(--selection-bar-place-max, calc(100% - var(--space-32)));
+  transform: translateX(var(--selection-bar-place-shift, -50%));
+}
+
+.copy-result-alone > .copy-result {
+  max-width: 100%;
 }
 
 .menu-name-tip {

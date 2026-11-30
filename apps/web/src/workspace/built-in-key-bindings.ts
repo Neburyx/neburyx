@@ -10,7 +10,7 @@ import { lineSelected } from '../groups/group-words.js';
 import { drawnKeys } from '../state/loaded-graph.js';
 import { isEdgeKey } from '../state/keys.js';
 import type { PointerTool } from '../state/presentation-state.js';
-import { copySelectionIds, copyStatusText } from './copy-selection-ids.js';
+import { copySelectionIds } from './copy-selection-ids.js';
 import { KEY_SCOPE_ATTRIBUTE } from './key-binding-handler.js';
 import type { KeyBindingRegistry, KeyContext } from './key-binding-registry.js';
 
@@ -202,11 +202,7 @@ export function registerBuiltInKeyBindings(registry: KeyBindingRegistry, schedul
       order: 30,
       scope: 'workspace',
       when: ({ state, event }) => state.presentation.view.getState().openMenu === undefined && (window.getSelection()?.toString() ?? '') === '' && onItems(event?.target) && selectedItems(state).length > 0,
-      run: ({ state, profile }) => {
-        void copySelectionIds(state, selectedItems(state), profile).then((status) => {
-          if (status !== undefined) state.presentation.announceMove(copyStatusText(status));
-        });
-      },
+      run: ({ state, profile }) => void copySelectionIds(state, selectedItems(state), profile),
     }),
     registry.register({
       id: 'shortcuts',

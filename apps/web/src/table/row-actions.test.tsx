@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../api/client.js';
+import type { ClientState } from '../state/client-state.js';
 import { placeholderEdge, placeholderNode } from '../draft/unmapped.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import type { Platform } from '../workspace/key-spec.js';
@@ -34,6 +35,14 @@ const choose = async (name: RegExp): Promise<void> => {
   await frames();
 };
 const barButton = (name: string): HTMLElement => within(screen.getByRole('toolbar', { name: 'Selection actions' })).getByRole('button', { name });
+
+/** What a copy says politely and as an alert, and what the box draws. */
+const told = (state: ClientState): { status: string; alert: string; drawn: string } => ({
+  status: state.presentation.view.getState().moveNote?.text ?? '',
+  alert: document.querySelector('.copy-announcement')?.textContent ?? '',
+  drawn: document.querySelector('.copy-result')?.textContent ?? '',
+});
+const SILENT = { status: '', alert: '', drawn: '' };
 
 const written = (): string[] => {
   const texts: string[] = [];
@@ -359,46 +368,92 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       await choose(name);
       expect(screen.queryByRole('menu')).toBeNull();
       expect(texts).toEqual([text]);
-      expect(within(region()).getAllByRole('status')[0]?.textContent?.trim()).toBe(said);
+      expect(told(state)).toEqual({ status: said, alert: '', drawn: said });
     });
 
     describe.each([
       ['has no clipboard', undefined],
       ['refuses the write', { writeText: async () => Promise.reject(new Error('denied')) }],
     ])('when the browser %s', (_, clipboard) => {
-      const refused = 'Could not copy. Nothing was copied.';
+      const refused = { status: '', alert: 'Could not copy. Nothing was copied.', drawn: 'Could not copy. Nothing was copied.' };
       beforeEach(() => void vi.stubGlobal('navigator', { ...navigator, clipboard }));
 
-      it('says in the table that nothing was copied from a row menu', async () => {
-        await workspace(pack);
+      it('says that nothing was copied from a row menu, with one row and no bar', async () => {
+        const { state } = await workspace(pack);
         await menuAt(0);
         await choose(/^Copy ID/);
-        expect(within(region()).getAllByRole('status')[0]?.textContent?.trim()).toBe(refused);
+        expect(screen.queryByRole('toolbar', { name: 'Selection actions' })).toBeNull();
+        expect(told(state)).toEqual(refused);
       });
 
-      it('says it as an alert in the selection’s bar, and keeps the selection', async () => {
+      it('says it under the selection’s bar, and keeps the selection', async () => {
         const { state, keys } = await workspace(pack);
         press(state, (current) => current.presentation.select([keys[0] ?? '', keys[1] ?? '']));
         await frames();
         fireEvent.click(barButton('Copy IDs'));
         await frames();
-        expect(within(screen.getByRole('toolbar', { name: 'Selection actions' })).getByRole('alert').textContent).toBe(refused);
+        expect(told(state)).toEqual(refused);
+        expect(screen.getByRole('toolbar', { name: 'Selection actions' }).querySelector('.copy-result')).not.toBeNull();
         expect(state.presentation.view.getState().selection.size).toBe(2);
       });
 
-      it('announces it after the copy key', async () => {
+      it('says it after the copy key', async () => {
         const { state, keys } = await workspace(pack);
         press(state, (current) => current.presentation.select([keys[0] ?? '']));
         act(() => row(0).focus());
         fireEvent.keyDown(row(0), { key: 'c', metaKey: true });
         await frames();
-        expect(state.presentation.view.getState().moveNote?.text).toBe(refused);
+        expect(told(state)).toEqual(refused);
+        expect(document.activeElement).toBe(row(0));
       });
+    });
+
+    it.each([
+      ['one row, with no bar to hang under', [], 'copy-result-alone', 'Copied 1 ID'],
+      ['several rows, under the bar', [0, 1], 'selection-bar', 'Copied 2 IDs'],
+    ])('shows the green box for %s, for 4 seconds', async (_, chosen, holder, text) => {
+      written();
+      const { state, keys } = await workspace(pack);
+      press(state, (current) => current.presentation.select(chosen.map((at) => keys[at] ?? '')));
+      await menuAt(0);
+      await choose(/^Copy ID/);
+      const box = (): HTMLElement | null => document.querySelector('.copy-result');
+      expect([box()?.textContent, box()?.dataset.tone, box()?.parentElement?.classList.contains(holder)]).toEqual([text, 'success', true]);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(4000)));
+      expect(box()).toBeNull();
+    });
+
+    it('says in a grey box that there was no ID to copy', async () => {
+      written();
+      const given = packOf(pack);
+      const [a, b] = [packNode('a', given.types[0].type), packNode('b', given.types[1].type)];
+      const link = packEdge('rolled', a, b);
+      const rolled = { ...link, ref: { sourceId: link.ref.sourceId, aggregate: { type: link.type, from: link.from, to: link.to } } };
+      const { state } = await tableWorkspace(given, [a, b], [rolled], {}, 'mac', true);
+      open();
+      press(state, (current) => current.presentation.select([edgeKey(rolled.ref)]));
+      tab(/^Relationships/);
+      await frames();
+      act(() => row(0).focus());
+      fireEvent.keyDown(row(0), { key: 'c', metaKey: true });
+      await frames();
+      expect([document.querySelector('.copy-result')?.textContent, document.querySelector<HTMLElement>('.copy-result')?.dataset.tone]).toEqual(['No IDs to copy', 'neutral']);
+      expect(told(state).alert).toBe('');
+    });
+
+    it('says a copy once: not in the table’s own announcements, nor the canvas’s', async () => {
+      written();
+      const { state } = await workspace(pack);
+      await menuAt(0);
+      await choose(/^Copy ID/);
+      expect(screen.getAllByRole('status').filter((status) => status.textContent?.includes('Copied'))).toHaveLength(1);
+      expect(document.querySelector('.copy-announcement')).toBeNull();
+      expect(state.presentation.view.getState().moveNote?.text).toBe('Copied 1 ID');
     });
 
     it('copies a relationship’s ID from its row', async () => {
       const texts = written();
-      await workspace(pack);
+      const { state } = await workspace(pack);
       tab(/^Relationships/);
       await menuAt(1);
       await choose(/^Copy ID/);
@@ -418,18 +473,17 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
         },
       };
     };
-    const said = (): string | undefined => within(region()).getAllByRole('status')[0]?.textContent?.trim();
 
     it('is not told over the result of a later one from a row menu', async () => {
       const clipboard = held();
-      await workspace(pack);
+      const { state } = await workspace(pack);
       for (const at of [0, 1]) {
         await menuAt(at);
         await choose(/^Copy ID/);
       }
       await clipboard.settle(1, true);
       await clipboard.settle(0, false);
-      expect(said()).toBe('Copied 1 ID');
+      expect(told(state).drawn).toBe('Copied 1 ID');
     });
 
     it('is not told over the result of a later one from the copy key', async () => {
@@ -440,7 +494,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       for (let press_ = 0; press_ < 2; press_ += 1) fireEvent.keyDown(row(0), { key: 'c', metaKey: true });
       await clipboard.settle(1, true);
       await clipboard.settle(0, false);
-      expect(state.presentation.view.getState().moveNote?.text).toBe('Copied 1 ID');
+      expect(told(state).drawn).toBe('Copied 1 ID');
     });
 
     it('is not told after the source changed and changed back', async () => {
@@ -452,7 +506,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       press(state, (current) => current.bindSource('b'));
       press(state, (current) => current.bindSource('a'));
       await clipboard.settle(0, true);
-      expect(state.presentation.view.getState().moveNote).toBeUndefined();
+      expect(told(state)).toEqual(SILENT);
     });
 
     it('is not told once another investigation is shown', async () => {
@@ -463,7 +517,7 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       fireEvent.keyDown(row(0), { key: 'c', metaKey: true });
       press(state, (current) => current.bindSource('b'));
       await clipboard.settle(0, true);
-      expect(state.presentation.view.getState().moveNote).toBeUndefined();
+      expect(told(state)).toEqual(SILENT);
     });
   });
 

@@ -120,7 +120,6 @@ export function useTableDrill({ ready, tab, rows, links, drawer, scroller, showR
       });
     },
     relationship: (item) => links.find((row) => row.key === item),
-    say: (sentence) => announcer.current?.step(sentence),
     name(item) {
       const link = links.find((row) => row.key === item);
       return link === undefined ? nameOf(item) : relationshipName(link);

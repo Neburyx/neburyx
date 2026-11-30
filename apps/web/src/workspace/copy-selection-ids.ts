@@ -1,5 +1,6 @@
 import type { SourceProfile } from '@neburyx/contracts';
 import type { ClientState } from '../state/client-state.js';
+import { createStore, type Store } from '../state/store.js';
 import { copyText, COPY_REFUSED_SENTENCE } from './clipboard.js';
 import { idsOfSelection } from './copy-ids.js';
 import { formatNumber } from './scope-text.js';
@@ -24,32 +25,67 @@ export const copyStatusText = (status: CopyStatus): string => {
   }
 };
 
-/** What makes an answer late: a later copy, or the investigation or source changing meanwhile, even if it changes back. */
-const generations = new WeakMap<ClientState, { current: number }>();
+/** The result of a copy, shown until the selection it was asked for changes. */
+export interface CopyResult {
+  readonly status: CopyStatus;
+  readonly selection: ReadonlySet<string>;
+  /** Tells one result from the next with the same words. */
+  readonly serial: number;
+}
 
-function generationOf(state: ClientState): { current: number } {
-  const known = generations.get(state);
+/** How long a result that is not a refusal stays. A refusal stays until the selection changes or a later copy answers. */
+const COPY_RESULT_MS = 4000;
+
+type CopyResults = Store<{ readonly result: CopyResult | undefined }>;
+
+interface Copies {
+  readonly results: CopyResults;
+  /** What makes an answer late: a later copy, or the investigation or source changing meanwhile, even if it changes back. */
+  generation: number;
+}
+
+const copies = new WeakMap<ClientState, Copies>();
+
+function copiesOf(state: ClientState): Copies {
+  const known = copies.get(state);
   if (known !== undefined) return known;
-  const generation = { current: 0 };
-  generations.set(state, generation);
+  const made: Copies = { results: createStore<{ readonly result: CopyResult | undefined }>({ result: undefined }), generation: 0 };
+  copies.set(state, made);
   let { id, sourceId } = state.investigation.getState();
   state.investigation.subscribe(() => {
     const now = state.investigation.getState();
     if (now.id === id && now.sourceId === sourceId) return;
     ({ id, sourceId } = now);
-    generation.current += 1;
+    made.generation += 1;
+    made.results.setState({ result: undefined });
   });
-  return generation;
+  return made;
+}
+
+export const copyResultStore = (state: ClientState): CopyResults => copiesOf(state).results;
+
+/** Takes the shown result away, as another message takes its place. */
+export function dismissCopyResult(state: ClientState): void {
+  const { results } = copiesOf(state);
+  if (results.getState().result !== undefined) results.setState({ result: undefined });
 }
 
 /**
- * Puts the stable IDs of the drawn items on the clipboard, one to a line, and says what came of it. Answers nothing when a later copy was asked or another investigation or source was shown meanwhile, so an old result is never told over a newer one.
+ * Puts the stable IDs of the drawn items on the clipboard, one to a line, and shows what came of it. Shows nothing when a later copy was asked or another investigation or source was shown meanwhile, so an old result is never told over a newer one.
  */
-export async function copySelectionIds(state: ClientState, keys: readonly string[], profile: SourceProfile | undefined): Promise<CopyStatus | undefined> {
-  const generation = generationOf(state);
-  const asked = (generation.current += 1);
+export async function copySelectionIds(state: ClientState, keys: readonly string[], profile: SourceProfile | undefined): Promise<void> {
+  const held = copiesOf(state);
+  const asked = (held.generation += 1);
+  const { selection } = state.presentation.view.getState();
   const status = await write(idsOfSelection(state.visibleGraph(), new Set(keys), profile, state.mask.getState()));
-  return generation.current === asked ? status : undefined;
+  if (held.generation !== asked) return;
+  const result: CopyResult = { status, selection, serial: asked };
+  held.results.setState({ result });
+  if (status.kind === 'failed') return;
+  if (state.presentation.view.getState().selection === selection) state.presentation.announceMove(copyStatusText(status));
+  setTimeout(() => {
+    if (held.results.getState().result === result) held.results.setState({ result: undefined });
+  }, COPY_RESULT_MS);
 }
 
 async function write({ ids, withoutId }: ReturnType<typeof idsOfSelection>): Promise<CopyStatus> {
