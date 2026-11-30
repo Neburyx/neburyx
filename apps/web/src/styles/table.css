@@ -945,3 +945,70 @@
   outline: var(--border-width-thick) solid var(--color-accent);
   outline-offset: var(--border-width-thick);
 }
+
+/* a group row: its one cell spans the drawer's visible width and stays in place while the drawer scrolls sideways */
+.table-rows .table-group-row {
+  display: block;
+  padding: 0;
+  background: var(--table-group-surface);
+}
+
+.table-rows .table-group-row:hover {
+  background: var(--color-neutral-surface);
+}
+
+.table-group {
+  position: sticky;
+  left: 0;
+  display: grid;
+  grid-template-columns: var(--table-group-mark-width) minmax(0, var(--table-group-head-width)) minmax(0, 1fr);
+  align-items: start;
+  box-sizing: border-box;
+  width: var(--table-view-width, 100%);
+  /* over the row's divider too, so its ring stands 2 px inside the whole row */
+  height: calc(100% + var(--border-width));
+  padding: calc((var(--table-row-height) - var(--table-line-height)) / 2) var(--space-16) 0;
+  border-radius: var(--table-chip-radius);
+  line-height: var(--table-line-height);
+  white-space: nowrap;
+}
+
+.table-group-row:focus-visible > .table-group {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
+.table-group-mark {
+  color: var(--color-workspace-muted);
+}
+
+.table-group-head {
+  display: flex;
+  gap: var(--table-group-count-gap);
+  min-width: 0;
+}
+
+.table-group-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+}
+
+.table-group-name[data-blank] {
+  color: var(--table-group-count);
+}
+
+.table-group-count {
+  flex: none;
+  color: var(--table-group-count);
+}
+
+.table-group-lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-left: var(--space-16);
+  color: var(--color-workspace-muted);
+}

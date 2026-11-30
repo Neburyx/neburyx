@@ -514,3 +514,151 @@ input[type='checkbox'].table-filter-check:focus-visible {
 .table-no-match .table-empty-hint {
   margin-top: var(--table-no-match-hint-gap);
 }
+
+/* Group by, between Clear all and Search, and its menu opening upward over the canvas */
+.table-group-by {
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  width: var(--table-group-by-width);
+  height: var(--table-search-height);
+  /* after Clear all's 1 px either side, 16 px from its words */
+  margin-left: calc(var(--space-16) - var(--border-width));
+  padding: 0 calc(var(--space-12) - var(--border-width));
+  border: var(--border-width) solid var(--table-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-workspace-muted);
+  font: inherit;
+  line-height: var(--table-line-height);
+  cursor: pointer;
+}
+
+.table-controls > .table-group-by:first-child {
+  margin-left: 0;
+}
+
+.table-controls-row .table-group-by {
+  width: var(--table-group-by-narrow-width);
+}
+
+.table-group-by + .table-search {
+  margin-left: var(--space-16);
+}
+
+.table-group-by[data-active] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-surface);
+  color: var(--color-accent);
+}
+
+/* a focused control shows a 2 px accent border, its own 1 px border and an outline inside it, so the words do not move */
+.table-group-by:focus-visible {
+  border-color: var(--color-accent);
+  outline: var(--border-width) solid var(--color-accent);
+  outline-offset: calc(-2 * var(--border-width));
+}
+
+.table-group-by-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-group-by-mark {
+  flex: none;
+  margin-left: var(--table-group-by-mark-gap);
+}
+
+.table-group-menu {
+  position: absolute;
+  z-index: var(--layer-menu);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: var(--table-group-menu-width);
+  overflow: hidden;
+  border: var(--border-width) solid var(--color-workspace-border);
+  border-radius: var(--table-group-menu-radius);
+  background: var(--color-surface);
+  box-shadow: var(--table-group-menu-shadow);
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+  line-height: var(--table-line-height);
+}
+
+.table-group-menu-title {
+  flex: none;
+  margin: 0;
+  padding: var(--table-group-menu-title-top) var(--space-12) 0 calc(var(--space-12) - var(--border-width));
+  font-weight: var(--font-weight-semibold);
+}
+
+.table-group-menu-options {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-top: var(--table-group-menu-title-gap);
+  padding: 0 calc(var(--table-group-menu-inset) - var(--border-width)) var(--table-group-menu-inset);
+  overflow-y: auto;
+}
+
+.table-group-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--table-group-option-height);
+  padding: 0 var(--table-group-option-end) 0 var(--table-group-menu-inset);
+  border-radius: var(--table-chip-radius);
+  font-size: var(--font-size-body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.table-group-option:hover {
+  background: var(--color-neutral-surface);
+}
+
+.table-group-option[aria-checked='true'] {
+  background: var(--color-accent-surface);
+  color: var(--color-accent);
+}
+
+.table-group-option:focus-visible {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
+.table-group-option-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table-group-option[data-key] .table-group-option-name {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+}
+
+.table-group-option-unit {
+  flex: none;
+  color: var(--table-group-count);
+  white-space: pre;
+}
+
+.table-group-option-mark {
+  position: absolute;
+  left: var(--table-group-option-mark);
+  font-size: var(--font-size-small);
+}
+
+.table-group-menu-note {
+  flex: none;
+  margin: 0;
+  padding: var(--table-group-menu-note-top) var(--space-12) var(--table-group-menu-note-bottom) calc(var(--space-12) - var(--border-width));
+  border-top: var(--border-width) solid var(--color-workspace-border);
+  color: var(--table-group-count);
+  font-size: var(--table-group-menu-note-size);
+  line-height: var(--table-group-menu-note-line);
+}

@@ -25,7 +25,7 @@ export function carriedRows<Row>(groups: readonly RowGroup<Row>[], folded: Reado
 /** The tree grid's numbering: the headings are row 1, so a line's `aria-rowindex` is its place plus 2, and `aria-rowcount` is the lines plus the headings. */
 export const treeRowCount = (entries: readonly unknown[]): number => entries.length + 1;
 export const treeRowIndex = (place: number): number => place + 2;
-export const treeLevel = (entry: TreeEntry<unknown>): 1 | 2 => (entry.kind === 'group' ? 1 : 2);
+export const treeLevel = (entry: { readonly kind: TreeEntry<unknown>['kind'] }): 1 | 2 => (entry.kind === 'group' ? 1 : 2);
 
 /** A group row is one line high, and a line more for each further line of its summaries; a data row is one line. */
 const GROUP_LINE_STEP = 17;

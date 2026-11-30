@@ -9,7 +9,8 @@ export const HEADING_ROW = -1;
 interface Bounds {
   readonly rows: number;
   readonly columns: number;
-  readonly page: number;
+  /** The row a page key moves to from a row, down or up. */
+  readonly page: (row: number, down: boolean) => number;
 }
 
 const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
@@ -30,9 +31,10 @@ export function nextSpot(spot: Spot, key: string, bounds: Bounds): Spot | undefi
     case 'ArrowUp':
       return spot.row <= 0 ? vertical(spot, HEADING_ROW) : vertical(spot, spot.row - 1);
     case 'PageDown':
-      return bounds.rows === 0 ? spot : down(bounds.page);
+      // from the headings a page reaches as far as from the first row, less the one step to it
+      return bounds.rows === 0 ? spot : vertical(spot, clamp(heading ? bounds.page(0, true) - 1 : bounds.page(spot.row, true), 0, last));
     case 'PageUp':
-      return bounds.rows === 0 ? spot : vertical(spot, clamp(spot.row - bounds.page, 0, last));
+      return bounds.rows === 0 ? spot : vertical(spot, clamp(heading ? 0 : bounds.page(spot.row, false), 0, last));
     case 'Home':
       return bounds.rows === 0 ? spot : vertical(spot, 0);
     case 'End':

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { GraphEdge, GraphNode } from '@neburyx/contracts';
 import type { ClientState } from '../state/client-state.js';
 import { elementKey } from '../state/keys.js';
-import { COMPACT_ROW_HEIGHT, ROW_HEIGHT, scrollShowing, UNMEASURED_HEIGHT } from './row-window.js';
+import { COMPACT_ROW_HEIGHT, evenLayout, ROW_HEIGHT, scrollShowing, UNMEASURED_HEIGHT } from './row-window.js';
 import { PACKS, packEdge, packNode, packOf } from './table-kit.js';
 import { open, rowTitles, settle, tableWorkspace } from './table-workspace-kit.js';
 
@@ -92,7 +92,7 @@ describe.each(PACKS)('a sort as the rows change over the %s pack', (name) => {
     // descending, e05 stands 35th
     act(() => state.presentation.select([elementKey(many[5]?.ref ?? five.ref)]));
     await settle();
-    expect(body().scrollTop).toBe(scrollShowing(34, 0, UNMEASURED_HEIGHT, height));
+    expect(body().scrollTop).toBe(scrollShowing(evenLayout(many.length, height), 34, 0, UNMEASURED_HEIGHT));
   });
 
   it('sorts the drilled rows and keeps the sort through entering and leaving the drill', async () => {

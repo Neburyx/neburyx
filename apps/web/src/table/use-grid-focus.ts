@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { HEADING_ROW, nextSpot, type Spot } from './grid-keys.js';
-import { pageRows, scrollShowing } from './row-window.js';
+import { pageFrom, scrollShowing, type RowLayout } from './row-window.js';
 
 interface Held extends Spot {
   /** The item the row is of, so the focus follows it when the rows change. */
@@ -15,7 +15,8 @@ interface Options {
   readonly columns: readonly string[];
   readonly scroller: RefObject<HTMLElement | null>;
   readonly height: number;
-  readonly rowHeight: number;
+  /** Where each line of `keys` stands. */
+  readonly layout: RowLayout;
   /** A row held the focus and no row is left; true when the focus was put elsewhere, outside the grid. */
   readonly onEmptied?: (() => boolean) | undefined;
 }
@@ -53,7 +54,7 @@ function rowAfterGone(key: string, keys: readonly string[], before: readonly str
 /**
  * The one place of the grid the Tab key reaches, and where the arrows move it. The place follows its item when rows change, and goes to the nearest row when the item is gone; if the grid held the focus, it keeps it.
  */
-export function useGridFocus({ keys, columns, scroller, height, rowHeight, onEmptied }: Options) {
+export function useGridFocus({ keys, columns, scroller, height, layout, onEmptied }: Options) {
   const [held, setHeld] = useState<Held>({ row: 0, column: undefined, key: undefined, columnId: undefined });
   const shownBefore = useRef(columns);
   const keysBefore = useRef(keys);
@@ -106,13 +107,13 @@ export function useGridFocus({ keys, columns, scroller, height, rowHeight, onEmp
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const next = nextSpot(spot, event.key, { rows: keys.length, columns: columns.length, page: pageRows(height, rowHeight) });
+    const next = nextSpot(spot, event.key, { rows: keys.length, columns: columns.length, page: (from, down) => pageFrom(layout, from, down, height) });
     if (next === undefined) return;
     event.preventDefault();
     event.stopPropagation();
     moved.current = true;
     const box = scroller.current;
-    if (box !== null && next.row !== HEADING_ROW) box.scrollTop = scrollShowing(next.row, box.scrollTop, height, rowHeight);
+    if (box !== null && next.row !== HEADING_ROW) box.scrollTop = scrollShowing(layout, next.row, box.scrollTop, height);
     setHeld({ ...next, key: keys[next.row], columnId: next.column === undefined ? undefined : columns[next.column] });
   };
 

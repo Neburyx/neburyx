@@ -7,7 +7,7 @@ import { useStoreSelector } from '../state/store.js';
 import { useKeyBindingRegistry } from '../workspace/key-binding-registry.js';
 import { TABLE_COPY } from './copy.js';
 import { RowNoteContext, RowOpenersContext, ShowRowContext } from './row-openers.js';
-import { scrollShowing, UNMEASURED_HEIGHT } from './row-window.js';
+import { scrollShowing, UNMEASURED_HEIGHT, type RowLayout } from './row-window.js';
 import { sameMembers } from './selected-rows.js';
 import { TableCommandsContext } from './table-commands.js';
 import { useShowSelected } from './use-show-selected.js';
@@ -25,13 +25,15 @@ export interface RowMarks {
 /**
  * The rows' view of the one selection. A selection the table did not make brings the first marked row into view, without moving the focus.
  */
-export function useRowSelection(keys: readonly string[], scroller: RefObject<HTMLElement | null>, rowHeight: number): RowMarks {
+export function useRowSelection(keys: readonly string[], scroller: RefObject<HTMLElement | null>, layout: RowLayout): RowMarks {
   const state = useClientState();
   const platform = useKeyBindingRegistry().platform;
   const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
   const listed = useRef(keys);
+  const placed = useRef(layout);
   useLayoutEffect(() => {
     listed.current = keys;
+    placed.current = layout;
   });
   const seen = useRef<ReadonlySet<string>>(undefined);
   const filled = keys.length > 0;
@@ -46,8 +48,8 @@ export function useRowSelection(keys: readonly string[], scroller: RefObject<HTM
     seen.current = selection;
     const box = scroller.current;
     const first = listed.current.findIndex((key) => selection.has(key));
-    if (box !== null && first >= 0) box.scrollTop = scrollShowing(first, box.scrollTop, box.clientHeight || UNMEASURED_HEIGHT, rowHeight);
-  }, [selection, filled, scroller, rowHeight]);
+    if (box !== null && first >= 0) box.scrollTop = scrollShowing(placed.current, first, box.scrollTop, box.clientHeight || UNMEASURED_HEIGHT);
+  }, [selection, filled, scroller]);
 
   const choose = (click: Click): void => {
     // the pointer mode is the canvas's: in the table a click always selects

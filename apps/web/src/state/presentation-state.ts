@@ -71,6 +71,21 @@ type TableNarrowings = Readonly<Record<TableTab, TabNarrowing>>;
 
 const NO_TABLE_NARROWINGS: TableNarrowings = { entities: NO_NARROWING, relationships: NO_NARROWING };
 
+/** What a tab's rows are grouped by: their type (on the Relationships tab, the relationship's type), or a property's value, by the property's column ID. `name` is what the menu called it. */
+export type TableGrouping = { readonly by: 'type'; readonly name: string } | { readonly by: 'property'; readonly column: string; readonly name: string };
+
+/** A tab's grouping and the keys of the groups folded while it holds; a group not named is expanded. */
+export interface TabGrouping {
+  readonly grouping: TableGrouping;
+  readonly folded: ReadonlySet<string>;
+}
+
+type TableGroupings = Readonly<Record<TableTab, TabGrouping | undefined>>;
+
+const NO_TABLE_GROUPINGS: TableGroupings = { entities: undefined, relationships: undefined };
+
+const sameGrouping = (one: TableGrouping, other: TableGrouping): boolean => one.by === other.by && (one.by === 'type' || (other.by === 'property' && one.column === other.column));
+
 /** The Relationships tab narrowed to the relationships of one entity. `name` is the entity's title as last shown, with the mask setting it was read under; `gone` says the entity stopped being shown, and `told` that this was said. */
 export interface TableDrill {
   readonly entity: string;
@@ -231,6 +246,8 @@ export interface PresentationState {
   readonly tableSort: TableSorts;
   /** Not saved with a view or the draft, kept while the drawer is closed, and dropped when another investigation or source takes the place. */
   readonly tableNarrowing: TableNarrowings;
+  /** Not saved with a view or the draft, kept while the drawer is closed, and dropped when another investigation or source takes the place. */
+  readonly tableGrouping: TableGroupings;
   /** The Search panel is open, and which of its tabs was last used. Not saved with a view, and kept when another source is bound. */
   readonly searchOpen: boolean;
   readonly searchTab: SearchTab;
@@ -314,6 +331,7 @@ export const INITIAL_PRESENTATION: PresentationState = {
   tableDrill: undefined,
   tableSort: NO_TABLE_SORTS,
   tableNarrowing: NO_TABLE_NARROWINGS,
+  tableGrouping: NO_TABLE_GROUPINGS,
   searchOpen: false,
   searchTab: 'canvas',
   searchFocus: 0,
@@ -409,6 +427,10 @@ export interface PresentationActions {
   setTableDrill(drill: TableDrill | undefined): void;
   setTableSort(tab: TableTab, sort: TableSort | undefined): void;
   setTableNarrowing(tab: TableTab, narrowing: TabNarrowing): void;
+  /** Groups a tab's rows, every group expanded, or removes its grouping; the grouping it holds already is kept with its folds. */
+  setTableGrouping(tab: TableTab, grouping: TableGrouping | undefined): void;
+  /** Folds or unfolds one group of the tab's grouping. */
+  setTableGroupFolded(tab: TableTab, group: string, folded: boolean): void;
   setSearchOpen(open: boolean): void;
   setSearchTab(tab: SearchTab): void;
   /** Opens the Search panel, or asks an open one to focus its box again. */
@@ -801,6 +823,21 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       if (current[tab] === narrowing) return;
       store.setState({ ...store.getState(), tableNarrowing: { ...current, [tab]: narrowing } });
     },
+    setTableGrouping(tab, grouping) {
+      const current = store.getState().tableGrouping;
+      const held = current[tab];
+      if (grouping === undefined ? held === undefined : held !== undefined && sameGrouping(held.grouping, grouping)) return;
+      store.setState({ ...store.getState(), tableGrouping: { ...current, [tab]: grouping === undefined ? undefined : { grouping, folded: new Set<string>() } } });
+    },
+    setTableGroupFolded(tab, group, folded) {
+      const current = store.getState().tableGrouping;
+      const held = current[tab];
+      if (held === undefined || held.folded.has(group) === folded) return;
+      const next = new Set(held.folded);
+      if (folded) next.add(group);
+      else next.delete(group);
+      store.setState({ ...store.getState(), tableGrouping: { ...current, [tab]: { ...held, folded: next } } });
+    },
     setTableDensity(tableDensity) {
       if (store.getState().tableDensity === tableDensity) return;
       store.setState({ ...store.getState(), tableDensity });
@@ -909,7 +946,7 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       return { layout, layoutDirection, physics, selection, positions, pins, hidden, groups, typeFilter, neighborhoodFocus, focusReturn, viewport };
     },
     restore(snapshot) {
-      store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false, tableDrill: undefined, tableSort: NO_TABLE_SORTS, tableNarrowing: NO_TABLE_NARROWINGS });
+      store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false, tableDrill: undefined, tableSort: NO_TABLE_SORTS, tableNarrowing: NO_TABLE_NARROWINGS, tableGrouping: NO_TABLE_GROUPINGS });
     },
     reset() {
       const { tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, mappedTypes } = store.getState();

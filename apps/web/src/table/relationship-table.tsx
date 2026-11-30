@@ -15,6 +15,7 @@ import { amountCell } from './number-format.js';
 import type { TableSort } from '../state/presentation-state.js';
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { SelectableTable } from './selectable-table.js';
+import type { TableGroups } from './table-lines.js';
 import { relationshipName } from './selected-rows.js';
 import { NameLink } from './table-link.js';
 
@@ -92,8 +93,9 @@ interface RelationshipTableProps {
   readonly onSort: (column: string, name: string) => void;
   readonly funnels: Funnels;
   readonly onEmptied: () => boolean;
+  readonly groups: TableGroups<RelationshipRow> | undefined;
 }
 
-export function RelationshipTable({ rows, columns, label, scroller, shown, compact, sort, onSort, funnels, onEmptied }: RelationshipTableProps) {
-  return <SelectableTable label={label} layout="table-relationships" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} />;
+export function RelationshipTable({ rows, columns, label, scroller, shown, compact, sort, onSort, funnels, onEmptied, groups }: RelationshipTableProps) {
+  return <SelectableTable label={label} layout="table-relationships" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} groups={groups} />;
 }

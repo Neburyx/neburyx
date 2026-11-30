@@ -300,6 +300,11 @@ h1[tabindex='-1']:focus-visible,
   outline: none;
 }
 
+/* a group row draws its ring on its one cell, which stays in view while the drawer scrolls sideways (table.css) */
+.table-group-row:focus-visible {
+  outline: none;
+}
+
 .waiting-line {
   display: flex;
   align-items: center;

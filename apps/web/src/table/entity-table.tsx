@@ -10,6 +10,7 @@ import { withMask, type Column, type ColumnFilterSpec, type Funnels } from './ro
 import { propertyFilter } from './filter-kind.js';
 import { NARROWING_COPY } from './narrowing-copy.js';
 import { SelectableTable } from './selectable-table.js';
+import type { TableGroups } from './table-lines.js';
 import { NameLink } from './table-link.js';
 import { blankKey, instantKey, numberKey, propertySortKind, textKey } from './sort-keys.js';
 import { keyPropertyKey, keyPropertyKinds, propertyCellKey } from './sort-rules.js';
@@ -112,8 +113,9 @@ interface EntityTableProps {
   readonly onSort: (column: string, name: string) => void;
   readonly funnels: Funnels;
   readonly onEmptied: () => boolean;
+  readonly groups: TableGroups<EntityRow> | undefined;
 }
 
-export function EntityTable({ rows, columns, label, scroller, shown, compact, sort, onSort, funnels, onEmptied }: EntityTableProps) {
-  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} />;
+export function EntityTable({ rows, columns, label, scroller, shown, compact, sort, onSort, funnels, onEmptied, groups }: EntityTableProps) {
+  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} groups={groups} />;
 }
