@@ -152,7 +152,7 @@ function shownUnder(shape: Shape, causes: readonly CanvasCause[]): Keys {
 }
 
 /**
- * The scope parts a set of canvas causes leaves, stated by hand per cause and put together by V3's partition of the loaded entities: hidden by hand (Hide, and the entities
+ * The scope parts a set of canvas causes leaves, stated by hand per cause and put together by the scope lines' own split of the loaded entities, in which no entity falls in two parts: hidden by hand (Hide, and the entities
  * Show only these hid), outside focus (not counting those hidden by hand), hidden by filters (not counting either), and shown (the rest). Show only these hides the shown
  * entities it does not keep, so it comes last.
  */
@@ -357,7 +357,7 @@ async function drill(page: Page, shape: Shape, key: string, shown: Keys): Promis
   return { tab: 'Relationships', listed, drawn: listed };
 }
 
-/** V3 after a step: the canvas's keys, every scope part, then the active tab's listed, drawn and carried keys and the count line. */
+/** One set after a step: the canvas's keys, every scope part, then the active tab's listed, drawn and carried keys and the count line. */
 async function expectStep(page: Page, shape: Shape, causes: readonly CanvasCause[], view: View, what: string): Promise<void> {
   const shown = shownUnder(shape, causes);
   // a read again under the mask draws the canvas anew, so its entities are awaited before they are compared

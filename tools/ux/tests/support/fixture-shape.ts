@@ -1,7 +1,7 @@
 import { sourceProfileSchema } from '@neburyx/contracts';
 import { expect, type Page } from '@playwright/test';
 import { countPattern } from '../../src/key-sets.ts';
-import { canvasSet, expectSameKeys, tableSets } from './table-sets.ts';
+import { canvasSet, expectSameKeys, expectWindowAgrees, tableSets } from './table-sets.ts';
 import { openFixture, type FixtureName } from './states.ts';
 import { menuOf } from './workspace.ts';
 
@@ -78,10 +78,18 @@ export async function expectOneSet(page: Page, expected: { readonly entities: re
   const shown = await canvasSet(page);
   expectSameKeys(shown.entities, expected.entities, `${what}: canvas entities`);
   expectSameKeys(shown.relationships, expected.relationships, `${what}: canvas relationships`);
-  await tab(page, 'Entities').click();
-  expectSameKeys((await tableSets(page)).listed, expected.entities, `${what}: the Entities tab`);
-  await tab(page, 'Relationships').click();
-  expectSameKeys((await tableSets(page)).listed, expected.relationships, `${what}: the Relationships tab`);
+  for (const [name, keys] of [['Entities', expected.entities], ['Relationships', expected.relationships]] as const) {
+    await tab(page, name).click();
+    const sets = await tableSets(page);
+    expectSameKeys(sets.listed, keys, `${what}: the ${name} tab, listed`);
+    // with no table narrowing every listed row is a line, and the lines drawn are the window's, which the page's rows must match
+    expectSameKeys(sets.lines, sets.listed, `${what}: the ${name} tab, lines`, true);
+    const { start, end, kept } = sets.window;
+    const inWindow = sets.lines.slice(start, end);
+    expectSameKeys(sets.drawn, kept === undefined ? inWindow : kept < start ? [sets.lines[kept] ?? '', ...inWindow] : [...inWindow, sets.lines[kept] ?? ''], `${what}: the ${name} tab, drawn`, true);
+    expectSameKeys(sets.carried, sets.drawn, `${what}: the ${name} tab, carried against drawn`, true);
+    await expectWindowAgrees(page, sets);
+  }
   await tab(page, 'Entities').click();
   await expect(tab(page, 'Entities')).toHaveText(`Entities ${expected.entities.length}`);
   await expect(tab(page, 'Relationships')).toHaveText(`Relationships ${expected.relationships.length}`);
@@ -89,8 +97,8 @@ export async function expectOneSet(page: Page, expected: { readonly entities: re
   await expect(scope(page).filter({ hasText: / shown/ }).first()).toHaveText(countPattern(expected.entities.length, 'shown'));
 }
 
-export async function opened(page: Page, fixture: FixtureName = 'T1', origin = '', sourceId = 'banking-demo', maskedByPolicy = false): Promise<Shape> {
-  await openFixture(page, fixture, { origin, sourceId, maskedByPolicy });
+export async function opened(page: Page, fixture: FixtureName = 'T1', origin = '', sourceId = 'banking-demo', maskedByPolicy = false, sourceState?: 'repointed' | 'removed'): Promise<Shape> {
+  await openFixture(page, fixture, { origin, sourceId, maskedByPolicy, ...(sourceState === undefined ? {} : { sourceState }) });
   await page.locator('.table-toggle').click();
   return shapeOf(page, origin, sourceId, fixture);
 }
