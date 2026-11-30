@@ -30,10 +30,10 @@ const ENTITIES = [
 ];
 const RELATIONSHIPS = [{ type: 'MADE_FROM', from: 'widget', to: 'gadget', stable_id: 'linkId' }];
 
-const exportMapping = (extra: { readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number } } = {}) => {
+const exportMapping = (extra: { readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number }; readonly derived?: readonly Readonly<Record<string, unknown>>[] } = {}) => {
   const described = <T extends { readonly type: string }>(rows: readonly T[]) => rows.map((row) => (extra.descriptions?.[row.type] === undefined ? row : { ...row, description: extra.descriptions[row.type] }));
   const entities = ENTITIES.map((entity) => (entity.type === 'widget' && extra.widgetMapping !== undefined ? { ...entity, ...extra.widgetMapping } : entity));
-  const source = baseSource({ id: 'demo', ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: described(entities), relationships: described(RELATIONSHIPS.map((row) => (extra.linkMapping === undefined ? row : { ...row, ...extra.linkMapping }))), ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }) });
+  const source = baseSource({ id: 'demo', ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: described(entities), relationships: described(RELATIONSHIPS.map((row) => (extra.linkMapping === undefined ? row : { ...row, ...extra.linkMapping }))), ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }), ...(extra.derived === undefined ? {} : { derived: extra.derived }) });
   const text = extra.retention === undefined ? fileOf(source) : stringify({ sources: [source], retention: extra.retention }, { aliasDuplicateObjects: false, blockQuote: false });
   return parseMapping(text, 'neburyx.yaml');
 };
@@ -43,6 +43,37 @@ export const gadget = (id = 'GT-1') => plainNode(['Gadget'], { gadgetId: id }, `
 const link = (id: string, from = 'W-1', extra: Readonly<Record<string, unknown>> = {}) => ({ r: plainRelationship('MADE_FROM', widget(from), gadget(), { linkId: id, ...extra }, `5:s:${id}`), a: widget(from), b: gadget() });
 export const el = (entityType: string, stableId: string) => ({ sourceId: 'demo', entityType, stableId });
 export const linkRef = (id: string) => ({ sourceId: 'demo', type: 'MADE_FROM', from: 'widget', to: 'gadget', stableId: id });
+export const aggregateRef = (from: string, to = 'GT-1') => ({ sourceId: 'demo', aggregate: { type: 'MADE_FROM', from: el('widget', from), to: el('gadget', to) } });
+export const derivedRef = (ruleId: string, from: string, to: string) => ({ sourceId: 'demo', derived: { ruleId, from: el('widget', from), to: el('widget', to) } });
+
+/** A rule that joins two widgets made from the same gadget. */
+export const SAME_GADGET_RULE = { id: 'same-gadget', from: 'widget', to: 'widget', via: ['MADE_FROM', 'gadget', 'MADE_FROM'], rule_version: 3 };
+
+/** The stable IDs of the two ends a read of one aggregate or one derived relationship was given, in order. */
+export const endIdsOf = (call: ExecuteCall): readonly string[] => {
+  const ends = call.parameters['ends'];
+  return Array.isArray(ends) ? ends.map((end: { readonly stableId: string }) => end.stableId) : [];
+};
+
+/** The row of the aggregate sample read: the widget and the gadget, and one member. */
+export const aggregateSampleRow = (from: string, to: string) => ({ a: widget(from), b: gadget(to), sample: [{ t: { $type: 'dateTime', value: '2026-10-01T08:00:00Z' } }] });
+
+/** The row of the derived support read: the path from one widget to the other through the gadget both are made from. */
+export function sameGadgetChain(from: string, to: string, via = 'GT-1') {
+  const start = widget(from);
+  const middle = gadget(via);
+  const end = widget(to);
+  return {
+    p: {
+      $type: 'path' as const,
+      start,
+      segments: [
+        { relationship: plainRelationship('MADE_FROM', start, middle, { linkId: `${from}-${via}` }, `5:s:${from}-${via}`), end: middle },
+        { relationship: plainRelationship('MADE_FROM', end, middle, { linkId: `${to}-${via}` }, `5:s:${to}-${via}`), end },
+      ],
+    },
+  };
+}
 
 export interface ExportRigOptions {
   /** Keys merged into the widget type of the mapping, such as `display` or `property_display`. */
@@ -64,6 +95,8 @@ export interface ExportRigOptions {
   /** A description for a type of the mapping, by the name of the type. */
   readonly descriptions?: Readonly<Record<string, string>>;
   readonly retention?: { readonly exports_days: number };
+  /** The derived rules of the source in the mapping. */
+  readonly derived?: readonly Readonly<Record<string, unknown>>[];
   readonly deny?: () => boolean;
   /** Receives every log line of the application under test. */
   readonly logLines?: string[];
@@ -99,7 +132,7 @@ const json = { 'content-type': 'application/json' };
 let sequence = 0;
 
 export async function startExportRig(options: ExportRigOptions = {}) {
-  const mapping = exportMapping({ ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }) });
+  const mapping = exportMapping({ ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }), ...(options.derived === undefined ? {} : { derived: options.derived }) });
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has a source');
   const known = (id: string): boolean => (typeof options.widgets === 'function' ? options.widgets(id) : (options.widgets ?? ['W-1', 'W-2']).includes(id));

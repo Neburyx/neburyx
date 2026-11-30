@@ -1,6 +1,9 @@
-import { exportSchema } from '@neburyx/contracts';
+import { AGGREGATE_MEMBERS_SCOPE, aggregateOriginText, derivedOriginText, exportSchema, ORIGIN_WORDS } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
-import { el, exportWebRoot, linkRef, startExportRig, type ExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
+import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
+import { aggregateRef, aggregateSampleRow, derivedRef, el, endIdsOf, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig, type ExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 import { rmSync } from 'node:fs';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -21,6 +24,18 @@ const fileLines = async (rig: ExportRig): Promise<readonly string[]> => {
   const [row] = rig.store.exports.rows;
   const bytes = await rig.files.read(row?.storageKey ?? '');
   return (bytes?.toString('utf8') ?? '').replace(/^﻿/, '').split('\r\n').filter((line) => line.length > 0);
+};
+
+const MEMBERS = 4;
+const OBSERVED = { $type: 'dateTime', value: '2026-10-03T12:00:00Z' };
+
+/** Answers every aggregate with its two ends, one member in the sample and `MEMBERS` in its summary, and every rule-derived relationship with one chain through a gadget. */
+const ruledAnswer = (call: ExecuteCall): ExecuteOutcome | undefined => {
+  const [from = '', to = ''] = endIdsOf(call);
+  if (call.templateId === AGGREGATE_SAMPLE_ID) return { status: 'rows', rows: [aggregateSampleRow(from, to)] };
+  if (call.templateId === AGGREGATE_SUMMARY_ID) return { status: 'rows', rows: [{ members: MEMBERS, first: OBSERVED, last: OBSERVED }] };
+  if (call.templateId === DERIVED_EDGE_SUPPORT_ID) return { status: 'rows', rows: [sameGadgetChain(from, to)] };
+  return undefined;
 };
 
 const reads = (rig: ExportRig): number => rig.executor.calls.filter((call) => call.templateId === 'entity-load-many').length;
@@ -229,6 +244,29 @@ describe('Neighbors (loaded) and Last observed (UTC) in a table export', () => {
     await rig.stop();
   });
 
+  it('takes exactly the limit of supporting stored relationships', async () => {
+    const many = Array.from({ length: 300 }, (_unused, index) => `L-${index}`);
+    const rig = await startExportRig({ ...SUPPORTED, links: many, linkFrom: () => 'W-1' });
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, supported({ supporting: { edges: many.map(linkRef), loaded: [el('gadget', 'GT-1')] } }));
+    expect(response.statusCode).toBe(201);
+    expect((await fileLines(rig)).slice(7)).toEqual(['"Owner W-2",0,', '"Owner W-1",1,"2026-10-05T07:30:00Z"']);
+    expect(rig.events.find((event) => event.action === 'export.create')?.detail).toMatchObject({ export: { rows: 2, entities: 2, relationships: 300 } });
+    await rig.stop();
+  });
+
+  it('takes exactly the limit of supporting aggregates', async () => {
+    const rig = await startExportRig({ ...SUPPORTED, answer: ruledAnswer });
+    const investigation = await rig.open();
+    const aggregates = Array.from({ length: 100 }, (_unused, index) => aggregateRef('W-1', `GT-${index}`));
+    const response = await rig.create(investigation.id, supported({ supporting: { edges: [], aggregates } }));
+    expect(response.statusCode).toBe(201);
+    expect((await fileLines(rig)).slice(7)).toEqual(['"Owner W-2",0,', '"Owner W-1",0,"2026-10-03T12:00:00Z"']);
+    expect(rig.executor.calls.filter((call) => call.templateId === AGGREGATE_SUMMARY_ID)).toHaveLength(100);
+    expect(rig.events.find((event) => event.action === 'export.create')?.detail).toMatchObject({ export: { rows: 2, entities: 2, relationships: 100 } });
+    await rig.stop();
+  });
+
   it.each([
     ['supporting relationships with no computed column', table({ supporting: { edges: [linkRef('L-1')] } })],
     ['an aggregate that touches no listed entity', supported({ supporting: { aggregates: [aggregateOf('W-7')] } })],
@@ -365,6 +403,56 @@ describe('the Relationships tab of a table export', () => {
     expect(response.json().error.details?.reason).toBe(reason);
     expect(rig.store.exports.rows).toHaveLength(0);
     await rig.stop();
+  });
+
+  it('writes a stored, an aggregated and a rule-derived relationship in the order asked, each with the origin the table words and its ends named from the read', async () => {
+    const rig = await startExportRig({ ...RELATED, derived: [SAME_GADGET_RULE], answer: ruledAnswer });
+    const investigation = await rig.open();
+    const rows = [derivedRef('same-gadget', 'W-1', 'W-2'), linkRef('L-1'), aggregateRef('W-2')];
+    const response = await rig.create(investigation.id, relationships({ rows, ends: [el('widget', 'W-1'), el('widget', 'W-2'), el('gadget', 'GT-1')], columns: ['from', 'to', 'origin'] }));
+    expect(response.statusCode).toBe(201);
+    const lines = await fileLines(rig);
+    expect(lines[5]).toBe('"# table: Relationships · 3 rows"');
+    expect(lines[6]).toBe('"From","To","Origin"');
+    expect(lines.slice(7)).toEqual([
+      `"Owner W-1","Owner W-2","${derivedOriginText({ ruleId: 'same-gadget', ruleVersion: 3 })}"`,
+      `"Owner W-1","GT-1","${ORIGIN_WORDS.stored}"`,
+      `"Owner W-2","GT-1","${aggregateOriginText({ value: MEMBERS, quality: 'exact', scope: AGGREGATE_MEMBERS_SCOPE })}"`,
+    ]);
+    expect(rig.events.find((event) => event.action === 'export.create')?.detail).toMatchObject({ export: { tab: 'relationships', rows: 3, entities: 3, relationships: 3 } });
+    await rig.stop();
+  });
+
+  describe('the shared limit of aggregated and rule-derived relationships', () => {
+    const aggregates = (count: number) => Array.from({ length: count }, (_unused, index) => aggregateRef(`W-${index + 1}`));
+    const ruled = (count: number) => Array.from({ length: count }, (_unused, index) => derivedRef('same-gadget', 'W-1', `W-${index + 2}`));
+    const endsOf = (count: number) => [...Array.from({ length: count }, (_unused, index) => el('widget', `W-${index + 1}`)), el('gadget', 'GT-1')];
+    const RULED: ExportRigOptions = { ...RELATED, derived: [SAME_GADGET_RULE], answer: ruledAnswer };
+
+    it('takes exactly 100 of the two kinds together', async () => {
+      const rig = await startExportRig(RULED);
+      const investigation = await rig.open();
+      const response = await rig.create(investigation.id, relationships({ rows: [...aggregates(60), ...ruled(40)], ends: endsOf(60), columns: ['from', 'to', 'origin'] }));
+      expect(response.statusCode).toBe(201);
+      const lines = (await fileLines(rig)).slice(7);
+      expect(lines).toHaveLength(100);
+      expect(lines[0]).toBe(`"Owner W-1","GT-1","${aggregateOriginText({ value: MEMBERS, quality: 'exact', scope: AGGREGATE_MEMBERS_SCOPE })}"`);
+      expect(lines[99]).toBe(`"Owner W-1","Owner W-41","${derivedOriginText({ ruleId: 'same-gadget', ruleVersion: 3 })}"`);
+      await rig.stop();
+    });
+
+    it('refuses 101 of the two kinds together whole, naming the aggregate limit, before any read and with no file', async () => {
+      const rig = await startExportRig(RULED);
+      const investigation = await rig.open();
+      const before = rig.executor.calls.length;
+      const response = await rig.create(investigation.id, relationships({ rows: [...aggregates(61), ...ruled(40)], ends: endsOf(61), columns: ['from', 'to', 'origin'] }));
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-too-large', maxAggregates: 100, exceeded: 'aggregates' } });
+      expect(rig.executor.calls.slice(before).filter((call) => [AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID, DERIVED_EDGE_SUPPORT_ID].includes(call.templateId) || call.templateId.endsWith('-many'))).toEqual([]);
+      expect(rig.store.exports.rows).toHaveLength(0);
+      expect(await rig.files.list()).toEqual([]);
+      await rig.stop();
+    });
   });
 
   it('refuses ends on the Entities tab', async () => {
