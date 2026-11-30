@@ -292,7 +292,7 @@ test.describe('the mask under every table control', () => {
     expect(await drawer(page).locator('.table-group-line').allTextContents()).not.toContainEqual(expect.stringContaining(personal));
   });
 
-  test('summarises a personal number in its group row while the mask is off, by hand: sum 1,380.75, minimum 30, maximum 1,250.5 over 3 of 3; with the mask on the line and its figures are gone, and back when it is off', async ({ page }) => {
+  test('summarises a personal number in its group row while the mask is off, by hand: sum 1,380.75, minimum 30, maximum 1,250.5 over 3 of 3; with the mask on the line and its figures are gone while the read again is held and after it, and back when it is off', async ({ page }) => {
     const shape = await opened(page);
     await withPersonalAmount(page);
     await showColumn(page, PERSONAL_AMOUNT.label);
@@ -300,11 +300,24 @@ test.describe('the mask under every table control', () => {
     const group = shape.labelOf.get(shape.a) ?? shape.a;
     // A1 1250.5, A2 30, A3 100.25
     await expect.poll(() => linesOf(page, group)).toContainEqual(`${AMOUNT_LINE}: sum 1,380.75 · min 30 · max 1,250.5 · 3 of 3 rows have a value`);
-    await maskOn(page, shape);
-    await expect.poll(async () => (await linesOf(page, group)).filter((line) => line.startsWith(PERSONAL_AMOUNT.label))).toEqual([]);
+    const held = await holdOrFail(page, '/v1/graph/read-refs', 'hold');
+    try {
+      await maskOn(page, shape);
+      await expect.poll(held.count).toBeGreaterThan(0);
+      await expect(drawer(page).locator('.table-synced')).toHaveText('Reading again…');
+      // the read again is said as it starts; a summary has no announcement of its own
+      await expect(page.getByRole('status').filter({ hasText: 'Reading again with masking on…' })).toHaveCount(1);
+      // while the read under the mask is held the table draws no group and no summary, so the figures are not shown before it finishes
+      await expect(drawer(page).locator('[data-group]')).toHaveCount(0);
+      const whileHeld = await drawer(page).locator('.table-group-line').allTextContents();
+      expect(whileHeld.filter((line) => line.includes(PERSONAL_AMOUNT.label) || line.includes('1,380.75') || line.includes('1,250.5'))).toEqual([]);
+    } finally {
+      await held.undo();
+    }
+    await expect(drawer(page).locator('.table-synced')).not.toHaveText('Reading again…');
+    // after the read the groups are back, and the column has no line in any of them
+    await expect(drawer(page).locator('[data-group]')).not.toHaveCount(0);
     expect((await drawer(page).locator('.table-group-line').allTextContents()).filter((line) => line.includes(PERSONAL_AMOUNT.label) || line.includes('1,380.75'))).toEqual([]);
-    // the rows are listed again once the read under the mask has answered
-    await expect.poll(async () => (await tableSets(page)).listed.length).toBe(all(shape).entities.length);
     expectSameKeys((await tableSets(page)).listed, all(shape).entities, 'the rows under the mask');
     await page.getByRole('complementary', { name: 'Inspector' }).getByRole('switch', { name: 'Mask sensitive values' }).click();
     await expect.poll(() => linesOf(page, group)).toContainEqual(`${AMOUNT_LINE}: sum 1,380.75 · min 30 · max 1,250.5 · 3 of 3 rows have a value`);
