@@ -288,8 +288,8 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
   const entityTypeCell = useCallback((row: EntityRow) => typeGroupCell(nodesByKey.get(row.key)?.ref.entityType ?? row.typeName, row.typeName), [nodesByKey]);
   const entityGrouping = useTableGrouping({ tab: 'entities', grouping: groupings.entities?.grouping, typeCell: entityTypeCell, reader: entityRead, properties: entityProperties, shown: entityShown, masked: entityListedMasked });
   const relationshipGrouping = useTableGrouping({ tab: 'relationships', grouping: groupings.relationships?.grouping, typeCell: relationshipTypeCell, reader: relationshipRead, properties: relationshipProperties, shown: relationshipShown, masked: relationshipListedMasked });
-  const entityGroups = useTabGroups({ tab: 'entities', rows: orderedRows, grouping: groupings.entities, cellOf: entityGrouping.cellOf, summariesOf: entityGrouping.summariesOf, say: sayGroup });
-  const relationshipGroups = useTabGroups({ tab: 'relationships', rows: orderedLinks, grouping: groupings.relationships, cellOf: relationshipGrouping.cellOf, summariesOf: relationshipGrouping.summariesOf, say: sayGroup });
+  const entityGroups = useTabGroups({ tab: 'entities', rows: orderedRows, grouping: groupings.entities, cellOf: entityGrouping.cellOf, summariesOf: entityGrouping.summariesOf, narrow, say: sayGroup });
+  const relationshipGroups = useTabGroups({ tab: 'relationships', rows: orderedLinks, grouping: groupings.relationships, cellOf: relationshipGrouping.cellOf, summariesOf: relationshipGrouping.summariesOf, narrow, say: sayGroup });
   const groupChoices = tab === 'entities' ? entityGrouping.choices : relationshipGrouping.choices;
   const groupBy = (id: string): void => {
     const choice = groupChoices.find((candidate) => candidate.id === id);

@@ -16,12 +16,13 @@ interface Options<Row> {
   readonly cellOf: ((row: Row) => GroupCell) | undefined;
   /** Each group's summary lines, by its key. */
   readonly summariesOf?: ((groups: readonly RowGroup<Row>[]) => ReadonlyMap<string, readonly string[]>) | undefined;
-  readonly lineCounts?: ReadonlyMap<string, number> | undefined;
+  /** Under 1100 px the summary lines stand under the group's name. */
+  readonly narrow: boolean;
   readonly say: (said: string) => void;
 }
 
 /** A tab's grouping as its table draws it, over the rows its search and filters leave; nothing while its rows are not grouped. */
-export function useTabGroups<Row>({ tab, rows, grouping, cellOf, summariesOf, lineCounts, say }: Options<Row>): TableGroups<Row> | undefined {
+export function useTabGroups<Row>({ tab, rows, grouping, cellOf, summariesOf, narrow, say }: Options<Row>): TableGroups<Row> | undefined {
   const state = useClientState();
   const groups = useMemo(() => (grouping === undefined || cellOf === undefined ? undefined : groupRows(rows, cellOf)), [grouping, rows, cellOf]);
   const summaries = useMemo(() => (groups === undefined || summariesOf === undefined ? NO_SUMMARIES : summariesOf(groups)), [groups, summariesOf]);
@@ -32,11 +33,11 @@ export function useTabGroups<Row>({ tab, rows, grouping, cellOf, summariesOf, li
       groups,
       folded,
       summaries,
-      lineCounts,
+      narrow,
       onFold: (group, fold) => {
         state.presentation.setTableGroupFolded(tab, group.key, fold);
         say(foldedAnnouncement(group.name, fold));
       },
     };
-  }, [groups, folded, summaries, lineCounts, state, tab, say]);
+  }, [groups, folded, summaries, narrow, state, tab, say]);
 }

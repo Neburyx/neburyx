@@ -1,6 +1,7 @@
 import { entryHeight, treeEntries, type TreeEntry } from './group-tree.js';
 import type { RowGroup } from './row-groups.js';
 import { entryLayout, evenLayout, type RowLayout } from './row-window.js';
+import { summaryWidth, wrapSummaries, type Measure } from './group-wrap.js';
 
 /** A tab's grouping as the table draws it. */
 export interface TableGroups<Row> {
@@ -8,8 +9,10 @@ export interface TableGroups<Row> {
   readonly folded: ReadonlySet<string>;
   /** Each group row's summary lines, by the group's key; a group with none takes one line. */
   readonly summaries: ReadonlyMap<string, readonly string[]>;
-  /** How many lines each group row takes, by the group's key, when its summaries wrap; else one for each summary. */
-  readonly lineCounts?: ReadonlyMap<string, number> | undefined;
+  /** Under 1100 px a group row's summary lines stand under its name, on lines of their own. */
+  readonly narrow?: boolean | undefined;
+  /** Each group row's summary lines as drawn, wrapped at " · " to the view's width, by the group's key; else the summaries as they are. */
+  readonly drawn?: ReadonlyMap<string, readonly string[]> | undefined;
   readonly onFold: (group: RowGroup<Row>, folded: boolean) => void;
 }
 
@@ -24,9 +27,20 @@ export interface TableLines<Row> {
   readonly groups: TableGroups<Row> | undefined;
 }
 
-/** How many lines a group row takes: one at least, one for each summary, or as its summaries wrap. */
+/** A group row's summary lines as drawn. */
+export const drawnSummaries = <Row,>(groups: TableGroups<Row>, key: string): readonly string[] => groups.drawn?.get(key) ?? groups.summaries.get(key) ?? [];
+
+/** How many lines a group row takes: its summary lines beside the name, or, under 1100 px, the name's line and the summary lines under it. */
 export function groupLines<Row>(groups: TableGroups<Row>, key: string): number {
-  return Math.max(1, groups.lineCounts?.get(key) ?? groups.summaries.get(key)?.length ?? 1);
+  const lines = drawnSummaries(groups, key).length;
+  return groups.narrow === true ? 1 + lines : Math.max(1, lines);
+}
+
+/** The groups with each group row's summary lines wrapped to the width they may take in a view `viewWidth` wide. */
+export function withDrawnSummaries<Row>(groups: TableGroups<Row>, viewWidth: number, measure: Measure | undefined): TableGroups<Row> {
+  const width = summaryWidth(viewWidth, groups.narrow === true);
+  if (measure === undefined || viewWidth <= 0) return groups;
+  return { ...groups, drawn: new Map([...groups.summaries].map(([key, lines]) => [key, wrapSummaries(lines, width, measure)])) };
 }
 
 /** The lines of a table of `rows`, ungrouped or grouped, with where each stands. */

@@ -662,3 +662,14 @@ input[type='checkbox'].table-filter-check:focus-visible {
   font-size: var(--table-group-menu-note-size);
   line-height: var(--table-group-menu-note-line);
 }
+
+.table-group-menu-options::-webkit-scrollbar {
+  width: var(--table-menu-scrollbar);
+}
+
+.table-group-menu-options::-webkit-scrollbar-thumb {
+  border-right: var(--table-menu-thumb) solid transparent;
+  border-radius: var(--radius-tag);
+  background: var(--table-scrollbar-color);
+  background-clip: padding-box;
+}

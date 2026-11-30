@@ -1012,3 +1012,20 @@
   padding-left: var(--space-16);
   color: var(--color-workspace-muted);
 }
+
+/* under 1100 px a group row's summary lines stand under its name, from x 32 */
+.table-group[data-narrow] {
+  grid-template-columns: var(--table-group-mark-width) minmax(0, 1fr);
+}
+
+.table-group[data-narrow] .table-group-lines {
+  grid-column: 2;
+  padding-left: 0;
+}
+
+/* a cut name's tip stands its own gap from what it names */
+.table-heading-tip.table-cut-tip {
+  max-width: none;
+  margin: 0;
+  white-space: nowrap;
+}

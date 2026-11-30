@@ -11,7 +11,8 @@ import { ShowRowContext } from './row-openers.js';
 import { COMPACT_ROW_HEIGHT, ROW_HEIGHT, rowWindow, scrollShowing, UNMEASURED_HEIGHT, type RowLayout } from './row-window.js';
 import { GROUP_COPY, groupCount } from './group-copy.js';
 import type { RowGroup } from './row-groups.js';
-import { tableLines, type TableGroups, type TableLines } from './table-lines.js';
+import { drawnSummaries, tableLines, type TableGroups, type TableLines } from './table-lines.js';
+import { keyboardFocused, useCutTip } from './cut-tip.js';
 import { treeLevel, treeRowCount, treeRowIndex } from './group-tree.js';
 import { useGridFocus } from './use-grid-focus.js';
 import type { RowMarks } from './use-row-selection.js';
@@ -82,19 +83,21 @@ export interface Funnels {
   readonly onToggle: (column: string) => void;
 }
 
-interface Viewport {
+export interface Viewport {
   readonly scrollTop: number;
   readonly height: number;
   /** The width the scroller shows, which a group row spans while the drawer scrolls sideways. */
   readonly width: number;
 }
 
-function useViewport(scroller: RefObject<HTMLElement | null>): Viewport {
+/** Where the scroller is scrolled to and how much of the table it shows; measured where `measured` is not given. */
+export function useViewport(scroller: RefObject<HTMLElement | null>, measured?: Viewport): Viewport {
   const [view, setView] = useState<Viewport>({ scrollTop: 0, height: UNMEASURED_HEIGHT, width: 0 });
+  const own = measured === undefined;
   // an effect that runs after the commit: the scroller is the table's parent, whose ref is not set yet when a layout effect of the table runs
   useEffect(() => {
     const box = scroller.current;
-    if (box === null) return undefined;
+    if (box === null || !own) return undefined;
     const read = (): void => setView((held) => {
       const height = box.clientHeight || UNMEASURED_HEIGHT;
       const width = box.clientWidth;
@@ -108,8 +111,8 @@ function useViewport(scroller: RefObject<HTMLElement | null>): Viewport {
       box.removeEventListener('scroll', read);
       sizes?.disconnect();
     };
-  }, [scroller]);
-  return view;
+  }, [scroller, own]);
+  return measured ?? view;
 }
 
 /** The columns as they sort: one that holds a masked value offers no sort and says so in its heading. */
@@ -140,16 +143,18 @@ function carriedScroll(before: RowLayout, after: RowLayout, scrollTop: number): 
 interface GroupRowProps<Row> {
   readonly group: RowGroup<Row>;
   readonly expanded: boolean;
+  /** The summary lines as drawn; under 1100 px they stand under the name. */
   readonly summaries: readonly string[];
+  readonly narrow: boolean;
   /** The selected rows inside a folded group. */
   readonly selected: number;
   readonly columns: number;
 }
 
 /** A group row: one cell over the columns with the fold mark, the group's name and count, and its summary lines. */
-function GroupCell<Row>({ group, expanded, summaries, selected, columns }: GroupRowProps<Row>) {
+function GroupCell<Row>({ group, expanded, summaries, narrow, selected, columns }: GroupRowProps<Row>) {
   return (
-    <span role="gridcell" aria-colspan={columns} className="table-group">
+    <span role="gridcell" aria-colspan={columns} className="table-group" data-narrow={narrow ? '' : undefined}>
       <span className="table-group-mark" aria-hidden="true">
         {expanded ? GROUP_COPY.expandedMark : GROUP_COPY.foldedMark}
       </span>
@@ -172,11 +177,11 @@ function GroupCell<Row>({ group, expanded, summaries, selected, columns }: Group
   );
 }
 
-export function RowTable<Row extends { readonly key: string }>({ label, layout: columnsLayout, columns: every, inspect, shown, compact, rows, groups: grouping, lines: given, scroller, marks, sort, onSort, funnels, onEmptied }: TableProps<Row> & { readonly lines?: TableLines<Row> }) {
+export function RowTable<Row extends { readonly key: string }>({ label, layout: columnsLayout, columns: every, inspect, shown, compact, rows, groups: grouping, lines: given, view: measured, scroller, marks, sort, onSort, funnels, onEmptied }: TableProps<Row> & { readonly lines?: TableLines<Row>; readonly view?: Viewport }) {
   const own = useMemo(() => given ?? tableLines(rows, grouping, compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT), [given, rows, grouping, compact]);
   const { lines, keys, layout, groups } = own;
   const columns = [...shown.flatMap((spec) => every.filter((column) => column.id === spec.id)), inspect];
-  const { scrollTop, height, width } = useViewport(scroller);
+  const { scrollTop, height, width } = useViewport(scroller, measured);
   // a group row that is gone hands the focus on: to its first row as the grouping is removed, to the first line as it changes
   const firstRows = useRef<ReadonlyMap<string, string | undefined>>(new Map());
   useLayoutEffect(() => {
@@ -197,16 +202,17 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
       return focus.grid.current?.querySelector<HTMLElement>(`[data-row="${index}"]`) ?? null;
     };
   });
-  // a change of density moves every line, so the scroll is carried over and the focused line kept in view
-  const drawnLayout = useRef({ layout, compact });
+  // a change of density moves every line, as a change of width moves the lines after a group row whose summaries wrap again, so the scroll is carried over and the focused line kept in view
+  const drawnLayout = useRef({ layout, compact, width });
   useLayoutEffect(() => {
     const before = drawnLayout.current;
-    drawnLayout.current = { layout, compact };
+    drawnLayout.current = { layout, compact, width };
     const box = scroller.current;
-    if (before.compact === compact || box === null) return;
+    const moved = before.compact !== compact || (groups !== undefined && before.width !== width && before.layout.total !== layout.total);
+    if (!moved || box === null) return;
     const carried = carriedScroll(before.layout, layout, box.scrollTop);
     box.scrollTop = focus.spot.row >= 0 ? scrollShowing(layout, focus.spot.row, carried, height) : carried;
-  }, [layout, compact, scroller, focus.spot.row, height]);
+  }, [layout, compact, width, groups, scroller, focus.spot.row, height]);
   // the row that holds the focus stays in the document when it is scrolled away, or the focus would be lost with it
   const drawn = Array.from({ length: end - start }, (_, at) => start + at);
   if (focus.spot.row >= end) drawn.push(focus.spot.row);
@@ -255,6 +261,8 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
     step.target.focus({ preventScroll: true });
   };
   const grouped = groups !== undefined;
+  // a group name cut before its count shows in full in a tip
+  const nameTip = useCutTip();
   return (
     <div role={grouped ? 'treegrid' : 'grid'} aria-label={label} aria-multiselectable={marks === undefined ? undefined : true} aria-rowcount={treeRowCount(lines)} aria-colcount={columns.length} className={`table-grid ${columnsLayout}`} data-density={compact ? 'compact' : undefined} style={width > 0 ? ({ ...gridColumns(shown), '--table-view-width': `${width}px` } as CSSProperties) : gridColumns(shown)} ref={focus.grid} onKeyDown={onKeyDown} onBlur={(event) => focus.release(event.relatedTarget)}>
       <div role="rowgroup" className="table-head">
@@ -287,10 +295,15 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
                 onClick={() => fold(group, expanded)}
                 onKeyDown={(event) => onGroupKey(event, group, expanded)}
                 onFocus={(event) => {
-                  if (event.target === event.currentTarget) focus.hold({ row: index, column: undefined });
+                  if (event.target !== event.currentTarget) return;
+                  focus.hold({ row: index, column: undefined });
+                  if (keyboardFocused(event.currentTarget)) nameTip.above(event.currentTarget, event.currentTarget.querySelector('.table-group-name'), group.name);
                 }}
+                onBlur={nameTip.hide}
+                onMouseEnter={(event) => nameTip.above(event.currentTarget, event.currentTarget.querySelector('.table-group-name'), group.name)}
+                onMouseLeave={nameTip.hide}
               >
-                <GroupCell group={group} expanded={expanded} summaries={groups?.summaries.get(line.key) ?? []} selected={marks === undefined ? 0 : group.rows.filter((member) => marks.selection.has(member.key)).length} columns={columns.length} />
+                <GroupCell group={group} expanded={expanded} summaries={groups === undefined ? [] : drawnSummaries(groups, line.key)} narrow={groups?.narrow === true} selected={marks === undefined ? 0 : group.rows.filter((member) => marks.selection.has(member.key)).length} columns={columns.length} />
               </div>
             );
           }
@@ -324,6 +337,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
           );
         })}
       </div>
+      {nameTip.tip}
     </div>
   );
 }

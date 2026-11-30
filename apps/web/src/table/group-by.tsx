@@ -1,6 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { GROUP_COPY, groupByLabel } from './group-copy.js';
+import { keyboardFocused, useCutTip } from './cut-tip.js';
+import { useTextMeasure } from './group-wrap.js';
+
+/** A tip's padding either side, from the frames, so its room beside the menu is known before it is drawn. */
+const TIP_PADDING = 20;
 
 /** One choice of the menu: None, the type, or a property, by the ID the grouping keeps. */
 export interface GroupChoice {
@@ -62,7 +67,19 @@ export function GroupBy({ choices, chosen, onChoose }: Props) {
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
   const active = chosen !== NO_GROUPING;
+  // a cut label shows in full in a tip: the control's above it, an option's beside the menu
+  const tip = useCutTip();
+  const measure = useTextMeasure();
+  const label = groupByLabel(nameOf(choices, chosen));
+  const showControlTip = (control: HTMLElement): void => {
+    if (!open) tip.above(control, control.querySelector('.table-group-by-label'), label);
+  };
+  const showOptionTip = (row: HTMLElement, choice: GroupChoice): void => {
+    const text = choiceName(choice);
+    tip.beside(menu.current, row, row.querySelector('.table-group-option-name'), text, (measure?.(text) ?? 0) + TIP_PADDING);
+  };
   const close = (back: boolean): void => {
+    tip.hide();
     setOpen(false);
     if (back) button.current?.focus();
   };
@@ -133,10 +150,19 @@ export function GroupBy({ choices, chosen, onChoose }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        onClick={() => setOpen((was) => !was)}
+        onClick={() => {
+          tip.hide();
+          setOpen((was) => !was);
+        }}
         onKeyDown={onButtonKey}
+        onMouseEnter={(event) => showControlTip(event.currentTarget)}
+        onMouseLeave={tip.hide}
+        onFocus={(event) => {
+          if (keyboardFocused(event.currentTarget)) showControlTip(event.currentTarget);
+        }}
+        onBlur={tip.hide}
       >
-        <span className="table-group-by-label">{groupByLabel(nameOf(choices, chosen))}</span>
+        <span className="table-group-by-label">{label}</span>
         <span className="table-group-by-mark" aria-hidden="true">
           {GROUP_COPY.expandedMark}
         </span>
@@ -157,6 +183,10 @@ export function GroupBy({ choices, chosen, onChoose }: Props) {
                     className="table-group-option"
                     data-key={choice.key === true ? '' : undefined}
                     onClick={() => choose(choice.id)}
+                    onMouseEnter={(event) => showOptionTip(event.currentTarget, choice)}
+                    onMouseLeave={tip.hide}
+                    onFocus={(event) => showOptionTip(event.currentTarget, choice)}
+                    onBlur={tip.hide}
                     onKeyDown={(event) => {
                       if (event.key !== 'Enter' && event.key !== ' ') return;
                       event.preventDefault();
@@ -179,6 +209,7 @@ export function GroupBy({ choices, chosen, onChoose }: Props) {
             spot.host,
           )
         : null}
+      {tip.tip}
     </>
   );
 }
