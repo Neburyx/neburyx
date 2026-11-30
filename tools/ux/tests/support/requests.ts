@@ -96,5 +96,16 @@ export function expectNoSourceRead(recorded: readonly Recorded[], operation: str
   if (reads.length > 0) throw new Error(`${operation} read the source: ${reads.map((entry) => `${entry.method} ${entry.route}`).join(', ')}`);
 }
 
-/** What two ways of doing one thing must ask alike: each request's method, route, the path's items and the body, in order. */
-export const asked = (recorded: readonly Recorded[]): readonly string[] => recorded.filter((entry) => entry.kind !== 'draft write').map((entry) => `${entry.method} ${entry.path} ${entry.body}`);
+// each start opens an investigation of its own, so its id is not part of what is asked
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+
+/** What two ways of doing one thing must ask alike: each request's method, path with its parameters and body; sorted, since reads sent together may arrive in any order. */
+export const asked = (recorded: readonly Recorded[]): readonly string[] =>
+  recorded
+    .filter((entry) => entry.kind !== 'draft write')
+    .map((entry) => `${entry.method} ${entry.path} ${entry.body}`.replace(UUID, ':id'))
+    .sort();
+
+/** How many times each source read was asked, by method and route. */
+export const sourceReadCounts = (recorded: readonly Recorded[]): Readonly<Record<string, number>> =>
+  recorded.filter((entry) => entry.kind === 'source read').reduce<Record<string, number>>((counts, entry) => ({ ...counts, [`${entry.method} ${entry.route}`]: (counts[`${entry.method} ${entry.route}`] ?? 0) + 1 }), {});
