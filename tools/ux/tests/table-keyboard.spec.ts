@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { drawer, entity, opened, tab } from './support/fixture-shape.ts';
 import { INSURANCE_ORIGIN, INSURANCE_SOURCE } from './support/states.ts';
 import { tableSets } from './support/table-sets.ts';
@@ -152,6 +152,43 @@ test.describe('the table by keyboard and screen reader', () => {
     await page.keyboard.press('Tab');
     await expect(page.locator(':focus')).toHaveAttribute('data-item', item ?? '');
     await expect(page.locator(':focus')).toHaveAttribute('aria-rowindex', String(narrowed.indexOf(item ?? '') + 2));
+  });
+
+  test('keeps the focus on its row while rows arrive from an expand, placed before it by the sort, its aria-rowindex following it', async ({ page }) => {
+    const shape = await opened(page);
+    const exact = (value: number) => ({ value, quality: 'exact', scope: 'relationships' });
+    // two entities of type B that the Entity sort places before every fixture row, each linked to A2 by the first relationship type
+    const arrived = [1, 2].map((index) => ({ ref: { sourceId: shape.sourceId, entityType: shape.b, stableId: `0-arrived-${index}` }, display: { title: `${shape.labelOf.get(shape.b) ?? shape.b} 0-arrived-${index}`, type: shape.b }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } }));
+    const from = { sourceId: shape.sourceId, entityType: shape.a, stableId: `${shape.fixture.toLowerCase()}-2` };
+    const links = arrived.map((node, at) => ({ ref: { sourceId: shape.sourceId, type: shape.first.type, from: shape.a, to: shape.b, stableId: `arrived-${at}` }, from, to: node.ref, type: shape.first.type, direction: 'from-to', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] }));
+    await page.route((url) => url.pathname === '/v1/graph/preview-expansion', (route) => route.fulfill({ json: { ref: from, total: exact(2), byType: [], byNeighborType: [{ entityType: shape.b, count: exact(2) }], warnings: [], pageSize: 25, heavyOpThreshold: 500 } }));
+    const held: Route[] = [];
+    await page.route((url) => url.pathname === '/v1/graph/expand', (route) => void held.push(route));
+    await drawer(page).getByRole('columnheader', { name: /^Entity/ }).getByRole('button').first().click();
+    const rowOf = (item: string) => grid(page).locator(`[role="row"][data-item="${item.replaceAll('"', '\\"')}"]`);
+    const expanded = rowOf(entity(shape, shape.a, 2));
+    await expanded.click();
+    await expanded.press('Shift+F10');
+    await menuOf(page).first().getByRole('menuitem', { name: /^Expand/ }).first().click();
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    // while the expand is under way the focus moves to a row of type C, which the sort (by type, then title) places after the arriving rows of type B
+    const key = entity(shape, shape.c, 2);
+    const row = rowOf(key);
+    await row.focus();
+    await expect(row).toBeFocused();
+    const before = (await tableSets(page)).listed;
+    for (const route of held.splice(0)) {
+      const body = route.request().postDataJSON() as { neighborTypes?: string[] };
+      await route.fulfill({ json: { ref: from, pageSize: 25, nodes: arrived, edges: links, pages: (body.neighborTypes ?? [shape.b]).map((neighborType) => ({ neighborType, returned: neighborType === shape.b ? 2 : 0, hasMore: false, matchingTotal: { value: neighborType === shape.b ? 2 : 0, quality: 'exact', scope: 'expand:page' } })), warnings: [] } });
+    }
+    await expect.poll(async () => (await tableSets(page)).listed.length).toBe(before.length + 2);
+    const after = (await tableSets(page)).listed;
+    expect(after.indexOf(key)).toBe(before.indexOf(key) + 2);
+    await expect(row).toBeFocused();
+    await expect(row).toHaveAttribute('aria-rowindex', String(after.indexOf(key) + 2));
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
+    await expect(row).toBeFocused();
   });
 
   test('on the insurance pack\'s own source, names its types and headings from that profile', async ({ page }) => {
