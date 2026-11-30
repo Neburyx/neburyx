@@ -325,7 +325,7 @@ function countsOf(stored: StoredInvestigation): { nodeCount: number; edgeCount: 
 function createInvestigations(options: SupportServerOptions, served: Served) {
   const held = new Map<string, StoredInvestigation>();
   const exports = new Map<string, { readonly contentType: string; readonly filename: string; readonly body: string }>();
-  let exportMode: 'ok' | 'refused' | 'source-changed' | 'failed' | 'large' | 'not-found' = 'ok';
+  let exportMode: 'ok' | 'refused' | 'source-changed' | 'failed' | 'large' | 'large-ends' | 'not-found' | 'download-failed' = 'ok';
   /** The investigation as the routes that are not restore see it: a deleted one is not there. */
   const live = (id: string): StoredInvestigation | undefined => {
     const stored = held.get(id);
@@ -503,11 +503,11 @@ function createInvestigations(options: SupportServerOptions, served: Served) {
       }
       json(response, 200, { investigation: shown(stored) }, { etag: `"${stored.version}"` });
     },
-    /** How the stand-in answers an export: normally, refused as if access changed or as if the source of the export changed, failed, or as if the view were too large. */
+    /** How the stand-in answers an export: normally, refused as if access changed or as if the source of the export changed, failed, as if the view were too large (or a table's relationships had too many ends), or with a download that fails while the file is kept. */
     setExportMode(body: unknown, response: ServerResponse): void {
       const given = typeof body === 'object' && body !== null && !Array.isArray(body) ? Object.fromEntries(Object.entries(body)) : {};
       const mode = given['mode'];
-      if (mode !== 'ok' && mode !== 'refused' && mode !== 'source-changed' && mode !== 'failed' && mode !== 'large' && mode !== 'not-found') return json(response, 400, INVALID);
+      if (mode !== 'ok' && mode !== 'refused' && mode !== 'source-changed' && mode !== 'failed' && mode !== 'large' && mode !== 'large-ends' && mode !== 'not-found' && mode !== 'download-failed') return json(response, 400, INVALID);
       exportMode = mode;
       json(response, 200, {});
     },
@@ -519,9 +519,9 @@ function createInvestigations(options: SupportServerOptions, served: Served) {
       const changed = sourceStateOf(found, false);
       if (changed !== 'available') return json(response, 409, { error: { code: 'CONFLICT', message: 'This source now points to a different database or is no longer configured. This investigation is read-only.', retryable: false, traceId: 'tr-support', details: { reason: 'source-changed', sourceState: changed } } });
       if (exportMode === 'not-found') return json(response, 404, NOT_FOUND);
-      // a table export goes over the limit of its own listed rows; the view export over the aggregates
-      const exceeded = parsed.data.kind === 'table-csv' ? (parsed.data.tab === 'entities' ? 'entities' : 'relationships') : 'aggregates';
-      if (exportMode === 'large') return json(response, 400, { error: { code: 'INVALID_REQUEST', message: 'This view holds more than one export can. Hide some items, then export again.', retryable: false, traceId: 'support', details: { reason: 'export-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded } } });
+      // a table export goes over the limit of its own listed rows, or of the entities at the ends of its relationships; the view export over the aggregates
+      const exceeded = exportMode === 'large-ends' ? 'entities' : parsed.data.kind === 'table-csv' ? (parsed.data.tab === 'entities' ? 'entities' : 'relationships') : 'aggregates';
+      if (exportMode === 'large' || exportMode === 'large-ends') return json(response, 400, { error: { code: 'INVALID_REQUEST', message: 'This view holds more than one export can. Hide some items, then export again.', retryable: false, traceId: 'support', details: { reason: 'export-too-large', maxEntities: 300, maxRelationships: 300, maxAggregates: 100, exceeded } } });
       if (exportMode === 'failed') return json(response, 500, { error: { code: 'EXPORT_FAILED', message: 'The export could not be created.', retryable: true, traceId: 'support' } });
       if (parsed.data.format === 'png') {
         const shown = parsed.data.entities.length;
@@ -548,6 +548,7 @@ function createInvestigations(options: SupportServerOptions, served: Served) {
       const stored = exports.get(id);
       if (stored === undefined) return json(response, 404, NOT_FOUND);
       if (exportMode === 'refused') return json(response, 403, { error: { code: 'ACCESS_DENIED', message: 'Your access changed since this export was made. Export again to get a file that matches your current access.', retryable: false, traceId: 'support', details: { reason: 'access-changed' } } });
+      if (exportMode === 'download-failed') return json(response, 500, { error: { code: 'INTERNAL_ERROR', message: 'The file could not be read.', retryable: true, traceId: 'support' } });
       if (exportMode === 'source-changed') return json(response, 403, { error: { code: 'ACCESS_DENIED', message: 'The source of this export changed since it was made. The file is no longer available.', retryable: false, traceId: 'support', details: { reason: 'export-source-changed' } } });
       response.writeHead(200, { 'content-type': stored.contentType, 'content-disposition': `attachment; filename="${stored.filename}"`, 'cache-control': 'no-store' });
       response.end(stored.body);

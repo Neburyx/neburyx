@@ -21,7 +21,7 @@ export interface SentTable {
 type Limits = { readonly entities: number; readonly relationships: number; readonly aggregates: number };
 
 function tooLarge(sent: SentTable, exceeded: string, limits: Limits): TooLarge | undefined {
-  if (exceeded === 'entities') return sent.tab === 'entities' ? { kind: 'listed', listed: sent.entities, what: 'entities', limit: limits.entities } : undefined;
+  if (exceeded === 'entities') return sent.tab === 'entities' ? { kind: 'listed', listed: sent.entities, what: 'entities', limit: limits.entities } : { kind: 'ends', ends: sent.entities, limit: limits.entities };
   if (exceeded === 'relationships') return sent.tab === 'relationships' ? { kind: 'listed', listed: sent.relationships, what: 'relationships', limit: limits.relationships } : { kind: 'computed', columns: sent.computed, needed: sent.supportingRelationships, aggregated: false, limit: limits.relationships };
   if (exceeded === 'aggregates') return sent.tab === 'relationships' ? { kind: 'listed', listed: sent.aggregated, what: 'aggregated or derived relationships', limit: limits.aggregates } : { kind: 'computed', columns: sent.computed, needed: sent.supportingAggregates, aggregated: true, limit: limits.aggregates };
   return undefined;

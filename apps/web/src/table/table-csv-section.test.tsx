@@ -330,3 +330,61 @@ describe('the table copy and export said aloud', () => {
     expect(words()).not.toBe(first);
   });
 });
+
+describe('a download that fails while the file is kept', () => {
+  const failing = (code: 'NETWORK_UNAVAILABLE' | 'RATE_LIMITED' | 'INTERNAL_ERROR') => {
+    let fail = true;
+    const saved: DownloadedFile[] = [];
+    const file: DownloadedFile = { blob: new Blob(['x']), filename: 'neburyx-table-20261127T101500Z.csv' };
+    const downloadExport = (): Promise<ApiResult<DownloadedFile>> => Promise.resolve(fail ? { ok: false, failure: code === 'NETWORK_UNAVAILABLE' ? { code } : { code, message: 'm', retryable: true, traceId: 'tr-5', ...(code === 'RATE_LIMITED' ? { details: { retryAfterMs: 5000 } } : {}) } } : { ok: true, value: file });
+    return { downloadExport, saved, succeed: () => (fail = false) };
+  };
+
+  it.each(['NETWORK_UNAVAILABLE', 'RATE_LIMITED', 'INTERNAL_ERROR'] as const)('keeps the ready box and Download CSV after %s, says so once, with no trace and no countdown', async (code) => {
+    const answers = failing(code);
+    draw(state, fakeClient({ createExport: () => ok(RECORD), downloadExport: answers.downloadExport }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    await settle();
+    const link = screen.getByRole('button', { name: 'Download CSV' });
+    link.focus();
+    fireEvent.click(link);
+    await settle();
+    expect(messages()).toEqual(['Export ready · 2 of 2 loaded rowsCould not download.The file is still ready.Download CSV']);
+    expect(said()).toBe('Could not download. The file is still ready.');
+    expect(document.activeElement).toBe(link);
+    expect(document.querySelector('.table-csv-trace')).toBeNull();
+  });
+
+  it('ends the line when a download starts, and says it again when that one fails too', async () => {
+    const answers = failing('INTERNAL_ERROR');
+    let resolveSecond: () => void = () => undefined;
+    let calls = 0;
+    const downloadExport = (): Promise<ApiResult<DownloadedFile>> => {
+      calls += 1;
+      return calls === 1 ? answers.downloadExport() : new Promise((resolve) => (resolveSecond = () => resolve({ ok: false, failure: { code: 'INTERNAL_ERROR', message: 'm', retryable: true, traceId: 'tr-6' } })));
+    };
+    draw(state, fakeClient({ createExport: () => ok(RECORD), downloadExport }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    await settle();
+    const first = screen.getByRole('status').firstElementChild;
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    expect(document.querySelector('.table-csv-download-failed')).toBeNull();
+    await act(async () => resolveSecond());
+    expect(document.querySelector('.table-csv-download-failed')?.textContent).toBe('Could not download.The file is still ready.');
+    expect(screen.getByRole('status').firstElementChild).not.toBe(first);
+  });
+
+  it('ends the line when the menu closes, keeping the file', async () => {
+    const answers = failing('INTERNAL_ERROR');
+    const drawn = draw(state, fakeClient({ createExport: () => ok(RECORD), downloadExport: answers.downloadExport }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    await settle();
+    drawn.close();
+    drawn.reopen();
+    expect(messages()).toEqual(['Export ready · 2 of 2 loaded rowsDownload CSV']);
+  });
+});

@@ -20,6 +20,8 @@ export const CSV_WORDS = {
   sourceChanged: 'This source now points to a different database or is no longer configured. No file was made.',
   notReached: 'The server could not be reached. No file was made.',
   accessRefused: 'You may not export from this source. No file was made.',
+  /** A download that failed while the file is still kept, in its two sentences, drawn one under the other. */
+  downloadFailed: ['Could not download.', 'The file is still ready.'],
 } as const;
 
 export const sourceBusyText = (source: string): string => `${source} is busy. No file was made.`;
@@ -35,9 +37,10 @@ export const copiedText = (rows: number, of: number, columns: number): string =>
 export const exportingText = (rows: number): string => `Exporting ${rowsWord(rows)}…`;
 export const readyText = (rows: number, loaded: number): string => `Export ready · ${count(rows)} of ${count(loaded)} loaded rows`;
 
-/** What went over a limit: the listed rows themselves, or the relationships the shown computed columns need. */
+/** What went over a limit: the listed rows themselves, the entities at the ends of the listed relationships, or the relationships the shown computed columns need. */
 export type TooLarge =
   | { readonly kind: 'listed'; readonly listed: number; readonly what: 'entities' | 'relationships' | 'aggregated or derived relationships'; readonly limit: number }
+  | { readonly kind: 'ends'; readonly ends: number; readonly limit: number }
   | { readonly kind: 'computed'; readonly columns: readonly string[]; readonly needed: number; readonly aggregated: boolean; readonly limit: number };
 
 const joined = (names: readonly string[]): string => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`);
@@ -45,6 +48,7 @@ const joined = (names: readonly string[]): string => (names.length <= 1 ? (names
 /** The refusal of an export too large (T8, T8b and T8s): a computed-column refusal never calls what went over "listed". */
 export function tooLargeText(cause: TooLarge): string {
   if (cause.kind === 'listed') return `Too large to export: ${count(cause.listed)} ${cause.what} listed, the limit is ${count(cause.limit)}. Filter the table or hide items, then export again.`;
+  if (cause.kind === 'ends') return `Too large to export: the listed relationships have ${count(cause.ends)} entities at their ends, and the limit is ${count(cause.limit)}. Filter the table or hide items, then export again.`;
   const one = cause.columns.length === 1;
   const what = cause.aggregated ? 'aggregated or derived relationships' : 'relationships';
   return `Too large to export: ${joined(cause.columns)} ${one ? 'needs' : 'need'} ${count(cause.needed)} ${what}, and the limit is ${count(cause.limit)}. Turn off ${one ? 'that column' : 'those columns'} or hide items, then export again.`;

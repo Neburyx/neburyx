@@ -11,7 +11,8 @@ export type Retry = { readonly kind: 'now' } | { readonly kind: 'in'; readonly s
 export type ExportState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'exporting'; readonly rows: number }
-  | { readonly kind: 'ready'; readonly rows: number; readonly loaded: number }
+  /** `downloadFailed`: the last download failed while the file is still kept, so the box says so under its first line and Download CSV tries again. */
+  | { readonly kind: 'ready'; readonly rows: number; readonly loaded: number; readonly downloadFailed?: boolean }
   | { readonly kind: 'expired' }
   | { readonly kind: 'refused'; readonly sentence: string }
   | { readonly kind: 'failed'; readonly sentence: string; readonly traceId?: string; readonly retry: Retry };
@@ -35,10 +36,18 @@ interface CsvActionsProps {
   readonly exportRef?: Ref<HTMLButtonElement>;
 }
 
-function ReadyMessage({ rows, loaded, onDownload }: { readonly rows: number; readonly loaded: number; readonly onDownload: () => void }) {
+function ReadyMessage({ rows, loaded, downloadFailed, onDownload }: { readonly rows: number; readonly loaded: number; readonly downloadFailed: boolean; readonly onDownload: () => void }) {
+  const [could, still] = CSV_WORDS.downloadFailed;
   return (
     <div className="table-csv-message" data-tone="success">
       <p>{readyText(rows, loaded)}</p>
+      {downloadFailed ? (
+        <p className="table-csv-download-failed">
+          {could}
+          <br />
+          {still}
+        </p>
+      ) : null}
       <button type="button" className="table-csv-link" onClick={onDownload}>
         {CSV_WORDS.download}
       </button>
@@ -79,7 +88,7 @@ function FailedMessage({ state, onRetry }: { readonly state: Extract<ExportState
 function ExportMessage({ exporting, onDownload, onRetry }: Pick<CsvActionsProps, 'exporting' | 'onDownload' | 'onRetry'>) {
   switch (exporting.kind) {
     case 'ready':
-      return <ReadyMessage rows={exporting.rows} loaded={exporting.loaded} onDownload={onDownload} />;
+      return <ReadyMessage rows={exporting.rows} loaded={exporting.loaded} downloadFailed={exporting.downloadFailed === true} onDownload={onDownload} />;
     case 'expired':
       return (
         <div className="table-csv-message" data-tone="old">

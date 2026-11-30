@@ -108,6 +108,10 @@
   color: var(--color-neutral-text);
 }
 
+.table-csv-message .table-csv-download-failed {
+  color: var(--color-danger-action);
+}
+
 .table-csv-message[data-tone='failure'] {
   background: var(--color-failure-surface);
   color: var(--color-danger-action);

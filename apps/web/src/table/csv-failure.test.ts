@@ -12,6 +12,7 @@ describe('the message of a failed table export', () => {
   it.each([
     [RELATIONSHIPS, 'relationships', 'Too large to export: 412 relationships listed, the limit is 300. Filter the table or hide items, then export again.'],
     [RELATIONSHIPS, 'aggregates', 'Too large to export: 124 aggregated or derived relationships listed, the limit is 100. Filter the table or hide items, then export again.'],
+    [RELATIONSHIPS, 'entities', 'Too large to export: the listed relationships have 30 entities at their ends, and the limit is 300. Filter the table or hide items, then export again.'],
     [ENTITIES, 'entities', 'Too large to export: 7 entities listed, the limit is 300. Filter the table or hide items, then export again.'],
     [ENTITIES, 'relationships', 'Too large to export: Neighbors (loaded) and Last observed need 412 relationships, and the limit is 300. Turn off those columns or hide items, then export again.'],
     [ENTITIES, 'aggregates', 'Too large to export: Neighbors (loaded) and Last observed need 124 aggregated or derived relationships, and the limit is 100. Turn off those columns or hide items, then export again.'],

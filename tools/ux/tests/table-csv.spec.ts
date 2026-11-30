@@ -276,6 +276,64 @@ test.describe('the keyboard path of the copy and export at 1440', () => {
   });
 });
 
+/** The two states of sheet T8t, measured against it: too large because of the ends, and a download that failed while the file is kept. */
+test.describe('the T8t states', () => {
+  const [pack] = PACKS;
+  test.use({ baseURL: pack.origin, viewport: { width: 1440, height: 900 } });
+
+  test.afterEach(async ({ page }) => {
+    await page.request.post('/__support/export-mode', { data: { mode: 'ok' } });
+  });
+
+  test('refuses relationships whose ends go over the entity limit in amber, without calling them listed, with no file and no Try again', async ({ page }) => {
+    await ringOn(page, pack);
+    await drawer(page).getByRole('tab', { name: /^Relationships/ }).click();
+    await page.request.post('/__support/export-mode', { data: { mode: 'large-ends' } });
+    await openMenu(page);
+    await exportAction(page).click();
+    const message = menu(page).locator('.table-csv-message');
+    await expect(message).toHaveAttribute('data-tone', 'caution');
+    await expect(message).toHaveText(/^Too large to export: the listed relationships have \d+ entities at their ends, and the limit is 300\. Filter the table or hide items, then export again\.$/);
+    await expect(menu(page).getByRole('button', { name: /Download CSV|Try again/ })).toHaveCount(0);
+    const box = await boxOf(message);
+    const menuBox = await boxOf(menu(page));
+    // T8t 325:76: 250 wide at x 15, 8 px under Export
+    expect(box.x - menuBox.x).toBeCloseTo(15, 0);
+    expect(box.width).toBeCloseTo(250, 0);
+    expect(box.y - ((await boxOf(exportAction(page))).y + 24)).toBeCloseTo(8, 0);
+  });
+
+  test('keeps the ready box when a download fails, with the two-sentence line between its first line and Download CSV, the focus staying on the link', async ({ page }) => {
+    await ringOn(page, pack);
+    await openMenu(page);
+    await exportAction(page).click();
+    await expect(menu(page).getByText(/^Export ready · /)).toBeVisible();
+    await page.request.post('/__support/export-mode', { data: { mode: 'download-failed' } });
+    const link = menu(page).getByRole('button', { name: 'Download CSV' });
+    await link.focus();
+    await page.keyboard.press('Enter');
+    const line = menu(page).locator('.table-csv-download-failed');
+    await expect(line).toHaveText('Could not download.The file is still ready.');
+    await expect(link).toBeFocused();
+    await expect(menu(page).locator('.table-csv-trace')).toHaveCount(0);
+    const message = await boxOf(menu(page).locator('.table-csv-message'));
+    const lineBox = await boxOf(line);
+    const linkBox = await boxOf(link);
+    // T8t 325:91: the box 250 × 82, the line at 10, 25 (230 × 32), Download CSV at 59
+    expect(message.width).toBeCloseTo(250, 0);
+    expect(message.height).toBeCloseTo(82, 0);
+    expect(lineBox.y - message.y).toBeCloseTo(25, 0);
+    expect(lineBox.height).toBeCloseTo(32, 0);
+    expect(linkBox.y - message.y).toBeCloseTo(59, 0);
+    expect(await line.evaluate((element) => getComputedStyle(element).color)).toBe('rgb(184, 38, 38)');
+    await page.request.post('/__support/export-mode', { data: { mode: 'ok' } });
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Enter');
+    await download;
+    await expect(line).toHaveCount(0);
+  });
+});
+
 /** The boxes of the frames: the actions after Density (T8a), the ready message under Export with the note's divider 8 px below it (T8d), the menu's foot 16 px above the window and, when the window is too short, its body scrolled to the message (T8c). */
 test.describe('the copy and export blocks measured against the frames', () => {
   const [pack] = PACKS;

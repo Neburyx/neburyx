@@ -64,11 +64,11 @@ function update(store: Store<TableCsvState>, change: (state: TableCsvState) => P
 
 const say = (state: TableCsvState, text: string): Pick<TableCsvState, 'said'> => ({ said: { text, count: state.said.count + 1 } });
 
-/** Closing the menu ends every message but the ready file, its expiry and the copy confirmation, which ends by itself (T8). */
+/** Closing the menu ends every message but the ready file (without the line of a failed download), its expiry and the copy confirmation, which ends by itself (T8). */
 export function closeMessages(store: Store<TableCsvState>): void {
   update(store, (state) => ({
     copy: state.copy.kind === 'refused' ? IDLE : state.copy,
-    exporting: state.exporting.kind === 'refused' || state.exporting.kind === 'failed' ? IDLE : state.exporting,
+    exporting: state.exporting.kind === 'refused' || state.exporting.kind === 'failed' ? IDLE : state.exporting.kind === 'ready' && state.exporting.downloadFailed === true ? { ...state.exporting, downloadFailed: false } : state.exporting,
   }));
 }
 
@@ -149,6 +149,8 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
   const download = useCallback(async () => {
     const ready = store.getState().ready;
     if (ready === undefined) return;
+    // a download starting ends the line of the last one that failed
+    update(store, (held) => (held.exporting.kind === 'ready' && held.exporting.downloadFailed === true ? { exporting: { ...held.exporting, downloadFailed: false } } : {}));
     const file = await client.downloadExport(ready.id);
     if (file.ok) {
       save(file.value);
@@ -170,8 +172,9 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
       update(store, (held) => ({ exporting: { kind: 'expired' }, ready: undefined, ...say(held, CSV_WORDS.expired) }));
       return;
     }
-    update(store, (held) => ({ exporting: exportFailureOf(failure, { tab: held.lastTab, entities: 0, relationships: 0, aggregated: 0, supportingRelationships: 0, supportingAggregates: 0, computed: [] }, sourceName) }));
-  }, [store, client, save, banner, exportAgain, sourceName]);
+    // any other failure leaves the file kept: the box stays with Download CSV, which tries again, and says so
+    update(store, (held) => (held.ready === ready && held.exporting.kind === 'ready' ? { exporting: { ...held.exporting, downloadFailed: true }, ...say(held, CSV_WORDS.downloadFailed.join(' ')) } : {}));
+  }, [store, client, save, banner, exportAgain]);
 
   // Export again opened the menu: export what is listed now, once, unless Export cannot be used now
   useEffect(() => {
