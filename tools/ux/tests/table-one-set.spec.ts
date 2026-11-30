@@ -254,6 +254,44 @@ test.describe('the table and the canvas hold one set under each cause alone', ()
     await expectScope(page, NO_CAUSE, 'grouped and folded');
   });
 
+  test('rows selected inside a folded group stay listed and selected: the group row counts them, the tab strip says they are not listed, nothing is drawn or carried for them, and unfolding brings them back', async ({ page }) => {
+    const shape = await opened(page);
+    const set = all(shape);
+    await drawer(page).getByRole('button', { name: /^Group by: / }).click();
+    await page.getByRole('menu', { name: 'Group by' }).getByRole('menuitemradio', { name: /^Type/ }).click();
+    const typeCell = (key: string) => drawer(page).locator(`[role="row"][data-item="${key.replaceAll('"', '\\"')}"] [data-column="1"]`);
+    await typeCell(entity(shape, shape.a, 1)).click();
+    await typeCell(entity(shape, shape.a, 2)).click({ modifiers: ['Shift'] });
+    const status = drawer(page).locator('.table-synced');
+    await expect(status).toHaveText('2 selected');
+    // the first group is type A's
+    const group = drawer(page).locator('[data-group]').first();
+    await expect(group.locator('.table-group-count')).toHaveText('3 loaded rows');
+    await group.locator('.table-group-name').click();
+    await expect(group).toHaveAttribute('aria-expanded', 'false');
+    await expect(group.locator('.table-group-count')).toHaveText('3 loaded rows · 2 selected');
+    await expect(status).toHaveText('2 selected · 2 not listed');
+    // no count line while grouped: nothing narrows the listing
+    await expect(drawer(page).locator('.table-count')).toHaveCount(0);
+    const folded = await tableSets(page);
+    expectSameKeys(folded.listed, set.entities, 'folded with a selection: listed');
+    expectSameKeys(folded.drawn, without(set.entities, ofType(shape, shape.a)), 'folded with a selection: drawn');
+    expectSameKeys(folded.carried, folded.drawn, 'folded with a selection: carried', true);
+    const selectedOnCanvas = async (): Promise<string[]> => (await drawing(page)).nodes.filter((node) => node.selected).map((node) => node.id);
+    expectSameKeys(await selectedOnCanvas(), [entity(shape, shape.a, 1), entity(shape, shape.a, 2)], 'the canvas keeps the selection while folded');
+    await expectScope(page, NO_CAUSE, 'folded with a selection');
+    await group.locator('.table-group-name').click();
+    await expect(group).toHaveAttribute('aria-expanded', 'true');
+    await expect(group.locator('.table-group-count')).toHaveText('3 loaded rows');
+    await expect(status).toHaveText('2 selected');
+    expectSameKeys((await tableSets(page)).drawn, set.entities, 'unfolded: drawn');
+    expectSameKeys(
+      await drawer(page).locator('[role="row"][aria-selected="true"]').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset['item'] ?? '')),
+      [entity(shape, shape.a, 1), entity(shape, shape.a, 2)],
+      'unfolded: the selected rows',
+    );
+  });
+
   test('each kind of column filter alone lists the stated rows, says "n of 9 loaded rows", and changes no canvas key and no scope line', async ({ page }) => {
     const shape = await opened(page);
     const fixture = await fixtureOf(page, shape);
@@ -450,5 +488,24 @@ test.describe('the empty states by cause', () => {
       await state.canvas(page);
       expect(await snapshot(page), `${state.name}: the canvas's own control leaves the same`).toEqual(byTable);
     });
+  }
+});
+
+test('with nothing loaded, the drawer says so on both tabs, with its hint and no control to undo a cause', async ({ page }) => {
+  await page.request.post('/__support/reset');
+  await page.goto('/explore');
+  await expect(canvasOf(page)).toBeVisible();
+  await page.locator('.table-toggle').click();
+  for (const name of ['Entities', 'Relationships'] as const) {
+    await tab(page, name).click();
+    await expect(tab(page, name)).toHaveText(`${name} 0`);
+    const empty = drawer(page).locator('.table-empty');
+    await expect(empty.locator('.table-empty-text')).toHaveText('Nothing is loaded yet.');
+    await expect(empty.locator('.table-empty-hint')).toHaveText('Search for an entity or open a saved view. Rows appear as items load.');
+    await expect(empty.getByRole('button')).toHaveCount(0);
+    // the grid keeps its heading row and lists nothing
+    await expect(drawer(page).locator('[aria-rowcount]')).toHaveAttribute('aria-rowcount', '1');
+    await expect(drawer(page).locator('[role="row"][data-item]')).toHaveCount(0);
+    expect((await tableSets(page)).listed).toEqual([]);
   }
 });
