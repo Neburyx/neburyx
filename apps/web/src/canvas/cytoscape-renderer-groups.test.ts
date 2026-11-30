@@ -165,6 +165,6 @@ describe('what the renderer gives for a development inspection of groups', () =>
     renderer.draw(groupedScene());
     const { cards, edges } = renderer.inspect();
     expect(cards[0]).toMatchObject({ members: [], inside: [] });
-    expect(edges.every((line) => line.standsFor.length === 0)).toBe(true);
+    expect(edges.every((line) => line.standsFor?.length === 0)).toBe(true);
   });
 });
