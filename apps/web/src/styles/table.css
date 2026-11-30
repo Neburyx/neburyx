@@ -235,7 +235,13 @@
 .table-heading-tip.table-heading-tip-label {
   width: max-content;
   max-width: var(--table-tip-width);
+  box-shadow: var(--table-tip-label-shadow);
   transform: none;
+}
+
+/* a number heading fills its cell like the others, so its ring and hover cover the whole heading; its text stays right-aligned */
+.table-row-head .table-cell-number {
+  justify-self: stretch;
 }
 
 .table-row:focus-visible {

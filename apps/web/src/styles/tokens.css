@@ -154,6 +154,7 @@
   --table-sort-gap: 6px;
   --table-sort-mark-width: 12px;
   --table-sort-idle: #646d80;
+  --table-tip-label-shadow: 0 4px 14px rgba(38, 49, 73, 0.12);
   --table-tip-shadow: 0 4px 7px rgba(38, 49, 73, 0.12);
   --table-pinned-first: 236px;
   --table-pinned-last: 89px;

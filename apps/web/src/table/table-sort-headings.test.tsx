@@ -130,6 +130,16 @@ describe('the look of the sortable headings', () => {
     expect(rule('.table-heading-tip.table-heading-tip-label')).toMatch(/width: max-content;[\s\S]*max-width: var\(--table-tip-width\);/);
   });
 
+  it('stretches a number column\'s heading across its cell, so its ring and hover cover the whole heading as in T4e', () => {
+    expect(rule('.table-row-head .table-cell-number')).toContain('justify-self: stretch;');
+  });
+
+  it('gives a cut label\'s tip the 0 4 14 shadow T4s draws, and leaves the column tip\'s own', () => {
+    expect(rule('.table-heading-tip.table-heading-tip-label')).toContain('box-shadow: var(--table-tip-label-shadow);');
+    expect(token('--table-tip-label-shadow')).toBe('0 4px 14px rgba(38, 49, 73, 0.12)');
+    expect(rule('.table-heading-tip')).toContain('box-shadow: var(--table-tip-shadow);');
+  });
+
   it('makes Neighbors (loaded) 144 px wide, so its label and mark fit uncut', () => {
     expect(ENTITY_COLUMNS.find((spec) => spec.id === 'neighbors')?.width).toBe(144);
   });
