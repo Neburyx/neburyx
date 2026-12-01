@@ -39,10 +39,10 @@ test.describe('closing, archiving, reopening and renaming an investigation', () 
     await expect(banner(page)).toContainText('This investigation is closed and read-only.');
     const style = (target: ReturnType<typeof banner>, ...names: string[]) => target.evaluate((element, wanted) => Object.fromEntries(wanted.map((name) => [name, getComputedStyle(element).getPropertyValue(name)])), names);
     expect(await style(banner(page), 'background-color', 'min-height')).toEqual({ 'background-color': 'rgb(244, 246, 251)', 'min-height': '56px' });
-    expect(Math.round((await banner(page).boundingBox())?.height ?? 0)).toBe(56);
+    expect(await style(banner(page), 'height')).toEqual({ height: '56px' });
     expect(await style(banner(page).locator('.status-banner-chip'), 'background-color', 'color', 'font-size', 'border-top-left-radius')).toEqual({ 'background-color': 'rgb(237, 240, 242)', color: 'rgb(82, 91, 106)', 'font-size': '11px', 'border-top-left-radius': '10px' });
     expect(await style(banner(page).getByRole('button', { name: 'Reopen' }), 'background-color', 'border-top-left-radius')).toEqual({ 'background-color': 'rgb(82, 100, 167)', 'border-top-left-radius': '8px' });
-    expect(Math.round((await banner(page).getByRole('button', { name: 'Reopen' }).boundingBox())?.height ?? 0)).toBe(29);
+    expect(await style(banner(page).getByRole('button', { name: 'Reopen' }), 'height')).toEqual({ height: '29px' });
   });
 
   test('reopens a closed investigation from the banner with the keyboard, and the Closed pill and banner go', async ({ page }) => {
