@@ -129,6 +129,7 @@ describe('the banner of a conflict', () => {
     await act(async () => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS));
     const banner = document.querySelector('section.status-banner');
     expect(banner?.classList.contains('status-banner--caution')).toBe(true);
+    expect(banner?.classList.contains('status-banner--state')).toBe(true);
     expect(banner?.querySelector('.status-banner-chip')?.textContent).toBe('Changed elsewhere');
     expect(screen.getByRole('button', { name: 'Reload' }).className).toBe('primary');
     expect(document.activeElement?.classList.contains('banner-region')).toBe(true);

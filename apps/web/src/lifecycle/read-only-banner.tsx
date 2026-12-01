@@ -14,15 +14,16 @@ import { changeStatus, statusChangeBusy } from './status-flow.js';
 
 function standingBannerOf(status: Exclude<InvestigationStatus, 'open'>, reopen: BannerState['actions']): BannerState {
   return status === 'closed'
-    ? { id: STANDING_BANNER_ID, tone: 'neutral', chip: CLOSED_CHIP, headline: CLOSED_HEADLINE, text: CLOSED_TEXT, actions: reopen, dismissible: false }
-    : { id: STANDING_BANNER_ID, tone: 'neutral', chip: ARCHIVED_CHIP, headline: ARCHIVED_HEADLINE, text: ARCHIVED_TEXT, actions: [], dismissible: false };
+    ? { id: STANDING_BANNER_ID, state: true, tone: 'neutral', chip: CLOSED_CHIP, headline: CLOSED_HEADLINE, text: CLOSED_TEXT, actions: reopen, dismissible: false }
+    : { id: STANDING_BANNER_ID, state: true, tone: 'neutral', chip: ARCHIVED_CHIP, headline: ARCHIVED_HEADLINE, text: ARCHIVED_TEXT, actions: [], dismissible: false };
 }
 
 /** The banner of a source that was re-pointed or removed (frames 60 and 61); only the owner is offered Delete, and only a removed source says so. */
 function sourceChangedBannerOf(sourceState: 'repointed' | 'removed', canDelete: boolean, onDelete: () => void, busy: boolean): BannerState {
-  if (sourceState === 'repointed') return { id: STANDING_BANNER_ID, tone: 'caution', chip: REPOINTED_CHIP, headline: REPOINTED_HEADLINE, text: REPOINTED_TEXT, actions: [], dismissible: false };
+  if (sourceState === 'repointed') return { id: STANDING_BANNER_ID, state: true, tone: 'caution', chip: REPOINTED_CHIP, headline: REPOINTED_HEADLINE, text: REPOINTED_TEXT, actions: [], dismissible: false };
   return {
     id: STANDING_BANNER_ID,
+    state: true,
     tone: 'caution',
     chip: REMOVED_CHIP,
     headline: REMOVED_HEADLINE,

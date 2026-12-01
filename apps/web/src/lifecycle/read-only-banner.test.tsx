@@ -22,6 +22,7 @@ describe('the banner and the pill of a closed or archived investigation', () => 
     expect(banner.getByText('Reopen it to make changes. Its named views and notes are kept.')).toBeTruthy();
     expect(banner.getByRole('button', { name: 'Reopen' })).toBeTruthy();
     expect(banner.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    expect((region() as HTMLElement).className).toContain('status-banner--state');
   });
 
   it('shows an archived investigation with the pill, the chip, the headline and the line, and no action', () => {

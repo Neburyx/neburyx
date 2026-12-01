@@ -57,6 +57,7 @@ export function DraftConflictBanner({ sync, reload = reloadPage }: { readonly sy
     if (status !== 'conflict') return undefined;
     banner.show({
       id: DRAFT_CONFLICT_BANNER_ID,
+      state: true,
       tone: 'caution',
       chip: CONFLICT_CHIP,
       headline: CONFLICT_HEADLINE,

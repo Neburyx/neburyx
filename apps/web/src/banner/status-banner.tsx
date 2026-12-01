@@ -43,7 +43,7 @@ function BannerBody() {
   const { banner } = useBannerView();
   if (banner === undefined) return null;
   return (
-    <section className={`status-banner status-banner--${banner.tone}`} aria-label={BANNER_LABEL}>
+    <section className={`status-banner status-banner--${banner.tone}${banner.state === true ? ' status-banner--state' : ''}`} aria-label={BANNER_LABEL}>
       <span className="status-banner-chip">{banner.chip}</span>
       <div className="status-banner-message">
         <p className="status-banner-headline">{banner.headline}</p>

@@ -21,6 +21,8 @@ export interface BannerState {
   readonly text: string;
   readonly sideLabel?: string;
   readonly actions: readonly BannerAction[];
+  /** A state of the investigation itself (closed, archived, source changed, changed elsewhere), drawn as the frames of those states draw it; a banner of a request is not. */
+  readonly state?: boolean;
   /** Whether the banner has a Dismiss button; a state of a request still in flight sets it to false. */
   readonly dismissible?: boolean;
   /** Moves the focus to the banner when it first appears, for a state the person must act on before they go on. */

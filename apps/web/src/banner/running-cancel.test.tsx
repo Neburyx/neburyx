@@ -101,6 +101,7 @@ describe('the Running state of an expansion', () => {
     expect(within(shown).getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(within(shown).queryByRole('button', { name: 'Dismiss' })).toBeNull();
     expect(shown.className).toContain('status-banner--neutral');
+    expect(shown.className).not.toContain('status-banner--state');
   });
 
   it('shows and announces nothing for a request that answers before the delay', async () => {
