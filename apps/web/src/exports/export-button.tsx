@@ -33,7 +33,7 @@ export function ExportButton({ client }: { readonly client: ApiClient }) {
   };
   return (
     <>
-      <button ref={button} type="button" className="secondary header-export" disabled={investigationId === null || blocked} title={blocked ? EXPORT_DISABLED_SOURCE : undefined} aria-describedby={blocked ? reasonId : undefined} aria-haspopup="dialog" onClick={() => {
+      <button ref={button} type="button" className="header-link" disabled={investigationId === null || blocked} title={blocked ? EXPORT_DISABLED_SOURCE : undefined} aria-describedby={blocked ? reasonId : undefined} aria-haspopup="dialog" onClick={() => {
           setDone(false);
           setOpen(true);
         }}>

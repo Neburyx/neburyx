@@ -8,6 +8,8 @@ export interface BannerAction {
   readonly disabled?: boolean;
   /** Draws the button as the primary action of the banner. */
   readonly primary?: boolean;
+  /** Draws the button in the colour of a destructive action. */
+  readonly danger?: boolean;
 }
 
 export interface BannerState {

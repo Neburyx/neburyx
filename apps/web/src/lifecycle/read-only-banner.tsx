@@ -27,7 +27,7 @@ function sourceChangedBannerOf(sourceState: 'repointed' | 'removed', canDelete: 
     chip: REMOVED_CHIP,
     headline: REMOVED_HEADLINE,
     text: canDelete ? `${REMOVED_TEXT} ${REMOVED_DELETE_SENTENCE}` : REMOVED_TEXT,
-    actions: canDelete ? [{ id: 'delete', label: DELETE, disabled: busy, run: onDelete }] : [],
+    actions: canDelete ? [{ id: 'delete', label: DELETE, disabled: busy, danger: true, run: onDelete }] : [],
     dismissible: false,
   };
 }

@@ -254,9 +254,6 @@ button.primary.header-save:disabled {
   opacity: var(--header-control-dimmed-opacity);
 }
 
-button.secondary.header-export:disabled {
-  border-color: var(--color-control-border);
-  background: var(--color-surface);
-  color: var(--color-text);
+button.header-link:disabled {
   opacity: var(--header-control-dimmed-opacity);
 }

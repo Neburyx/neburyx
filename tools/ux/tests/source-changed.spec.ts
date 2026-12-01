@@ -156,6 +156,15 @@ for (const kind of ['repointed', 'removed'] as const) {
     expect(await style(header(page).getByText('Read-only', { exact: true }), 'background-color', 'color', 'border-top-left-radius')).toEqual({ 'background-color': 'rgb(255, 243, 215)', color: 'rgb(153, 97, 13)', 'border-top-left-radius': '5px' });
     expect(await style(page.locator('.tool-strip-buttons'), 'opacity')).toEqual({ opacity: '0.45' });
     expect(await style(header(page).getByRole('button', { name: 'Save' }), 'opacity', 'background-color', 'color')).toEqual({ opacity: '0.4', 'background-color': 'rgb(82, 100, 167)', color: 'rgb(255, 255, 255)' });
-    expect(await style(header(page).getByRole('button', { name: 'Export' }), 'opacity')).toEqual({ opacity: '0.4' });
+    expect(await style(header(page).getByRole('button', { name: 'Export' }), 'opacity', 'background-color', 'border-top-width')).toEqual({ opacity: '0.4', 'background-color': 'rgba(0, 0, 0, 0)', 'border-top-width': '0px' });
+    expect(Math.round((await banner(page).boundingBox())?.height ?? 0)).toBe(56);
+    expect(await style(page.locator('.status-banner-chip'), 'font-size', 'border-top-left-radius')).toEqual({ 'font-size': '11px', 'border-top-left-radius': '10px' });
+    expect(await style(page.locator('.status-banner-headline'), 'color', 'font-size')).toEqual({ color: 'rgb(38, 41, 51)', 'font-size': '13px' });
+    expect(await style(page.locator('.status-banner-text'), 'color', 'font-size')).toEqual({ color: 'rgb(82, 91, 106)', 'font-size': '12px' });
+    if (kind === 'removed') {
+      const action = banner(page).getByRole('button', { name: 'Delete' });
+      expect(await style(action, 'background-color', 'border-top-left-radius')).toEqual({ 'background-color': 'rgb(184, 38, 38)', 'border-top-left-radius': '8px' });
+      expect(Math.round((await action.boundingBox())?.height ?? 0)).toBe(29);
+    }
   });
 }

@@ -2012,6 +2012,67 @@
   color: var(--color-danger);
 }
 
+/* the banners of a state of the investigation (closed, archived, source changed, changed elsewhere), as the frames of those states draw them: 56 high, the chip's box, the text's lines, the action's box */
+.status-banner--neutral,
+.status-banner--caution {
+  box-sizing: border-box;
+  min-height: var(--state-banner-height);
+  gap: var(--space-8) var(--state-banner-gap);
+  border-bottom-color: var(--color-state-banner-border);
+  color: var(--color-state-banner-text);
+}
+
+.status-banner--neutral {
+  background: var(--color-state-banner-neutral-surface);
+}
+
+.status-banner--neutral .status-banner-chip,
+.status-banner--caution .status-banner-chip {
+  padding: var(--state-chip-padding-y) var(--state-chip-padding-x);
+  border-radius: var(--state-chip-radius);
+  font-size: var(--state-chip-font-size);
+  line-height: normal;
+}
+
+.status-banner--neutral .status-banner-chip {
+  background: var(--color-state-chip-neutral-surface);
+  box-shadow: none;
+  color: var(--color-state-banner-text);
+}
+
+.status-banner--neutral .status-banner-message,
+.status-banner--caution .status-banner-message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--state-banner-text-gap);
+}
+
+.status-banner--neutral .status-banner-message p,
+.status-banner--caution .status-banner-message p {
+  line-height: normal;
+}
+
+.status-banner--neutral .status-banner-actions button,
+.status-banner--caution .status-banner-actions button {
+  height: auto;
+  padding: var(--state-action-padding-y) var(--state-action-padding-x);
+  border-radius: var(--state-action-radius);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-medium);
+  line-height: normal;
+}
+
+.status-banner--neutral .status-banner-actions button.primary,
+.status-banner--caution .status-banner-actions button.primary {
+  border: none;
+}
+
+button.primary.status-banner-danger:not(:disabled) {
+  border-color: var(--color-danger-action);
+  background: var(--color-danger-action);
+  color: var(--color-surface);
+}
+
 .status-banner-message {
   flex: 1;
   min-width: var(--banner-message-min-width);
