@@ -20,10 +20,10 @@ function standingBannerOf(status: Exclude<InvestigationStatus, 'open'>, reopen: 
 
 /** The banner of a source that was re-pointed or removed (frames 60 and 61); only the owner is offered Delete, and only a removed source says so. */
 function sourceChangedBannerOf(sourceState: 'repointed' | 'removed', canDelete: boolean, onDelete: () => void, busy: boolean): BannerState {
-  if (sourceState === 'repointed') return { id: STANDING_BANNER_ID, tone: 'neutral', chip: REPOINTED_CHIP, headline: REPOINTED_HEADLINE, text: REPOINTED_TEXT, actions: [], dismissible: false };
+  if (sourceState === 'repointed') return { id: STANDING_BANNER_ID, tone: 'caution', chip: REPOINTED_CHIP, headline: REPOINTED_HEADLINE, text: REPOINTED_TEXT, actions: [], dismissible: false };
   return {
     id: STANDING_BANNER_ID,
-    tone: 'neutral',
+    tone: 'caution',
     chip: REMOVED_CHIP,
     headline: REMOVED_HEADLINE,
     text: canDelete ? `${REMOVED_TEXT} ${REMOVED_DELETE_SENTENCE}` : REMOVED_TEXT,

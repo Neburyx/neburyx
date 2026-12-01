@@ -353,6 +353,8 @@
   --layer-menu: 10;
   --layer-tip: 50;
   --tool-button-size: 32px;
+  --tool-strip-dimmed-opacity: 0.45;
+  --header-control-dimmed-opacity: 0.4;
   --tool-icon-size: 16px;
   --tool-check-size: 14px;
   --checkbox-size: 16px;

@@ -245,3 +245,18 @@ button.header-save {
   padding: 0 var(--space-12);
   font-weight: var(--font-weight-medium);
 }
+
+/* where the investigation cannot be saved or exported the control keeps its look and fades, as the frames draw it */
+button.primary.header-save:disabled {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-surface);
+  opacity: var(--header-control-dimmed-opacity);
+}
+
+button.secondary.header-export:disabled {
+  border-color: var(--color-control-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  opacity: var(--header-control-dimmed-opacity);
+}

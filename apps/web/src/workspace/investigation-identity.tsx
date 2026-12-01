@@ -36,7 +36,7 @@ export function InvestigationIdentity() {
         <>
           <h1 className="header-title">{record.title}</h1>
           {record.caseRef === null ? null : <span className="header-reference">{record.caseRef}</span>}
-          <span role="status" className={record.save.kind === 'saved' && !record.readOnly ? 'pill pill-success' : 'pill pill-neutral'}>
+          <span role="status" className={isSourceChanged(record.sourceState) ? 'pill pill-caution' : record.save.kind === 'saved' && !record.readOnly ? 'pill pill-success' : 'pill pill-neutral'}>
             {pillTextOf(record, unsavedChanges)}
           </span>
           <Slot name="investigation-menu" />

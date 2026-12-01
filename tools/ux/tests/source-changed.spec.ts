@@ -145,3 +145,17 @@ test.describe('Export of an investigation whose source changed', () => {
     });
   }
 });
+
+for (const kind of ['repointed', 'removed'] as const) {
+  test(`draws the screen of a source that was ${kind} as the frames do: the banner and the pill in amber, the tool strip, Save and Export faded`, async ({ page }) => {
+    await openChanged(page, kind);
+    const style = (target: ReturnType<typeof header>, ...properties: string[]) => target.evaluate((element, names) => Object.fromEntries(names.map((name) => [name, getComputedStyle(element).getPropertyValue(name)])), properties);
+    await expect(banner(page)).toBeVisible();
+    expect(await style(page.locator('.status-banner'), 'background-color')).toEqual({ 'background-color': 'rgb(255, 243, 215)' });
+    expect(await style(page.locator('.status-banner-chip'), 'color', 'background-color')).toEqual({ color: 'rgb(153, 97, 13)', 'background-color': 'rgba(0, 0, 0, 0)' });
+    expect(await style(header(page).getByText('Read-only', { exact: true }), 'background-color', 'color', 'border-top-left-radius')).toEqual({ 'background-color': 'rgb(255, 243, 215)', color: 'rgb(153, 97, 13)', 'border-top-left-radius': '5px' });
+    expect(await style(page.locator('.tool-strip-buttons'), 'opacity')).toEqual({ opacity: '0.45' });
+    expect(await style(header(page).getByRole('button', { name: 'Save' }), 'opacity', 'background-color', 'color')).toEqual({ opacity: '0.4', 'background-color': 'rgb(82, 100, 167)', color: 'rgb(255, 255, 255)' });
+    expect(await style(header(page).getByRole('button', { name: 'Export' }), 'opacity')).toEqual({ opacity: '0.4' });
+  });
+}

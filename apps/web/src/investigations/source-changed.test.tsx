@@ -97,6 +97,10 @@ describe('a re-pointed source opens read-only on its saved layout', () => {
     expect(region.getByText(REPOINTED_TEXT)).toBeTruthy();
     expect(region.getByText('An operator must confirm the rebind. This investigation is read-only and runs no source reads.')).toBeTruthy();
     expect(region.queryByRole('button')).toBeNull();
+    // the banner and the pill are drawn in the amber the frame gives them, and the strip is marked dimmed
+    expect(screen.getByRole('region', { name: 'Request status' }).className).toContain('status-banner--caution');
+    expect(screen.getAllByRole('status').find((element) => element.textContent === 'Read-only')?.className).toBe('pill pill-caution');
+    expect(document.querySelector('.tool-strip')?.getAttribute('data-dimmed')).toBe('true');
   });
 
   it('says in the scope lines what is true: the saved layout was not read, and no remainder is named', async () => {
@@ -254,6 +258,9 @@ describe('a removed source opens read-only on its saved layout, with Delete', ()
     expect(region.getByText('You can still see the saved layout. No source reads run. You can delete the investigation.')).toBeTruthy();
     expect(region.getByRole('button', { name: 'Delete' })).toBeTruthy();
     expect(state.loadedGraph().nodes).toHaveLength(3);
+    expect(screen.getByRole('region', { name: 'Request status' }).className).toContain('status-banner--caution');
+    expect(screen.getAllByRole('status').find((element) => element.textContent === 'Read-only')?.className).toBe('pill pill-caution');
+    expect(document.querySelector('.tool-strip')?.getAttribute('data-dimmed')).toBe('true');
   });
 
   it('asks for no profile of the removed source and shows no failure for it', async () => {

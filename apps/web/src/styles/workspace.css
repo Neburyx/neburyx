@@ -142,6 +142,11 @@
   color: var(--color-neutral-text);
 }
 
+.pill-caution {
+  background: var(--color-caution-surface);
+  color: var(--color-caution-text);
+}
+
 .header-actions {
   display: flex;
   flex: none;
@@ -462,6 +467,18 @@
 
 .tool-button:disabled .icon {
   background: var(--color-text-muted);
+}
+
+.tool-strip[data-dimmed='true'] .tool-strip-buttons {
+  opacity: var(--tool-strip-dimmed-opacity);
+}
+
+.tool-strip[data-dimmed='true'] .tool-button:disabled .icon {
+  background: var(--color-tool-icon);
+}
+
+.tool-strip[data-dimmed='true'] .tool-button[data-active='true']:disabled .icon {
+  background: var(--color-accent);
 }
 
 .tool-button[data-active='true'] {
