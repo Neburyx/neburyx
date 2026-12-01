@@ -14,6 +14,7 @@ import { GraphScope, GraphScopeLines } from './graph-scope.js';
 import { PreviewProvider } from './preview-context.js';
 import { deriveLoadedGraph } from '../state/loaded-graph.js';
 import { elementKey } from '../state/keys.js';
+import { NOT_READ_FLAG } from '../draft/unmapped.js';
 
 afterEach(() => cleanup());
 
@@ -299,5 +300,40 @@ describe('the scope lines with a filtered count', () => {
   it('says every part in words, so no quality rests on colour', () => {
     linesOf(3, graphOf(10, 13), { count: counted(500, 'lowerBound'), uncounted: 4 });
     expect(screen.getByRole('group', { name: 'Graph scope' }).textContent).toContain('lower bound · 4 entities not yet counted');
+  });
+});
+
+describe('the scope lines after the source changed while the graph was on screen', () => {
+  const graphOf = () => {
+    const state = createClientState();
+    load(state, ids(10), Array.from({ length: 13 }, (_unused, index): [string, string, string] => [`e${index}`, 'n0', 'n0']));
+    return deriveLoadedGraph(state.server.getState(), state.investigation.getState());
+  };
+  const linesOf = (notRetrieved: { readonly count: Count; readonly uncounted: number }, graph = graphOf()) => {
+    cleanup();
+    render(<GraphScopeLines sourceChanged graph={graph} hidden={new Set()} filtered={new Set()} notRetrieved={notRetrieved} />);
+    return lines();
+  };
+
+  it('says the items were loaded before the change and that no source reads run, with the remainder as it was', () => {
+    expect(linesOf({ count: counted(38, 'estimated'), uncounted: 0 })).toEqual(['10 entities · 13 relationships · loaded before the source changed · exact', '10 shown · ~38 not yet retrieved (estimated) · no source reads run']);
+  });
+
+  it('keeps the quality of the remainder, and says more when it is not known', () => {
+    expect(linesOf({ count: counted(3275, 'lowerBound'), uncounted: 0 })[1]).toBe('10 shown · ≥ 3,275 not yet retrieved (lower bound) · no source reads run');
+    expect(linesOf({ count: counted(undefined, 'unknown'), uncounted: 0 })[1]).toBe('10 shown · more not yet retrieved · no source reads run');
+  });
+
+  it('counts the items read and names those that were saved and never read', () => {
+    const graph = graphOf();
+    const mixed = { ...graph, nodes: graph.nodes.map((node, at) => (at < 2 ? { ...node, qualityFlags: [...node.qualityFlags, NOT_READ_FLAG] } : node)) };
+    expect(linesOf({ count: counted(5, 'exact'), uncounted: 0 }, mixed)[0]).toBe('8 entities · 13 relationships · loaded before the source changed · exact · 2 saved layout, not read');
+  });
+
+  it('draws the saved-layout lines only for a graph whose items were all saved and never read', () => {
+    const { state } = harness();
+    act(() => state.describeInvestigation({ title: 'T', caseRef: null, status: 'open', readOnly: true, version: 1, save: { kind: 'unsaved' }, sourceState: 'repointed' }));
+    expect(lines()[0]).toMatch(/loaded before the source changed/);
+    expect(lines()[1]).toMatch(/no source reads run$/);
   });
 });

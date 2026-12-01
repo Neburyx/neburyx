@@ -13,8 +13,9 @@ import { showHiddenAndFocusCanvas } from '../canvas/hide-commands.js';
 import { showOnlyStepOf, undoShowOnlyAndFocusCanvas } from '../canvas/show-only.js';
 import { leaveFocusAndFocusCanvas } from '../canvas/focus-commands.js';
 import { useUtcDay } from '../state/utc-day.js';
+import { isNotReadEdge, isNotReadNode } from '../draft/unmapped.js';
 import { isSourceChanged } from '../state/investigation-state.js';
-import { filteredOnlyCount, hiddenByFiltersLine, hiddenByShowOnlyLine, hiddenFromViewLine, outsideFocusLine, formatNumber, loadedLine, notDrawnLine, remainderLine, savedLayoutLine, savedLayoutShownLine, shownCount, UNDO, UNDO_SHOW_ONLY, UNKNOWN_REMAINDER } from './scope-text.js';
+import { filteredOnlyCount, hiddenByFiltersLine, hiddenByShowOnlyLine, hiddenFromViewLine, outsideFocusLine, formatNumber, loadedBeforeChangeLine, loadedLine, notDrawnLine, remainderAfterChangeLine, remainderLine, savedLayoutLine, savedLayoutShownLine, shownCount, UNDO, UNDO_SHOW_ONLY, UNKNOWN_REMAINDER } from './scope-text.js';
 
 const NOTHING_ASKED: ReadableStore<RequestState<NotRetrieved>> = readable(createStore<RequestState<NotRetrieved>>({ phase: 'idle' }));
 
@@ -61,7 +62,7 @@ interface Step {
   readonly onUndo: () => void;
 }
 
-export function GraphScopeLines({ graph, hidden, filtered, outside = NO_KEYS, onLeaveFocus, notRetrieved, onShowHidden, savedLayout = false, step }: { readonly step?: Step | undefined; readonly savedLayout?: boolean; readonly graph: LoadedGraph; readonly hidden: ReadonlySet<string>; readonly filtered: ReadonlySet<string>; readonly outside?: ReadonlySet<string>; readonly onLeaveFocus?: () => void; readonly notRetrieved: NotRetrieved; readonly onShowHidden?: () => void }) {
+export function GraphScopeLines({ graph, hidden, filtered, outside = NO_KEYS, onLeaveFocus, notRetrieved, onShowHidden, savedLayout = false, sourceChanged = false, step }: { readonly step?: Step | undefined; readonly savedLayout?: boolean; /** The source was re-pointed or removed: the lines say what was loaded before and that no source reads run, unless every item is a saved one that was never read. */ readonly sourceChanged?: boolean; readonly graph: LoadedGraph; readonly hidden: ReadonlySet<string>; readonly filtered: ReadonlySet<string>; readonly outside?: ReadonlySet<string>; readonly onLeaveFocus?: () => void; readonly notRetrieved: NotRetrieved; readonly onShowHidden?: () => void }) {
   const loaded = graph.nodes.map((node) => elementKey(node.ref));
   const hiddenCount = loaded.filter((key) => hidden.has(key)).length;
   const stepCount = step === undefined ? 0 : loaded.filter((key) => step.keys.has(key) && hidden.has(key)).length;
@@ -74,7 +75,7 @@ export function GraphScopeLines({ graph, hidden, filtered, outside = NO_KEYS, on
       </button>
     );
   const parts: ReactNode[] = [
-    savedLayout ? savedLayoutLine(graph) : loadedLine(graph),
+    savedLayout ? savedLayoutLine(graph) : sourceChanged ? loadedBeforeChangeLine(graph, { entities: graph.nodes.filter(isNotReadNode).length, relationships: graph.edges.filter(isNotReadEdge).length }) : loadedLine(graph),
     hiddenFromViewLine(byHand) === undefined ? undefined : (
       <Fragment key="hidden">
         {hiddenFromViewLine(byHand)}
@@ -99,7 +100,7 @@ export function GraphScopeLines({ graph, hidden, filtered, outside = NO_KEYS, on
       <p>
         {parts.flatMap((part, at) => (at === 0 ? [part] : [' · ', part]))}
       </p>
-      <p>{savedLayout ? savedLayoutShownLine(shownCount(loaded, hidden, filtered, outside)) : remainderLine(shownCount(loaded, hidden, filtered, outside), notRetrieved)}</p>
+      <p>{savedLayout ? savedLayoutShownLine(shownCount(loaded, hidden, filtered, outside)) : sourceChanged ? remainderAfterChangeLine(shownCount(loaded, hidden, filtered, outside), notRetrieved) : remainderLine(shownCount(loaded, hidden, filtered, outside), notRetrieved)}</p>
       {step === undefined || stepCount === 0 ? null : (
         <p>
           {hiddenByShowOnlyLine(stepCount)} ·{' '}
@@ -119,12 +120,14 @@ export function GraphScope() {
   const neighborhoodFocus = useStoreSelector(state.presentation.view, (current) => current.neighborhoodFocus);
   const typeFilter = useStoreSelector(state.presentation.view, (current) => current.typeFilter);
   const graph = useLoadedGraph();
-  const savedLayout = useStoreSelector(state.investigation, (held) => isSourceChanged(held.record?.sourceState));
+  const sourceChanged = useStoreSelector(state.investigation, (held) => isSourceChanged(held.record?.sourceState));
+  // the saved-layout lines are for a graph of items that were never read; a graph read before the change keeps its own
+  const savedLayout = sourceChanged && graph.nodes.every(isNotReadNode);
   const focusing = neighborhoodFocus !== undefined && neighborhoodOf(graph, neighborhoodFocus).size > 0;
   const outside = useMemo(() => outsideFocusKeys(graph, neighborhoodFocus, hidden), [graph, neighborhoodFocus, hidden]);
   const day = useUtcDay();
   const filtered = useMemo(() => filteredKeys(graph, typeFilter), [graph, typeFilter, day]);
   const shownOnly = useStoreSelector(showOnlyStepOf(state), (current) => current);
   const step = shownOnly === undefined ? undefined : { keys: shownOnly.keys, onUndo: () => undoShowOnlyAndFocusCanvas(state) };
-  return <GraphScopeLines step={step} savedLayout={savedLayout} graph={graph} hidden={hidden} filtered={filtered} outside={outside} notRetrieved={useNotRetrieved()} onShowHidden={() => showHiddenAndFocusCanvas(state)} onLeaveFocus={focusing ? () => leaveFocusAndFocusCanvas(state) : undefined} />;
+  return <GraphScopeLines step={step} savedLayout={savedLayout} sourceChanged={sourceChanged} graph={graph} hidden={hidden} filtered={filtered} outside={outside} notRetrieved={useNotRetrieved()} onShowHidden={() => showHiddenAndFocusCanvas(state)} onLeaveFocus={focusing ? () => leaveFocusAndFocusCanvas(state) : undefined} />;
 }

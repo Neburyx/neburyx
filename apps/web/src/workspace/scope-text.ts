@@ -68,6 +68,22 @@ export function savedLayoutLine(graph: LoadedGraph): string {
   return `${counted(graph.entities, 'entity', 'entities')} · ${counted(graph.relationships, 'relationship', 'relationships')} · saved layout, not read`;
 }
 
+/** After the source changed while the graph was on screen: the nodes are the ones read before, so the line says when they were read; `notRead` saved items that were never read are named last. */
+export function loadedBeforeChangeLine(graph: LoadedGraph, notRead = { entities: 0, relationships: 0 }): string {
+  const quality = qualityWord(weakest(graph.entities.quality, graph.relationships.quality));
+  const read = (count: Count, left: number): Count => (count.value === undefined ? count : { ...count, value: Math.max(0, count.value - left) });
+  const line = `${counted(read(graph.entities, notRead.entities), 'entity', 'entities')} · ${counted(read(graph.relationships, notRead.relationships), 'relationship', 'relationships')} · loaded before the source changed · ${quality}`;
+  return notRead.entities === 0 ? line : `${line} · ${formatNumber(notRead.entities)} saved layout, not read`;
+}
+
+/** Whether the line below the first keeps the number of what was not yet retrieved once the source changed, or says only that more was. */
+const KEEP_REMAINDER_NUMBER_AFTER_CHANGE = true;
+
+/** The second line after the source changed while the graph was on screen: what is shown and what was left, and that nothing more is read. */
+export function remainderAfterChangeLine(shown: number, remainder: NotRetrieved): string {
+  return `${remainderLine(shown, KEEP_REMAINDER_NUMBER_AFTER_CHANGE ? remainder : UNKNOWN_REMAINDER)} · no source reads run`;
+}
+
 /** What is left to show of the saved items; nothing more can be retrieved, so no remainder is named. */
 export function savedLayoutShownLine(shown: number): string {
   return `${formatNumber(shown)} shown`;
