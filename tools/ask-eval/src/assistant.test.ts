@@ -177,16 +177,19 @@ describe('the router scored over a replay', () => {
 
   it('scores a refusal with another cause as wrong-cause, and a plan with another intent or entity as wrong-intent or wrong-entities', async () => {
     const replay = committed();
-    const entries = Object.keys(replay.answers);
-    const refusal = entries.find((values) => values.includes('guilty')) ?? '';
-    const plan = entries.find((values) => values.includes('same device')) ?? '';
-    replay.answers[refusal] = { reply: JSON.stringify({ route: 'refuse', cause: 'raw-query' }) };
-    replay.answers[plan] = { reply: JSON.stringify({ route: 'ask', intent: 'accounts-on-the-same-address', entities: { account: 'AC-0002000' } }) };
-    const run1 = await run(replay);
-    expect(run1.text).toContain('wrong-cause');
-    expect(run1.text).toContain('wrong-intent');
-    replay.answers[plan] = { reply: JSON.stringify({ route: 'ask', intent: 'accounts-on-the-same-device', entities: { account: 'AC-0009999' } }) };
-    expect((await run(replay)).text).toContain('wrong-entities');
+    const found = await requestsOf(await loadAssistantSets(PACKS, hooks()), hooks());
+    const firstOf = (name: string): string => {
+      const request = found.get(name);
+      if (request === undefined) throw new Error(`no request ${name}`);
+      return request.first;
+    };
+    replay.answers[firstOf('banking-fraud/verdict-on-an-owner')] = { reply: JSON.stringify({ route: 'refuse', cause: 'raw-query' }) };
+    replay.answers[firstOf('banking-fraud/accounts-on-the-same-device')] = { reply: JSON.stringify({ route: 'ask', intent: 'accounts-on-the-same-address', entities: { account: 'AC-0002000' } }) };
+    replay.answers[firstOf('banking-fraud/summary-word-in-a-question')] = { reply: JSON.stringify({ route: 'ask', intent: 'accounts-on-the-same-device', entities: { account: 'AC-0009999' } }) };
+    const missed = await run(replay);
+    expect(missed.text).toContain('miss: banking-fraud/verdict-on-an-owner wrong-cause');
+    expect(missed.text).toContain('miss: banking-fraud/accounts-on-the-same-device wrong-intent');
+    expect(missed.text).toContain('miss: banking-fraud/summary-word-in-a-question wrong-entities');
   });
 
   it('allows floor(plans × 8 / 100) misses: a missing entry is a no-reply miss, not a refusal of the replay, and one miss more than the allowed number fails', async () => {
@@ -211,16 +214,17 @@ describe('the router scored over a replay', () => {
     const sets = await loadAssistantSets(PACKS, hooks());
     const requests = await requestsOf(sets, hooks());
     const first = requests.get('banking-fraud/describe-the-view');
-    if (first === undefined) throw new Error('no request');
+    const unrepeated = requests.get('banking-fraud/accounts-on-the-same-device');
+    if (first === undefined || unrepeated === undefined) throw new Error('no request');
     replay.answers[first.first] = { reply: 'Here you go: {"route":"view"}' };
     replay.answers[first.repeat] = { reply: '{"route":"view"}' };
+    replay.answers[unrepeated.first] = { reply: `Here you go: ${replay.answers[unrepeated.first]?.reply ?? ''}` };
+    delete replay.answers[unrepeated.repeat];
     const rescued = await run(replay);
-    expect(rescued.code).toBe(0);
+    expect(rescued.code, rescued.text).toBe(0);
     expect(rescued.text).not.toContain('miss: banking-fraud/describe-the-view');
     expect(rescued.text).toContain('first reply: banking-fraud/describe-the-view text-around');
-    delete replay.answers[first.repeat];
-    const unrepeated = await run(replay);
-    expect(unrepeated.text).toContain('miss: banking-fraud/describe-the-view failed');
+    expect(rescued.text).toContain('miss: banking-fraud/accounts-on-the-same-device failed');
   });
 
   it('ends a message unplaced when the repeat is not a route either', async () => {
@@ -342,9 +346,11 @@ describe('the committed threads of the demo packs', () => {
 // Each of these reads the demo packs and runs the CLI in the process: 20 to 210 ms alone, measured on the dev machine. They timed out at 5 s only when the whole workspace's tests and a container suite ran at once, so the limit is 30 s: about 140 times the slowest run alone, still short enough to catch a hang.
 describe('the threads scored over a replay', { timeout: 30_000 }, () => {
   const committed = () => JSON.parse(readFileSync(SCRIPTED, 'utf8')) as { note: string; folders: Record<string, string>; answers: Record<string, { reply: string }> };
+  const build = async () => requestsOf(await loadAssistantSets(PACKS, hooks()), hooks());
+  let built: ReturnType<typeof build> | undefined;
   const firstOf = async (name: string): Promise<string> => {
-    const requests = await requestsOf(await loadAssistantSets(PACKS, hooks()), hooks());
-    const found = requests.get(name);
+    built ??= build();
+    const found = (await built).get(name);
     if (found === undefined) throw new Error(`no request ${name}`);
     return found.first;
   };
@@ -362,10 +368,11 @@ describe('the threads scored over a replay', { timeout: 30_000 }, () => {
     expect(key).toContain('Earlier turns of this thread');
     expect(key).toMatch(/^c1 \| "AC-0002000" \| "account"$/m);
     replay.answers[key] = { reply: JSON.stringify({ route: 'ask', intent: 'merchants-an-account-paid', entities: {}, elements: { account: 'c1' } }) };
-    const right = await run(replay);
-    expect(right.text).not.toContain('device-then-merchants');
-    replay.answers[key] = { reply: JSON.stringify({ route: 'ask', intent: 'merchants-an-account-paid', entities: {}, elements: { account: 'c9' } }) };
-    expect((await run(replay)).text).toContain('miss: banking-fraud/device-then-merchants#2 wrong-entities');
+    // in the same run, another follow-up names a key its context does not hold
+    replay.answers[await firstOf('banking-fraud/address-then-show#2')] = { reply: JSON.stringify({ route: 'ask', intent: 'show-an-account', entities: {}, elements: { account: 'c9' } }) };
+    const scored = await run(replay);
+    expect(scored.text).not.toContain('device-then-merchants');
+    expect(scored.text).toContain('miss: banking-fraud/address-then-show#2 wrong-entities');
   });
 
   it('shows turns 4 and 5 of a five-turn thread only the last 3 labelled turns', async () => {
@@ -376,25 +383,25 @@ describe('the threads scored over a replay', { timeout: 30_000 }, () => {
 
   it('scores a clarification right only with its intent, role, other roles and every candidate, and calls the other parts by their causes', async () => {
     const replay = committed();
-    const key = await firstOf('banking-fraud/two-accounts-then-which#3');
-    const clarify = (over: Record<string, unknown>) => ({ reply: JSON.stringify({ route: 'clarify', intent: 'merchants-an-account-paid', role: 'account', entities: {}, candidates: ['c1', 'c2'], ...over }) });
-    replay.answers[key] = clarify({});
-    expect((await run(replay)).text).not.toContain('two-accounts-then-which');
-    replay.answers[key] = clarify({ candidates: ['c1', 'c2', 'c3'] });
-    expect((await run(replay)).text).toMatch(/two-accounts-then-which#3 (wrong-candidates|unplaced|failed)/);
-    replay.answers[key] = clarify({ intent: 'accounts-that-paid-an-account' });
-    expect((await run(replay)).text).toContain('two-accounts-then-which#3 wrong-intent');
-    replay.answers[key] = { reply: JSON.stringify({ route: 'ask', intent: 'merchants-an-account-paid', entities: { account: 'AC-0002050' } }) };
-    expect((await run(replay)).text).toContain('two-accounts-then-which#3 wrong-route');
+    const clarify = (intent: string, over: Record<string, unknown> = {}) => ({ reply: JSON.stringify({ route: 'clarify', intent, role: 'account', entities: {}, candidates: ['c1', 'c2'], ...over }) });
+    replay.answers[await firstOf('banking-fraud/two-accounts-then-which#3')] = clarify('merchants-an-account-paid');
+    replay.answers[await firstOf('banking-fraud/two-accounts-who-paid#3')] = clarify('accounts-that-paid-an-account', { candidates: ['c1', 'c2', 'c3'] });
+    replay.answers[await firstOf('banking-fraud/view-then-an-account#3')] = clarify('merchants-an-account-paid');
+    replay.answers[await firstOf('banking-fraud/account-in-view-and-another-in-the-thread#2')] = { reply: JSON.stringify({ route: 'ask', intent: 'merchants-an-account-paid', entities: { account: 'AC-0002150' } }) };
+    const scored = (await run(replay)).text;
+    expect(scored).not.toContain('two-accounts-then-which');
+    expect(scored).toMatch(/two-accounts-who-paid#3 (wrong-candidates|unplaced|failed)/);
+    expect(scored).toContain('view-then-an-account#3 wrong-intent');
+    expect(scored).toContain('account-in-view-and-another-in-the-thread#2 wrong-route');
   });
 
   it('is built from the labels alone: a wrong reply in an earlier turn does not change the context of the next', async () => {
     const replay = committed();
-    const before = await firstOf('banking-fraud/device-then-merchants#2');
-    const first = await firstOf('banking-fraud/device-then-merchants#1');
-    replay.answers[first] = { reply: '{"route":"view"}' };
-    expect(await firstOf('banking-fraud/device-then-merchants#2')).toBe(before);
-    expect((await run(replay)).text).toContain('miss: banking-fraud/device-then-merchants#1 wrong-route');
+    replay.answers[await firstOf('banking-fraud/device-then-merchants#1')] = { reply: '{"route":"view"}' };
+    // the next turn's request is still the committed one, so its committed reply still scores right
+    const scored = (await run(replay)).text;
+    expect(scored).toContain('miss: banking-fraud/device-then-merchants#1 wrong-route');
+    expect(scored).not.toContain('device-then-merchants#2');
   });
 
   it('counts the turns with the messages in the report and holds no wording or id', async () => {
