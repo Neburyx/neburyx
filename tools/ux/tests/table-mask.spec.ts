@@ -306,7 +306,7 @@ test.describe('the mask under every table control', () => {
       await expect.poll(held.count).toBeGreaterThan(0);
       await expect(drawer(page).locator('.table-synced')).toHaveText('Reading again…');
       // the read again is said as it starts; a summary has no announcement of its own
-      await expect(page.getByRole('status').filter({ hasText: 'Reading again with masking on…' })).toHaveCount(1);
+      await expect(page.locator('[role="status"]').filter({ hasText: 'Reading again with masking on…' })).toHaveCount(1);
       // while the read under the mask is held the table draws no group and no summary, so the figures are not shown before it finishes
       await expect(drawer(page).locator('[data-group]')).toHaveCount(0);
       const whileHeld = await drawer(page).locator('.table-group-line').allTextContents();
