@@ -887,6 +887,30 @@ test.describe('the requests table work makes', () => {
       });
 
       if (changed(state)) {
+        test('opening a relationship\'s menu, on its row or on the canvas, reads nothing from the source', async ({ page }) => {
+          const recorder = recordRequests(page);
+          const keys = await startIn(page, recorder, state);
+          await tab(page, 'Relationships').click();
+          await recorder.settled();
+          recorder.take();
+          const onRow = await captured(recorder, async () => {
+            await row(page, keys.link ?? '').focus();
+            await page.keyboard.press('Shift+F10');
+            await expect(menuOf(page)).toHaveCount(1);
+          });
+          expectNoSourceRead(onRow, 'opening the row\'s menu of a changed source');
+          await page.keyboard.press('Escape');
+          await walkTo(page, keys.link ?? '');
+          await recorder.settled();
+          recorder.take();
+          const onCanvas = await captured(recorder, async () => {
+            await page.keyboard.press('ContextMenu');
+            await expect(menuOf(page).locator('.menu-header-title')).toHaveText('Saved relationship');
+          });
+          expectNoSourceRead(onCanvas, 'opening the canvas\'s menu of a changed source');
+          expect(asked(onRow, investigationOf(page))).toEqual(asked(onCanvas, investigationOf(page)));
+        });
+
         test('offers no Inspect on a relationship row, in its menu or as a link, as the canvas offers no Why is this relationship here? on a changed source; Enter says the evidence panel is not offered', async ({ page }) => {
           const recorder = recordRequests(page);
           const keys = await startIn(page, recorder, state);
