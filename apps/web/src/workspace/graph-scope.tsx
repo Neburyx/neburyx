@@ -122,7 +122,7 @@ export function GraphScope() {
   const graph = useLoadedGraph();
   const sourceChanged = useStoreSelector(state.investigation, (held) => isSourceChanged(held.record?.sourceState));
   // the saved-layout lines are for a graph of items that were never read; a graph read before the change keeps its own
-  const savedLayout = sourceChanged && graph.nodes.every(isNotReadNode);
+  const savedLayout = sourceChanged && graph.nodes.every(isNotReadNode) && graph.edges.every(isNotReadEdge);
   const focusing = neighborhoodFocus !== undefined && neighborhoodOf(graph, neighborhoodFocus).size > 0;
   const outside = useMemo(() => outsideFocusKeys(graph, neighborhoodFocus, hidden), [graph, neighborhoodFocus, hidden]);
   const day = useUtcDay();

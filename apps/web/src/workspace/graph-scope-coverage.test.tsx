@@ -330,6 +330,27 @@ describe('the scope lines after the source changed while the graph was on screen
     expect(linesOf({ count: counted(5, 'exact'), uncounted: 0 }, mixed)[0]).toBe('8 entities · 13 relationships · loaded before the source changed · exact · 2 saved layout, not read');
   });
 
+  it('names a saved relationship that was never read, and leaves it out of the count', () => {
+    const graph = graphOf();
+    const mixed = { ...graph, edges: graph.edges.map((edge, at) => (at === 0 ? { ...edge, qualityFlags: [...edge.qualityFlags, NOT_READ_FLAG] } : edge)) };
+    expect(linesOf({ count: counted(5, 'exact'), uncounted: 0 }, mixed)[0]).toBe('10 entities · 12 relationships · loaded before the source changed · exact · 1 saved layout, not read');
+  });
+
+  it('draws the saved-layout lines for no items at all', () => {
+    const { state } = harness({ nodes: [], links: [] });
+    act(() => state.describeInvestigation({ title: 'T', caseRef: null, status: 'open', readOnly: true, version: 1, save: { kind: 'unsaved' }, sourceState: 'removed' }));
+    expect(lines()[0]).toMatch(/saved layout, not read$/);
+  });
+
+  it('does not call a relationship saved and never read when only its entities were', () => {
+    const { state } = harness({ nodes: [], links: [] });
+    const saved = result('a', ['n1', 'n2'], [['e1', 'n1', 'n2']]);
+    state.putResult(key('a', 'seed-2'), { ...saved, nodes: saved.nodes.map((node) => ({ ...node, qualityFlags: [...node.qualityFlags, NOT_READ_FLAG] })) });
+    state.setLoaded([key('a', 'seed-2')], saved.nodes.map((node) => node.ref), saved.edges.map((edge) => edge.ref));
+    act(() => state.describeInvestigation({ title: 'T', caseRef: null, status: 'open', readOnly: true, version: 1, save: { kind: 'unsaved' }, sourceState: 'removed' }));
+    expect(lines()[0]).toMatch(/loaded before the source changed/);
+  });
+
   it('draws the saved-layout lines only for a graph whose items were all saved and never read', () => {
     const { state } = harness();
     act(() => state.describeInvestigation({ title: 'T', caseRef: null, status: 'open', readOnly: true, version: 1, save: { kind: 'unsaved' }, sourceState: 'repointed' }));
