@@ -425,17 +425,32 @@ describe('the first replies of the router', () => {
       if (request === undefined) throw new Error(`no request ${name}`);
       return request;
     };
-    const route = '{"route":"view"}';
-    replay.answers[at('banking-fraud/describe-the-view').first] = { reply: `It asks about the view.\n\n${route}` };
-    const own = await json(replay);
-    expect(own.result.firstReplies).toMatchObject({ routedOnFirst: 214, textAround: 1, rescued: 0 });
-    for (const first of [`Here you go: ${route}`, `A {brace} first.\n\n${route}`]) {
-      replay.answers[at('banking-fraud/describe-the-view').first] = { reply: first };
-      replay.answers[at('banking-fraud/describe-the-view').repeat] = { reply: route };
-      const repeated = await json(replay);
-      expect(repeated.result.firstReplies).toMatchObject({ routedOnFirst: 213, rescued: 1 });
-    }
-    expect((await json(replay)).result).toMatchObject({ messages: 214 });
+    // one run over three messages, each with a right route in one reply and a wrong one in the other, so a miss names any message that took the other path
+    const view = '{"route":"view"}';
+    const own = at('banking-fraud/describe-the-view');
+    const sameLine = at('banking-fraud/address-then-show#2');
+    const brace = at('insurance-claims/address-then-phone#2');
+    const committedReply = (key: string): string => {
+      const answer = replay.answers[key];
+      if (answer?.reply === undefined) throw new Error('no committed reply');
+      return answer.reply;
+    };
+    const showAccount = committedReply(sameLine.first);
+    const phone = committedReply(brace.first);
+    replay.answers[own.first] = { reply: `It asks about the view.\n\n${view}` };
+    replay.answers[own.repeat] = { reply: showAccount };
+    replay.answers[sameLine.first] = { reply: `Here you go: ${view}` };
+    replay.answers[sameLine.repeat] = { reply: showAccount };
+    replay.answers[brace.first] = { reply: `A {brace} first.\n\n${view}` };
+    replay.answers[brace.repeat] = { reply: phone };
+    const { result } = await json(replay);
+    expect(result).toMatchObject({ messages: 214, misses: [] });
+    expect(result.firstReplies).toMatchObject({ routedOnFirst: 212, bare: 211, textAround: 2, wrongForm: 1, rescued: 2, unplaced: 0 });
+    expect(result.firstReplies['ids']).toEqual([
+      { name: 'banking-fraud/describe-the-view', kind: 'text-around' },
+      { name: 'banking-fraud/address-then-show#2', kind: 'text-around' },
+      { name: 'insurance-claims/address-then-phone#2', kind: 'wrong-form' },
+    ]);
   });
 
   it('counts each kind on a replay with a known number of each, and the rate of the first replies that were not a bare route', async () => {
