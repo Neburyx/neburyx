@@ -280,7 +280,9 @@ for (const pack of [BANKING, CLAIMS]) {
         expect((await reads(page)).filter((words) => /^Find paths/.test(words))).toEqual([]);
         await expect(item(page, /^Expand/)).toHaveAttribute('aria-disabled', 'true');
         await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'Close inspector' }).click();
         await toggle(page).click();
+        await expect(drawer(page)).toBeHidden();
         const at = await screenOf(page, `${pack.prefix}-3`);
         await page.mouse.click(at.x, at.y, { button: 'right' });
         await expect(menu(page).locator('.menu-header-detail')).toHaveText('Saved layout · not read');

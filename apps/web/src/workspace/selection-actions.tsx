@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, type ReactNode, type RefObject } from 'react';
 import type { ClientState } from '../state/client-state.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { createStore, readable, useStoreSelector, type ReadableStore } from '../state/store.js';
@@ -97,4 +97,14 @@ export function useDrawnSelectionActions(state: ClientState): readonly Selection
   const actions = useSelectionActions();
   useStoreSelector(state.investigation, (held) => held.record?.sourceState);
   return actions.filter((action) => action.withheld?.(state) !== true);
+}
+
+/** Where the control of `holder` that has the focus is taken away as `drawn` changes, the first control left there takes the focus. */
+export function useFocusKeptIn(holder: RefObject<HTMLElement | null>, drawn: readonly SelectionAction[]): void {
+  // read while the control is still there
+  const held = holder.current?.contains(document.activeElement) === true;
+  const names = drawn.map((action) => action.id).join(' ');
+  useLayoutEffect(() => {
+    if (held && document.activeElement === document.body) holder.current?.querySelector<HTMLElement>('button')?.focus();
+  }, [names]);
 }

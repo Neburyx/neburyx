@@ -222,16 +222,13 @@ describe.each(PACKS)('the row menu of an investigation that cannot be changed or
     expect(calls.slice(before)).toEqual([]);
   });
 
-  it.each(['Why is this relationship here?', 'View supporting records', 'Open source record'])('sends no read with a changed source from a relationship row’s %s', async (name) => {
-    const { state, calls } = await workspace(pack);
+  it('lists no item that reads the source in a relationship row’s menu with a changed source', async () => {
+    const { state } = await workspace(pack);
     press(state, (current) => current.describeInvestigation(record(true, 'open', 'repointed')));
     fireEvent.click(screen.getByRole('tab', { name: /^Relationships/ }));
     await frames();
-    const before = calls.length;
     fireEvent.contextMenu(row(0));
     await frames();
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name }));
-    await frames();
-    expect(calls.slice(before)).toEqual([]);
+    expect(listed().map(([text]) => text).filter((text) => /^(Inspect|Why is this|View supporting|Find paths|Open source record)/.test(text))).toEqual([]);
   });
 });

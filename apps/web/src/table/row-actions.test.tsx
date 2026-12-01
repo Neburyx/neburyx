@@ -277,6 +277,71 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       expect(drawn()).toBe(2);
     });
 
+    it('greys Expand in the menus of an entity read before the change, and enables it when the source is as it was', async () => {
+      const { state, keys } = await workspace(pack);
+      const key = keys[0] ?? '';
+      const inRow = async (): Promise<boolean> => {
+        await menuAt(0);
+        const greyed = disabled(/^Expand/);
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+        return greyed;
+      };
+      const onCanvas = async (): Promise<boolean[]> => {
+        press(state, (current) => current.presentation.setOpenMenu({ kind: 'node', key, x: 10, y: 10 }));
+        await frames();
+        const greyed = within(menu()).getAllByRole('menuitem', { name: /^Expand/ }).map((entry) => entry.getAttribute('aria-disabled') === 'true');
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+        return greyed;
+      };
+      press(state, (current) => current.describeInvestigation({ ...record, sourceState }));
+      expect(await inRow()).toBe(true);
+      expect(await onCanvas()).toEqual([true, true, true]);
+      press(state, (current) => current.describeInvestigation({ ...record, readOnly: false, sourceState: 'available' }));
+      expect(await inRow()).toBe(false);
+      expect(await onCanvas()).toEqual([false, false, false]);
+    });
+
+    it('takes the evidence items out of an open canvas menu of a relationship read before the change, and puts them back', async () => {
+      const { state, linkKeys } = await workspace(pack, 'mac', true);
+      const link = linkKeys[0] ?? '';
+      press(state, (current) => {
+        current.describeInvestigation({ ...record, readOnly: false, sourceState: 'available' });
+        current.presentation.select([link]);
+        current.presentation.setOpenMenu({ kind: 'relationship', key: link, x: 10, y: 10 });
+      });
+      await frames();
+      const before = labels();
+      expect(before).toContain('Why is this relationship here?');
+      press(state, (current) => current.describeInvestigation({ ...record, sourceState }));
+      expect(labels()).toEqual([]);
+      press(state, (current) => current.describeInvestigation({ ...record, readOnly: false, sourceState: 'available' }));
+      // a removed source drops its profile, which is read again before the record link is offered
+      await frames();
+      expect(labels()).toEqual(before);
+    });
+
+    it.each(['Expand', 'Find paths between'])('moves the focus on the bar from %s to the first control left when the source changes', async (name) => {
+      const { state, keys } = await workspace(pack);
+      press(state, (current) => {
+        current.describeInvestigation({ ...record, readOnly: false, sourceState: 'available' });
+        current.presentation.select([keys[0] ?? '', keys[1] ?? '']);
+      });
+      await frames();
+      act(() => barButton(name).focus());
+      press(state, (current) => current.describeInvestigation({ ...record, sourceState }));
+      expect(document.activeElement).toBe(barButton('Compare'));
+    });
+
+    it('moves the focus in the inspector header from Expand to Pin when the source changes', async () => {
+      const { state } = await workspace(pack);
+      await menuAt(0);
+      await choose(/^Inspect/);
+      const header = within(screen.getByRole('complementary', { name: 'Inspector' }));
+      act(() => header.getByRole('button', { name: 'Expand' }).focus());
+      press(state, (current) => current.describeInvestigation({ ...record, sourceState }));
+      expect(document.activeElement).toBe(header.getByRole('button', { name: /^(Pin|Unpin)/ }));
+    });
+
     it('draws no Expand in the inspector header of an entity read before the change', async () => {
       const { state } = await workspace(pack);
       await menuAt(0);

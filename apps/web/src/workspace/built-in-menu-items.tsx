@@ -9,12 +9,16 @@ import { elementKey, nodeRefOfKey } from '../state/keys.js';
 import { COLLAPSE, EXPAND_BY_NEIGHBOR_TYPE, EXPAND_BY_TYPE } from './expand-copy.js';
 import { ExpandByTypeSubmenu } from './expand-by-type-submenu.js';
 import { offersEntityLink, openSourceLink, entityLinkHref, OPEN_SOURCE_RECORD } from './source-link.js';
+import { onChangedSource } from './selection-actions.js';
 import { MENU_GROUP, MENU_ORDER, type MenuContext, type MenuRegistry, type SubmenuProps } from './menu-registry.js';
 
 /** Whether the entity is one a saved investigation kept that is no longer mapped, which cannot be expanded. */
-export const isPlaceholder = (state: ClientState, key: string): boolean => state.loadedGraph().nodes.some((node) => isUnmappedNode(node) && elementKey(node.ref) === key);
+const isPlaceholder = (state: ClientState, key: string): boolean => state.loadedGraph().nodes.some((node) => isUnmappedNode(node) && elementKey(node.ref) === key);
 
-const onPlaceholder = (context: MenuContext): boolean => context.key !== undefined && isPlaceholder(context.state, context.key);
+/** Whether no neighbor of the entity can be asked for: it is a placeholder, or its source was re-pointed or removed since it was read. */
+export const cannotBeExpanded = (state: ClientState, key: string): boolean => onChangedSource(state) || isPlaceholder(state, key);
+
+const unexpandable = (context: MenuContext): boolean => context.key !== undefined && cannotBeExpanded(context.state, context.key);
 
 const canLayOut = (context: MenuContext): boolean => context.canvas !== undefined && context.state.visibleGraph().nodes.length > 0;
 
@@ -37,7 +41,7 @@ export function registerBuiltInMenuItems(registry: MenuRegistry): () => void {
       group: MENU_GROUP.node.expand,
       order: MENU_ORDER.node.expandNeighbors,
       binding: 'expand',
-      state: (context) => (context.expansion === undefined || onPlaceholder(context) ? 'disabled' : 'enabled'),
+      state: (context) => (context.expansion === undefined || unexpandable(context) ? 'disabled' : 'enabled'),
       run: (context) => {
         if (context.key !== undefined) context.expansion?.expandNode(context.key);
       },
@@ -48,7 +52,7 @@ export function registerBuiltInMenuItems(registry: MenuRegistry): () => void {
       icon: <span className="icon icon-expand" aria-hidden="true" />,
       group: MENU_GROUP.node.expand,
       order: MENU_ORDER.node.expandByNeighborType,
-      state: (context) => (onPlaceholder(context) ? 'disabled' : 'enabled'),
+      state: (context) => (unexpandable(context) ? 'disabled' : 'enabled'),
       submenu: ExpandByTypeSubmenu,
     }),
     registry.register('node', {
@@ -57,7 +61,7 @@ export function registerBuiltInMenuItems(registry: MenuRegistry): () => void {
       icon: <span className="icon icon-expand" aria-hidden="true" />,
       group: MENU_GROUP.node.expand,
       order: MENU_ORDER.node.expandByType,
-      state: (context) => (context.key !== undefined && nodeRefOfKey(context.key) !== undefined && !onPlaceholder(context) ? 'enabled' : 'disabled'),
+      state: (context) => (context.key !== undefined && nodeRefOfKey(context.key) !== undefined && !unexpandable(context) ? 'enabled' : 'disabled'),
       run: (context) => {
         if (context.key !== undefined) context.state.presentation.setSupernodePanel({ key: context.key });
       },

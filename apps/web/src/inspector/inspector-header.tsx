@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { GraphNode } from '@neburyx/contracts';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { copiedIdOf } from '../workspace/copy-ids.js';
 import { useMenuItems } from '../workspace/menu-registry.js';
-import { useDrawnSelectionActions } from '../workspace/selection-actions.js';
+import { useDrawnSelectionActions, useFocusKeptIn } from '../workspace/selection-actions.js';
 import { MORE_ACTIONS } from './copy.js';
 import { entityLinkHref, offersEntityLink, OPEN_SOURCE_RECORD, SourceRecordLink } from '../workspace/source-link.js';
 import { propertyText } from './property-text.js';
@@ -33,6 +33,8 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
   const mask = useSessionMask();
   const actions = useDrawnSelectionActions(state);
   const menuItems = useMenuItems('node');
+  const controls = useRef<HTMLDivElement>(null);
+  useFocusKeptIn(controls, actions);
   useStoreSelector(state.presentation.view, (current) => current.pins);
   const [note, setNote] = useState<{ readonly key: string; readonly text: string } | undefined>(undefined);
   const entityType = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
@@ -60,7 +62,7 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
           <span className="inspector-status-caption">{`${stateProperty} from source`}</span>
         </p>
       )}
-      <div className="inspector-actions">
+      <div ref={controls} className="inspector-actions">
         {buttons.map((action) => (
           <button
             key={action.id}

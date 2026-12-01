@@ -5,7 +5,7 @@ import { neighborTypesOf, planExpansion, useExpandStoreWhenProvided } from './ex
 import { useClientStateWhenProvided } from '../state/context.js';
 import { NO_TYPE_FILTER } from '../state/presentation-state.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
-import { isPlaceholder } from './built-in-menu-items.js';
+import { cannotBeExpanded } from './built-in-menu-items.js';
 import { SELECTION_ACTION_ORDER, onChangedSource, useSelectionActionRegistryWhenProvided } from './selection-actions.js';
 
 /** Puts *Expand* on the selection bar: each selected entity is expanded by a request of its own, one after another, and the relationships in the selection are left out. Draws nothing. */
@@ -29,7 +29,7 @@ export function ExpandSelectionAction() {
       // as the entity menu has it for one entity, greyed on one that cannot be expanded; several are expanded as the bar does, which says what it cannot ask, and are not offered where the source cannot be read
       state: (selection, current) => {
         if (selection.length > 1) return onChangedSource(current) ? 'hidden' : 'enabled';
-        return selection[0] !== undefined && isPlaceholder(current, selection[0]) ? 'disabled' : 'enabled';
+        return selection[0] !== undefined && cannotBeExpanded(current, selection[0]) ? 'disabled' : 'enabled';
       },
       run: (selection) => {
         const nodes = selection.flatMap((key) => {

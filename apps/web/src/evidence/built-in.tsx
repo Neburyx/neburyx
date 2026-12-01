@@ -7,6 +7,7 @@ import { MENU_GROUP, MENU_ORDER, type MenuContext, type MenuRegistry } from '../
 import type { PanelRegistry } from '../workspace/panel-registry.js';
 import { isUnmappedEdge } from '../draft/unmapped.js';
 import { OPEN_SOURCE_RECORD, offersRecordLink, openSourceLink, recordLinkHref } from '../workspace/source-link.js';
+import { onChangedSource } from '../workspace/selection-actions.js';
 import { VIEW_SUPPORTING_RECORDS, WHY_HERE } from './copy.js';
 import { bindEvidencePanel } from './evidence-binder.js';
 import { evidenceTabFor } from './evidence-tab.js';
@@ -24,9 +25,10 @@ function edgeOf(context: MenuContext): EdgeRef | undefined {
 }
 
 function registerMenuItems(menus: MenuRegistry, evidence: Evidence): () => void {
+  // no item that reads the source is listed once it was re-pointed or removed, also for a relationship read before that
   const offered = (context: MenuContext): 'enabled' | 'hidden' => {
     const ref = edgeOf(context);
-    return ref !== undefined && evidence.offers(ref) ? 'enabled' : 'hidden';
+    return !onChangedSource(context.state) && ref !== undefined && evidence.offers(ref) ? 'enabled' : 'hidden';
   };
   const open = (context: MenuContext): void => {
     const ref = edgeOf(context);
@@ -38,7 +40,7 @@ function registerMenuItems(menus: MenuRegistry, evidence: Evidence): () => void 
   };
   const linked = (context: MenuContext): 'enabled' | 'hidden' => {
     const ref = storedOf(context);
-    return ref !== undefined && offersRecordLink(context.profile, ref) ? 'enabled' : 'hidden';
+    return !onChangedSource(context.state) && ref !== undefined && offersRecordLink(context.profile, ref) ? 'enabled' : 'hidden';
   };
   const openRecord = (context: MenuContext): void => {
     const ref = storedOf(context);

@@ -7,7 +7,7 @@ import { runSelectionCommand } from '../canvas/selection-commands.js';
 import { CopyRefusalAlert, CopyResultAlone, CopyResultBox, useCopyResult } from './copy-result-box.js';
 import { copySelectionIds, dismissCopyResult } from './copy-selection-ids.js';
 import { formatNumber } from './scope-text.js';
-import { useDrawnSelectionActions } from './selection-actions.js';
+import { useDrawnSelectionActions, useFocusKeptIn } from './selection-actions.js';
 import { keepBarClear } from './selection-bar-keep-clear.js';
 
 const MIN_ITEMS = 2;
@@ -24,6 +24,7 @@ export function SelectionBar() {
   const drawn = drawnKeys(graph);
   const selected = [...selection].filter((key) => drawn.has(key));
   const bar = useRef<HTMLDivElement>(null);
+  useFocusKeptIn(bar, actions);
   const shown = selected.length >= MIN_ITEMS;
   useLayoutEffect(() => (shown && bar.current !== null ? keepBarClear(bar.current) : undefined), [shown, selected.length]);
   // one message at a time: a copy's result takes the place of an action's note, which does not come back after it
