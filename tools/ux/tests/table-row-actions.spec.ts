@@ -1,7 +1,7 @@
 import { degreePreviewRequestSchema, expandRequestSchema, investigationResponseSchema, sourceProfileSchema } from '@neburyx/contracts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { boxOf, expectBox, styleOf } from './support/regions.ts';
-import { canvasOf, drawing, openSample, openWithDraft, tabTo } from './support/workspace.ts';
+import { canvasOf, drawing, openSample, openWithDraft, screenOf, tabTo } from './support/workspace.ts';
 
 const toggle = (page: Page): Locator => page.locator('.table-toggle');
 const drawer = (page: Page): Locator => page.getByRole('region', { name: 'Table', exact: true });
@@ -232,8 +232,60 @@ for (const pack of [BANKING, CLAIMS]) {
         await expect(menu(page)).toBeVisible();
         const offered = await reads(page);
         expect(offered.filter((words) => /^(Inspect|Why is this|View supporting|Open source record)/.test(words))).toEqual([]);
-        expect(offered).toContain('Find paths between endpoints');
-        expect([offered[0], offered.at(-1)]).not.toContain('—');
+        expect(offered).toEqual([expect.stringMatching(/^Open .*\(From\)$/), expect.stringMatching(/^Open .*\(To\)$/), '—', expect.stringMatching(/^Copy ID/)]);
+        await expectBox('the relationship row’s menu', menu(page), { width: 248, height: 133 });
+        await expect(menu(page).locator('.menu-header-title')).toHaveText('Saved relationship');
+      });
+
+      test('heads the canvas’s relationship menu and lists nothing under it', async ({ page }) => {
+        await openChangedAccounts(page, pack, sourceState);
+        await toggle(page).click();
+        await expect(drawer(page)).toBeHidden();
+        const [from, to] = [await screenOf(page, `${pack.prefix}-1`), await screenOf(page, `${pack.prefix}-2`)];
+        await page.mouse.click((from.x + to.x) / 2, (from.y + to.y) / 2, { button: 'right' });
+        await expect(menu(page).locator('.menu-header-title')).toHaveText('Saved relationship');
+        await expect(menu(page).locator('.menu-header-detail')).toHaveText('Saved layout · not read');
+        await expect(menu(page).getByRole('menuitem')).toHaveCount(0);
+        await expectBox('the canvas’s relationship menu', menu(page), { width: 300, height: 56 });
+        const box = await boxOf(menu(page));
+        const [title, detail] = [await boxOf(menu(page).locator('.menu-header-title')), await boxOf(menu(page).locator('.menu-header-detail'))];
+        expect(title.x - box.x).toBeCloseTo(15, 0);
+        expect(Math.abs(title.y - box.y - 13)).toBeLessThanOrEqual(1);
+        expect(Math.abs(detail.y - box.y - 30)).toBeLessThanOrEqual(1);
+        await page.keyboard.press('Escape');
+        await expect(menu(page)).toHaveCount(0);
+      });
+
+      test('offers neither Expand nor Find paths between on the bar or a row of several, and no way into Paths', async ({ page }) => {
+        await openChangedAccounts(page, pack, sourceState);
+        await pick(dataRows(page).nth(0)).click();
+        await pick(dataRows(page).nth(1)).click({ modifiers: ['Shift'] });
+        await expect(bar(page).getByRole('button')).toHaveText(['Compare', 'Group', 'Pin', 'Hide', 'Show only these', 'Copy IDs', '']);
+        // the frame rounds each word's width up, so the bar and its actions come within a pixel each of it
+        const widths = await bar(page).locator('.selection-action:not(.selection-clear)').evaluateAll((actions) => actions.map((action) => action.getBoundingClientRect().width));
+        for (const [index, drawn] of [90, 73, 55, 64, 132, 89].entries()) expect(Math.abs((widths[index] ?? 0) - drawn), `action ${index} of the selection bar`).toBeLessThan(1);
+        const whole = await boxOf(bar(page));
+        expect(whole.height).toBeCloseTo(41, 0);
+        expect(Math.abs(whole.width - 646)).toBeLessThanOrEqual(4);
+        await pick(dataRows(page).nth(1)).click({ button: 'right' });
+        await expect(menu(page).locator('.menu-header-title')).toHaveText('2 selected');
+        expect((await reads(page)).filter((words) => /^(Expand|Find paths)/.test(words))).toEqual([]);
+        await page.keyboard.press('Escape');
+        const asked: string[] = [];
+        page.on('request', (request) => void (new URL(request.url()).pathname.startsWith('/v1/graph/') && asked.push(request.url())));
+        await pick(dataRows(page).nth(2)).click();
+        await page.keyboard.press('Shift+P');
+        await expect(pathsPanel(page)).toHaveCount(0);
+        await pick(dataRows(page).nth(2)).click({ button: 'right' });
+        expect((await reads(page)).filter((words) => /^Find paths/.test(words))).toEqual([]);
+        await expect(item(page, /^Expand/)).toHaveAttribute('aria-disabled', 'true');
+        await page.keyboard.press('Escape');
+        await toggle(page).click();
+        const at = await screenOf(page, `${pack.prefix}-3`);
+        await page.mouse.click(at.x, at.y, { button: 'right' });
+        await expect(menu(page).locator('.menu-header-detail')).toHaveText('Saved layout · not read');
+        expect((await reads(page)).filter((words) => /^Find paths/.test(words))).toEqual([]);
+        expect(asked).toEqual([]);
       });
 
       test('keeps Inspect on an entity row, which opens the inspector', async ({ page }) => {

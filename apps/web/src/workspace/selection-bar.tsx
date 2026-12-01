@@ -7,7 +7,7 @@ import { runSelectionCommand } from '../canvas/selection-commands.js';
 import { CopyRefusalAlert, CopyResultAlone, CopyResultBox, useCopyResult } from './copy-result-box.js';
 import { copySelectionIds, dismissCopyResult } from './copy-selection-ids.js';
 import { formatNumber } from './scope-text.js';
-import { useSelectionActions } from './selection-actions.js';
+import { useDrawnSelectionActions } from './selection-actions.js';
 import { keepBarClear } from './selection-bar-keep-clear.js';
 
 const MIN_ITEMS = 2;
@@ -15,7 +15,7 @@ const MIN_ITEMS = 2;
 export function SelectionBar() {
   const state = useClientState();
   const graph = useVisibleGraph();
-  const actions = useSelectionActions();
+  const actions = useDrawnSelectionActions(state);
   const profile = useProfileWhenProvided();
   const selection = useStoreSelector(state.presentation.view, (current) => current.selection);
   useStoreSelector(state.presentation.view, (current) => current.pins);

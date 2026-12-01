@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { edgeKey, elementKey } from '../state/keys.js';
-import type { MenuContext, MenuItem } from '../workspace/menu-registry.js';
+import { stateOf, type MenuContext, type MenuItem } from '../workspace/menu-registry.js';
 import { nodeRef, okPaths, pathsWorkspace, settle, type PathsKit } from './paths-kit.js';
 
 afterEach(() => {
@@ -94,5 +94,45 @@ describe('the menus and the key', () => {
     const kit = await pathsWorkspace();
     expect(kit.keyBindings.view.getState().some((binding) => binding.id === 'find-paths' && binding.label === 'Find paths')).toBe(true);
     expect(kit.menus.view.getState().get('node')?.filter((item) => item.group === 20 && item.order === 10)).toHaveLength(1);
+  });
+});
+
+describe.each(['repointed', 'removed'] as const)('on an investigation whose source was %s', (sourceState) => {
+  const record = { title: 'T', caseRef: null, status: 'open' as const, readOnly: true, version: 1, save: { kind: 'unsaved' as const }, startingEntity: null };
+  const changed = async (kit: PathsKit): Promise<void> => {
+    act(() => kit.state.describeInvestigation({ ...record, sourceState }));
+    await settle();
+  };
+
+  it('offers no way into the panel from the menus', async () => {
+    const answer = okPaths([['acc-1', 'acc-2']]);
+    const kit = await pathsWorkspace({ edges: answer.status === 'ok' ? answer.edges : [] });
+    const [edge] = kit.state.loadedGraph().edges;
+    if (edge === undefined) throw new Error('no edge loaded');
+    const states = (): string[] => [
+      stateOf(itemOf(kit, 'node', 'paths-from-here'), contextOf(kit, 'node', key('acc-1'))),
+      stateOf(itemOf(kit, 'node', 'paths-to-here'), contextOf(kit, 'node', key('acc-1'))),
+      stateOf(itemOf(kit, 'relationship', 'paths-between-endpoints'), contextOf(kit, 'relationship', edgeKey(edge.ref))),
+    ];
+    expect(states()).toEqual(['enabled', 'enabled', 'enabled']);
+    await changed(kit);
+    expect(states()).toEqual(['hidden', 'hidden', 'hidden']);
+  });
+
+  it('draws no Find paths between on the selection bar', async () => {
+    const kit = await pathsWorkspace();
+    select(kit, 'acc-1', 'acc-2');
+    await changed(kit);
+    expect(screen.queryByRole('button', { name: 'Find paths between' })).toBeNull();
+  });
+
+  it('does nothing on ⇧P for the one selected entity', async () => {
+    const kit = await pathsWorkspace();
+    await changed(kit);
+    select(kit, 'acc-2');
+    fireEvent.keyDown(document.body, { key: 'P', code: 'KeyP', shiftKey: true });
+    await settle();
+    expect(screen.queryByRole('heading', { name: 'Bounded path search' })).toBeNull();
+    expect(kit.state.presentation.view.getState().pathsOpen).toBeFalsy();
   });
 });

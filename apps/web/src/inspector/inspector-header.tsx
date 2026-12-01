@@ -5,7 +5,7 @@ import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { copiedIdOf } from '../workspace/copy-ids.js';
 import { useMenuItems } from '../workspace/menu-registry.js';
-import { useSelectionActions } from '../workspace/selection-actions.js';
+import { useDrawnSelectionActions } from '../workspace/selection-actions.js';
 import { MORE_ACTIONS } from './copy.js';
 import { entityLinkHref, offersEntityLink, OPEN_SOURCE_RECORD, SourceRecordLink } from '../workspace/source-link.js';
 import { propertyText } from './property-text.js';
@@ -31,7 +31,7 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
   const state = useClientState();
   const profile = useProfileWhenProvided();
   const mask = useSessionMask();
-  const actions = useSelectionActions();
+  const actions = useDrawnSelectionActions(state);
   const menuItems = useMenuItems('node');
   useStoreSelector(state.presentation.view, (current) => current.pins);
   const [note, setNote] = useState<{ readonly key: string; readonly text: string } | undefined>(undefined);

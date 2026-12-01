@@ -2,7 +2,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
-import { placeholderEdge, placeholderNode } from '../draft/unmapped.js';
+import { notReadEdge, notReadNode, placeholderEdge, placeholderNode } from '../draft/unmapped.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import type { Platform } from '../workspace/key-spec.js';
 import { PACKS, packEdge, packNode, packOf, type PackName } from './table-kit.js';
@@ -209,12 +209,12 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
 
   describe.each(['repointed', 'removed'] as const)('on an investigation whose source was %s', (sourceState) => {
     const record = { title: 'T', caseRef: null, status: 'open' as const, readOnly: true, version: 1, save: { kind: 'unsaved' as const }, startingEntity: null };
-    /** The table of an investigation whose source changed: its saved items stand as placeholders that are never read. */
+    /** The table of an investigation whose source changed: its saved items stand as the open flow leaves them, drawn from the saved layout and never read. */
     const changedWorkspace = async () => {
       const given = packOf(pack);
       const [first, second] = given.types;
-      const nodes = [first, second].map((type, at) => placeholderNode('a', { t: type.type, id: ['a', 'b'][at] ?? '' }));
-      const link = placeholderEdge('a', { t: 'link-a', id: 'saved', from: { t: first.type, id: 'a' }, to: { t: second.type, id: 'b' } });
+      const nodes = [first, second].map((type, at) => notReadNode('a', { t: type.type, id: ['a', 'b'][at] ?? '' }));
+      const link = notReadEdge('a', { t: 'link-a', id: 'saved', from: { t: first.type, id: 'a' }, to: { t: second.type, id: 'b' } });
       const shown = await tableWorkspace(given, nodes, [link], {}, 'mac', true);
       press(shown.state, (current) => current.describeInvestigation({ ...record, sourceState }));
       open();
@@ -225,7 +225,67 @@ describe.each(PACKS)('the actions of a row, on the %s pack', (pack) => {
       await changedWorkspace();
       tab(/^Relationships/);
       await menuAt(0);
-      expect(reads()).toEqual([expect.stringMatching(/^Open .*\(From\)$/), expect.stringMatching(/^Open .*\(To\)$/), '—', 'Find paths between endpoints', '—', 'Copy ID⌘C']);
+      expect(reads()).toEqual([expect.stringMatching(/^Open .*\(From\)$/), expect.stringMatching(/^Open .*\(To\)$/), '—', 'Copy ID⌘C']);
+    });
+
+    it('heads the canvas’s relationship menu and lists nothing under it, and Escape closes it', async () => {
+      const { state, link } = await changedWorkspace();
+      press(state, (current) => {
+        current.presentation.select([link]);
+        current.presentation.setOpenMenu({ kind: 'relationship', key: link, x: 10, y: 10 });
+      });
+      await frames();
+      expect(screen.getByRole('menu', { name: 'Saved relationship' }).textContent).toBe('Saved relationshipSaved layout · not read');
+      expect(within(menu()).queryAllByRole('menuitem')).toEqual([]);
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('offers neither Find paths between in an entity row’s menu, and keeps Expand greyed', async () => {
+      await changedWorkspace();
+      await menuAt(0);
+      expect(reads()).toEqual(['Show relationships', '—', 'Inspect↵', '—', 'ExpandE', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy ID⌘C']);
+      expect(disabled(/^Expand/)).toBe(true);
+    });
+
+    it('offers neither Expand nor Find paths between in the menu of several entities', async () => {
+      const { state } = await changedWorkspace();
+      press(state, (current) => current.presentation.select(current.loadedGraph().nodes.map((node) => elementKey(node.ref))));
+      await menuAt(0);
+      expect(reads()).toEqual([expect.stringMatching(/^Inspect /), '—', 'Compare', 'PinP', 'Hide⌫', 'Show only these', '—', 'Copy IDs⌘C']);
+    });
+
+    it('draws neither Expand nor Find paths between on the selection bar', async () => {
+      const { state } = await changedWorkspace();
+      press(state, (current) => current.presentation.select(current.loadedGraph().nodes.map((node) => elementKey(node.ref))));
+      await frames();
+      expect(within(screen.getByRole('toolbar', { name: 'Selection actions' })).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Compare', 'Group', 'Pin', 'Hide', 'Show only these', 'Copy IDs', 'Clear selection']);
+    });
+
+    it('takes them off a bar already drawn when the source changes, and puts them back when it is as it was', async () => {
+      const { state, keys } = await workspace(pack);
+      press(state, (current) => {
+        current.describeInvestigation({ ...record, readOnly: false, sourceState: 'available' });
+        current.presentation.select([keys[0] ?? '', keys[1] ?? '']);
+      });
+      await frames();
+      const drawn = (): number => ['Expand', 'Find paths between'].filter((name) => within(screen.getByRole('toolbar', { name: 'Selection actions' })).queryByRole('button', { name }) !== null).length;
+      expect(drawn()).toBe(2);
+      press(state, (current) => current.describeInvestigation({ ...record, sourceState }));
+      expect(drawn()).toBe(0);
+      press(state, (current) => current.describeInvestigation({ ...record, readOnly: false, sourceState: 'available' }));
+      expect(drawn()).toBe(2);
+    });
+
+    it('draws no Expand in the inspector header of an entity read before the change', async () => {
+      const { state } = await workspace(pack);
+      await menuAt(0);
+      await choose(/^Inspect/);
+      const header = (): HTMLElement => screen.getByRole('complementary', { name: 'Inspector' });
+      expect(within(header()).queryByRole('button', { name: 'Expand' })).not.toBeNull();
+      press(state, (current) => current.describeInvestigation({ ...record, sourceState }));
+      expect(within(header()).queryByRole('button', { name: 'Expand' })).toBeNull();
+      expect(within(header()).queryByRole('button', { name: /^(Pin|Unpin)/ })).not.toBeNull();
     });
 
     it('draws no Inspect link on a relationship row', async () => {

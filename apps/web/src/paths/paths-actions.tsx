@@ -4,7 +4,7 @@ import { edgeKey, isEdgeKey, nodeRefOfKey } from '../state/keys.js';
 import { drawnKeys } from '../state/loaded-graph.js';
 import type { KeyBindingRegistry } from '../workspace/key-binding-registry.js';
 import { MENU_GROUP, MENU_ORDER, type MenuContext, type MenuItemState, type MenuRegistry } from '../workspace/menu-registry.js';
-import { SELECTION_ACTION_ORDER, type SelectionActionRegistry } from '../workspace/selection-actions.js';
+import { SELECTION_ACTION_ORDER, onChangedSource, type SelectionActionRegistry } from '../workspace/selection-actions.js';
 import { PATHS_ACTIONS } from './copy.js';
 
 const entityRefsOf = (state: ClientState, selection: readonly string[]): readonly ElementRef[] => {
@@ -23,11 +23,14 @@ const endsOfRelationship = (context: MenuContext): { readonly from: ElementRef; 
   return edge === undefined ? undefined : { from: edge.from, to: edge.to };
 };
 
-const enabledWhen = (found: boolean): MenuItemState => (found ? 'enabled' : 'disabled');
+const offeredWhen = (state: ClientState, found: boolean): MenuItemState => {
+  if (onChangedSource(state)) return 'hidden';
+  return found ? 'enabled' : 'disabled';
+};
 
 /**
  * What the Paths panel is reached by besides its tool: **Find paths between** on the selection bar and in the table's row menus (the first two selected entities in selection order), "Find paths from here…" and "Find paths to…" in the
- * entity menu, "Find paths between endpoints" in the relationship menu, and the key ⇧P on the one selected entity. Each opens the panel with the ends filled in and sends nothing. The function returned takes it all away.
+ * entity menu, "Find paths between endpoints" in the relationship menu, and the key ⇧P on the one selected entity. Each opens the panel with the ends filled in and sends nothing. None is offered where the source was re-pointed or removed, which gives no paths. The function returned takes it all away.
  */
 export function bindPathsActions(state: ClientState, menus: MenuRegistry, selectionActions: SelectionActionRegistry, keyBindings?: KeyBindingRegistry): () => void {
   const removals = [
@@ -36,6 +39,8 @@ export function bindPathsActions(state: ClientState, menus: MenuRegistry, select
       label: PATHS_ACTIONS.between,
       icon: <span className="icon icon-paths" aria-hidden="true" />,
       order: SELECTION_ACTION_ORDER.pathsBetween,
+      withheld: onChangedSource,
+      state: (_, current) => (onChangedSource(current) ? 'hidden' : 'enabled'),
       run: (selection) => {
         const [from, to] = entityRefsOf(state, selection);
         if (from === undefined || to === undefined) return PATHS_ACTIONS.needTwo;
@@ -50,7 +55,7 @@ export function bindPathsActions(state: ClientState, menus: MenuRegistry, select
       group: MENU_GROUP.node.paths,
       order: MENU_ORDER.node.findPathsFromHere,
       binding: 'find-paths',
-      state: (context) => enabledWhen(entityOf(context) !== undefined),
+      state: (context) => offeredWhen(context.state, entityOf(context) !== undefined),
       run: (context) => {
         const from = entityOf(context);
         if (from !== undefined) state.presentation.requestPaths({ from });
@@ -62,7 +67,7 @@ export function bindPathsActions(state: ClientState, menus: MenuRegistry, select
       icon: <span className="icon icon-stand-in-menu-route" aria-hidden="true" />,
       group: MENU_GROUP.node.paths,
       order: MENU_ORDER.node.findPathsTo,
-      state: (context) => enabledWhen(entityOf(context) !== undefined),
+      state: (context) => offeredWhen(context.state, entityOf(context) !== undefined),
       run: (context) => {
         const to = entityOf(context);
         if (to !== undefined) state.presentation.requestPaths({ to });
@@ -74,7 +79,7 @@ export function bindPathsActions(state: ClientState, menus: MenuRegistry, select
       icon: <span className="icon icon-stand-in-menu-route" aria-hidden="true" />,
       group: MENU_GROUP.relationship.endpoints,
       order: MENU_ORDER.relationship.findPathsBetween,
-      state: (context) => enabledWhen(endsOfRelationship(context) !== undefined),
+      state: (context) => offeredWhen(context.state, endsOfRelationship(context) !== undefined),
       run: (context) => {
         const ends = endsOfRelationship(context);
         if (ends !== undefined) state.presentation.requestPaths(ends);
@@ -90,7 +95,7 @@ export function bindPathsActions(state: ClientState, menus: MenuRegistry, select
             group: 'actions',
             order: 40,
             scope: 'workspace',
-            when: ({ state: current }) => current.presentation.view.getState().openMenu === undefined && entityRefsOf(current, [...current.presentation.view.getState().selection]).length === 1 && [...current.presentation.view.getState().selection].length === 1,
+            when: ({ state: current }) => !onChangedSource(current) && current.presentation.view.getState().openMenu === undefined && entityRefsOf(current, [...current.presentation.view.getState().selection]).length === 1 && [...current.presentation.view.getState().selection].length === 1,
             run: ({ state: current }) => {
               const [from] = entityRefsOf(current, [...current.presentation.view.getState().selection]);
               if (from !== undefined) current.presentation.requestPaths({ from });

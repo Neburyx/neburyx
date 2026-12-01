@@ -214,17 +214,15 @@ describe.each(PACKS)('the row menu of an investigation that cannot be changed or
     press(state, (current) => current.presentation.select([keys[0], keys[1]]));
     await frames();
     const before = calls.length;
-    for (const name of [/^Expand/, /^Find paths between/, /^Compare/]) {
-      fireEvent.contextMenu(row(0));
-      await frames();
-      fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name }));
-      await frames();
-      if (screen.queryByRole('menu') !== null) fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    }
+    fireEvent.contextMenu(row(0));
+    await frames();
+    expect(listed().map(([text]) => text).filter((text) => /^(Expand|Find paths)/.test(text))).toEqual([]);
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /^Compare/ }));
+    await frames();
     expect(calls.slice(before)).toEqual([]);
   });
 
-  it.each(['Why is this relationship here?', 'View supporting records', 'Find paths between endpoints', 'Open source record'])('sends no read with a changed source from a relationship row’s %s', async (name) => {
+  it.each(['Why is this relationship here?', 'View supporting records', 'Open source record'])('sends no read with a changed source from a relationship row’s %s', async (name) => {
     const { state, calls } = await workspace(pack);
     press(state, (current) => current.describeInvestigation(record(true, 'open', 'repointed')));
     fireEvent.click(screen.getByRole('tab', { name: /^Relationships/ }));

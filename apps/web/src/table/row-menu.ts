@@ -1,7 +1,7 @@
-import { isSourceChanged } from '../state/investigation-state.js';
 import { MENU_GROUP, MENU_ORDER, type MenuContext, type MenuItemState, type MenuRegistry } from '../workspace/menu-registry.js';
 import { COPY_IDS_BINDING } from '../workspace/built-in-key-bindings.js';
 import { copySelectionIds } from '../workspace/copy-selection-ids.js';
+import { onChangedSource } from '../workspace/selection-actions.js';
 import { endMark, inspectName, openEnd, TABLE_COPY } from './copy.js';
 import { COPY_ONE, COPY_SEVERAL } from './row-menu-items.js';
 import type { TableCommands, TableSteps } from './table-commands.js';
@@ -35,6 +35,6 @@ export function registerRowMenus(menus: MenuRegistry, commands: TableCommands): 
     });
   }
   // a relationship's Inspect opens evidence read from the source, which a re-pointed or removed source no longer gives, as the canvas's relationship menu has it
-  const evidenceState = ({ state }: MenuContext): MenuItemState => (isSourceChanged(state.investigation.getState().record?.sourceState) ? 'hidden' : 'enabled');
+  const evidenceState = ({ state }: MenuContext): MenuItemState => (onChangedSource(state) ? 'hidden' : 'enabled');
   menus.register('table-relationship', { ...inspect, group: MENU_GROUP['table-relationship'].inspect, order: MENU_ORDER['table-relationship'].inspect, state: evidenceState });
 }
