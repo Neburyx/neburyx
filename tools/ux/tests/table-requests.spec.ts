@@ -321,7 +321,12 @@ const LINK_ACTIONS: readonly LinkAction[] = [
 ];
 
 /** The relationship actions that read the source again, which neither menu offers once the source has changed. */
-const SOURCE_READING_LINKS: readonly string[] = ['Why is this relationship here?', 'View supporting records', 'Open source record'];
+const SOURCE_READING_LINKS: readonly string[] = ['Why is this relationship here?', 'View supporting records', 'Find paths between endpoints', 'Open source record'];
+/** The actions on entities that a changed source takes out of the row menus and the bar; one entity's own Expand stays, greyed. */
+const GONE_FOR_ONE: readonly string[] = ['Find paths between'];
+const GONE_FOR_SEVERAL: readonly string[] = ['Expand', 'Find paths between'];
+const oneRowIn = (state: Restricted): readonly OneRowAction[] => (changed(state) ? ONE_ROW_ACTIONS.filter((action) => !GONE_FOR_ONE.includes(action.table)) : ONE_ROW_ACTIONS);
+const severalIn = (state: Restricted): readonly string[] => (changed(state) ? SEVERAL_ACTIONS.filter((action) => !GONE_FOR_SEVERAL.includes(action)) : SEVERAL_ACTIONS);
 /** What a relationship row's menu offers in a state: on a changed source, neither the source-reading actions nor Inspect, whose canvas counterpart is one of them. */
 const linkActionsIn = (state: Restricted): readonly LinkAction[] => (changed(state) ? LINK_ACTIONS.filter((action) => !SOURCE_READING_LINKS.includes(action.table) && action.table !== 'Inspect') : LINK_ACTIONS);
 
@@ -729,20 +734,21 @@ test.describe('the requests table work makes', () => {
         await row(page, keys.one).press('Shift+F10');
         const tableItems = await itemStates(page);
         await page.keyboard.press('Escape');
-        expect(tableItems.map((item) => item.split(':')[0])).toEqual(ONE_ROW_ACTIONS.map((action) => action.table));
-        for (const action of ONE_ROW_ACTIONS) expect(stateOf(tableItems, action.table), action.table).toBe(DISABLED[state].includes(action.table) ? 'true' : 'false');
+        expect(tableItems.map((item) => item.split(':')[0])).toEqual(oneRowIn(state).map((action) => action.table));
+        for (const action of oneRowIn(state)) expect(stateOf(tableItems, action.table), action.table).toBe(DISABLED[state].includes(action.table) ? 'true' : 'false');
         await selectOnCanvas(page, keys.one);
         await page.keyboard.press('ContextMenu');
         const canvasItems = await itemStates(page);
         await page.keyboard.press('Escape');
-        for (const action of ONE_ROW_ACTIONS) {
+        if (changed(state)) for (const item of ['Find paths from here…', 'Find paths to…']) expect(stateOf(canvasItems, item), `the canvas offers no ${item} on a changed source`).toBeUndefined();
+        for (const action of oneRowIn(state)) {
           if (typeof action.canvas === 'object' && 'menu' in action.canvas) expect(stateOf(canvasItems, action.canvas.menu), `${action.table} as ${action.canvas.menu}`).toBe(stateOf(tableItems, action.table));
           // an action with no counterpart on the canvas has no item there of its name
           if (typeof action.canvas === 'object' && 'none' in action.canvas) expect(stateOf(canvasItems, action.table), action.table).toBeUndefined();
         }
       });
 
-      for (const action of ONE_ROW_ACTIONS) {
+      for (const action of oneRowIn(state)) {
         test(`${action.table} on one row ${typeof action.canvas === 'object' && 'none' in action.canvas ? `asks nothing of the source and does its part (no canvas counterpart: ${action.canvas.none})` : 'asks what its canvas counterpart asks, and says the same'}`, async ({ page }) => {
           if (state === 'Viewer') await asViewer(page);
           await routeExpand(page);
@@ -817,15 +823,16 @@ test.describe('the requests table work makes', () => {
         await row(page, keys.other ?? '').press('Shift+F10');
         const tableItems = await itemStates(page);
         await page.keyboard.press('Escape');
-        expect(tableItems.map((item) => item.split(':')[0]?.replace(/^Inspect .*/, 'Inspect'))).toEqual(SEVERAL_ACTIONS);
+        expect(tableItems.map((item) => item.split(':')[0]?.replace(/^Inspect .*/, 'Inspect'))).toEqual(severalIn(state));
         const barItems = await bar(page).getByRole('button').evaluateAll((buttons) => buttons.flatMap((button) => (button.textContent === '' ? [] : [`${button.textContent ?? ''}:${button.getAttribute('aria-disabled') ?? 'false'}`])));
-        for (const action of SEVERAL_ACTIONS.filter((name) => name !== 'Inspect')) expect(stateOf(barItems, action), action).toBe(stateOf(tableItems, action));
+        for (const action of severalIn(state).filter((name) => name !== 'Inspect')) expect(stateOf(barItems, action), action).toBe(stateOf(tableItems, action));
+        if (changed(state)) for (const action of GONE_FOR_SEVERAL) expect(stateOf(barItems, action), `the bar offers no ${action} on a changed source`).toBeUndefined();
         // Group gathers several entities into one card of the canvas: an action of the canvas's selection, not of a table row
         expect(stateOf(barItems, 'Group')).toBe('false');
         expect(stateOf(tableItems, 'Group')).toBeUndefined();
       });
 
-      for (const action of SEVERAL_ACTIONS) {
+      for (const action of severalIn(state)) {
         test(`${action} on two selected rows ${action === 'Inspect' ? 'opens the inspector on the row the menu is for and reads only that entity (the bar has no Inspect)' : 'asks what the selection bar\'s asks, and says the same'}`, async ({ page }) => {
           if (state === 'Viewer') await asViewer(page);
           await routeExpand(page);
