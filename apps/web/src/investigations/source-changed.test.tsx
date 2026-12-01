@@ -97,7 +97,6 @@ describe('a re-pointed source opens read-only on its saved layout', () => {
     expect(region.getByText(REPOINTED_TEXT)).toBeTruthy();
     expect(region.getByText('An operator must confirm the rebind. This investigation is read-only and runs no source reads.')).toBeTruthy();
     expect(region.queryByRole('button')).toBeNull();
-    // the banner and the pill are drawn in the amber the frame gives them, and the strip is marked dimmed
     expect(screen.getByRole('region', { name: 'Request status' }).className).toContain('status-banner--caution');
     expect(screen.getAllByRole('status').find((element) => element.textContent === 'Read-only')?.className).toBe('pill pill-caution');
     expect(document.querySelector('.tool-strip')?.getAttribute('data-dimmed')).toBe('true');
