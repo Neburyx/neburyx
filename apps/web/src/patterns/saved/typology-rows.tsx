@@ -6,6 +6,7 @@ import { extensionTags, failureView, problemText } from '../copy.js';
 import { usePatternPreview } from '../run/use-preview.js';
 import { RowMenu } from './row-menu.js';
 import { SAVED_COPY } from './saved-copy.js';
+import { UiIcon } from '../../shell/ui-icon.js';
 
 export interface TypologyActions {
   readonly run: (item: BuiltInDefinition) => void;
@@ -38,7 +39,7 @@ function TypologyRow({ item, client, sourceId, sourceName, mask, actions }: Omit
     <li className="pattern-row">
       <div className="pattern-row-head">
         <button type="button" className="pattern-row-toggle" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
-          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+          <UiIcon name={open ? 'triangle-down' : 'triangle-right'} />
           <span className="pattern-row-name">{item.name}</span>
         </button>
         {item.tag === undefined ? null : <span className="pattern-row-badge pattern-row-tag">{item.tag}</span>}

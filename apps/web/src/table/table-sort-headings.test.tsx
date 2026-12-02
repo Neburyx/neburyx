@@ -6,6 +6,7 @@ import type { GraphProperty, SourceProfile } from '@neburyx/contracts';
 import { ENTITY_COLUMNS } from './columns.js';
 import { PACKS, packEdge, packNode, packOf, type Pack } from './table-kit.js';
 import { open, tableWorkspace } from './table-workspace-kit.js';
+import { drawnText } from '../test-utils.js';
 
 // a heading also holds its column's filter funnel, named "Filter …"
 const SORT_BUTTON = { name: (name: string) => !name.startsWith('Filter ') };
@@ -44,14 +45,14 @@ describe.each(PACKS)('the sortable headings over the %s pack', (name) => {
   const a = packNode('e1', first.type, [amount]);
   const b = packNode('e2', first.type);
 
-  it('put Last observed\'s ⓘ inside the label, before the mark, and keep its tip with the sort', async () => {
+  it('put Last observed\'s info icon inside the label, before the mark, and keep its tip with the sort', async () => {
     await tableWorkspace(pack, [a, b], [packEdge('r1', a, b, '2026-10-01T00:00:00Z')]);
     open();
     const last = heading('Last observed');
     fireEvent.keyDown(last, { key: 'Enter' });
     const button = within(last).getByRole('button', SORT_BUTTON);
     expect([...button.children].map((part) => part.className)).toEqual(['table-sort-label', 'table-sort-mark']);
-    expect(button.querySelector('.table-sort-label')?.textContent).toBe('Last observed (UTC) ⓘ');
+    expect(drawnText(button.querySelector('.table-sort-label'))).toBe('Last observed (UTC)[info]');
     expect(button.querySelector('.table-sort-mark')?.textContent).toBe('↑');
     fireEvent.mouseEnter(last);
     expect(screen.getByRole('tooltip').textContent).toContain('From loaded relationships');

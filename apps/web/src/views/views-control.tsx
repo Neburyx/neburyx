@@ -9,6 +9,7 @@ import { DeleteViewDialog } from './delete-view-dialog.js';
 import { RestoreConfirm } from './restore-confirm.js';
 import { viewListOf } from './view-list.js';
 import { ViewsPanel } from './views-panel.js';
+import { IconLabel } from '../shell/ui-icon.js';
 
 /** The space kept between the banner above the canvas and the panel, in pixels. */
 const BANNER_GAP_PX = 8;
@@ -101,8 +102,7 @@ export function ViewsControl() {
   return (
     <div className="views-control">
       <button type="button" ref={button} className="header-link" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
-        {VIEWS_CONTROL}
-        <span aria-hidden="true"> ▾</span>
+        <IconLabel icon="triangle-down">{VIEWS_CONTROL}</IconLabel>
       </button>
       {open ? (
         <div className="views-panel" role="dialog" aria-labelledby={titleId} tabIndex={-1} ref={panel} style={panelStyle} onKeyDown={onKeyDown}>

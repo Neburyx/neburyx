@@ -159,6 +159,26 @@ nav a[aria-current='page'] {
   -webkit-mask: var(--icon) center / contain no-repeat;
 }
 
+.ui-icon {
+  display: inline-block;
+  flex: none;
+  align-self: center;
+  vertical-align: middle;
+}
+
+.ui-icon-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ui-icon-note {
+  position: relative;
+  top: calc((1lh - var(--ui-icon-size)) / 2);
+  margin-left: var(--space-4);
+  vertical-align: top;
+}
+
 nav a[aria-current='page'] .icon {
   background: var(--color-accent);
 }

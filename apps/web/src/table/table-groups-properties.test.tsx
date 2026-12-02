@@ -7,6 +7,7 @@ import { maskSwitchOf } from '../mask/mask-switch.js';
 import { notReadNode } from '../draft/unmapped.js';
 import { PACKS, packEdge, packNode, packOf, textProperty, type Pack } from './table-kit.js';
 import { open, settle, tableWorkspace } from './table-workspace-kit.js';
+import { drawnText } from '../test-utils.js';
 
 const UNIT = 'u1';
 const number = (key: string, value: number | string): GraphProperty => ({ key, value, dataClass: 'number', masked: false });
@@ -81,7 +82,7 @@ describe.each(PACKS)('grouping by a property and the group rows’ summaries ove
     await tableWorkspace(pack, nodes, []);
     open();
     choose('p-status');
-    expect(groupBy().textContent).toBe('Group by: p-status▾');
+    expect(drawnText(groupBy())).toBe('Group by: p-status[triangle-down]');
     expect(groupTexts().map(([head]) => head)).toEqual(['Review · 2 loaded rows', 'empty · 1 loaded row', 'not mapped · 1 loaded row']);
     expect(within(tree()).getAllByRole('row').filter((row) => row.querySelector('.table-group-name')?.hasAttribute('data-blank')).length).toBe(2);
     expect(groupStatus()).toBe('Grouped by p-status, 3 groups.');
@@ -144,7 +145,7 @@ describe.each(PACKS)('grouping by a property and the group rows’ summaries ove
     const hidden = packNode('e7', first.type, [masked('p-score')]);
     reload(state, [...nodes, hidden], []);
     await settle();
-    expect(groupBy().textContent).toBe('Group by: None▾');
+    expect(drawnText(groupBy())).toBe('Group by: None[triangle-down]');
     expect(groupStatus()).toBe('Grouping by p-score removed: its values are masked.');
     expect(menuChoices()).not.toContain('p-score [key]');
     choose('Type');
@@ -175,7 +176,7 @@ describe.each(PACKS)('grouping by a property and the group rows’ summaries ove
     choose('Type');
     reload(state, [review], []);
     await settle();
-    expect(groupBy().textContent).toBe('Group by: Type▾');
+    expect(drawnText(groupBy())).toBe('Group by: Type[triangle-down]');
   });
 });
 

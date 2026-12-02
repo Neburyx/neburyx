@@ -8,6 +8,7 @@ import { resultView } from './result-model.js';
 import type { Answered } from './ask-session.js';
 import { codePointsOf, useAsk } from './use-ask.js';
 import { ASK_QUESTION_MAX_CODE_POINTS } from '@neburyx/contracts';
+import { IconLabel } from '../shell/ui-icon.js';
 
 const SERVICE_CODES: ReadonlySet<string> = new Set(['NETWORK_UNAVAILABLE', 'SOURCE_UNAVAILABLE', 'SOURCE_BUSY', 'QUERY_TIMEOUT', 'RATE_LIMITED', 'ASK_UNSUPPORTED']);
 
@@ -135,7 +136,7 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
             </button>
           ) : (
             <button key="send" type="submit" className="ask-send" disabled={!model.canSend}>
-              {ASK_COPY.send} <span aria-hidden="true">▸</span>
+              <IconLabel icon="triangle-right">{ASK_COPY.send}</IconLabel>
             </button>
           )}
         </div>

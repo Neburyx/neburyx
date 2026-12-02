@@ -3,6 +3,7 @@ import { useStoreSelector } from '../state/store.js';
 import { toggleText } from './copy.js';
 import { useShownRows } from './use-shown-rows.js';
 import { useTablePhase } from './use-table-phase.js';
+import { IconLabel } from '../shell/ui-icon.js';
 
 let toggleElement: HTMLElement | null = null;
 
@@ -27,7 +28,7 @@ export function TableToggle() {
       aria-expanded={open}
       onClick={() => state.presentation.setTableOpen(!open)}
     >
-      {toggleText(count)} <span aria-hidden="true">{open ? '▾' : '▴'}</span>
+      <IconLabel icon={open ? 'triangle-down' : 'triangle-up'}>{toggleText(count)}</IconLabel>
     </button>
   );
 }

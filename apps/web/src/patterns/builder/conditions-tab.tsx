@@ -7,6 +7,7 @@ import { CONDITIONS_TAB, KIND_NAME, arrivingGroup, conditionBlockText, editLabel
 import { addConditionBlock, conditionSummary, countOn, hiddenPersonalCount, isOffered, nextRowId, offeredProperties, operatorsFor, propertyKind, rowKindFor, rowsOf, type ConditionRow } from './conditions.js';
 import { PopupMenu } from './popup-menu.js';
 import type { Action, StepDraft } from './model.js';
+import { UiIcon } from '../../shell/ui-icon.js';
 
 const encode = (on: ConditionRow['on'], property: string): string => `${on}:${property}`;
 const decode = (value: string): { readonly on: ConditionRow['on']; readonly property: string } | undefined => {
@@ -199,7 +200,7 @@ export function ConditionsTab({ profile, step, steps, index, previous, mask, nod
           <span>{conditionSummary(row)}</span>
         </div>
         <button type="button" className="condition-icon" aria-label={editLabel(conditionSummary(row))} onClick={() => ((focusAfter.current = 'form'), setEditing({ id: row.id, original: row }))}>
-          <span aria-hidden="true">✎</span>
+          <UiIcon name="edit" />
         </button>
         <button type="button" className="condition-icon" aria-label={removeLabel(conditionSummary(row))} onClick={() => dispatch({ type: 'remove-condition', index, id: row.id })}>
           <span aria-hidden="true">×</span>

@@ -6,12 +6,10 @@ export const GROUP_COPY = {
   type: 'Type',
   relationship: 'Relationship',
   maskedNote: 'Properties with masked values are not offered.',
-  expandedMark: '▾',
-  foldedMark: '▸',
   removed: 'Grouping removed.',
 } as const;
 
-/** The control's one text, with its chevron as a character. */
+/** The control's one text; its triangle is drawn after it. */
 export const groupByLabel = (name: string): string => `${GROUP_COPY.title}: ${name}`;
 
 /** A group's count: its listed rows, and, while it is folded, the selected ones it holds. */

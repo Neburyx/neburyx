@@ -6,6 +6,7 @@ import { maskSwitchOf } from '../mask/mask-switch.js';
 import { elementKey } from '../state/keys.js';
 import { PACKS, packEdge, packNode, packOf } from './table-kit.js';
 import { open, press, rowTitles, settle, tabNames, tableWorkspace, toggle } from './table-workspace-kit.js';
+import { drawnText } from '../test-utils.js';
 
 const buttons = (): string[] => {
   const holder = document.querySelector('.table-empty-controls');
@@ -130,14 +131,14 @@ describe.each(PACKS)('the empty table of the %s pack', (name) => {
     const maskSwitch = maskSwitchOf(state, client);
     await act(async () => maskSwitch.turn(true));
     expect(tabNames()).toEqual(['Entities …', 'Relationships …']);
-    expect(toggle().textContent).toBe('Table · … ▾');
+    expect(drawnText(toggle())).toBe('Table · …[triangle-down]');
     expect(screen.getByText('Reading again…')).toBeTruthy();
     expect(screen.getByText('Reading again with masking on…')).toBeTruthy();
     expect(sentence()).toBeNull();
     await act(async () => answers.at(-1)?.({ ok: false, failure: { code: 'SOURCE_BUSY', message: 'x', retryable: true, traceId: 'tr-9' } }));
     await settle();
     expect(tabNames()).toEqual(['Entities', 'Relationships']);
-    expect(toggle().textContent).toBe('Table ▾');
+    expect(drawnText(toggle())).toBe('Table[triangle-down]');
     expect(screen.queryByText('Synced with the graph')).toBeNull();
     expect(screen.queryByText('Reading again…')).toBeNull();
     const failed = screen.getByRole('group', { name: 'Reading again failed' });
@@ -151,6 +152,6 @@ describe.each(PACKS)('the empty table of the %s pack', (name) => {
     await act(async () => answers.at(-1)?.({ ok: true, value: { nodes: [], edges, missing: nothingMissing } }));
     await settle();
     expect(rowTitles()).toEqual(['Title e1', 'Title e2']);
-    expect(toggle().textContent).toBe('Table · 2 ▾');
+    expect(drawnText(toggle())).toBe('Table · 2[triangle-down]');
   });
 });

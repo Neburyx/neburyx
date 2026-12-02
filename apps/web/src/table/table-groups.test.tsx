@@ -10,6 +10,7 @@ import { COMPACT_ROW_HEIGHT, ROW_HEIGHT } from './row-window.js';
 import type { TableGroups } from './table-lines.js';
 import { PACKS, packNode, packOf } from './table-kit.js';
 import { open, settle, tableWorkspace } from './table-workspace-kit.js';
+import { drawnText } from '../test-utils.js';
 
 const tree = (): HTMLElement => screen.getByRole('treegrid');
 const groupRow = (name: string): HTMLElement => {
@@ -17,12 +18,12 @@ const groupRow = (name: string): HTMLElement => {
   if (found === undefined) throw new Error(`no group row ${name}`);
   return found;
 };
-/** Each drawn line: a group row as "▾ name · count", a row by its title. */
+/** Each drawn line: a group row as "triangle-down name · count", a row by its title. */
 const drawnLines = (): string[] =>
   within(tree())
     .getAllByRole('row')
     .slice(1)
-    .map((row) => (row.dataset.group === undefined ? (row.querySelector('.table-value')?.textContent ?? '') : `${row.querySelector('.table-group-mark')?.textContent} ${row.querySelector('.table-group-name')?.textContent} · ${row.querySelector('.table-group-count')?.textContent}`));
+    .map((row) => (row.dataset.group === undefined ? (row.querySelector('.table-value')?.textContent ?? '') : `${row.querySelector('.table-group-mark')?.getAttribute('data-icon')} ${row.querySelector('.table-group-name')?.textContent} · ${row.querySelector('.table-group-count')?.textContent}`));
 const groupBy = (): HTMLElement => screen.getByRole('button', { name: /^Group by: / });
 const choose = (name: string): void => {
   fireEvent.click(groupBy());
@@ -38,7 +39,7 @@ describe.each(PACKS)('grouping the Entities tab by Type over the %s pack', (name
   it('opens the menu with None and Type, and groups the rows by type with counts, the control drawn active', async () => {
     await tableWorkspace(pack, nodes, []);
     open();
-    expect(groupBy().textContent).toBe('Group by: None▾');
+    expect(drawnText(groupBy())).toBe('Group by: None[triangle-down]');
     expect(groupBy().hasAttribute('data-active')).toBe(false);
     fireEvent.click(groupBy());
     const menu = screen.getByRole('menu', { name: 'Group by' });
@@ -46,10 +47,10 @@ describe.each(PACKS)('grouping the Entities tab by Type over the %s pack', (name
     expect(menu.textContent).toContain('Properties with masked values are not offered.');
     fireEvent.click(within(menu).getByRole('menuitemradio', { name: 'Type' }));
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(groupBy().textContent).toBe('Group by: Type▾');
+    expect(drawnText(groupBy())).toBe('Group by: Type[triangle-down]');
     expect(groupBy().hasAttribute('data-active')).toBe(true);
     expect(document.activeElement).toBe(groupBy());
-    expect(drawnLines()).toEqual([`▾ ${first.label} · 2 loaded rows`, 'Title e1', 'Title e3', `▾ ${second.label} · 1 loaded row`, 'Title e2']);
+    expect(drawnLines()).toEqual([`triangle-down ${first.label} · 2 loaded rows`, 'Title e1', 'Title e3', `triangle-down ${second.label} · 1 loaded row`, 'Title e2']);
     expect(groupStatus()).toBe('Grouped by Type, 2 groups.');
   });
 
@@ -59,10 +60,10 @@ describe.each(PACKS)('grouping the Entities tab by Type over the %s pack', (name
     choose('Type');
     fireEvent.click(groupRow(first.label));
     expect(groupRow(first.label).getAttribute('aria-expanded')).toBe('false');
-    expect(drawnLines()).toEqual([`▸ ${first.label} · 2 loaded rows`, `▾ ${second.label} · 1 loaded row`, 'Title e2']);
+    expect(drawnLines()).toEqual([`triangle-right ${first.label} · 2 loaded rows`, `triangle-down ${second.label} · 1 loaded row`, 'Title e2']);
     expect(groupStatus()).toBe(`${first.label} collapsed.`);
     fireEvent.click(groupRow(first.label));
-    expect(drawnLines()).toEqual([`▾ ${first.label} · 2 loaded rows`, 'Title e1', 'Title e3', `▾ ${second.label} · 1 loaded row`, 'Title e2']);
+    expect(drawnLines()).toEqual([`triangle-down ${first.label} · 2 loaded rows`, 'Title e1', 'Title e3', `triangle-down ${second.label} · 1 loaded row`, 'Title e2']);
     expect(groupStatus()).toBe(`${first.label} expanded.`);
     choose('None');
     expect(screen.queryByRole('treegrid')).toBeNull();

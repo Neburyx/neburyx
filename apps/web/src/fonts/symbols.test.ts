@@ -11,10 +11,6 @@ const SOURCE = join(FONTS, '..');
 const WEIGHTS = [400, 500, 600] as const;
 const PACKAGED_SUBSETS = ['latin', 'latin-ext'] as const;
 
-// Symbols the UI uses that Inter 4.1 has no glyph for: each platform draws them from its own fallback font until the
-// UI replaces them. A new symbol must not join this set; it goes in inter-symbols.txt if Inter has it.
-const NOT_IN_INTER = new Set([0x22ef, 0x24d8, 0x2502, 0x25b4, 0x25b8, 0x25be, 0x270e, 0x2715]);
-
 function listed(): number[] {
   return readFileSync(join(FONTS, 'inter-symbols.txt'), 'utf8')
     .split('\n')
@@ -387,20 +383,14 @@ describe('the Inter symbol subset', () => {
   const symbols = listed();
   const sorted = [...symbols].sort((a, b) => a - b).map(name);
 
-  it('accounts for every scanned UI symbol in the Inter stack or its known fallback set', () => {
-    const served = new Set([...packagedCodePoints(), ...symbols, ...NOT_IN_INTER]);
+  it('accounts for every scanned UI symbol in the Inter stack', () => {
+    const served = new Set([...packagedCodePoints(), ...symbols]);
     expect(uses().filter((use) => !served.has(use.point)).map((use) => `${use.where} ${name(use.point)}`)).toEqual([]);
   });
 
   it('lists only symbols the packaged latin subsets leave out', () => {
     const packaged = packagedCodePoints();
     expect(symbols.filter((point) => packaged.has(point)).map(name)).toEqual([]);
-  });
-
-  it('keeps the symbols Inter lacks out of the list, and each one still in use', () => {
-    expect(symbols.filter((point) => NOT_IN_INTER.has(point)).map(name)).toEqual([]);
-    const used = new Set(uses().map((use) => use.point));
-    expect([...NOT_IN_INTER].filter((point) => !used.has(point)).map(name)).toEqual([]);
   });
 
   it('has a font file for each weight that maps exactly the listed symbols', () => {

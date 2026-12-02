@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { CANCEL } from './copy.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from './dialog-behind.js';
+import { UiIcon } from '../shell/ui-icon.js';
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select, textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
@@ -81,7 +82,7 @@ export function ConfirmDialog({ title, confirmLabel, busyLabel, busy, canConfirm
           </h2>
           {hideClose ? null : (
             <button type="button" className="sheet-close" aria-label="Close" disabled={locked} onClick={onClose}>
-              <span aria-hidden="true">✕</span>
+              <UiIcon name="close" />
             </button>
           )}
         </div>

@@ -14,6 +14,7 @@
 
 .export-dialog .sheet-heading {
   font-size: var(--font-size-heading-2);
+  line-height: var(--line-height-export-title);
 }
 
 .export-title {
@@ -201,4 +202,8 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-8);
+}
+
+.export-dialog .sheet-close {
+  color: var(--color-tool-icon);
 }

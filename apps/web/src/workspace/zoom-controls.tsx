@@ -6,6 +6,7 @@ import { layoutLabel } from '../state/layout-choice.js';
 import { useStoreSelector } from '../state/store.js';
 import { LayoutList } from './layout-list.js';
 import { placeAbove, type Placement } from './menu-placement.js';
+import { IconLabel, UiIcon } from '../shell/ui-icon.js';
 
 const NEUTRAL_ZOOM = 1;
 
@@ -90,7 +91,7 @@ function LayoutControl({ commands, hasEntities }: { readonly commands: CanvasCom
           setOpen(true);
         }}
       >
-        <span aria-hidden="true">{chosen} ▾</span>
+        <IconLabel icon="triangle-down">{chosen}</IconLabel>
       </button>
       {shown ? (
         <div className="layout-popup" ref={holder} style={placement === undefined ? { left: 0, top: 0, visibility: 'hidden' } : { left: placement.left, top: placement.top }}>
@@ -124,9 +125,7 @@ export function ZoomControls() {
       <button type="button" className="zoom-button zoom-button-fit" aria-label="Fit to view" disabled={commands === undefined || !hasEntities} onClick={() => commands?.fit()}>
         <span className="icon icon-fit" aria-hidden="true" />
       </button>
-      <span className="zoom-divider" aria-hidden="true">
-        │
-      </span>
+      <UiIcon name="bar" className="zoom-divider" />
       <LayoutControl commands={commands} hasEntities={hasEntities} />
     </div>
   );

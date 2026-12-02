@@ -6,7 +6,7 @@ export const NEW_CHAT_COPY = {
   loading: 'Loading open investigations…',
   tryAgain: 'Try again',
   hasChat: 'Has a chat',
-  startChat: 'Start chat ▸',
+  startChat: 'Start chat',
   listLabel: 'Open investigations',
   searchLabel: 'Search open investigations',
   empty: 'There is no open investigation.',

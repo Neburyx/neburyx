@@ -4,6 +4,7 @@ import { elementKey } from '../../state/keys.js';
 import { detailsOf, edgesOfMatch, partOf, pathOf } from './match-model.js';
 import { RUN_COPY } from './run-copy.js';
 import type { AddResult } from './use-add-matches.js';
+import { IconLabel } from '../../shell/ui-icon.js';
 
 const ARROWS = { out: '→', in: '←', unknown: '—' } as const;
 
@@ -101,7 +102,7 @@ export function MatchCard({ number, match, answer, mask, personal, keyProperties
       ) : null}
       <div className="run-match-actions">
         <button type="button" className="link" aria-expanded={open} aria-controls={open ? evidenceId : undefined} onClick={() => setOpen((was) => !was)}>
-          {RUN_COPY.evidence} <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+          <IconLabel icon={open ? 'triangle-down' : 'triangle-right'}>{RUN_COPY.evidence}</IconLabel>
         </button>
         {onGraph ? null : (
           <button type="button" className="secondary" disabled={!add.canAdd || add.running} aria-label={`${RUN_COPY.addToGraph}, ${RUN_COPY.match} ${number}`} onClick={() => add.add(part)}>

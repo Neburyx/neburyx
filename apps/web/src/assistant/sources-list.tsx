@@ -3,6 +3,7 @@ import type { CitationEntry } from "../summary/summary-model.js";
 import { ASSISTANT_COPY, GROUP_MEMBERS_SHOWN, moreInGroupText, pageSourcesText, sourcesGroupedText, sourcesText } from "./copy.js";
 import type { RowState } from "./row-state.js";
 import { groupSources, type SourceRow } from "./source-groups.js";
+import { UiIcon } from "../shell/ui-icon.js";
 
 export function SourcesList({
   entries,
@@ -119,7 +120,7 @@ export function SourcesList({
           aria-label={`${row.text}, [${row.numbers}]`}
           onClick={() => setExpanded(flip(expanded, row.id))}
         >
-          <span aria-hidden="true" className="assistant-group-caret">{open ? "▾" : "▸"}</span>
+          <UiIcon name={open ? "triangle-down" : "triangle-right"} className="assistant-group-caret" />
           <span className="summary-chip assistant-marker" aria-hidden="true">[{row.numbers}]</span>
           <span className="assistant-source-label">{row.text}</span>
           {open ? <span className="assistant-group-hide">{ASSISTANT_COPY.groupHide}</span> : null}

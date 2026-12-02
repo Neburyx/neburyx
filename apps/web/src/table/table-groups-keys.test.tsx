@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PACKS, packNode, packOf } from './table-kit.js';
 import { open, settle, tableWorkspace } from './table-workspace-kit.js';
 import { NO_NARROWING, withSearch } from './filter-model.js';
+import { drawnText } from '../test-utils.js';
 
 const tree = (): HTMLElement => screen.getByRole('treegrid');
 const lines = (): HTMLElement[] => within(tree()).getAllByRole('row').slice(1);
@@ -166,7 +167,7 @@ describe.each(PACKS)('a grouped table by keyboard and screen reader over the %s 
     press('Enter');
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(groupBy());
-    expect(groupBy().textContent).toBe('Group by: Type▾');
+    expect(drawnText(groupBy())).toBe('Group by: Type[triangle-down]');
     fireEvent.click(groupBy());
     await settle();
     expect(document.activeElement?.textContent).toBe('Type✓');

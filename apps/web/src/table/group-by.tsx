@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { GROUP_COPY, groupByLabel } from './group-copy.js';
 import { keyboardFocused, useCutTip } from './cut-tip.js';
 import { useTextMeasure } from './group-wrap.js';
+import { UiIcon } from '../shell/ui-icon.js';
 
 /** A tip's padding either side, from the frames, so its room beside the menu is known before it is drawn. */
 const TIP_PADDING = 20;
@@ -164,9 +165,7 @@ export function GroupBy({ choices, chosen, onChoose }: Props) {
         onBlur={tip.hide}
       >
         <span className="table-group-by-label">{label}</span>
-        <span className="table-group-by-mark" aria-hidden="true">
-          {GROUP_COPY.expandedMark}
-        </span>
+        <UiIcon name="triangle-down" className="table-group-by-mark" />
       </button>
       {open && spot !== undefined
         ? createPortal(

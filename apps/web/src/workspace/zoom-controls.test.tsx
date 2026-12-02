@@ -8,7 +8,7 @@ import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from '../canvas/zoom.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { key, ref, result } from '../state/test-data.js';
-import { stubFactory, type StubOptions } from '../test-utils.js';
+import { stubFactory, type StubOptions, drawnText } from '../test-utils.js';
 import { useCanvasCommands, type CanvasCommands } from '../canvas/canvas-commands.js';
 import { ZoomControls } from './zoom-controls.js';
 
@@ -163,12 +163,12 @@ describe('the layout control of the zoom controls', () => {
     return state;
   };
 
-  it('is a button after the fit button and a divider, labelled "Force ▾", that announces a menu and is not expanded', () => {
+  it('is a button after the fit button and a divider, labelled "Force" with a triangle, that announces a menu and is not expanded', () => {
     mount(loadedState());
     const bar = screen.getByRole('group', { name: 'Zoom' });
-    const labels = [...bar.querySelectorAll('button, .zoom-divider, .zoom-percentage')].map((element) => element.getAttribute('aria-label') ?? element.textContent);
-    expect(labels).toEqual(['Zoom out', '100%', 'Zoom in', 'Fit to view', '│', 'Layout: Force']);
-    expect(control().textContent).toBe('Force ▾');
+    const labels = [...bar.querySelectorAll('button, .zoom-divider, .zoom-percentage')].map((element) => element.getAttribute('aria-label') ?? element.getAttribute('data-icon') ?? element.textContent);
+    expect(labels).toEqual(['Zoom out', '100%', 'Zoom in', 'Fit to view', 'bar', 'Layout: Force']);
+    expect(drawnText(control())).toBe('Force[triangle-down]');
     expect(control().getAttribute('aria-haspopup')).toBe('menu');
     expect(control().getAttribute('aria-expanded')).toBe('false');
     expect(control().disabled).toBe(false);

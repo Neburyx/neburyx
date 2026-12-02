@@ -6,6 +6,7 @@ import { KEY_SCOPE_ATTRIBUTE } from './key-binding-handler.js';
 import { useKeyBindingRegistry, useKeyBindings, type KeyGroup } from './key-binding-registry.js';
 import { matchesKeys, type Platform } from './key-spec.js';
 import { useWorkspacePresence } from './workspace-presence.js';
+import { UiIcon } from '../shell/ui-icon.js';
 
 const SHEET_TITLE = 'Keyboard shortcuts';
 export const SHEET_FOOTNOTE = 'Shortcuts work on the selected node or relationship. Nothing loads until you choose it.';
@@ -94,7 +95,7 @@ function Sheet() {
             {SHEET_TITLE}
           </h2>
           <button type="button" className="sheet-close" aria-label="Close" onClick={close}>
-            <span aria-hidden="true">✕</span>
+            <UiIcon name="close" />
           </button>
         </div>
         <div className="sheet-columns">

@@ -116,7 +116,8 @@ test.describe('The picker of a new chat on the Assistant page', () => {
     await expect(rows.nth(4)).not.toHaveAttribute('aria-disabled', 'true');
     await expect(rows.nth(2).locator('.new-chat-start')).toBeHidden();
     await rows.nth(2).hover();
-    await expect(rows.nth(2).locator('.new-chat-start')).toHaveText('Start chat ▸');
+    await expect(rows.nth(2).locator('.new-chat-start')).toHaveText('Start chat');
+    await expect(rows.nth(2).locator('.new-chat-start [data-icon="triangle-right"]')).toHaveCount(1);
     expect(asked.lookups).toHaveLength(1);
     const gone = await rows.nth(3).locator('.new-chat-chip').evaluate((element) => ({ background: getComputedStyle(element).backgroundColor, color: getComputedStyle(element).color }));
     expect(gone).toEqual({ background: 'rgb(255, 243, 215)', color: 'rgb(153, 97, 13)' });

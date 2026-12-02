@@ -11,6 +11,7 @@ import { ASSISTANT_PATH } from '../../shell/navigation.js';
 import { REMOVED_CHIP, REPOINTED_CHIP } from '../../lifecycle/copy.js';
 import { matchingText, NEW_CHAT_COPY, rowDetailOf } from './copy.js';
 import { useChatsOf, type ChatKnowledge } from './use-chats-of.js';
+import { IconLabel } from '../../shell/ui-icon.js';
 
 /** The rows a page of the list holds. */
 const PAGE_SIZE = 25;
@@ -87,7 +88,7 @@ function PickerRow({ row, chat, optionId, active, onPick }: { readonly row: Inve
         )}
         {chat === 'no' && chip === undefined ? (
           <span className="new-chat-start" aria-hidden="true">
-            {NEW_CHAT_COPY.startChat}
+            <IconLabel icon="triangle-right">{NEW_CHAT_COPY.startChat}</IconLabel>
           </span>
         ) : null}
       </span>

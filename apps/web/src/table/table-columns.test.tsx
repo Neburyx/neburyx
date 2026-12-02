@@ -4,7 +4,7 @@ import type { ApiResult } from '../api/client.js';
 import type { GraphEdge, ReadRefsResponse, SourceProfile } from '@neburyx/contracts';
 import { maskSwitchOf } from '../mask/mask-switch.js';
 import { elementKey } from '../state/keys.js';
-import { source } from '../test-utils.js';
+import { source, drawnText } from '../test-utils.js';
 import { PACKS, packEdge, packNode, packOf, textProperty, type Pack } from './table-kit.js';
 import { open, tableWorkspace } from './table-workspace-kit.js';
 
@@ -58,7 +58,7 @@ describe.each(PACKS)('the Source and Neighbors (loaded) columns over the %s pack
     expect(new Set(column('Source'))).toEqual(new Set([source('a').alias]));
     expect(column('Neighbors (loaded)')).toEqual(['2', '1', '1', '0', '0']);
     expect(cellOf('Neighbors (loaded)', 0)?.classList.contains('table-cell-number')).toBe(true);
-    expect(column('Last observed (UTC) ⓘ')).toEqual(['—', '—', '—', '—', '—']);
+    expect(column('Last observed (UTC)')).toEqual(['—', '—', '—', '—', '—']);
     fireEvent.click(screen.getByRole('tab', { name: /^Relationships/ }));
     expect(within(menu()).queryByRole('checkbox', { name: 'Neighbors (loaded)' })).toBeNull();
     expect((box('Source') as HTMLInputElement).checked).toBe(false);
@@ -82,11 +82,11 @@ describe.each(PACKS)('the Source and Neighbors (loaded) columns over the %s pack
     expect(column('Neighbors (loaded)')[0]).toBe('2');
   });
 
-  it('mark the Last observed heading of the Entities tab "ⓘ" and show its tip on hover and on focus, named in the heading', async () => {
+  it('mark the Last observed heading of the Entities tab with the info icon and show its tip on hover and on focus, named in the heading', async () => {
     await tableWorkspace(pack, [a, b], [packEdge('r1', a, b, '2026-01-02T03:04:05Z')]);
     open();
     const heading = within(screen.getByRole('grid')).getByRole('columnheader', { name: 'Last observed (UTC), from loaded relationships' });
-    expect(heading.textContent).toBe('Last observed (UTC) ⓘ');
+    expect(drawnText(heading)).toBe('Last observed (UTC)[info]');
     fireEvent.mouseEnter(heading);
     expect(screen.getByRole('tooltip').textContent).toBe('From loaded relationships: the latest observed time among this entity’s loaded relationships.');
     fireEvent.mouseLeave(heading);
@@ -114,7 +114,7 @@ describe.each(PACKS)('the configured property columns over the %s pack', (name) 
   it('opens each tab with its built-in columns only, and Source, Neighbors and every property off', async () => {
     await tableWorkspace(pack, [a, b], [packEdge('r1', a, b)]);
     open();
-    expect(headings()).toEqual(['Entity', 'Type', 'Key property', 'Last observed (UTC) ⓘ', '']);
+    expect(headings()).toEqual(['Entity', 'Type', 'Key property', 'Last observed (UTC)', '']);
     fireEvent.click(tool());
     const offOnEntities = within(menu()).getAllByRole('checkbox').filter((entry) => !(entry as HTMLInputElement).checked);
     expect(offOnEntities.map((entry) => entry.closest('label')?.textContent)).toEqual(['Source', 'Neighbors (loaded)', ...within(within(menu()).getByRole('list', { name: 'CONFIGURED PROPERTIES · neburyx.yaml' })).getAllByRole('checkbox').map((entry) => entry.closest('label')?.textContent)]);

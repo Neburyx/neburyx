@@ -840,6 +840,13 @@
   margin-right: var(--space-6);
 }
 
+/* on the first line of a name that wraps, as the frames centre it on a one-line name */
+.pattern-row-toggle > .ui-icon {
+  align-self: flex-start;
+  margin-top: calc((1lh - var(--ui-icon-size)) / 2);
+  font-size: var(--font-size-title);
+}
+
 .pattern-typology-words .supernode-label {
   margin: 0 0 var(--space-4);
 }

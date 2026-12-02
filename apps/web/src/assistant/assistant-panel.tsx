@@ -32,6 +32,7 @@ import { useQuietTipsAfterLayoutChange } from './use-quiet-tips.js';
 import { popOut } from '../windows/pop-out.js';
 import { useOtherWindowRoles, useWindowChannelAvailable } from '../windows/use-window-channel.js';
 import { LoadingBlock, ThreadShape } from '../waiting.js';
+import { IconLabel } from '../shell/ui-icon.js';
 
 function Chat() {
   return (
@@ -397,7 +398,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
             </button>
           ) : (
             <button key="send" type="submit" className="ask-send" disabled={!canSend}>
-              {ASSISTANT_COPY.send} <span aria-hidden="true">▸</span>
+              <IconLabel icon="triangle-right">{ASSISTANT_COPY.send}</IconLabel>
             </button>
           )}
         </div>

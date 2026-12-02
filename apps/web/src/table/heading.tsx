@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { SortDirection } from '../state/presentation-state.js';
 import { TABLE_COPY } from './copy.js';
 import { FilterFunnel } from './filter-popovers.js';
+import { UiIcon } from '../shell/ui-icon.js';
 
 const MARKS: Readonly<Record<SortDirection, string>> = { ascending: '↑', descending: '↓' };
 
@@ -41,7 +42,7 @@ interface HeadingFunnel {
   readonly onToggle: () => void;
 }
 
-/** The tip a heading shows on hover and focus: the column's own sentence, marked "ⓘ", or the full label when the label is cut. */
+/** The tip a heading shows on hover and focus: the column's own sentence, marked with the info icon, or the full label when the label is cut. */
 type Tip = { readonly kind: 'note'; readonly text: string } | { readonly kind: 'label'; readonly text: string };
 
 interface Props {
@@ -64,7 +65,7 @@ interface Props {
 }
 
 /**
- * A column heading of the table; one with a tip marks it "ⓘ" and shows it on hover and on keyboard focus. A sortable heading's label is a button followed by its mark: the
+ * A column heading of the table; one with a tip marks it with the info icon and shows it on hover and on keyboard focus. A sortable heading's label is a button followed by its mark: the
  * direction while sorted, "↕" on hover and focus otherwise. A label cut to make room for the mark shows itself in full in a tip.
  */
 export function Heading({ tip, className, label, heading, colIndex, tabIndex, onFocus, sort, masked = false, funnel, column, children }: Props) {
@@ -104,7 +105,7 @@ export function Heading({ tip, className, label, heading, colIndex, tabIndex, on
     document.addEventListener('scroll', follow, true);
     return () => document.removeEventListener('scroll', follow, true);
   });
-  const note = tip === undefined ? null : <span aria-hidden="true"> ⓘ</span>;
+  const note = tip === undefined ? null : <UiIcon name="info" className="ui-icon-note" />;
   return (
     <span
       ref={self}

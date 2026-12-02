@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useMenuPlacement } from '../menu-placement.js';
 import { SAVED_COPY } from './saved-copy.js';
+import { UiIcon } from '../../shell/ui-icon.js';
 
 interface MenuItem {
   readonly key: string;
@@ -26,7 +27,7 @@ interface Props {
   readonly items: readonly MenuEntry[];
 }
 
-/** The "⋯" menu of a row: Enter or Space opens it, the arrow keys move, Enter chooses, Escape closes it and gives the focus back to the button (the panel's own Escape is not reached). */
+/** The dots menu of a row: Enter or Space opens it, the arrow keys move, Enter chooses, Escape closes it and gives the focus back to the button (the panel's own Escape is not reached). */
 export function RowMenu({ name, items }: Props) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -71,7 +72,7 @@ export function RowMenu({ name, items }: Props) {
   return (
     <span className="pattern-row-menu">
       <button ref={trigger} type="button" className="secondary" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={`${SAVED_COPY.menu}: ${name}`} onClick={() => setOpen((now) => !now)}>
-        <span aria-hidden="true">⋯</span>
+        <UiIcon name="dots" />
       </button>
       {open ? (
         <div id={id} ref={list} role="menu" aria-label={name} className="pattern-menu">

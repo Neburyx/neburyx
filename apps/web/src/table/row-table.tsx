@@ -17,6 +17,7 @@ import { publishTableSets } from '../dev/table-readout.js';
 import { treeLevel, treeRowCount, treeRowIndex } from './group-tree.js';
 import { useGridFocus } from './use-grid-focus.js';
 import type { RowMarks } from './use-row-selection.js';
+import { UiIcon } from '../shell/ui-icon.js';
 
 export interface Column<Row> {
   readonly id: string;
@@ -24,7 +25,7 @@ export interface Column<Row> {
   /** What a screen reader calls the column when the visible heading says less. */
   readonly headerName?: string;
   readonly className?: string;
-  /** A sentence the heading shows on hover and focus, marked "ⓘ". */
+  /** A sentence the heading shows on hover and focus, marked with the info icon. */
   readonly tip?: string;
   /** The column that names the row. */
   readonly names?: true;
@@ -156,9 +157,7 @@ interface GroupRowProps<Row> {
 function GroupCell<Row>({ group, expanded, summaries, narrow, selected, columns }: GroupRowProps<Row>) {
   return (
     <span role="gridcell" aria-colspan={columns} className="table-group" data-narrow={narrow ? '' : undefined}>
-      <span className="table-group-mark" aria-hidden="true">
-        {expanded ? GROUP_COPY.expandedMark : GROUP_COPY.foldedMark}
-      </span>
+      <UiIcon name={expanded ? 'triangle-down' : 'triangle-right'} className="table-group-mark" />
       <span className="table-group-head">
         <span className="table-group-name" data-blank={group.blank === undefined ? undefined : ''}>
           {group.name}

@@ -12,6 +12,7 @@ import { SourcesList } from './sources-list.js';
 import { rowStateOf } from './row-state.js';
 import { useRowSelection, useSourceSelection } from './source-selection-context.js';
 import { useRefReads, type RefReads } from './stored-reads.js';
+import { UiIcon } from '../shell/ui-icon.js';
 
 type Ref = Parameters<typeof useRefReads>[0][number];
 
@@ -85,7 +86,7 @@ export function StoredSources({ entries, refs, open, onOpenChange, focusRequest,
       <button type="button" className="assistant-sources-toggle" aria-expanded={open} aria-controls={listId} onClick={() => onOpenChange(!open)}>
         <span aria-hidden="true" className="icon icon-layers" />
         <span>{`${ASSISTANT_COPY.sources} · ${entries.length}`}</span>
-        <span aria-hidden="true" className="assistant-sources-caret">{open ? '▴' : '▾'}</span>
+        <UiIcon name={open ? 'triangle-up' : 'triangle-down'} className="assistant-sources-caret" />
       </button>
       <div id={listId} className="assistant-sources-list" hidden={!open}>
         {open && reads.loading ? <p className="ask-note" role="status">{ASSISTANT_COPY.sourcesLoading}</p> : null}

@@ -68,7 +68,8 @@ test.describe('layouts', () => {
 
   test('the closed control reads the layout and a caret, as the frame draws it, and Physics is off until it is switched on', async ({ page }) => {
     const control = page.getByRole('button', { name: 'Layout: Force' });
-    await expect(control).toHaveText('Force ▾');
+    await expect(control).toHaveText('Force');
+    await expect(control.locator('[data-icon="triangle-down"]')).toHaveCount(1);
     await control.click();
     await expect(page.getByRole('menuitemcheckbox', { name: /Physics/ })).toHaveAttribute('aria-checked', 'false');
   });

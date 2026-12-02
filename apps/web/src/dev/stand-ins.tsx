@@ -9,12 +9,13 @@ import { KeyBindingError, type KeyBindingRegistry, type KeyGroup } from '../work
 import { MENU_GROUP, MENU_ORDER, type MenuContext, type MenuItem, type MenuItemState, type MenuRegistry, type MenuTargetKind } from '../workspace/menu-registry.js';
 import { TOOL_ORDER, type ToolEntry, type ToolRegistry } from '../workspace/tool-registry.js';
 import '../styles/stand-ins.css';
+import { IconLabel } from '../shell/ui-icon.js';
 
 export const STAND_IN_MARKER = 'neburyx-dev-stand-ins';
 
 const STAND_INS: readonly (readonly [SlotName, ComponentType])[] = [
   ['investigation-menu', () => <button type="button" className="stand-in-header-action" aria-label="Investigation menu">···</button>],
-  ['views', () => <button type="button" className="stand-in-header-action">Views ▾</button>],
+  ['views', () => <button type="button" className="stand-in-header-action"><IconLabel icon="triangle-down">Views</IconLabel></button>],
   ['export', () => <button type="button" className="stand-in-header-action">Export</button>],
   ['save', () => <button type="button" className="stand-in-header-action stand-in-save">Save</button>],
   ['zoom-controls', () => <div className="stand-in stand-in-zoom" data-dev-tool={STAND_IN_MARKER}>Zoom</div>],

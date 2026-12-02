@@ -1912,11 +1912,11 @@
 }
 
 .sheet-close {
+  display: inline-flex;
   padding: 0;
   border: none;
   background: none;
   color: var(--color-sheet-close);
-  font-size: var(--font-size-title);
   cursor: pointer;
 }
 

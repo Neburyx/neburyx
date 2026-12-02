@@ -9,9 +9,9 @@ import { open, settle, tableWorkspace } from './table-workspace-kit.js';
 const frames = (): Promise<void> => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
 const tree = (): HTMLElement => screen.getByRole('treegrid');
 const lines = (): HTMLElement[] => within(tree()).getAllByRole('row').slice(1);
-/** Each drawn line: a group row as "▾ name · count", a row by its title. */
+/** Each drawn line: a group row as "triangle-down name · count", a row by its title. */
 const drawnLines = (): string[] =>
-  lines().map((row) => (row.dataset.group === undefined ? (row.querySelector('.table-value')?.textContent ?? '') : `${row.querySelector('.table-group-mark')?.textContent} ${row.querySelector('.table-group-name')?.textContent} · ${row.querySelector('.table-group-count')?.textContent}`));
+  lines().map((row) => (row.dataset.group === undefined ? (row.querySelector('.table-value')?.textContent ?? '') : `${row.querySelector('.table-group-mark')?.getAttribute('data-icon')} ${row.querySelector('.table-group-name')?.textContent} · ${row.querySelector('.table-group-count')?.textContent}`));
 const groupRow = (name: string): HTMLElement => {
   const found = lines().find((row) => row.querySelector('.table-group-name')?.textContent === name);
   if (found === undefined) throw new Error(`no group row ${name}`);
@@ -56,7 +56,7 @@ describe.each(PACKS)('groups as the table filters, sorts, drills, selects and lo
     fireEvent.click(screen.getByRole('button', { name: 'Table columns' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: /^p-amount/ }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search rows' }), { target: { value: 'e1' } });
-    expect(drawnLines()).toEqual([`▾ ${first.label} · 1 loaded row`, 'Title e1']);
+    expect(drawnLines()).toEqual([`triangle-down ${first.label} · 1 loaded row`, 'Title e1']);
     expect(groupRow(first.label).querySelector('.table-group-line')?.textContent).toBe('p-amount (u1): sum 10 · min 10 · max 10 · 1 of 1 row has a value');
     fireEvent.change(screen.getByRole('textbox', { name: 'Search rows' }), { target: { value: 'nothing' } });
     expect(lines()).toHaveLength(0);
@@ -80,7 +80,7 @@ describe.each(PACKS)('groups as the table filters, sorts, drills, selects and lo
     fireEvent.change(screen.getByRole('textbox', { name: 'Search rows' }), { target: { value: 'e1' } });
     expect(offered().some((choice) => choice.startsWith('p-amount'))).toBe(true);
     act(() => state.presentation.setTableGrouping('entities', { by: 'property', column: 'property:p-amount', name: 'p-amount (u1)' }));
-    expect(drawnLines()).toEqual(['▾ 10 · 1 loaded row', 'Title e1']);
+    expect(drawnLines()).toEqual(['triangle-down 10 · 1 loaded row', 'Title e1']);
     fireEvent.click(within(document.querySelector<HTMLElement>('.table-controls') ?? document.body).getByRole('button', { name: 'Clear all filters and search' }));
     await settle();
     expect(state.presentation.view.getState().tableGrouping.entities).toBeUndefined();
@@ -91,7 +91,7 @@ describe.each(PACKS)('groups as the table filters, sorts, drills, selects and lo
     await grouped();
     fireEvent.click(within(within(tree()).getAllByRole('columnheader')[0] ?? tree()).getAllByRole('button')[0] ?? tree());
     fireEvent.click(within(within(tree()).getAllByRole('columnheader')[0] ?? tree()).getAllByRole('button')[0] ?? tree());
-    expect(drawnLines()).toEqual([`▾ ${second.label} · 2 loaded rows`, 'Title e4', 'Title e2', `▾ ${first.label} · 2 loaded rows`, 'Title e3', 'Title e1']);
+    expect(drawnLines()).toEqual([`triangle-down ${second.label} · 2 loaded rows`, 'Title e4', 'Title e2', `triangle-down ${first.label} · 2 loaded rows`, 'Title e3', 'Title e1']);
   });
 
   it('puts arriving rows in their group, starts a new group expanded, keeps folded groups folded and moves a row whose value changed', async () => {
@@ -101,7 +101,7 @@ describe.each(PACKS)('groups as the table filters, sorts, drills, selects and lo
     fireEvent.click(groupRow('empty'));
     reload(state, [packNode('e1', first.type, [textProperty('p-status', 'Open')]), nodes[1] ?? packNode('x', first.type), packNode('e3', first.type, [textProperty('p-status', 'Open')]), packNode('e5', first.type, [textProperty('p-status', 'Closed')]), packNode('e6', first.type)], []);
     await settle();
-    expect(drawnLines()).toEqual(['▾ Open · 2 loaded rows', 'Title e1', 'Title e3', '▾ Closed · 1 loaded row', 'Title e5', '▸ empty · 2 loaded rows']);
+    expect(drawnLines()).toEqual(['triangle-down Open · 2 loaded rows', 'Title e1', 'Title e3', 'triangle-down Closed · 1 loaded row', 'Title e5', 'triangle-right empty · 2 loaded rows']);
   });
 
   describe.each([
@@ -190,7 +190,7 @@ describe.each(PACKS)('groups as the table filters, sorts, drills, selects and lo
     act(() => state.presentation.setTableDrill({ entity: elementKey(one.ref), name: { text: 'Title e1', mask: false }, gone: false, told: false }));
     tab(/^Relationships/);
     act(() => state.presentation.setTableGrouping('relationships', { by: 'type', name: 'Relationship' }));
-    expect(drawnLines()).toEqual(['▾ link-a · 1 loaded row', 'link-a', '▾ link-b · 1 loaded row', 'link-b']);
+    expect(drawnLines()).toEqual(['triangle-down link-a · 1 loaded row', 'link-a', 'triangle-down link-b · 1 loaded row', 'link-b']);
     const row = lines()[3];
     act(() => row?.focus());
     fireEvent.click(within(row ?? tree()).getByRole('button', { name: /^Inspect / }));

@@ -9,6 +9,7 @@ import { useStoreSelector } from '../state/store.js';
 import { CANCEL, NAME_HINT, NAME_LABEL, RELOAD, RENAME, RENAME_DISABLED, RENAME_TITLE, RENAMING, TITLE_EMPTY, TITLE_INVALID, TITLE_TOO_LONG } from './copy.js';
 import { begin, observe, refreshRecord, type Observed, type Ticket } from './refresh-record.js';
 import { isReadOnlyRefusal, messageOf } from './status-flow.js';
+import { UiIcon } from '../shell/ui-icon.js';
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -144,7 +145,7 @@ export function RenameDialogView({ client, target, onRenamed, begin: beginReques
             {RENAME_TITLE}
           </h2>
           <button type="button" className="sheet-close" aria-label="Close" onClick={onClose}>
-            <span aria-hidden="true">✕</span>
+            <UiIcon name="close" />
           </button>
         </div>
         <form className="rename-form" onSubmit={onSubmit}>

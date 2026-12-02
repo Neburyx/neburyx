@@ -27,9 +27,9 @@ test.describe('the table by keyboard and screen reader', () => {
       await page.keyboard.press('Tab');
       stops.push(await focusedName(page));
     }
-    expect(stops.slice(0, 5)).toEqual(['button:Close table', 'button:Clear all filters and search', `button:Group by: None▾`, 'textbox:Search rows', 'button:Clear the search']);
+    expect(stops.slice(0, 5)).toEqual(['button:Close table', 'button:Clear all filters and search', `button:Group by: None`, 'textbox:Search rows', 'button:Clear the search']);
     expect(stops[5]).toMatch(/^row:|^gridcell:|^rowheader:/);
-    for (const expected of ['button:Clear the search', 'textbox:Search rows', 'button:Group by: None▾']) {
+    for (const expected of ['button:Clear the search', 'textbox:Search rows', 'button:Group by: None']) {
       await page.keyboard.press('Shift+Tab');
       expect(await focusedName(page)).toBe(expected);
     }
@@ -262,7 +262,7 @@ test.describe('the table by keyboard and screen reader', () => {
       stops.push(await focusedName(page));
     }
     // the Relationships tab has no search or filter of its own yet, so Clear all and the search's × are not stops
-    expect(stops.slice(0, 5)).toEqual(['button:Show all relationships', `button:Back to ${name} in Entities`, 'textbox:Search rows', 'button:Group by: None▾', 'button:Close table']);
+    expect(stops.slice(0, 5)).toEqual(['button:Show all relationships', `button:Back to ${name} in Entities`, 'textbox:Search rows', 'button:Group by: None', 'button:Close table']);
     expect(stops[5]).toMatch(/^tab:Relationships/);
     for (let step = 0; step < 4; step += 1) await page.keyboard.press('Tab');
     expect(await focusedName(page)).toBe(`button:Back to ${name} in Entities`);

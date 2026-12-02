@@ -19,6 +19,7 @@ import { useSummaryOption } from './summary-option.js';
 import { composePicture, drawingBoundsFor } from './picture.js';
 import { readMaskedView } from './masked-read.js';
 import { saveFile } from './save-file.js';
+import { UiIcon } from '../shell/ui-icon.js';
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex]:not([tabindex="-1"])';
 const FORMATS: readonly PictureFormat[] = ['json', 'csv', 'png'];
@@ -216,7 +217,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
             {EXPORT_TITLE}
           </h2>
           <button type="button" className="sheet-close" aria-label="Close" onClick={onClose} disabled={sending}>
-            <span aria-hidden="true">✕</span>
+            <UiIcon name="close-large" />
           </button>
         </div>
         <fieldset className="export-formats" disabled={sending}>

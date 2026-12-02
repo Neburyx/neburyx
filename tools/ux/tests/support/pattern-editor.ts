@@ -57,7 +57,7 @@ export const press = async (page: Page, control: Locator): Promise<void> => {
   await page.keyboard.press('Enter');
 };
 
-/** Opens the "⋯" menu of the row named `name` with Enter. */
+/** Opens the dots menu of the row named `name` with Enter. */
 export async function openRowMenu(page: Page, name: string): Promise<void> {
   await press(page, patternsPanel(page).getByRole('button', { name: `More: ${name}`, exact: true }));
   await expect(page.getByRole('menu', { name })).toBeVisible();

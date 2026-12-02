@@ -453,3 +453,14 @@ export function canvasSummary(canvas: HTMLElement): string | undefined {
   const text = document.getElementById(canvas.getAttribute('aria-describedby') ?? '')?.textContent;
   return text?.replace(`. ${WALK_SENTENCE}`, '');
 }
+
+/** The text of an element as drawn, with each vector icon written as its name in brackets, such as "Table · 4[triangle-up]". */
+export function drawnText(element: Element | null | undefined): string {
+  if (element === null || element === undefined) return '';
+  return [...element.childNodes]
+    .map((node) => {
+      if (node instanceof Element && node.hasAttribute('data-icon')) return `[${node.getAttribute('data-icon')}]`;
+      return node instanceof Element ? drawnText(node) : (node.textContent ?? '');
+    })
+    .join('');
+}

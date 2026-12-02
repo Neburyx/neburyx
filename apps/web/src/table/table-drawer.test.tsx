@@ -9,6 +9,7 @@ import { createPresentationStore } from '../state/presentation-state.js';
 import { key, ref, result } from '../state/test-data.js';
 import { PACKS, packEdge, packNode, packOf, textProperty } from './table-kit.js';
 import { drawer, open, press, rowTitles, tabNames, tableWorkspace as workspace, toggle } from './table-workspace-kit.js';
+import { drawnText } from '../test-utils.js';
 
 describe('the table state', () => {
   it('is no part of what a view saves', () => {
@@ -52,10 +53,10 @@ describe.each(PACKS)('the table drawer over the %s pack', (name) => {
   it('is closed to begin with, opens from its toggle and closes from the toggle or its own control, which gives the focus back', async () => {
     await workspace(pack, nodes, edges);
     expect(drawer()).toBeNull();
-    expect(toggle().textContent).toBe('Table · 4 ▴');
+    expect(drawnText(toggle())).toBe('Table · 4[triangle-up]');
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     open();
-    expect(toggle().textContent).toBe('Table · 4 ▾');
+    expect(drawnText(toggle())).toBe('Table · 4[triangle-down]');
     expect(drawer()).not.toBeNull();
     open();
     expect(drawer()).toBeNull();
@@ -79,7 +80,7 @@ describe.each(PACKS)('the table drawer over the %s pack', (name) => {
     open();
     expect(tabNames()).toEqual(['Entities 4', 'Relationships 2']);
     expect(screen.getByText('Synced with the graph')).toBeTruthy();
-    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Entity', 'Type', 'Key property', 'Last observed (UTC) ⓘ', '']);
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Entity', 'Type', 'Key property', 'Last observed (UTC)', '']);
     expect(screen.getByRole('columnheader', { name: 'Last observed (UTC), from loaded relationships' })).toBeTruthy();
     expect(rowTitles()).toEqual(['Title e1', 'Title e2', 'Title e3', 'Title e4']);
     const row = within(screen.getByRole('grid')).getByRole('row', { name: /Title e1/ });
@@ -95,7 +96,7 @@ describe.each(PACKS)('the table drawer over the %s pack', (name) => {
     press(state, (current) => current.setEntityTypeOff(second.type, true));
     expect(rowTitles()).toEqual(['Title e1', 'Title e2']);
     expect(tabNames()).toEqual(['Entities 2', 'Relationships 1']);
-    expect(toggle().textContent).toBe('Table · 2 ▾');
+    expect(drawnText(toggle())).toBe('Table · 2[triangle-down]');
     press(state, (current) => current.hide([elementKey(b.ref)]));
     expect(rowTitles()).toEqual(['Title e1']);
     expect(tabNames()).toEqual(['Entities 1', 'Relationships 0']);
@@ -169,7 +170,7 @@ describe.each(PACKS)('the table drawer over the %s pack', (name) => {
     const expectRows = (entities: string[], relationships: number): void => {
       expect(rowTitles()).toEqual(entities);
       expect(tabNames()).toEqual([`Entities ${entities.length}`, `Relationships ${relationships}`]);
-      expect(toggle().textContent).toBe(`Table · ${entities.length} ▾`);
+      expect(drawnText(toggle())).toBe(`Table · ${entities.length}[triangle-down]`);
     };
 
     it('leaves out what is outside the window, and brings it back', async () => {

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { CLOSE } from './copy.js';
+import { UiIcon } from '../shell/ui-icon.js';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -73,7 +74,7 @@ export function Dialog({ title, onClose, initialFocus, className, children }: Di
             {title}
           </h2>
           <button type="button" className="sheet-close" aria-label={CLOSE} disabled={onClose === undefined} onClick={onClose}>
-            <span aria-hidden="true">✕</span>
+            <UiIcon name="close" />
           </button>
         </div>
         {children(titleId)}

@@ -9,6 +9,7 @@ import { stateOf, type MenuContext } from './menu-registry.js';
 import { LayoutList } from './layout-list.js';
 import { PHYSICS_MAX_ENTITIES } from '../canvas/layout-constants.js';
 import { ClientStateProvider } from '../state/context.js';
+import { drawnText } from '../test-utils.js';
 
 function available(commands: CanvasCommands | undefined): CanvasCommands {
   if (commands === undefined) throw new Error('the canvas commands are not available');
@@ -128,11 +129,11 @@ describe('the layout control', () => {
   it('names the layout in its label, and choosing another changes the label', async () => {
     const { state } = open();
     const user = userEvent.setup();
-    expect(screen.getByRole('button', { name: 'Layout: Force' }).textContent).toBe('Force ▾');
+    expect(drawnText(screen.getByRole('button', { name: 'Layout: Force' }))).toBe('Force[triangle-down]');
     await user.click(screen.getByRole('button', { name: 'Layout: Force' }));
     await user.click(screen.getByRole('menuitemradio', { name: 'Grid' }));
     expect(state.presentation.view.getState().layout).toBe('grid');
-    expect(screen.getByRole('button', { name: 'Layout: Grid' }).textContent).toBe('Grid ▾');
+    expect(drawnText(screen.getByRole('button', { name: 'Layout: Grid' }))).toBe('Grid[triangle-down]');
   });
 
   it('is disabled when nothing is loaded', () => {

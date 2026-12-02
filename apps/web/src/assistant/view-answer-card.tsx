@@ -13,6 +13,7 @@ import { rowStateOf } from "./row-state.js";
 import { useRowSelection, useSourceSelection } from "./source-selection-context.js";
 import { TableBlock } from "./table-block.js";
 import type { ViewAnswer } from "./assistant-session.js";
+import { UiIcon } from "../shell/ui-icon.js";
 
 export interface SourcesControl {
   readonly open: boolean;
@@ -302,7 +303,7 @@ export function ViewAnswerCard({
           >
             <span aria-hidden="true" className="icon icon-layers" />
             <span>{`${ASSISTANT_COPY.sources} · ${entries.length}`}</span>
-            <span aria-hidden="true" className="assistant-sources-caret">{sourcesOpen ? "▴" : "▾"}</span>
+            <UiIcon name={sourcesOpen ? "triangle-up" : "triangle-down"} className="assistant-sources-caret" />
           </button>
           {sourcesOpen ? (
             <div id={sourcesId} className="assistant-sources-list">

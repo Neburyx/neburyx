@@ -979,6 +979,8 @@
 }
 
 .table-group-mark {
+  align-self: start;
+  margin: calc((var(--table-line-height) - var(--ui-icon-size)) / 2) 0 0 var(--table-group-mark-shift);
   color: var(--color-workspace-muted);
 }
 

@@ -145,7 +145,8 @@ test.describe('the Patterns panel by keyboard', () => {
 
   test('shows another person’s shared pattern with Run and Copy, and the owner-only lines do nothing', async ({ page }) => {
     const row = rowOf(page, 'Shared by Pat');
-    await expect(row.getByRole('button')).toHaveText(['Run', '⋯']);
+    await expect(row.getByRole('button')).toHaveText(['Run', '']);
+    await expect(row.getByRole('button', { name: 'More: Shared by Pat' }).locator('[data-icon="dots"]')).toHaveCount(1);
     await openRowMenu(page, 'Shared by Pat');
     const menu = page.getByRole('menu', { name: 'Shared by Pat' });
     await expect(menu.getByRole('menuitem', { name: 'Run', exact: true })).toBeFocused();

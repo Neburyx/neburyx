@@ -221,7 +221,7 @@
   --table-filter-field-height: 28px;
   --table-group-by-width: 180px;
   --table-group-by-narrow-width: 150px;
-  --table-group-by-mark-gap: 4px;
+  --table-group-by-mark-gap: 2px;
   --table-group-menu-width: 200px;
   --table-group-menu-radius: 8px;
   --table-group-menu-shadow: 0 4px 14px rgba(38, 49, 73, 0.12);
@@ -238,6 +238,8 @@
   --table-group-surface: #fafbfc;
   --table-group-count: #646d80;
   --table-group-mark-width: 16px;
+  /* the fold triangle stands centred where the frames drew the old mark */
+  --table-group-mark-shift: -3.5px;
   --table-group-head-width: 364px;
   --table-group-count-gap: 8px;
   --table-filter-date-label: 48px;
@@ -438,6 +440,7 @@
   --section-gap: 24px;
   --nav-item-height: 40px;
   --icon-size: 18px;
+  --ui-icon-size: 12px;
   --check-icon-size: 12px;
   --logo-size: 24px;
   --border-width: 1px;
@@ -462,6 +465,7 @@
   --export-sheet-width: 558px;
   --export-sheet-top: 135px;
   --export-sheet-padding: 23px;
+  --line-height-export-title: 1.45;
   --export-format-width: 94px;
   --export-format-height: 36px;
   --export-format-dot: 12px;
