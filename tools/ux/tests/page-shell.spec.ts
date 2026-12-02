@@ -67,6 +67,22 @@ for (const [name, path] of PAGES) {
   });
 }
 
+test('applies geometric precision to page text, buttons and form fields', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('h1')).toBeVisible();
+  const help = page.getByRole('button', { name: 'Help' });
+  await expect(help).toBeVisible();
+  const rendering = await page.evaluate(() => {
+    const fields = ['input', 'select', 'textarea'].map((tag) => document.body.appendChild(document.createElement(tag)));
+    const read = Object.fromEntries([document.body, document.querySelector('h1'), ...fields].map((element, index) => [element?.tagName.toLowerCase() ?? `missing ${index}`, element === null ? 'missing' : getComputedStyle(element).textRendering]));
+    for (const field of fields) field.remove();
+    return read;
+  });
+  rendering['help button'] = await help.evaluate((element) => getComputedStyle(element).textRendering);
+  const every = 'geometricprecision';
+  expect(rendering).toEqual({ body: every, h1: every, input: every, select: every, textarea: every, 'help button': every });
+});
+
 test('a long source name wraps in the sidebar line and moves nothing else', async ({ page }) => {
   await page.route('**/v1/sources', async (route) => {
     const reply = await route.fetch();

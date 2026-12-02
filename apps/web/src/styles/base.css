@@ -11,6 +11,17 @@ body {
   font-family: var(--font-family);
   font-size: var(--font-size-body);
   line-height: var(--line-height);
+  /* keeps fractional glyph advances where Chromium on Linux would hint them to whole pixels,
+     so tight labels and notes wrap as designed */
+  text-rendering: geometricPrecision;
+}
+
+/* Chromium's own form styles set these back to auto */
+button,
+input,
+select,
+textarea {
+  text-rendering: inherit;
 }
 
 h1 {
