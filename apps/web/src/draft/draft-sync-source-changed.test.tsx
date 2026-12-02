@@ -117,6 +117,11 @@ describe('a draft write refused because the source changed', () => {
     release();
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
     expect(writes).toHaveLength(1);
+    const cached = shownState('open');
+    act(() => state.show({ id: ID, sourceId: 'demo', record: { title: 'T', caseRef: null, status: 'open', readOnly: false, version: 3, save: { kind: 'unsaved' }, sourceState: 'available' }, resultKeys: [], nodeRefs: cached.loadedGraph().nodes.map((node) => node.ref), edgeRefs: [] }, []));
+    move(9);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
+    expect(writes).toHaveLength(1);
   });
 
   it('writes again once the record says the source is as it was', async () => {

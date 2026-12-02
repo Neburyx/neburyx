@@ -187,8 +187,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   const adoptions = new Map<string, number>();
   let timer: unknown;
   let deferred: NonNullable<typeof watched> | undefined;
-  /** The investigations whose draft write was refused because the source changed. */
-  const refusedWrites = new Set<string>();
+  /** The investigations whose draft write was refused because the source changed, each with whether the record has shown the change since: only a record that went from changed to available clears one. */
+  const refusedWrites = new Map<string, boolean>();
   let watched: { readonly id: string; readonly session: Session; readonly body: DraftWriteRequest; readonly json: string } | undefined;
   let writing = false;
   let again = false;
@@ -299,7 +299,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
 
   async function attempt(keepalive: boolean): Promise<WriteResult> {
     const shown = shownSession();
-    if (shown === undefined || readOnlyNow()) return 'skipped';
+    if (shown === undefined || readOnlyNow() || refusedWrites.has(shown.id)) return 'skipped';
     const body = liveDocumentOf(shown.id, shown.session);
     if (body === undefined) return 'skipped';
     const json = JSON.stringify(body);
@@ -349,7 +349,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     }
     if (verdict === 'source-changed') {
       // what was refused is not sent again, not even when it was deferred because another investigation took its place, until the record says the source is as it was
-      refusedWrites.add(id);
+      refusedWrites.set(id, false);
       if (stillShown) {
         cancel();
         endFailing();
@@ -430,7 +430,11 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
 
   function onChange(): void {
     const { id, record } = state.investigation.getState();
-    if (id !== null && refusedWrites.has(id) && record !== null && !isSourceChanged(record.sourceState)) refusedWrites.delete(id);
+    const refused = id === null ? undefined : refusedWrites.get(id);
+    if (id !== null && refused !== undefined && record !== null) {
+      if (isSourceChanged(record.sourceState)) refusedWrites.set(id, true);
+      else if (refused) refusedWrites.delete(id);
+    }
     handleChange();
     refreshUnsaved();
   }
