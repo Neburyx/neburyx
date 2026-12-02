@@ -7,10 +7,17 @@ The web app bundles the material below. Each part keeps its own licence.
 Inter, version 5.3.0 of the `@fontsource/inter` package.
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
 
+A subset of Inter 4.1 (font version 4.001) holding only the symbols listed in `apps/web/src/fonts/inter-symbols.txt`, in
+`apps/web/src/fonts/inter-symbols-400.woff2`, `-500.woff2` and `-600.woff2`. Made with fontTools 4.60.2 by
+`tools/fonts/subset-inter-symbols.py` from `InterVariable.ttf` of the release archive `Inter-4.1.zip`
+(https://github.com/rsms/inter/releases/tag/v4.1; 33,707,794 bytes; sha256
+9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e), at weights 400, 500 and 600 and optical size 14.
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter). The licence names no Reserved Font Name.
+
 IBM Plex Mono, version 5.3.0 of the `@fontsource/ibm-plex-mono` package.
 Copyright 2017 IBM Corp. All rights reserved.
 
-Both are licensed under the SIL Open Font License, Version 1.1, given in full below. The `@fontsource` packaging is MIT licensed.
+All three are licensed under the SIL Open Font License, Version 1.1, given in full below. The `@fontsource` packaging is MIT licensed.
 
 ```
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

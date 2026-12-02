@@ -254,15 +254,22 @@ test.describe('the table drawer', () => {
       await expectBox('pinned last', last, { x: box.x + box.width - 89, width: 89 }, 12);
       expect((await boxOf(first)).x, 'the first column stays').toBeCloseTo(box.x, 0);
     }
+    await page.evaluate(async () => { await document.fonts.ready; });
     const placed = await last.evaluate((cell) => {
+      const button = cell.querySelector(':scope > .table-inspect');
+      if (button === null) throw new Error('the pinned cell has no Inspect button');
       const style = getComputedStyle(cell);
       const outer = cell.getBoundingClientRect();
-      const text = cell.firstElementChild?.getBoundingClientRect() ?? new DOMRect();
+      const text = button.getBoundingClientRect();
       const content = outer.width - Number.parseFloat(style.borderLeftWidth) - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
-      return { inset: text.x - outer.x, spare: content - text.width };
+      const overflows = [cell, button].filter((element) => element.scrollWidth > element.clientWidth).length;
+      return { inset: text.x - outer.x, spare: content - text.width, overflows };
     });
     expect(placed.inset, 'the text of the pinned cell starts where the frame draws it').toBeCloseTo(16, 0);
-    expect(placed.spare, 'the text of the pinned cell has room, so it is never cut to an ellipsis').toBeGreaterThanOrEqual(0.5);
+    expect(placed.spare, 'the text of the pinned cell has room, so it is never cut to an ellipsis').toBeGreaterThan(0);
+    expect(placed.overflows, 'neither the pinned cell nor its button overflows, so no ellipsis is drawn').toBe(0);
+    // A wider glyph or a padding change can consume the remaining fraction of a pixel.
+    expect(placed.spare, 'the spare width beside Inspect →').toBeCloseTo(0.390625, 2);
     // the text of the pinned cells stands on the line of the other cells, in the rows and the headings
     for (const line of [dataRows(page).first(), drawer(page).locator('.table-row-head')]) {
       const tops = await line.locator(':scope > *').evaluateAll((cells) => cells.flatMap((cell) => {

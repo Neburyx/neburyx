@@ -83,6 +83,32 @@ test('applies geometric precision to page text, buttons and form fields', async 
   expect(rendering).toEqual({ body: every, h1: every, input: every, select: every, textarea: every, 'help button': every });
 });
 
+test('draws the arrow from Inter at each weight, the same width on every platform', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('h1')).toBeVisible();
+  const read = await page.evaluate(async () => {
+    const found: Record<string, { readonly face: boolean; readonly width: number }> = {};
+    for (const weight of [400, 500, 600]) {
+      const font = `${weight} 12px Inter`;
+      const faces = await document.fonts.load(font, '→');
+      const face = faces.some((loaded) => loaded.status === 'loaded' && loaded.weight === `${weight}` && /\bU\+2192\b/i.test(loaded.unicodeRange));
+      const arrow = document.body.appendChild(document.createElement('span'));
+      arrow.style.font = font;
+      arrow.textContent = '→';
+      found[weight] = { face, width: arrow.getBoundingClientRect().width };
+      arrow.remove();
+    }
+    return found;
+  });
+  // Inter's arrow is 1954 of 2048 units wide
+  const width = (1954 / 2048) * 12;
+  expect(Object.keys(read)).toEqual(['400', '500', '600']);
+  for (const [weight, { face, width: measured }] of Object.entries(read)) {
+    expect(face, `the symbol face of weight ${weight} loads for the arrow`).toBe(true);
+    expect(measured, `the arrow at weight ${weight}`).toBeCloseTo(width, 2);
+  }
+});
+
 test('a long source name wraps in the sidebar line and moves nothing else', async ({ page }) => {
   await page.route('**/v1/sources', async (route) => {
     const reply = await route.fetch();
