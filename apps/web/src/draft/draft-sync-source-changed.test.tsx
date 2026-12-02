@@ -29,15 +29,19 @@ class FakePage {
   }
 }
 
-function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly rereadFails?: boolean } = {}) {
+function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly rereadFails?: boolean; readonly holdReread?: boolean } = {}) {
   const state = shownState('open');
   const writes: number[] = [];
   const page = new FakePage();
-  const rereads = vi.fn(async () => options.rereadFails === true && refusedOnce ? ({ ok: false as const, failure: { code: 'INTERNAL_ERROR', message: 'x', retryable: true, traceId: 'tr-2' } as ApiFailure }) : ({
+  const rereads = vi.fn(async () => {
+    if (options.holdReread === true && refusedOnce) await new Promise<void>((resolve) => void (releaseReread = resolve));
+    return options.rereadFails === true && refusedOnce ? ({ ok: false as const, failure: { code: 'INTERNAL_ERROR', message: 'x', retryable: true, traceId: 'tr-2' } as ApiFailure }) : ({
     ok: true as const,
     value: { investigation: { ...investigationOf('open', 4), sourceState: options.reread ?? sourceState }, draft: { version: 1, layout: { schemaVersion: 1 as const, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1 as const, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basedOnViewId: null }, save: { state: 'unsaved' as const, savedAt: null }, unmapped: { nodes: [], edges: [] } },
-  }));
+  });
+  });
   let refusedOnce = false;
+  let releaseReread: (() => void) | undefined;
   const answer = { ok: false as const, failure: options.detailed === false ? ({ ...refusal(sourceState), details: { reason: 'source-changed' } } as ApiFailure) : refusal(sourceState) };
   let release: (() => void) | undefined;
   const overrides = {
@@ -53,7 +57,7 @@ function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?
   sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, writable: true });
   const shown = renderLifecycle(state, overrides, <DraftStatusLine sync={sync} />);
   const move = (x = 1): void => act(() => state.presentation.setPosition(elementKey(ref('demo', 'type-a', 'A')), { x, y: 0 }));
-  return { state, sync, writes, page, move, rereads, banner: shown.banner, release: () => release?.() };
+  return { state, sync, writes, page, move, rereads, banner: shown.banner, release: () => release?.(), releaseReread: () => releaseReread?.() };
 }
 
 const bannerText = (): string => screen.getByRole('region', { name: 'Request status' }).textContent ?? '';
@@ -197,13 +201,18 @@ describe('a draft write refused because the source changed', () => {
   };
 
   it('releases the leave guard that the skipped write opened once the record says the source changed', async () => {
-    const { sync, move } = await lateRefusal({});
+    const { sync, move, releaseReread } = await lateRefusal({ holdReread: true });
     move(9);
     const left = sync.settle();
     let settled = false;
     void left.then(() => void (settled = true));
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    expect(sync.leaving.getState()).toBe(true);
+    expect(settled).toBe(false);
+    releaseReread();
+    await vi.advanceTimersByTimeAsync(0);
     expect(settled).toBe(true);
+    expect(sync.leaving.getState()).toBe(false);
   });
 
   it('does not read the record again at every change while a read of it keeps failing', async () => {
