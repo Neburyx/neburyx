@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { styleOf } from './support/regions.ts';
 
 async function openInvestigation(page: Page): Promise<void> {
   await page.goto('/dev/open-entity');
@@ -97,10 +98,9 @@ test.describe('exporting the current view', () => {
     await expect(banner(page)).toContainText('Your access changed since this export was made.');
     await expect(banner(page)).toContainText('Export again to get a file that matches your current access.');
     await expect(banner(page).getByText('Export', { exact: true })).toBeVisible();
-    const style = (target: ReturnType<typeof banner>, ...names: string[]) => target.evaluate((element, wanted) => Object.fromEntries(wanted.map((name) => [name, getComputedStyle(element).getPropertyValue(name)])), names);
-    expect(await style(banner(page), 'background-color', 'height')).toEqual({ 'background-color': 'rgb(255, 243, 215)', height: '56px' });
-    expect(await style(banner(page).locator('.status-banner-chip'), 'color', 'font-size', 'height')).toEqual({ color: 'rgb(153, 97, 13)', 'font-size': '11px', height: '19px' });
-    expect(await style(banner(page).getByRole('button', { name: 'Export again' }), 'background-color', 'height')).toEqual({ 'background-color': 'rgb(82, 100, 167)', height: '29px' });
+    expect(await styleOf(banner(page), ['background-color', 'height'])).toEqual({ 'background-color': 'rgb(255, 243, 215)', height: '56px' });
+    expect(await styleOf(banner(page).locator('.status-banner-chip'), ['color', 'font-size', 'height'])).toEqual({ color: 'rgb(153, 97, 13)', 'font-size': '11px', height: '19px' });
+    expect(await styleOf(banner(page).getByRole('button', { name: 'Export again' }), ['background-color', 'height'])).toEqual({ 'background-color': 'rgb(82, 100, 167)', height: '29px' });
     await banner(page).getByRole('button', { name: 'Export again' }).click();
     await expect(dialog(page)).toBeVisible();
     await expect(banner(page)).toHaveCount(0);
