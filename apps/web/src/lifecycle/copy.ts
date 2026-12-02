@@ -18,6 +18,7 @@ export const REMOVED_CHIP = 'Source removed';
 export const REMOVED_HEADLINE = 'The source this investigation used is no longer configured.';
 export const REMOVED_TEXT = 'You can still see the saved layout. No source reads run.';
 export const REMOVED_DELETE_SENTENCE = 'You can delete the investigation.';
+export const CHANGES_NOT_SAVED_SENTENCE = 'Your latest changes in this tab were not saved.';
 export const RENAME_DISABLED_SOURCE = 'Not available while the source has changed.';
 export const SAVE_DISABLED = 'Reopen to save.';
 export const SAVE_DISABLED_SOURCE = 'Not available while the source has changed.';

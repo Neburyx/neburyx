@@ -161,11 +161,12 @@ const realTimers: Timers = { setTimeout: (run, ms) => setTimeout(run, ms), clear
 
 type WriteResult = 'saved' | 'conflict' | 'failed' | 'skipped';
 
-type Verdict = 'conflict' | 'read-only' | 'retry' | 'rejected' | 'deleted';
+type Verdict = 'conflict' | 'read-only' | 'source-changed' | 'retry' | 'rejected' | 'deleted';
 
 function verdictOf(failure: ApiFailure): Verdict {
   if (failure.code === 'CONFLICTED_VIEW_VERSION') return 'conflict';
   if (failure.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'investigation-read-only') return 'read-only';
+  if (failure.code === 'CONFLICT' && 'details' in failure && failure.details?.reason === 'source-changed') return 'source-changed';
   if (failure.code === 'NOT_FOUND') return 'deleted';
   if (failure.code === 'SCHEMA_MISMATCH') return 'rejected';
   if (!(failure.code in ERROR_TABLE)) return 'retry';
@@ -343,6 +344,20 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       sendDeferred();
       return 'failed';
     }
+    if (verdict === 'source-changed') {
+      if (stillShown) {
+        cancel();
+        endFailing();
+        setStatus(IDLE);
+        // the source changed while the canvas was on screen: the refusal says which way, so writes stop at once and the banner can say the latest changes were not saved
+        const held = state.investigation.getState().record;
+        const changed = 'details' in result.failure ? result.failure.details?.sourceState : undefined;
+        if (held !== null) state.describeInvestigation({ ...held, readOnly: true, writeRefused: true, ...(changed === undefined ? {} : { sourceState: changed }) });
+        void refreshRecord(client, state, id).then(() => releaseGate(true));
+      }
+      sendDeferred();
+      return 'failed';
+    }
     if (verdict === 'conflict') {
       session.conflicted = true;
       if (stillShown) {
@@ -504,6 +519,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   };
 
   const onBeforeUnload = (event: Event): void => {
+    // a write refused because the source changed leaves the edit on screen and nothing to save, so leaving asks nothing
+    if (state.investigation.getState().record?.writeRefused === true) return;
     if (!differs() && !writing) return;
     event.preventDefault();
     Object.assign(event, { returnValue: '' });

@@ -22,6 +22,8 @@ export interface InvestigationRecord {
   readonly sourceState?: InvestigationSourceState;
   /** The entity the investigation was opened on, when the server named one. */
   readonly startingEntity?: { readonly entityType: string; readonly stableId: string } | null;
+  /** True when a write of the draft was refused because the source changed while the investigation was on screen: the banner says the latest changes in this tab were not saved. */
+  readonly writeRefused?: boolean;
   /** False when the person may not delete the investigation (it is not theirs); a record with none is read as allowed. */
   readonly canDelete?: boolean;
 }

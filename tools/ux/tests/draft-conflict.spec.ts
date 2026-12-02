@@ -123,3 +123,33 @@ test.describe('an investigation changed in another tab', () => {
     });
   });
 });
+
+for (const sourceState of ['repointed', 'removed'] as const) {
+  test(`learns from a refused autosave that the source was ${sourceState}: the banner says the latest changes were not saved, writes stop and the edit stays`, async ({ page }) => {
+    const id = await openWithDraft(page, IDS, (index) => ({ x: index * 100, y: index * 50 }));
+    await page.reload();
+    await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', String(IDS.length));
+    let refused = 0;
+    await page.route((url) => url.pathname === `/v1/investigations/${id}/draft`, (route) => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      refused += 1;
+      return route.fulfill({ status: 409, json: { error: { code: 'CONFLICT', message: 'This source now points to a different database or is no longer configured. This investigation is read-only.', retryable: false, traceId: 'tr-forced', details: { reason: 'source-changed', sourceState } } } });
+    });
+    await page.route((url) => url.pathname === `/v1/investigations/${id}`, async (route) => {
+      if (refused === 0 || route.request().method() !== 'GET') return route.continue();
+      const read = (await (await route.fetch()).json()) as { investigation: object };
+      return route.fulfill({ json: { ...read, investigation: { ...read.investigation, sourceState } } });
+    });
+    await nudge(page);
+    await expect(region(page)).toContainText('Your latest changes in this tab were not saved.', { timeout: 20_000 });
+    await expect(region(page).locator('.status-banner-chip')).toHaveText(sourceState === 'repointed' ? 'Source re-pointed' : 'Source removed');
+    expect(await styleOf(region(page), ['background-color'])).toEqual({ 'background-color': 'rgb(255, 243, 215)' });
+    await expect(page.getByRole('banner', { name: 'Investigation' }).getByText('Read-only', { exact: true })).toBeVisible();
+    await expect(page.getByRole('banner', { name: 'Investigation' }).getByRole('button', { name: 'Save' })).toBeDisabled();
+    const stays = JSON.stringify(await positions(page));
+    await page.waitForTimeout(SETTLE_MS * 2);
+    expect(refused).toBe(1);
+    expect(JSON.stringify(await positions(page))).toBe(stays);
+    await expect(page.getByText('Changes are not being saved')).toHaveCount(0);
+  });
+}
