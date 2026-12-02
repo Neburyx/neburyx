@@ -29,20 +29,22 @@ class FakePage {
   }
 }
 
-function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean } = {}) {
+function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly rereadFails?: boolean } = {}) {
   const state = shownState('open');
   const writes: number[] = [];
   const page = new FakePage();
-  const rereads = vi.fn(async () => ({
+  const rereads = vi.fn(async () => options.rereadFails === true && refusedOnce ? ({ ok: false as const, failure: { code: 'INTERNAL_ERROR', message: 'x', retryable: true, traceId: 'tr-2' } as ApiFailure }) : ({
     ok: true as const,
     value: { investigation: { ...investigationOf('open', 4), sourceState: options.reread ?? sourceState }, draft: { version: 1, layout: { schemaVersion: 1 as const, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1 as const, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basedOnViewId: null }, save: { state: 'unsaved' as const, savedAt: null }, unmapped: { nodes: [], edges: [] } },
   }));
+  let refusedOnce = false;
   const answer = { ok: false as const, failure: options.detailed === false ? ({ ...refusal(sourceState), details: { reason: 'source-changed' } } as ApiFailure) : refusal(sourceState) };
   let release: (() => void) | undefined;
   const overrides = {
     saveDraft: async () => {
       writes.push(writes.length);
       if (options.hold === true) await new Promise<void>((resolve) => void (release = resolve));
+      refusedOnce = true;
       return answer;
     },
     getInvestigation: rereads,
@@ -179,5 +181,38 @@ describe('a draft write refused because the source changed', () => {
     move(1);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(state.investigation.getState().record?.writeRefused).toBeUndefined();
+  });
+
+  const lateRefusal = async (options: Parameters<typeof rig>[1]) => {
+    const made = rig('repointed', { hold: true, ...options });
+    made.move(5);
+    made.sync.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    act(() => made.state.show({ id: '0192f000-0000-7000-8000-0000000000b2', sourceId: 'demo', record: { title: 'Other', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []));
+    made.release();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    const cached = shownState('open');
+    act(() => made.state.show({ id: ID, sourceId: 'demo', record: { title: 'T', caseRef: null, status: 'open', readOnly: false, version: 3, save: { kind: 'unsaved' }, sourceState: 'available' }, resultKeys: [], nodeRefs: cached.loadedGraph().nodes.map((node) => node.ref), edgeRefs: [] }, []));
+    return made;
+  };
+
+  it('releases the leave guard that the skipped write opened once the record says the source changed', async () => {
+    const { sync, move } = await lateRefusal({});
+    move(9);
+    const left = sync.settle();
+    let settled = false;
+    void left.then(() => void (settled = true));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    expect(settled).toBe(true);
+  });
+
+  it('does not read the record again at every change while a read of it keeps failing', async () => {
+    const { move, rereads } = await lateRefusal({ rereadFails: true });
+    const before = rereads.mock.calls.length;
+    for (let at = 10; at < 16; at += 1) {
+      move(at);
+      await vi.advanceTimersByTimeAsync(300);
+    }
+    expect(rereads.mock.calls.length - before).toBeLessThanOrEqual(1);
   });
 });

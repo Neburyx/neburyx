@@ -158,6 +158,9 @@ export function unsavedChangesOf(state: ClientState): ReadableStore<boolean> {
   return readable(unsavedChangesStoreOf(state));
 }
 
+/** How long a failed read of the record of a refused investigation waits before another is started. */
+const RECHECK_AFTER_FAILURE_MS = 5000;
+
 const realTimers: Timers = { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>), now: () => Date.now() };
 
 type WriteResult = 'saved' | 'conflict' | 'failed' | 'skipped';
@@ -434,14 +437,19 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     if (rechecking.has(id)) return;
     rechecking.add(id);
     void refreshRecord(client, state, id).then((read) => {
-      rechecking.delete(id);
+      // a read that failed is not asked again for a while, so a canvas that keeps changing does not start one at every change
+      if (read) rechecking.delete(id);
+      else timers.setTimeout(() => rechecking.delete(id), RECHECK_AFTER_FAILURE_MS);
       const held = state.investigation.getState();
       if (!read || held.id !== id || held.record === null || !refusedWrites.has(id)) return;
       if (isSourceChanged(held.record.sourceState)) {
         if (held.record.writeRefused !== true) state.describeInvestigation({ ...held.record, writeRefused: true });
+        // the leave guard that the skipped write opened has nothing left to wait for, as after any refusal
+        releaseGate(true);
       } else if (refusedWrites.get(id) === false) {
         refusedWrites.delete(id);
         onChange();
+        if (gate !== undefined) void write();
       }
     });
   }
