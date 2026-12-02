@@ -1,10 +1,11 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { RenameResponse } from '@neburyx/contracts';
 import type { ApiResult } from '../api/client.js';
 import { failure, flush, ID, investigationOf, renderLifecycle, shownState } from './harness.js';
 import { titleProblemOf } from './rename-dialog.js';
+import { begin, observe } from './refresh-record.js';
 
 const renamed = (title: string, version: number): ApiResult<RenameResponse> => ({ ok: true, value: { investigation: investigationOf('open', version, title) } });
 const button = () => screen.getByRole('button', { name: 'Investigation menu' });
@@ -159,5 +160,34 @@ describe('the rename dialog', () => {
       await user.tab();
       expect(dialog().contains(document.activeElement)).toBe(true);
     }
+  });
+});
+
+describe('the rename dialog among other things that say what the record is', () => {
+  it('clears its conflict message when a Reload is overtaken by a request that put a fresher record on screen', async () => {
+    let answerReload: (() => void) | undefined;
+    const getInvestigation = vi.fn(() => new Promise((resolve) => void (answerReload = () => resolve({ ok: true, value: { investigation: investigationOf('open', 9, 'Renamed elsewhere'), draft: { version: 1, layout: { schemaVersion: 1, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basedOnViewId: null }, save: { state: 'unsaved', savedAt: null }, unmapped: { nodes: [], edges: [] } } } as never))) as never);
+    const { state, user } = await opened({ getInvestigation, renameInvestigation: async () => ({ ok: false, failure: failure('CONFLICT', 'This item was changed elsewhere. Reload to continue.') }) });
+    await user.type(within(dialog()).getByRole('textbox', { name: 'Name' }), '!');
+    await user.click(within(dialog()).getByRole('button', { name: 'Rename' }));
+    await flush();
+    await user.click(within(dialog()).getByRole('button', { name: 'Reload' }));
+    act(() => void observe(state, begin(state), ID, { title: 'Renamed elsewhere', version: 9, status: 'open', sourceState: 'available' }));
+    act(() => answerReload?.());
+    await flush();
+    expect(within(dialog()).queryByRole('alert')).toBeNull();
+  });
+
+  it('does not let the answer of a rename that was sent earlier roll back a fresher read', async () => {
+    let reply: (() => void) | undefined;
+    const renameInvestigation = vi.fn(() => new Promise<ApiResult<RenameResponse>>((resolve) => void (reply = () => resolve(renamed('Mule ring', 4)))));
+    const { state, user } = await opened({ renameInvestigation });
+    await user.type(within(dialog()).getByRole('textbox', { name: 'Name' }), '!');
+    await user.click(within(dialog()).getByRole('button', { name: 'Rename' }));
+    await flush();
+    act(() => void observe(state, begin(state), ID, { title: 'Fresher', version: 6, status: 'open', sourceState: 'available' }));
+    act(() => reply?.());
+    await flush();
+    expect(state.investigation.getState().record).toMatchObject({ title: 'Fresher', version: 6 });
   });
 });

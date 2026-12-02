@@ -5,6 +5,9 @@ import { elementKey } from '../state/keys.js';
 import { ref } from '../state/test-data.js';
 import { failure, INVESTIGATION_ID, rig, SAVED_AT, savedAnswer, TITLE, VIEW_ID } from './view-fixtures.js';
 import { saveNamedView } from './save-view.js';
+import { noteReadOnlyRefusal } from './read-only.js';
+import { begin, observe } from '../lifecycle/refresh-record.js';
+import { failure as apiFailure } from '../lifecycle/harness.js';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -162,5 +165,27 @@ describe('saving the draft as a named view', () => {
     empty.bindSource('demo');
     expect(await saveNamedView(client, empty, { name: TITLE, notes: null })).toEqual({ kind: 'failed' });
     expect(saves).toEqual([]);
+  });
+});
+
+describe('what a save of a view says of the investigation, among the other things that say it', () => {
+  it('does not let the title and version of a save that renamed roll back a fresher read', async () => {
+    let reply: (() => void) | undefined;
+    const { state, client } = rig({ overrides: { saveView: (id, draftVersion, body) => new Promise((resolve) => void (reply = () => resolve({ ok: true, value: { view: { id: VIEW_ID, name: body.name, notes: body.notes, savedBy: { name: 'Local workspace' }, createdAt: SAVED_AT, version: 1 }, draft: { version: draftVersion + 1, notes: body.notes, basedOnViewId: VIEW_ID }, save: { state: 'saved', savedAt: SAVED_AT }, investigation: { title: body.title ?? TITLE, version: 4 } } as never }))) } });
+    const saving = saveNamedView(client, state, { name: 'Ring of five', notes: null });
+    await vi.advanceTimersByTimeAsync(0);
+    observe(state, begin(state), INVESTIGATION_ID, { title: 'Fresher', version: 6 });
+    reply?.();
+    await saving;
+    expect(state.investigation.getState().record).toMatchObject({ title: 'Fresher', version: 6, save: { kind: 'saved' } });
+  });
+
+  it('does not let a read that began before a refusal as closed put the investigation back to open', () => {
+    const { state } = rig();
+    const early = begin(state);
+    expect(noteReadOnlyRefusal(state, apiFailure('CONFLICT', 'This investigation is closed or archived.', { reason: 'investigation-read-only', status: 'closed' }))).toBe(true);
+    expect(state.investigation.getState().record).toMatchObject({ status: 'closed', readOnly: true });
+    observe(state, early, INVESTIGATION_ID, { title: TITLE, version: 3, status: 'open', sourceState: 'available' });
+    expect(state.investigation.getState().record).toMatchObject({ status: 'closed', readOnly: true });
   });
 });

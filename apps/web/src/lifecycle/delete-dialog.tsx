@@ -19,7 +19,7 @@ export interface DeleteDialogProps {
   readonly onDeleted: (answer: DeleteInvestigationResponse) => void;
   /** The investigation is not there to delete (already deleted, purged, or not the caller's). */
   readonly onGone: () => void;
-  /** Reads the investigation again and tells the caller what it holds: `failed` when that could not be done, `superseded` when a newer read overtook it and the dialog is left as it is. */
+  /** Reads the investigation again and tells the caller what it holds: `failed` when that could not be done, `superseded` when the investigation shown is no longer the one and the dialog is left as it is. */
   readonly refresh: () => Promise<Observed>;
   /** The version was stale: the caller may read what it shows again at once, while the dialog keeps its message. */
   readonly onConflict?: (() => void) | undefined;
@@ -74,7 +74,7 @@ export function DeleteInvestigationDialog({ target, send, onDeleted, onGone, ref
                   className="secondary"
                   onClick={() => {
                     void refresh().then((observed) => {
-                      if (observed !== 'superseded') setFailure(observed === 'applied' ? undefined : { code: 'NETWORK_UNAVAILABLE' });
+                      if (observed !== 'superseded') setFailure(observed === 'failed' ? { code: 'NETWORK_UNAVAILABLE' } : undefined);
                     });
                   }}
                 >

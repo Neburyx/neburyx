@@ -2,6 +2,7 @@ import type { ApiClient } from '../api/client.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import type { ClientState } from '../state/client-state.js';
 import { noteReadOnlyRefusal } from './read-only.js';
+import { begin, observe } from '../lifecycle/refresh-record.js';
 
 export interface SaveViewInput {
   readonly name: string;
@@ -23,6 +24,7 @@ export async function saveNamedView(client: ApiClient, state: ClientState, input
   if (held.kind !== 'held' || held.hold.id !== id) return { kind: 'failed' };
   const { hold } = held;
   const retitle = input.name === record.title ? {} : { title: input.name, expectedInvestigationVersion: record.version };
+  const ticket = begin(state);
   const result = await client.saveView(id, hold.version, { name: input.name, notes: input.notes, ...retitle }, signal);
   if (!result.ok) {
     if (result.failure.code === 'CONFLICTED_VIEW_VERSION') {
@@ -37,7 +39,10 @@ export async function saveNamedView(client: ApiClient, state: ClientState, input
   hold.release({ version: draft.version, notes: draft.notes, basedOnViewId: draft.basedOnViewId });
   const current = state.investigation.getState();
   if (current.id === id && current.record !== null) {
-    state.describeInvestigation({ ...current.record, ...(investigation === undefined ? {} : { title: investigation.title, version: investigation.version }), save: { kind: 'saved', at: save.savedAt } });
+    // a save that renamed answers as a rename does: its title and version go through the merge, which never goes back to an older version
+    if (investigation !== undefined) observe(state, ticket, id, { title: investigation.title, version: investigation.version });
+    const merged = state.investigation.getState().record;
+    if (merged !== null) state.describeInvestigation({ ...merged, save: { kind: 'saved', at: save.savedAt } });
   }
   return { kind: 'saved' };
 }

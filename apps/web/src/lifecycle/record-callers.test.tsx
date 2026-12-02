@@ -6,7 +6,7 @@ import type { ApiResult } from '../api/client.js';
 import { createBannerController } from '../banner/banner-controller.js';
 import { fakeClient } from '../api/fake-client.js';
 import { ID, flush, failure, investigationOf, renderLifecycle, shownState } from './harness.js';
-import { refreshRecord } from './refresh-record.js';
+import { begin, observe, refreshRecord } from './refresh-record.js';
 import { changeStatus } from './status-flow.js';
 
 const read = (investigation: Investigation) => ({ ok: true as const, value: { investigation } as never });
@@ -36,6 +36,20 @@ describe('the callers of the record read again, when a newer read overtakes an o
     await flush();
     expect(screen.queryByText('The request could not be sent. Try again.')).toBeNull();
     expect(state.investigation.getState().record).toMatchObject({ title: 'Newer', version: 9, status: 'open' });
+  });
+
+  it('dismisses the banner when a Reload is overtaken by a request that put a fresher record on screen', async () => {
+    const { getInvestigation, answer } = heldReads();
+    const state = shownState('closed', 4);
+    renderLifecycle(state, { getInvestigation, changeInvestigationStatus: async () => ({ ok: false, failure: failure('CONFLICT', 'This item was changed elsewhere. Reload to continue.') }) });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Reopen' }));
+    await flush();
+    await user.click(screen.getByRole('button', { name: 'Reload' }));
+    act(() => void observe(state, begin(state), ID, { title: 'Newer', version: 9, status: 'open', sourceState: 'available' }));
+    answer(0, investigationOf('open', 9, 'Newer'));
+    await flush();
+    expect(screen.queryByText('This item was changed elsewhere. Reload to continue.')).toBeNull();
   });
 
   it('leaves the delete dialog as the newer Reload left it', async () => {

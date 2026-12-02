@@ -58,8 +58,8 @@ function showFailure(deps: LifecycleDeps, failure: ApiFailure, investigationId: 
             primary: true,
             run: () => {
               void refreshRecord(deps.client, deps.state, investigationId).then((observed) => {
-                // a read that was overtaken by a newer one leaves the banner as that one left it
-                if (observed === 'applied') deps.banner.dismiss(FAILURE_BANNER_ID);
+                // a read that a newer one overtook has what it asked for; one for another investigation leaves the banner alone
+                if (observed === 'applied' || observed === 'overtaken') deps.banner.dismiss(FAILURE_BANNER_ID);
                 else if (observed === 'failed') showFailure(deps, { code: 'NETWORK_UNAVAILABLE' }, investigationId);
               });
             },

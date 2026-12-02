@@ -4,9 +4,16 @@ import type { Investigation } from '@neburyx/contracts';
 import { isSourceChanged, readOnlyOf, type InvestigationRecord } from '../state/investigation-state.js';
 
 /**
- * What an observation of the record came to: `applied` (some or all of what it saw is now on screen), `failed` (the server could not be reached), or `superseded` (what it saw is older than what the record holds, or the investigation is not the one it was asked about: nothing changed, and the caller leaves its own state alone).
+ * What an observation of the record came to:
+ * - `applied`: some or all of what it saw is now on screen;
+ * - `overtaken`: nothing changed, because a request sent later has already put at least as fresh a record on screen, so a caller whose own request was to learn the record has what it asked for;
+ * - `superseded`: nothing changed, because the investigation shown is not the one (or not the opening) it was asked about, so the caller leaves its own state alone;
+ * - `failed`: the server could not be reached.
  */
-export type Observed = 'applied' | 'failed' | 'superseded';
+export type Observed = 'applied' | 'overtaken' | 'superseded' | 'failed';
+
+/** What a server answer tells of the record: always the title and version, and the status and source state when the answer carries them. */
+export type Observation = Pick<Investigation, 'title' | 'version'> & Partial<Pick<Investigation, 'status' | 'sourceState'>>;
 
 /** The place of a request in the order requests were sent for a client state, and the opening of the investigation it was sent for. */
 export interface Ticket {
@@ -62,28 +69,30 @@ export function noteRefusal(state: ClientState, learned: { readonly source?: tru
  * Puts what the server said of the investigation in the record on screen, field by field by how fresh it is:
  * - the title, status and version never go back to an older version; at the same version the request sent later wins;
  * - the source state is taken from the request sent later, whichever answers first;
- * - a refused write is told only while the source stays changed.
+ * - a refused write is told only while the source stays changed, and stays told when the answer says nothing newer of the source.
  * Nothing is taken when the record is not that of the opening the request was sent for.
  */
-export function observe(state: ClientState, ticket: Ticket, id: string, investigation: Investigation): Observed {
+export function observe(state: ClientState, ticket: Ticket, id: string, investigation: Observation): Observed {
   const held = state.investigation.getState();
   if (held.id !== id || held.record === null || held.opened !== ticket.opened) return 'superseded';
   const seen = stampsOf(state);
   const { record } = held;
   const fields = investigation.version > record.version || (investigation.version === record.version && ticket.turn >= seen.fields);
-  const source = ticket.turn >= seen.source;
-  if (!fields && !source) return 'superseded';
+  const source = investigation.sourceState !== undefined && ticket.turn >= seen.source;
+  if (!fields && !source) return 'overtaken';
   if (fields) seen.fields = Math.max(seen.fields, ticket.turn);
   if (source) seen.source = ticket.turn;
-  const status = fields ? investigation.status : record.status;
+  const status = fields ? (investigation.status ?? record.status) : record.status;
   const sourceState = source ? investigation.sourceState : record.sourceState;
   const { writeRefused, ...rest } = record;
+  // a refused write is told until a request sent later says the source is as it was: an answer that says nothing newer of the source leaves it
+  const refused = writeRefused === true && (source ? isSourceChanged(sourceState) : true);
   const next: InvestigationRecord = {
     ...rest,
-    ...(writeRefused === true && isSourceChanged(sourceState) ? { writeRefused } : {}),
+    ...(refused ? { writeRefused: true } : {}),
     ...(fields ? { title: investigation.title, version: investigation.version } : {}),
     status,
-    readOnly: readOnlyOf(status, sourceState),
+    readOnly: readOnlyOf(status, sourceState) || refused,
     ...(sourceState === undefined ? {} : { sourceState }),
   };
   state.describeInvestigation(next);

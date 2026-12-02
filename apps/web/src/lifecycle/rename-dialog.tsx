@@ -36,7 +36,7 @@ export interface RenameDialogViewProps {
   readonly onRenamed: (renamed: Investigation, ticket: Ticket) => void;
   /** Takes the place of a request about the investigation in the order requests are sent; called as the rename is sent. */
   readonly begin: () => Ticket;
-  /** Reads the investigation again and tells the caller what it holds: `failed` when that could not be done, `superseded` when a newer read overtook it and the dialog is left as it is. */
+  /** Reads the investigation again and tells the caller what it holds: `failed` when that could not be done, `superseded` when the investigation shown is no longer the one and the dialog is left as it is. */
   readonly refresh: () => Promise<Observed>;
   /** Called when a rename is refused because the investigation is closed or archived, after the caller's copy was refreshed. */
   readonly onReadOnlyRefusal: () => void;
@@ -180,7 +180,7 @@ export function RenameDialogView({ client, target, onRenamed, begin: beginReques
                     className="secondary"
                     onClick={() => {
                       void refresh().then((observed) => {
-                        if (observed !== 'superseded') setOutcome(observed === 'applied' ? { kind: 'none' } : { kind: 'failed', failure: { code: 'NETWORK_UNAVAILABLE' } });
+                        if (observed !== 'superseded') setOutcome(observed === 'failed' ? { kind: 'failed', failure: { code: 'NETWORK_UNAVAILABLE' } } : { kind: 'none' });
                       });
                     }}
                   >

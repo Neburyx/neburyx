@@ -13,6 +13,7 @@ import { ref } from '../state/test-data.js';
 import { InvestigationIdentity } from '../workspace/investigation-identity.js';
 import { SlotsProvider, createSlotRegistry } from '../workspace/slots.js';
 import { failure, ID, investigationOf, shownState } from './harness.js';
+import { refreshRecord } from './refresh-record.js';
 
 class FakePage {
   readonly handlers = new Map<string, Set<(event: Event) => void>>();
@@ -142,6 +143,20 @@ describe('an investigation closed in another tab', () => {
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 5);
     expect(writes).toHaveLength(1);
     expect(pillText()).toBe('Archived · read-only · changes not saved');
+  });
+
+  it('does not let a read that began before the refusal put the investigation back to open', async () => {
+    const { move, state, reads } = rig('open', () => ({ ok: false, failure: failure('CONFLICT', 'This investigation is closed or archived. Reopen it to make changes.', { reason: 'investigation-read-only', status: 'closed' }) }));
+    reads.mockImplementation((() => new Promise(() => undefined)) as never);
+    let answerEarly: (() => void) | undefined;
+    const earlyClient = fakeClient({ getInvestigation: () => new Promise((resolve) => void (answerEarly = () => resolve({ ok: true, value: { investigation: investigationOf('open', 3), draft: { version: 1, layout: { schemaVersion: 1, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basedOnViewId: null }, save: { state: 'unsaved', savedAt: null }, unmapped: { nodes: [], edges: [] } } } as never))) });
+    const early = refreshRecord(earlyClient, state, ID);
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(state.investigation.getState().record).toMatchObject({ status: 'closed', readOnly: true });
+    answerEarly?.();
+    await early;
+    expect(state.investigation.getState().record).toMatchObject({ status: 'closed', readOnly: true });
   });
 
   it('reads the investigation again when a write answers the read-only conflict, shows its status, and stops writing', async () => {

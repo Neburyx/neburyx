@@ -5,6 +5,8 @@ import type { ApiClient } from '../api/client.js';
 import { renderApp } from '../test-utils.js';
 import { investigationOfRow } from '../investigations/test-data.js';
 import { pagedClient, rowsOf } from './page-fixtures.js';
+import { createClientState } from '../state/client-state.js';
+import { begin, observe } from '../lifecycle/refresh-record.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
 afterAll(() => configure({ reactStrictMode: false }));
@@ -273,5 +275,30 @@ describe('Delete in the row menu', () => {
     await confirm(user);
     await waitFor(() => expect(recorded.pages.length).toBeGreaterThan(before));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('the row menu and the investigation on screen in the workspace', () => {
+  it('does not let the answer of a status change sent earlier roll back a fresher read of the record the workspace holds', async () => {
+    const rows = rowsOf(2);
+    const row = rows[0];
+    if (row === undefined) throw new Error('no row');
+    const state = createClientState();
+    state.bindSource(row.sourceId);
+    state.show({ id: row.id, sourceId: row.sourceId, record: { title: row.title, caseRef: null, status: 'open', readOnly: false, version: row.version, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
+    let reply: (() => void) | undefined;
+    const base = pagedClient(rows);
+    const { client } = pagedClient(rows, [], {
+      changeInvestigationStatus: (id, target, version) => new Promise((resolve) => void (reply = () => void base.client.changeInvestigationStatus(id, target, version).then(resolve))),
+    });
+    renderApp('/investigations', client, state);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await user.click(menuButton('Case 1'));
+    await user.click(screen.getByRole('menuitem', { name: 'Close' }));
+    act(() => void observe(state, begin(state), row.id, { title: 'Fresher', version: row.version + 5, status: 'open', sourceState: 'available' }));
+    await act(async () => reply?.());
+    await waitFor(() => expect(bodyRows()).toHaveLength(1));
+    expect(state.investigation.getState().record).toMatchObject({ title: 'Fresher', version: row.version + 5, status: 'open' });
   });
 });

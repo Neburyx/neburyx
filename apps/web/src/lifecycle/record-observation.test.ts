@@ -25,7 +25,7 @@ describe('the record on screen, observed by several requests', () => {
     answer(1, seen(3, 'available'));
     expect(await newer).toBe('applied');
     answer(0, seen(3, 'repointed'));
-    expect(await older).toBe('superseded');
+    expect(await older).toBe('overtaken');
     expect(record(state)).toMatchObject({ sourceState: 'available', readOnly: false });
   });
 
@@ -58,12 +58,12 @@ describe('the record on screen, observed by several requests', () => {
     const mutation = begin(state);
     const read = begin(state);
     expect(observe(state, read, ID, seen(3, 'available', 'open', 'read'))).toBe('applied');
-    expect(observe(state, mutation, ID, seen(2, 'available', 'closed', 'closed reply'))).toBe('superseded');
+    expect(observe(state, mutation, ID, seen(2, 'available', 'closed', 'closed reply'))).toBe('overtaken');
     expect(record(state)).toMatchObject({ title: 'read', version: 3, status: 'open' });
     const later = begin(state);
     const earlier = begin(state);
     expect(observe(state, earlier, ID, seen(4, 'available', 'closed', 'closed'))).toBe('applied');
-    expect(observe(state, later, ID, seen(3, 'available', 'open', 'older'))).toBe('superseded');
+    expect(observe(state, later, ID, seen(3, 'available', 'open', 'older'))).toBe('overtaken');
     expect(record(state)).toMatchObject({ version: 4, status: 'closed', readOnly: true });
   });
 
@@ -72,7 +72,7 @@ describe('the record on screen, observed by several requests', () => {
     const mutation = begin(state);
     const read = begin(state);
     expect(observe(state, read, ID, seen(3, 'repointed'))).toBe('applied');
-    expect(observe(state, mutation, ID, seen(3, 'available'))).toBe('superseded');
+    expect(observe(state, mutation, ID, seen(3, 'available'))).toBe('overtaken');
     expect(record(state)).toMatchObject({ sourceState: 'repointed', readOnly: true });
   });
 
@@ -96,6 +96,20 @@ describe('the record on screen, observed by several requests', () => {
     state.describeInvestigation({ ...held, status: 'closed', readOnly: true });
     expect(observe(state, early, ID, seen(3, 'available'))).toBe('applied');
     expect(record(state)).toMatchObject({ status: 'closed', readOnly: true });
+  });
+
+  it('keeps a refused write told, and the investigation read-only, when an earlier read at the same version says the source is available and the refusal named no source state', () => {
+    const state = shownState('open', 3);
+    const early = begin(state);
+    noteRefusal(state, { source: true });
+    const held = record(state);
+    if (held === null) throw new Error('no record');
+    state.describeInvestigation({ ...held, readOnly: true, writeRefused: true });
+    observe(state, early, ID, seen(3, 'available'));
+    expect(record(state)).toMatchObject({ readOnly: true, writeRefused: true });
+    observe(state, begin(state), ID, seen(3, 'available'));
+    expect(record(state)).toMatchObject({ readOnly: false });
+    expect(record(state)?.writeRefused).toBeUndefined();
   });
 
   it('takes nothing from a request sent for another opening of the investigation', () => {
