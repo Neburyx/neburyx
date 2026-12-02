@@ -21,10 +21,13 @@ import { focusPathsTool } from './paths-tool.js';
 import { usePathsRun } from './use-paths-run.js';
 import { SEARCHING } from '../waiting-copy.js';
 import { WaitingLine } from '../waiting.js';
+import { useEdgeReadStore } from '../evidence/edge-read.js';
+import { SOURCE_CHANGED_NO_READS, useFocusKeptWhenSourceChanges, useSourceChanged } from '../workspace/changed-source.js';
 
 const DIRECTIONS = ['both', 'out', 'in'] as const;
 const PANEL_GAP = 16;
 const MAX_HOPS_CEILING = 4;
+const CHANGED_LINE = 'paths-changed';
 
 interface EndFieldProps {
   readonly client: ApiClient;
@@ -36,12 +39,14 @@ interface EndFieldProps {
   readonly chosen: EndChoice | undefined;
   readonly onChoose: (choice: EndChoice | undefined) => void;
   readonly inputRef?: React.Ref<HTMLInputElement>;
+  /** The id of the line that says why the field is off, which turns it off. */
+  readonly offBecause: string | undefined;
 }
 
 const LOCAL_OPTIONS = 8;
 
 /** An end is one search field: it lists the loaded entities that fit what is typed, the selected ones first, and then what the source finds. */
-function EndField({ client, sourceId, mask, id, label, candidates, chosen, onChoose, inputRef }: EndFieldProps) {
+function EndField({ client, sourceId, mask, id, label, candidates, chosen, onChoose, inputRef, offBecause }: EndFieldProps) {
   const [text, setText] = useState<string | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -85,6 +90,8 @@ function EndField({ client, sourceId, mask, id, label, candidates, chosen, onCho
           aria-activedescendant={open && options[active] !== undefined ? `${id}-option-${active}` : undefined}
           placeholder={PATHS_COPY.searchLabel}
           autoComplete="off"
+          disabled={offBecause !== undefined}
+          aria-describedby={offBecause}
           value={text ?? chosen?.title ?? ''}
           onFocus={() => setOpen(true)}
           onChange={(event) => {
@@ -118,7 +125,7 @@ function EndField({ client, sourceId, mask, id, label, candidates, chosen, onCho
       {waiting ? (
         <WaitingLine word={SEARCHING} />
       ) : found.kind === 'failed' ? (
-        <SearchFailed text={PATHS_COPY.searchFailed} failure={found.failure} retry={retry} />
+        <SearchFailed text={PATHS_COPY.searchFailed} failure={found.failure} retry={retry} offBecause={offBecause} />
       ) : asked && found.kind === 'found' && found.nodes.length === 0 && local.length === 0 ? (
         <p className="search-panel-note">{PATHS_COPY.searchNone}</p>
       ) : null}
@@ -221,6 +228,11 @@ export function PathsPanel() {
   const fromField = useRef<HTMLInputElement>(null);
   const typesToggle = useRef<HTMLButtonElement>(null);
   const escape = useRef<() => void>(() => undefined);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const sourceChanged = useSourceChanged(state);
+  const offBecause = sourceChanged ? CHANGED_LINE : undefined;
+  const edgeReads = useEdgeReadStore();
+  useFocusKeptWhenSourceChanges(root, offBecause, () => closeButton.current);
 
   const hopChoices = Array.from({ length: Math.max(sourceMaxHops ?? MAX_HOPS_CEILING, maxHops) }, (_, index) => index + 1);
   const form: PathsForm = { from, to, maxHops, direction, limit, relTypes: new Set(types.filter((type) => !off.has(type))) };
@@ -291,6 +303,8 @@ export function PathsPanel() {
     if (evidence === undefined || run.result === undefined) return undefined;
     const edge = edgeOfStep(run.result, step);
     if (edge === undefined || !edge.evidenceRefs.includes(reference)) return undefined;
+    // with the source changed only evidence already read can be shown
+    if (sourceChanged && edgeReads?.held(edge.ref, mask) === undefined) return undefined;
     const drawn = new Set(partitionEdges(visible).drawable.map((candidate) => edgeKey(candidate.ref)));
     return drawn.has(edgeKey(edge.ref)) ? () => void evidence.open(edge.ref) : undefined;
   };
@@ -299,7 +313,7 @@ export function PathsPanel() {
     <div className="patterns-panel paths-panel" ref={root}>
       <div className="search-panel-header">
         <h2 className="search-panel-heading">{PATHS_COPY.title}</h2>
-        <button type="button" className="legend-close" aria-label={PATHS_COPY.close} onClick={close}>
+        <button type="button" ref={closeButton} className="legend-close" aria-label={PATHS_COPY.close} onClick={close}>
           <span className="icon icon-clear" aria-hidden="true" />
         </button>
       </div>
@@ -307,12 +321,12 @@ export function PathsPanel() {
         <p className="search-panel-note">{NO_SOURCE_TEXT}</p>
       ) : (
         <>
-          <EndField client={client} sourceId={sourceId} mask={mask} id="paths-from" label={PATHS_COPY.from} candidates={candidates} chosen={from} inputRef={fromField} onChoose={(choice) => (setFrom(choice), changed())} />
-          <EndField client={client} sourceId={sourceId} mask={mask} id="paths-to" label={PATHS_COPY.to} candidates={candidates} chosen={to} onChoose={(choice) => (setTo(choice), changed())} />
+          <EndField client={client} sourceId={sourceId} mask={mask} id="paths-from" label={PATHS_COPY.from} candidates={candidates} chosen={from} inputRef={fromField} offBecause={offBecause} onChoose={(choice) => (setFrom(choice), changed())} />
+          <EndField client={client} sourceId={sourceId} mask={mask} id="paths-to" label={PATHS_COPY.to} candidates={candidates} chosen={to} offBecause={offBecause} onChoose={(choice) => (setTo(choice), changed())} />
           <div className="paths-row">
             <div className="patterns-field">
               <label htmlFor="paths-hops">{PATHS_COPY.maxHops}</label>
-              <select id="paths-hops" className="select-control" value={maxHops} onChange={(event) => (setMaxHops(Number(event.target.value)), changed())}>
+              <select id="paths-hops" className="select-control" disabled={sourceChanged} aria-describedby={offBecause} value={maxHops} onChange={(event) => (setMaxHops(Number(event.target.value)), changed())}>
                 {hopChoices.map((hops) => (
                   <option key={hops} value={hops}>
                     {hops}
@@ -322,7 +336,7 @@ export function PathsPanel() {
             </div>
             <div className="patterns-field">
               <label htmlFor="paths-direction">{PATHS_COPY.direction}</label>
-              <select id="paths-direction" className="select-control" value={direction} onChange={(event) => (setDirection(DIRECTIONS.find((way) => way === event.target.value) ?? 'both'), changed())}>
+              <select id="paths-direction" className="select-control" disabled={sourceChanged} aria-describedby={offBecause} value={direction} onChange={(event) => (setDirection(DIRECTIONS.find((way) => way === event.target.value) ?? 'both'), changed())}>
                 {DIRECTIONS.map((way) => (
                   <option key={way} value={way}>
                     {DIRECTION_LABELS[way]}
@@ -332,7 +346,7 @@ export function PathsPanel() {
             </div>
             <div className="patterns-field">
               <label htmlFor="paths-limit">{PATHS_COPY.limit}</label>
-              <select id="paths-limit" className="select-control" value={limit} onChange={(event) => (setLimit(Number(event.target.value)), changed())}>
+              <select id="paths-limit" className="select-control" disabled={sourceChanged} aria-describedby={offBecause} value={limit} onChange={(event) => (setLimit(Number(event.target.value)), changed())}>
                 {LIMIT_CHOICES.map((cap) => (
                   <option key={cap} value={cap}>
                     {cap}
@@ -350,7 +364,7 @@ export function PathsPanel() {
             }}
           >
             <span id="paths-types-label">{PATHS_COPY.relationships}</span>
-            <button type="button" ref={typesToggle} className="paths-types-toggle" aria-labelledby="paths-types-label paths-types-value" aria-expanded={typesOpen} aria-controls="paths-types-menu" onClick={() => setTypesOpen((current) => !current)}>
+            <button type="button" ref={typesToggle} className="paths-types-toggle" aria-labelledby="paths-types-label paths-types-value" aria-expanded={typesOpen} aria-controls="paths-types-menu" disabled={sourceChanged} aria-describedby={offBecause} onClick={() => setTypesOpen((current) => !current)}>
               <span id="paths-types-value" className="paths-types-value">
                 {form.relTypes.size === 0 ? PATHS_COPY.noTypes : types.filter((type) => form.relTypes.has(type)).join(' · ')}
               </span>
@@ -367,6 +381,8 @@ export function PathsPanel() {
                   <label key={type} className="paths-type">
                     <input
                       type="checkbox"
+                      disabled={sourceChanged}
+                      aria-describedby={offBecause}
                       checked={!off.has(type)}
                       onChange={(event) => {
                         setOff((previous) => new Set(event.target.checked ? [...previous].filter((entry) => entry !== type) : [...previous, type]));
@@ -385,13 +401,17 @@ export function PathsPanel() {
                 {PATHS_COPY.cancel}
               </button>
             ) : (
-              <button type="button" className="primary" disabled={problem !== undefined} aria-describedby={problem === undefined ? undefined : 'paths-problem'} onClick={find}>
+              <button type="button" className="primary" disabled={problem !== undefined || sourceChanged} aria-describedby={offBecause ?? (problem === undefined ? undefined : 'paths-problem')} onClick={find}>
                 {PATHS_COPY.find}
               </button>
             )}
             {source?.timeoutMs === undefined ? null : <span className="search-panel-note">{timeoutLabel(source.timeoutMs)}</span>}
           </div>
-          {problem === undefined ? null : (
+          {sourceChanged ? (
+            <p id={CHANGED_LINE} className="search-panel-note changed-source-line">
+              {SOURCE_CHANGED_NO_READS}
+            </p>
+          ) : problem === undefined ? null : (
             <p id="paths-problem" className="search-panel-note">
               {PROBLEM_TEXT[problem]}
             </p>
@@ -402,7 +422,7 @@ export function PathsPanel() {
               {run.failure.code === 'QUERY_BUDGET_EXCEEDED' ? null : (
                 <>
                   {' '}
-                  <button type="button" className="secondary" onClick={() => (run.ask === undefined ? undefined : run.run(run.ask))}>
+                  <button type="button" className="secondary" disabled={sourceChanged} aria-describedby={offBecause} onClick={() => (run.ask === undefined ? undefined : run.run(run.ask))}>
                     {RETRY_LABEL}
                   </button>
                 </>

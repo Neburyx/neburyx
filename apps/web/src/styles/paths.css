@@ -27,6 +27,12 @@
   padding-left: var(--space-32);
 }
 
+.paths-search-input:disabled {
+  border-color: var(--color-workspace-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
 .paths-options {
   margin: 0;
   padding: var(--space-4) 0;
@@ -185,6 +191,11 @@
 
 .paths-add {
   align-self: flex-start;
+}
+
+/* the reason a changed source gives stays with the Find paths row it explains, closer than the panel's own gap */
+.paths-panel .changed-source-line {
+  margin-top: calc(var(--space-4) - var(--space-12));
 }
 
 /* the labels above the controls read as in the design: small, regular and muted */

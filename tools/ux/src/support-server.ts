@@ -614,6 +614,16 @@ function createInvestigations(options: SupportServerOptions, served: Served, fix
       stored.version += 1;
       json(response, 200, {});
     },
+    /** Re-points or removes the source of an open investigation, or makes it available again, as an operator would while a tab has it open: only what it reads back changes, and the tab learns it when it next reads the record. */
+    setSourceState(body: unknown, response: ServerResponse): void {
+      const given = typeof body === 'object' && body !== null && !Array.isArray(body) ? Object.fromEntries(Object.entries(body)) : {};
+      const stored = typeof given['id'] === 'string' ? held.get(given['id']) : undefined;
+      const sourceState = given['sourceState'];
+      if (stored === undefined || (sourceState !== 'available' && sourceState !== REPOINTED_CASE_REF && sourceState !== REMOVED_CASE_REF)) return json(response, 400, INVALID);
+      const rest = (stored.caseRef ?? '').replace(/^(REF|repointed|removed)-/, '');
+      held.set(stored.id, { ...stored, caseRef: sourceState === 'available' ? `REF-${rest}` : `${sourceState}-${rest}` });
+      json(response, 200, {});
+    },
     /** Reads again the entities a draft names: the ones the stand-in holds, and the rest as missing. */
     readRefs(body: unknown, response: ServerResponse): void {
       const given = typeof body === 'object' && body !== null && !Array.isArray(body) ? Object.fromEntries(Object.entries(body)) : undefined;
@@ -1095,6 +1105,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
       if (request.method === 'POST' && restoringInvestigation?.[1] !== undefined) return investigations.restoreInvestigation(decodeURIComponent(restoringInvestigation[1]), await bodyOf(request), response);
       if (request.method === 'PUT' && renaming?.[1] !== undefined) return investigations.rename(decodeURIComponent(renaming[1]), await bodyOf(request), response);
       if (request.method === 'POST' && path === '/__support/set-status') return investigations.setStatus(await bodyOf(request), response);
+      if (request.method === 'POST' && path === '/__support/set-source-state') return investigations.setSourceState(await bodyOf(request), response);
       const saving = /^\/v1\/investigations\/([^/]+)\/draft$/.exec(path);
       if (request.method === 'PUT' && saving?.[1] !== undefined) return investigations.saveDraft(decodeURIComponent(saving[1]), request.headers['if-match'], await bodyOf(request), response);
       const viewing = /^\/v1\/investigations\/([^/]+)\/views(?:\/([^/]+)(\/restore|\/delete)?)?$/.exec(path);

@@ -101,13 +101,13 @@ export function useEntitySearch(client: ApiClient, sourceId: string, mask: boole
 }
 
 /** The line of a picker's failed search, with Try again beside it where a retry helps. A press on it leaves the focus in the field, whose blur ends the search. */
-export function SearchFailed({ text, failure, retry }: { readonly text: string; readonly failure: ApiFailure; readonly retry: () => void }) {
+export function SearchFailed({ text, failure, retry, offBecause }: { readonly text: string; readonly failure: ApiFailure; readonly retry: () => void; /** The id of the line that says why Try again is off, which turns it off. */ readonly offBecause?: string | undefined }) {
   return (
     <div className="search-failed" onMouseDown={(event) => event.preventDefault()}>
       <p className="patterns-error" role="alert">
         {text}
       </p>
-      {offersRetry(failure) ? <RetryButton failure={failure} name={RETRY_NAMES.sourceSearch} run={retry} /> : null}
+      {offersRetry(failure) ? <RetryButton failure={failure} name={RETRY_NAMES.sourceSearch} run={retry} offBecause={offBecause} /> : null}
     </div>
   );
 }

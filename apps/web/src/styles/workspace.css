@@ -1744,6 +1744,16 @@
   font-size: var(--font-size-small);
 }
 
+.supernode-number:disabled {
+  border-color: var(--color-workspace-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.neighbor-types-note.changed-source-line {
+  padding: 0;
+}
+
 .supernode-number[aria-invalid='true'] {
   border-color: var(--color-accent);
 }

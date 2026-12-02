@@ -29,10 +29,10 @@ export function FailureBox({ failure, prefix, retry, layout = 'stacked', announc
 }
 
 /** Try again for a failed read, disabled and counting down while the server asks the person to wait. */
-export function RetryButton({ failure, name, run, compact = true }: { readonly failure: ApiFailure; readonly name: string; readonly run: () => void; readonly compact?: boolean }) {
+export function RetryButton({ failure, name, run, compact = true, offBecause }: { readonly failure: ApiFailure; readonly name: string; readonly run: () => void; readonly compact?: boolean; /** The id of the line that says why it is off, which turns it off. */ readonly offBecause?: string | undefined }) {
   const left = useRetryWait(failure);
   return (
-    <button type="button" className={compact ? 'secondary failure-retry' : 'secondary'} disabled={left > 0} {...(left > 0 ? {} : { 'aria-label': name })} onClick={run}>
+    <button type="button" className={compact ? 'secondary failure-retry' : 'secondary'} disabled={left > 0 || offBecause !== undefined} aria-describedby={offBecause} {...(left > 0 ? {} : { 'aria-label': name })} onClick={run}>
       {tryAgainIn(left)}
     </button>
   );

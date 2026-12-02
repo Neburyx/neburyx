@@ -53,6 +53,7 @@ import { WINDOW_SHOW_ALL_TIME, windowAllTimeText, windowEmptyText } from './expa
 import { showAllTime as showAllTimeOf, windowStatusOf } from './window-status.js';
 import { DEFAULT_WINDOW, windowKey } from '../api/expand-window.js';
 import { ExpandWindowField } from './expand-window-field.js';
+import { SOURCE_CHANGED_NO_READS, useFocusKeptWhenSourceChanges, useProfileAtChange, useSourceChanged } from './changed-source.js';
 
 export const PANEL_FIRST_CONTROL = 'data-panel-first';
 
@@ -82,13 +83,16 @@ const parsedSize = (text: string): number => (/^\d+$/.test(text.trim()) ? Number
 export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The neighbor type to have ticked alone, when the panel was opened from its aggregate node. */ readonly only?: string | undefined }) {
   const previews = usePreviewStore();
   const expansions = useExpandStore();
-  const profile = useProfileWhenProvided();
+  const liveProfile = useProfileWhenProvided();
   const mask = useSessionMask();
   const request = previews.forNode(node, mask);
   const state = useStoreSelector(request, (current) => current);
   const expansion = useStoreSelector(expansions.view, () => expansions.of(node));
   const preview = state.phase === 'ready' ? state.data : undefined;
   const client = useClientState();
+  const sourceChanged = useSourceChanged(client);
+  // names and the notes on dates follow the source as it is now; what was shown and asked keeps the profile it was built from
+  const profile = useProfileAtChange(liveProfile, sourceChanged);
   const typeFilter = useStoreSelector(client.presentation.view, (current) => current.typeFilter);
   const graph = useLoadedGraph();
   useUtcDay();
@@ -105,6 +109,10 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
   const [windowProblem, setWindowProblem] = useState<string | undefined>(undefined);
   const draftIds = useRef(0);
   const fieldId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const sourceRemoved = useStoreSelector(client.investigation, (held) => held.record?.sourceState === 'removed');
+  const offBecause = sourceChanged ? `${fieldId}-changed` : undefined;
+  useFocusKeptWhenSourceChanges(root, offBecause, () => root.current?.closest('.panel-frame')?.querySelector<HTMLElement>('.legend-close'));
   const askedTypes: readonly string[] | undefined = relationshipType === FILTERS_CHOICE ? onOptions.map((option) => option.type) : relationshipType === undefined ? undefined : [relationshipType];
   const chosenOptions = askedTypes === undefined ? [] : options.filter((option) => askedTypes.includes(option.type));
   const chosen = chosenOptions.length === 1 ? chosenOptions[0] : undefined;
@@ -116,7 +124,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
   const cleared: ReadonlySet<string> = unticked ?? new Set(only === undefined ? startUnticked : all.filter((type) => type !== only));
   const ticked = listed.filter((type) => !cleared.has(type));
   const leftOut = chosen === undefined ? [] : all.filter((type) => !cleared.has(type) && !listed.includes(type));
-  const neighborName = ticked.length === 1 ? displayNameOf(profile, ticked[0] ?? '') : 'Neighbor';
+  const neighborName = ticked.length === 1 ? displayNameOf(liveProfile, ticked[0] ?? '') : 'Neighbor';
   const declaredSortable = declaredProperties(profile, node.entityType, ticked, askedTypes, 'sortable', mask);
   const declaredFilterable = declaredProperties(profile, node.entityType, ticked, askedTypes, 'filterable', mask);
   const personalHidden = mask && declaredProperties(profile, node.entityType, ticked, askedTypes, 'filterable', false).neighbor.length + declaredProperties(profile, node.entityType, ticked, askedTypes, 'sortable', false).neighbor.length > declaredFilterable.neighbor.length + declaredSortable.neighbor.length;
@@ -132,8 +140,10 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
   const busy = expansion.status === 'loading';
   const budgetLowered = expansion.failure?.code === 'QUERY_BUDGET_EXCEEDED';
   const refused = cursorWasRefused(expansion);
-  const datedOptions = chosenOptions.length === 0 ? options : chosenOptions;
-  const dated = chosen?.observed ?? (datedOptions.length === 0 ? 'none' : datedOptions.every((option) => option.observed === 'all') ? 'all' : datedOptions.every((option) => option.observed === 'none') ? 'none' : 'some');
+  const liveOptions = relationshipOptions(liveProfile, node.entityType);
+  const liveChosen = askedTypes === undefined ? [] : liveOptions.filter((option) => askedTypes.includes(option.type));
+  const datedOptions = liveChosen.length === 0 ? liveOptions : liveChosen;
+  const dated = (liveChosen.length === 1 ? liveChosen[0]?.observed : undefined) ?? (datedOptions.length === 0 ? 'none' : datedOptions.every((option) => option.observed === 'all') ? 'all' : datedOptions.every((option) => option.observed === 'none') ? 'none' : 'some');
   const capped = preview?.warnings.find((warning) => warning.code === 'counts-capped');
   const anyLoaded = [...expansion.types.values()].some((progress) => progress.loaded > 0);
   const changedCeiling = expansion.chosenPageSize;
@@ -179,7 +189,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
   const toggle = (type: string): void => setUnticked(cleared.has(type) ? new Set([...cleared].filter((other) => other !== type)) : new Set(cleared).add(type));
   const asked = askedTypes;
   const load = (): void => {
-    if (!sizeValid || ticked.length === 0 || busy || read.problems.size > 0) return;
+    if (sourceChanged || !sizeValid || ticked.length === 0 || busy || read.problems.size > 0) return;
     expansions.setPageSize(node, size);
     const more = ticked.filter((type) => {
       const progress = expansion.types.get(type);
@@ -189,12 +199,12 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
   };
 
   return (
-    <div className="supernode-form">
+    <div className="supernode-form" ref={root}>
       {state.phase === 'failed' ? (
         <div className="supernode-block">
           <FailureNotice failure={state.failure} />
           {offersRetry(state.failure) ? (
-            <button type="button" className="neighbor-types-link" onClick={request.reload}>
+            <button type="button" className="neighbor-types-link" disabled={sourceChanged} aria-describedby={offBecause} onClick={request.reload}>
               {RETRY}
             </button>
           ) : null}
@@ -209,6 +219,8 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
         <span className="supernode-label">{RELATIONSHIP_TYPE_LABEL}</span>
         <select
           {...{ [PANEL_FIRST_CONTROL]: '' }}
+          disabled={sourceChanged}
+          aria-describedby={offBecause}
           value={relationshipType ?? ''}
           onChange={(event) => setRelationshipType(event.target.value === '' ? undefined : event.target.value)}
         >
@@ -229,7 +241,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
         <span className="supernode-label" id={`${fieldId}-types`}>
           {NEIGHBOR_TYPES_LABEL}
         </span>
-        <p className="neighbor-types-note supernode-summary">{summaryText(ticked.map((type) => displayNameOf(profile, type)), ticked.length, listed.length)}</p>
+        <p className="neighbor-types-note supernode-summary">{summaryText(ticked.map((type) => displayNameOf(liveProfile, type)), ticked.length, listed.length)}</p>
         {state.phase === 'ready' && listed.length === 0 ? (
           <p className="neighbor-types-note">{NO_RELATIONSHIPS}</p>
         ) : (
@@ -238,9 +250,9 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
               const count = relationshipType === FILTERS_CHOICE ? undefined : neighborCountText(preview, type, relationshipType);
               return (
                 <li key={type} className="neighbor-types-item">
-                  <button type="button" role="checkbox" aria-checked={!cleared.has(type)} className="neighbor-types-row" onClick={() => toggle(type)}>
+                  <button type="button" role="checkbox" aria-checked={!cleared.has(type)} className="neighbor-types-row" disabled={sourceChanged} aria-describedby={offBecause} onClick={() => toggle(type)}>
                     <span className="neighbor-types-check" aria-hidden="true" />
-                    <span className="menu-label">{displayNameOf(profile, type)}</span>
+                    <span className="menu-label">{displayNameOf(liveProfile, type)}</span>
                     {count === undefined ? null : <span className="neighbor-types-count">{count}</span>}
                   </button>
                 </li>
@@ -250,19 +262,19 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
         )}
         {listed.length === 0 ? null : (
           <div className="supernode-links">
-            <button type="button" className="neighbor-types-link" onClick={() => setUnticked(new Set([...[...cleared].filter((type) => !listed.includes(type)), ...ticked]))}>
+            <button type="button" className="neighbor-types-link" disabled={sourceChanged} aria-describedby={offBecause} onClick={() => setUnticked(new Set([...[...cleared].filter((type) => !listed.includes(type)), ...ticked]))}>
               {INVERT_SELECTION}
             </button>
-            <button type="button" className="neighbor-types-link" onClick={() => setUnticked(new Set([...cleared].filter((type) => !listed.includes(type))))}>
+            <button type="button" className="neighbor-types-link" disabled={sourceChanged} aria-describedby={offBecause} onClick={() => setUnticked(new Set([...cleared].filter((type) => !listed.includes(type))))}>
               {SELECT_ALL}
             </button>
           </div>
         )}
       </div>
 
-      <ExpandWindowField window={windowChoice} prefilled={expansions.isWindowPrefilled(node)} onChange={(chosen) => expansions.setWindow(node, chosen)} range={[...expansion.types.entries()].find(([type, progress]) => progress.range !== undefined && windowKey(expansions.refinementOf(node, type)?.window ?? DEFAULT_WINDOW) === windowKey(windowChoice))?.[1].range} dated={dated} onProblem={setWindowProblem} />
-      <RankField declared={declaredSortable} neighborName={neighborName} rank={rank} onChange={setRankChoice} observedNote={dated === 'all' ? RANK_NOTE_TIME : dated === 'some' ? RANK_NOTE_MIXED : RANK_NOTE_NONE} />
-      <FilterField declared={declaredFilterable} neighborName={neighborName} drafts={drafts} problems={read.problems} next={() => ++draftIds.current} onChange={setDrafts} />
+      <ExpandWindowField window={windowChoice} prefilled={expansions.isWindowPrefilled(node)} onChange={(chosen) => expansions.setWindow(node, chosen)} range={[...expansion.types.entries()].find(([type, progress]) => progress.range !== undefined && windowKey(expansions.refinementOf(node, type)?.window ?? DEFAULT_WINDOW) === windowKey(windowChoice))?.[1].range} dated={dated} onProblem={setWindowProblem} offBecause={offBecause} sourceRemoved={sourceRemoved} />
+      <RankField declared={declaredSortable} neighborName={neighborName} rank={rank} onChange={setRankChoice} observedNote={dated === 'all' ? RANK_NOTE_TIME : dated === 'some' ? RANK_NOTE_MIXED : sourceRemoved ? undefined : RANK_NOTE_NONE} offBecause={offBecause} />
+      <FilterField declared={declaredFilterable} neighborName={neighborName} drafts={drafts} problems={read.problems} next={() => ++draftIds.current} onChange={setDrafts} offBecause={offBecause} sourceRemoved={sourceRemoved} />
       {personalHidden ? <p className="neighbor-types-note">{PERSONAL_DATA_NOT_OFFERED}</p> : null}
       {maskNote ? (
         <p className="neighbor-types-note" role="status">
@@ -274,17 +286,22 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
         <label className="supernode-label" htmlFor={`${fieldId}-size`}>
           {PAGE_SIZE_LABEL}
         </label>
-        <input id={`${fieldId}-size`} className="supernode-number" type="number" inputMode="numeric" min={1} max={ceiling} step={1} value={shown} aria-invalid={sizeValid ? undefined : true} aria-describedby={`${fieldId}-range`} onChange={(event) => edit(event.target.value)} />
+        <input id={`${fieldId}-size`} className="supernode-number" type="number" inputMode="numeric" min={1} max={ceiling} step={1} value={shown} aria-invalid={sizeValid ? undefined : true} disabled={sourceChanged} aria-describedby={offBecause === undefined ? `${fieldId}-range` : `${fieldId}-range ${offBecause}`} onChange={(event) => edit(event.target.value)} />
         <p id={`${fieldId}-range`} className="neighbor-types-note" role={sizeValid ? undefined : 'alert'}>
           {sizeValid ? '' : pageSizeRange(ceiling)}
           {budgetLowered ? ` ${ceilingLoweredText(ceiling)}` : ''}
         </p>
       </div>
 
-      {leftOut.length === 0 || relationshipType === undefined || relationshipType === FILTERS_CHOICE ? null : <p className="neighbor-types-note">{leftOutText(leftOut.map((type) => displayNameOf(profile, type)), relationshipType)}</p>}
-      <button type="button" className="primary supernode-load" disabled={!sizeValid || ticked.length === 0 || read.problems.size > 0 || windowProblem !== undefined} aria-disabled={busy ? true : undefined} onClick={load}>
+      {leftOut.length === 0 || relationshipType === undefined || relationshipType === FILTERS_CHOICE ? null : <p className="neighbor-types-note">{leftOutText(leftOut.map((type) => displayNameOf(liveProfile, type)), relationshipType)}</p>}
+      <button type="button" className="primary supernode-load" disabled={sourceChanged || !sizeValid || ticked.length === 0 || read.problems.size > 0 || windowProblem !== undefined} aria-disabled={busy ? true : undefined} aria-describedby={offBecause} onClick={load}>
         {loadPerTypeLabel(sizeValid ? size : (expansion.chosenPageSize ?? FALLBACK_PAGE_SIZE))}
       </button>
+      {offBecause === undefined ? null : (
+        <p id={offBecause} className="neighbor-types-note changed-source-line">
+          {SOURCE_CHANGED_NO_READS}
+        </p>
+      )}
       {ticked.length === 0 ? <p className="neighbor-types-note">{CHOOSE_A_TYPE}</p> : null}
       {read.problems.size > 0 ? <p className="neighbor-types-note">{FILTERS_NEED_VALUES}</p> : null}
       {ticked.flatMap((type) => {
@@ -296,7 +313,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
         const total = relationshipType === FILTERS_CHOICE ? undefined : totalForLine(preview, type, relationshipType);
         return [
           <p key={`matching-${type}`} className="neighbor-types-note" role="status">
-            {matchingLine(displayNameOf(profile, type), degreeCountText(progress.matching), total)}
+            {matchingLine(displayNameOf(liveProfile, type), degreeCountText(progress.matching), total)}
           </p>,
         ];
       })}
@@ -309,7 +326,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
         return [
           <div key={`window-${type}`} className="neighbor-types-notes" role="status">
             {[
-              status.empty !== undefined ? windowEmptyText(status.empty, displayNameOf(profile, type)) : displayNameOf(profile, type) + (status.count === undefined ? '' : `: ${status.count}`),
+              status.empty !== undefined ? windowEmptyText(status.empty, displayNameOf(liveProfile, type)) : displayNameOf(liveProfile, type) + (status.count === undefined ? '' : `: ${status.count}`),
               ...(status.empty === undefined ? [] : [windowAllTimeText(preview?.byNeighborType.find((entry) => entry.entityType === type)?.count)].filter((line) => line !== undefined)),
               ...status.notes,
               ...(status.ended === undefined ? [] : [status.ended]),
@@ -319,7 +336,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
               </p>
             ))}
             {status.empty === undefined ? null : (
-              <button type="button" className="neighbor-types-link" aria-disabled={busy ? true : undefined} onClick={() => (busy ? undefined : showAllTimeOf(expansions, node, type))}>
+              <button type="button" className="neighbor-types-link" disabled={sourceChanged} aria-describedby={offBecause} aria-disabled={busy ? true : undefined} onClick={() => (busy ? undefined : showAllTimeOf(expansions, node, type))}>
                 {WINDOW_SHOW_ALL_TIME}
               </button>
             )}
@@ -332,7 +349,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
       }) ? (
         <p className="neighbor-types-note" role="status">
           {NOTHING_MATCHES}{' '}
-          <button type="button" className="neighbor-types-link" onClick={() => setDrafts([])}>
+          <button type="button" className="neighbor-types-link" disabled={sourceChanged} aria-describedby={offBecause} onClick={() => setDrafts([])}>
             {CLEAR_FILTERS}
           </button>
         </p>
@@ -355,7 +372,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
         <div className="supernode-block">
           <FailureNotice failure={expansion.failure} />
           {refused || !offersRetry(expansion.failure) ? null : (
-            <button type="button" className="neighbor-types-link" onClick={() => void expansions.retry(node)}>
+            <button type="button" className="neighbor-types-link" disabled={sourceChanged} aria-describedby={offBecause} onClick={() => void expansions.retry(node)}>
               {RETRY}
             </button>
           )}

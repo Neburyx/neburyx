@@ -21,10 +21,14 @@ interface WindowPickerProps {
   readonly name?: string | undefined;
   readonly disabled?: boolean | undefined;
   readonly describedBy?: string | undefined;
+  /** The id of the line that says why every control of the picker is off, which turns them all off. */
+  readonly offBecause?: string | undefined;
 }
 
+const idsOf = (...ids: readonly (string | undefined)[]): string | undefined => ids.filter((one) => one !== undefined).join(' ') || undefined;
+
 /** A window chosen as a preset number of days, another number of days, the days from one UTC date to another, or no window. */
-export function WindowPicker({ window, onChange, allLabel, onProblem, name = WINDOW_LABEL, disabled, describedBy }: WindowPickerProps) {
+export function WindowPicker({ window, onChange, allLabel, onProblem, name = WINDOW_LABEL, disabled, describedBy, offBecause }: WindowPickerProps) {
   const id = useId();
   const dayCount = window !== 'all' && 'days' in window ? window.days : undefined;
   const held = window !== 'all' && 'from' in window ? window : undefined;
@@ -55,8 +59,8 @@ export function WindowPicker({ window, onChange, allLabel, onProblem, name = WIN
       <select
         id={`${id}-window`}
         value={shown}
-        disabled={disabled}
-        aria-describedby={describedBy}
+        disabled={disabled === true || offBecause !== undefined}
+        aria-describedby={idsOf(describedBy, offBecause)}
         onChange={(event) => {
           const value = event.target.value;
           if (value === OTHER) {
@@ -95,7 +99,8 @@ export function WindowPicker({ window, onChange, allLabel, onProblem, name = WIN
             inputMode="numeric"
             value={daysText}
             aria-invalid={daysProblem !== undefined}
-            aria-describedby={daysProblem === undefined ? undefined : `${id}-problem`}
+            disabled={offBecause !== undefined}
+            aria-describedby={idsOf(daysProblem === undefined ? undefined : `${id}-problem`, offBecause)}
             onChange={(event) => {
               const next = event.target.value;
               setTyping('days');
@@ -112,11 +117,11 @@ export function WindowPicker({ window, onChange, allLabel, onProblem, name = WIN
           <label className="supernode-label" htmlFor={`${id}-from`}>
             {WINDOW_FROM}
           </label>
-          <input id={`${id}-from`} inputMode="numeric" placeholder="2026-03-01" value={datesShown.from} aria-invalid={datesProblem !== undefined} aria-describedby={datesProblem === undefined ? undefined : `${id}-problem`} onChange={(event) => tellDates({ from: event.target.value, to: datesShown.to })} />
+          <input id={`${id}-from`} inputMode="numeric" placeholder="2026-03-01" value={datesShown.from} aria-invalid={datesProblem !== undefined} disabled={offBecause !== undefined} aria-describedby={idsOf(datesProblem === undefined ? undefined : `${id}-problem`, offBecause)} onChange={(event) => tellDates({ from: event.target.value, to: datesShown.to })} />
           <label className="supernode-label" htmlFor={`${id}-to`}>
             {WINDOW_TO}
           </label>
-          <input id={`${id}-to`} inputMode="numeric" placeholder="2026-03-31" value={datesShown.to} aria-invalid={datesProblem !== undefined} aria-describedby={datesProblem === undefined ? undefined : `${id}-problem`} onChange={(event) => tellDates({ from: datesShown.from, to: event.target.value })} />
+          <input id={`${id}-to`} inputMode="numeric" placeholder="2026-03-31" value={datesShown.to} aria-invalid={datesProblem !== undefined} disabled={offBecause !== undefined} aria-describedby={idsOf(datesProblem === undefined ? undefined : `${id}-problem`, offBecause)} onChange={(event) => tellDates({ from: datesShown.from, to: event.target.value })} />
         </>
       ) : null}
       {daysProblem === undefined && datesProblem === undefined ? null : (

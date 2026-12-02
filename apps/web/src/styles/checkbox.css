@@ -28,8 +28,18 @@ input[type='checkbox']:not([role='switch']):indeterminate,
 }
 
 input[type='checkbox']:not([role='switch']):hover:not(:disabled):not(:checked),
-.neighbor-types-row:hover .neighbor-types-check {
+.neighbor-types-row:hover:not(:disabled) .neighbor-types-check {
   border-color: var(--color-accent);
+}
+
+.neighbor-types-row:disabled .neighbor-types-check {
+  border-color: var(--color-workspace-border);
+  background-color: var(--color-surface-muted);
+}
+
+.neighbor-types-row:disabled:is([aria-checked='true'], [aria-checked='mixed']) .neighbor-types-check {
+  border-color: var(--color-control-border);
+  background-color: var(--color-icon);
 }
 
 input[type='checkbox']:not([role='switch']):checked:hover:not(:disabled) {

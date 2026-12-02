@@ -22,7 +22,7 @@ import { registerBuiltInTools } from '../workspace/built-in-tools.js';
 import { loadGraph } from '../workspace/context-menu-kit.js';
 import { typedNode } from '../workspace/filters-kit.js';
 import { registerFiltersTool } from '../workspace/filters-tool.js';
-import { createPanelRegistryFor } from '../workspace/panel-registry.js';
+import { createPanelRegistryFor, type PanelRegistry } from '../workspace/panel-registry.js';
 import { createSlotRegistry } from '../workspace/slots.js';
 import { createToolRegistry } from '../workspace/tool-registry.js';
 import { registerPathsTool } from './paths-tool.js';
@@ -39,6 +39,7 @@ export interface PathsKit {
   readonly sent: SentSearch[];
   readonly searches: SearchRequest[];
   readonly evidence: Evidence;
+  readonly panels: PanelRegistry;
   readonly menus: MenuRegistry;
   readonly keyBindings: KeyBindingRegistry;
   readonly unmount: () => void;
@@ -51,11 +52,12 @@ export interface PathsKitOptions {
   readonly timeoutMs?: number;
   readonly maxHops?: number;
   readonly search?: (request: SearchRequest, signal: AbortSignal | undefined) => Promise<ApiResult<SearchResult>>;
+  readonly getEdge?: ApiClient['getEdge'];
 }
 
 export const nodeRef = (id: string, entityType = 'kind-a') => ref('a', entityType, id);
 
-const edgeOf = (step: { readonly from: ElementRef; readonly to: ElementRef }, evidence: readonly string[]): GraphEdge => ({
+export const edgeOf = (step: { readonly from: ElementRef; readonly to: ElementRef }, evidence: readonly string[]): GraphEdge => ({
   ref: edgeRef('a', `e-${step.from.stableId}-${step.to.stableId}`, 'link-a', 'kind-a', 'kind-a'),
   from: step.from,
   to: step.to,
@@ -97,6 +99,7 @@ export async function pathsWorkspace(options: PathsKitOptions = {}): Promise<Pat
       searches.push(request);
       return options.search === undefined ? searchOf([]) : options.search(request, signal);
     },
+    ...(options.getEdge === undefined ? {} : { getEdge: options.getEdge }),
     findPaths: async (request, signal) => {
       const entry = { request, signal };
       sent.push(entry);
@@ -120,9 +123,10 @@ export async function pathsWorkspace(options: PathsKitOptions = {}): Promise<Pat
   const banner = createBuiltInBannerController();
   const evidence = createEvidence();
   evidence.kinds.register(storedEvidenceKind);
-  const view = renderApp('/explore', client, state, slots, stubFactory().create, selectionActions, tools, menus, createPanelRegistryFor(state), keyBindings, banner, evidence);
+  const panels = createPanelRegistryFor(state);
+  const view = renderApp('/explore', client, state, slots, stubFactory().create, selectionActions, tools, menus, panels, keyBindings, banner, evidence);
   await settle();
-  return { state, banner, client, sent, searches, evidence, menus, keyBindings, unmount: view.unmount };
+  return { state, banner, client, sent, searches, evidence, panels, menus, keyBindings, unmount: view.unmount };
 }
 
 export async function settle(): Promise<void> {
