@@ -71,6 +71,8 @@ export interface EntityModel {
   readonly sortable?: readonly string[];
   /** Present only when the mapping declares degree properties, so a mapping without them keeps its configuration hash. */
   readonly degree?: readonly DegreeDeclaration[];
+  /** Present only when the mapping declares it: values of this type are compared across records. */
+  readonly analysisRole?: 'identifier';
   readonly link?: LinkTemplate;
   readonly display: {
     readonly name?: string;
@@ -91,6 +93,15 @@ export function entityLinkFor(entity: Pick<EntityModel, 'link' | 'pii' | 'stable
 /** True when the stable ID property is also a `pii` property: the reference of such a node is a keyed token, never the value. Derived, so it is not part of the model and the configuration hash. */
 export const isKeyed = (entity: Pick<EntityModel, 'pii' | 'stableId'>): boolean => entity.pii.includes(entity.stableId);
 
+export type AnalysisUnit = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'property'; readonly property: string };
+
+/** The roles of a relationship type for analysis; present only when the mapping declares some. */
+export interface RelationshipAnalysis {
+  readonly valueProperty?: string;
+  readonly timeProperty?: string;
+  readonly unit?: AnalysisUnit;
+}
+
 export interface RelationshipModel {
   readonly type: string;
   readonly from: string;
@@ -108,6 +119,7 @@ export interface RelationshipModel {
   /** As for an entity type: present only when declared. */
   readonly sortable?: readonly string[];
   readonly evidenceLink?: LinkTemplate;
+  readonly analysis?: RelationshipAnalysis;
 }
 
 export interface DerivedRuleModel {

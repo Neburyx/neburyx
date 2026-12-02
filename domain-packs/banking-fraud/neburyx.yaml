@@ -30,6 +30,7 @@ sources:
         label: Device
         description: "A phone, computer or other device that was used to reach the bank's services."
         stable_id: fingerprint
+        analysis_role: identifier
         search: [fingerprint]
         filterable: [platform]
         display: { icon: terminal, key_properties: [platform, firstSeen] }
@@ -37,6 +38,7 @@ sources:
         label: IpAddress
         description: "A network address from which the bank's services were reached."
         stable_id: address
+        analysis_role: identifier
         search: [address]
         filterable: [network]
         display: { name: IP address, icon: network, key_properties: [address, network] }

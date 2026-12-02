@@ -10,12 +10,14 @@ import {
   MAX_FACET_PROBES,
   MAX_REFERENCE_PROPERTIES,
   MAX_SEARCH_PROPERTIES,
+  type AnalysisUnit,
   type BuiltInDefinitionModel,
   type DerivedRuleModel,
   type EntityModel,
   type MappingModel,
   type PresetModel,
   type PropertyDisplayModel,
+  type RelationshipAnalysis,
   type RelationshipModel,
   type SourceModel,
 } from './model.js';
@@ -140,6 +142,7 @@ function buildEntity(raw: RawEntity, path: readonly (string | number)[], report:
     ...propertyDisplayOf(raw, entityProjection({ stableId: raw.stable_id, titleProperties, search, reference, pii, filterable, display }), path, report),
     ...((raw.sortable ?? []).length === 0 ? {} : { sortable: [...(raw.sortable ?? [])] }),
     ...((raw.degree ?? []).length === 0 ? {} : { degree: (raw.degree ?? []).map((entry) => ({ type: entry.type, direction: entry.direction, property: entry.property, ...(entry.observed_at === undefined ? {} : { observedAt: entry.observed_at }) })) }),
+    ...(raw.analysis_role === undefined ? {} : { analysisRole: raw.analysis_role }),
     ...linkOf(raw, path, report),
     display,
   };
@@ -185,6 +188,7 @@ function buildRelationship(raw: RawRelationship, path: readonly (string | number
     if (check.status === 'valid') evidenceLink = check.link;
     else for (const reason of check.reasons) report([...path, 'evidence_link'], reason);
   }
+  if (raw.analysis !== undefined) checkAnalysis(raw, raw.analysis, path, report);
   return {
     type: raw.type,
     from: raw.from,
@@ -199,6 +203,36 @@ function buildRelationship(raw: RawRelationship, path: readonly (string | number
     ...propertyDisplayOf(raw, relationshipProjection({ ...(raw.stable_id === undefined ? {} : { stableId: raw.stable_id }), ...(raw.observed_at === undefined ? {} : { observedAt: raw.observed_at }), evidence, filterable: raw.filterable ?? [] }), path, report),
     ...((raw.sortable ?? []).length === 0 ? {} : { sortable: [...(raw.sortable ?? [])] }),
     ...(evidenceLink === undefined ? {} : { evidenceLink }),
+    ...(raw.analysis === undefined ? {} : { analysis: analysisOf(raw.analysis) }),
+  };
+}
+
+const ANALYSIS_PROPERTY_KEYS = ['value_property', 'time_property', 'unit_property'] as const;
+
+function checkAnalysis(raw: RawRelationship, analysis: NonNullable<RawRelationship['analysis']>, path: readonly (string | number)[], report: Report): void {
+  const at = [...path, 'analysis'];
+  if (Object.values(analysis).every((member) => member === undefined)) report(at, 'names no role: give value_property, time_property or a unit');
+  if (analysis.unit !== undefined && analysis.unit_property !== undefined) report([...at, 'unit'], 'is given together with unit_property: give one of them');
+  if ((analysis.unit !== undefined || analysis.unit_property !== undefined) && analysis.value_property === undefined) report([...at, analysis.unit !== undefined ? 'unit' : 'unit_property'], 'needs a value_property, because a unit belongs to a value');
+  const read = relationshipProjection({ ...(raw.stable_id === undefined ? {} : { stableId: raw.stable_id }), ...(raw.observed_at === undefined ? {} : { observedAt: raw.observed_at }), evidence: raw.evidence ?? [], filterable: raw.filterable ?? [] });
+  const seen = new Map<string, string>();
+  for (const key of ANALYSIS_PROPERTY_KEYS) {
+    const named = analysis[key];
+    if (named === undefined) continue;
+    const earlier = seen.get(named);
+    if (named === raw.stable_id) report([...at, key], `is the stable_id property of relationship type ${raw.type}, which cannot be its ${key}`);
+    else if (earlier !== undefined) report([...at, key], `is the same property as ${earlier}, so the two roles cannot share it`);
+    else if (!read.includes(named)) report([...at, key], `names ${named}, which relationship type ${raw.type} does not read: add it to the relationship type's evidence or filterable list`);
+    seen.set(named, key);
+  }
+}
+
+function analysisOf(raw: NonNullable<RawRelationship['analysis']>): RelationshipAnalysis {
+  const unit: AnalysisUnit | undefined = raw.unit !== undefined ? { kind: 'text', text: raw.unit } : raw.unit_property !== undefined ? { kind: 'property', property: raw.unit_property } : undefined;
+  return {
+    ...(raw.value_property === undefined ? {} : { valueProperty: raw.value_property }),
+    ...(raw.time_property === undefined ? {} : { timeProperty: raw.time_property }),
+    ...(unit === undefined ? {} : { unit }),
   };
 }
 

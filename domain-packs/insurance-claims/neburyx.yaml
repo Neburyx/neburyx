@@ -50,12 +50,14 @@ sources:
         label: Address
         description: "A street address recorded for a person."
         stable_id: addressId
+        analysis_role: identifier
         search: [addressId, line1]
         display: { icon: house, key_properties: [line1, city] }
       - type: phone
         label: Phone
         description: "A phone number recorded for a person."
         stable_id: number
+        analysis_role: identifier
         search: [number]
         pii: [{ property: owner, class: name }]
         display: { icon: telephone }

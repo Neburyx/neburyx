@@ -36,6 +36,7 @@ function keysOf(schema: z.ZodType): string[] {
 const SOURCE = child(mappingFileSchema, 'sources');
 const ENTITY = child(SOURCE, 'entities');
 const DEMO_CASE = child(SOURCE, 'demo_case');
+const RELATIONSHIP = child(SOURCE, 'relationships');
 
 const TABLES: readonly (readonly [string, z.ZodType])[] = [
   ['file', mappingFileSchema],
@@ -49,7 +50,8 @@ const TABLES: readonly (readonly [string, z.ZodType])[] = [
   ['entity', ENTITY],
   ['display', child(ENTITY, 'display')],
   ['degree', child(ENTITY, 'degree')],
-  ['relationship', child(SOURCE, 'relationships')],
+  ['relationship', RELATIONSHIP],
+  ['analysis', child(RELATIONSHIP, 'analysis')],
   ['derived', child(SOURCE, 'derived')],
   ['pattern', child(SOURCE, 'patterns')],
 ];

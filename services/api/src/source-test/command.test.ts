@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { assembleGate } from '../gate/assemble.js';
 import type { SourceGateOptions } from '../gate/source-gate.js';
 import { createNeo4jExecutor } from '../sources/executor.js';
@@ -11,7 +11,7 @@ import { memoryAppStore, memoryStoreWith, type MemoryAppStore } from '../testing
 import { fakeProbeDriver, type FakeProbeBehaviour } from '../testing/fake-probe-driver.js';
 import { fakeDrivers, neo4jError, type FakeBehaviour } from '../testing/fake-source-driver.js';
 import { sourceWith } from '../testing/gate-fixtures.js';
-import { fileOf } from '../testing/mapping.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
 import { SERVER_ROW } from '../testing/source-tester.js';
 import { runTestSourceCommand, type CommandStore, type TestSourceIo } from './command.js';
 
@@ -330,6 +330,18 @@ describe('a configuration or database problem', () => {
     expect(result.code).toBe(1);
     expect(result.err.length).toBeGreaterThan(0);
     expect(result.fake.drivers).toEqual([]);
+  });
+
+  it('exits 1 with the message of the loader for an inconsistent role, and opens neither the store nor the gate', async () => {
+    const file = join(folder, 'role.yaml');
+    writeFileSync(file, fileOf(baseSource({ id: 'alpha', relationships: [{ type: 'LINKS', from: 'node_a', to: 'node_b', analysis: { value_property: 'quantity' } }] })));
+    const openStore = vi.fn(() => memoryAppStore());
+    const openSourceGate = vi.fn();
+    const result = await run(['--name', 'alpha'], env({ NEBURYX_CONFIG: file }), { rows: [SERVER_ROW] }, { openStore, openSourceGate });
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('analysis.value_property');
+    expect(openStore).not.toHaveBeenCalled();
+    expect(openSourceGate).not.toHaveBeenCalled();
   });
 
   it.each([

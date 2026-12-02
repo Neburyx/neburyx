@@ -180,6 +180,7 @@ Everything else about Ask (the provider, the model, the key, the limits, prompt 
 | `link_carries_value` | no | `true` allows a link on a keyed type to carry the value itself |
 | `display` | no | How the type looks |
 | `degree` | no | A property you keep yourself that holds a node's relationship count, used above the cap; see [degree counts](../domain-packs/README.md#degree-counts-you-maintain-yourself) |
+| `analysis_role` | no | `identifier` marks a type whose values are compared across records |
 
 <!-- keys: display -->
 | Key | Required | What it does |
@@ -222,8 +223,60 @@ While masking is on, a query of the [Ask folder](ai-preview.md#the-ask-folder) t
 | `property_display` | no | As for an entity type; a key is a property the row names (stable ID, `observed_at`, evidence or filterable) |
 | `sortable` | no | Properties a page may be ranked by |
 | `evidence_link` | no | An `https` template for opening an evidence record in your own system; see [links](../domain-packs/README.md#links-to-a-source-record) |
+| `analysis` | no | The roles of the relationship type for analysis: its value, time and unit; see below |
+
+<!-- keys: analysis -->
+| Key | Required | What it does |
+|---|---|---|
+| `value_property` | no | The property that carries the amount |
+| `time_property` | no | The property that carries when |
+| `unit` | no | The unit as fixed plain text, such as a currency code |
+| `unit_property` | no | The property that holds the unit of each relationship |
 
 **What the assistant shows of a property.** The assistant (the AI preview) cites lines the server writes from what the gate returned, and the line of an element it reads through a tool carries the same properties as the line of an element in the view: the properties the mapping projects for the type, masked as the view is masked. An amount is therefore shown when its property is listed among the entity type's `key_properties` or `filterable` properties. An amount on a stored relationship (one with a `stable_id`) is shown when it is listed as the relationship type's `filterable`; a relationship with no `stable_id` is an aggregate and shows no property. The mapping needs no other key for it.
+
+### Roles for analysis
+
+Two optional keys say which parts of a source carry meaning for analysis. A mapping that has neither behaves exactly as it did before.
+
+- `analysis_role: identifier` on an entity type marks a type whose values are compared across records, such as a device or a phone number.
+- `analysis` on a relationship type names the property that carries the amount (`value_property`), the property that carries when (`time_property`) and the unit, either as fixed text (`unit`) or as a property of each relationship (`unit_property`).
+
+The rules, each refused when the mapping loads (and by `neburyx test-source`), with the key and its place in the file:
+
+- The `analysis` block names at least one role.
+- A role property is one the relationship type already reads: its `observed_at`, an `evidence` property or a `filterable` property. A role never widens what Neburyx reads, so add the property to `evidence` or `filterable` first.
+- `value_property`, `time_property` and `unit_property` are three different properties, and none of them is the relationship type's `stable_id`.
+- A unit needs a `value_property`, and `unit` and `unit_property` are not given together. A `unit` is plain text of 1 to 20 characters.
+
+```yaml
+sources:
+  - id: roles-example
+    uri: "bolt://graph.example.test:7687"
+    database: neo4j
+    auth: { kind: basic, username_env: EXAMPLE_USER, password_env: EXAMPLE_PASSWORD }
+    entities:
+      - type: phone
+        label: Phone
+        stable_id: number
+        analysis_role: identifier
+      - type: person
+        label: Person
+        stable_id: personId
+    relationships:
+      - type: PAID
+        from: person
+        to: person
+        stable_id: eventId
+        observed_at: paidAt
+        filterable: [amount]
+        analysis:
+          value_property: amount
+          time_property: paidAt
+          unit: XYZ
+```
+
+A domain pack ships roles as defaults in its `neburyx.yaml`. The mapping file you run is the only source of roles: copy a pack, then change or delete its roles in your own file. Nothing restores a role you removed.
 
 ### Derived relationships and presets
 

@@ -43,7 +43,7 @@ sources:
 
 1. Copy `neburyx.yaml` to a new file.
 2. Change the `id`, the `uri`, the `database` and the two credential variable names to match your graph, and remove `synthetic: true` (the flag shows the *Synthetic data* badge and belongs only to a graph made of synthetic data).
-3. Change the entity types, relationship types and property names to match your graph. Only `type`, `label` and `stable_id` are required for an entity type; everything else has a default. `label` is the label the nodes carry in your graph and is what the product reads with. To show an entity type under another name, give it a display name: `display: { name: IP address }`. The display name is what the canvas, the legend and the menus show; without one the label is shown, exactly as written.
+3. Change the entity types, relationship types and property names to match your graph. Only `type`, `label` and `stable_id` are required for an entity type; everything else has a default. `label` is the label the nodes carry in your graph and is what the product reads with. To show an entity type under another name, give it a display name: `display: { name: IP address }`. The display name is what the canvas, the legend and the menus show; without one the label is shown, exactly as written. A pack's `analysis_role` and `analysis` keys are defaults for your copy: change or remove them to match your source (see [Roles for analysis](../docs/mapping-guide.md#roles-for-analysis)).
 4. Point `NEBURYX_CONFIG` at the file and start the server. A mistake is reported with its place in the file and never repeats an address, a credential or a link.
 
 To check a mapping against a running graph, run `neburyx test-source`; see [Checking a mapping](../docs/mapping-guide.md#checking-a-mapping).

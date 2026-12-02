@@ -51,6 +51,16 @@ describe('start-up with a mapping file', () => {
     expect(outcome.openStore).not.toHaveBeenCalled();
   });
 
+  it('refuses an inconsistent role, naming the key, and does not open the store', async () => {
+    const source = baseSource({ relationships: [{ type: 'LINKS', from: 'node_a', to: 'node_b', analysis: { value_property: 'quantity' } }] });
+    const outcome = await refused(fileOf(source));
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.message).toContain('analysis.value_property');
+    expect(outcome.message).not.toContain('graph.example.test');
+    expect(outcome.message).not.toContain('DEMO_PASSWORD');
+    expect(outcome.openStore).not.toHaveBeenCalled();
+  });
+
   it('starts as before when NEBURYX_CONFIG is not set', async () => {
     const attempt = run();
     const result = await start({ ...DATABASE_ENV }, attempt.io);

@@ -9,6 +9,7 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { parseMapping } from './mapping/load.js';
 import { entityProjection } from './mapping/projection.js';
+import { identifierEntityTypes, valueRelationships } from './mapping/roles.js';
 import type { SourceModel } from './mapping/model.js';
 import { mappingFileSchema, type RawMappingFile, type RawSource } from './mapping/schema.js';
 import { start, type StartIo } from './start.js';
@@ -471,6 +472,48 @@ describe.each(packs)('the %s pack: mistakes are refused at start-up', (pack) => 
     }
     const outcome = await startWith(text);
     expect(outcome.result.exitCode).toBe(0);
+  });
+});
+
+describe('the roles for analysis of a pack', () => {
+  const identifiersOf = (file: RawMappingFile): string[] => sourceOf(file).entities.flatMap((entity) => (entity.analysis_role === 'identifier' ? [entity.type] : []));
+  const loaded = (file: RawMappingFile): SourceModel => onlySource(parseMapping(asText(file), MAPPING_FILE).sources);
+
+  it.each(packs)('%s declares identifier types and no value role', (pack) => {
+    const source = modelOf(pack);
+    expect(identifierEntityTypes(source).length).toBeGreaterThan(0);
+    expect(valueRelationships(source)).toEqual([]);
+  });
+
+  it.each(packs)('%s names identifier types that its demo definition builds', (pack) => {
+    const demo = z.object({ entities: z.record(z.string(), z.unknown()) }).parse(parse(readFileSync(join(PACKS_ROOT, pack, DEMO_FILE), 'utf8')));
+    expect(identifiersOf(rawOf(pack)).filter((type) => !(type in demo.entities))).toEqual([]);
+  });
+
+  it.each(packs)("%s: an operator's roles replace the pack's, and none of the pack's remain", (pack) => {
+    const file = rawOf(pack);
+    const source = sourceOf(file);
+    const packIdentifiers = identifiersOf(file);
+    const chosen = source.entities.find((entity) => entity.analysis_role === undefined);
+    if (chosen === undefined) throw new Error('expected an entity type with no role');
+    for (const entity of source.entities) delete entity.analysis_role;
+    chosen.analysis_role = 'identifier';
+    const [relationship] = source.relationships ?? [];
+    if (relationship === undefined) throw new Error('expected a relationship type');
+    relationship.filterable = [...(relationship.filterable ?? []), 'operatorAmount'];
+    relationship.analysis = { value_property: 'operatorAmount', unit: 'XYZ' };
+    const model = loaded(file);
+    expect(identifierEntityTypes(model).map((entity) => entity.type)).toEqual([chosen.type]);
+    expect(packIdentifiers).not.toContain(chosen.type);
+    expect(valueRelationships(model).map((row) => row.type)).toEqual([relationship.type]);
+  });
+
+  it.each(packs)('%s: a copy with every role removed has none, and nothing restores them', (pack) => {
+    const file = rawOf(pack);
+    for (const entity of sourceOf(file).entities) delete entity.analysis_role;
+    const model = loaded(file);
+    expect(identifierEntityTypes(model)).toEqual([]);
+    expect(valueRelationships(model)).toEqual([]);
   });
 });
 

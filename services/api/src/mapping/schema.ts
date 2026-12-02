@@ -140,6 +140,15 @@ const entitySchema = z.strictObject({
   link_carries_value: z.boolean().optional(),
   display: displaySchema.optional(),
   degree: z.array(degreeEntrySchema).optional(),
+  analysis_role: z.literal('identifier').optional(),
+});
+
+/** The roles a relationship type plays in analysis: which property carries the amount, which carries when, and the unit as fixed text or as a property. Which combinations are consistent is checked when the source is built. */
+const analysisSchema = z.strictObject({
+  value_property: property.optional(),
+  time_property: property.optional(),
+  unit: z.string().trim().min(1).max(MAX_PROPERTY_UNIT).refine(isPlainText, { message: 'must be plain text' }).optional(),
+  unit_property: property.optional(),
 });
 
 const relationshipSchema = z.strictObject({
@@ -155,6 +164,7 @@ const relationshipSchema = z.strictObject({
   property_display: propertyDisplaySchema.optional(),
   sortable: propertyList.optional(),
   evidence_link: z.string().optional(),
+  analysis: analysisSchema.optional(),
 });
 
 const derivedSchema = z.strictObject({
