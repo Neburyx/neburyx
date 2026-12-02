@@ -10,17 +10,16 @@ export function refreshedRecord(record: InvestigationRecord, investigation: Inve
 }
 
 /**
- * Reads the investigation again and puts its title, status and version in the record on screen; false when it could not be read, another investigation is shown now, or the answer is out of date: the record on screen has a newer version than when the read began (a status change or rename answered meanwhile), or `current` says the caller's own draft session is no longer the one held (the investigation was opened again).
+ * Reads the investigation again and puts its title, status and version in the record on screen; false when it could not be read, another investigation is shown now, or the answer is out of date: the investigation was opened again since the read began (it is not the one asked about, even with the same ID and version), or the record on screen has a newer version than when the read began (a status change or rename answered meanwhile).
  */
-export async function refreshRecord(client: ApiClient, state: ClientState, id: string, current?: () => boolean): Promise<boolean> {
+export async function refreshRecord(client: ApiClient, state: ClientState, id: string): Promise<boolean> {
   const began = state.investigation.getState();
   const version = began.id === id ? began.record?.version : undefined;
   const read = await client.getInvestigation(id);
   if (!read.ok) return false;
   const held = state.investigation.getState();
-  if (held.id !== id || held.record === null) return false;
+  if (held.id !== id || held.record === null || held.opened !== began.opened) return false;
   if (held.record.version !== version && version !== undefined) return false;
-  if (current !== undefined && !current()) return false;
   const { investigation } = read.value;
   state.describeInvestigation(refreshedRecord(held.record, investigation));
   return true;

@@ -261,7 +261,7 @@ describe('binding another source', () => {
     state.bindSource('source-b');
     expect(state.server.get(key('source-a'))).toBeUndefined();
     expect(state.server.getState().results.size).toBe(0);
-    expect(state.investigation.getState()).toEqual({ id: null, sourceId: 'source-b', record: null, resultKeys: [], nodeRefs: [], edgeRefs: [] });
+    expect(state.investigation.getState()).toMatchObject({ id: null, sourceId: 'source-b', record: null, resultKeys: [], nodeRefs: [], edgeRefs: [] });
     expect(state.presentation.view.getState().selection.size).toBe(0);
     expect(state.loadedGraph().entities.value).toBe(0);
   });
@@ -723,5 +723,37 @@ describe('a change of the masking setting', () => {
     expect(state.loadedGraph().nodes).toHaveLength(1);
     expect([...state.presentation.view.getState().selection]).toEqual([held]);
     expect([...state.presentation.view.getState().pins]).toEqual([held]);
+  });
+});
+
+describe('the count of openings', () => {
+  const opening = (id: string, sourceId = 'source-a') => ({ id, sourceId, record: { title: id, caseRef: null, status: 'open' as const, readOnly: false, version: 1, save: { kind: 'unsaved' as const } }, resultKeys: [], nodeRefs: [], edgeRefs: [] });
+
+  it('grows when an investigation is shown, set aside and brought back or forgotten, and when a source is bound', () => {
+    const state = loaded();
+    const counts = [state.investigation.getState().opened];
+    state.show(opening('a'), []);
+    counts.push(state.investigation.getState().opened);
+    state.show(opening('b'), []);
+    counts.push(state.investigation.getState().opened);
+    state.resume('a', false);
+    counts.push(state.investigation.getState().opened);
+    state.forget('a');
+    counts.push(state.investigation.getState().opened);
+    state.bindSource('source-b');
+    counts.push(state.investigation.getState().opened);
+    counts.slice(1).forEach((count, at) => expect(count).toBeGreaterThan(counts[at] ?? 0));
+  });
+
+  it('stays when the record, the loaded items or the same source change', () => {
+    const state = loaded();
+    state.show(opening('a'), []);
+    const opened = state.investigation.getState().opened;
+    const record = state.investigation.getState().record;
+    if (record === null) throw new Error('no record');
+    state.describeInvestigation({ ...record, title: 'renamed' });
+    state.setLoaded([], [], []);
+    state.bindSource('source-a');
+    expect(state.investigation.getState().opened).toBe(opened);
   });
 });

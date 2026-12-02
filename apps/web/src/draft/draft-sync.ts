@@ -342,7 +342,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         const held = state.investigation.getState().record;
         const refused = 'details' in result.failure ? result.failure.details?.status : undefined;
         if (held !== null && refused !== undefined) state.describeInvestigation({ ...held, status: refused, readOnly: true });
-        void refreshRecord(client, state, id, () => sessions.get(id) === session).then(() => releaseGate(true));
+        void refreshRecord(client, state, id).then(() => releaseGate(true));
       }
       sendDeferred();
       return 'failed';
@@ -408,7 +408,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const changed = 'details' in failure ? failure.details?.sourceState : undefined;
     if (held !== null) state.describeInvestigation({ ...held, readOnly: true, writeRefused: true, ...(changed === undefined ? {} : { sourceState: changed }) });
     releaseGate(true);
-    void refreshRecord(client, state, id, () => sessions.get(id) === session);
+    void refreshRecord(client, state, id);
   }
 
   /** The draft of the investigation that was shown, sent once when another takes its place, since the timer and the page events look at the one shown. A write of the shown one that is still going on is waited for first. A failure leaves it unsaved, and it is written when that investigation is shown again and changes; a conflict is remembered for when it is. */

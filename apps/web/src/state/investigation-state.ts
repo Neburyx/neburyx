@@ -47,6 +47,8 @@ export interface InvestigationState {
   readonly resultKeys: readonly QueryKey[];
   readonly nodeRefs: readonly ElementRef[];
   readonly edgeRefs: readonly EdgeRef[];
+  /** Which opening of an investigation this is: it grows each time one is loaded, restored or the source is bound, never when its record or graph changes, so an answer to a read that began before an opening can tell that the investigation shown is not the one it was asked for. */
+  readonly opened: number;
 }
 
 export interface LoadedInvestigation {
@@ -63,14 +65,14 @@ export interface InvestigationStore {
   bind(sourceId: string): void;
   /** Replaces the whole state in one update with an investigation that is already read: its record and what it holds. Refused when anything named belongs to another source. */
   load(state: LoadedInvestigation): void;
-  restore(state: InvestigationState): void;
+  restore(state: Omit<InvestigationState, 'opened'>): void;
   describe(record: InvestigationRecord | null): void;
   setLoaded(resultKeys: readonly QueryKey[], nodeRefs: readonly ElementRef[], edgeRefs: readonly EdgeRef[]): void;
 }
 
 const SAVED_AT = z.string().datetime({ offset: true });
 
-const UNBOUND: InvestigationState = { id: null, sourceId: null, record: null, resultKeys: [], nodeRefs: [], edgeRefs: [] };
+const UNBOUND: InvestigationState = { id: null, sourceId: null, record: null, resultKeys: [], nodeRefs: [], edgeRefs: [], opened: 0 };
 
 export function createInvestigationStore(): InvestigationStore {
   const store = createStore<InvestigationState>(UNBOUND);
@@ -78,16 +80,16 @@ export function createInvestigationStore(): InvestigationStore {
     view: readable(store),
     bind(sourceId) {
       if (store.getState().sourceId === sourceId) return;
-      store.setState({ ...UNBOUND, sourceId });
+      store.setState({ ...UNBOUND, sourceId, opened: store.getState().opened + 1 });
     },
     restore(state) {
-      store.setState(state);
+      store.setState({ ...state, opened: store.getState().opened + 1 });
     },
     load(state) {
       const named = [...state.resultKeys.map((key) => key.sourceId), ...state.nodeRefs.map((ref) => ref.sourceId), ...state.edgeRefs.flatMap(sourcesOfEdgeRef)];
       if (named.some((name) => name !== state.sourceId)) throw new StateError('SOURCE_MISMATCH');
       if (state.record.save.kind === 'saved' && !SAVED_AT.safeParse(state.record.save.at).success) throw new StateError('INVALID_TIME');
-      store.setState({ ...state });
+      store.setState({ ...state, opened: store.getState().opened + 1 });
     },
     describe(record) {
       const current = store.getState();
@@ -105,7 +107,7 @@ export function createInvestigationStore(): InvestigationStore {
       if (sourceId === null) throw new StateError('NO_SOURCE_BOUND');
       const named = [...resultKeys.map((key) => key.sourceId), ...nodeRefs.map((ref) => ref.sourceId), ...edgeRefs.flatMap(sourcesOfEdgeRef)];
       if (named.some((name) => name !== sourceId)) throw new StateError('SOURCE_MISMATCH');
-      store.setState({ id: store.getState().id, sourceId, record, resultKeys, nodeRefs, edgeRefs });
+      store.setState({ id: store.getState().id, sourceId, record, resultKeys, nodeRefs, edgeRefs, opened: store.getState().opened });
     },
   };
 }

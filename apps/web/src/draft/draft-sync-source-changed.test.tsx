@@ -282,19 +282,17 @@ describe('a draft write refused because the source changed', () => {
     expect(state.investigation.getState().record?.writeRefused).toBeUndefined();
   });
 
-  it('drops a delayed reread when the investigation was opened again meanwhile, so that it cannot mark the fresh writable one read-only', async () => {
-    const { state, move, sync, releaseReread } = rig('repointed', { holdReread: true });
+  it('drops a delayed reread when the investigation was opened again meanwhile with the same version, so that an "available" answer cannot make the reopened placeholder of a removed source writable', async () => {
+    const { state, move, releaseReread } = rig('repointed', { holdReread: true, reread: 'available' });
     move(5);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(state.investigation.getState().record?.readOnly).toBe(true);
-    sync.adopt(ID, { version: 2, notes: null, basedOnViewId: null, writable: true });
-    const record = state.investigation.getState().record;
-    if (record === null) throw new Error('no record');
-    const { writeRefused: _dropped, ...fresh } = record;
-    act(() => state.describeInvestigation({ ...fresh, readOnly: false, sourceState: 'available' }));
+    const before = state.investigation.getState();
+    state.forget(ID);
+    act(() => state.show({ id: ID, sourceId: 'demo', record: { title: 'T', caseRef: null, status: 'open', readOnly: true, version: before.record?.version ?? 3, save: { kind: 'unsaved' }, sourceState: 'removed' }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []));
     releaseReread();
     await vi.advanceTimersByTimeAsync(0);
-    expect(state.investigation.getState().record).toMatchObject({ readOnly: false, sourceState: 'available' });
+    expect(state.investigation.getState().record).toMatchObject({ readOnly: true, sourceState: 'removed' });
   });
 
   it('drops a delayed reread that is older than a status change answered meanwhile, so that it cannot undo a successful Close', async () => {
