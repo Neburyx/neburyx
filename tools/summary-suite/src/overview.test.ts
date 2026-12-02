@@ -37,7 +37,8 @@ async function refusalWith(mutation: Mutation | undefined, sentences: readonly S
     model,
     prompt: { id: OVERVIEW_PROMPT_ID, version: OVERVIEW_PROMPT_VERSION, action: OVERVIEW_AUDIT_ACTION, connectionsOnly: connectionsOnly ?? true },
     instructions: () => buildSummaryInstructions('OVERVIEW PROMPT', ''),
-    checks: createCheckRunner(),
+    // never offloads: the suite changes the checks of the product's module, which a worker thread would load unchanged, and a loaded machine would otherwise decide by its clock where a check runs
+    checks: createCheckRunner({ thresholdMs: Number.POSITIVE_INFINITY }),
     settings: () => ({ model: 'claude-sonnet-5-5', maxInputTokens: 25_000, maxCalls: 5, timeoutMs: 10_000, totalTimeoutMs: 180_000 }),
   });
   const reading = evidence.view;

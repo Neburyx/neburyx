@@ -31,7 +31,9 @@ async function parts(mutation: Mutation | undefined, reply: Script) {
     const mutant = await mutatedChecks(mutation);
     vi.doMock('../../../ee/ask/src/case-summary/checks.js', () => mutant);
   }
-  const { createCheckRunner } = await import('../../../ee/ai-runtime/src/index.js');
+  const { createCheckRunner: runner } = await import('../../../ee/ai-runtime/src/index.js');
+  // a runner that never offloads: the suite changes the checks of the product's module, which a worker thread would load unchanged, and a loaded machine would otherwise decide by its clock where a check runs
+  const createCheckRunner = () => runner({ thresholdMs: Number.POSITIVE_INFINITY });
   const provider: ModelProvider = {
     complete: async (request) => ({ status: 'ok', text: reply, usage: { kind: 'known', inputTokens: 100, outputTokens: 20 }, model: 'claude-sonnet-5-5', prompt: promptRecordOf(request) }),
   };
