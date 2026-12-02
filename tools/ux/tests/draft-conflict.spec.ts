@@ -87,6 +87,10 @@ test.describe('an investigation changed in another tab', () => {
       await expect(region(other)).toContainText('Changes made in this tab are not saved. Reload to continue with the latest version.');
       await expect(region(other).getByRole('button', { name: 'Reload' })).toBeVisible();
       await expect(region(other).getByRole('button', { name: /dismiss|close/i })).toHaveCount(0);
+      const style = (target: ReturnType<typeof region>, ...names: string[]) => target.evaluate((element, wanted) => Object.fromEntries(wanted.map((name) => [name, getComputedStyle(element).getPropertyValue(name)])), names);
+      expect(await style(region(other), 'background-color', 'height')).toEqual({ 'background-color': 'rgb(255, 243, 215)', height: '56px' });
+      expect(await style(region(other).locator('.status-banner-chip'), 'color', 'height')).toEqual({ color: 'rgb(153, 97, 13)', height: '19px' });
+      expect(await style(region(other).getByRole('button', { name: 'Reload' }), 'background-color', 'height')).toEqual({ 'background-color': 'rgb(82, 100, 167)', height: '29px' });
       expect(await positions(other)).toEqual(shown);
 
       await region(other).getByRole('button', { name: 'Reload' }).click();

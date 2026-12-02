@@ -28,7 +28,7 @@ export function MappingChangeBanner() {
       ...(active.hasUnmapped ? [UNMAPPED_ITEMS_SENTENCE] : []),
       ...(typesHidden ? [FILTERS_STILL_HIDE] : []),
     ];
-    banner.setStanding({ id: MAPPING_CHANGED_BANNER_ID, tone: 'warning', chip: MAPPING_CHANGED_CHIP, headline: MAPPING_CHANGED_HEADLINE, text: parts.length === 0 ? NOTHING_HAD_TO_CHANGE : parts.join(' '), actions: [], dismissible: true, onDismiss: () => mappingNoticesOf(state).set(undefined) });
+    banner.setStanding({ id: MAPPING_CHANGED_BANNER_ID, state: true, tone: 'caution', chip: MAPPING_CHANGED_CHIP, headline: MAPPING_CHANGED_HEADLINE, text: parts.length === 0 ? NOTHING_HAD_TO_CHANGE : parts.join(' '), actions: [], dismissible: true, onDismiss: () => mappingNoticesOf(state).set(undefined) });
     return () => banner.setStanding(undefined);
   }, [active, banner, mask, typesHidden, state]);
   useEffect(() => {

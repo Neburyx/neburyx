@@ -79,7 +79,7 @@ describe('the banner of a download refused because access changed', () => {
   it('announces the banner on screen with the sentence the person must act on', async () => {
     const { banner } = await refused();
     await waitFor(() => expect(region()).not.toBeNull());
-    expect(banner.view.getState().banner).toMatchObject({ id: 'export-download-refused', moveFocus: true, tone: 'warning' });
+    expect(banner.view.getState().banner).toMatchObject({ id: 'export-download-refused', moveFocus: true, tone: 'caution', state: true });
     expect(banner.view.getState().announcement?.text).toContain('Your access changed since this export was made.');
   });
 });
@@ -101,7 +101,7 @@ describe('the banner of a download refused because the source of the export chan
   it('announces the banner and moves focus to it', async () => {
     const { banner } = await refused(sourceDenied());
     await waitFor(() => expect(region()).not.toBeNull());
-    expect(banner.view.getState().banner).toMatchObject({ id: 'export-download-refused', moveFocus: true, tone: 'warning' });
+    expect(banner.view.getState().banner).toMatchObject({ id: 'export-download-refused', moveFocus: true, tone: 'caution', state: true });
     expect(banner.view.getState().announcement?.text).toContain('The source of this export changed since it was made.');
   });
 

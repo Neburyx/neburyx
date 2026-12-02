@@ -2028,7 +2028,7 @@
   padding: var(--state-chip-padding-y) var(--state-chip-padding-x);
   border-radius: var(--state-chip-radius);
   font-size: var(--state-chip-font-size);
-  line-height: normal;
+  line-height: var(--state-chip-line-height);
 }
 
 .status-banner--state.status-banner--neutral .status-banner-chip {
@@ -2045,6 +2045,10 @@
 
 .status-banner--state .status-banner-message p {
   line-height: normal;
+}
+
+.status-banner--state .status-banner-actions {
+  align-items: center;
 }
 
 .status-banner--state .status-banner-actions button {

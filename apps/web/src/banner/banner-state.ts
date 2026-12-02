@@ -1,4 +1,4 @@
-/** `caution` is the amber of a state that holds the person's own unsaved work; `warning` keeps the look every other banner has. */
+/** `caution` is the amber of a state of the investigation or of its export (closed elsewhere, changed, refused); `warning` keeps the look the banners of a request have. */
 export type BannerTone = 'neutral' | 'warning' | 'caution' | 'danger';
 
 export interface BannerAction {

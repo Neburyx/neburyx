@@ -46,6 +46,13 @@ describe('the mapping-changed banner', () => {
     expect(text()).not.toContain('newly sensitive');
   });
 
+  it('is drawn as a state of the investigation, in amber', () => {
+    started(notice([{ name: 'status', reason: 'not-filterable' }]));
+    const shown = screen.getByRole('region', { name: 'Request status' }).className;
+    expect(shown).toContain('status-banner--caution');
+    expect(shown).toContain('status-banner--state');
+  });
+
   it('says that the saved filters still hide some types, rather than that nothing changed, when a type is hidden by them', () => {
     const { state } = started(notice([]));
     expect(text()).toContain('Nothing in this view had to change.');
