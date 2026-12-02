@@ -3,8 +3,8 @@ import type { ApiClient, ApiFailure } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
+import { boundedRead, READ_WAIT_MS } from '../api/read-wait.js';
 import { refreshRecord } from '../lifecycle/refresh-record.js';
-import { isSourceChanged } from '../state/investigation-state.js';
 import { draftOf, keptFrom, NOTHING_KEPT, type CarriedContext, type KeptItems } from './draft-document.js';
 import { conditionOf } from './property-conditions.js';
 
@@ -52,6 +52,8 @@ interface Session {
   kept: KeptItems;
   writable: boolean;
   conflicted: boolean;
+  /** A write was refused because the source changed: what the person changed since is not sent, not even when the investigation is left, until the record shown is no longer read-only. */
+  refused: boolean;
   pendingFilters: QueryContextDocument['filters'] | undefined;
   carried: CarriedContext | undefined;
   rehashHeld: boolean;
@@ -158,8 +160,6 @@ export function unsavedChangesOf(state: ClientState): ReadableStore<boolean> {
   return readable(unsavedChangesStoreOf(state));
 }
 
-/** How long a failed read of the record of a refused investigation waits before another is started. */
-const RECHECK_AFTER_FAILURE_MS = 5000;
 
 const realTimers: Timers = { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>), now: () => Date.now() };
 
@@ -190,9 +190,6 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   const adoptions = new Map<string, number>();
   let timer: unknown;
   let deferred: NonNullable<typeof watched> | undefined;
-  /** The investigations whose draft write was refused because the source changed, each with whether the record has shown the change since: only a record that went from changed to available clears one. */
-  const refusedWrites = new Map<string, boolean>();
-  const rechecking = new Set<string>();
   let watched: { readonly id: string; readonly session: Session; readonly body: DraftWriteRequest; readonly json: string } | undefined;
   let writing = false;
   let again = false;
@@ -303,14 +300,15 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
 
   async function attempt(keepalive: boolean): Promise<WriteResult> {
     const shown = shownSession();
-    if (shown === undefined || readOnlyNow() || refusedWrites.has(shown.id)) return 'skipped';
+    if (shown === undefined || readOnlyNow()) return 'skipped';
     const body = liveDocumentOf(shown.id, shown.session);
     if (body === undefined) return 'skipped';
     const json = JSON.stringify(body);
     if (json === shown.session.lastJson) return 'skipped';
     writing = true;
     const { id, session } = shown;
-    const result = await client.saveDraft(id, session.version, body, keepalive ? { keepalive: true } : undefined);
+    // a write that gets no answer is given up after the wait the client gives a read, so that a hung one does not hold the page or the person back for good: it fails as one that did not reach the server, and the retry and the leave guard take over
+    const result = keepalive ? await client.saveDraft(id, session.version, body, { keepalive: true }) : await boundedRead((signal) => client.saveDraft(id, session.version, body, { signal }), undefined, READ_WAIT_MS);
     writing = false;
     const stillShown = state.investigation.getState().id === id;
     if (result.ok) {
@@ -352,8 +350,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       return 'failed';
     }
     if (verdict === 'source-changed') {
-      // what was refused is not sent again, not even when it was deferred because another investigation took its place, until the record says the source is as it was
-      refusedWrites.set(id, false);
+      session.refused = true;
       if (stillShown) {
         cancel();
         endFailing();
@@ -363,6 +360,9 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         const changed = 'details' in result.failure ? result.failure.details?.sourceState : undefined;
         if (held !== null) state.describeInvestigation({ ...held, readOnly: true, writeRefused: true, ...(changed === undefined ? {} : { sourceState: changed }) });
         void refreshRecord(client, state, id).then(() => releaseGate(true));
+      } else {
+        // the refusal came after another investigation took its place: what the session holds of this one is dropped, so that opening it again reads the record and shows the changed source
+        state.forget(id);
       }
       sendDeferred();
       return 'failed';
@@ -409,7 +409,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   /** The draft of the investigation that was shown, sent once when another takes its place, since the timer and the page events look at the one shown. A write of the shown one that is still going on is waited for first. A failure leaves it unsaved, and it is written when that investigation is shown again and changes; a conflict is remembered for when it is. */
   function sendPrevious(previous: NonNullable<typeof watched>): void {
     const { id, session, body, json } = previous;
-    if (json === session.lastJson || !session.writable || session.conflicted || refusedWrites.has(id)) return;
+    if (json === session.lastJson || !session.writable || session.conflicted || session.refused) return;
     if (writing) {
       deferred = previous;
       return;
@@ -421,6 +421,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         session.lastJson = json;
       } else if (verdictOf(result.failure) === 'conflict') {
         session.conflicted = true;
+      } else if (verdictOf(result.failure) === 'source-changed') {
+        state.forget(id);
       }
     });
   }
@@ -432,40 +434,9 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     if (!retrying && !writing && timer === undefined && isDirty()) schedule(AUTOSAVE_DELAY_MS);
   }
 
-  /** An investigation whose write was refused while another was shown comes back with the record it had: the server is asked again, and its answer says whether the edit may be written or the banner must say it was not. */
-  function recheckRefused(id: string): void {
-    if (rechecking.has(id)) return;
-    rechecking.add(id);
-    void refreshRecord(client, state, id).then((read) => {
-      // a read that failed is not asked again for a while, so a canvas that keeps changing does not start one at every change
-      if (read) rechecking.delete(id);
-      else timers.setTimeout(() => rechecking.delete(id), RECHECK_AFTER_FAILURE_MS);
-      const held = state.investigation.getState();
-      if (!read || held.id !== id || held.record === null || !refusedWrites.has(id)) return;
-      if (isSourceChanged(held.record.sourceState)) {
-        if (held.record.writeRefused !== true) state.describeInvestigation({ ...held.record, writeRefused: true });
-        // the leave guard that the skipped write opened has nothing left to wait for, as after any refusal
-        releaseGate(true);
-      } else if (refusedWrites.get(id) === false) {
-        refusedWrites.delete(id);
-        onChange();
-        // a record that came back closed or archived has nothing to write, so a guard that waits is let go
-        if (gate !== undefined) {
-          if (isDirty()) void write();
-          else releaseGate(true);
-        }
-      }
-    });
-  }
-
   function onChange(): void {
-    const { id, record } = state.investigation.getState();
-    const refused = id === null ? undefined : refusedWrites.get(id);
-    if (id !== null && refused !== undefined && record !== null) {
-      if (isSourceChanged(record.sourceState)) refusedWrites.set(id, true);
-      else if (refused) refusedWrites.delete(id);
-      else recheckRefused(id);
-    }
+    const shown = shownSession();
+    if (shown?.session.refused === true && state.investigation.getState().record?.readOnly === false) shown.session.refused = false;
     handleChange();
     refreshUnsaved();
   }
@@ -666,7 +637,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     adoptionsOf: (investigationId) => adoptions.get(investigationId) ?? 0,
     adopt(investigationId, session) {
       adoptions.set(investigationId, (adoptions.get(investigationId) ?? 0) + 1);
-      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, lastJson: undefined };
+      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, lastJson: undefined };
       sessions.set(investigationId, adopted);
       if (state.investigation.getState().id === investigationId && adopted.writable) {
         applyFilters(adopted);
@@ -741,12 +712,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     retry() {
       const { kind } = status.getState();
       if (kind !== 'rejected' && kind !== 'failing') {
-        const { id } = state.investigation.getState();
-        // a guard that waits on a refused write has no write to retry: the server is asked again, whatever the cooldown of an earlier failed read
-        if (gate !== undefined && id !== null && refusedWrites.has(id)) {
-          rechecking.delete(id);
-          recheckRefused(id);
-        } else if (gate !== undefined) flush();
+        if (gate !== undefined) flush();
         return;
       }
       if (kind === 'rejected') {
