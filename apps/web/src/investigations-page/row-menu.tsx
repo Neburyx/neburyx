@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import type { InvestigationListItem } from '@neburyx/contracts';
+import type { Investigation, InvestigationListItem } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { isSourceChanged, readOnlyOf, type InvestigationStatus } from '../state/investigation-state.js';
+import { begin, observe, type Observed, type Ticket } from '../lifecycle/refresh-record.js';
 import { EXPLORE_PATH } from '../shell/navigation.js';
 import { ActionMenu, type ActionMenuItem } from '../lifecycle/action-menu.js';
 import { lifecycleActionsOf } from '../lifecycle/menu-items.js';
@@ -50,19 +51,21 @@ export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotic
     wasOpen.current = dialogOpen;
   }, [dialogOpen]);
 
-  const keepWorkspaceRecord = (title: string, status: InvestigationStatus, version: number): void => {
-    const held = workspace?.investigation.getState();
-    if (workspace !== undefined && held?.id === item.id && held.record !== null) workspace.describeInvestigation({ ...held.record, title, status, readOnly: readOnlyOf(status, held.record.sourceState), version });
+  // the investigation on screen in the workspace, when it is this one, takes what the server answered as any other writer of its record does
+  const startedAt = (): Ticket | undefined => (workspace === undefined ? undefined : begin(workspace));
+  const keepWorkspaceRecord = (investigation: Investigation, ticket: Ticket | undefined): void => {
+    if (workspace !== undefined && ticket !== undefined) observe(workspace, ticket, item.id, investigation);
   };
 
-  const refresh = async (): Promise<boolean> => {
+  const refresh = async (): Promise<Observed> => {
+    const ticket = startedAt();
     const read = await client.getInvestigation(item.id);
-    if (!read.ok) return false;
+    if (!read.ok) return 'failed';
     const { investigation } = read.value;
-    keepWorkspaceRecord(investigation.title, investigation.status, investigation.version);
+    keepWorkspaceRecord(investigation, ticket);
     if (investigation.status === statusFilter) onChanged({ ...item, ...investigation });
     else onLeft({ ...item, ...investigation }, rowLeft(investigation.title, investigation.status));
-    return true;
+    return 'applied';
   };
 
   const move = async (target: InvestigationStatus): Promise<void> => {
@@ -70,6 +73,7 @@ export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotic
     busyNow.current = true;
     setBusy(true);
     onNotice(undefined);
+    const ticket = startedAt();
     const result = await client.changeInvestigationStatus(item.id, target, item.version);
     busyNow.current = false;
     setBusy(false);
@@ -79,7 +83,7 @@ export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotic
       return;
     }
     const { investigation } = result.value;
-    keepWorkspaceRecord(investigation.title, investigation.status, investigation.version);
+    keepWorkspaceRecord(investigation, ticket);
     const next = { ...item, title: investigation.title, status: investigation.status, version: investigation.version };
     if (investigation.status === statusFilter) onChanged(next);
     else onLeft(next, rowLeft(investigation.title, investigation.status));
@@ -113,10 +117,11 @@ export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotic
         <RenameDialogView
           client={client}
           target={{ id: item.id, title: item.title, version: item.version, readOnly: readOnlyOf(item.status, item.sourceState) }}
-          onRenamed={({ title, version }) => {
-            keepWorkspaceRecord(title, item.status, version);
-            onChanged({ ...item, title, version });
+          onRenamed={(renamed, ticket) => {
+            keepWorkspaceRecord(renamed, ticket);
+            onChanged({ ...item, title: renamed.title, version: renamed.version });
           }}
+          begin={() => (workspace === undefined ? { turn: 0, opened: 0 } : begin(workspace))}
           refresh={refresh}
           onReadOnlyRefusal={() => void refresh()}
           onClose={() => setRenaming(false)}
@@ -131,7 +136,7 @@ export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotic
           onConflict={onStale}
           refresh={() => {
             onStale();
-            return Promise.resolve(true);
+            return Promise.resolve<Observed>('applied');
           }}
           onClose={() => setDeleting(false)}
         />

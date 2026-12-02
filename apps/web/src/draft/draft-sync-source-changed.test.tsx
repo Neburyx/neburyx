@@ -7,7 +7,7 @@ import { AUTOSAVE_DELAY_MS, createDraftSync } from './draft-sync.js';
 import { createBannerController } from '../banner/banner-controller.js';
 import { changeStatus } from '../lifecycle/status-flow.js';
 import { openById } from '../investigations/open-flow.js';
-import { refreshedRecord, refreshRecord } from '../lifecycle/refresh-record.js';
+import { begin, observe, refreshRecord } from '../lifecycle/refresh-record.js';
 import { elementKey } from '../state/keys.js';
 import { ref } from '../state/test-data.js';
 import { ID, investigationOf, renderLifecycle, shownState } from '../lifecycle/harness.js';
@@ -130,9 +130,7 @@ describe('a draft write refused because the source changed', () => {
     const { state, move } = rig('repointed');
     move(1);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    const record = state.investigation.getState().record;
-    if (record === null) throw new Error('no record');
-    act(() => state.describeInvestigation(refreshedRecord(record, { ...investigationOf('open', 5), sourceState: 'available' })));
+    act(() => void observe(state, begin(state), ID, { ...investigationOf('open', 5), sourceState: 'available' }));
     expect(state.investigation.getState().record?.writeRefused).toBeUndefined();
   });
 
@@ -305,7 +303,7 @@ describe('a draft write refused because the source changed', () => {
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(state.investigation.getState().record).toMatchObject({ readOnly: true, writeRefused: true });
     resolvers[0]?.();
-    expect(await early).toBe(false);
+    expect(await early).not.toBe('failed');
     expect(state.investigation.getState().record).toMatchObject({ readOnly: true, writeRefused: true });
   });
 });

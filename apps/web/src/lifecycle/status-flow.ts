@@ -5,7 +5,7 @@ import { isReadOnlyStatus, type InvestigationStatus } from '../state/investigati
 import { createStore, readable, type ReadableStore } from '../state/store.js';
 import { FAILURE_BANNER_ID, FAILURE_CHIP, FAILURE_TEXT, UNKNOWN_OUTCOME_TEXT, NETWORK_FAILURE, RELOAD, SCHEMA_FAILURE } from './copy.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
-import { refreshRecord, refreshedRecord } from './refresh-record.js';
+import { begin, observe, refreshRecord } from './refresh-record.js';
 
 export interface LifecycleDeps {
   readonly client: ApiClient;
@@ -57,9 +57,10 @@ function showFailure(deps: LifecycleDeps, failure: ApiFailure, investigationId: 
             label: RELOAD,
             primary: true,
             run: () => {
-              void refreshRecord(deps.client, deps.state, investigationId).then((refreshed) => {
-                if (refreshed) deps.banner.dismiss(FAILURE_BANNER_ID);
-                else showFailure(deps, { code: 'NETWORK_UNAVAILABLE' }, investigationId);
+              void refreshRecord(deps.client, deps.state, investigationId).then((observed) => {
+                // a read that was overtaken by a newer one leaves the banner as that one left it
+                if (observed === 'applied') deps.banner.dismiss(FAILURE_BANNER_ID);
+                else if (observed === 'failed') showFailure(deps, { code: 'NETWORK_UNAVAILABLE' }, investigationId);
               });
             },
           },
@@ -78,16 +79,14 @@ export async function changeStatus(deps: LifecycleDeps, status: InvestigationSta
   try {
     // closing must not strand the edits still waiting for their write: they are saved first, or the person chooses to leave them
     if (isReadOnlyStatus(status) && !(await draftSyncOf(deps.state, deps.client).settle())) return 'skipped';
-    const result = await deps.client.changeInvestigationStatus(id, status, deps.state.investigation.getState().record?.version ?? record.version);
+    const version = deps.state.investigation.getState().record?.version ?? record.version;
+    const ticket = begin(deps.state);
+    const result = await deps.client.changeInvestigationStatus(id, status, version);
     if (!result.ok) {
       if (deps.state.investigation.getState().id === id) showFailure(deps, result.failure, id);
       return 'failed';
     }
-    const held = deps.state.investigation.getState();
-    if (held.id === id && held.record !== null) {
-      const { investigation } = result.value;
-      deps.state.describeInvestigation(refreshedRecord(held.record, investigation));
-    }
+    observe(deps.state, ticket, id, result.value.investigation);
     return 'changed';
   } finally {
     busy.setState(false);

@@ -1,4 +1,4 @@
-import { investigationTitleSchema, MAX_TITLE_LENGTH } from '@neburyx/contracts';
+import { investigationTitleSchema, MAX_TITLE_LENGTH, type Investigation } from '@neburyx/contracts';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { ApiClient, ApiFailure } from '../api/client.js';
@@ -7,7 +7,7 @@ import { useClientState } from '../state/context.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from './dialog-behind.js';
 import { useStoreSelector } from '../state/store.js';
 import { CANCEL, NAME_HINT, NAME_LABEL, RELOAD, RENAME, RENAME_DISABLED, RENAME_TITLE, RENAMING, TITLE_EMPTY, TITLE_INVALID, TITLE_TOO_LONG } from './copy.js';
-import { refreshRecord } from './refresh-record.js';
+import { begin, observe, refreshRecord, type Observed, type Ticket } from './refresh-record.js';
 import { isReadOnlyRefusal, messageOf } from './status-flow.js';
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -32,9 +32,12 @@ export interface RenameDialogViewProps {
   readonly client: ApiClient;
   /** The investigation as the caller holds it now: a change of its title or version while the dialog is open (a reload) is taken from here. */
   readonly target: RenameTarget;
-  readonly onRenamed: (renamed: { readonly title: string; readonly version: number }) => void;
-  /** Reads the investigation again and tells the caller what it holds; false when that could not be done. */
-  readonly refresh: () => Promise<boolean>;
+  /** Called with what the server answered and the place of the request in the order requests were sent, so the caller can merge the answer into the record it holds. */
+  readonly onRenamed: (renamed: Investigation, ticket: Ticket) => void;
+  /** Takes the place of a request about the investigation in the order requests are sent; called as the rename is sent. */
+  readonly begin: () => Ticket;
+  /** Reads the investigation again and tells the caller what it holds: `failed` when that could not be done, `superseded` when a newer read overtook it and the dialog is left as it is. */
+  readonly refresh: () => Promise<Observed>;
   /** Called when a rename is refused because the investigation is closed or archived, after the caller's copy was refreshed. */
   readonly onReadOnlyRefusal: () => void;
   readonly onClose: () => void;
@@ -50,10 +53,8 @@ export function RenameDialog({ client, onClose }: { readonly client: ApiClient; 
     <RenameDialogView
       client={client}
       target={{ id: investigationId, title: record.title, version: record.version, readOnly: record.readOnly }}
-      onRenamed={({ title, version }) => {
-        const held = state.investigation.getState();
-        if (held.id === investigationId && held.record !== null) state.describeInvestigation({ ...held.record, title, version });
-      }}
+      onRenamed={(renamed, ticket) => void observe(state, ticket, investigationId, renamed)}
+      begin={() => begin(state)}
       refresh={() => refreshRecord(client, state, investigationId)}
       onReadOnlyRefusal={() => void refreshRecord(client, state, investigationId)}
       onClose={onClose}
@@ -62,7 +63,7 @@ export function RenameDialog({ client, onClose }: { readonly client: ApiClient; 
 }
 
 /** One name, validated as the server does, with the server's own message when the change is refused. */
-export function RenameDialogView({ client, target, onRenamed, refresh, onReadOnlyRefusal, onClose }: RenameDialogViewProps) {
+export function RenameDialogView({ client, target, onRenamed, begin: beginRequest, refresh, onReadOnlyRefusal, onClose }: RenameDialogViewProps) {
   const record = target;
   const investigationId = target.id;
   const [title, setTitle] = useState(record.title);
@@ -91,10 +92,11 @@ export function RenameDialogView({ client, target, onRenamed, refresh, onReadOnl
     if (!canSend) return;
     setSending(true);
     setOutcome({ kind: 'none' });
+    const ticket = beginRequest();
     const result = await client.renameInvestigation(investigationId, title, record.version);
     setSending(false);
     if (result.ok) {
-      onRenamed({ title: result.value.investigation.title, version: result.value.investigation.version });
+      onRenamed(result.value.investigation, ticket);
       onClose();
       return;
     }
@@ -177,7 +179,9 @@ export function RenameDialogView({ client, target, onRenamed, refresh, onReadOnl
                     type="button"
                     className="secondary"
                     onClick={() => {
-                      void refresh().then((refreshed) => setOutcome(refreshed ? { kind: 'none' } : { kind: 'failed', failure: { code: 'NETWORK_UNAVAILABLE' } }));
+                      void refresh().then((observed) => {
+                        if (observed !== 'superseded') setOutcome(observed === 'applied' ? { kind: 'none' } : { kind: 'failed', failure: { code: 'NETWORK_UNAVAILABLE' } });
+                      });
                     }}
                   >
                     {RELOAD}

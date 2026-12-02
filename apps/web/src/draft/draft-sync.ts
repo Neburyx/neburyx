@@ -3,7 +3,7 @@ import type { ApiClient, ApiFailure } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
-import { refreshRecord, supersedeReads } from '../lifecycle/refresh-record.js';
+import { noteRefusal, refreshRecord } from '../lifecycle/refresh-record.js';
 import { draftOf, keptFrom, NOTHING_KEPT, type CarriedContext, type KeptItems } from './draft-document.js';
 import { conditionOf } from './property-conditions.js';
 
@@ -341,6 +341,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         // closed in another tab: the refusal names the status, so writes stop at once, even if the record cannot be read again for its title and version
         const held = state.investigation.getState().record;
         const refused = 'details' in result.failure ? result.failure.details?.status : undefined;
+        noteRefusal(state, { fields: true });
         if (held !== null && refused !== undefined) state.describeInvestigation({ ...held, status: refused, readOnly: true });
         void refreshRecord(client, state, id).then(() => releaseGate(true));
       }
@@ -404,11 +405,11 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     cancel();
     endFailing();
     setStatus(IDLE);
+    noteRefusal(state, { source: true });
     const held = state.investigation.getState().record;
     const changed = 'details' in failure ? failure.details?.sourceState : undefined;
     if (held !== null) state.describeInvestigation({ ...held, readOnly: true, writeRefused: true, ...(changed === undefined ? {} : { sourceState: changed }) });
     releaseGate(true);
-    supersedeReads(state);
     void refreshRecord(client, state, id);
   }
 

@@ -3,6 +3,7 @@ import type { DeleteInvestigationResponse } from '@neburyx/contracts';
 import type { ApiFailure, ApiResult } from '../api/client.js';
 import { ConfirmDialog } from './confirm-dialog.js';
 import { DELETE_INVESTIGATION, DELETE_TEXT, DELETE_TITLE, DELETING, RELOAD } from './copy.js';
+import type { Observed } from './refresh-record.js';
 import { messageOf } from './status-flow.js';
 
 interface DeleteTarget {
@@ -18,8 +19,8 @@ export interface DeleteDialogProps {
   readonly onDeleted: (answer: DeleteInvestigationResponse) => void;
   /** The investigation is not there to delete (already deleted, purged, or not the caller's). */
   readonly onGone: () => void;
-  /** Reads the investigation again and tells the caller what it holds; false when that could not be done. */
-  readonly refresh: () => Promise<boolean>;
+  /** Reads the investigation again and tells the caller what it holds: `failed` when that could not be done, `superseded` when a newer read overtook it and the dialog is left as it is. */
+  readonly refresh: () => Promise<Observed>;
   /** The version was stale: the caller may read what it shows again at once, while the dialog keeps its message. */
   readonly onConflict?: (() => void) | undefined;
   readonly onClose: () => void;
@@ -72,7 +73,9 @@ export function DeleteInvestigationDialog({ target, send, onDeleted, onGone, ref
                   type="button"
                   className="secondary"
                   onClick={() => {
-                    void refresh().then((refreshed) => setFailure(refreshed ? undefined : { code: 'NETWORK_UNAVAILABLE' }));
+                    void refresh().then((observed) => {
+                      if (observed !== 'superseded') setFailure(observed === 'applied' ? undefined : { code: 'NETWORK_UNAVAILABLE' });
+                    });
                   }}
                 >
                   {RELOAD}
