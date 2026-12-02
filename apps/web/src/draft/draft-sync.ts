@@ -349,13 +349,14 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         cancel();
         endFailing();
         setStatus(IDLE);
-        // the source changed while the canvas was on screen: the refusal says which way, so writes stop at once and the banner can say the latest changes were not saved
+        // the refusal names the source's state when it can, so writes stop before the record is read again
         const held = state.investigation.getState().record;
         const changed = 'details' in result.failure ? result.failure.details?.sourceState : undefined;
         if (held !== null) state.describeInvestigation({ ...held, readOnly: true, writeRefused: true, ...(changed === undefined ? {} : { sourceState: changed }) });
         void refreshRecord(client, state, id).then(() => releaseGate(true));
       }
-      sendDeferred();
+      // the edit that was refused is not sent again, whatever took the place of the investigation meanwhile
+      deferred = undefined;
       return 'failed';
     }
     if (verdict === 'conflict') {

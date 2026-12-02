@@ -4,9 +4,11 @@ import type { InvestigationSourceState } from '@neburyx/contracts';
 import type { ApiFailure } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { AUTOSAVE_DELAY_MS, createDraftSync } from './draft-sync.js';
+import { refreshedRecord } from '../lifecycle/refresh-record.js';
 import { elementKey } from '../state/keys.js';
 import { ref } from '../state/test-data.js';
 import { ID, investigationOf, renderLifecycle, shownState } from '../lifecycle/harness.js';
+import { DraftStatusLine } from './draft-status.js';
 
 const refusal = (sourceState: 'repointed' | 'removed'): ApiFailure =>
   ({ code: 'CONFLICT', message: 'This source now points to a different database or is no longer configured. This investigation is read-only.', retryable: false, traceId: 'tr-1', details: { reason: 'source-changed', sourceState } }) as ApiFailure;
@@ -44,7 +46,7 @@ function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?
   };
   const sync = createDraftSync({ client: fakeClient(overrides), state, page, document: page });
   sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, writable: true });
-  const shown = renderLifecycle(state, overrides);
+  const shown = renderLifecycle(state, overrides, <DraftStatusLine sync={sync} />);
   const move = (x = 1): void => act(() => state.presentation.setPosition(elementKey(ref('demo', 'type-a', 'A')), { x, y: 0 }));
   return { state, sync, writes, page, move, rereads, banner: shown.banner };
 }
@@ -88,6 +90,17 @@ describe('a draft write refused because the source changed', () => {
     expect(state.presentation.view.getState().positions.get(elementKey(ref('demo', 'type-a', 'A')))).toMatchObject({ x: 5 });
     expect(page.fire('beforeunload').defaultPrevented).toBe(false);
     expect(document.body.textContent).not.toContain('Changes are not being saved');
+    expect(document.querySelector('.draft-status')).toBeNull();
+  });
+
+  it('drops the sentence when a status change tells that the source is available again', async () => {
+    const { state, move } = rig('repointed');
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    const record = state.investigation.getState().record;
+    if (record === null) throw new Error('no record');
+    act(() => state.describeInvestigation(refreshedRecord(record, { ...investigationOf('open', 5), sourceState: 'available' })));
+    expect(state.investigation.getState().record?.writeRefused).toBeUndefined();
   });
 
   it('takes the source state from the refusal when it names one, and from the record read again when it does not', async () => {
