@@ -88,8 +88,12 @@ const home = async (view: ReturnType<typeof renderApp>): Promise<void> => {
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 const sourceLine = (): string => document.querySelector('section[aria-label="Source"]')?.textContent ?? '';
 
+// The app arrives at a page 16 times, the 4 first arrivals and 12 in three rounds of Back and Forward: about 430 ms alone.
+// Beside the whole workspace's parallel tests it ran 10 or more times slower, past the 5 s default; 30 s still ends a hang.
+const SIXTEEN_ARRIVALS = { timeout: 30_000 };
+
 describe('going Back and Forward between investigations opened from Recent', () => {
-  it('shows each as it was, with no read of the investigation or its entity, while Home reads its list and the profiles of its rows at each arrival', async () => {
+  it('shows each as it was, with no read of the investigation or its entity, while Home reads its list and the profiles of its rows at each arrival', SIXTEEN_ARRIVALS, async () => {
     const watched = recording(knowing([A, B]).client);
     const view = renderApp('/', watched.client, createClientState());
     await openRow('kind-a A-1');
