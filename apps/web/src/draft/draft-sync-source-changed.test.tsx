@@ -29,7 +29,7 @@ class FakePage {
   }
 }
 
-function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState } = {}) {
+function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean } = {}) {
   const state = shownState('open');
   const writes: number[] = [];
   const page = new FakePage();
@@ -37,10 +37,13 @@ function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?
     ok: true as const,
     value: { investigation: { ...investigationOf('open', 4), sourceState: options.reread ?? sourceState }, draft: { version: 1, layout: { schemaVersion: 1 as const, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1 as const, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basedOnViewId: null }, save: { state: 'unsaved' as const, savedAt: null }, unmapped: { nodes: [], edges: [] } },
   }));
+  const answer = { ok: false as const, failure: options.detailed === false ? ({ ...refusal(sourceState), details: { reason: 'source-changed' } } as ApiFailure) : refusal(sourceState) };
+  let release: (() => void) | undefined;
   const overrides = {
     saveDraft: async () => {
       writes.push(writes.length);
-      return { ok: false as const, failure: options.detailed === false ? ({ ...refusal(sourceState), details: { reason: 'source-changed' } } as ApiFailure) : refusal(sourceState) };
+      if (options.hold === true) await new Promise<void>((resolve) => void (release = resolve));
+      return answer;
     },
     getInvestigation: rereads,
   };
@@ -48,7 +51,7 @@ function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?
   sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, writable: true });
   const shown = renderLifecycle(state, overrides, <DraftStatusLine sync={sync} />);
   const move = (x = 1): void => act(() => state.presentation.setPosition(elementKey(ref('demo', 'type-a', 'A')), { x, y: 0 }));
-  return { state, sync, writes, page, move, rereads, banner: shown.banner };
+  return { state, sync, writes, page, move, rereads, banner: shown.banner, release: () => release?.() };
 }
 
 const bannerText = (): string => screen.getByRole('region', { name: 'Request status' }).textContent ?? '';
@@ -102,6 +105,29 @@ describe('a draft write refused because the source changed', () => {
     act(() => state.show({ id: '0192f000-0000-7000-8000-0000000000b2', sourceId: 'demo', record: { title: 'Other', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: other.loadedGraph().nodes.map((node) => node.ref), edgeRefs: [] }, []));
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
     expect(writes).toHaveLength(1);
+  });
+
+  it('does not send the refused edit when the refusal arrives after another investigation took its place', async () => {
+    const { state, move, writes, sync, release } = rig('repointed', { hold: true });
+    move(5);
+    sync.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveLength(1);
+    act(() => state.show({ id: '0192f000-0000-7000-8000-0000000000b2', sourceId: 'demo', record: { title: 'Other', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []));
+    release();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('writes again once the record says the source is as it was', async () => {
+    const { state, move, writes } = rig('repointed', { reread: 'available' });
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes).toHaveLength(1);
+    move(2);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    expect(state.investigation.getState().record?.readOnly).toBe(false);
+    expect(writes.length).toBeGreaterThan(1);
   });
 
   it('drops the sentence when a status change tells that the source is available again', async () => {

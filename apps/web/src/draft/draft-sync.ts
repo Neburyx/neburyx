@@ -4,6 +4,7 @@ import type { ClientState } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
 import { refreshRecord } from '../lifecycle/refresh-record.js';
+import { isSourceChanged } from '../state/investigation-state.js';
 import { draftOf, keptFrom, NOTHING_KEPT, type CarriedContext, type KeptItems } from './draft-document.js';
 import { conditionOf } from './property-conditions.js';
 
@@ -186,6 +187,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   const adoptions = new Map<string, number>();
   let timer: unknown;
   let deferred: NonNullable<typeof watched> | undefined;
+  /** The investigations whose draft write was refused because the source changed. */
+  const refusedWrites = new Set<string>();
   let watched: { readonly id: string; readonly session: Session; readonly body: DraftWriteRequest; readonly json: string } | undefined;
   let writing = false;
   let again = false;
@@ -345,12 +348,13 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       return 'failed';
     }
     if (verdict === 'source-changed') {
+      // what was refused is not sent again, not even when it was deferred because another investigation took its place, until the record says the source is as it was
+      refusedWrites.add(id);
       if (stillShown) {
         cancel();
         endFailing();
         setStatus(IDLE);
-        // nothing of this investigation is sent again, not even when another takes its place; the refusal names the source's state when it can
-        session.writable = false;
+        // the refusal names the source's state when it can, so writes stop before the record is read again
         const held = state.investigation.getState().record;
         const changed = 'details' in result.failure ? result.failure.details?.sourceState : undefined;
         if (held !== null) state.describeInvestigation({ ...held, readOnly: true, writeRefused: true, ...(changed === undefined ? {} : { sourceState: changed }) });
@@ -401,7 +405,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   /** The draft of the investigation that was shown, sent once when another takes its place, since the timer and the page events look at the one shown. A write of the shown one that is still going on is waited for first. A failure leaves it unsaved, and it is written when that investigation is shown again and changes; a conflict is remembered for when it is. */
   function sendPrevious(previous: NonNullable<typeof watched>): void {
     const { id, session, body, json } = previous;
-    if (json === session.lastJson || !session.writable || session.conflicted) return;
+    if (json === session.lastJson || !session.writable || session.conflicted || refusedWrites.has(id)) return;
     if (writing) {
       deferred = previous;
       return;
@@ -425,6 +429,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   }
 
   function onChange(): void {
+    const { id, record } = state.investigation.getState();
+    if (id !== null && refusedWrites.has(id) && record !== null && !isSourceChanged(record.sourceState)) refusedWrites.delete(id);
     handleChange();
     refreshUnsaved();
   }
