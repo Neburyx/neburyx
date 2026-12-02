@@ -189,6 +189,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   let deferred: NonNullable<typeof watched> | undefined;
   /** The investigations whose draft write was refused because the source changed, each with whether the record has shown the change since: only a record that went from changed to available clears one. */
   const refusedWrites = new Map<string, boolean>();
+  const rechecking = new Set<string>();
   let watched: { readonly id: string; readonly session: Session; readonly body: DraftWriteRequest; readonly json: string } | undefined;
   let writing = false;
   let again = false;
@@ -428,12 +429,30 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     if (!retrying && !writing && timer === undefined && isDirty()) schedule(AUTOSAVE_DELAY_MS);
   }
 
+  /** An investigation whose write was refused while another was shown comes back with the record it had: the server is asked again, and its answer says whether the edit may be written or the banner must say it was not. */
+  function recheckRefused(id: string): void {
+    if (rechecking.has(id)) return;
+    rechecking.add(id);
+    void refreshRecord(client, state, id).then((read) => {
+      rechecking.delete(id);
+      const held = state.investigation.getState();
+      if (!read || held.id !== id || held.record === null || !refusedWrites.has(id)) return;
+      if (isSourceChanged(held.record.sourceState)) {
+        if (held.record.writeRefused !== true) state.describeInvestigation({ ...held.record, writeRefused: true });
+      } else if (refusedWrites.get(id) === false) {
+        refusedWrites.delete(id);
+        onChange();
+      }
+    });
+  }
+
   function onChange(): void {
     const { id, record } = state.investigation.getState();
     const refused = id === null ? undefined : refusedWrites.get(id);
     if (id !== null && refused !== undefined && record !== null) {
       if (isSourceChanged(record.sourceState)) refusedWrites.set(id, true);
       else if (refused) refusedWrites.delete(id);
+      else recheckRefused(id);
     }
     handleChange();
     refreshUnsaved();

@@ -122,6 +122,23 @@ describe('a draft write refused because the source changed', () => {
     move(9);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
     expect(writes).toHaveLength(1);
+    expect(state.investigation.getState().record).toMatchObject({ sourceState: 'repointed', writeRefused: true });
+    expect(bannerText()).toContain('Your latest changes in this tab were not saved.');
+  });
+
+  it('lets the edit be written when the investigation comes back and the server says the source is as it was', async () => {
+    const { state, move, writes, release, sync } = rig('repointed', { hold: true, reread: 'available' });
+    move(5);
+    sync.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    act(() => state.show({ id: '0192f000-0000-7000-8000-0000000000b2', sourceId: 'demo', record: { title: 'Other', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []));
+    release();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    const cached = shownState('open');
+    act(() => state.show({ id: ID, sourceId: 'demo', record: { title: 'T', caseRef: null, status: 'open', readOnly: false, version: 3, save: { kind: 'unsaved' }, sourceState: 'available' }, resultKeys: [], nodeRefs: cached.loadedGraph().nodes.map((node) => node.ref), edgeRefs: [] }, []));
+    move(9);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
+    expect(writes.length).toBeGreaterThan(1);
   });
 
   it('writes again once the record says the source is as it was', async () => {
