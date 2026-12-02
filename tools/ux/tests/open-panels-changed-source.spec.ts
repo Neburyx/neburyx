@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { ERROR_TABLE, degreePreviewRequestSchema, expandRequestSchema } from '@neburyx/contracts';
+import { ERROR_TABLE, degreePreviewRequestSchema, expandRequestSchema, sourceProfileSchema } from '@neburyx/contracts';
 import { expectNoSourceRead, investigationOf, recordRequests } from './support/requests.ts';
 import { canvasOf, menuOf, openOneEntity } from './support/workspace.ts';
 
@@ -342,6 +342,28 @@ for (const sourceState of STATES) {
       await expectOff([days, expandPanel(page).getByRole('combobox', { name: /Time window/ })], panelLine(page));
       await pressEach(page, [days], 'pressing the days');
       await expect(days).toHaveValue('45');
+    });
+
+    test('turns off Rank by and its Order, which keep their values', async ({ page }) => {
+      // banking-demo declares no sortable property, so the profile the tab reads gets one on the type that is expanded
+      await page.route((url) => url.pathname === `/v1/sources/${SOURCE}/profile`, async (route) => {
+        const profile = sourceProfileSchema.parse(await (await route.fetch()).json());
+        await route.fulfill({ json: { ...profile, entityTypes: profile.entityTypes.map((entity) => (entity.type === TYPE ? { ...entity, sortable: ['openedAt'] } : entity)) } });
+      });
+      await answerPreview(page);
+      await openExpand(page);
+      await expandPanel(page).getByRole('combobox', { name: 'Relationship type' }).selectOption('TRANSFERRED_TO');
+      const rankBy = expandPanel(page).getByRole('combobox', { name: 'Rank by' });
+      await rankBy.selectOption({ index: 1 });
+      const order = expandPanel(page).getByRole('combobox', { name: 'Order' });
+      await order.selectOption('asc');
+      const ranked = await rankBy.inputValue();
+      expect(ranked).not.toBe('');
+      await changeSource(page, sourceState);
+      await expectOff([rankBy, order], panelLine(page));
+      await pressEach(page, [rankBy, order], 'pressing Rank by and Order');
+      await expect(rankBy).toHaveValue(ranked);
+      await expect(order).toHaveValue('asc');
     });
 
     test('turns off the From and To dates of a custom time window', async ({ page }) => {
