@@ -313,6 +313,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const result = keepalive ? await client.saveDraft(id, session.version, body, { keepalive: true }) : await boundedRead((signal) => client.saveDraft(id, session.version, body, { signal }), undefined, READ_WAIT_MS);
     writing = false;
     const stillShown = state.investigation.getState().id === id;
+    if (!result.ok && result.failure.code === 'NETWORK_UNAVAILABLE') session.uncertain = true;
     if (result.ok) {
       session.uncertain = false;
       session.version = result.value.version;
@@ -390,7 +391,6 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         setStatus({ kind: 'failing', stalled: true });
       }, STALLED_AFTER_MS);
     }
-    if (result.failure.code === 'NETWORK_UNAVAILABLE') session.uncertain = true;
     failureCount += 1;
     setStatus({ kind: 'failing', stalled });
     schedule(retryDelay(result.failure));
@@ -400,6 +400,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   /** A write was refused because the source changed. The investigation is still shown: writes stop, the header and banner say so at once from the refusal, the leave guard lets go and the record is read again. It is not shown (another took its place, or the write was sent as it was left): what the session holds of it is dropped, so that opening it again reads the record and shows the changed source. */
   function refusedForSourceChange(id: string, session: Session, failure: ApiFailure): void {
     session.refused = true;
+    // a refusal that answers a draft session an adoption has replaced says nothing of the one that is held now
+    if (sessions.get(id) !== session) return;
     if (state.investigation.getState().id !== id) {
       sessions.delete(id);
       state.forget(id);
@@ -418,16 +420,19 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   /** The draft of the investigation that was shown, sent once when another takes its place, since the timer and the page events look at the one shown. A write of the shown one that is still going on is waited for first. A failure leaves it unsaved, and it is written when that investigation is shown again and changes; a conflict is remembered for when it is. */
   function sendPrevious(previous: NonNullable<typeof watched>): void {
     const { id, session, body, json } = previous;
-    if (json === session.lastJson || !session.writable || session.conflicted || session.refused) return;
+    if ((json === session.lastJson && !session.uncertain) || !session.writable || session.conflicted || session.refused) return;
     if (writing) {
       deferred = previous;
       return;
     }
     void client.saveDraft(id, session.version, body).then((result) => {
       if (result.ok) {
+        session.uncertain = false;
         session.version = result.value.version;
         session.notes = result.value.notes;
         session.lastJson = json;
+      } else if (result.failure.code === 'NETWORK_UNAVAILABLE') {
+        session.uncertain = true;
       } else if (verdictOf(result.failure) === 'conflict') {
         session.conflicted = true;
       } else if (verdictOf(result.failure) === 'source-changed') {
@@ -487,7 +492,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const next = JSON.stringify(body);
     if (shown.session.awaitingFit) absorbFit(shown.session, body, next);
     watched = { id: shown.id, session: shown.session, body, json: next };
-    if (next === shown.session.lastJson) {
+    if (next === shown.session.lastJson && !shown.session.uncertain) {
       if (!retrying && !writing) cancel();
       return;
     }

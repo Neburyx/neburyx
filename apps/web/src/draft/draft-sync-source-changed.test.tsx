@@ -33,7 +33,7 @@ class FakePage {
   }
 }
 
-function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly firstFails?: boolean; readonly hang?: boolean; readonly script?: readonly ('ok' | 'net' | 'refuse')[]; readonly holdReread?: boolean } = {}) {
+function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly firstFails?: boolean; readonly hang?: boolean; readonly script?: readonly ('ok' | 'net' | 'holdnet' | 'refuse')[]; readonly holdReread?: boolean } = {}) {
   const state = shownState('open');
   const writes: number[] = [];
   const page = new FakePage();
@@ -54,6 +54,10 @@ function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?
       signals.push(extras?.signal);
       if (options.hang === true) await new Promise<void>(() => undefined);
       const step = options.script?.[writes.length - 1];
+      if (step === 'holdnet') {
+        await new Promise<void>((resolve) => void (release = resolve));
+        return { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' } as ApiFailure };
+      }
       if (step === 'net') return { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' } as ApiFailure };
       if (step === 'ok') return { ok: true as const, value: { version: _version + 1, notes: null, save: { state: 'saved' as const, savedAt: '2026-12-01T10:00:03.000Z' } } };
       if (options.firstFails === true && writes.length === 1) return { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' } as ApiFailure };
@@ -301,5 +305,70 @@ describe('a draft write refused because the source changed', () => {
     move(5);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
     expect(writes.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('writes again after a write that timed out once the investigation was left, when the person comes back and undoes the edit', async () => {
+    const { state, move, writes, sync, release } = rig('repointed', { script: ['ok', 'holdnet', 'ok'] });
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes).toHaveLength(1);
+    move(6);
+    sync.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveLength(2);
+    move(5);
+    act(() => state.show(other(), []));
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveLength(2);
+    act(() => void state.resume(ID, false));
+    move(4);
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
+    expect(writes.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('writes again after the write sent as the investigation was left got no answer, when the person comes back and undoes the edit', async () => {
+    const { state, move, writes } = rig('repointed', { script: ['ok', 'net', 'ok'] });
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes).toHaveLength(1);
+    move(6);
+    act(() => state.show(other(), []));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveLength(2);
+    act(() => void state.resume(ID, false));
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
+    expect(writes.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('ignores the refusal of a draft session that a fresh adoption has replaced', async () => {
+    const { state, move, writes, sync, release } = rig('repointed', { hold: true });
+    move(5);
+    sync.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveLength(1);
+    act(() => state.show(other(), []));
+    sync.adopt(ID, { version: 2, notes: null, basedOnViewId: null, writable: true });
+    act(() => void state.resume(ID, false));
+    release();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(state.investigation.getState().id).toBe(ID);
+    expect(state.investigation.getState().record).toMatchObject({ readOnly: false });
+    expect(state.investigation.getState().record?.writeRefused).toBeUndefined();
+  });
+
+  it('sends what the canvas shows as the investigation is left when the last write got no answer, even when it equals the last answered one', async () => {
+    const { state, move, writes } = rig('repointed', { script: ['ok', 'net', 'ok'] });
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    move(6);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes).toHaveLength(2);
+    move(5);
+    act(() => state.show(other(), []));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveLength(3);
   });
 });
