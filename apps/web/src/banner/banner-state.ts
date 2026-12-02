@@ -1,4 +1,4 @@
-/** The colour of a banner: `caution` is the amber of what the frames draw so (a source changed, a mapping changed, a change in another tab, a refused export), `neutral` the grey of a closed or archived investigation and of a request that is running, `warning` and `danger` the other requests. Whether it is drawn as a state of the investigation is `state`. */
+/** The palette of a banner; `caution` is the amber the frames draw for a state of the investigation or of its export. */
 export type BannerTone = 'neutral' | 'warning' | 'caution' | 'danger';
 
 export interface BannerAction {
@@ -21,7 +21,7 @@ export interface BannerState {
   readonly text: string;
   readonly sideLabel?: string;
   readonly actions: readonly BannerAction[];
-  /** A state of the investigation or of its export (closed, archived, source or mapping changed, changed elsewhere, a refused export), drawn as the frames of those states draw it: the height, chip and action sizes; a banner of a request in flight is not. */
+  /** Draws the banner in the layout the frames give a state of the investigation or of its export; a banner of a request keeps the request layout. */
   readonly state?: boolean;
   /** Whether the banner has a Dismiss button; a state of a request still in flight sets it to false. */
   readonly dismissible?: boolean;
