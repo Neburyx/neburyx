@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ASSISTANT_SUMMARY_INVALID_SENTENCE, assistantTurnAuditDetailSchema, auditDetailSchema, type ElementRefs, type RecordJob, type RecordQueue, sentencesOfBlocks, type AssistantBlocks } from '@neburyx/contracts';
-import { createCheckRunner, type CheckRunner } from '@neburyx/ee-ai-runtime';
+import type { CheckRunner } from '@neburyx/ee-ai-runtime';
 import { sealToken, type SealInput } from '../case-summary/token.js';
 import type { TokenKeys } from '../case-summary/token-keys.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
 import { TURN_CLOSED_ACTION } from './turn-audit.js';
-import { VIEW_BODY, answerOf, nodeOf, ok, rig, routeAsk, type RigOptions } from '../testing/assistant-rig.js';
+import { VIEW_BODY, answerOf, inlineChecks, nodeOf, ok, rig, routeAsk, type RigOptions } from '../testing/assistant-rig.js';
 
 const KEYS: TokenKeys = { current: { kid: 'cur00001', bytes: Buffer.alloc(32, 1) } };
 const NOW = 1_800_000_000_000;
@@ -65,7 +65,7 @@ describe('a follow-up answered with an attached summary', () => {
   });
 
   it('checks a reply against the elements alone: the summary section is not part of the text the checks read', async () => {
-    const inner = createCheckRunner();
+    const inner = inlineChecks();
     const seen: string[] = [];
     const checks: CheckRunner = { run: (check, input, options) => (seen.push(JSON.stringify(input)), inner.run(check, input, options)) } as CheckRunner;
     const t = await withSummary({ checks, view: reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]) });

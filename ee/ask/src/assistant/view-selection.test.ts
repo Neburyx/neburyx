@@ -1,7 +1,7 @@
-import { createCheckRunner, type CheckRunner } from '@neburyx/ee-ai-runtime';
+import type { CheckRunner } from '@neburyx/ee-ai-runtime';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { VIEW_BODY, VIEW_KEYS, answerOf, ok, rig, type RigOptions } from '../testing/assistant-rig.js';
+import { VIEW_BODY, VIEW_KEYS, answerOf, inlineChecks, ok, rig, type RigOptions } from '../testing/assistant-rig.js';
 import { selectedSectionOf } from './selected-section.js';
 import type { AssembledText } from '../case-summary/assemble.js';
 
@@ -40,7 +40,7 @@ describe('the answer from the view and the elements the person has selected', ()
   });
 
   it('keeps the selected section out of the text the checks read, and a title that reads like the section selects nothing', async () => {
-    const real = createCheckRunner();
+    const real = inlineChecks();
     const seen: string[] = [];
     const checks: CheckRunner = { ...real, run: (check, input, options) => { seen.push(JSON.stringify((input as { text?: unknown }).text)); return real.run(check, input, options); } };
     const SECTION = 'The person has selected these elements in view, by key: n1, n2.';

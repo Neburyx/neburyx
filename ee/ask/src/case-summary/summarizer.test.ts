@@ -6,6 +6,7 @@ import { buildSummaryInstructions } from './instructions.js';
 import { openToken } from './token.js';
 import { createMemorySummaryRunStore } from './run-store.js';
 import { queuedSummaryRunStore } from './queued-run-store.js';
+import { inlineChecks } from '../testing/assistant-rig.js';
 import { createCaseSummarizer, SummaryHandled, type ReplyObservation } from './summarizer.js';
 import type { SummarySettings } from './settings.js';
 
@@ -36,7 +37,7 @@ function summarizerWith(replies: readonly string[], overrides: Partial<SummarySe
   };
   const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async (event) => void events.push(event) } });
   const used = { ...settings, ...overrides };
-  const summarizer = createCaseSummarizer({ settings: used, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+  const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings: used, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
   return { summarizer, requests, events, store };
 }
 
@@ -80,7 +81,7 @@ describe('the case summarizer', () => {
   });
 
   it('is not asked while unavailable', async () => {
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => undefined, audit: () => undefined, tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore(), availability: () => ({ available: false, reason: 'x' }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => undefined, audit: () => undefined, tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore(), availability: () => ({ available: false, reason: 'x' }) });
     await expect(summarizer.summarize(input(), new AbortController().signal)).rejects.toThrow('not available');
   });
 
@@ -125,7 +126,7 @@ describe('the closing event of a click', () => {
     const store = createMemorySummaryRunStore();
     const provider: ModelProvider = { complete: async (request) => ({ status: 'ok', text: GOOD, usage: { kind: 'unknown' }, model: 'm', prompt: promptRecordOf(request) }) };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => undefined } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: async () => Promise.reject(new Error('down')) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async () => Promise.reject(new Error('down')) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
     expect(await summarizer.summarize(input(), new AbortController().signal)).toMatchObject({ status: 'ok' });
     expect(store.runs[0]?.outcome).toBe('ok');
   });
@@ -144,7 +145,7 @@ describe('the closing event of a click that is interrupted', () => {
       },
     };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async (event) => void events.push(event) } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore(), availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore(), availability: () => ({ available: true }) });
     await expect(summarizer.summarize(input(), controller.signal)).rejects.toBeInstanceOf(SummaryHandled);
     const closed = events.filter((event) => event.action === 'ai.case-summary.closed');
     expect(events.filter((event) => event.action === 'ai.case-summary')).toHaveLength(2);
@@ -247,7 +248,7 @@ describe('the checks in the click', () => {
       },
     };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => undefined } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore(), availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore(), availability: () => ({ available: true }) });
     expect(await summarizer.summarize(input(), new AbortController().signal)).toMatchObject({ status: 'failed', kind: 'unreachable', calls: 2 });
     expect(closed(events)[0]).toMatchObject({ detail: { summary: { outcome: 'unreachable', calls: 2, sentencesKept: 0, sentencesRemoved: 1 } } });
   });
@@ -279,7 +280,7 @@ describe('the closing event of a click that ends before or after the checks', ()
       },
     };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => undefined } });
-    const summarizer = createCaseSummarizer({ settings: { ...settings, totalTimeoutMs: 1000 }, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore(), availability: () => ({ available: true }), now: () => clock });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings: { ...settings, totalTimeoutMs: 1000 }, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore(), availability: () => ({ available: true }), now: () => clock });
     expect(await summarizer.summarize(input(), new AbortController().signal)).toMatchObject({ status: 'timeLimit' });
     expect(closed(events)[0]).toMatchObject({ detail: { summary: { outcome: 'timeLimit', sentencesKept: 0, sentencesRemoved: 1 } } });
   });
@@ -300,7 +301,7 @@ describe('a draft that ends with the time limit of its caller', () => {
       },
     };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => undefined } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
     const settled = await summarizer.summarize({ ...input(), deadline: deadline.signal }, cancel.signal).then((outcome) => ({ outcome }), (error: unknown) => ({ error }));
     return { settled, events, store };
   };
@@ -332,7 +333,7 @@ describe('the closing event of a click that is cancelled after a checked reply',
       },
     };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => undefined } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore(), availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore(), availability: () => ({ available: true }) });
     await expect(summarizer.summarize(input(), controller.signal)).rejects.toBeInstanceOf(SummaryHandled);
     expect(events.filter((event) => event.action === 'ai.case-summary.closed')[0]).toMatchObject({ result: 'failed', detail: { summary: { outcome: 'cancelled', calls: 2, sentencesKept: 0, sentencesRemoved: 2 } } });
   });
@@ -350,7 +351,7 @@ describe('the record of a click', () => {
       },
     };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async (event) => void events.push(event) } });
-    const summarizer = createCaseSummarizer({ settings: { ...settings, ...overrides }, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings: { ...settings, ...overrides }, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
     return { summarizer, store, events, requests };
   }
 
@@ -396,7 +397,7 @@ describe('the record of a click', () => {
     const store = createMemorySummaryRunStore();
     const provider: ModelProvider = { complete: async () => (controller.abort(), Promise.reject(new Error('aborted'))) };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => undefined } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: async () => undefined }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async () => undefined }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
     await expect(summarizer.summarize(input(), controller.signal)).rejects.toBeInstanceOf(SummaryHandled);
     expect(store.runs[0]?.callEnds[0]).toMatchObject({ number: 1, status: 'cancelled' });
     expect(store.runs[0]?.outcome).toBe('cancelled');
@@ -411,7 +412,7 @@ describe('the record of a click', () => {
     const store = createMemorySummaryRunStore();
     const provider: ModelProvider = { complete: async (request) => ({ status: 'ok', text: GOOD, usage: { kind: 'known', inputTokens: 7, outputTokens: 2 }, model: 'm', prompt: promptRecordOf(request) }) };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => Promise.reject(new Error('down')) } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: async () => undefined }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async () => undefined }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
     expect(await summarizer.summarize(input(), new AbortController().signal)).toMatchObject({ status: 'ok' });
     expect(store.runs[0]?.callEnds[0]).toMatchObject({ number: 1, status: 'answered', replyText: GOOD, tokensIn: 7, tokensOut: 2 });
     expect(store.runs[0]?.outcome).toBe('ok');
@@ -422,7 +423,7 @@ describe('the record of a click', () => {
       const store = createMemorySummaryRunStore({ failOn: 'endCall' });
       const provider: ModelProvider = { complete: async () => (cancel ? controller.abort() : undefined, Promise.reject(new Error('provider down'))) };
       const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => undefined } });
-      const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: async () => undefined }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+      const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async () => undefined }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
       await expect(summarizer.summarize(input(), controller.signal)).rejects.not.toBeInstanceOf(AuditUnavailableError);
     }
   });
@@ -444,19 +445,19 @@ describe('the record of a click', () => {
   it('keeps the failure of the click whether the row cannot end or only the event cannot be written', async () => {
     const boom: ModelProvider = { complete: async () => Promise.reject(new Error('provider down')) };
     const model = createAuditedModelCall({ provider: boom, configuration: { model: 'm' }, sink: { record: async () => undefined } });
-    const make = (store: ReturnType<typeof createMemorySummaryRunStore>, audit: () => { record: () => Promise<void> }) => createCaseSummarizer({ settings, instructions, model: () => model, audit, tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+    const make = (store: ReturnType<typeof createMemorySummaryRunStore>, audit: () => { record: () => Promise<void> }) => createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit, tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
     await expect(make(createMemorySummaryRunStore({ failOn: 'finish' }), () => ({ record: async () => undefined })).summarize(input(), new AbortController().signal)).rejects.toBeInstanceOf(SummaryHandled);
     await expect(make(createMemorySummaryRunStore(), () => ({ record: async () => Promise.reject(new Error('down')) })).summarize(input(), new AbortController().signal)).rejects.toBeInstanceOf(SummaryHandled);
   });
   it('records an early end with a run row and a closing event that name each other, and goes on when the row cannot be written', async () => {
     const events: AuditEvent[] = [];
     const store = createMemorySummaryRunStore();
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => undefined, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => undefined, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
     const end = { actorId: 'a', actorRole: 'investigator' as const, traceId: 't', request: input().request, outcome: 'tooLarge' as const };
     await summarizer.recordEarlyEnd?.(end);
     expect(store.runs[0]).toMatchObject({ outcome: 'tooLarge', calls: 0 });
     expect(events[0]).toMatchObject({ action: 'ai.case-summary.closed', result: 'refused', detail: { summary: { outcome: 'tooLarge', calls: 0, runId: store.runs[0]?.id } } });
-    const failing = createCaseSummarizer({ settings, instructions, model: () => undefined, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore({ failOn: 'begin' }), availability: () => ({ available: true }) });
+    const failing = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => undefined, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => createMemorySummaryRunStore({ failOn: 'begin' }), availability: () => ({ available: true }) });
     await expect(failing.recordEarlyEnd?.(end)).resolves.toBeUndefined();
     expect(events).toHaveLength(2);
   });
@@ -464,7 +465,7 @@ describe('the record of a click', () => {
   it('is unavailable (fails closed) when there is no store', async () => {
     const provider: ModelProvider = { complete: async (request) => ({ status: 'ok', text: GOOD, usage: { kind: 'unknown' }, model: 'm', prompt: promptRecordOf(request) }) };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => undefined } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: async () => undefined }), tokenKeys: () => KEYS, runs: () => undefined, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async () => undefined }), tokenKeys: () => KEYS, runs: () => undefined, availability: () => ({ available: true }) });
     await expect(summarizer.summarize(input(), new AbortController().signal)).rejects.toBeInstanceOf(AuditUnavailableError);
   });
 });
@@ -485,7 +486,7 @@ describe('a click the client cancels while the record of it is written', () => {
     const requests: ModelRequest[] = [];
     const provider: ModelProvider = { complete: async (request) => (requests.push(request), rejecting ? Promise.reject(new Error('down')) : { status: 'ok', text: GOOD, usage: { kind: 'unknown' }, model: 'm', prompt: promptRecordOf(request) }) };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async (event) => void events.push(event) } });
-    const summarizer = createCaseSummarizer({ settings: { ...settings, ...overrides }, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings: { ...settings, ...overrides }, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
     return { summarizer, controller, base, events, requests };
   }
   const closing = (events: AuditEvent[]) => events.filter((event) => event.action === 'ai.case-summary.closed');
@@ -542,7 +543,7 @@ describe('a click the client cancels while the record of it is written', () => {
         events.push(event);
       },
     };
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => sink, tokenKeys: () => KEYS, runs: () => base, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => sink, tokenKeys: () => KEYS, runs: () => base, availability: () => ({ available: true }) });
     const answer = await summarizer.summarize(input(), controller.signal);
     expect(answer.status).toBe('ok');
     expect(requests).toHaveLength(1);
@@ -577,7 +578,7 @@ describe('the observer of the checks', () => {
       complete: async (request) => ({ status: 'ok', text: replies[Math.min(index++, replies.length - 1)] ?? GOOD, usage: { kind: 'known', inputTokens: 9, outputTokens: 3 }, model: 'm', prompt: promptRecordOf(request) }),
     };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async (event) => void events.push(event) } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }), ...(observe === undefined ? {} : { observe }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }), ...(observe === undefined ? {} : { observe }) });
     return { summarizer, events, store };
   };
   const run = async (replies: readonly string[], observe?: Parameters<typeof createCaseSummarizer>[0]['observe']) => {
@@ -633,7 +634,7 @@ describe('a click whose records are written through a queue that has not taken t
     };
     const events: AuditEvent[] = [];
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: () => Promise.resolve() } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: (event) => (events.push(event), Promise.resolve()) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: (event) => (events.push(event), Promise.resolve()) }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
     return { summarizer, memory, jobs, controller, events };
   }
 
@@ -655,7 +656,7 @@ describe('a click whose records are written through a queue that has not taken t
     const store = queuedSummaryRunStore(memory, () => ({ enqueue: (job) => (taken.length < 1 ? taken.push(job) : (dropped += 1, undefined)) }));
     const provider: ModelProvider = { complete: async (request) => ({ status: 'ok', text: GOOD, usage: { kind: 'known', inputTokens: 9, outputTokens: 3 }, model: 'm', prompt: promptRecordOf(request) }) };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: () => Promise.resolve() } });
-    const summarizer = createCaseSummarizer({ settings, instructions, model: () => model, audit: () => ({ record: () => Promise.resolve() }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: () => Promise.resolve() }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
     expect(await summarizer.summarize(input(), new AbortController().signal)).toMatchObject({ status: 'ok' });
     expect(taken).toHaveLength(1);
     expect(dropped).toBe(3);
