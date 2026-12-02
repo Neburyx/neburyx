@@ -36,6 +36,8 @@ import { createHash } from 'node:crypto';
 import { LOCAL_IDENTITY, memoryAppStore, memoryStoreWith } from './testing/app-store.js';
 import { makeWebRoot } from './testing/web-root.js';
 import { makeExportDirectory } from './testing/export-directory.js';
+import { createEnterpriseExtension, createMemorySummaryRunStore } from '@neburyx/ee-ask';
+import { makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
 
 const webRoot = makeWebRoot();
 const exportDirectory = makeExportDirectory();
@@ -46,6 +48,7 @@ const unreadableIndexRoot = mkdtempSync(join(tmpdir(), 'unreadable-index-'));
 writeFileSync(join(unreadableIndexRoot, 'index.html'), '<title>x</title>');
 chmodSync(join(unreadableIndexRoot, 'index.html'), 0o000);
 afterAll(() => {
+  removeAskFolders();
   chmodSync(join(unreadableIndexRoot, 'index.html'), 0o600);
   for (const folder of [webRoot, emptyRoot, directoryIndexRoot, unreadableIndexRoot]) {
     rmSync(folder, { recursive: true, force: true });
@@ -502,9 +505,6 @@ describe('the enterprise extension at start', () => {
       });
 
       it('answers the question and the summary routes of the real extension, refusing neither as a preview that is off', async () => {
-        const { createEnterpriseExtension } = await import('@neburyx/ee-ask');
-        const { makeAskFolder, removeAskFolders } = await import('./testing/ask-folder.js');
-        const { createMemorySummaryRunStore } = await import('@neburyx/ee-ask');
         const extension = createEnterpriseExtension({ runStore: () => ({ record: async () => undefined, close: async () => undefined }), summaryRunStore: () => createMemorySummaryRunStore() });
         const base = io({ portOverride: 0, extensionLoader: { load: async () => extension } });
         const config = join(folder, 'one-source.yaml');
@@ -520,7 +520,6 @@ describe('the enterprise extension at start', () => {
         expect(summary.statusCode).toBe(400);
         expect(JSON.stringify([ask.json(), summary.json()])).not.toContain('ai-off');
         await result.app.close();
-        removeAskFolders();
       });
 
       it('tells the extension the assistant is off when no provider is configured, so its settings are not read, with the old switch on', async () => {
