@@ -93,6 +93,17 @@ describe('a draft write refused because the source changed', () => {
     expect(document.querySelector('.draft-status')).toBeNull();
   });
 
+  it('does not send the refused edit once another investigation takes its place', async () => {
+    const { state, move, writes } = rig('repointed');
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes).toHaveLength(1);
+    const other = shownState('open');
+    act(() => state.show({ id: '0192f000-0000-7000-8000-0000000000b2', sourceId: 'demo', record: { title: 'Other', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: other.loadedGraph().nodes.map((node) => node.ref), edgeRefs: [] }, []));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
+    expect(writes).toHaveLength(1);
+  });
+
   it('drops the sentence when a status change tells that the source is available again', async () => {
     const { state, move } = rig('repointed');
     move(1);

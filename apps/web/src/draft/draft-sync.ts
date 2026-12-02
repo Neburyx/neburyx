@@ -349,14 +349,14 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         cancel();
         endFailing();
         setStatus(IDLE);
-        // the refusal names the source's state when it can, so writes stop before the record is read again
+        // nothing of this investigation is sent again, not even when another takes its place; the refusal names the source's state when it can
+        session.writable = false;
         const held = state.investigation.getState().record;
         const changed = 'details' in result.failure ? result.failure.details?.sourceState : undefined;
         if (held !== null) state.describeInvestigation({ ...held, readOnly: true, writeRefused: true, ...(changed === undefined ? {} : { sourceState: changed }) });
         void refreshRecord(client, state, id).then(() => releaseGate(true));
       }
-      // the edit that was refused is not sent again, whatever took the place of the investigation meanwhile
-      deferred = undefined;
+      sendDeferred();
       return 'failed';
     }
     if (verdict === 'conflict') {
