@@ -108,6 +108,8 @@ export interface CanvasEvents {
   readonly dragCancelled?: (id: string, start: Position) => void;
   /** Work the renderer does after `draw` has returned (the captions) failed: the drawing stays as it is. */
   readonly failed: () => void;
+  /** The canvas changed size and the camera moved to keep its centre; the move is not a person's, so it is not a `viewport` report. */
+  readonly resized?: () => void;
 }
 
 export interface CanvasRenderer {

@@ -1338,6 +1338,35 @@ describe('the Cytoscape renderer in a container whose size changes', () => {
     expect(reports).toEqual([{ zoom: 1, x: core.pan().x, y: core.pan().y, canvas: { width: 1000, height: 800 } }]);
   });
 
+  it('says that the canvas changed size once the camera has kept its centre, so a read-out of where it looks can follow without a viewport report', () => {
+    const frames: Array<() => void> = [];
+    const pans: Array<{ readonly x: number; readonly y: number }> = [];
+    let size = { width: 968, height: 720 };
+    let core: Core | undefined;
+    const events: CanvasEvents = { ...NO_EVENTS, resized: () => void (core !== undefined && pans.push({ ...core.pan() })) };
+    const mounted = inContainer((callback) => void frames.push(callback), () => size, { zoom: 1, x: 484, y: 360, canvas: { width: 968, height: 720 } }, events);
+    core = mounted.core;
+    frames.splice(0).forEach((frame) => frame());
+    size = { width: 968, height: 1052 };
+    sizes.resize(mounted.container, 968, 1052);
+    expect(pans).toEqual([{ x: 484, y: 360 + 166 }]);
+  });
+
+  it('says nothing for a size of nothing, a first measurement, or an unchanged size', () => {
+    const resized: number[] = [];
+    let size = { width: 0, height: 0 };
+    const events: CanvasEvents = { ...NO_EVENTS, resized: () => void resized.push(size.height) };
+    const { container } = inContainer(undefined, () => size, { zoom: 1, x: 484, y: 360 }, events);
+    sizes.resize(container, 0, 0);
+    size = { width: 968, height: 720 };
+    sizes.resize(container, 968, 720);
+    sizes.resize(container, 968, 720);
+    expect(resized).toEqual([]);
+    size = { width: 968, height: 1052 };
+    sizes.resize(container, 968, 1052);
+    expect(resized).toEqual([1052]);
+  });
+
   it('reports nothing for a restore followed by a resize, or by two resizes, before the frame that would report', () => {
     const frames: Array<() => void> = [];
     const reports: Viewport[] = [];

@@ -66,7 +66,7 @@ function reportMoved(element: HTMLElement, state: Held): void {
   element.dataset['movedIds'] = JSON.stringify(moved.ids);
 }
 
-/** Development builds only: puts what the renderer itself drew and where it is looking on the canvas element, so a measurement can tell a drawing from a page that only loaded the records; a mark event keeps where every entity was drawn, and the counts of those drawn elsewhere afterwards stay on the element across later redraws until the next mark. */
+/** Development builds only: puts what the renderer itself drew and where it is looking on the canvas element, with the size of canvas that look is for, so a measurement can tell a drawing from a page that only loaded the records; a mark event keeps where every entity was drawn, and the counts of those drawn elsewhere afterwards stay on the element across later redraws until the next mark. */
 export function writeReadout(element: HTMLElement, readout: Readout): void {
   const state = listen(element);
   element.dataset['devReadout'] = READOUT_MARKER;
@@ -75,6 +75,13 @@ export function writeReadout(element: HTMLElement, readout: Readout): void {
   element.dataset['zoom'] = String(readout.viewport.zoom);
   element.dataset['panX'] = String(readout.viewport.x);
   element.dataset['panY'] = String(readout.viewport.y);
+  if (readout.viewport.canvas === undefined) {
+    delete element.dataset['canvasWidth'];
+    delete element.dataset['canvasHeight'];
+  } else {
+    element.dataset['canvasWidth'] = String(readout.viewport.canvas.width);
+    element.dataset['canvasHeight'] = String(readout.viewport.canvas.height);
+  }
   if (readout.drawn === undefined) return;
   if (readout.drawn.focused === undefined) delete element.dataset['focusedElement'];
   else element.dataset['focusedElement'] = readout.drawn.focused;

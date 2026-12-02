@@ -20,6 +20,14 @@ describe('the entities drawn elsewhere than at a mark', () => {
 });
 
 describe('the read-out on the canvas element', () => {
+  it('carries the size of canvas the camera is for, and none when the camera holds no size', () => {
+    const element = document.createElement('div');
+    writeReadout(element, { entities: 0, relationships: 0, viewport: { ...VIEW, canvas: { width: 1384, height: 796 } } });
+    expect([element.dataset['canvasWidth'], element.dataset['canvasHeight']]).toEqual(['1384', '796']);
+    writeReadout(element, { entities: 0, relationships: 0, viewport: VIEW });
+    expect([element.dataset['canvasWidth'], element.dataset['canvasHeight']]).toEqual([undefined, undefined]);
+  });
+
   it('carries no mark and no moved counts until a mark is made', () => {
     const element = document.createElement('div');
     draw(element, at(['a', 0, 0]));

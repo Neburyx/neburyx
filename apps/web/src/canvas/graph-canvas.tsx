@@ -164,6 +164,9 @@ export function GraphCanvas({ profile, view = 'fit' }: { readonly profile?: Sour
         dragging: whileMounted((id, position) => physicsLoop.current?.drag(id, position)),
         dragCancelled: whileMounted((id, start) => physicsLoop.current?.cancelDrag(id, start)),
         failed: whileMounted(() => setFailed(true)),
+        resized: whileMounted(() => {
+          if (__DEV_TOOLS__ && container.current !== null) writeReadout(container.current, { ...reported.describe(), viewport: reported.viewport() });
+        }),
       };
       created.mount(container.current ?? undefined, events, state.presentation.view.getState().viewport);
       if (__DEV_TOOLS__ && container.current !== null) Reflect.set(container.current, INSPECT_DRAWING, () => reported.inspect());

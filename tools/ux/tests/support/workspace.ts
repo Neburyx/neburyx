@@ -61,17 +61,25 @@ export async function positions(page: Page): Promise<Drawn> {
   });
 }
 
-/** Where an entity is on the page, from its drawn position, the zoom and the pan. */
+/** Where an entity is on the page, from its drawn position, the zoom and the pan, once the read-out is for the canvas at the size it is now: the camera moves when the canvas changes size, a frame after the layout. */
 export async function screenOf(page: Page, id: string): Promise<{ readonly x: number; readonly y: number }> {
   const drawn = await positions(page);
   const key = Object.keys(drawn).find((candidate) => candidate.endsWith(`,"${id}"]`));
   const at = key === undefined ? undefined : drawn[key];
   if (at === undefined) throw new Error(`NO_ENTITY_${id}`);
   const canvas = canvasOf(page);
+  const look = () => canvas.evaluate((element) => {
+    const sized = element.dataset['canvasWidth'] === undefined || (Number(element.dataset['canvasWidth']) === element.clientWidth && Number(element.dataset['canvasHeight']) === element.clientHeight);
+    return { sized, zoom: Number(element.dataset['zoom']), panX: Number(element.dataset['panX']), panY: Number(element.dataset['panY']) };
+  });
+  // one evaluate, so the pan cannot change between the size check and its use
+  let read = await look();
+  await expect.poll(async () => (read = await look()).sized, { message: 'the read-out is for the canvas at its size' }).toBe(true);
+  const { zoom, panX, panY } = read;
+  if (![zoom, panX, panY].every(Number.isFinite)) throw new Error('NO_CAMERA_READ_OUT');
   const box = await canvas.boundingBox();
   if (box === null) throw new Error('NO_CANVAS');
-  const [zoom, panX, panY] = await canvas.evaluate((element) => [Number(element.dataset['zoom']), Number(element.dataset['panX']), Number(element.dataset['panY'])]);
-  return { x: box.x + at.x * (zoom ?? 1) + (panX ?? 0), y: box.y + at.y * (zoom ?? 1) + (panY ?? 0) };
+  return { x: box.x + at.x * zoom + panX, y: box.y + at.y * zoom + panY };
 }
 
 export const menuOf = (page: Page): Locator => page.getByRole('menu');

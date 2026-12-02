@@ -477,19 +477,21 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
     sizeShown = size.width > 0 && size.height > 0 ? size : viewport.canvas;
   };
 
-  const keepCentre = (cy: Core): void => {
+  /** True when the camera moved to keep the centre. */
+  const keepCentre = (cy: Core): boolean => {
     const size = sizeOf(cy);
-    if (size.width <= 0 || size.height <= 0) return;
+    if (size.width <= 0 || size.height <= 0) return false;
     if (sizeShown === undefined) {
       sizeShown = size;
-      return;
+      return false;
     }
-    if (size.width === sizeShown.width && size.height === sizeShown.height) return;
+    if (size.width === sizeShown.width && size.height === sizeShown.height) return false;
     const before = sizeShown;
     sizeShown = size;
     automatically(() => {
       cy.panBy({ x: (size.width - before.width) / 2, y: (size.height - before.height) / 2 });
     });
+    return true;
   };
 
   const fitEntities = (cy: Core, entitiesOnly = false): void => {
@@ -750,8 +752,9 @@ export function createCytoscapeRenderer(options: CytoscapeRendererOptions = {}):
       const stopFollowing = container === undefined ? undefined : followSize(container, () => {
         if (core === created) {
           created.resize();
-          keepCentre(created);
+          const moved = keepCentre(created);
           dropTip();
+          if (moved) events.resized?.();
         }
       });
       window.addEventListener('blur', cancelBox);
