@@ -19,6 +19,8 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const PACKS = join(ROOT, 'domain-packs');
 const SCRIPTED = join(ROOT, 'tools', 'ask-eval', 'data', 'assistant', 'scripted', 'replay.json');
 const hooks = () => hooksWith(() => ({ failure: 'timeout' }));
+// A test that reads the demo packs takes 20 to 700 ms alone, the most for a full CLI pass over every message, which is the least such a test can do. Under the whole workspace's parallel tests the file has run 7 to 11 times slower (41 s and 63 s against 6 s), past 5 s for a single pass, so the limit is 30 s: still short enough to catch a hang.
+const READS_THE_PACKS = { timeout: 30_000 };
 
 const VIEW = '{ route: view, view: [{ entityType: thing, stableId: T-1 }] }';
 const file = (...messages: string[]) => `messages:\n${messages.join('\n')}\n`;
@@ -47,7 +49,7 @@ describe('the file of labelled assistant messages', () => {
     }
   });
 
-  describe('the elements selected on the canvas', () => {
+  describe('the elements selected on the canvas', READS_THE_PACKS, () => {
     it('builds the router request of a selection case with the product’s own marks, and none for its twin without a selection', async () => {
       const found = await requestsOf(await loadAssistantSets(PACKS, hooks()), hooks());
       const selected = found.get('banking-fraud/selected-device-which-accounts#2')?.first ?? '';
@@ -81,7 +83,7 @@ describe('the file of labelled assistant messages', () => {
     });
   });
 
-  it('refuses a turn that selects an element and expects an ask for an element that is not in its view', async () => {
+  it('refuses a turn that selects an element and expects an ask for an element that is not in its view', READS_THE_PACKS, async () => {
     const sets = await loadAssistantSets(PACKS, hooks());
     expect(() => checkAssistantSets(sets)).not.toThrow();
     const broken = sets.map((set) => ({
@@ -94,7 +96,7 @@ describe('the file of labelled assistant messages', () => {
     expect(() => checkAssistantSets(broken)).toThrow(/not in the view of its turn/);
   });
 
-  it('hashes the messages: the same under the order of the file, different when a wording changes', async () => {
+  it('hashes the messages: the same under the order of the file, different when a wording changes', READS_THE_PACKS, async () => {
     const sets = await loadAssistantSets(PACKS, hooks());
     const [first, ...rest] = sets;
     if (first === undefined) throw new Error('no set');
@@ -105,7 +107,7 @@ describe('the file of labelled assistant messages', () => {
   });
 });
 
-describe('the committed sets of the demo packs', () => {
+describe('the committed sets of the demo packs', READS_THE_PACKS, () => {
   it('load beside their Ask folders, which still pass the product\'s loader, and hold a view, a plan and a refusal for each pack', async () => {
     const sets = await loadAssistantSets(PACKS, hooks());
     expect(sets.length).toBeGreaterThanOrEqual(2);
@@ -143,7 +145,7 @@ describe('the committed sets of the demo packs', () => {
   });
 });
 
-describe('the router scored over a replay', () => {
+describe('the router scored over a replay', READS_THE_PACKS, () => {
   const committed = () => JSON.parse(readFileSync(SCRIPTED, 'utf8')) as { note: string; folders: Record<string, string>; answers: Record<string, { reply: string }> };
   const run = async (replay: unknown) => {
     const path = join(scratch(), 'replay.json');
@@ -153,10 +155,13 @@ describe('the router scored over a replay', () => {
     return { code, text: out.out.join('\n'), err: out.err.join('\n') };
   };
 
-  it('has a scripted replay that is exactly what the tool writes from the expectations, and that passes with exit 0', async () => {
+  it('has a scripted replay that is exactly what the tool writes from the expectations', async () => {
     const out = join(scratch(), 'replay.json');
     expect(await runCli(['assistant', '--packs', PACKS, '--write-replay', out], io().io, hooks())).toBe(0);
     expect(readFileSync(out, 'utf8')).toBe(readFileSync(SCRIPTED, 'utf8'));
+  });
+
+  it('passes the scripted replay with exit 0', async () => {
     const passed = await run(committed());
     expect(passed.code, passed.text).toBe(0);
     expect(passed.text).toContain('replay: scripted from the expectations, not a model');
@@ -314,7 +319,7 @@ describe('a view turn in a thread', () => {
   });
 });
 
-describe('the committed threads of the demo packs', () => {
+describe('the committed threads of the demo packs', READS_THE_PACKS, () => {
   it('number at least 10 for each pack, 20 in all, with 2 clarifications, each thread having a follow-up whose wording names no id', async () => {
     const sets = await loadAssistantSets(PACKS, hooks());
     for (const set of sets) expect(set.threads.length, set.label).toBeGreaterThanOrEqual(10);
@@ -343,8 +348,7 @@ describe('the committed threads of the demo packs', () => {
   });
 });
 
-// Each of these reads the demo packs and runs the CLI in the process: 20 to 210 ms alone, measured on the dev machine. They timed out at 5 s only when the whole workspace's tests and a container suite ran at once, so the limit is 30 s: about 140 times the slowest run alone, still short enough to catch a hang.
-describe('the threads scored over a replay', { timeout: 30_000 }, () => {
+describe('the threads scored over a replay', READS_THE_PACKS, () => {
   const committed = () => JSON.parse(readFileSync(SCRIPTED, 'utf8')) as { note: string; folders: Record<string, string>; answers: Record<string, { reply: string }> };
   const build = async () => requestsOf(await loadAssistantSets(PACKS, hooks()), hooks());
   let built: ReturnType<typeof build> | undefined;
@@ -413,7 +417,7 @@ describe('the threads scored over a replay', { timeout: 30_000 }, () => {
   });
 });
 
-describe('the first replies of the router', () => {
+describe('the first replies of the router', READS_THE_PACKS, () => {
   const committed = () => JSON.parse(readFileSync(SCRIPTED, 'utf8')) as { note: string; folders: Record<string, string>; answers: Record<string, { reply?: string; failure?: string }> };
   const requests = async () => requestsOf(await loadAssistantSets(PACKS, hooks()), hooks());
   const json = async (replay: unknown) => {
@@ -510,7 +514,7 @@ describe('the first replies of the router', () => {
   });
 });
 
-describe('the committed replays of the models', () => {
+describe('the committed replays of the models', READS_THE_PACKS, () => {
   const DATA = join(ROOT, 'tools', 'ask-eval', 'data', 'assistant');
   const models = readdirSync(DATA).filter((name) => name !== 'scripted' && existsSync(join(DATA, name, 'replay.json')));
 
@@ -570,7 +574,7 @@ describe('the view a turn is sent with', () => {
     expect(units[1]?.earlier).toEqual([{ route: 'ask', intent: 'byId', entities: { id: 'T-1' } }]);
   });
 
-  it('writes a scripted reply that names the key of an element only the view holds, and keeps a written value as text', async () => {
+  it('writes a scripted reply that names the key of an element only the view holds, and keeps a written value as text', READS_THE_PACKS, async () => {
     const set = (await loadAssistantSets(PACKS, hooks())).find((entry) => entry.label.includes('insurance')) as AssistantSet;
     const requests = await requestsOf([set], hooks());
     const replay = JSON.parse(readFileSync(SCRIPTED, 'utf8')) as { answers: Record<string, { reply: string }> };
