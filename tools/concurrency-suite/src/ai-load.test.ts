@@ -29,6 +29,11 @@ const CHECK_RUNS = 200;
 const OFFLOAD_STEP_MS = 5;
 const OFFLOAD_FACTOR = 4;
 
+// A case that measures runs 18 manual expands through the real API, 9 alone and 9 with 48 AI requests beside each.
+// Beside the whole workspace's parallel tests, cases of this file ran 6 to 14 times slower than alone and went past the suite's 15 s.
+// The asserted figures are on the suite's clock and came out the same on fast and slow cores, so 60 s gives a loaded machine time and still ends a hang.
+const LOADED_RUN_TIMEOUT_MS = 60_000;
+
 const SUMMARIZER: CaseSummarizer = {
   maxElements: 300,
   availability: () => ({ available: true }),
@@ -121,8 +126,8 @@ describe('the calibration of the AI runtime', () => {
     writeFileSync(RECORD_PATH, `${JSON.stringify(record, null, 2)}\n`);
   });
 
-  // 2.3 s alone, measured on the dev machine; it timed out at 15 s only when the whole workspace's tests and a container suite ran at once. The run measures latency under load, so a loaded machine slows it by design: 60 s is about 26 times the run alone and still ends a hang.
-  it('gives a record from a short run that holds the share to its margin and shows the share off to be slower', { timeout: 60_000 }, async () => {
+  // a shorter run of 6 manual expands: 2.3 s alone on the dev machine, so 60 s is about 26 times that
+  it('gives a record from a short run that holds the share to its margin and shows the share off to be slower', { timeout: LOADED_RUN_TIMEOUT_MS }, async () => {
     const record = await calibrate(await aiLoadOptions(), SHORT_READ_MS_LIST);
     expect(record.workload).toMatchObject({ aiRequests: AI_REQUESTS, repetitions: SHORT_READ_MS_LIST.length });
     expect(record.withAiRequests.p95Ms).toBeLessThanOrEqual(record.alone.p95Ms * record.margin.ratio);
@@ -145,13 +150,13 @@ describe.skipIf(CALIBRATING)('a manual expand beside AI requests', () => {
     return { alone: statisticsOf(alone), withAi: statisticsOf(withAi) };
   }
 
-  it('stays within the recorded margin of its time alone, in the median and the 95th percentile, with the recorded number of AI requests running', async () => {
+  it('stays within the recorded margin of its time alone, in the median and the 95th percentile, with the recorded number of AI requests running', { timeout: LOADED_RUN_TIMEOUT_MS }, async () => {
     const record = readRecord();
     const { alone, withAi } = await measured(record, record.share);
     expect(within(record, withAi, alone)).toBe(true);
   });
 
-  it('is caught when the share is off: the same run goes over the margin', async () => {
+  it('is caught when the share is off: the same run goes over the margin', { timeout: LOADED_RUN_TIMEOUT_MS }, async () => {
     const record = readRecord();
     const { alone, withAi } = await measured(record, undefined);
     expect(within(record, withAi, alone)).toBe(false);
@@ -184,10 +189,6 @@ describe.skipIf(CALIBRATING)('a manual expand beside real assistant turns', () =
     }
   }
   const within = (record: AiRuntimeRecord, statistics: Statistics, alone: Statistics): boolean => statistics.medianMs <= alone.medianMs * record.margin.ratio && statistics.p95Ms <= alone.p95Ms * record.margin.ratio;
-
-  // Each case builds an agent run for every assistant turn of its 18 loads: 1 to 1.6 s on the dev machine, and over the suite's 15 s on a CI runner beside other packages' tests, where this file's other cases took 6 to 14 times as long.
-  // The asserted figures are on the suite's clock and came out the same on fast and slow cores, so 60 s, as for the calibration above, gives a loaded machine time and still ends a hang.
-  const LOADED_RUN_TIMEOUT_MS = 60_000;
 
   it('stays within the recorded margin of its time alone with a third of the AI requests real assistant turns, whose model is asked for a next step and whose reads go through the gate', { timeout: LOADED_RUN_TIMEOUT_MS }, async () => {
     const { record, alone, withAi, steps } = await measured(readRecord().share);
