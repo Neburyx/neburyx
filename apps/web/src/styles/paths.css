@@ -115,7 +115,7 @@
 .paths-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -193,9 +193,39 @@
   align-self: flex-start;
 }
 
-/* the reason a changed source gives stays with the Find paths row it explains, closer than the panel's own gap */
-.paths-panel .changed-source-line {
-  margin-top: calc(var(--space-4) - var(--space-12));
+.patterns-panel.paths-panel {
+  gap: var(--space-4);
+}
+
+.paths-panel .paths-end {
+  gap: var(--space-6);
+}
+
+.paths-panel .paths-end + .paths-end {
+  margin-top: calc(var(--space-6) - var(--space-4));
+}
+
+.paths-panel .paths-row .patterns-field {
+  gap: var(--space-5);
+}
+
+.paths-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--color-workspace-border);
+}
+
+.paths-panel .patterns-actions button,
+.paths-panel .paths-add {
+  height: var(--header-button-height);
+}
+
+.paths-result .paths-summary {
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-semibold);
 }
 
 /* the labels above the controls read as in the design: small, regular and muted */

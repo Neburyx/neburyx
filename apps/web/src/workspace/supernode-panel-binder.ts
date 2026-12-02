@@ -6,7 +6,7 @@ import type { PanelRegistry } from './panel-registry.js';
 
 const SUPERNODE_PANEL_ID = 'supernode';
 const SUPERNODE_PANEL_TOP = 64;
-const SUPERNODE_PANEL_WIDTH = 360;
+const SUPERNODE_PANEL_WIDTH = 320;
 
 const epochOf = (state: ClientState): string => JSON.stringify([state.investigation.getState().id, state.mask.getState()]);
 

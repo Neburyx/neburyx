@@ -431,7 +431,7 @@ export function PathsPanel() {
           )}
           {run.result === undefined ? null : (
             <div className="paths-result" ref={listRef}>
-              <p className="search-panel-note" role="status">
+              <p className="search-panel-note paths-summary" role="status">
                 {summaryText(run.result.paths.length, run.result.elapsedMs, run.result.capReached, run.result.partial)}
               </p>
               {run.result.paths.length === 0 ? <p className="search-panel-note">{noPathText(run.ask?.maxHops ?? maxHops)}</p> : <PathList result={run.result} chosen={shownChoice?.position} missing={shownChoice === undefined ? undefined : missingOf(loaded, elementsOf(shownChoice.result, shownChoice.position))} onAdd={add} onChoose={(position) => (run.result === undefined ? undefined : choose(run.result, position))} evidenceOf={evidenceOf} />}

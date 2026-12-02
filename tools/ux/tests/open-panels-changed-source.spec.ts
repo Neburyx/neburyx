@@ -1,48 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { ERROR_TABLE, degreePreviewRequestSchema, expandRequestSchema, sourceProfileSchema } from '@neburyx/contracts';
-import { expectNoSourceRead, investigationOf, recordRequests } from './support/requests.ts';
+import { ERROR_TABLE, expandRequestSchema, sourceProfileSchema } from '@neburyx/contracts';
+import { LINE, saveDraft, answerPreview, exact, expandPanel, openExpand, SOURCE, STATES, TYPE, changeSource, watchDraftSaves, chooseEnd, edgeOf, failure, openPaths, pathsPanel, ref, nodeOf, type ChangedState } from './support/changed-source.ts';
+import { expectNoSourceRead, recordRequests } from './support/requests.ts';
+import { boxOf } from './support/regions.ts';
 import { canvasOf, menuOf, openOneEntity } from './support/workspace.ts';
-
-const SOURCE = 'banking-demo';
-const TYPE = 'account';
-const LINE = 'This source changed. No source reads run.';
-const AUTOSAVE_DELAY_MS = 3000;
-const STATES = ['repointed', 'removed'] as const;
-type ChangedState = (typeof STATES)[number];
-
-const ref = (stableId: string) => ({ sourceId: SOURCE, entityType: TYPE, stableId });
-const nodeOf = (stableId: string) => ({ ref: ref(stableId), display: { title: stableId, type: TYPE }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
-const edgeOf = (from: string, to: string) => ({
-  ref: { sourceId: SOURCE, type: 'TRANSFERRED_TO', from: TYPE, to: TYPE, stableId: `E-${from}-${to}` },
-  from: ref(from),
-  to: ref(to),
-  type: 'TRANSFERRED_TO',
-  direction: 'from-to',
-  semantics: 'stored',
-  properties: [],
-  evidenceRefs: ['AUTH-77102'],
-  qualityFlags: [],
-});
-// a code the request banner shows is not shown in the panel, so the panel's own failure line (with its Retry) comes from a code with no banner cause
-const failure = () => ({ status: ERROR_TABLE.INTERNAL_ERROR.status, json: { error: { code: 'INTERNAL_ERROR', message: ERROR_TABLE.INTERNAL_ERROR.message, retryable: ERROR_TABLE.INTERNAL_ERROR.retryable, traceId: 'tr-ux' } } });
-
-/**
- * The source changes on the server while the tab has the investigation open; the tab learns it the way a person's tab does: a rename is refused, and its Reload reads the record again.
- * The draft is saved first (past the autosave delay), as a refused autosave would tell the tab nothing.
- */
-async function changeSource(page: Page, sourceState: ChangedState): Promise<void> {
-  await page.waitForTimeout(AUTOSAVE_DELAY_MS + 500);
-  await recordRequests(page).settled();
-  expect((await page.request.post('/__support/set-source-state', { data: { id: investigationOf(page), sourceState } })).status()).toBe(200);
-  await page.getByRole('button', { name: 'Investigation menu' }).click();
-  await page.getByRole('menuitem', { name: 'Rename' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Rename investigation' });
-  await dialog.getByRole('textbox', { name: 'Name' }).fill('Renamed after the change');
-  await page.keyboard.press('Enter');
-  await dialog.getByRole('button', { name: 'Reload' }).click();
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByRole('banner', { name: 'Investigation' }).getByText('Read-only', { exact: true })).toBeVisible();
-}
 
 async function expectOff(controls: readonly Locator[], line: Locator): Promise<void> {
   const id = await line.getAttribute('id');
@@ -84,19 +45,6 @@ test.describe('the canary of the off check', () => {
   });
 });
 
-const pathsPanel = (page: Page) => page.getByRole('complementary', { name: 'Bounded path search' });
-
-async function openPaths(page: Page): Promise<void> {
-  await openOneEntity(page, SOURCE, 'AC-1');
-  await page.getByRole('button', { name: 'Paths', exact: true }).click();
-  await expect(pathsPanel(page).getByRole('heading', { name: 'Bounded path search' })).toBeVisible();
-}
-
-async function chooseEnd(page: Page, label: 'From' | 'To', id: string): Promise<void> {
-  await pathsPanel(page).getByLabel(label, { exact: true }).fill(id);
-  await pathsPanel(page).getByRole('listbox', { name: `${label} results` }).getByRole('option', { name: new RegExp(id) }).first().click();
-}
-
 const allowedToggle = (page: Page): Locator => pathsPanel(page).getByRole('button', { name: /^Allowed relationships/ });
 
 async function pathsControls(page: Page): Promise<Locator[]> {
@@ -105,17 +53,7 @@ async function pathsControls(page: Page): Promise<Locator[]> {
   return [panel.getByLabel('From', { exact: true }), panel.getByLabel('To', { exact: true }), panel.getByLabel('Max hops'), panel.getByLabel('Direction'), panel.getByLabel('Result cap'), allowedToggle(page), ...boxes, panel.getByRole('button', { name: 'Find paths' })];
 }
 
-const expandPanel = (page: Page) => page.getByRole('complementary', { name: 'Expand relationships' });
 const card = (page: Page) => expandPanel(page).getByRole('region', { name: 'Node' });
-const exact = (value: number) => ({ value, quality: 'exact', scope: 'relationships' });
-
-async function answerPreview(page: Page, fail = false): Promise<void> {
-  await page.route((url) => url.pathname === '/v1/graph/preview-expansion', async (route) => {
-    if (fail) return route.fulfill(failure());
-    const body = degreePreviewRequestSchema.parse(route.request().postDataJSON());
-    return route.fulfill({ json: { ref: { sourceId: body.sourceId, ...body.ref }, total: exact(40), byType: [], byNeighborType: [{ entityType: TYPE, count: exact(40) }], warnings: [], pageSize: 25, heavyOpThreshold: 500 } });
-  });
-}
 
 type ExpandReply = 'page' | 'fail' | 'refused-second' | 'empty-window' | 'narrowed-end' | 'nothing-matches';
 
@@ -135,17 +73,6 @@ async function answerExpand(page: Page, reply: ExpandReply): Promise<void> {
     if (reply === 'narrowed-end') return route.fulfill({ json: { ref: start, pageSize: 25, nodes: [nodeOf('AC-77')], edges: [edgeOf(body.ref.stableId, 'AC-77')], pages: body.neighborTypes.map((neighborType) => ({ neighborType, returned: 1, hasMore: false, matchingTotal: exact(40) })), warnings: [] } });
     return route.fulfill({ json: { ref: start, pageSize: 25, nodes: [nodeOf('AC-77')], edges: [edgeOf(body.ref.stableId, 'AC-77')], pages: body.neighborTypes.map((neighborType) => (neighborType === TYPE ? { neighborType, returned: 1, hasMore: true, nextCursor: `v1.page.${asked}`, matchingTotal: exact(40) } : { neighborType, returned: 0, hasMore: false, matchingTotal: exact(0) })), warnings: [] } });
   });
-}
-
-async function openExpand(page: Page): Promise<void> {
-  await openOneEntity(page, SOURCE, 'AC-1');
-  await canvasOf(page).focus();
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Space');
-  await page.keyboard.press('ContextMenu');
-  await menuOf(page).first().getByRole('menuitem', { name: 'Expand by type', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await expect(expandPanel(page)).toBeVisible();
 }
 
 async function loadFirst(page: Page): Promise<void> {
@@ -175,6 +102,7 @@ async function expandControls(page: Page): Promise<Locator[]> {
 for (const sourceState of STATES) {
   test.describe(`an open Paths panel when the source is ${sourceState}`, () => {
     test('turns off every field and Find paths with the line under the Find paths row, keeps the result and the evidence already read, and sends nothing', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await page.route((url) => url.pathname === '/v1/graph/paths', (route) =>
         route.fulfill({ json: { status: 'ok', paths: [{ hops: 2, steps: [{ from: ref('AC-1'), to: ref('AC-2'), relationshipType: 'TRANSFERRED_TO', evidenceRefs: ['AUTH-77102'] }, { from: ref('AC-2'), to: ref('AC-3'), relationshipType: 'TRANSFERRED_TO', evidenceRefs: ['AUTH-77102'] }] }], nodes: ['AC-1', 'AC-2', 'AC-3'].map(nodeOf), edges: [edgeOf('AC-1', 'AC-2'), edgeOf('AC-2', 'AC-3')], capReached: false, partial: false, elapsedMs: 420, warnings: [] } }),
       );
@@ -187,8 +115,7 @@ for (const sourceState of STATES) {
       await pathsPanel(page).getByRole('button', { name: /Path 1/ }).click();
       await pathsPanel(page).getByRole('button', { name: 'Add to graph' }).click();
       // the first save gives the investigation its record id, and the tab drops the reads it holds when that id arrives, so the evidence is read after it
-      await page.waitForTimeout(AUTOSAVE_DELAY_MS + 500);
-      await recordRequests(page).settled();
+      await saveDraft(page, saves);
       await pathsPanel(page).getByRole('button', { name: 'Evidence · AUTH-77102 ↗' }).first().click();
       await expect(page.getByRole('complementary', { name: 'Relationship evidence' })).toBeVisible();
       // closing the panel while the read is on its way cancels it, so the read is let to finish first
@@ -196,7 +123,7 @@ for (const sourceState of STATES) {
       await page.keyboard.press('Escape');
       await allowedToggle(page).click();
       await expect(pathsPanel(page).getByRole('group', { name: 'Allowed relationships' })).toBeVisible();
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       const line = pathsPanel(page).getByText(LINE);
       await expect(line).toHaveClass(/\bsearch-panel-note\b/);
       await expect(line.locator('xpath=preceding-sibling::*[1]').getByRole('button', { name: 'Find paths' })).toHaveCount(1);
@@ -217,28 +144,33 @@ for (const sourceState of STATES) {
 
     // the Try again of an end's failed search goes when its field is left, which the click on the investigation menu does, so the unit tests prove it
     test('turns off the Retry of a failed search for paths', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await page.route((url) => url.pathname === '/v1/graph/paths', (route) => route.fulfill(failure()));
       await openPaths(page);
       await chooseEnd(page, 'From', 'AC-1');
       await chooseEnd(page, 'To', 'AC-2');
       await pathsPanel(page).getByRole('button', { name: 'Find paths' }).click();
       await expect(pathsPanel(page).getByRole('button', { name: 'Retry' })).toBeVisible();
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       const line = pathsPanel(page).getByText(LINE);
       const retries = [pathsPanel(page).getByRole('button', { name: 'Retry' })];
       await expectOff(retries, line);
+      const [lineBox, failureBox] = [await boxOf(line), await boxOf(pathsPanel(page).getByRole('alert'))];
+      expect(Math.abs(failureBox.y - (lineBox.y + lineBox.height) - 4), 'the failure line sits 4 px below the changed-source line').toBeLessThanOrEqual(1);
+      await expect(pathsPanel(page).locator('.paths-result')).toHaveCount(0);
       await pressEach(page, retries, 'pressing the Paths retry');
     });
   });
 
   test.describe(`an open Expand relationships panel when the source is ${sourceState}`, () => {
     test('turns off every control of the panel and the card, each naming its own line, keeps the counts, sends nothing, and Collapse still collapses', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page);
       await answerExpand(page, 'page');
       await openExpand(page);
       await loadFirst(page);
       await expect(card(page).getByRole('button', { name: 'Load 25 more: Account' })).toBeVisible();
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       const line = panelLine(page);
       await expect(line).toHaveClass(/\bneighbor-types-note\b/);
       await expect(line.locator('xpath=preceding-sibling::*[1]')).toHaveText('Load 25 per type');
@@ -263,28 +195,31 @@ for (const sourceState of STATES) {
     });
 
     test('turns off the Retry of a failed preview', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page, true);
       await openExpand(page);
       const retry = expandPanel(page).getByRole('button', { name: 'Retry' });
       await expect(retry).toBeVisible();
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       await expectOff([retry], panelLine(page));
       await pressEach(page, [retry], 'pressing the preview Retry');
     });
 
     test('turns off the Retry of a failed expansion', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page);
       await answerExpand(page, 'fail');
       await openExpand(page);
       await loadFirst(page);
       const retry = expandPanel(page).getByRole('button', { name: 'Retry' });
       await expect(retry).toBeVisible();
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       await expectOff([retry], panelLine(page));
       await pressEach(page, [retry], 'pressing the expansion Retry');
     });
 
     test('turns off Start over for this type on the card', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page);
       await answerExpand(page, 'refused-second');
       await openExpand(page);
@@ -292,19 +227,20 @@ for (const sourceState of STATES) {
       await card(page).getByRole('button', { name: 'Load 25 more: Account' }).click();
       const startOver = card(page).getByRole('button', { name: 'Start over for this type: Account' });
       await expect(startOver).toBeVisible();
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       await expectOff([startOver], card(page).getByText(LINE));
       await pressEach(page, [startOver], 'pressing Start over');
     });
 
     test('turns off Show all time in the panel and on the card', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page);
       await answerExpand(page, 'empty-window');
       await openExpand(page);
       await expandPanel(page).getByRole('combobox', { name: /Time window/ }).selectOption({ label: 'Last 7 days' });
       await expandPanel(page).getByRole('button', { name: 'Load 25 per type' }).click();
       await expect(card(page).getByRole('button', { name: 'Show all time: Account' })).toBeVisible();
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       // the panel offers it once for each neighbor type whose window left nothing (how many types the mapping still names depends on the changed source)
       const inForm = expandPanel(page).locator('.supernode-form').getByRole('button', { name: /^Show all time/ });
       await expect(inForm.first()).toBeVisible();
@@ -315,6 +251,7 @@ for (const sourceState of STATES) {
     });
 
     test('turns off a populated filter row', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page);
       await answerExpand(page, 'page');
       await openExpand(page);
@@ -324,7 +261,7 @@ for (const sourceState of STATES) {
       const row = expandPanel(page).getByRole('group', { name: 'Filter 1' });
       await row.getByRole('combobox', { name: 'Filter 1: Property' }).selectOption({ index: 0 });
       await row.getByRole('textbox', { name: 'Filter 1: Value' }).fill('active');
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       const controls = [...(await row.getByRole('combobox').all()), ...(await row.getByRole('textbox').all()), row.getByRole('button', { name: 'Remove filter 1' }), expandPanel(page).getByRole('button', { name: 'Clear filters' })];
       expect(controls.length).toBeGreaterThan(3);
       await expectOff(controls, panelLine(page));
@@ -333,18 +270,20 @@ for (const sourceState of STATES) {
     });
 
     test('turns off the days of a custom time window', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page);
       await openExpand(page);
       await expandPanel(page).getByRole('combobox', { name: /Time window/ }).selectOption({ label: 'Other number of days' });
       const days = expandPanel(page).getByRole('textbox', { name: 'Days' });
       await days.fill('45');
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       await expectOff([days, expandPanel(page).getByRole('combobox', { name: /Time window/ })], panelLine(page));
       await pressEach(page, [days], 'pressing the days');
       await expect(days).toHaveValue('45');
     });
 
     test('turns off Rank by and its Order, which keep their values', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       // banking-demo declares no sortable property, so the profile the tab reads gets one on the type that is expanded
       await page.route((url) => url.pathname === `/v1/sources/${SOURCE}/profile`, async (route) => {
         const profile = sourceProfileSchema.parse(await (await route.fetch()).json());
@@ -359,7 +298,7 @@ for (const sourceState of STATES) {
       await order.selectOption('asc');
       const ranked = await rankBy.inputValue();
       expect(ranked).not.toBe('');
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       await expectOff([rankBy, order], panelLine(page));
       await pressEach(page, [rankBy, order], 'pressing Rank by and Order');
       await expect(rankBy).toHaveValue(ranked);
@@ -367,6 +306,7 @@ for (const sourceState of STATES) {
     });
 
     test('turns off the From and To dates of a custom time window', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page);
       await openExpand(page);
       await expandPanel(page).getByRole('combobox', { name: /Time window/ }).selectOption({ label: 'Dates (UTC)' });
@@ -374,7 +314,7 @@ for (const sourceState of STATES) {
       const to = expandPanel(page).getByRole('textbox', { name: 'To (UTC date)' });
       await from.fill('2026-03-01');
       await to.fill('2026-03-31');
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       await expectOff([from, to], panelLine(page));
       await pressEach(page, [from, to], 'pressing the dates');
       await expect(from).toHaveValue('2026-03-01');
@@ -382,6 +322,7 @@ for (const sourceState of STATES) {
     });
 
     test('turns off both Clear filters after a filter matched nothing, and keeps the rows and the result', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page);
       await answerExpand(page, 'nothing-matches');
       await openExpand(page);
@@ -392,7 +333,7 @@ for (const sourceState of STATES) {
       await row.getByRole('textbox', { name: 'Filter 1: Value' }).fill('active');
       await loadFirst(page);
       await expect(expandPanel(page).getByText(/Nothing matches these filters\./)).toBeVisible();
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       const clears = expandPanel(page).getByRole('button', { name: 'Clear filters' });
       await expect(clears).toHaveCount(2);
       const both = await clears.all();
@@ -403,6 +344,7 @@ for (const sourceState of STATES) {
     });
 
     test('turns off Load 25 more over all sourced types on the card', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page);
       await answerExpand(page, 'narrowed-end');
       await openExpand(page);
@@ -410,15 +352,16 @@ for (const sourceState of STATES) {
       await loadFirst(page);
       const overAll = card(page).getByRole('button', { name: 'Load 25 more, over all sourced types: Account' });
       await expect(overAll).toBeVisible();
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       await expectOff([overAll], card(page).getByText(LINE));
       await pressEach(page, [overAll], 'pressing Load 25 more over all');
     });
 
     test('keeps the reason of Collapse when nothing was loaded, not the line of the changed source', async ({ page }) => {
+      const saves = await watchDraftSaves(page);
       await answerPreview(page);
       await openExpand(page);
-      await changeSource(page, sourceState);
+      await changeSource(page, sourceState, saves);
       const collapse = card(page).getByRole('button', { name: 'Collapse' });
       await expect(collapse).toHaveAttribute('aria-disabled', 'true');
       const reasonId = await collapse.getAttribute('aria-describedby');

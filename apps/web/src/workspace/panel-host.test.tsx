@@ -7,6 +7,7 @@ import { INITIAL_PRESENTATION } from '../state/presentation-state.js';
 import { createStore, readable } from '../state/store.js';
 import { clientWith, me, need, renderApp, source, stubSizeObserver } from '../test-utils.js';
 import type { PanelEntry } from './panel-registry.js';
+import { panelRig } from './supernode-kit.js';
 
 const client = clientWith({ me: me(), sources: [source('a')] });
 
@@ -447,6 +448,30 @@ describe('floating panels', () => {
     act(() => stub?.resize(layer(container), 400, 700));
     expect(box(container, 'inset').style.width).toBe('312px');
     expect(box(container, 'inset').style.left).toBe('72px');
+  });
+
+  it('draw the real Expand relationships panel at 320 px, clamp its default and its stored width in a narrow canvas, and draw the chosen width again when the canvas is wide, the stored width kept throughout', async () => {
+    stub = stubSizeObserver();
+    const rig = panelRig();
+    await rig.open();
+    const container = document.body;
+    const expand = () => box(container, 'supernode');
+    const stored = () => rig.state.presentation.view.getState().panelSizes.get('supernode');
+    act(() => stub?.resize(layer(container), 1000, 700));
+    expect(expand().style.width).toBe('320px');
+    act(() => stub?.resize(layer(container), 300, 700));
+    expect(expand().style.width).toBe('212px');
+    expect(stored()).toBeUndefined();
+    act(() => stub?.resize(layer(container), 1000, 700));
+    expect(expand().style.width).toBe('320px');
+    act(() => rig.state.presentation.setPanelSize('supernode', 400));
+    expect(expand().style.width).toBe('400px');
+    act(() => stub?.resize(layer(container), 300, 700));
+    expect(expand().style.width).toBe('212px');
+    expect(stored()).toBe(400);
+    act(() => stub?.resize(layer(container), 1000, 700));
+    expect(expand().style.width).toBe('400px');
+    expect(stored()).toBe(400);
   });
 
   it.each([
