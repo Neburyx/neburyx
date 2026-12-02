@@ -4,7 +4,6 @@ import type { InvestigationSourceState } from '@neburyx/contracts';
 import type { ApiFailure } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { AUTOSAVE_DELAY_MS, createDraftSync } from './draft-sync.js';
-import { READ_WAIT_MS } from '../api/read-wait.js';
 import { createBannerController } from '../banner/banner-controller.js';
 import { changeStatus } from '../lifecycle/status-flow.js';
 import { openById } from '../investigations/open-flow.js';
@@ -33,7 +32,7 @@ class FakePage {
   }
 }
 
-function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly firstFails?: boolean; readonly hang?: boolean; readonly script?: readonly ('ok' | 'net' | 'holdnet' | 'refuse')[]; readonly holdReread?: boolean } = {}) {
+function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly firstFails?: boolean; readonly holdReread?: boolean } = {}) {
   const state = shownState('open');
   const writes: number[] = [];
   const page = new FakePage();
@@ -45,21 +44,11 @@ function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?
     value: { investigation: { ...investigationOf('open', 4), sourceState: options.reread ?? sourceState }, draft: { version: 1, layout: { schemaVersion: 1 as const, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1 as const, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basedOnViewId: null }, save: { state: 'unsaved' as const, savedAt: null }, unmapped: { nodes: [], edges: [] } },
     };
   });
-  const signals: (AbortSignal | undefined)[] = [];
   const answer = { ok: false as const, failure: options.detailed === false ? ({ ...refusal(sourceState), details: { reason: 'source-changed' } } as ApiFailure) : refusal(sourceState) };
   let release: (() => void) | undefined;
   const overrides = {
-    saveDraft: async (_id: string, _version: number, _body: unknown, extras?: { readonly signal?: AbortSignal }) => {
+    saveDraft: async () => {
       writes.push(writes.length);
-      signals.push(extras?.signal);
-      if (options.hang === true) await new Promise<void>(() => undefined);
-      const step = options.script?.[writes.length - 1];
-      if (step === 'holdnet') {
-        await new Promise<void>((resolve) => void (release = resolve));
-        return { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' } as ApiFailure };
-      }
-      if (step === 'net') return { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' } as ApiFailure };
-      if (step === 'ok') return { ok: true as const, value: { version: _version + 1, notes: null, save: { state: 'saved' as const, savedAt: '2026-12-01T10:00:03.000Z' } } };
       if (options.firstFails === true && writes.length === 1) return { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' } as ApiFailure };
       if (options.hold === true) await new Promise<void>((resolve) => void (release = resolve));
       return answer;
@@ -70,7 +59,7 @@ function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?
   sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, writable: true });
   const shown = renderLifecycle(state, overrides, <DraftStatusLine sync={sync} />);
   const move = (x = 1): void => act(() => state.presentation.setPosition(elementKey(ref('demo', 'type-a', 'A')), { x, y: 0 }));
-  return { state, sync, writes, page, move, rereads, banner: shown.banner, release: () => release?.(), signals, client: fakeClient(overrides), releaseReread: () => releaseReread?.() };
+  return { state, sync, writes, page, move, rereads, banner: shown.banner, release: () => release?.(), client: fakeClient(overrides), releaseReread: () => releaseReread?.() };
 }
 
 const bannerText = (): string => screen.getByRole('region', { name: 'Request status' }).textContent ?? '';
@@ -198,23 +187,6 @@ describe('a draft write refused because the source changed', () => {
     expect(state.resume(ID, false)).toBeUndefined();
   });
 
-  it('gives up a write that gets no answer after the read wait, aborts it and holds the person at the leave guard', async () => {
-    const { sync, move, signals } = rig('repointed', { hang: true });
-    move(5);
-    let settled = false;
-    void sync.settle().then(() => void (settled = true));
-    await vi.advanceTimersByTimeAsync(READ_WAIT_MS - 1000);
-    expect(signals[0]?.aborted).toBe(false);
-    expect(sync.leaving.getState()).toBe(false);
-    expect(settled).toBe(false);
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(signals[0]?.aborted).toBe(true);
-    expect(sync.leaving.getState()).toBe(true);
-    sync.leaveAnyway();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(settled).toBe(true);
-  });
-
   it('takes the refusal at its word while the record is still being read again: the banner and the sentence are there before the answer', async () => {
     const { state, move, releaseReread } = rig('repointed', { holdReread: true, reread: 'available' });
     move(5);
@@ -294,55 +266,6 @@ describe('a draft write refused because the source changed', () => {
     releaseReread();
   });
 
-  it('writes again what the canvas shows after a write got no answer, even when it equals the last answered one', async () => {
-    const { move, writes } = rig('repointed', { script: ['ok', 'net', 'ok'] });
-    move(5);
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    expect(writes).toHaveLength(1);
-    move(6);
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    expect(writes).toHaveLength(2);
-    move(5);
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
-    expect(writes.length).toBeGreaterThanOrEqual(3);
-  });
-
-  it('writes again after a write that timed out once the investigation was left, when the person comes back and undoes the edit', async () => {
-    const { state, move, writes, sync, release } = rig('repointed', { script: ['ok', 'holdnet', 'ok'] });
-    move(5);
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    expect(writes).toHaveLength(1);
-    move(6);
-    sync.flush();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(writes).toHaveLength(2);
-    move(5);
-    act(() => state.show(other(), []));
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(writes).toHaveLength(2);
-    act(() => void state.resume(ID, false));
-    move(4);
-    move(5);
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
-    expect(writes.length).toBeGreaterThanOrEqual(3);
-  });
-
-  it('writes again after the write sent as the investigation was left got no answer, when the person comes back and undoes the edit', async () => {
-    const { state, move, writes } = rig('repointed', { script: ['ok', 'net', 'ok'] });
-    move(5);
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    expect(writes).toHaveLength(1);
-    move(6);
-    act(() => state.show(other(), []));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(writes).toHaveLength(2);
-    act(() => void state.resume(ID, false));
-    move(5);
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
-    expect(writes.length).toBeGreaterThanOrEqual(3);
-  });
-
   it('ignores the refusal of a draft session that a fresh adoption has replaced', async () => {
     const { state, move, writes, sync, release } = rig('repointed', { hold: true });
     move(5);
@@ -359,16 +282,4 @@ describe('a draft write refused because the source changed', () => {
     expect(state.investigation.getState().record?.writeRefused).toBeUndefined();
   });
 
-  it('sends what the canvas shows as the investigation is left when the last write got no answer, even when it equals the last answered one', async () => {
-    const { state, move, writes } = rig('repointed', { script: ['ok', 'net', 'ok'] });
-    move(5);
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    move(6);
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    expect(writes).toHaveLength(2);
-    move(5);
-    act(() => state.show(other(), []));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(writes).toHaveLength(3);
-  });
 });

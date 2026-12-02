@@ -3,7 +3,6 @@ import type { ApiClient, ApiFailure } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
-import { boundedRead, READ_WAIT_MS } from '../api/read-wait.js';
 import { refreshRecord } from '../lifecycle/refresh-record.js';
 import { draftOf, keptFrom, NOTHING_KEPT, type CarriedContext, type KeptItems } from './draft-document.js';
 import { conditionOf } from './property-conditions.js';
@@ -54,8 +53,6 @@ interface Session {
   conflicted: boolean;
   /** A write was refused because the source changed: what the person changed since is not sent, not even when the investigation is left, until the record shown is no longer read-only. */
   refused: boolean;
-  /** A write got no answer, so the server may or may not hold it: what the canvas shows is written again even when it equals the last answer, until a write is answered. */
-  uncertain: boolean;
   pendingFilters: QueryContextDocument['filters'] | undefined;
   carried: CarriedContext | undefined;
   rehashHeld: boolean;
@@ -256,7 +253,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const shown = shownSession();
     if (shown === undefined) return false;
     const live = liveDocumentOf(shown.id, shown.session);
-    return live !== undefined && (shown.session.uncertain || JSON.stringify(live) !== shown.session.lastJson);
+    return live !== undefined && JSON.stringify(live) !== shown.session.lastJson;
   };
 
   /** What there is to write: a closed or archived investigation refuses its draft, so nothing is waiting for it. */
@@ -306,16 +303,13 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const body = liveDocumentOf(shown.id, shown.session);
     if (body === undefined) return 'skipped';
     const json = JSON.stringify(body);
-    if (json === shown.session.lastJson && !shown.session.uncertain) return 'skipped';
+    if (json === shown.session.lastJson) return 'skipped';
     writing = true;
     const { id, session } = shown;
-    // a write that gets no answer is given up after the wait the client gives a read, so that a hung one does not hold the page or the person back for good: it fails as one that did not reach the server, and the retry and the leave guard take over
-    const result = keepalive ? await client.saveDraft(id, session.version, body, { keepalive: true }) : await boundedRead((signal) => client.saveDraft(id, session.version, body, { signal }), undefined, READ_WAIT_MS);
+    const result = await client.saveDraft(id, session.version, body, keepalive ? { keepalive: true } : undefined);
     writing = false;
     const stillShown = state.investigation.getState().id === id;
-    if (!result.ok && result.failure.code === 'NETWORK_UNAVAILABLE') session.uncertain = true;
     if (result.ok) {
-      session.uncertain = false;
       session.version = result.value.version;
       session.notes = result.value.notes;
       session.lastJson = json;
@@ -420,19 +414,16 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   /** The draft of the investigation that was shown, sent once when another takes its place, since the timer and the page events look at the one shown. A write of the shown one that is still going on is waited for first. A failure leaves it unsaved, and it is written when that investigation is shown again and changes; a conflict is remembered for when it is. */
   function sendPrevious(previous: NonNullable<typeof watched>): void {
     const { id, session, body, json } = previous;
-    if ((json === session.lastJson && !session.uncertain) || !session.writable || session.conflicted || session.refused) return;
+    if (json === session.lastJson || !session.writable || session.conflicted || session.refused) return;
     if (writing) {
       deferred = previous;
       return;
     }
     void client.saveDraft(id, session.version, body).then((result) => {
       if (result.ok) {
-        session.uncertain = false;
         session.version = result.value.version;
         session.notes = result.value.notes;
         session.lastJson = json;
-      } else if (result.failure.code === 'NETWORK_UNAVAILABLE') {
-        session.uncertain = true;
       } else if (verdictOf(result.failure) === 'conflict') {
         session.conflicted = true;
       } else if (verdictOf(result.failure) === 'source-changed') {
@@ -492,7 +483,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const next = JSON.stringify(body);
     if (shown.session.awaitingFit) absorbFit(shown.session, body, next);
     watched = { id: shown.id, session: shown.session, body, json: next };
-    if (next === shown.session.lastJson && !shown.session.uncertain) {
+    if (next === shown.session.lastJson) {
       if (!retrying && !writing) cancel();
       return;
     }
@@ -651,7 +642,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     adoptionsOf: (investigationId) => adoptions.get(investigationId) ?? 0,
     adopt(investigationId, session) {
       adoptions.set(investigationId, (adoptions.get(investigationId) ?? 0) + 1);
-      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, uncertain: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, lastJson: undefined };
+      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, lastJson: undefined };
       sessions.set(investigationId, adopted);
       if (state.investigation.getState().id === investigationId && adopted.writable) {
         applyFilters(adopted);
