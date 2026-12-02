@@ -54,6 +54,8 @@ interface Session {
   conflicted: boolean;
   /** A write was refused because the source changed: what the person changed since is not sent, not even when the investigation is left, until the record shown is no longer read-only. */
   refused: boolean;
+  /** A write got no answer, so the server may or may not hold it: what the canvas shows is written again even when it equals the last answer, until a write is answered. */
+  uncertain: boolean;
   pendingFilters: QueryContextDocument['filters'] | undefined;
   carried: CarriedContext | undefined;
   rehashHeld: boolean;
@@ -254,7 +256,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const shown = shownSession();
     if (shown === undefined) return false;
     const live = liveDocumentOf(shown.id, shown.session);
-    return live !== undefined && JSON.stringify(live) !== shown.session.lastJson;
+    return live !== undefined && (shown.session.uncertain || JSON.stringify(live) !== shown.session.lastJson);
   };
 
   /** What there is to write: a closed or archived investigation refuses its draft, so nothing is waiting for it. */
@@ -304,7 +306,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const body = liveDocumentOf(shown.id, shown.session);
     if (body === undefined) return 'skipped';
     const json = JSON.stringify(body);
-    if (json === shown.session.lastJson) return 'skipped';
+    if (json === shown.session.lastJson && !shown.session.uncertain) return 'skipped';
     writing = true;
     const { id, session } = shown;
     // a write that gets no answer is given up after the wait the client gives a read, so that a hung one does not hold the page or the person back for good: it fails as one that did not reach the server, and the retry and the leave guard take over
@@ -312,6 +314,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     writing = false;
     const stillShown = state.investigation.getState().id === id;
     if (result.ok) {
+      session.uncertain = false;
       session.version = result.value.version;
       session.notes = result.value.notes;
       session.lastJson = json;
@@ -350,20 +353,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       return 'failed';
     }
     if (verdict === 'source-changed') {
-      session.refused = true;
-      if (stillShown) {
-        cancel();
-        endFailing();
-        setStatus(IDLE);
-        // the refusal names the source's state when it can, so writes stop before the record is read again
-        const held = state.investigation.getState().record;
-        const changed = 'details' in result.failure ? result.failure.details?.sourceState : undefined;
-        if (held !== null) state.describeInvestigation({ ...held, readOnly: true, writeRefused: true, ...(changed === undefined ? {} : { sourceState: changed }) });
-        void refreshRecord(client, state, id).then(() => releaseGate(true));
-      } else {
-        // the refusal came after another investigation took its place: what the session holds of this one is dropped, so that opening it again reads the record and shows the changed source
-        state.forget(id);
-      }
+      refusedForSourceChange(id, session, result.failure);
       sendDeferred();
       return 'failed';
     }
@@ -400,10 +390,29 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         setStatus({ kind: 'failing', stalled: true });
       }, STALLED_AFTER_MS);
     }
+    if (result.failure.code === 'NETWORK_UNAVAILABLE') session.uncertain = true;
     failureCount += 1;
     setStatus({ kind: 'failing', stalled });
     schedule(retryDelay(result.failure));
     return 'failed';
+  }
+
+  /** A write was refused because the source changed. The investigation is still shown: writes stop, the header and banner say so at once from the refusal, the leave guard lets go and the record is read again. It is not shown (another took its place, or the write was sent as it was left): what the session holds of it is dropped, so that opening it again reads the record and shows the changed source. */
+  function refusedForSourceChange(id: string, session: Session, failure: ApiFailure): void {
+    session.refused = true;
+    if (state.investigation.getState().id !== id) {
+      sessions.delete(id);
+      state.forget(id);
+      return;
+    }
+    cancel();
+    endFailing();
+    setStatus(IDLE);
+    const held = state.investigation.getState().record;
+    const changed = 'details' in failure ? failure.details?.sourceState : undefined;
+    if (held !== null) state.describeInvestigation({ ...held, readOnly: true, writeRefused: true, ...(changed === undefined ? {} : { sourceState: changed }) });
+    releaseGate(true);
+    void refreshRecord(client, state, id);
   }
 
   /** The draft of the investigation that was shown, sent once when another takes its place, since the timer and the page events look at the one shown. A write of the shown one that is still going on is waited for first. A failure leaves it unsaved, and it is written when that investigation is shown again and changes; a conflict is remembered for when it is. */
@@ -422,7 +431,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       } else if (verdictOf(result.failure) === 'conflict') {
         session.conflicted = true;
       } else if (verdictOf(result.failure) === 'source-changed') {
-        state.forget(id);
+        refusedForSourceChange(id, session, result.failure);
       }
     });
   }
@@ -637,7 +646,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     adoptionsOf: (investigationId) => adoptions.get(investigationId) ?? 0,
     adopt(investigationId, session) {
       adoptions.set(investigationId, (adoptions.get(investigationId) ?? 0) + 1);
-      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, lastJson: undefined };
+      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, uncertain: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, lastJson: undefined };
       sessions.set(investigationId, adopted);
       if (state.investigation.getState().id === investigationId && adopted.writable) {
         applyFilters(adopted);

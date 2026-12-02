@@ -5,6 +5,8 @@ import type { ApiFailure } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { AUTOSAVE_DELAY_MS, createDraftSync } from './draft-sync.js';
 import { READ_WAIT_MS } from '../api/read-wait.js';
+import { createBannerController } from '../banner/banner-controller.js';
+import { changeStatus } from '../lifecycle/status-flow.js';
 import { openById } from '../investigations/open-flow.js';
 import { refreshedRecord } from '../lifecycle/refresh-record.js';
 import { elementKey } from '../state/keys.js';
@@ -31,14 +33,18 @@ class FakePage {
   }
 }
 
-function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly firstFails?: boolean; readonly hang?: boolean } = {}) {
+function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly firstFails?: boolean; readonly hang?: boolean; readonly script?: readonly ('ok' | 'net' | 'refuse')[]; readonly holdReread?: boolean } = {}) {
   const state = shownState('open');
   const writes: number[] = [];
   const page = new FakePage();
-  const rereads = vi.fn(async () => ({
+  let releaseReread: (() => void) | undefined;
+  const rereads = vi.fn(async () => {
+    if (options.holdReread === true) await new Promise<void>((resolve) => void (releaseReread = resolve));
+    return {
     ok: true as const,
     value: { investigation: { ...investigationOf('open', 4), sourceState: options.reread ?? sourceState }, draft: { version: 1, layout: { schemaVersion: 1 as const, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1 as const, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basedOnViewId: null }, save: { state: 'unsaved' as const, savedAt: null }, unmapped: { nodes: [], edges: [] } },
-  }));
+    };
+  });
   const signals: (AbortSignal | undefined)[] = [];
   const answer = { ok: false as const, failure: options.detailed === false ? ({ ...refusal(sourceState), details: { reason: 'source-changed' } } as ApiFailure) : refusal(sourceState) };
   let release: (() => void) | undefined;
@@ -47,6 +53,9 @@ function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?
       writes.push(writes.length);
       signals.push(extras?.signal);
       if (options.hang === true) await new Promise<void>(() => undefined);
+      const step = options.script?.[writes.length - 1];
+      if (step === 'net') return { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' } as ApiFailure };
+      if (step === 'ok') return { ok: true as const, value: { version: _version + 1, notes: null, save: { state: 'saved' as const, savedAt: '2026-12-01T10:00:03.000Z' } } };
       if (options.firstFails === true && writes.length === 1) return { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' } as ApiFailure };
       if (options.hold === true) await new Promise<void>((resolve) => void (release = resolve));
       return answer;
@@ -57,7 +66,7 @@ function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?
   sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, writable: true });
   const shown = renderLifecycle(state, overrides, <DraftStatusLine sync={sync} />);
   const move = (x = 1): void => act(() => state.presentation.setPosition(elementKey(ref('demo', 'type-a', 'A')), { x, y: 0 }));
-  return { state, sync, writes, page, move, rereads, banner: shown.banner, release: () => release?.(), signals, client: fakeClient(overrides) };
+  return { state, sync, writes, page, move, rereads, banner: shown.banner, release: () => release?.(), signals, client: fakeClient(overrides), releaseReread: () => releaseReread?.() };
 }
 
 const bannerText = (): string => screen.getByRole('region', { name: 'Request status' }).textContent ?? '';
@@ -200,5 +209,97 @@ describe('a draft write refused because the source changed', () => {
     sync.leaveAnyway();
     await vi.advanceTimersByTimeAsync(0);
     expect(settled).toBe(true);
+  });
+
+  it('takes the refusal at its word while the record is still being read again: the banner and the sentence are there before the answer', async () => {
+    const { state, move, releaseReread } = rig('repointed', { holdReread: true, reread: 'available' });
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(state.investigation.getState().record).toMatchObject({ readOnly: true, sourceState: 'repointed', writeRefused: true });
+    expect(bannerText()).toContain('Your latest changes in this tab were not saved.');
+    releaseReread();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.investigation.getState().record?.writeRefused).toBeUndefined();
+  });
+
+  it('drops the sentence when the real status change answers that the source is available again', async () => {
+    const { state, move, client } = rig('repointed');
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(state.investigation.getState().record?.writeRefused).toBe(true);
+    const reopened = { ...client, changeInvestigationStatus: async () => ({ ok: true as const, value: { investigation: { ...investigationOf('open', 5), sourceState: 'available' as const, closedAt: null, archivedAt: null } } }) };
+    await act(async () => void (await changeStatus({ client: reopened, state, banner: createBannerController() }, 'open')));
+    expect(state.investigation.getState().record).toMatchObject({ readOnly: false, sourceState: 'available' });
+    expect(state.investigation.getState().record?.writeRefused).toBeUndefined();
+  });
+
+  it('sends the edit made after the source came back when another investigation takes its place before the next autosave', async () => {
+    const { state, move, writes } = rig('repointed', { reread: 'available' });
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes).toHaveLength(1);
+    expect(state.investigation.getState().record?.readOnly).toBe(false);
+    move(7);
+    act(() => state.show(other(), []));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveLength(2);
+  });
+
+  it('keeps the canvas and shows the banner when the investigation is shown again before the refusal of the write sent as it was left arrives', async () => {
+    const { state, move, writes, release } = rig('repointed', { hold: true });
+    move(5);
+    act(() => state.show(other(), []));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveLength(1);
+    expect(state.resume(ID, false)).toBeDefined();
+    release();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    expect(state.investigation.getState().id).toBe(ID);
+    expect(state.investigation.getState().record).toMatchObject({ readOnly: true, writeRefused: true });
+    expect(state.presentation.view.getState().positions.get(elementKey(ref('demo', 'type-a', 'A')))).toMatchObject({ x: 5 });
+    expect(writes).toHaveLength(1);
+  });
+
+  it('retires the draft of a forgotten investigation, so that a reopened placeholder layout is never written when the source comes back', async () => {
+    const { state, move, writes, sync, release, client } = rig('repointed', { hold: true });
+    move(5);
+    sync.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    act(() => state.show(other(), []));
+    release();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    await act(async () => void (await openById(client, state, ID, { principalId: 'p1', mask: false })));
+    const record = state.investigation.getState().record;
+    if (record === null) throw new Error('no record');
+    act(() => state.describeInvestigation({ ...record, readOnly: false, sourceState: 'available' }));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('lets the leave guard go at once when the retry from it is refused because the source changed', async () => {
+    const { sync, move, releaseReread } = rig('repointed', { firstFails: true, holdReread: true });
+    move(5);
+    let settled = false;
+    void sync.settle().then(() => void (settled = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sync.leaving.getState()).toBe(true);
+    sync.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(sync.leaving.getState()).toBe(false);
+    releaseReread();
+  });
+
+  it('writes again what the canvas shows after a write got no answer, even when it equals the last answered one', async () => {
+    const { move, writes } = rig('repointed', { script: ['ok', 'net', 'ok'] });
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes).toHaveLength(1);
+    move(6);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes).toHaveLength(2);
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
+    expect(writes.length).toBeGreaterThanOrEqual(3);
   });
 });
