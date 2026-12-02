@@ -66,21 +66,28 @@ describe('the header of an export of a saved investigation', () => {
   });
 
   it('puts the same header lines at the top of both files of a CSV export, as the JSON export of the same view does, with the time of its file name', async () => {
-    suite = await startSuite();
+    // a second passes at every read of the clock, so a file that read it again would carry a later time than the export's
+    const FIRST = Date.parse('2026-11-10T10:15:00.000Z');
+    let reads = 0;
+    suite = await startSuite({ exportClock: () => new Date(FIRST + 1000 * reads++) });
     const { tab, id } = await reopened(suite);
     const shown = tab.state.visibleGraph();
     const json = exportFileSchema.parse(JSON.parse(await (await made(tab, id, 'json', viewRequest(tab, 'json'))).file.blob.text()));
+    expect(json.header.exported).toBe(new Date(FIRST).toISOString());
     const { file } = await made(tab, id, 'csv', viewRequest(tab, 'csv'));
+    const csvAt = new Date(FIRST + 1000);
+    expect(file.filename).toBe(`neburyx-export-${stampOf(csvAt.toISOString())}.zip`);
     const text = unzipped(Buffer.from(await file.blob.arrayBuffer()), ['entities.csv', 'relationships.csv']);
+    const exportedLines: string[] = [];
     for (const [name, body] of Object.entries(text)) {
       expect(body.startsWith('﻿'), `${name} starts with a byte-order mark`).toBe(true);
       const lines = body.slice(1).split('\r\n').slice(0, 5);
       expect(lines.every((line) => /^"# .*"$/.test(line)), `${name} holds one quoted field a line`).toBe(true);
       const [source, exported, scope, coverage, masking] = lines.map((line) => line.slice(3, -1));
       expect([source, scope, coverage, masking], name).toEqual([json.header.lines[0], json.header.lines[2], json.header.lines[3], json.header.lines[4]]);
-      expect(exported, name).toBe(json.header.lines[1]);
-      expect(file.filename, name).toBe(`neburyx-export-${stampOf(json.header.exported)}.zip`);
+      exportedLines.push(exported ?? '');
     }
+    expect(exportedLines, 'both files carry the one time of the export').toEqual([exportedTimeLine(csvAt), exportedTimeLine(csvAt)]);
     const path = zipPath(Buffer.from(await file.blob.arrayBuffer()));
     expect(execFileSync('unzip', ['-Z1', path], { encoding: 'utf8' }).trim().split('\n')).toEqual(['entities.csv', 'relationships.csv']);
     const rows = (text['entities.csv'] ?? '').slice(1).split('\r\n').slice(5, -1);

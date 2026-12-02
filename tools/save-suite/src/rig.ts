@@ -246,6 +246,8 @@ export interface SuiteOptions {
   readonly store?: MemoryAppStore;
   /** What the source answers before the world does; undefined passes the call on. */
   readonly answer?: (call: ExecuteCall) => ExecuteOutcome | undefined;
+  /** The time an export is stamped with; absent, the real clock. */
+  readonly exportClock?: () => Date;
 }
 
 interface BuildOptions {
@@ -253,6 +255,7 @@ interface BuildOptions {
   readonly world?: World;
   readonly store: AppStore;
   readonly answer?: SuiteOptions['answer'];
+  readonly exportClock?: SuiteOptions['exportClock'];
   /** True for a store that keeps the sources of the mapping in a table: the API writes them at every start. */
   readonly syncSources?: boolean;
   /** A source of its own behind the gate, in place of the scripted one: the real adapter on a test database. */
@@ -293,7 +296,7 @@ async function build(options: BuildOptions): Promise<Running> {
     }
     executors.push(executor);
     // the application closes the store it is given; a restart opens the next application over the same store, so the suite closes it itself
-    app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: { ...store, close: () => Promise.resolve() }, mapping, gate, exportFiles, degreeVerdicts: cheapDegrees() });
+    app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: { ...store, close: () => Promise.resolve() }, mapping, gate, exportFiles, degreeVerdicts: cheapDegrees(), ...(options.exportClock === undefined ? {} : { exportClock: options.exportClock }) });
     await app.listen({ port: 0, host: '127.0.0.1' });
     base = `http://127.0.0.1:${portOf(app)}`;
   };

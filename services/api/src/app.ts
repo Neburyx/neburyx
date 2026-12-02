@@ -110,6 +110,8 @@ export interface AppOptions {
   readonly limiter?: RequestLimiter;
   /** Where export files are kept; without it the export routes are not registered. */
   readonly exportFiles?: ExportFileStore | undefined;
+  /** The time an export is stamped with; a test passes its own. */
+  readonly exportClock?: (() => Date) | undefined;
   /** The version of the policy a person's access is under, for an export to be made under and a download to be checked against; Community has none. */
   readonly policyVersion?: ((sourceId: string) => string) | undefined;
   /** The catalog the gate validates against, which the template list describes; absent, the shipped one. */
@@ -682,6 +684,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         // the installed summarizer as the extension routes get it: the seams' own first, then the extension's, then the Community one
         summarizer: () => (seams.caseSummarizer !== undefined && seams.caseSummarizer !== communityCaseSummarizer ? seams.caseSummarizer : (options.extension?.caseSummarizer?.() ?? communityCaseSummarizer)),
         previewOn: options.previewOn === true,
+        ...(options.exportClock === undefined ? {} : { clock: options.exportClock }),
       });
       app.post('/v1/investigations/:id/exports', { bodyLimit: EXPORT_BODY_LIMIT, config: { permission: 'principal' } }, async (request, reply) => {
         const params = profileParamsSchema.safeParse(request.params);
