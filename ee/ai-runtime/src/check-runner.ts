@@ -41,6 +41,11 @@ export interface CheckRunnerOptions {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
+/** A runner that runs every check in place and never starts a worker thread. Only a test uses it: where a check runs is otherwise decided by the clock, and so, on a loaded machine, by the load. */
+export function createInlineCheckRunner(): CheckRunner {
+  return createCheckRunner({ thresholdMs: Number.POSITIVE_INFINITY });
+}
+
 /**
  * Runs a check where its measured time says. The time of the last run of each check is kept for the life of the process and replaced by every run: a check over the threshold runs in a worker thread, and one that measures
  * under it again runs in place again. A worker that fails, does not answer within the time or is cancelled gives a refusal, never a value; a worker is stopped as soon as the result is known.

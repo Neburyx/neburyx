@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ExtensionRefusal, askRunResultSchema, assistantTurnAnswerSchema, type AskPatternOffer, type ElementRefs, type AskRun, type AskRunResult, type AuditEvent, type AuditSink, type ExtensionRequest, type ExtensionRoute, type RecordQueue } from '@neburyx/contracts';
-import { createAuditedModelCall, createCallRecorder, createCheckRunner, type CheckRunner, type ModelProvider } from '@neburyx/ee-ai-runtime';
+import { createAuditedModelCall, createCallRecorder, createInlineCheckRunner, type CheckRunner, type ModelProvider } from '@neburyx/ee-ai-runtime';
 import { createFixtureProvider, replyKey, type FixtureReply, type FixtureReplies } from '../../../ai-runtime/src/testing/fixture.js';
 import { loadAskFolder } from '../folder/load.js';
 import { buildAssistantInstructions } from '../assistant/instructions.js';
@@ -152,7 +152,7 @@ export const offerOf = (id: string, name: string): AskPatternOffer => ({
  * A check runner that keeps every check in place. The real one moves a check to a worker thread once a run measures over its threshold, so on a machine under load the same test would start a thread, and the load alone decided
  * that; the offload has its own tests, with a clock the test moves.
  */
-export const inlineChecks = (): CheckRunner => createCheckRunner({ thresholdMs: Number.POSITIVE_INFINITY });
+export const inlineChecks = (): CheckRunner => createInlineCheckRunner();
 
 export interface RigOptions {
   readonly reply?: FixtureReplies[string];

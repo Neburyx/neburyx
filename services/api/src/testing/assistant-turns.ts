@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { AuditEvent, RecordJob } from '@neburyx/contracts';
-import { createEnterpriseExtension, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore } from '@neburyx/ee-ask';
+import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore } from '@neburyx/ee-ask';
 import { createEventQueue } from '../audit/queue.js';
 import { fileQueryDepsOf } from '../gate/file-query.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -162,7 +162,7 @@ export function typologyFile(): string {
 export async function startAssistantApp(options: AssistantAppOptions) {
   const runStore = createMemoryAssistantRunStore({ epochOf: (investigationId, userId) => threadStore.epochOf(investigationId, userId) });
   const threadStore = createMemoryAssistantThreadStore({ blankRunText: (investigationId, userId) => runStore.blankText(investigationId, userId) });
-  const extension = createEnterpriseExtension({ modelBaseUrl: options.model.baseUrl, assistantRunStore: () => runStore, assistantThreadStore: () => threadStore, assistantPendingStore: () => createMemoryAssistantPendingStore(), ...(options.now === undefined ? {} : { now: options.now }) });
+  const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: options.model.baseUrl, assistantRunStore: () => runStore, assistantThreadStore: () => threadStore, assistantPendingStore: () => createMemoryAssistantPendingStore(), ...(options.now === undefined ? {} : { now: options.now }) });
   const records = options.threads === true ? createEventQueue<RecordJob>({ sinks: [{ name: 'run-records', sink: { record: (job) => job.write() } }], idFields: (job) => job.ids, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 1000 }, logger: { warn: () => undefined } }) : undefined;
   if (records !== undefined) extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
   const env = {

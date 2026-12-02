@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInlineCheckRunner } from '@neburyx/ee-ask';
 import { askRequestBytes, assistantLimits, assistantRunSettings, classify, contextKeys, contextTurns, liveAssistantProvider, loadSource, loopCostRun, loopDefaults, routeMessage, routerRequests, routerTextBytes, routerTextSha256, runSettings, recordingProvider, replayProvider } from '@neburyx/ee-ask/eval';
 import type { AssistantHooks, EvalHooks, ProviderLabel, RecordedAnswer } from '../hooks.js';
 
@@ -44,7 +45,7 @@ export function hooksWith(answer: (question: string, promptId: string) => Record
     contextTurns,
     routerTextBytes: (source) => routerTextBytes(source as never),
     assistantRunSettings,
-    loopCostRun: (source, provider, model, input, steps) => loopCostRun(source as never, provider as never, model, input, steps),
+    loopCostRun: (source, provider, model, input, steps) => loopCostRun(source as never, provider as never, model, input, steps, createInlineCheckRunner()),
     loopDefaults,
     assistantLimits,
     liveAssistantProvider: async () => ({ provider: inner, model: 'fixture-model', effort: 'medium', outputLimit: 4000, label }),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCheckRunner, type HeavyCheck } from './check-runner.js';
+import { createCheckRunner, createInlineCheckRunner, type HeavyCheck } from './check-runner.js';
 
 const WORKER = new URL('./check-worker.ts', import.meta.url);
 const SLOW_MODULE = new URL('./testing/slow-check.mjs', import.meta.url).href;
@@ -148,5 +148,30 @@ describe('a reply check that measures slow', () => {
     expect(await waiter).toEqual({ status: 'refused', reason: 'cancelled' });
     expect((await holder).status).toBe('done');
     expect((await runner.run(check, { ms: 1 }, { timeoutMs: 5000 })).status).toBe('done');
+  });
+});
+
+describe('the default runner and the inline runner', () => {
+  const heavy = (counter: { inline: number }) =>
+    checkOf('heavy', 'slow', ({ ms }) => {
+      counter.inline += 1;
+      const until = performance.now() + 60;
+      while (performance.now() < until);
+      return { echoed: ms };
+    });
+
+  it('moves a check to a worker thread once a run of it measured over the default threshold, with no option given but the worker script', async () => {
+    const counter = { inline: 0 };
+    const runner = createCheckRunner({ workerUrl: WORKER });
+    expect(await runner.run(heavy(counter), { ms: 1 }, { timeoutMs: 5000 })).toEqual({ status: 'done', value: { echoed: 1 } });
+    expect(await runner.run(heavy(counter), { ms: 2 }, { timeoutMs: 5000 })).toEqual({ status: 'done', value: { echoed: 2 } });
+    expect(counter.inline).toBe(1);
+  });
+
+  it('runs every run of a check in place, however long the last one took', async () => {
+    const counter = { inline: 0 };
+    const runner = createInlineCheckRunner();
+    for (const ms of [1, 2, 3]) expect(await runner.run(heavy(counter), { ms }, { timeoutMs: 5000 })).toEqual({ status: 'done', value: { echoed: ms } });
+    expect(counter.inline).toBe(3);
   });
 });

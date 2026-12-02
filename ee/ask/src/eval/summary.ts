@@ -3,7 +3,7 @@ import { loadSummaryInstructions } from '../case-summary/load-instructions.js';
 import { createMemorySummaryRunStore } from '../case-summary/run-store.js';
 import { readSummarySettings, type SummarySettings } from '../case-summary/settings.js';
 import { createCaseSummarizer, type ReplyObservation } from '../case-summary/summarizer.js';
-import { promptRecordOf, type ModelAnswer, type ModelProvider, type ModelRequest } from '@neburyx/ee-ai-runtime';
+import { promptRecordOf, type CheckRunner, type ModelAnswer, type ModelProvider, type ModelRequest } from '@neburyx/ee-ai-runtime';
 import type { CaseSummaryOutcome, SummaryReading } from '@neburyx/contracts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -104,7 +104,7 @@ export interface EvalSummarizer {
 }
 
 /** @public The product's summarizer built for a run of the evaluation command, over a provider the command holds, with the observer the command passes. Its record is kept in memory and its audit events go nowhere. */
-export async function evalSummarizer(options: { readonly provider: ModelProvider; readonly settings: SummarySettings; readonly env: Env; readonly observe: (observation: ReplyObservation) => void; /** The typology text of the source the views are of (the text of its Ask folder's `typologies.md`), as the product holds it for that source; the operator's file named in the environment replaces it. */ readonly typology?: string; readonly shippedDirectory?: string }): Promise<{ readonly ok: true; readonly summarizer: EvalSummarizer } | { readonly ok: false; readonly problems: readonly string[] }> {
+export async function evalSummarizer(options: { readonly provider: ModelProvider; readonly settings: SummarySettings; readonly env: Env; /** Only a test sets this: the runner of the checks. */ readonly checks?: CheckRunner; readonly observe: (observation: ReplyObservation) => void; /** The typology text of the source the views are of (the text of its Ask folder's `typologies.md`), as the product holds it for that source; the operator's file named in the environment replaces it. */ readonly typology?: string; readonly shippedDirectory?: string }): Promise<{ readonly ok: true; readonly summarizer: EvalSummarizer } | { readonly ok: false; readonly problems: readonly string[] }> {
   const loaded = await loadSummaryInstructions({ env: options.env, ...(options.shippedDirectory === undefined ? {} : { shippedDirectory: options.shippedDirectory }) });
   if (!loaded.ok) return { ok: false, problems: loaded.problems };
   const instructions = loaded.instructionsFor(options.typology ?? '');
@@ -120,6 +120,7 @@ export async function evalSummarizer(options: { readonly provider: ModelProvider
     runs: () => store,
     availability: () => ({ available: true }),
     observe: options.observe,
+    ...(options.checks === undefined ? {} : { checks: options.checks }),
   });
   return {
     ok: true,

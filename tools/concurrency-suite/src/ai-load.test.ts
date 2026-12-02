@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import type { CaseSummarizer } from '@neburyx/contracts';
 import { DEFAULT_OFFLOAD_THRESHOLD_MS, judgeSentences, type CheckedText } from '@neburyx/ee-ai-runtime';
-import { createEnterpriseExtension, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore } from '@neburyx/ee-ask';
+import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DEFAULT_AI_SLOT_SHARE } from '../../../services/api/src/seams/ai-share.js';
 import { makeAskFolder, removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
@@ -44,7 +44,7 @@ const INTENTS = { nodeById: { parameters: ['id'], template: 'entity', settings: 
 
 /** The real enterprise extension, configured as an operator would, with a stub summarizer and a stub classifier in place of the model: the reads of an Ask question and of a summary click are the real ones. */
 async function aiLoadOptions(): Promise<RigOptions> {
-  const extension = createEnterpriseExtension();
+  const extension = createEnterpriseExtension({ checks: createInlineCheckRunner() });
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS) }, { sourceIds: ['demo'] });
   if (configured?.ok !== true) throw new Error('the extension of the AI load could not be configured');
   return { extension, caseSummarizer: SUMMARIZER, askClassifier: { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'nodeById', entities: { id: 'H-1' } }) } };
@@ -67,7 +67,7 @@ function assistantModelReply(body: string): string {
 
 /** The same extension with the assistant on, its model a stand-in on the loopback address: a turn makes its two reads through the gate as AI reads, beside the Ask and summary reads. */
 async function assistantLoadOptions(model: ModelStub): Promise<RigOptions> {
-  const extension = createEnterpriseExtension({ modelBaseUrl: model.baseUrl, assistantRunStore: () => createMemoryAssistantRunStore(), assistantThreadStore: () => createMemoryAssistantThreadStore(), assistantPendingStore: () => createMemoryAssistantPendingStore() });
+  const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: model.baseUrl, assistantRunStore: () => createMemoryAssistantRunStore(), assistantThreadStore: () => createMemoryAssistantThreadStore(), assistantPendingStore: () => createMemoryAssistantPendingStore() });
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS), NEBURYX_ASSISTANT_MAX_STEPS: '4' }, { sourceIds: ['demo'], features: { ask: true, summary: true, assistant: true } });
   if (configured?.ok !== true) throw new Error('the extension of the assistant load could not be configured');
   extension.attachAudit?.({ record: () => Promise.resolve() });

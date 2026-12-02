@@ -1,5 +1,5 @@
 import { askRunResultSchema, assistantTurnAnswerSchema, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
-import { createAuditedModelCall, createCheckRunner, type ModelProvider } from '@neburyx/ee-ai-runtime';
+import { createAuditedModelCall, createCheckRunner, type CheckRunner, type ModelProvider } from '@neburyx/ee-ai-runtime';
 import { createAssistantRouter } from '../assistant/router.js';
 import { createAssistantTurnRoute } from '../assistant/turn-route.js';
 import { createViewAnswer } from '../assistant/view-answer.js';
@@ -57,7 +57,7 @@ function viewNodes(refs: { readonly entities: readonly { readonly sourceId: stri
  * Runs one message through the real assistant turn route built as the product builds it, over a stand-in for the capabilities (a fixed result for each intent of the folder and for the view read) and the given provider, with the
  * steps setting at the given number (the router's and the view call's model calls only: the agent turn is measured by the evaluation of the agent, not here). The registry the turn offers is the folder's intents, the built-in templates and the view read, each answered with the fixed result; patterns are not offered. Reads nothing from a source.
  */
-export async function loopCostRun(source: LoadedSource, provider: ModelProvider, model: string, input: LoopCostInput, steps: number): Promise<LoopCostRun> {
+export async function loopCostRun(source: LoadedSource, provider: ModelProvider, model: string, input: LoopCostInput, steps: number, /** Only a test sets this: the runner of the checks. */ checks: CheckRunner = createCheckRunner()): Promise<LoopCostRun> {
   const read = readAssistantSettings({ NEBURYX_ASSISTANT_MAX_STEPS: String(steps) });
   if (!read.ok) throw new Error('the settings of the assistant could not be read');
   const settings = read.settings;
@@ -76,7 +76,6 @@ export async function loopCostRun(source: LoadedSource, provider: ModelProvider,
     },
   };
   const call = createAuditedModelCall({ provider: counting, configuration: { model }, sink: NOTHING });
-  const checks = createCheckRunner();
   const router = createAssistantRouter({ model: call, folder: () => source.folder, instructions: () => prompt.instructions, multiRead: () => settings.maxSteps >= 2, maxInputTokens: () => settings.maxInputTokens, maxCalls: () => settings.maxCalls });
   const viewAnswer = createViewAnswer({ model: call, instructions: () => view.instructionsFor(source.folder.source(source.sourceId)?.typology?.text ?? ''), checks, settings: () => ({ model: settings.model, maxInputTokens: settings.maxInputTokens, maxCalls: settings.maxCalls, timeoutMs: settings.timeoutMs, totalTimeoutMs: settings.totalTimeoutMs }) });
   const route = createAssistantTurnRoute({ router: () => router, totalTimeoutMs: () => settings.totalTimeoutMs, contextTurns: () => settings.contextTurns, viewAnswer: () => viewAnswer, maxMessageWords: () => settings.maxMessageWords, folder: () => source.folder, logger: () => undefined });

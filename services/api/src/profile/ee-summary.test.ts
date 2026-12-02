@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { summaryResponseSchema, type CaseSummarizer, type CaseSummaryInput, type CaseSummaryOutcome } from '@neburyx/contracts';
-import { AuditUnavailableError, buildSummaryInstructions, createAuditedModelCall, createCaseSummarizer, createEnterpriseExtension, createMemorySummaryRunStore, openToken, promptRecordOf, type ModelProvider, type ModelRequest } from '@neburyx/ee-ask';
+import { AuditUnavailableError, buildSummaryInstructions, createAuditedModelCall, createCaseSummarizer, createEnterpriseExtension, createInlineCheckRunner, createMemorySummaryRunStore, openToken, promptRecordOf, type ModelProvider, type ModelRequest } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { el, exportWebRoot, linkRef, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
@@ -24,7 +24,7 @@ async function appOf(options: Options = {}) {
   const rig = await startExportRig({
     ...options,
     ...(options.failAudit === undefined ? {} : { directAudit: true }),
-    extension: createEnterpriseExtension(),
+    extension: createEnterpriseExtension({ checks: createInlineCheckRunner() }),
     ...(options.summarizer === undefined ? {} : { caseSummarizer: options.summarizer }),
     principal: () => ({ role: options.roleNow?.() ?? role, ...(options.principalId === undefined ? {} : { id: options.principalId() }) }),
     ...(options.allowed === undefined ? {} : { deny: () => !options.allowed?.() }),
@@ -358,6 +358,7 @@ describe('POST /v1/summary completed, with the real application, the real gate a
     };
     const model = createAuditedModelCall({ provider, configuration: { model: 'claude-sonnet-5-5' }, sink: { record: async () => undefined } });
     return createCaseSummarizer({
+      checks: createInlineCheckRunner(),
       settings: { model: 'claude-sonnet-5-5', timeoutMs: 60_000, totalTimeoutMs: 180_000, maxCalls: 5, maxElements: 300, maxOutputTokens: 4000, maxInputTokens: 100_000, retentionDays: 30 },
       instructions: buildSummaryInstructions('PROMPT', 'TYPOLOGY'),
       model: () => model,
@@ -569,6 +570,7 @@ describe('POST /v1/summary and its coverage line, through the shown reader of th
     const provider: ModelProvider = { complete: async (request) => (received.push(request), { status: 'ok', text: reply, usage: { kind: 'unknown' }, model: 'm', prompt: promptRecordOf(request) }) };
     const model = createAuditedModelCall({ provider, configuration: { model: 'claude-sonnet-5-5' }, sink: { record: async () => undefined } });
     return createCaseSummarizer({
+      checks: createInlineCheckRunner(),
       settings: { model: 'claude-sonnet-5-5', timeoutMs: 60_000, totalTimeoutMs: 180_000, maxCalls: 5, maxElements: 300, maxOutputTokens: 4000, maxInputTokens: 100_000, retentionDays: 30 },
       instructions: buildSummaryInstructions('PROMPT', 'TYPOLOGY'),
       model: () => model,
@@ -590,6 +592,7 @@ describe('POST /v1/summary and its coverage line, through the shown reader of th
     const sink = { record: async (event: { readonly detail?: unknown }) => void events.push(event) };
     const model = createAuditedModelCall({ provider, configuration: { model: 'claude-sonnet-5-5' }, sink });
     const summarizer = createCaseSummarizer({
+      checks: createInlineCheckRunner(),
       settings: { model: 'claude-sonnet-5-5', timeoutMs: 60_000, totalTimeoutMs: 180_000, maxCalls: 5, maxElements: 300, maxOutputTokens: 4000, maxInputTokens: 100_000, retentionDays: 30 },
       instructions: buildSummaryInstructions('CANARY-INSTRUCTIONS-PROMPT', 'CANARY-INSTRUCTIONS-TYPOLOGY'),
       model: () => model,

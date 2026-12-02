@@ -2,6 +2,7 @@ import {
   buildSummaryInstructions,
   createAuditedModelCall,
   createCaseSummarizer,
+  createInlineCheckRunner,
   createMemorySummaryRunStore,
   promptRecordOf,
   type ModelAnswer,
@@ -87,6 +88,7 @@ export function startRig(options: RigOptions): Rig {
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
   const instructions = options.instructions ?? buildSummaryInstructions(options.prompt ?? 'PROMPT', options.typology ?? 'TYPOLOGY');
   const summarizer = (options.factory ?? createCaseSummarizer)({
+    checks: createInlineCheckRunner(),
     settings,
     instructions,
     model: () => model,

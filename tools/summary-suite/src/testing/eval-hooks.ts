@@ -1,3 +1,4 @@
+import { createInlineCheckRunner } from '@neburyx/ee-ask';
 import { budgetedProvider, evalSummarizer, liveSummaryProvider, scriptedSummaryProvider, summaryRunSettings } from '@neburyx/ee-ask/eval';
 import type { ModelProvider } from '@neburyx/ee-ask';
 import type { EvalHooks } from '../eval/hooks.js';
@@ -8,5 +9,5 @@ export const realHooks: EvalHooks<ModelProvider> = {
   scriptedProvider: (replyFor) => scriptedSummaryProvider(replyFor),
   liveProvider: (env, folder, settings) => liveSummaryProvider(env, folder, settings),
   budgeted: (inner, budget, onRequest) => budgetedProvider(inner, budget, onRequest),
-  summarizer: (options) => evalSummarizer(options),
+  summarizer: (options) => evalSummarizer({ ...options, checks: createInlineCheckRunner() }),
 };

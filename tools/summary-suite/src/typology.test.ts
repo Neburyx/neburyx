@@ -24,7 +24,7 @@ afterAll(() => {
 vi.mock('@neburyx/ee-audit', () => ({ createAuditSink: () => ({ sink: { record: async () => undefined }, close: async () => undefined }) }));
 vi.mock('../../../ee/ask/src/questions/pg-run-store.js', () => ({ createPgRunStore: () => ({ record: async () => undefined, close: async () => undefined }) }));
 
-const { createEnterpriseExtension } = await import('../../../ee/ask/src/index.js');
+const { createEnterpriseExtension, createInlineCheckRunner } = await import('../../../ee/ask/src/index.js');
 
 const view = reading([node('account', 'AC-1', 'AC-1'), node('account', 'AC-2', 'AC-2')]);
 
@@ -80,7 +80,7 @@ describe('a replacement typology file, through the real extension, its own summa
   const GOOD = { text: 'AC-1 is listed.', cites: ['n1'] };
 
   async function summarizeThrough(env: Record<string, string>, stub: ModelStub) {
-    const extension = createEnterpriseExtension({ modelBaseUrl: stub.baseUrl, summaryRunStore: () => createMemorySummaryRunStore() });
+    const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: stub.baseUrl, summaryRunStore: () => createMemorySummaryRunStore() });
     expect(await extension.configure?.({ preview: true }, env, { sourceIds: ['demo'] })).toEqual({ ok: true });
     extension.createAuditSink?.(SINK_CONTEXT);
     const summarizer = defined(extension.caseSummarizer?.(), 'the summarizer of the extension');
