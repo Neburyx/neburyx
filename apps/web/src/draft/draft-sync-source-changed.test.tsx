@@ -282,4 +282,30 @@ describe('a draft write refused because the source changed', () => {
     expect(state.investigation.getState().record?.writeRefused).toBeUndefined();
   });
 
+  it('drops a delayed reread when the investigation was opened again meanwhile, so that it cannot mark the fresh writable one read-only', async () => {
+    const { state, move, sync, releaseReread } = rig('repointed', { holdReread: true });
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(state.investigation.getState().record?.readOnly).toBe(true);
+    sync.adopt(ID, { version: 2, notes: null, basedOnViewId: null, writable: true });
+    const record = state.investigation.getState().record;
+    if (record === null) throw new Error('no record');
+    const { writeRefused: _dropped, ...fresh } = record;
+    act(() => state.describeInvestigation({ ...fresh, readOnly: false, sourceState: 'available' }));
+    releaseReread();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.investigation.getState().record).toMatchObject({ readOnly: false, sourceState: 'available' });
+  });
+
+  it('drops a delayed reread that is older than a status change answered meanwhile, so that it cannot undo a successful Close', async () => {
+    const { state, move, client, releaseReread } = rig('repointed', { holdReread: true });
+    move(5);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    const closed = { ...client, changeInvestigationStatus: async () => ({ ok: true as const, value: { investigation: { ...investigationOf('closed', 5), sourceState: 'repointed' as const, closedAt: '2026-12-01T10:00:00.000Z', archivedAt: null } } }) };
+    await act(async () => void (await changeStatus({ client: closed, state, banner: createBannerController() }, 'closed')));
+    expect(state.investigation.getState().record).toMatchObject({ status: 'closed', version: 5 });
+    releaseReread();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.investigation.getState().record).toMatchObject({ status: 'closed', version: 5 });
+  });
 });
