@@ -190,7 +190,7 @@ function writtenNumbersIn(text: string, assembled: CheckedText): { readonly inde
 }
 
 /** Whether a text occurs in another as a whole: not in the middle of a longer word or identifier. */
-const occursWhole = (text: string, inside: string): boolean => new RegExp(`(?<![\\p{L}\\p{N}_-])${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_-])`, 'u').test(inside);
+const occursWhole = (text: string, inside: string): boolean => inside.includes(text) && new RegExp(`(?<![\\p{L}\\p{N}_-])${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_-])`, 'u').test(inside);
 
 /** The words of a text, lower case; a word joined with underscores (`transferred_to`) is held whole and in its parts, so that the capitals of `TRANSFERRED_TO` are found in the text sent. */
 const words = (text: string): Set<string> => new Set((text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).flatMap((word) => (word.includes('_') ? [word, ...word.split('_').filter((part) => part !== '')] : [word])));
@@ -615,7 +615,7 @@ function readScope(sentence: SummarySentence, assembled: CheckedText, type: stri
   if (types === undefined) return undefined;
   const cited = new Set(sentence.cites);
   // an element's own title may hold the word `read`: what names an element is no mention of a read
-  const unnamed = namesOfElements(assembled).reduce((text, name) => text.replace(new RegExp(`${WB}${ESCAPED(name)}${WE}`, 'giu'), (found) => ' '.repeat(found.length)), sentence.text.normalize('NFC'));
+  const unnamed = blankNames(sentence.text.normalize('NFC'), namesOfElements(assembled), true);
   const spoken = withoutQuoted(unnamed);
   const limited = readLimited(spoken);
   const matching = [...(assembled.readElements ?? [])].flatMap(([read, listed]) => {
@@ -893,6 +893,23 @@ const compareValues = (dataClass: string, first: string, second: string): number
 
 const WB = '(?<![\\p{L}\\p{N}_-])';
 const WE = '(?![\\p{L}\\p{N}_-])';
+
+const ASCII_ONLY = /^[\u0000-\u007f]*$/u;
+
+/**
+ * Whether a name can be in a text, read before a pattern is built for it: a text of thousands of elements has thousands of names, and a pattern built and run for each costs seconds on the first sentence. A name that is not in the text is not blanked. An ignore-case match is read by lower case for a name of ASCII letters only: the only other letters that match one are `ſ` (as `s`) and the Kelvin sign (as `k`, which lower case already gives), and a name of other letters is left to its pattern.
+ */
+function mayHold(text: string, name: string, ignoreCase: boolean): boolean {
+  if (!ignoreCase) return text.includes(name);
+  return !ASCII_ONLY.test(name) || text.toLowerCase().replaceAll('ſ', 's').includes(name.toLowerCase());
+}
+
+/** The text with each name, where it is written as a whole, as spaces of its length. */
+function blankNames(text: string, names: readonly string[], ignoreCase: boolean): string {
+  let out = text;
+  for (const name of names) if (mayHold(out, name, ignoreCase)) out = out.replace(new RegExp(`${WB}${ESCAPED(name)}${WE}`, ignoreCase ? 'giu' : 'gu'), (found) => ' '.repeat(found.length));
+  return out;
+}
 /** The end of a ranking word: a hyphen and more letters (`highest-value`) are still the word. */
 const RWE = '(?![\\p{L}\\p{N}_])';
 /** The words of a ranking, with their direction: language, never a word of a domain. `most` counts only after the words that make it a measure (`the most`, `has most`), never as a quantifier; `at least` and `at most` are neither. */
@@ -960,9 +977,8 @@ const GAP_WORDS = new RegExp(
 
 /** A sentence that says how far apart two things are is not verified: the cited values show an order, and no rule says what a large gap is. */
 function gapClaimsHold(sentence: SummarySentence, assembled: CheckedText): boolean {
-  let text = sentence.text.normalize('NFC');
   // a name is blanked only where it is written as it is: an id of one letter is not the article
-  for (const name of namesOfElements(assembled)) text = text.replace(new RegExp(`${WB}${ESCAPED(name)}${WE}`, 'gu'), (found) => ' '.repeat(found.length));
+  const text = blankNames(sentence.text.normalize('NFC'), namesOfElements(assembled), false);
   return !GAP_WORDS.test(withoutQuoted(text).replace(/\u201c[^\u201d]*\u201d/gu, ' '));
 }
 
@@ -1083,8 +1099,7 @@ function refusesToRank(sentence: SummarySentence, assembled: CheckedText, text: 
 function rankingHolds(sentence: SummarySentence, assembled: CheckedText): boolean {
   const names = namesOfElements(assembled);
   // what names an element is no ranking word and no property: the names are taken out, and what is quoted otherwise stays, since a claimed value may be quoted
-  let text = sentence.text.normalize('NFC');
-  for (const name of names) text = text.replace(new RegExp(`${WB}${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${WE}`, 'giu'), (found) => ' '.repeat(found.length));
+  const text = blankNames(sentence.text.normalize('NFC'), names, true);
   const all = rankingWordsIn(text);
   if (all.length === 0) return true;
   // one ranking is verified at most: a sentence with dozens of ranking words is not read word by word against its rest
@@ -1410,6 +1425,7 @@ function evidenceOf(sentence: SummarySentence, assembled: CheckedText): Evidence
   const entities = [...(assembled.elementTypes ?? [])].flatMap(([key, type]) => (type.startsWith('entity ') ? [key] : []));
   let spoken = text;
   for (const name of namesOfElements(assembled)) {
+    if (!mayHold(spoken, name, true)) continue;
     spoken = spoken.replace(new RegExp(`${WB}${ESCAPED(name)}${WE}`, 'giu'), (found, index: number) => {
       // a name that a cited element and one not cited share is the cited one's
       const holders = entities.filter((key) => namesOfKey(key, assembled).includes(name));

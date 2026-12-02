@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createCheckRunner } from './check-runner.js';
 import { removalNoteOf } from './removed-sentences.js';
 import { judgeSentences, judgeInput, parseJudged, type CheckedText, type JudgeInput, type Judged } from './reply-checks.js';
@@ -218,6 +218,39 @@ describe('the comparison check: the larger is named only from lines that show wh
     expect(kept('Most of the elements are listed.', ['r1', 'r4'])).toBe(true);
     expect(reasonOf('Transaction T-2 has a figure of at most 5000.', ['r2'])).toEqual([]);
     expect(kept('The elements do not show which transaction has the largest figure.', ['r4', 's1'])).toBe(true);
+  });
+
+  it('builds a pattern only for the names a sentence can hold, not one for every element of a text of thousands', () => {
+    const keys = Array.from({ length: 3000 }, (_, index) => `n${index + 10}`);
+    const lines = new Map([...keys.map((key) => [key, `${key}: Unit Zed${key.slice(1)}`] as const), ['s1', 's1: read of lookup: 3000 shown · exact'] as const]);
+    const many: CheckedText = {
+      text: [...lines.values()].join('\n'),
+      keys: new Map([...lines.keys()].map((key) => [key, true])),
+      lines,
+      inexactCounts: [],
+      unknownCountKeys: new Set(),
+      elementTypes: new Map(keys.map((key) => [key, 'entity transaction'])),
+      elementNames: new Map(keys.map((key) => [key, [`Unit Zed${key.slice(1)}`]])),
+      elementEnds: new Map(keys.map((key) => [key, [['transaction', key]]])),
+      readKeys: new Set(['s1']),
+      readElements: new Map([['s1', keys]]),
+      rankedValues: new Map(keys.map((key, index) => [key, [{ key: 'amount', dataClass: 'number', value: String(index) }]])),
+    };
+    const Native = RegExp;
+    let built = 0;
+    const counting = vi.spyOn(globalThis, 'RegExp').mockImplementation(function (pattern: string | RegExp, flags?: string) {
+      built += 1;
+      return new Native(pattern, flags);
+    } as unknown as typeof RegExp);
+    try {
+      for (const text of ['Unit Zed10 and Unit Zed11 are shown.', 'UNIT ZED10 and unit zed11 are shown, café.', 'I cannot identify the largest of the transactions.']) {
+        built = 0;
+        expect(judgeSentences([{ text, cites: text.startsWith('I cannot') ? ['s1'] : ['n10', 'n11'] }], many).rejected.map((each) => each.reason)).toEqual(text.startsWith('UNIT') ? ['name'] : []);
+        expect(built).toBeLessThan(200);
+      }
+    } finally {
+      counting.mockRestore();
+    }
   });
 
   it('counts the same element once whether its title or its id is written, and refuses a ranking when two cited elements share a name', () => {
