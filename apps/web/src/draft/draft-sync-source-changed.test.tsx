@@ -7,7 +7,7 @@ import { AUTOSAVE_DELAY_MS, createDraftSync } from './draft-sync.js';
 import { createBannerController } from '../banner/banner-controller.js';
 import { changeStatus } from '../lifecycle/status-flow.js';
 import { openById } from '../investigations/open-flow.js';
-import { refreshedRecord } from '../lifecycle/refresh-record.js';
+import { refreshedRecord, refreshRecord } from '../lifecycle/refresh-record.js';
 import { elementKey } from '../state/keys.js';
 import { ref } from '../state/test-data.js';
 import { ID, investigationOf, renderLifecycle, shownState } from '../lifecycle/harness.js';
@@ -295,15 +295,17 @@ describe('a draft write refused because the source changed', () => {
     expect(state.investigation.getState().record).toMatchObject({ readOnly: true, sourceState: 'removed' });
   });
 
-  it('drops a delayed reread that is older than a status change answered meanwhile, so that it cannot undo a successful Close', async () => {
-    const { state, move, client, releaseReread } = rig('repointed', { holdReread: true });
+  it('drops a read of the record that began before the refusal and answers after it, so that it cannot re-enable the writes', async () => {
+    const { state, move, client, rereads } = rig('repointed', { reread: 'available' });
+    const resolvers: (() => void)[] = [];
+    const answered = rereads.getMockImplementation() as () => Promise<never>;
+    rereads.mockImplementation((() => new Promise((resolve) => void resolvers.push(() => void answered().then(resolve)))) as never);
     move(5);
+    const early = refreshRecord(client, state, ID);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    const closed = { ...client, changeInvestigationStatus: async () => ({ ok: true as const, value: { investigation: { ...investigationOf('closed', 5), sourceState: 'repointed' as const, closedAt: '2026-12-01T10:00:00.000Z', archivedAt: null } } }) };
-    await act(async () => void (await changeStatus({ client: closed, state, banner: createBannerController() }, 'closed')));
-    expect(state.investigation.getState().record).toMatchObject({ status: 'closed', version: 5 });
-    releaseReread();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(state.investigation.getState().record).toMatchObject({ status: 'closed', version: 5 });
+    expect(state.investigation.getState().record).toMatchObject({ readOnly: true, writeRefused: true });
+    resolvers[0]?.();
+    expect(await early).toBe(false);
+    expect(state.investigation.getState().record).toMatchObject({ readOnly: true, writeRefused: true });
   });
 });
