@@ -29,18 +29,19 @@ class FakePage {
   }
 }
 
-function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly rereadFails?: boolean; readonly holdReread?: boolean } = {}) {
+function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?: boolean; readonly reread?: InvestigationSourceState; readonly hold?: boolean; readonly rereadFails?: boolean; readonly holdReread?: boolean; readonly rereadStatus?: 'open' | 'closed' } = {}) {
   const state = shownState('open');
   const writes: number[] = [];
   const page = new FakePage();
   const rereads = vi.fn(async () => {
     if (options.holdReread === true && refusedOnce) await new Promise<void>((resolve) => void (releaseReread = resolve));
-    return options.rereadFails === true && refusedOnce ? ({ ok: false as const, failure: { code: 'INTERNAL_ERROR', message: 'x', retryable: true, traceId: 'tr-2' } as ApiFailure }) : ({
+    return failing && refusedOnce ? ({ ok: false as const, failure: { code: 'INTERNAL_ERROR', message: 'x', retryable: true, traceId: 'tr-2' } as ApiFailure }) : ({
     ok: true as const,
-    value: { investigation: { ...investigationOf('open', 4), sourceState: options.reread ?? sourceState }, draft: { version: 1, layout: { schemaVersion: 1 as const, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1 as const, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basedOnViewId: null }, save: { state: 'unsaved' as const, savedAt: null }, unmapped: { nodes: [], edges: [] } },
+    value: { investigation: { ...investigationOf(options.rereadStatus ?? 'open', 4), sourceState: options.reread ?? sourceState }, draft: { version: 1, layout: { schemaVersion: 1 as const, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1 as const, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basedOnViewId: null }, save: { state: 'unsaved' as const, savedAt: null }, unmapped: { nodes: [], edges: [] } },
   });
   });
   let refusedOnce = false;
+  let failing = options.rereadFails === true;
   let releaseReread: (() => void) | undefined;
   const answer = { ok: false as const, failure: options.detailed === false ? ({ ...refusal(sourceState), details: { reason: 'source-changed' } } as ApiFailure) : refusal(sourceState) };
   let release: (() => void) | undefined;
@@ -57,7 +58,7 @@ function rig(sourceState: 'repointed' | 'removed', options: { readonly detailed?
   sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, writable: true });
   const shown = renderLifecycle(state, overrides, <DraftStatusLine sync={sync} />);
   const move = (x = 1): void => act(() => state.presentation.setPosition(elementKey(ref('demo', 'type-a', 'A')), { x, y: 0 }));
-  return { state, sync, writes, page, move, rereads, banner: shown.banner, release: () => release?.(), releaseReread: () => releaseReread?.() };
+  return { state, sync, writes, page, move, rereads, banner: shown.banner, release: () => release?.(), releaseReread: () => releaseReread?.(), recover: () => void (failing = false) };
 }
 
 const bannerText = (): string => screen.getByRole('region', { name: 'Request status' }).textContent ?? '';
@@ -211,6 +212,35 @@ describe('a draft write refused because the source changed', () => {
     expect(settled).toBe(false);
     releaseReread();
     await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(sync.leaving.getState()).toBe(false);
+  });
+
+  it('lets a waiting guard go when the record comes back available but closed, with nothing left to write', async () => {
+    const { sync, move, releaseReread } = await lateRefusal({ holdReread: true, reread: 'available', rereadStatus: 'closed' });
+    move(9);
+    let settled = false;
+    void sync.settle().then(() => void (settled = true));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    expect(sync.leaving.getState()).toBe(true);
+    releaseReread();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(sync.leaving.getState()).toBe(false);
+  });
+
+  it('asks the server again when Save again is pressed at a guard that a failed read left waiting', async () => {
+    const { sync, move, recover, rereads } = await lateRefusal({ rereadFails: true });
+    move(9);
+    let settled = false;
+    void sync.settle().then(() => void (settled = true));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 4);
+    expect(sync.leaving.getState()).toBe(true);
+    const before = rereads.mock.calls.length;
+    recover();
+    sync.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rereads.mock.calls.length).toBe(before + 1);
     expect(settled).toBe(true);
     expect(sync.leaving.getState()).toBe(false);
   });

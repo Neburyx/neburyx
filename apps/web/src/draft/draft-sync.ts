@@ -449,7 +449,11 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       } else if (refusedWrites.get(id) === false) {
         refusedWrites.delete(id);
         onChange();
-        if (gate !== undefined) void write();
+        // a record that came back closed or archived has nothing to write, so a guard that waits is let go
+        if (gate !== undefined) {
+          if (isDirty()) void write();
+          else releaseGate(true);
+        }
       }
     });
   }
@@ -737,7 +741,12 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     retry() {
       const { kind } = status.getState();
       if (kind !== 'rejected' && kind !== 'failing') {
-        if (gate !== undefined) flush();
+        const { id } = state.investigation.getState();
+        // a guard that waits on a refused write has no write to retry: the server is asked again, whatever the cooldown of an earlier failed read
+        if (gate !== undefined && id !== null && refusedWrites.has(id)) {
+          rechecking.delete(id);
+          recheckRefused(id);
+        } else if (gate !== undefined) flush();
         return;
       }
       if (kind === 'rejected') {
