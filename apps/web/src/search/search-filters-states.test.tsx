@@ -83,11 +83,15 @@ describe('what the page says when no group has a row, in order of precedence', (
   });
 });
 
+// The first render of the app in this file takes about 200 ms alone, and more than the 1 s default of a find when the whole workspace's tests run in parallel.
+// 4 s gives a loaded machine about 20 times that and stays inside the test's own 5 s.
+const RENDERED = { timeout: 4_000 };
+
 describe('the page with those messages', () => {
   const render = async (result: SearchResult, address = '') => {
     const kit = searchKit(['demo'], async () => ({ ok: true, value: result }), { types: TYPES });
     renderApp(searchAt('demo', 'AC', address), kit.client);
-    await screen.findByRole('complementary', { name: 'Filters' });
+    await screen.findByRole('complementary', { name: 'Filters' }, RENDERED);
     return kit;
   };
 
