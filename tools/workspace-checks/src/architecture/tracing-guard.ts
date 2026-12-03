@@ -26,15 +26,34 @@ interface Load {
 
 const literal = (node: ts.Node | undefined): string | undefined => (node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : undefined);
 
+/** A call that loads a module: `import()`, `require()`, or a call of a function made by `createRequire`, whether the call is written on it or through a name it was assigned to. */
+function isLoaderCall(callee: ts.Expression, requires: ReadonlySet<string>): boolean {
+  if (callee.kind === ts.SyntaxKind.ImportKeyword) return true;
+  if (ts.isIdentifier(callee)) return callee.text === 'require' || requires.has(callee.text);
+  return ts.isCallExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'createRequire';
+}
+
+/** The names a `createRequire` call is assigned to. */
+function requireNames(file: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer !== undefined && ts.isCallExpression(node.initializer) && ts.isIdentifier(node.initializer.expression) && node.initializer.expression.text === 'createRequire') names.add(node.name.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return names;
+}
+
 /** What a file loads at run time: type-only imports and re-exports load nothing. */
 function loadsOf(file: ts.SourceFile): Load[] {
   const loads: Load[] = [];
+  const requires = requireNames(file);
   const at = (node: ts.Node): number => file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly !== true) loads.push({ specifier: literal(node.moduleSpecifier) ?? '', line: at(node), kind: 'static' });
     else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined && !node.isTypeOnly) loads.push({ specifier: literal(node.moduleSpecifier) ?? '', line: at(node), kind: 'static' });
     else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) loads.push({ specifier: literal(node.moduleReference.expression) ?? '', line: at(node), kind: 'static' });
-    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
+    else if (ts.isCallExpression(node) && isLoaderCall(node.expression, requires)) {
       const specifier = literal(node.arguments[0]);
       loads.push({ specifier: specifier ?? '', line: at(node), kind: specifier === undefined ? 'computed' : 'dynamic' });
     }

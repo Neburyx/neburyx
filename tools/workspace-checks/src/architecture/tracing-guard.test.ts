@@ -56,8 +56,14 @@ describe('the guard that keeps the assistant from tracing', () => {
   it.each([
     ['a dynamic import', "import './tracing-guard-load.js';\nconst agents = await import('deepagents');"],
     ['a require', "import './tracing-guard-load.js';\nconst agents = require('langchain');"],
+    ['a call of createRequire written out', "import './tracing-guard-load.js';\nconst agents = createRequire(import.meta.url)('langsmith');"],
+    ['a call of a name made by createRequire', "import './tracing-guard-load.js';\nconst load = createRequire(import.meta.url);\nconst agents = load('langchain');"],
   ])('fails on %s of the stack, which no order guards', (_name, text) => {
     expect(reasons([...CLEAN, file('late.ts', text)])).toEqual([expect.stringContaining('only by a static import')]);
+  });
+
+  it('fails on a createRequire load outside the package too', () => {
+    expect(checkTracingGuard([...CLEAN, { path: 'services/api/src/z.ts', text: "const load = createRequire(import.meta.url);\nload('@langchain/core');" }]).map((violation) => violation.file)).toEqual(['services/api/src/z.ts']);
   });
 
   it('fails on a load whose module is computed', () => {

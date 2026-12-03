@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage } from 'node:http';
+import { INVALID_SPAN_CONTEXT, trace } from '@opentelemetry/api';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
@@ -86,16 +87,29 @@ describe('the chat models', () => {
     expect(events).toHaveLength(1);
   });
 
-  it('writes no debug log, though the SDKs are told to log (their environment variables)', async () => {
+  it('writes no debug log and makes no trace span, though the SDKs are told to (their environment variables)', async () => {
     const written = ['debug', 'info', 'log', 'warn', 'error'].map((level) => vi.spyOn(console, level as 'log').mockImplementation(() => undefined));
     vi.stubEnv('ANTHROPIC_LOG', 'debug');
     vi.stubEnv('OPENAI_LOG', 'debug');
+    vi.stubEnv('ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE', 'content');
+    let spans = 0;
+    const span = trace.wrapSpanContext(INVALID_SPAN_CONTEXT);
+    const tracer = {
+      startSpan: () => (spans++, span),
+      startActiveSpan: (...args: unknown[]) => {
+        spans++;
+        return (args[args.length - 1] as (given: typeof span) => unknown)(span);
+      },
+    };
+    trace.setGlobalTracerProvider({ getTracer: () => tracer as never });
     try {
       const anthropic = await createAnthropicChatModel({ configuration: configuration(false), env: { THE_KEY: 'k-1' }, baseUrl, hook: hookOf([]) });
       await anthropic?.invoke([new HumanMessage('SENTINEL-QUESTION')]);
       await createOpenAiCompatibleChatModel({ model: 'local-model', baseUrl, limits: { timeoutMs: 5000, maxTokens: 50 }, hook: hookOf([]) }).invoke([new HumanMessage('SENTINEL-QUESTION')]);
       expect(written.flatMap((spy) => spy.mock.calls)).toEqual([]);
+      expect(spans).toBe(0);
     } finally {
+      trace.disable();
       vi.unstubAllEnvs();
       vi.restoreAllMocks();
     }
