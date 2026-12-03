@@ -127,6 +127,21 @@ describe('the check input built by the library from the assembled text', () => {
     ]);
   });
 
+  it('gives the verdicts the product gave for a ranking, a sameness and a possessive over a valid and an invalid date', () => {
+    const built = checkedTextOf(whole, INSTRUCTIONS);
+    const sentences = [
+      { text: 'Ana Silva has the earliest opened of the three.', cites: ['n1', 'n2', 'n3'] },
+      { text: 'Cy Park has the latest opened of the three.', cites: ['n1', 'n2', 'n3'] },
+      { text: 'Bo Chen and Cy Park have the same opened.', cites: ['n2', 'n3'] },
+      { text: 'Ana Silva and Cy Park have the same opened.', cites: ['n1', 'n3'] },
+      { text: "Bo Chen's opened is 2026-02-31.", cites: ['n2'] },
+      { text: "Ana Silva's opened is 2026-01-05.", cites: ['n1'] },
+    ];
+    const judged = judgeSentences(sentences, built);
+    expect(judged.kept.map((sentence) => sentence.text)).toEqual(["Bo Chen's opened is 2026-02-31.", "Ana Silva's opened is 2026-01-05."]);
+    expect(judged.rejected).toEqual(sentences.slice(0, 4).map((sentence) => ({ text: sentence.text, reason: 'comparison' })));
+  });
+
   it('carries a sent value that cannot be ordered as it was sent, which the library keeps by its key and class', () => {
     const only = assembleText(reading([node('W-4', 'Dee Wu', [prop('amountDue', '1,5', 'number'), prop('opened', '2026-02-30', 'date')]), node('W-5', 'Eli Ng', [prop('amountDue', 3, 'number')])]));
     const built = checkedTextOf(only);
@@ -180,6 +195,21 @@ const thrownBy = (run: () => unknown): unknown => {
   return undefined;
 };
 
+describe('where the title comes from', () => {
+  it('is the display title the assembly marked, even when empty, beside a mapped property of the same key', () => {
+    const assembled = assembleText(reading([node('W-12', '', [prop('(title)', 'x', 'text')])]));
+    const built = checkedTextOf(assembled);
+    expect(built.elementValues?.get('n1')).toEqual(assembled.sentValues?.get('n1'));
+  });
+
+  it('is no title when the assembly marked none, even if a mapped property has the title as its value', () => {
+    const assembled = assembleText(reading([node('W-13', 'Ana Silva', [])]));
+    const unmarked: AssembledText = { ...assembled, sentValues: new Map([['n1', [{ key: '(title)', text: 'Ana Silva', masked: false }]]]), titledKeys: new Set() };
+    expect(checkedTextOf(unmarked).elementValues?.get('n1')).toEqual([{ key: '(title)', text: 'Ana Silva', masked: false }]);
+    expect(checkedTextOf({ ...unmarked, titledKeys: new Set(['n1']) }).elementValues?.get('n1')).toEqual([{ key: '(title)', text: 'Ana Silva', masked: false }]);
+  });
+});
+
 describe('evidence the library refuses', () => {
   it('refuses two values for one key of an element, with the problem, the key and the place and no value', () => {
     const twice = assembleText(reading([node('W-6', 'Fay Li', [prop('tier', 'gold-SENTINEL', 'text'), prop('tier', 'silver', 'text')])]));
@@ -226,7 +256,7 @@ describe('a masked value in a turn of the Assistant', () => {
   });
 
   it.each([
-    ['a ranking', `${title('A-1')} has the largest amountDue, ${REAL.amount}.`],
+    ['a ranking', `${title('A-1')} has the largest amountDue.`],
     ['a statement of sameness', `${title('A-1')} and ${title('A-2')} have the same tier.`],
   ])('keeps %s over the same values when they are not masked, so that the masking alone removes it', async (_what, text) => {
     const { given, checked, model } = await turn(false, [claim(text)]);

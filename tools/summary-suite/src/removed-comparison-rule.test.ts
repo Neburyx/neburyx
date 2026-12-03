@@ -1,7 +1,7 @@
 import type { SummarySentence } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
-import { mutatedChecks, type Mutation } from './mutants.js';
+import { controlOf, mutatedChecks, type Mutation } from './mutants.js';
 
 const LINES: Record<string, string> = {
   r1: 'r1: transaction: Transaction T-1 | figure: 4200; lane: "online"',
@@ -40,6 +40,8 @@ describe('a rule taken out of the product\'s own checks leaves a sentence that t
   for (const { name, mutation, breaking } of CASES) {
     it(`removes ${name} with the product as it is, and keeps it once the product no longer tests ${mutation.name}`, async () => {
       expect(judgeSentences([breaking], TEXT).kept).toEqual([]);
+      const control = (await mutatedChecks(controlOf(mutation)))['judgeSentences'] as Judge;
+      expect(control([breaking], TEXT).kept).toEqual([]);
       const mutant = await mutatedChecks(mutation);
       const judge = mutant['judgeSentences'] as Judge;
       expect(judge([breaking], TEXT).kept).toHaveLength(1);
@@ -51,7 +53,10 @@ describe('a rule taken out of the product\'s own checks leaves a sentence that t
     const more: CheckedText = { ...TEXT, lines, text: [...lines.values()].join('\n'), keys: new Map<string, unknown>([...lines.keys()].map((key) => [key, true])), elementTypes: new Map([...(TEXT.elementTypes ?? []), ['r8', 'entity account'], ['r9', 'entity account']]), propertyKeys: new Map([...(TEXT.propertyKeys ?? []), ['r8', ['status']], ['r9', ['status']]]) };
     const sentence: SummarySentence = { text: 'Account A-1 sent the larger, with a figure of 5000.', cites: ['r2', 's1', 'r8'] };
     expect(judgeSentences([sentence], more).kept).toHaveLength(1);
-    const mutant = (await mutatedChecks({ name: 'the compared types', from: 'first === undefined || !compared.has(type)', to: 'first === undefined' }))['judgeSentences'] as Judge;
+    const comparedTypes: Mutation = { name: 'the compared types', from: 'first === undefined || !compared.has(type)', to: 'first === undefined' };
+    const control = (await mutatedChecks(controlOf(comparedTypes)))['judgeSentences'] as Judge;
+    expect(control([sentence], more).kept).toHaveLength(1);
+    const mutant = (await mutatedChecks(comparedTypes))['judgeSentences'] as Judge;
     expect(mutant([sentence], more).kept).toEqual([]);
   });
 
@@ -60,6 +65,8 @@ describe('a rule taken out of the product\'s own checks leaves a sentence that t
     const good: SummarySentence[] = [{ text: 'Transaction T-2 is the larger, with a figure of 5000.', cites: ['r1', 'r2'] }, { text: 'Transaction T-2 is the larger, with a figure of 5000.', cites: ['r2', 's1'] }];
     expect(judgeSentences(good, TEXT).kept).toHaveLength(2);
     expect(mutant(good, TEXT).kept).toHaveLength(2);
+    const control = (await mutatedChecks(controlOf({ name: 'the comparison rule', from: '|| !comparisonHolds(sentence, assembled)', to: '' })))['judgeSentences'] as Judge;
+    expect(control(good, TEXT).kept).toHaveLength(2);
   });
 });
 
@@ -69,7 +76,10 @@ describe('the rule that a key of a property written with a capital inside is a n
     const text: CheckedText = { text: line, keys: new Map<string, unknown>([['n1', true]]), lines: new Map([['n1', line]]), inexactCounts: [], unknownCountKeys: new Set() };
     const good: SummarySentence = { text: 'Transaction T-1 shows paidValue 20.83.', cites: ['n1'] };
     expect(judgeSentences([good], text).kept).toHaveLength(1);
-    const mutant = (await mutatedChecks({ name: 'the key of a property as a name', from: '(/\\p{Ll}\\p{Lu}/u.test(token) && sentTokens.has(token))', to: 'false' }))['judgeSentences'] as Judge;
+    const asName: Mutation = { name: 'the key of a property as a name', from: '(/\\p{Ll}\\p{Lu}/u.test(token) && sentTokens.has(token))', to: 'false' };
+    const control = (await mutatedChecks(controlOf(asName)))['judgeSentences'] as Judge;
+    expect(control([good], text).kept).toHaveLength(1);
+    const mutant = (await mutatedChecks(asName))['judgeSentences'] as Judge;
     expect(mutant([good], text).kept).toEqual([]);
   });
 });

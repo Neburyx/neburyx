@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { pluralOf } from '@neburyx/contracts';
 import { createCheckRunner, removalNoteOf } from '@neburyx-kit/grounded-answers';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -119,7 +120,10 @@ describe('a table checked in a turn of the Assistant', () => {
   const table = (columns: string[], ...rows: { cells: string[]; cites: string[] }[]) => [{ kind: 'table', columns, rows }];
   const TABLE_ROUTE = '{"route":"view","form":"table"}';
   const turn = (answers: readonly (readonly unknown[])[], over: Omit<AnswerTurnOptions, 'answers' | 'route'> = {}) => answerTurn({ ...over, answers, route: TABLE_ROUTE, rig: { viewNodes: nodes, ...over.rig } });
-  const shownRows = (given: unknown): unknown => (given as { blocks: { table: { rows: { cells: string[] }[] } }[] }).blocks[0]?.table.rows.map((row) => row.cells[0]);
+  const shownRows = (given: unknown): (string | undefined)[] => {
+    const parsed = z.object({ blocks: z.array(z.object({ table: z.object({ rows: z.array(z.object({ cells: z.array(z.string()) })) }) })) }).parse(given);
+    return parsed.blocks[0]?.table.rows.map((row) => row.cells[0]) ?? [];
+  };
 
   it('removes the row whose cell holds a number its line does not hold, keeps the supported row, and tells the model why', async () => {
     const unsupported = { cells: [`${title('A-2')} 7311`], cites: ['n2'] };

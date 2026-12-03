@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
 import { assembleText } from '../../../ee/ask/src/case-summary/assemble.js';
 import { checkedTextOf } from '../../../ee/ask/src/case-summary/judge.js';
-import { mutatedChecks, type Mutation } from './mutants.js';
+import { controlOf, mutatedChecks, type Mutation } from './mutants.js';
 import { edge, node, reading } from './view.js';
 
 type Judge = (sentences: readonly { text: string; cites: readonly string[] }[], text: CheckedText) => { readonly kept: readonly unknown[] };
@@ -28,6 +28,9 @@ describe.each([
   it('keeps the owner the cited link joins, and removes another named in its place, which the rule alone catches', async () => {
     expect(kept('Gamma Partners')).toBe(true);
     expect(kept('Delta Traders')).toBe(false);
+    const control = (await mutatedChecks(controlOf(NO_RULE)))['judgeSentences'] as Judge;
+    expect(control([said('Gamma Partners')], text).kept).toHaveLength(1);
+    expect(control([said('Delta Traders')], text).kept).toHaveLength(0);
     const judge = (await mutatedChecks(NO_RULE))['judgeSentences'] as Judge;
     expect(judge([said('Delta Traders')], text).kept).toHaveLength(1);
   });

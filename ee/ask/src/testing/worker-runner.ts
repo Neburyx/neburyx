@@ -46,7 +46,7 @@ export function stopWorkerWatches(): void {
 }
 
 /** Records every worker thread the process starts from now until `stop`. */
-export function watchWorkers(): WorkerWatch {
+export function watchWorkers(release: () => void = () => undefined): WorkerWatch {
   const observed: ObservedWorker[] = [];
   const onCreated = (message: unknown): void => {
     if (typeof message !== 'object' || message === null || !('worker' in message)) return;
@@ -59,7 +59,11 @@ export function watchWorkers(): WorkerWatch {
     });
   };
   subscribe(WORKER_CREATED_CHANNEL, onCreated);
-  const watch: WorkerWatch = { observed, stop: () => void unsubscribe(WORKER_CREATED_CHANNEL, onCreated) };
+  const watch: WorkerWatch = { observed, stop: () => {
+      unsubscribe(WORKER_CREATED_CHANNEL, onCreated);
+      release();
+    },
+  };
   watches.push(watch);
   return watch;
 }
@@ -88,7 +92,7 @@ export async function workerRunner<Input, Output>(primer: { readonly check: Heav
   const started = new Promise<void>((resolve) => {
     channel.onmessage = () => resolve();
   });
-  const workers = watchWorkers();
+  const workers = watchWorkers(() => channel.close());
   const replacementOf = (call: number): Replacement | undefined => (typeof replace === 'function' ? replace(call) : replace);
   return {
     inline: () => inline,

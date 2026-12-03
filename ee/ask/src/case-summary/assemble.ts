@@ -42,6 +42,8 @@ export interface AssembledText {
   readonly rankedValues?: ReadonlyMap<string, readonly RankedProperty[]>;
   /** The key and the text of every value sent for each element, cited or not, as structured pairs (the title under `SENSITIVE_TITLE_KEY`): what a classifier of a stored answer reads, so that it parses no line. */
   readonly sentValues?: ReadonlyMap<string, readonly SentValue[]>;
+  /** The keys of the elements whose first sent value is their display title, held under `SENSITIVE_TITLE_KEY`: a property of that name is a property and is no title. */
+  readonly titledKeys?: ReadonlySet<string>;
 }
 
 /** One value sent to the model: the key of its property, its text as the line holds it, and whether the gate had masked it (a masked text is the mask, not the value). */
@@ -147,6 +149,7 @@ export function assembleText(reading: SummaryReading): AssembledText {
   const rankedValues = new Map<string, readonly RankedProperty[]>();
   const relationshipEnds = new Map<string, readonly (readonly [string, string])[]>();
   const sentValues = new Map<string, readonly SentValue[]>();
+  const titledKeys = new Set<string>();
   const nodes = [...reading.nodes].sort((a, b) => canonicalText(a.ref).localeCompare(canonicalText(b.ref)));
   const edges = [...reading.edges].sort((a, b) => canonicalText(a.ref).localeCompare(canonicalText(b.ref)));
   const nodeKeys = new Map<string, string>();
@@ -160,6 +163,7 @@ export function assembleText(reading: SummaryReading): AssembledText {
     propertyKeys.set(key, valueKeysOf(node.properties));
     rankedValues.set(key, rankedOf(node.properties));
     sentValues.set(key, sentValuesOf(node.properties, node.display.title));
+    titledKeys.add(key);
     const line = `${key} | ${JSON.stringify(node.display.type)} | title: ${JSON.stringify(node.display.title)} | id: ${JSON.stringify(node.ref.stableId)}${properties.text === '' ? '' : ` | ${properties.text}`}`;
     lines.set(key, line);
     out.push(line);
@@ -184,5 +188,5 @@ export function assembleText(reading: SummaryReading): AssembledText {
   });
   if (edges.length === 0) out.push('(none)');
   if (reading.unresolved > 0) out.push(`${reading.unresolved} references could not be read.`);
-  return { text: out.join('\n'), keys, lines, inexactCounts, unknownCountKeys, carriesPropertyValues, propertyKeys, relationshipEnds, rankedValues, sentValues };
+  return { text: out.join('\n'), keys, lines, inexactCounts, unknownCountKeys, carriesPropertyValues, propertyKeys, relationshipEnds, rankedValues, sentValues, titledKeys };
 }

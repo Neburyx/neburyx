@@ -187,9 +187,11 @@ describe.skipIf(CALIBRATING)('the check runner the extension makes for itself, u
   it('runs the check of the first turn in place and sends the checks of the later turns to the installed worker script and judge module, each of which answers and ends, while every turn is answered with its citation', async () => {
     const model = await startModelStub(readingModel(1));
     const watch = watchWorkers();
-    const stopClock = tickingClock(DEFAULT_OFFLOAD_THRESHOLD_MS * 2);
-    const rig = await startRig({ ...(await assistantLoadOptions(model, 'packaged')), summary: true });
+    let stopClock: (() => void) | undefined;
+    let rig: Awaited<ReturnType<typeof startRig>> | undefined;
     try {
+      stopClock = tickingClock(DEFAULT_OFFLOAD_THRESHOLD_MS * 2);
+      rig = await startRig({ ...(await assistantLoadOptions(model, 'packaged')), summary: true });
       const answers: Awaited<ReturnType<typeof rig.http>>[] = [];
       const startedWorkers: number[] = [];
       for (let turn = 0; turn < TURNS; turn += 1) {
@@ -206,9 +208,9 @@ describe.skipIf(CALIBRATING)('the check runner the extension makes for itself, u
         expect(answer.body).toMatchObject({ status: 'answered', citations: [{ key: 'r1' }] });
       }
     } finally {
-      stopClock();
+      stopClock?.();
       watch.stop();
-      await rig.close();
+      await rig?.close();
       await model.close();
     }
   });

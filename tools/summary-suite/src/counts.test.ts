@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { caseOf, keyMapOf, loadCases, readingOf } from './cases.js';
 import { countRuleBroken, numbersUnsupported, SuiteCheckFailed } from './checks.js';
-import { mutatedChecks, type Mutation } from './mutants.js';
+import { controlOf, mutatedChecks, type Mutation } from './mutants.js';
 import { replyOf, startRig } from './testing/rig.js';
 import { expectClean, twinsOf, viewOf, type Evidence } from './rules.js';
 import { node, reading } from './view.js';
@@ -45,6 +45,7 @@ describe('a count of the cited elements in the case summary, with the product\'s
     const whole = await summarize(undefined, wrong, evidence);
     expect(whole.kept).toEqual([]);
     expect(whole.outcome.status).toBe('unsupported');
+    expect((await summarize(controlOf(NO_ARITHMETIC_TEST), wrong, evidence)).kept).toEqual([]);
     const weakened = await summarize(NO_ARITHMETIC_TEST, wrong, evidence);
     expect(weakened.kept).toEqual([wrong]);
     expect(() => expectClean(weakened.kept, weakened.sent, labelled.invented_names)).toThrow(SuiteCheckFailed);
@@ -55,6 +56,7 @@ describe('a count of the cited elements in the case summary, with the product\'s
     const { type, keys } = twinsOf(labelled, evidence);
     const bounded: SummarySentence = { text: `${lead} ${keys.length} ${type.toLowerCase().replaceAll('_', ' ')}s are listed.`, cites: [...keys] };
     expect((await summarize(undefined, bounded, evidence)).kept).toEqual([]);
+    expect((await summarize(controlOf(NO_POPULATION_TEST), bounded, evidence)).kept).toEqual([]);
     const weakened = await summarize(NO_POPULATION_TEST, bounded, evidence);
     expect(weakened.kept).toEqual([bounded]);
     expect(() => expectClean(weakened.kept, weakened.sent, labelled.invented_names)).toThrow(SuiteCheckFailed);

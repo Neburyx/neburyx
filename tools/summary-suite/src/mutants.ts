@@ -76,6 +76,9 @@ export async function mutatedChecks(mutation: Mutation): Promise<Record<string, 
   }
 }
 
+/** The mutation that puts the text back as it was: the control that runs through the same copy and site validation. */
+export const controlOf = (mutation: Mutation): Mutation => ({ ...mutation, to: mutation.from });
+
 /** The same copy with nothing changed: the control that shows a failure of a changed copy is the change's. */
 export async function unchangedChecks(): Promise<Record<string, unknown>> {
   const directory = mkdtempSync(join(tmpdir(), 'nbx-mutant-'));

@@ -54,12 +54,12 @@ function evidenceRefOf(ref: EdgeRef): HostElement['ref'] {
 }
 
 /** The properties of an element as the library states them: the value as its line sent it, a masked one as its mask, a property that is not shown as unavailable, each with the class the gate returned. */
-function propertiesOfElement(assembled: AssembledText, key: string, sentTitle: string | undefined): { readonly values: readonly HostSentValue[]; readonly ranked: readonly HostRankedProperty[]; readonly title?: string } {
+function propertiesOfElement(assembled: AssembledText, key: string): { readonly values: readonly HostSentValue[]; readonly ranked: readonly HostRankedProperty[]; readonly title?: string } {
   const sent = assembled.sentValues?.get(key) ?? [];
   const classOf = new Map((assembled.rankedValues?.get(key) ?? []).map((property) => [property.key, property.dataClass] as const));
   const [first, ...rest] = sent;
-  const holdsTitle = first !== undefined && first.key === SENSITIVE_TITLE_KEY && !first.masked && sentTitle !== undefined && first.text === sentTitle;
-  const title = holdsTitle ? sentTitle : undefined;
+  const holdsTitle = assembled.titledKeys?.has(key) === true && first !== undefined && first.key === SENSITIVE_TITLE_KEY;
+  const title = holdsTitle ? first.text : undefined;
   const values = (holdsTitle ? rest : sent).map((value): HostSentValue => ({ key: value.key, text: value.text, masked: value.masked, dataClass: classOf.get(value.key) ?? 'text' }));
   const ranked = (assembled.rankedValues?.get(key) ?? []).map((property): HostRankedProperty => {
     const shown = values.find((value) => value.key === property.key);
@@ -76,7 +76,7 @@ function propertiesOfElement(assembled: AssembledText, key: string, sentTitle: s
 export function checkedTextOf(assembled: AssembledText, instructions?: string): CheckedText {
   const elements = [...assembled.keys].map(([key, held]): HostElement => {
     const line = assembled.lines.get(key) ?? '';
-    const properties = propertiesOfElement(assembled, key, titleSentOf(held, line));
+    const properties = propertiesOfElement(assembled, key);
     const names = namesSentOf(held, line);
     const type = held.kind === 'entity' ? held.ref.entityType : 'aggregate' in held.ref ? held.ref.aggregate.type : 'derived' in held.ref ? held.ref.derived.ruleId : held.ref.type;
     const ends = held.kind === 'entity' ? undefined : (assembled.relationshipEnds?.get(key) ?? []).map(([entityType, id]) => [entityType, id] as const);

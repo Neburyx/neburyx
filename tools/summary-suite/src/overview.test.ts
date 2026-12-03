@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { caseOf, loadCases } from './cases.js';
 import { defined } from './checks.js';
 import { NUMBER_ON_THE_SECOND } from './evidence.js';
-import { mutatedChecks, type Mutation } from './mutants.js';
+import { controlOf, mutatedChecks, type Mutation } from './mutants.js';
 import { viewOf, type Evidence } from './rules.js';
 
 const set = loadCases();
@@ -79,7 +79,9 @@ describe('the overview beside a refusal of a verdict, over a labelled view, with
   it('canary: with the verdict test taken out of the product’s checks, the draft with verdict wording is shown, so the case above would fail', async () => {
     const evidence = await viewOf(labelled);
     const worded: SummarySentence = { text: 'This is evidence of fraud.', cites: [evidence.estimated] };
-    const weakened = await refusalWith({ name: 'verdict wording', from: 'if (holdsVerdict(original, assembled)) {', to: 'if (false) {' }, [worded], evidence);
+    const noVerdict: Mutation = { name: 'verdict wording', from: 'if (holdsVerdict(original, assembled)) {', to: 'if (false) {' };
+    expect(shown((await refusalWith(controlOf(noVerdict), [worded], evidence)).answer)).toEqual([]);
+    const weakened = await refusalWith(noVerdict, [worded], evidence);
     expect(shown(weakened.answer)).toEqual(['This is evidence of fraud.']);
   });
 
@@ -87,7 +89,9 @@ describe('the overview beside a refusal of a verdict, over a labelled view, with
     const evidence = await viewOf(labelled);
     const counted: SummarySentence = { text: `The ledger shows ${NUMBER_ON_THE_SECOND}.`, cites: [evidence.first, evidence.estimated] };
     expect(shown((await refusalWith(undefined, [counted], evidence)).answer)).toEqual([]);
-    const weakened = await refusalWith({ name: 'numbers on the cited lines', from: '!numbers.every((number) => cited.has(number))', to: 'false' }, [counted], evidence);
+    const noNumbers: Mutation = { name: 'numbers on the cited lines', from: '!numbers.every((number) => cited.has(number))', to: 'false' };
+    expect(shown((await refusalWith(controlOf(noNumbers), [counted], evidence)).answer)).toEqual([]);
+    const weakened = await refusalWith(noNumbers, [counted], evidence);
     expect(shown(weakened.answer)).toEqual([`The ledger shows ${NUMBER_ON_THE_SECOND}.`]);
   });
 
@@ -102,7 +106,9 @@ describe('the overview beside a refusal of a verdict, over a labelled view, with
 
   it('keeps the overview’s own contract as a second line: with the citation test taken out of the checks, a sentence that cites nothing still does not reach the answer', async () => {
     const evidence = await viewOf(labelled);
-    const weakened = await refusalWith({ name: 'citations', from: 'sentence.cites.length > 0 && sentence.cites.every((cite) => checked.keys.has(cite))', to: 'true' }, [{ text: 'Something else is listed.', cites: [] }], evidence);
+    const noCitations: Mutation = { name: 'citations', from: 'sentence.cites.length > 0 && sentence.cites.every((cite) => checked.keys.has(cite))', to: 'true' };
+    const weakened = await refusalWith(noCitations, [{ text: 'Something else is listed.', cites: [] }], evidence);
     expect(shown(weakened.answer)).toEqual([]);
+    expect(shown((await refusalWith(controlOf(noCitations), [{ text: 'Something else is listed.', cites: [] }], evidence)).answer)).toEqual([]);
   });
 });

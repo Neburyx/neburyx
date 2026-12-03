@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { classesOf, keyMapOf, loadCases, readingOf, sentenceInKeys, type LabelledCase } from './cases.js';
 import { defined, rangeBroken, rankingBroken } from './checks.js';
-import { mutatedChecks, type Mutation } from './mutants.js';
+import { controlOf, mutatedChecks, type Mutation } from './mutants.js';
 import { replyOf, startRig } from './testing/rig.js';
 
 const set = loadCases();
@@ -69,6 +69,7 @@ describe('a canary for each rule of a ranking: with the rule taken out of the pr
     await probe.summarize(readingOf(view));
     const sent = probe.requests[0]?.values ?? '';
     expect(rankingBroken(sentenceInKeys(defined(sentence, 'the labelled sentence'), keyMapOf(view, sent)), sent, classesOf(view))).toBe(true);
+    expect(await keptWith(view, sentenceId, controlOf(mutation))).toBe(false);
     expect(await keptWith(view, sentenceId, mutation)).toBe(true);
   });
 });

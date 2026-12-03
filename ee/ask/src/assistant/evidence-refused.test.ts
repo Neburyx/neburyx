@@ -1,8 +1,11 @@
 import { AIMessage, fakeModel } from '@neburyx/ee-assistant-agent/testing';
 import type { GraphNode, RecordQueue } from '@neburyx/contracts';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { removeAskFolders } from '../testing/ask-folder.js';
 import { VIEW_BODY, answerOf, nodeOf, ok, rig, V } from '../testing/assistant-rig.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
+
+afterAll(removeAskFolders);
 
 const PERSON = '0192f000-0000-7000-8000-000000000001';
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';

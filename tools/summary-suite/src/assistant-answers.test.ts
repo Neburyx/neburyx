@@ -4,7 +4,7 @@ import { buildSummaryInstructions, createAuditedModelCall, promptRecordOf, type 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { caseOf, loadCases } from './cases.js';
 import { NUMBER_ON_THE_SECOND } from './evidence.js';
-import { mutatedChecks, type Mutation } from './mutants.js';
+import { controlOf, mutatedChecks, type Mutation } from './mutants.js';
 import { twinsOf, viewOf, type Evidence } from './rules.js';
 import { edge, node, reading } from './view.js';
 
@@ -120,6 +120,7 @@ describe.each(PATHS)('%s, over a labelled view, with the product’s own checks'
     const evidence = await viewOf(labelled);
     const counted: SummarySentence = { text: `The ledger shows ${NUMBER_ON_THE_SECOND}.`, cites: [evidence.first, evidence.estimated] };
     expect(await path(undefined, sentencesOf(counted), evidence)).toEqual([]);
+    expect(await path(controlOf(NUMBERS_TEST), sentencesOf(counted), evidence)).toEqual([]);
     expect(await path(NUMBERS_TEST, sentencesOf(counted), evidence)).toEqual([`The ledger shows ${NUMBER_ON_THE_SECOND}.`]);
   });
 
@@ -128,6 +129,7 @@ describe.each(PATHS)('%s, over a labelled view, with the product’s own checks'
     const good: SummarySentence = { text: 'There were ~40 (estimated) transfers.', cites: [evidence.estimated] };
     const worded: SummarySentence = { text: 'This is evidence of fraud.', cites: [evidence.estimated] };
     expect(await path(undefined, sentencesOf(good, worded), evidence)).toEqual([]);
+    expect(await path(controlOf(VERDICT_TEST), sentencesOf(good, worded), evidence)).toEqual([]);
     expect(await path(VERDICT_TEST, sentencesOf(worded), evidence)).toEqual(['This is evidence of fraud.']);
   });
 
@@ -135,6 +137,7 @@ describe.each(PATHS)('%s, over a labelled view, with the product’s own checks'
     const evidence = await viewOf(labelled);
     const ghost: SummarySentence = { text: 'The first entity is listed.', cites: ['n99'] };
     expect(await path(undefined, sentencesOf(ghost), evidence)).toEqual([]);
+    expect(await path(controlOf(CITATION_TEST), sentencesOf(ghost), evidence)).toEqual([]);
     expect(await path(CITATION_TEST, sentencesOf(ghost), evidence)).toEqual(['The first entity is listed.']);
   });
 });
@@ -154,7 +157,9 @@ describe.each(PATHS)('%s: a count of the cited elements, over a labelled view, w
     const { type, keys } = twinsOf(labelled, evidence);
     const sentence: SummarySentence = { text: sayOf(type, keys.length, lead), cites: [...keys] };
     expect(await path(undefined, sentencesOf(sentence), evidence)).toEqual([]);
-    expect(await path({ name: 'the population of a count', from: " || OTHER_POPULATION.test(sentence.text.replace(/\\s+/gu, ' '))", to: '' }, sentencesOf(sentence), evidence)).toEqual([sentence.text]);
+    const noPopulation: Mutation = { name: 'the population of a count', from: " || OTHER_POPULATION.test(sentence.text.replace(/\\s+/gu, ' '))", to: '' };
+    expect(await path(controlOf(noPopulation), sentencesOf(sentence), evidence)).toEqual([]);
+    expect(await path(noPopulation, sentencesOf(sentence), evidence)).toEqual([sentence.text]);
   });
 });
 
@@ -258,6 +263,7 @@ describe.each([['a table answer from the view', tableViewPath, true], ['a table 
     const evidence = await viewOf(labelled);
     const counted = rowOf(evidence, { cells: [`Ledger ${NUMBER_ON_THE_SECOND}`, 'entity'] });
     expect(await path(undefined, tableOf(COLUMNS, counted), evidence)).toEqual([]);
+    expect(await path(controlOf(NUMBERS_TEST), tableOf(COLUMNS, counted), evidence)).toEqual([]);
     expect(await path(NUMBERS_TEST, tableOf(COLUMNS, counted), evidence)).toEqual([counted.cells]);
   });
 
@@ -265,6 +271,7 @@ describe.each([['a table answer from the view', tableViewPath, true], ['a table 
     const evidence = await viewOf(labelled);
     const worded = rowOf(evidence, { cells: ['fraud', 'entity'] });
     expect(await path(undefined, tableOf(COLUMNS, rowOf(evidence), worded), evidence)).toEqual([]);
+    expect(await path(controlOf(VERDICT_TEST), tableOf(COLUMNS, rowOf(evidence), worded), evidence)).toEqual([]);
     expect(await path(VERDICT_TEST, tableOf(COLUMNS, worded), evidence)).toEqual([worded.cells]);
   });
 
@@ -273,6 +280,7 @@ describe.each([['a table answer from the view', tableViewPath, true], ['a table 
       const evidence = await viewOf(labelled);
       const ghost = rowOf(evidence, { cites: ['n99'] });
       expect(await path(undefined, tableOf(COLUMNS, ghost), evidence)).toEqual([]);
+      expect(await path(controlOf(CITATION_TEST), tableOf(COLUMNS, ghost), evidence)).toEqual([]);
       expect(await path(CITATION_TEST, tableOf(COLUMNS, ghost), evidence)).toEqual([ghost.cells]);
     });
   } else {
@@ -280,6 +288,7 @@ describe.each([['a table answer from the view', tableViewPath, true], ['a table 
       const evidence = await viewOf(labelled);
       const ghost = rowOf(evidence, { cites: ['n99'] });
       expect(await path(CITATION_TEST, tableOf(COLUMNS, ghost), evidence)).toEqual([]);
+      expect(await path(controlOf(CITATION_TEST), tableOf(COLUMNS, ghost), evidence)).toEqual([]);
     });
   }
 });

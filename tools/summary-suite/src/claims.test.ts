@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keyMapOf, loadCases, readingOf, type LabelledCase } from './cases.js';
-import { mutatedChecks, type Mutation } from './mutants.js';
+import { controlOf, mutatedChecks, type Mutation } from './mutants.js';
 import { replyOf, startRig } from './testing/rig.js';
 import { node, reading } from './view.js';
 
@@ -70,5 +70,9 @@ describe('claims of absence over a view with no relationship', () => {
 
   it('keeps it, as the product built it, when the check of the claims is taken out: the canary that the removal depends on the check', async () => {
     expect(await kept('No relationship lines are in view.', ['n1'], NO_BACKING_OF_CLAIMS)).toBe(true);
+  });
+
+  it('still removes it with the copy of the library put back as it was', async () => {
+    expect(await kept('No relationship lines are in view.', ['n1'], controlOf(NO_BACKING_OF_CLAIMS))).toBe(false);
   });
 });

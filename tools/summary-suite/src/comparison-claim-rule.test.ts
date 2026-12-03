@@ -1,7 +1,7 @@
 import type { SummarySentence } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
-import { mutatedChecks, type Mutation } from './mutants.js';
+import { controlOf, mutatedChecks, type Mutation } from './mutants.js';
 
 type Judge = (sentences: readonly SummarySentence[], text: CheckedText) => { readonly kept: readonly SummarySentence[] };
 
@@ -44,6 +44,8 @@ describe.each([
 
   it.each(CASES)('removes %s, and keeps it with the rule taken out', async (_name, sentence) => {
     expect(judgeSentences([sentence], text).kept).toEqual([]);
+    const control = (await mutatedChecks(controlOf(NO_COMPARISON_CLAIMS)))['judgeSentences'] as Judge;
+    expect(control([sentence], text).kept).toEqual([]);
     const judge = (await mutatedChecks(NO_COMPARISON_CLAIMS))['judgeSentences'] as Judge;
     expect(judge([sentence], text).kept).toHaveLength(1);
   });

@@ -2,10 +2,14 @@ import { AIMessage, fakeModel } from '@neburyx/ee-assistant-agent/testing';
 import { createCheckRunner, createInlineCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
 import { afterEach, describe, expect, it } from 'vitest';
 import { judgeCheck } from '../case-summary/judge.js';
+import { removeAskFolders } from '../testing/ask-folder.js';
 import { VIEW_BODY, answerOf, ok, rig, V, zeroResult } from '../testing/assistant-rig.js';
 import { stopWorkerWatches, tickingClock, watchWorkers, workerRunner } from '../testing/worker-runner.js';
 
-afterEach(stopWorkerWatches);
+afterEach(() => {
+  stopWorkerWatches();
+  removeAskFolders();
+});
 
 const primer = { check: judgeCheck, input: { sentences: [{ text: 'A sentence.', cites: ['n1'] }], text: { text: 'n1: a', keys: new Map([['n1', true]]), lines: new Map([['n1', 'a']]), inexactCounts: [], unknownCountKeys: new Set<string>() } } };
 const VIEW = ok('{"route":"view"}');

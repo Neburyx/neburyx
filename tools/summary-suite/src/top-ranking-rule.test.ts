@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
 import { assembleText } from '../../../ee/ask/src/case-summary/assemble.js';
 import { checkedTextOf } from '../../../ee/ask/src/case-summary/judge.js';
-import { mutatedChecks, type Mutation } from './mutants.js';
+import { controlOf, mutatedChecks, type Mutation } from './mutants.js';
 import { node, prop, reading } from './view.js';
 
 type Judge = (sentences: readonly SummarySentence[], text: CheckedText) => { readonly kept: readonly SummarySentence[] };
@@ -36,6 +36,8 @@ describe.each([
     [NO_TOP, FALSE_TOP[0] ?? ''],
     [NO_GAP, GAPS[0] ?? ''],
   ] as const)('keeps it again once $0.name are taken out of the product', async (mutation, sentence) => {
+    const control = (await mutatedChecks(controlOf(mutation)))['judgeSentences'] as Judge;
+    expect(control([said(sentence)], text).kept).toHaveLength(0);
     const judge = (await mutatedChecks(mutation))['judgeSentences'] as Judge;
     expect(judge([said(sentence)], text).kept).toHaveLength(1);
   });
@@ -68,6 +70,8 @@ describe.each([
     // the read alone is cited: the set the sentence speaks of is not
     const limit: SummarySentence = { text: sentence, cites: ['s1'] };
     expect(judgeSentences([limit], text).kept).toHaveLength(1);
+    const control = (await mutatedChecks(controlOf(mutation)))['judgeSentences'] as Judge;
+    expect(control([limit], text).kept).toHaveLength(1);
     const judge = (await mutatedChecks(mutation))['judgeSentences'] as Judge;
     expect(judge([limit], text).kept).toHaveLength(0);
   });

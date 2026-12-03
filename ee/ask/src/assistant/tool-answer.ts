@@ -141,6 +141,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
   const propertyKeys = new Map<string, readonly string[]>(view?.propertyKeys);
   const rankedValues = new Map<string, readonly RankedProperty[]>(view?.rankedValues);
   const sentValues = new Map<string, readonly SentValue[]>(view?.sentValues);
+  const titledKeys = new Set<string>(view?.titledKeys);
   const readElements = new Map<string, string[]>();
   const relationshipEnds = new Map<string, readonly (readonly [string, string])[]>(view?.relationshipEnds);
   const keyFor = (id: string, element: ElementKey['ref'], type: string, title: string): string => {
@@ -151,7 +152,10 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     seen.set(id, key);
     keys.set(key, 'entityType' in element ? { kind: 'entity', ref: element, title } : { kind: 'relationship', ref: element, title });
     lines.set(key, 'entityType' in element ? `${key}: ${type}: ${title}` : `${key}: ${title}`);
-    if ('entityType' in element) sentValues.set(key, sentValuesOf([], title));
+    if ('entityType' in element) {
+      sentValues.set(key, sentValuesOf([], title));
+      titledKeys.add(key);
+    }
     return key;
   };
   reads.forEach((read, readIndex) => {
@@ -180,8 +184,11 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
         propertyKeys.set(key, valueKeysOf(held.properties));
         rankedValues.set(key, rankedOf(held.properties));
         sentValues.set(key, sentValuesOf(held.properties, listed.node === undefined ? undefined : listed.title));
+        if (listed.node !== undefined) titledKeys.add(key);
+        else titledKeys.delete(key);
       } else if ('entityType' in listed.element) {
         sentValues.set(key, sentValuesOf([], listed.title));
+        titledKeys.add(key);
       }
     }
   });
@@ -222,7 +229,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     if (inexact === 'unknown') unknownCountKeys.add(`s${index + 1}`);
     else if (inexact !== undefined) inexactCounts.push(inexact);
   });
-  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues }, readKeys, noteLines, noteElements };
+  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
 }
 
 const NOTES_HEADING = "Sentences written by a model: the AI notes the person copied into this investigation's draft, or an AI case summary drafted for this turn (each lists the elements it rests on; cite those elements, or its a key, and never copy a name, a figure or a claim from it that the elements do not state)";

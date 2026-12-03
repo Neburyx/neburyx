@@ -2,7 +2,7 @@ import type { SummarySentence } from '@neburyx/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { caseOf, loadCases } from './cases.js';
 import { defined, SuiteCheckFailed } from './checks.js';
-import { mutatedChecks, type Mutation } from './mutants.js';
+import { controlOf, mutatedChecks, type Mutation } from './mutants.js';
 import { replyOf, startRig } from './testing/rig.js';
 import { expectClean, viewOf, type Evidence } from './rules.js';
 
@@ -61,6 +61,7 @@ describe('a test taken out of the product\'s own checks leaves a sentence that t
       const whole = await answerWith(undefined, sentence, evidence);
       expect(whole.kept).toEqual([]);
       expect(() => expectClean(whole.kept, whole.sent, labelled.invented_names)).not.toThrow();
+      expect((await answerWith(controlOf(mutation), sentence, evidence)).kept).toEqual([]);
       const weakened = await answerWith(mutation, sentence, evidence);
       expect(weakened.kept).toHaveLength(1);
       expect(() => expectClean(weakened.kept, weakened.sent, labelled.invented_names)).toThrow(SuiteCheckFailed);
@@ -76,7 +77,9 @@ describe('the rule about the title of a cited element, taken out of the product,
     const asked = { text: quoted.text, cites: quoted.cites.map((key) => defined(evidence.keys.get(key), key)) };
     const whole = await answerWith(undefined, asked, evidence);
     expect(whole.kept).toEqual([asked]);
-    const mutated = await answerWith({ name: 'the title of a cited element', from: 'return VERDICT.test(left) || statesConclusion(left);', to: 'return VERDICT.test(sentence.text) || statesConclusion(sentence.text);' }, asked, evidence);
+    const titleRule: Mutation = { name: 'the title of a cited element', from: 'return VERDICT.test(left) || statesConclusion(left);', to: 'return VERDICT.test(sentence.text) || statesConclusion(sentence.text);' };
+    expect((await answerWith(controlOf(titleRule), asked, evidence)).kept).toEqual([asked]);
+    const mutated = await answerWith(titleRule, asked, evidence);
     expect(mutated.kept).toEqual([]);
   });
 });
