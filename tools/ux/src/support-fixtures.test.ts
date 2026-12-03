@@ -198,6 +198,11 @@ describe.each([
     expect(await derivedRefusal({ sourceId, ref: { entityType: 'no-such-type', stableId: 'x' } })).toEqual([404, 'NOT_FOUND']);
     expect(await derivedRefusal({ sourceId, ref: { entityType: ref.entityType, stableId: 'no-such-entity' } })).toEqual([404, 'NOT_FOUND']);
     expect(await derivedRefusal({ sourceId })).toEqual([400, 'INVALID_REQUEST']);
+    const ruleless = profile.entityTypes.find((entry) => !profile.derivedRules.some((rule) => rule.from === entry.type));
+    if (ruleless !== undefined) {
+      const lone = { entityType: ruleless.type, stableId: 'no-such-entity' };
+      expect(derivedNeighborsResponseSchema.parse(await (await post(base, '/v1/graph/derived-neighbors', { sourceId, ref: lone })).json())).toEqual({ ref: { sourceId, ...lone }, results: [] });
+    }
     expect(await derivedRefusal({ sourceId, ref }, '?extra=1')).toEqual([400, 'INVALID_REQUEST']);
     await post(base, '/__support/reset', {});
     expect((await post(base, '/v1/graph/derived-neighbors', { sourceId, ref })).status).toBe(405);

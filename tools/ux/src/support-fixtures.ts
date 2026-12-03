@@ -289,8 +289,8 @@ export function readableEdgesOf(fixture: Fixture): readonly GraphEdge[] {
 
 /**
  * What the source answers a rule-derived neighbor run of one entity with while a fixture holds: one result for each rule that starts at the entity's type, as a run that read
- * every other end does, with the supports each relationship names and the entities at their ends. Undefined when the entity does not exist and no rule reached anything,
- * where the API reads the entity and finds it missing.
+ * every other end does, with the supports each relationship names and the entities at their ends. Undefined when some rule applies, none reached anything and the entity
+ * does not exist, where the API reads the entity and finds it missing; with no rule for the type the API answers without reading it.
  */
 export function derivedNeighborsOf(fixture: Fixture, ref: ElementRef): DerivedNeighborsResponse | undefined {
   const held = [...fixture.edges, ...fixture.unloadedEdges];
@@ -306,7 +306,7 @@ export function derivedNeighborsOf(fixture: Fixture, ref: ElementRef): DerivedNe
       const nodes = fixture.nodes.filter((node) => edges.some((edge) => sameEntity(edge.from, node.ref) || sameEntity(edge.to, node.ref)));
       return { ruleId: rule.id, ruleVersion: rule.ruleVersion, count: { value: derived.length, quality: 'exact' as const, scope: 'derived:neighbors' }, nodes, edges, warnings: [] };
     });
-  if (results.every((result) => result.nodes.length === 0) && !fixture.nodes.some((node) => sameEntity(node.ref, ref))) return undefined;
+  if (results.length > 0 && results.every((result) => result.nodes.length === 0) && !fixture.nodes.some((node) => sameEntity(node.ref, ref))) return undefined;
   return { ref, results };
 }
 
