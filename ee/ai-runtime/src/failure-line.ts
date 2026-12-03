@@ -11,6 +11,7 @@ export function createFailureReporter(currentLogger: () => ExtensionLogger | und
         {
           event: PROVIDER_FAILURE_EVENT,
           code: failure.code,
+          ...(failure.reason === undefined ? {} : { reason: failure.reason }),
           ...(failure.status === undefined ? {} : { status: failure.status }),
           ...(failure.errorType === undefined ? {} : { errorType: failure.errorType }),
         },

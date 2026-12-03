@@ -178,3 +178,19 @@ describe('the tracing variables when the OpenAI-compatible model is made', () =>
     }
   });
 });
+
+describe('the credential in the events of the OpenAI-compatible chat model, with a server that echoes it', () => {
+  const ECHO = ['syntheticcredential', 'eeee'].join('');
+  it.each([
+    ['as the error type of a failed call', json(500, { error: { type: ECHO, message: ECHO } })],
+    ['as the model name of a successful reply', json(200, completion({ model: ECHO }))],
+    ['in the text of a reply', json(200, completion({}, { content: ECHO }))],
+  ] as const)('is in no audit event, %s', async (_name, reply) => {
+    stub.reply = reply;
+    const { events, sink } = memory();
+    const model = await createAuditedOpenAiChatModel({ model: 'local-model', baseUrl: stub.baseUrl, limits: LIMITS, key: ECHO, audit: createProductAuditAdapter({ sink }), hook: HOOK });
+    await model?.invoke(MESSAGES).catch(() => undefined);
+    expect(events).toHaveLength(1);
+    expect(JSON.stringify(events).includes(ECHO)).toBe(false);
+  });
+});

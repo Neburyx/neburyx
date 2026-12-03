@@ -19,6 +19,8 @@ export interface AnthropicProviderOptions {
 /** What a failed call reports: the failure code, the status of the reply when one arrived, and, for a non-2xx status, the API's error type or `unrecognized`. Nothing else. */
 export interface ProviderFailure {
   readonly code: FailureCode;
+  /** Why a call that never reached an answer failed, when the library says: a refused redirect. Never the target of it. */
+  readonly reason?: 'redirect-refused';
   readonly status?: number;
   readonly errorType?: string;
 }
