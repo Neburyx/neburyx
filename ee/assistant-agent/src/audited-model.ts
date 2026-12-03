@@ -1,3 +1,4 @@
+import './tracing-guard-load.js';
 import { createHash } from 'node:crypto';
 import { BaseChatModel, type BaseChatModelCallOptions, type BindToolsInput } from '@langchain/core/language_models/chat_models';
 import type { BaseLanguageModelInput } from '@langchain/core/language_models/base';

@@ -1,3 +1,4 @@
+import './tracing-guard-load.js';
 export { AIMessage } from '@langchain/core/messages';
 export { fakeModel } from '@langchain/core/testing';
 
@@ -45,3 +46,4 @@ export function recordMismatches(recorded: Readonly<Record<string, string>>, ins
     .filter((name) => recorded[name] !== installed[name])
     .map((name) => `${name}: recorded ${recorded[name] ?? 'nothing'}, installed ${installed[name] ?? 'nothing'}; run the guard's update mode so that the allowlist suite is run against the new version`);
 }
+export { resetTracingGuardForTest } from './tracing-guard.js';

@@ -1,3 +1,4 @@
+import './tracing-guard-load.js';
 import { createDeepAgent, registerHarnessProfile } from 'deepagents';
 import { AIMessage, ToolMessage, createMiddleware, tool } from 'langchain';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
@@ -5,6 +6,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { ZodObject, ZodRawShape } from 'zod';
 import { withoutEarlierThinking, withoutThinking } from './audited-model.js';
+import { clearTracingVariables } from './tracing-guard.js';
 
 /** The names deepagents adds on its own: the file tools, the shell, the sub-agent tool, the async-task tools and the planning tool. None is ever offered or run. */
 export const DEFAULT_TOOL_NAMES = ['ls', 'read_file', 'write_file', 'edit_file', 'delete', 'glob', 'grep', 'execute', 'task', 'write_todos', 'start_async_task', 'check_async_task', 'update_async_task', 'cancel_async_task', 'list_async_tasks'] as const;
@@ -134,6 +136,7 @@ const nameOf = (entry: unknown): string => (typeof entry === 'object' && entry !
  * is thrown from here, never handed to the model; the text the model writes is not returned.
  */
 export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
+  clearTracingVariables();
   registerProfiles();
   const allowed = new Set(options.tools.map((entry) => entry.name));
   const called: { name: string; args: unknown }[] = [];

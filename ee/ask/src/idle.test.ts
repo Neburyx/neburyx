@@ -8,6 +8,7 @@ import { JUDGE_MODULE, createCheckRunner, judgeSentences, parseJudged } from '@n
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemorySummaryRunStore } from './case-summary/run-store.js';
 import { createMemoryAssistantRunStore } from './assistant/run-store.js';
+import { resetTracingGuardForTest } from '@neburyx/ee-assistant-agent/testing';
 import { makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
 
 const sink: AuditSink = { record: async () => undefined };
@@ -214,6 +215,33 @@ describe('a route of a feature that is switched off', () => {
     const off = counted({ ask: false, summary: false, assistant: false });
     const quiet = await off.extension.configure?.({ preview: true }, ENV, { ...CONTEXT, typeDescriptions: withVerdict, features: { ask: false, summary: false, assistant: false } });
     expect(JSON.stringify(quiet)).not.toContain('description_withheld');
+  });
+
+  it('keeps the assistant from tracing: a start with the tracing variables set warns by name, never by value, and the process has none left; the opt-in puts the operator\'s back; a value that is neither on nor off refuses the start', async () => {
+    const saved = { ...process.env };
+    const clearTracing = (): void => void Object.keys(process.env).filter((name) => /^(LANGSMITH|LANGCHAIN)_/u.test(name)).forEach((name) => delete process.env[name]);
+    try {
+      clearTracing();
+      process.env['LANGSMITH_API_KEY'] = 'SENTINEL-TRACING-KEY';
+      const { extension } = counted({ ask: false, summary: false });
+      const off = await extension.configure?.({ preview: true }, ENV, CONTEXT);
+      expect(off).toMatchObject({ ok: true, warnings: [{ event: 'assistant.tracing_variables', message: expect.stringContaining('LANGSMITH_API_KEY') }] });
+      expect(JSON.stringify(off)).not.toContain('SENTINEL-TRACING-KEY');
+      expect(process.env['LANGSMITH_API_KEY']).toBeUndefined();
+      const on = await counted({ ask: false, summary: false }).extension.configure?.({ preview: true }, { ...ENV, NEBURYX_ASSISTANT_TRACING: 'on' }, CONTEXT);
+      expect(on).toMatchObject({ ok: true, warnings: [{ event: 'assistant.tracing_variables', message: expect.stringContaining('NEBURYX_ASSISTANT_TRACING is on') }] });
+      expect(JSON.stringify(on)).not.toContain('SENTINEL-TRACING-KEY');
+      expect(process.env['LANGSMITH_API_KEY']).toBe('SENTINEL-TRACING-KEY');
+      const refused = await counted({ ask: false, summary: false }).extension.configure?.({ preview: true }, { ...ENV, NEBURYX_ASSISTANT_TRACING: 'SENTINEL-VALUE' }, CONTEXT);
+      expect(refused).toEqual({ ok: false, problems: ['NEBURYX_ASSISTANT_TRACING must be on or off'] });
+      // back to off: the variables go again
+      await counted({ ask: false, summary: false }).extension.configure?.({ preview: true }, ENV, CONTEXT);
+      expect(process.env['LANGSMITH_API_KEY']).toBeUndefined();
+    } finally {
+      resetTracingGuardForTest();
+      clearTracing();
+      Object.assign(process.env, saved);
+    }
   });
 
   it('says a feature that is off is not available whatever else is in place', async () => {

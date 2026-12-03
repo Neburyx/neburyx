@@ -1,8 +1,10 @@
+import './tracing-guard-load.js';
 import { ChatAnthropic } from '@langchain/anthropic';
 import { ChatOpenAI } from '@langchain/openai';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { readProviderKey, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
 import { auditChatModel, type AuditedModelHook } from './audited-model.js';
+import { clearTracingVariables } from './tracing-guard.js';
 
 /** The address of the service; a test points the model at a stub on the loopback address instead, and the environment's own base address is never used. */
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
@@ -21,6 +23,7 @@ export interface ChatModelOptions {
  * Undefined when the key cannot be read; the reason is never kept, since it could name a path.
  */
 export async function createAnthropicChatModel(options: ChatModelOptions): Promise<BaseChatModel | undefined> {
+  clearTracingVariables();
   const { configuration } = options;
   const key = await readProviderKey(configuration, options.env);
   if (key === undefined) return undefined;
@@ -51,6 +54,7 @@ const NO_KEY = 'a-local-server-needs-no-key';
 
 /** The chat model for an OpenAI-compatible endpoint (a self-hosted server), with the same timeout and output-token limit as the Anthropic one and no retries. Every call it makes writes its audit event. */
 export function createOpenAiCompatibleChatModel(options: OpenAiCompatibleOptions): BaseChatModel {
+  clearTracingVariables();
   const model = new ChatOpenAI({
     model: options.model,
     apiKey: options.key ?? NO_KEY,
