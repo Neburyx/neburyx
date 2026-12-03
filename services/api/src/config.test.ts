@@ -65,6 +65,8 @@ describe('parseConfig', () => {
       auditRetryLimit: 3,
       auditRetryWaitMs: 500,
       auditWriteTimeoutMs: 5000,
+      auditBatchWaitMs: 2,
+      auditBatchRows: 64,
       auditSinks: ['postgres'],
     });
   });
@@ -190,6 +192,9 @@ describe('the audit settings', () => {
     expect([config.auditQueueSize, config.auditRetryLimit, config.auditRetryWaitMs, config.auditWriteTimeoutMs]).toEqual([1000, 3, 500, 5000]);
     const set = parseConfig({ ...database, NEBURYX_AUDIT_QUEUE_SIZE: '50', NEBURYX_AUDIT_RETRY_LIMIT: '0', NEBURYX_AUDIT_RETRY_WAIT_MS: '20', NEBURYX_AUDIT_WRITE_TIMEOUT_MS: '250' }, defaults);
     expect([set.auditQueueSize, set.auditRetryLimit, set.auditRetryWaitMs, set.auditWriteTimeoutMs]).toEqual([50, 0, 20, 250]);
+    expect([config.auditBatchWaitMs, config.auditBatchRows]).toEqual([2, 64]);
+    const grouped = parseConfig({ ...database, NEBURYX_AUDIT_BATCH_WAIT_MS: '0', NEBURYX_AUDIT_BATCH_ROWS: '500' }, defaults);
+    expect([grouped.auditBatchWaitMs, grouped.auditBatchRows]).toEqual([0, 500]);
   });
 
   it.each([
@@ -197,6 +202,8 @@ describe('the audit settings', () => {
     ['NEBURYX_AUDIT_RETRY_LIMIT', ['11', 'x', '-1']],
     ['NEBURYX_AUDIT_RETRY_WAIT_MS', ['9', '60001', 'x']],
     ['NEBURYX_AUDIT_WRITE_TIMEOUT_MS', ['99', '60001', 'x']],
+    ['NEBURYX_AUDIT_BATCH_WAIT_MS', ['101', '-1', 'x']],
+    ['NEBURYX_AUDIT_BATCH_ROWS', ['0', '501', 'x']],
   ])('refuses %s outside its ceiling or not a whole number, naming only the key', (key, values) => {
     for (const value of values) {
       const failure = (): unknown => parseConfig({ ...database, [key]: value }, defaults);

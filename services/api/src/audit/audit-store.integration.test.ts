@@ -166,7 +166,7 @@ afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }], relationships: [], budgets: { requests_per_minute: 60 } })), 'neburyx.yaml');
 
 /** A store on a real pool whose acknowledgement of a write can be held: the row is committed when the write ends on the server, and the writer is told after `hold` resolves. */
-function holdingStore(database: TestDatabase, queryTimeoutMs: number): { readonly store: AuditStore; hold(): { release(): void; seen(): number } } {
+function holdingStore(database: TestDatabase, queryTimeoutMs: number, batch: { readonly waitMs: number; readonly maxRows: number } = { waitMs: 2, maxRows: 64 }): { readonly store: AuditStore; hold(): { release(): void; seen(): number } } {
   const real = new pg.Pool({ connectionString: database.appUrl, max: 2 });
   stores.push({ close: () => real.end() } as AuditStore);
   let held: { gate: Promise<void>; seen: number } | undefined;
@@ -183,7 +183,7 @@ function holdingStore(database: TestDatabase, queryTimeoutMs: number): { readonl
     end: () => real.end(),
     on: () => undefined,
   };
-  const context: AuditSinkContext = { databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 2000, statementTimeoutMs: 2000, queryTimeoutMs, newId: uuidv7, onConnectionError: () => undefined };
+  const context: AuditSinkContext = { databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 2000, statementTimeoutMs: 2000, queryTimeoutMs, newId: uuidv7, onConnectionError: () => undefined, batchWaitMs: batch.waitMs, batchMaxRows: batch.maxRows };
   const store = createAuditStore(context, { createPool: () => pool });
   return {
     store,
@@ -253,6 +253,43 @@ describe('a read of an entity answered over the real audit store', () => {
     expect(response.body).toContain('W-1');
     expect(store.counters()).toMatchObject({ refused: 0, outstanding: 0 });
     expect(store.counters().written).toBeGreaterThanOrEqual(2);
+    await app.close();
+  });
+
+  it('writes the events of concurrent reads in one statement, holds every answer while the commit acknowledgement is held with all the rows stored as a second connection sees them, and answers them all when it is released', async () => {
+    const database = await postgres.newDatabase();
+    await migrated(environment(database), SHIPPED);
+    const { store, hold } = holdingStore(database, 4000, { waitMs: 50, maxRows: 64 });
+    const app = await appOver(store);
+    const stored = async () => Number((await rows(database.ownerUrl, `SELECT count(*) AS n FROM audit_events WHERE action <> 'audit.probe'`))[0]?.['n']);
+    const held = hold();
+    let answered = 0;
+    const pending = Array.from({ length: 6 }, () => app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-1' }).then((response) => ((answered += 1), response)));
+    await vi.waitFor(async () => expect(await stored()).toBeGreaterThanOrEqual(2));
+    // the rows of the reads are committed, by fewer statements than rows, and no read is answered yet
+    expect(held.seen()).toBeLessThan(await stored());
+    expect(answered).toBe(0);
+    held.release();
+    const responses = await Promise.all(pending);
+    expect(responses.map((response) => response.statusCode)).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(store.counters().batches).toBeLessThan(store.counters().written);
+    expect(store.counters()).toMatchObject({ refused: 0, outstanding: 0 });
+    await app.close();
+  });
+
+  it('refuses every read of a group with no data when the statement of the group fails, and stores no row of it', async () => {
+    const database = await postgres.newDatabase();
+    await migrated(environment(database), SHIPPED);
+    const store = storeFor(database);
+    const app = await appOver(store);
+    await rows(database.ownerUrl, `REVOKE INSERT ON audit_events FROM ${database.appRole}`);
+    const responses = await Promise.all(Array.from({ length: 6 }, () => app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-1' })));
+    for (const response of responses) {
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+      expect(response.body).not.toContain('W-1');
+    }
+    expect(Number((await rows(database.ownerUrl, `SELECT count(*) AS n FROM audit_events`))[0]?.['n'])).toBe(0);
     await app.close();
   });
 

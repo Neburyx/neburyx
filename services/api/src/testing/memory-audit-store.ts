@@ -29,7 +29,7 @@ export function createMemoryAuditStore(): MemoryAuditStore {
       },
     },
     counts: () => ({ written: store.events.length, failed: store.refused, dropped: 0, queued: 0 }),
-    counters: () => ({ written: store.events.length, refused: store.refused, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0 }),
+    counters: () => ({ written: store.events.length, refused: store.refused, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0, batches: 0 }),
     closeAdmission: () => undefined,
     probe() {
       return store.failProbe ? Promise.reject(new Error('the audit store cannot take a write')) : Promise.resolve();

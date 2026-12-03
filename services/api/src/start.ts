@@ -327,6 +327,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       queryTimeoutMs: Math.min(STORE_QUERY_TIMEOUT_MS, config.auditWriteTimeoutMs),
       newId: uuidv7,
       onConnectionError: () => io.logger.warn({ event: 'database.connection_error' }, 'database connection error'),
+      batchWaitMs: config.auditBatchWaitMs,
+      batchMaxRows: config.auditBatchRows,
     };
     auditStore = (io.openAuditStore ?? createAuditStore)(auditContext);
     // a read is refused when its event cannot be stored, so a process that cannot store one does not start

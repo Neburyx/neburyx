@@ -10,7 +10,7 @@ interface Call {
   readonly values?: readonly unknown[];
 }
 
-function rig(options: { readonly query?: (text: string) => Promise<unknown>; readonly connect?: () => Promise<void> } = {}) {
+function rig(options: { readonly query?: (text: string) => Promise<unknown>; readonly connect?: () => Promise<void>; readonly batch?: { readonly waitMs: number; readonly maxRows: number } } = {}) {
   const calls: Call[] = [];
   const released: boolean[] = [];
   let ended = 0;
@@ -27,13 +27,88 @@ function rig(options: { readonly query?: (text: string) => Promise<unknown>; rea
     end: () => (ended += 1, Promise.resolve()),
     on: (_event, listener) => void (errorListener = listener),
   };
-  const context: AuditSinkContext = { databaseUrl: 'postgres://app@db.example.test/neburyx', poolSize: 4, connectionTimeoutMs: 100, statementTimeoutMs: 200, queryTimeoutMs: 300, newId: () => 'id-1', onConnectionError: () => undefined };
+  const context: AuditSinkContext = { databaseUrl: 'postgres://app@db.example.test/neburyx', poolSize: 4, connectionTimeoutMs: 100, statementTimeoutMs: 200, queryTimeoutMs: 300, newId: () => 'id-1', onConnectionError: () => undefined, batchWaitMs: options.batch?.waitMs ?? 0, batchMaxRows: options.batch?.maxRows ?? 1 };
   const configs: unknown[] = [];
   const store = createAuditStore(context, { createPool: (config) => (configs.push(config), pool) });
   return { store, calls, released, configs, ended: () => ended, errorListener: () => errorListener };
 }
 
 const driverError = (code: string): Error => Object.assign(new Error('INSERT INTO audit_events failed for W-1'), { code });
+
+/** A write that ends when the test says so. */
+function held() {
+  const pending: { resolve(): void; reject(error: Error): void }[] = [];
+  const query = (): Promise<unknown> => new Promise<void>((resolve, reject) => void pending.push({ resolve, reject }));
+  return { pending, query };
+}
+
+describe('the grouped write', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('writes the events of concurrent reads as one statement and releases each only when it has committed', async () => {
+    const writes = held();
+    const { store, calls } = rig({ query: writes.query, batch: { waitMs: 5, maxRows: 64 } });
+    const released: number[] = [];
+    const reads = [1, 2, 3].map((n) => store.sink.record({ ...EVENT, traceId: `tr-${String(n)}` }).then(() => released.push(n)));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.text.match(/\(\$\d+,/g)).toHaveLength(3);
+    expect(calls[0]?.values).toHaveLength(33);
+    expect(calls[0]?.values?.filter((value) => typeof value === 'string' && value.startsWith('tr-'))).toEqual(['tr-1', 'tr-2', 'tr-3']);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(released).toEqual([]);
+    writes.pending[0]?.resolve();
+    await Promise.all(reads);
+    expect(released).toEqual([1, 2, 3]);
+    expect(store.counters()).toMatchObject({ written: 3, batches: 1, outstanding: 0 });
+  });
+
+  it('refuses every read of a group whose statement fails, and none of them is answered', async () => {
+    const writes = held();
+    const { store } = rig({ query: writes.query, batch: { waitMs: 5, maxRows: 64 } });
+    const reads = [1, 2, 3].map(() => store.sink.record(EVENT).then(() => 'answered', (error: unknown) => (error as { code?: string }).code));
+    await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
+    writes.pending[0]?.reject(driverError('57P01'));
+    expect(await Promise.all(reads)).toEqual(['AUDIT_WRITE_FAILED', 'AUDIT_WRITE_FAILED', 'AUDIT_WRITE_FAILED']);
+    expect(store.counters()).toMatchObject({ written: 0, refused: 3, batches: 1, outstanding: 0 });
+  });
+
+  it('sends a full group at once and the rest in the next', async () => {
+    const { store, calls } = rig({ batch: { waitMs: 50, maxRows: 2 } });
+    await Promise.all([1, 2, 3, 4, 5].map(() => store.sink.record(EVENT)));
+    expect(calls.map((call) => (call.values?.length ?? 0) / 11)).toEqual([2, 2, 1]);
+  });
+
+  it('does not write the event of a read whose caller has gone, and sends the rest', async () => {
+    const { store, calls } = rig({ batch: { waitMs: 5, maxRows: 64 } });
+    const leaving = new AbortController();
+    const gone = store.sink.record(EVENT, { signal: leaving.signal }).catch((error: unknown) => error);
+    const stays = store.sink.record(EVENT);
+    leaving.abort();
+    expect(await gone).toBeInstanceOf(StoreSinkError);
+    await stays;
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.values).toHaveLength(11);
+    expect(store.counters()).toMatchObject({ written: 1, refused: 1, unknownCommit: 0 });
+  });
+
+  it('sends the events it holds when it is closed, before the pool ends', async () => {
+    const { store, calls, ended } = rig({ batch: { waitMs: 1000, maxRows: 64 } });
+    const read = store.sink.record(EVENT);
+    await store.close(100);
+    await read;
+    expect(calls).toHaveLength(1);
+    expect(ended()).toBe(1);
+  });
+
+  it('keeps the deadline of a read that waits for its group and for the commit', async () => {
+    vi.useFakeTimers();
+    const { store } = rig({ query: () => new Promise<void>(() => undefined), batch: { waitMs: 5, maxRows: 64 } });
+    const refused = store.sink.record(EVENT).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await refused).toBeInstanceOf(StoreSinkError);
+    expect(store.counters()).toMatchObject({ timedOut: 1 });
+  });
+});
 
 describe('the audit store', () => {
   it('writes an event as one insert on its own pool with the limits it is given', async () => {
@@ -111,13 +186,6 @@ describe('the start-up probe', () => {
 
 describe('the deadline and the bound of the writes', () => {
   afterEach(() => vi.useRealTimers());
-
-  /** A write that ends when the test says so. */
-  function held() {
-    const pending: { resolve(): void; reject(error: Error): void }[] = [];
-    const query = (): Promise<unknown> => new Promise<void>((resolve, reject) => void pending.push({ resolve, reject }));
-    return { pending, query };
-  }
 
   it('refuses a write that is not acknowledged within the deadline, counts it as timed out with an outcome not yet known, and counts the late acknowledgement when it comes', async () => {
     vi.useFakeTimers();

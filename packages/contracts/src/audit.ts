@@ -305,6 +305,9 @@ export interface AuditSinkContext {
   /** Makes the version 7 uuid of a row. */
   readonly newId: () => string;
   readonly onConnectionError: () => void;
+  /** The built-in store groups the events of concurrent reads into one write: how long it holds the first one for the others (0: to the next turn of the loop; absent: 2) and the most rows of a group (absent: 64). */
+  readonly batchWaitMs?: number;
+  readonly batchMaxRows?: number;
 }
 
 export interface MountedAuditSink {

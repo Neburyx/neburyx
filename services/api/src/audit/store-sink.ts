@@ -3,6 +3,7 @@ import pg from 'pg';
 
 const INSERT = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`;
+const COLUMN_COUNT = 11;
 const SYSTEM_ACTOR = 'system';
 const PROBE_TRACE = 'audit-store-probe';
 /** The probe's row is rolled back and never stored, so it is not an event of the inventory. */
@@ -67,6 +68,8 @@ interface StoreCounters {
   readonly unknownCommit: number;
   /** Writes in flight or waiting for a connection now. */
   readonly outstanding: number;
+  /** Grouped statements sent: each holds the events of one or more reads and ends in one commit. */
+  readonly batches: number;
 }
 
 /** The built-in audit store: the writer of every event that must be stored before a read is answered, and of the privileged actions. */
@@ -110,6 +113,14 @@ function probeFailureOf(error: unknown): StoreProbeFailure {
 
 /** The writes in flight and waiting for a connection are bounded at sixteen times the pool (80 on the default pool of 5): a source lets 32 reads run at once and each read awaits its own event, so a lower bound would refuse reads the product admits; the write deadline bounds the wait itself. */
 const WAIT_QUEUE_FACTOR = 16;
+const DEFAULT_BATCH_WAIT_MS = 2;
+const DEFAULT_BATCH_MAX_ROWS = 64;
+
+/** One statement that inserts every row: a statement ends in one commit, so the rows of a group are stored together or not at all. */
+function groupedInsert(rows: number): string {
+  const tuples = Array.from({ length: rows }, (_, row) => `(${Array.from({ length: COLUMN_COUNT }, (_, column) => `$${String(row * COLUMN_COUNT + column + 1)}${column === COLUMN_COUNT - 1 ? '::jsonb' : ''}`).join(', ')})`);
+  return `${INSERT.slice(0, INSERT.indexOf('\n'))}\n  VALUES ${tuples.join(', ')}`;
+}
 
 /**
  * Records audit events in `audit_events` through the application's own database login, or through the transaction a caller hands it so the event commits with the caller's change; it reads no source and logs nothing.
@@ -127,7 +138,17 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
   pool.on('error', context.onConnectionError);
   const deadlineMs = context.queryTimeoutMs;
   const bound = Math.max(1, context.poolSize) * WAIT_QUEUE_FACTOR;
-  const counted = { written: 0, refused: 0, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0 };
+  const counted = { written: 0, refused: 0, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0, batches: 0 };
+  const batchWaitMs = Math.max(0, context.batchWaitMs ?? DEFAULT_BATCH_WAIT_MS);
+  const batchMaxRows = Math.max(1, context.batchMaxRows ?? DEFAULT_BATCH_MAX_ROWS);
+  interface Member {
+    readonly values: readonly unknown[];
+    readonly signal: AbortSignal | undefined;
+    readonly stored: () => void;
+    readonly failed: () => void;
+  }
+  const held: Member[] = [];
+  let flushTimer: NodeJS.Timeout | undefined;
   let admitting = true;
   let closing: Promise<void> | undefined;
 
@@ -135,6 +156,36 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     counted.refused += 1;
     throw new StoreSinkError('AUDIT_WRITE_FAILED');
   };
+
+  /** Sends the held events as one statement. A member whose caller has already given up is not written; the others are released only when the statement has committed, and all fail when it does not. */
+  function flush(): void {
+    if (flushTimer !== undefined) clearTimeout(flushTimer);
+    flushTimer = undefined;
+    const group = held.splice(0, batchMaxRows);
+    if (held.length > 0) flushTimer = setTimeout(flush, batchWaitMs);
+    const members = group.filter((member) => {
+      if (member.signal?.aborted !== true) return true;
+      member.failed();
+      return false;
+    });
+    if (members.length === 0) return;
+    counted.batches += 1;
+    // the driver's error can hold the failing rows, so no member sees it
+    const write = (async () => pool.query(groupedInsert(members.length), members.flatMap((member) => member.values)))();
+    void write.then(
+      () => members.forEach((member) => member.stored()),
+      () => members.forEach((member) => member.failed()),
+    );
+  }
+
+  /** Holds the event for the group that the next flush sends; a full group goes at once. */
+  function hold(values: readonly unknown[], signal: AbortSignal | undefined): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      held.push({ values, signal, stored: resolve, failed: () => reject(new StoreSinkError('AUDIT_WRITE_FAILED')) });
+      if (held.length >= batchMaxRows) flush();
+      else flushTimer ??= setTimeout(flush, batchWaitMs);
+    });
+  }
 
   /** Waits for the write, the deadline or the caller's signal, whichever comes first; a write that ends after the caller stopped waiting is counted, never lost. */
   function waitFor(write: Promise<unknown>, signal: AbortSignal | undefined): Promise<void> {
@@ -198,7 +249,9 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         }
         if (!inTransaction) counted.outstanding += 1;
         // the driver's error can hold the failing row, so only a fixed code leaves the sink
-        const write = (async () => (options?.transaction ?? pool).query(INSERT, valuesOf(event, context, detail)))();
+        const values = valuesOf(event, context, detail);
+        const transaction = options?.transaction;
+        const write = transaction === undefined ? hold(values, options?.signal) : (async () => transaction.query(INSERT, values))();
         void write.then(
           () => {
             if (!inTransaction) counted.outstanding -= 1;
@@ -244,6 +297,8 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     },
     close: (limitMs) => {
       admitting = false;
+      // events already held are sent now, not after the pool has ended
+      while (held.length > 0) flush();
       closing ??= (async () => {
         const ended = pool.end();
         if (limitMs === undefined) return ended;

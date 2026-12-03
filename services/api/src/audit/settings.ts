@@ -15,6 +15,10 @@ export const AUDIT_QUEUE_SIZE_BOUNDS: Bounds = { default: 1000, min: 1, max: 100
 export const AUDIT_RETRY_LIMIT_BOUNDS: Bounds = { default: 3, min: 0, max: 10 };
 export const AUDIT_RETRY_WAIT_BOUNDS: Bounds = { default: 500, min: 10, max: 60_000 };
 export const AUDIT_WRITE_TIMEOUT_BOUNDS: Bounds = { default: 5000, min: 100, max: 60_000 };
+/** How long the store holds the events of reads to group them into one write: 0 writes at the next turn of the loop. */
+export const AUDIT_BATCH_WAIT_BOUNDS: Bounds = { default: 2, min: 0, max: 100 };
+/** The most rows of one grouped write; a full group is written at once. */
+export const AUDIT_BATCH_ROWS_BOUNDS: Bounds = { default: 64, min: 1, max: 500 };
 
 /** The default for an absent or empty setting; `undefined` for a value that is not a whole number within the bounds. */
 export function parseAuditNumber(value: string | undefined, bounds: Bounds): number | undefined {

@@ -2,7 +2,7 @@ import { isIP } from 'node:net';
 import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
 import { MAX_READINESS_LIMIT_MS, MIN_READINESS_LIMIT_MS, parseReadinessLimit } from './health/readiness.js';
-import { AUDIT_QUEUE_SIZE_BOUNDS, AUDIT_RETRY_LIMIT_BOUNDS, AUDIT_RETRY_WAIT_BOUNDS, AUDIT_SINK_NAMES, AUDIT_WRITE_TIMEOUT_BOUNDS, parseAuditNumber, parseAuditSinks } from './audit/settings.js';
+import { AUDIT_BATCH_ROWS_BOUNDS, AUDIT_BATCH_WAIT_BOUNDS, AUDIT_QUEUE_SIZE_BOUNDS, AUDIT_RETRY_LIMIT_BOUNDS, AUDIT_RETRY_WAIT_BOUNDS, AUDIT_SINK_NAMES, AUDIT_WRITE_TIMEOUT_BOUNDS, parseAuditNumber, parseAuditSinks } from './audit/settings.js';
 import { MAX_CONNECT_TIMEOUT_MS, MIN_CONNECT_TIMEOUT_MS, parseConnectTimeout } from './db/connect-timeout.js';
 
 export const DEFAULT_HOST = '127.0.0.1';
@@ -33,6 +33,8 @@ const keys = {
   auditRetryLimit: 'NEBURYX_AUDIT_RETRY_LIMIT',
   auditRetryWaitMs: 'NEBURYX_AUDIT_RETRY_WAIT_MS',
   auditWriteTimeoutMs: 'NEBURYX_AUDIT_WRITE_TIMEOUT_MS',
+  auditBatchWaitMs: 'NEBURYX_AUDIT_BATCH_WAIT_MS',
+  auditBatchRows: 'NEBURYX_AUDIT_BATCH_ROWS',
   auditSinks: 'NEBURYX_AUDIT_SINKS',
 } as const;
 
@@ -89,6 +91,10 @@ const configSchema = z.object({
   auditSinks: z.array(z.enum(AUDIT_SINK_NAMES)).min(1),
   /** How long one attempt to write an audit event may take. */
   auditWriteTimeoutMs: z.number().int().min(AUDIT_WRITE_TIMEOUT_BOUNDS.min).max(AUDIT_WRITE_TIMEOUT_BOUNDS.max),
+  /** How long the store holds the events of reads to write them as one group. */
+  auditBatchWaitMs: z.number().int().min(AUDIT_BATCH_WAIT_BOUNDS.min).max(AUDIT_BATCH_WAIT_BOUNDS.max),
+  /** The most events in one grouped write. */
+  auditBatchRows: z.number().int().min(AUDIT_BATCH_ROWS_BOUNDS.min).max(AUDIT_BATCH_ROWS_BOUNDS.max),
   /** The key that signs page cursors; absent, the API makes one of its own for the process. */
   cursorKey: z
     .string()
@@ -136,13 +142,15 @@ export function parseConfig(
     auditRetryLimit: parseAuditNumber(env[keys.auditRetryLimit], AUDIT_RETRY_LIMIT_BOUNDS),
     auditRetryWaitMs: parseAuditNumber(env[keys.auditRetryWaitMs], AUDIT_RETRY_WAIT_BOUNDS),
     auditWriteTimeoutMs: parseAuditNumber(env[keys.auditWriteTimeoutMs], AUDIT_WRITE_TIMEOUT_BOUNDS),
+    auditBatchWaitMs: parseAuditNumber(env[keys.auditBatchWaitMs], AUDIT_BATCH_WAIT_BOUNDS),
+    auditBatchRows: parseAuditNumber(env[keys.auditBatchRows], AUDIT_BATCH_ROWS_BOUNDS),
     auditSinks: parseAuditSinks(env[keys.auditSinks]),
   });
   if (result.success) return result.data;
 
   const failed = result.error.issues.flatMap((issue) => {
     const field = issue.path[0];
-    return field === 'host' || field === 'port' || field === 'webRoot' || field === 'databaseUrl' || field === 'mappingPath' || field === 'cursorKey' || field === 'exportDirectory' || field === 'connectTimeoutMs' || field === 'readinessLimitMs' || field === 'dev' || field === 'auditQueueSize' || field === 'auditRetryLimit' || field === 'auditRetryWaitMs' || field === 'auditWriteTimeoutMs' || field === 'auditSinks' ? [keys[field]] : [];
+    return field === 'host' || field === 'port' || field === 'webRoot' || field === 'databaseUrl' || field === 'mappingPath' || field === 'cursorKey' || field === 'exportDirectory' || field === 'connectTimeoutMs' || field === 'readinessLimitMs' || field === 'dev' || field === 'auditQueueSize' || field === 'auditRetryLimit' || field === 'auditRetryWaitMs' || field === 'auditWriteTimeoutMs' || field === 'auditBatchWaitMs' || field === 'auditBatchRows' || field === 'auditSinks' ? [keys[field]] : [];
   });
   throw new ConfigError([...new Set(failed)]);
 }
