@@ -23,14 +23,30 @@ async function turn() {
 }
 
 describe('a tool-using assistant turn whose model calls are audited through the library wrapper and the adapter', () => {
-  it('answers, writes the model events through the adapter, and no event of an application tool is skipped', async () => {
-    const { r, answer } = await turn();
-    expect(answer).toBeDefined();
+  it('answers, writes the whole run of events with the run ID in each, and no event of an application tool is skipped', async () => {
+    const { r, answer, runId } = await turn();
+    expect(answer).toMatchObject({
+      status: 'answered',
+      route: 'view',
+      blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-1 is in view.', cites: ['n1'] }] }],
+      citations: [{ key: 'n1', kind: 'entity', ref: { sourceId: 'demo', entityType: 'widget', stableId: 'A-1' } }],
+      model: 'configured-model',
+      calls: 3,
+      steps: 1,
+      reads: [{ tool: 'view', kind: 'view', read: true, rows: 2, quality: 'exact', partial: false }],
+    });
     expect(r.elementReads.length).toBeGreaterThan(0);
-    expect(r.viaAdapter.length).toBeGreaterThan(0);
-    expect(r.viaAdapter.every((event) => event.action === 'assistant.agent')).toBe(true);
+    expect(r.viaAdapter.every((event) => event.action === 'assistant.agent' || event.action === 'assistant.route')).toBe(true);
     expect(r.adapter?.skipped()).toEqual({ 'tool-call': 0, 'operation-call': 0 });
-    for (const event of r.viaAdapter) expect(r.events).toContainEqual(event);
+    const base = { actorId: 'p-1', actorRole: 'investigator', result: 'success', sourceId: 'demo', investigationId: 'inv-1', traceId: 'tr-1' };
+    const ai = { runId: 'RUN-ID', cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' };
+    const agent = { ...base, action: 'assistant.agent', detail: { ai: { ...ai, modelRef: 'configured-model', promptId: 'assistant.agent', promptVersion: '1', promptSha256: 'c5a6713fb7211f19ca65b54da0224d812009944cdc076ba9eed0bfc8fe87f32b', tokensIn: 'unknown', tokensOut: 'unknown' } } };
+    expect(r.events.map((event) => JSON.parse(JSON.stringify(event).split(String(runId)).join('RUN-ID')))).toEqual([
+      { ...base, action: 'assistant.route', detail: { ai: { ...ai, modelRef: 'fixture-model', promptId: 'assistant.route', promptVersion: '11', promptSha256: 'dbcbfeceb5c388c4438b1719bdf0145248c8a39bd8c6f2bd757f15a73876e564', tokensIn: 20, tokensOut: 10 } } },
+      agent,
+      agent,
+      { ...base, action: 'assistant.turn.closed', detail: { turn: { route: 'view', outcome: 'answered', steps: 1, citedElements: 1, modelCalls: 3, propertyValuesSent: false, modelRef: 'configured-model', promptId: 'assistant.agent', promptVersion: '1', instructionsSha256: 'c5a6713fb7211f19ca65b54da0224d812009944cdc076ba9eed0bfc8fe87f32b', tokensIn: 'unknown', tokensOut: 'unknown', runId: 'RUN-ID' } } },
+    ]);
   });
 
   it('names the same present run in each model event the adapter wrote and in the closing event of the turn', async () => {

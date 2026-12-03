@@ -2,7 +2,7 @@ import './tracing-guard-load.js';
 import { randomUUID } from 'node:crypto';
 import { AuditUnavailableError as LibraryAuditUnavailableError, createAuditedModelCall as createLibraryAuditedModelCall, type TextModel } from '@neburyx-kit/llm-runtime';
 import { createProductAuditAdapter, isAuditUnavailable, type ProductAuditAdapter } from './audit-adapter.js';
-import { AuditUnavailableError, type AuditedCallContext, type AuditedModelCall, type AuditedModelOptions } from './audited-contract.js';
+import { AuditUnavailableError, assertRecordable, type AuditedCallContext, type AuditedModelCall, type AuditedModelOptions } from './audited-contract.js';
 import { libraryModelOf, productAnswerOf } from './reply-contract.js';
 
 export interface AuditedTextModelOptions {
@@ -30,6 +30,7 @@ export function createAuditedTextModel(options: AuditedTextModelOptions): Audite
   });
 
   async function call(request: Parameters<AuditedModelCall['call']>[0], context: AuditedCallContext, signal: AbortSignal) {
+    assertRecordable(context);
     const audit = options.adapter.forCall({
       actorRole: context.actorRole,
       ...(context.sourceId === undefined ? {} : { sourceId: context.sourceId }),

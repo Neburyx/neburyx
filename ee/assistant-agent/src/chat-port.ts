@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { createAnthropicChatModel as createLibraryAnthropicChatModel, createOpenAiCompatibleChatModel as createLibraryOpenAiChatModel } from '@neburyx-kit/llm-providers';
 import { AuditUnavailableError as LibraryAuditUnavailableError, createCallRecorder, usageOf as libraryUsageOf, type AuditedModelHook as LibraryHook, type CallTrace as LibraryTrace } from '@neburyx-kit/llm-runtime';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
-import { productUsageOf, readProviderKey, type AuditedCallContext, type PromptRecord, type ProductAuditAdapter, type ProductCallAudit, type ProviderConfiguration, type TokenUsage } from '@neburyx/ee-ai-runtime';
+import { assertRecordable, productUsageOf, readProviderKey, type AuditedCallContext, type PromptRecord, type ProductAuditAdapter, type ProductCallAudit, type ProviderConfiguration, type TokenUsage } from '@neburyx/ee-ai-runtime';
 import { clearTracingVariables } from './tracing-guard.js';
 
 export { registerProfiles } from '@neburyx-kit/agent-kit';
@@ -84,6 +84,7 @@ export function libraryHookOf(options: Pick<AuditedChatModelOptions, 'audit' | '
       const traced = libraryTraceOf(hook.trace?.(call));
       const given = hook.context();
       try {
+        assertRecordable(given);
         bound.enterWith(
           options.audit.forCall({
             actorRole: given.actorRole,

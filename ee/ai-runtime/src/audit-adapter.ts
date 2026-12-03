@@ -66,7 +66,7 @@ export function isAuditUnavailable(error: unknown): boolean {
   }
 }
 
-/** The product event of a neutral model-call event, as `audited.ts` builds it; a detail the product does not allow throws `AuditDetailRefusedError`. */
+/** The product event of a neutral model-call event, as the audited call builds it; a detail the product does not allow throws `AuditDetailRefusedError`. */
 export function productEventOf(event: NeutralAuditEvent, scope: ProductAuditScope, failure?: FailureDetail): AuditEvent {
   if (event.detail.kind !== 'model-call') throw new AuditDetailRefusedError();
   const { record } = event.detail;

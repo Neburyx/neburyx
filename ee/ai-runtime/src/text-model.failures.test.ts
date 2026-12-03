@@ -38,18 +38,20 @@ interface Case {
   readonly reply: StubReply;
   readonly status: 'failed' | 'refused';
   readonly code?: string;
+  /** What the failure callback is told: the code, the status and the short error type, and nothing else. */
+  readonly reports: readonly Record<string, unknown>[];
 }
 
 const CASES: Readonly<Record<string, Case>> = {
-  timeout: { reply: (response) => void held.push(response), status: 'failed', code: 'timeout' },
-  unreachable: { reply: (response) => response.destroy(), status: 'failed', code: 'unreachable' },
-  'a 401': { reply: error(401, 'authentication_error'), status: 'failed', code: 'rejected' },
-  'a 403': { reply: error(403, 'permission_error'), status: 'failed', code: 'rejected' },
-  'a 429': { reply: error(429, 'rate_limit_error'), status: 'failed', code: 'rate-limited' },
-  'a 500': { reply: error(500, 'api_error'), status: 'failed', code: 'provider-error' },
-  'a bad reply': { reply: json(200, { unexpected: true }), status: 'failed', code: 'bad-reply' },
-  'a reply cut at the token limit': { reply: json(200, message({ stop_reason: 'max_tokens' })), status: 'failed', code: 'truncated' },
-  'a refusal': { reply: json(200, message({ stop_reason: 'refusal', content: [] })), status: 'refused' },
+  timeout: { reply: (response) => void held.push(response), status: 'failed', code: 'timeout', reports: [{ code: 'timeout' }] },
+  unreachable: { reply: (response) => response.destroy(), status: 'failed', code: 'unreachable', reports: [{ code: 'unreachable' }] },
+  'a 401': { reply: error(401, 'authentication_error'), status: 'failed', code: 'rejected', reports: [{ code: 'rejected', status: 401, errorType: 'authentication_error' }] },
+  'a 403': { reply: error(403, 'permission_error'), status: 'failed', code: 'rejected', reports: [{ code: 'rejected', status: 403, errorType: 'permission_error' }] },
+  'a 429': { reply: error(429, 'rate_limit_error'), status: 'failed', code: 'rate-limited', reports: [{ code: 'rate-limited', status: 429, errorType: 'rate_limit_error' }] },
+  'a 500': { reply: error(500, 'api_error'), status: 'failed', code: 'provider-error', reports: [{ code: 'provider-error', status: 500, errorType: 'api_error' }] },
+  'a bad reply': { reply: json(200, { unexpected: true }), status: 'failed', code: 'bad-reply', reports: [{ code: 'bad-reply', status: 200 }] },
+  'a reply cut at the token limit': { reply: json(200, message({ stop_reason: 'max_tokens' })), status: 'failed', code: 'truncated', reports: [{ code: 'truncated', status: 200 }] },
+  'a refusal': { reply: json(200, message({ stop_reason: 'refusal', content: [] })), status: 'refused', reports: [] },
 };
 
 describe('each failure answers the code of the reply, as the provider has always done', () => {
@@ -61,8 +63,7 @@ describe('each failure answers the code of the reply, as the provider has always
     expect(answer.status).toBe(expected.status);
     if (expected.code !== undefined) expect(answer).toMatchObject({ code: expected.code });
     expect(answer.prompt).toEqual({ id: 'test.prompt', version: 1, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    expect(newFailures.length).toBe(expected.status === 'failed' ? 1 : 0);
-    for (const failure of newFailures) expect(Object.keys(failure).every((key) => ['code', 'status', 'errorType'].includes(key))).toBe(true);
+    expect(newFailures).toEqual(expected.reports);
   });
 
   it('leaves the answer unchanged when the failure callback throws', async () => {

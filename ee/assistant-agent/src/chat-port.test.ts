@@ -73,14 +73,20 @@ describe('the audited Anthropic chat model over the library and the audit adapte
   it('sends the request: model, output limit, effort, no retry, cache breakpoints with the lifetime, and the credential', async () => {
     const seen = await one(json(200, message()));
     expect(seen.body).toHaveLength(1);
-    expect(JSON.parse(seen.body[0] ?? '{}')).toMatchObject({ model: 'model-a', max_tokens: 321, output_config: { effort: 'low' } });
-    expect(seen.body[0]).toContain('"ttl":"1h"');
+    expect(JSON.parse(seen.body[0] ?? '{}')).toEqual({
+      model: 'model-a',
+      stream: false,
+      max_tokens: 321,
+      output_config: { effort: 'low' },
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'a question', cache_control: { type: 'ephemeral', ttl: '1h' } }] }],
+      system: [{ type: 'text', text: 'the fixed instructions', cache_control: { type: 'ephemeral', ttl: '1h' } }],
+    });
     expect(stub.headers.map((headers) => headers.authorization)).toEqual([`Bearer ${KEY}`]);
   });
 
   it('sends no cache marker with caching off', async () => {
     const seen = await one(json(200, message()), { cache: false });
-    expect(seen.body[0]).not.toContain('cache_control');
+    expect(JSON.parse(seen.body[0] ?? '{}')).toEqual({ model: 'model-a', stream: false, max_tokens: 321, output_config: { effort: 'low' }, messages: [{ role: 'user', content: 'a question' }], system: 'the fixed instructions' });
   });
 
   it('is undefined, with no request, when the key cannot be read, and keeps no reason', async () => {
@@ -96,33 +102,64 @@ describe('the audited Anthropic chat model over the library and the audit adapte
   });
 });
 
+const SHA = 'd086a941c6bcc53e7dbe4ed76dad050ff5bcd75a34477a9036c1c9164f9d8be9';
+const UNKNOWN = { tokensIn: 'unknown', tokensOut: 'unknown', cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' };
+const eventOf = (result: 'success' | 'failed', ai: Record<string, unknown>) => ({
+  actorId: 'person-1',
+  actorRole: 'investigator',
+  action: 'assistant.agent',
+  result,
+  sourceId: 'source-1',
+  investigationId: 'inv-1',
+  traceId: 'trace-1',
+  detail: { ai: { modelRef: 'model-a', promptId: 'assistant.agent', promptVersion: '1', promptSha256: SHA, ...ai } },
+});
+
 describe('one product event for each call', () => {
-  it.each([
-    ['a success', json(200, message({ usage: { input_tokens: 120, output_tokens: 7, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } })), 'success'],
-    ['a 429', error(429, 'rate_limit_error'), 'failed'],
-    ['a 401', error(401, 'authentication_error'), 'failed'],
-    ['a 500', error(500, 'api_error'), 'failed'],
-    ['a dropped connection', (response: ServerResponse) => response.destroy(), 'failed'],
-  ] as const)('for %s: one event, the failure code, and the order of what the host is told', async (_name, reply, result) => {
-    const seen = await one(reply);
-    expect(seen.fresh.events).toHaveLength(1);
-    expect(seen.fresh.events[0]?.result).toBe(result);
-    expect(seen.log[0]).toBe('start:the fixed instructions');
-    expect(seen.log).toHaveLength(result === 'success' ? 3 : 2);
-    expect(seen.log[1]?.startsWith(result === 'success' ? 'received:' : 'end:false:')).toBe(true);
-    if (result === 'success') expect(seen.log[2]).toBe('end:false:none:none');
-  });
-
-  it('for a success: the counts the provider stated', async () => {
+  it('for a success: the answer, the event with the counts the provider stated, and the order of what the host is told', async () => {
     const seen = await one(json(200, message({ usage: { input_tokens: 120, output_tokens: 7, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } })));
-    expect(seen.fresh.events[0]?.detail).toMatchObject({ ai: { tokensIn: 120, tokensOut: 7, cacheReadTokens: 100, cacheWriteTokens: 10 } });
+    expect(seen.outcome).toEqual({ answer: 'A synthetic answer.' });
+    expect(seen.fresh.events).toEqual([eventOf('success', { tokensIn: 120, tokensOut: 7, cacheReadTokens: 100, cacheWriteTokens: 10 })]);
+    expect(seen.log).toEqual(['start:the fixed instructions', 'received:A synthetic answer.:known:model-a', 'end:false:none:none']);
   });
 
-  it('for an aborted call: a failed event with the short failure detail', async () => {
+  it.each([
+    ['a 429', error(429, 'rate_limit_error'), 'rate-limited', 'RateLimitError', { errorClass: 'RateLimitError', errorCode: '429', errorType: 'rate_limit_error' }],
+    ['a 401', error(401, 'authentication_error'), 'rejected', 'AuthenticationError', { errorClass: 'AuthenticationError', errorCode: '401', errorType: 'authentication_error' }],
+    ['a 500', error(500, 'api_error'), 'provider-error', 'InternalServerError', { errorClass: 'InternalServerError', errorCode: '500', errorType: 'api_error' }],
+    ['a dropped connection', (response: ServerResponse) => response.destroy(), 'unreachable', 'APIConnectionError', { errorClass: 'APIConnectionError' }],
+  ] as const)('for %s: the thrown code, the failed event with its failure detail, and the order of what the host is told', async (_name, reply, code, errorClass, failure) => {
+    const seen = await one(reply);
+    expect(seen.outcome).toEqual({ code, name: 'Error' });
+    expect(seen.fresh.events).toEqual([eventOf('failed', { ...UNKNOWN, failure })]);
+    expect(seen.log).toEqual(['start:the fixed instructions', `end:false:${code}:${errorClass}`]);
+  });
+
+  it('for an aborted call: a timeout code and a failed event with the short failure detail', async () => {
     const seen = await one((response) => void held.push(response), { abortAfterMs: 100 });
-    expect(seen.fresh.events).toHaveLength(1);
-    expect(seen.fresh.events[0]?.result).toBe('failed');
-    expect(seen.log.at(-1)?.startsWith('end:true:')).toBe(true);
+    expect(seen.outcome).toEqual({ code: 'timeout', name: 'Error' });
+    expect(seen.fresh.events).toEqual([eventOf('failed', { ...UNKNOWN, failure: { errorClass: 'DOMException', errorCode: '20' } })]);
+    expect(seen.log).toEqual(['start:the fixed instructions', 'end:true:timeout:DOMException']);
+  });
+});
+
+describe('an identity the audit event cannot carry', () => {
+  it.each([
+    ['an action with spaces', { action: 'AI case summary' }],
+    ['a trace with a space', { traceId: 'trace 1' }],
+  ])('refuses a call with %s before any request is sent, and stores no event', async (_name, over) => {
+    stub.reply = json(200, message());
+    const recorded = memory();
+    const model = await createAuditedChatModel({
+      configuration: configuration(true),
+      env: ENV,
+      baseUrl: stub.baseUrl,
+      audit: createProductAuditAdapter({ sink: recorded.sink }),
+      hook: { context: () => ({ ...CONTEXT, ...over }), promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a' },
+    });
+    await expect(model?.invoke(MESSAGES)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(stub.bodies).toHaveLength(0);
+    expect(recorded.events).toEqual([]);
   });
 });
 

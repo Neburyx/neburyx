@@ -309,3 +309,18 @@ describe('a call whose audit cannot be written', () => {
     expect(await pending).toMatchObject({ status: 'ok' });
   });
 });
+
+describe('an identity the audit event cannot carry', () => {
+  it.each([
+    ['an action with spaces', { action: 'AI case summary' }],
+    ['an actor with a space', { actorId: 'person 1' }],
+    ['an empty trace', { traceId: '' }],
+  ])('refuses a call with %s before the provider is called, and stores no event', async (_name, over) => {
+    let calls = 0;
+    const provider: ModelProvider = { complete: () => ((calls += 1), Promise.resolve({ status: 'ok', text: 'x', usage: { kind: 'unknown' }, model: 'm', prompt: promptRecordOf(REQUEST) })) };
+    const { audited, events } = rig(undefined, { provider });
+    await expect(audited.call(REQUEST, { ...CONTEXT, ...over }, SIGNAL)).rejects.toBeInstanceOf(AuditUnavailableError);
+    expect(calls).toBe(0);
+    expect(events).toEqual([]);
+  });
+});

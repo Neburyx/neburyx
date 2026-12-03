@@ -1,3 +1,4 @@
+import { LABEL_PATTERN } from '@neburyx-kit/contracts';
 import { ERROR_TABLE, type AuditEvent, type AuditSink, type ErrorCode } from '@neburyx/contracts';
 import type { ProviderConfiguration } from './provider-configuration.js';
 import type { ModelAnswer, ModelProvider, ModelRequest } from './reply-contract.js';
@@ -46,3 +47,13 @@ export interface AuditedModelCall {
   readonly asProvider: (context: AuditedCallContext) => ModelProvider;
 }
 
+
+const LABEL = new RegExp(LABEL_PATTERN);
+
+/**
+ * Refuses, before any call is made, an action, actor or trace that the audit event could not carry, so that no call goes out without its event: the model runtime builds the event after the call, where a value
+ * that does not fit would send the call, store nothing and withhold the answer.
+ */
+export function assertRecordable(identity: { readonly action: string; readonly actorId: string; readonly traceId: string }): void {
+  if (!LABEL.test(identity.action) || !LABEL.test(identity.actorId) || !LABEL.test(identity.traceId)) throw new AuditUnavailableError();
+}

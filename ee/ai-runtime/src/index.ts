@@ -2,7 +2,7 @@ import './tracing-guard-load.js';
 export type { ProviderFailure } from '@neburyx-kit/llm-providers';
 export { readProviderKey } from './provider-key.js';
 export { LocalProviderSettingError, createLocalTextModel, type LocalProviderOptions, type LocalTextModelOptions } from './local-text-model.js';
-export { AuditUnavailableError, type AuditedCallContext, type AuditedModelCall } from './audited-contract.js';
+export { AuditUnavailableError, assertRecordable, type AuditedCallContext, type AuditedModelCall } from './audited-contract.js';
 export { AuditDetailRefusedError, createProductAuditAdapter, isAuditUnavailable, productEventOf, type ProductAuditAdapter, type ProductAuditScope, type ProductCallAudit } from './audit-adapter.js';
 export { createFailureReporter } from './failure-line.js';
 export { DEFAULT_ASK_MODEL, configureProvider, given, integerChoice, type Env, type ProviderConfiguration } from './provider-configuration.js';

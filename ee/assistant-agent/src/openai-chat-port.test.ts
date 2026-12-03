@@ -51,11 +51,9 @@ describe('the audited OpenAI-compatible chat model over the library and the audi
   it('sends the request to the path: model, output limit, messages, no cache marker', async () => {
     const seen = await one(json(200, completion()));
     expect(seen.body).toHaveLength(1);
-    expect(JSON.parse(seen.body[0] ?? '{}')).toMatchObject({ model: 'local-model' });
-    expect(seen.body[0]).toContain('111');
-    expect(seen.body[0]).not.toContain('cache_control');
+    expect(JSON.parse(seen.body[0] ?? '{}')).toEqual({ model: 'local-model', stream: false, max_tokens: 111, messages: [{ role: 'system', content: 'the fixed instructions' }, { role: 'user', content: 'a question' }] });
     expect(seen.url).toContain('/v1/chat/completions');
-    expect(seen.outcome).toHaveProperty('answer');
+    expect(seen.outcome).toEqual({ answer: 'A synthetic answer.' });
   });
 
   it('sends a fixed placeholder as the bearer value when no key is given, and the key when one is', async () => {
@@ -71,23 +69,41 @@ describe('the audited OpenAI-compatible chat model over the library and the audi
   });
 });
 
+const SHA = 'd086a941c6bcc53e7dbe4ed76dad050ff5bcd75a34477a9036c1c9164f9d8be9';
+const UNKNOWN = { tokensIn: 'unknown', tokensOut: 'unknown', cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' };
+const eventOf = (result: 'success' | 'failed', ai: Record<string, unknown>) => ({
+  actorId: 'person-1',
+  actorRole: 'investigator',
+  action: 'assistant.agent',
+  result,
+  sourceId: 'source-1',
+  investigationId: 'inv-1',
+  traceId: 'trace-1',
+  detail: { ai: { modelRef: 'local-model', promptId: 'assistant.agent', promptVersion: '1', promptSha256: SHA, ...ai } },
+});
+
 describe('one product event for each call', () => {
-  it.each([
-    ['a success', json(200, completion()), 'success'],
-    ['a 429', json(429, { error: { type: 'rate_limit_error', message: 'slow' } }), 'failed'],
-    ['a 401', json(401, { error: { type: 'authentication_error', message: 'no' } }), 'failed'],
-    ['a 500', json(500, { error: { type: 'server_error', message: 'broken' } }), 'failed'],
-    ['a dropped connection', (response: ServerResponse) => response.destroy(), 'failed'],
-  ] as const)('for %s', async (_name, reply, result) => {
-    const seen = await one(reply);
-    expect(seen.events).toHaveLength(1);
-    expect(seen.events[0]?.result).toBe(result);
+  it('for a success: the answer and the event with the counts the server stated, and none for the cache', async () => {
+    const seen = await one(json(200, completion()));
+    expect(seen.outcome).toEqual({ answer: 'A synthetic answer.' });
+    expect(seen.events).toEqual([eventOf('success', { tokensIn: 12, tokensOut: 34, cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' })]);
   });
 
-  it('for an aborted call: one failed event', async () => {
+  it.each([
+    ['a 429', json(429, { error: { type: 'rate_limit_error', message: 'slow' } }), 'rate-limited', { errorClass: 'RateLimitError', errorCode: '429' }],
+    ['a 401', json(401, { error: { type: 'authentication_error', message: 'no' } }), 'rejected', { errorClass: 'AuthenticationError', errorCode: '401' }],
+    ['a 500', json(500, { error: { type: 'server_error', message: 'broken' } }), 'provider-error', { errorClass: 'InternalServerError', errorCode: '500' }],
+    ['a dropped connection', (response: ServerResponse) => response.destroy(), 'unreachable', { errorClass: 'APIConnectionError' }],
+  ] as const)('for %s: the thrown code and the failed event with its failure detail', async (_name, reply, code, failure) => {
+    const seen = await one(reply);
+    expect(seen.outcome).toEqual({ code, name: 'Error' });
+    expect(seen.events).toEqual([eventOf('failed', { ...UNKNOWN, failure })]);
+  });
+
+  it('for an aborted call: a timeout code and one failed event', async () => {
     const seen = await one((response) => void held.push(response), { abortAfterMs: 100 });
-    expect(seen.events).toHaveLength(1);
-    expect(seen.events[0]?.result).toBe('failed');
+    expect(seen.outcome).toEqual({ code: 'timeout', name: 'Error' });
+    expect(seen.events).toEqual([eventOf('failed', { ...UNKNOWN, failure: { errorClass: 'Error' } })]);
   });
 });
 

@@ -34,6 +34,22 @@ async function run(reply: LocalReply, extra: Partial<LocalProviderOptions> = {},
   return { answer, body: sent ? JSON.parse(stub.bodies[stub.bodies.length - 1] ?? '{}') : undefined, headers: sent ? (stub.headers[stub.headers.length - 1] ?? {}) : {}, reported };
 }
 
+const P = { id: 'test.prompt', version: 2, sha256: 'b753aaec43b5853acacebb4f0a487f5588358f48ffde6f8dbe9933c848445e66' };
+/** For each reply: the answer and what the failure callback is told. */
+const EXPECTED: Readonly<Record<string, readonly [Record<string, unknown>, readonly Record<string, unknown>[]]>> = {
+  'ok': [{ status: 'ok', text: 'THE-ANSWER', usage: { kind: 'known', inputTokens: 12, outputTokens: 34 }, model: 'local-model', prompt: P }, []],
+  'ok with unknown usage': [{ status: 'ok', text: 'A synthetic answer.', usage: { kind: 'unknown' }, model: 'local-model', prompt: P }, []],
+  'empty content': [{ status: 'failed', code: 'bad-reply', usage: { kind: 'known', inputTokens: 12, outputTokens: 34 }, prompt: P }, [{ code: 'bad-reply', status: 200 }]],
+  'refusal': [{ status: 'refused', usage: { kind: 'known', inputTokens: 12, outputTokens: 34 }, prompt: P, received: 'A synthetic answer.' }, []],
+  'cut at the limit': [{ status: 'failed', code: 'truncated', usage: { kind: 'known', inputTokens: 12, outputTokens: 34 }, prompt: P, received: 'cut' }, [{ code: 'truncated', status: 200 }]],
+  'tool call': [{ status: 'failed', code: 'bad-reply', usage: { kind: 'known', inputTokens: 12, outputTokens: 34 }, prompt: P, received: 'A synthetic answer.' }, [{ code: 'bad-reply', status: 200 }]],
+  '401': [{ status: 'failed', code: 'rejected', usage: { kind: 'unknown' }, prompt: P }, [{ code: 'rejected', status: 401, errorType: 'authentication_error' }]],
+  '429': [{ status: 'failed', code: 'rate-limited', usage: { kind: 'unknown' }, prompt: P }, [{ code: 'rate-limited', status: 429, errorType: 'rate_limit_error' }]],
+  '500 with a long type': [{ status: 'failed', code: 'provider-error', usage: { kind: 'unknown' }, prompt: P }, [{ code: 'provider-error', status: 500, errorType: 'unrecognized' }]],
+  'not json': [{ status: 'failed', code: 'bad-reply', usage: { kind: 'unknown' }, prompt: P }, [{ code: 'bad-reply', status: 200 }]],
+  'dropped connection': [{ status: 'failed', code: 'unreachable', usage: { kind: 'unknown' }, prompt: P }, [{ code: 'unreachable' }]],
+};
+
 const REPLIES: ReadonlyArray<readonly [string, LocalReply]> = [
   ['ok', json(200, completion({}, { content: 'THE-ANSWER', reasoning_content: 'SECRET-REASONING' }))],
   ['ok with unknown usage', json(200, completion({ usage: { prompt_tokens: 5 } }))],
@@ -54,6 +70,7 @@ describe('the local text model', () => {
     expect(next.headers['authorization']).toBeUndefined();
     expect(next.headers['x-api-key']).toBeUndefined();
     expect(JSON.stringify(next.answer)).not.toContain('SECRET-REASONING');
+    expect([next.answer, next.reported]).toEqual(EXPECTED[_name]);
   });
 
   it('ends a stalled body, a stalled call and an aborted call as a timeout, ', async () => {

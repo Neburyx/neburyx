@@ -152,8 +152,6 @@ describe('the sources of the package', () => {
   const filesUnder = (folder: string): string[] =>
     readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(join(folder, entry.name)) : entry.name.endsWith('.ts') && !entry.name.includes('.test.') ? [join(folder, entry.name)] : []));
   const productionFiles = filesUnder(sourceFolder).map((path) => relative(sourceFolder, path));
-  const SDK_FILE = 'anthropic.ts';
-  const LOCAL_FILE = 'local.ts';
   const STUB_FILE = join('testing', 'local-stub.ts');
   const FORBIDDEN = [/@anthropic-ai\//, /node:http/, /node:https/, /node:net\b/, /node:tls/, /\bundici\b/, /\bfetch\(/];
 
@@ -177,19 +175,32 @@ describe('the sources of the package', () => {
 describe('the model runtime and providers that moved to the kit libraries', () => {
   const GONE = [
     'ai-runtime/src/provider.ts',
+    'ai-runtime/src/provider.test.ts',
     'ai-runtime/src/anthropic.ts',
+    'ai-runtime/src/anthropic.test.ts',
     'ai-runtime/src/local.ts',
+    'ai-runtime/src/local.test.ts',
     'ai-runtime/src/audited.ts',
-    'ai-runtime/src/call-recorder.ts',
+    'ai-runtime/src/audited.test.ts',
     'ai-runtime/src/eval/recording.ts',
     'ai-runtime/src/eval/replay.ts',
     'ai-runtime/src/testing/conformance.ts',
+    'ai-runtime/src/testing/conformance.test.ts',
     'assistant-agent/src/chat-model.ts',
+    'assistant-agent/src/chat-model.test.ts',
     'assistant-agent/src/audited-model.ts',
+    'assistant-agent/src/audited-model.test.ts',
   ];
+  const presentUnder = (root: string): string[] => GONE.filter((path) => existsSync(join(root, path)));
 
   it('are no longer files of ee/: the libraries hold them', () => {
-    const root = join(packageFolder, '..');
-    expect(GONE.filter((path) => existsSync(join(root, path)))).toEqual([]);
+    expect(presentUnder(join(packageFolder, '..'))).toEqual([]);
+  });
+
+  it('notices a file restored under the same name', () => {
+    const root = mkdtempSync(join(tmpdir(), 'moved-files-'));
+    mkdirSync(join(root, 'assistant-agent', 'src'), { recursive: true });
+    writeFileSync(join(root, 'assistant-agent', 'src', 'chat-model.ts'), 'export {};\n');
+    expect(presentUnder(root)).toEqual(['assistant-agent/src/chat-model.ts']);
   });
 });
