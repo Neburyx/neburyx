@@ -24,8 +24,8 @@ export function parseAuditNumber(value: string | undefined, bounds: Bounds): num
   return number >= bounds.min && number <= bounds.max ? number : undefined;
 }
 
-/** How long a graceful stop waits for the queues to empty; what is still queued after it is lost. */
-export const AUDIT_STOP_LIMIT_MS = 5000;
+/** How long a graceful stop waits for the queues to empty and for the writes in flight to end; what is still queued after it is lost. It starts after the grace period of the stop (2000 ms), inside its deadline (4000 ms): `serve.ts`. */
+export const AUDIT_STOP_LIMIT_MS = 1500;
 
 export function auditSettingsOf(config: { readonly auditQueueSize: number; readonly auditRetryLimit: number; readonly auditRetryWaitMs: number; readonly auditWriteTimeoutMs: number }): AuditSettings {
   return { queueSize: config.auditQueueSize, retryLimit: config.auditRetryLimit, retryWaitMs: config.auditRetryWaitMs, writeTimeoutMs: config.auditWriteTimeoutMs };

@@ -12,7 +12,7 @@ function recorder(): { readonly sink: AuditSink; readonly seen: string[] } {
   return { seen, sink: { record: (recorded) => (seen.push(recorded.action), Promise.resolve()) } };
 }
 
-const storeOf = (sink: AuditSink): AuditStore => ({ sink, probe: () => Promise.resolve(), close: () => Promise.resolve() });
+const storeOf = (sink: AuditSink): AuditStore => ({ sink, counts: () => ({ written: 0, failed: 0, dropped: 0, queued: 0 }), counters: () => ({ written: 0, refused: 0, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0 }), closeAdmission: () => undefined, probe: () => Promise.resolve(), close: () => Promise.resolve() });
 
 describe('where the audit events go', () => {
   it('sends ordinary events through the queue to the built-in store, and the events of reads and privileged actions straight to it', async () => {

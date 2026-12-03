@@ -28,7 +28,11 @@ export async function serve(
   const stop = (): void => {
     if (stopping) return;
     stopping = true;
-    const dropRequests = setTimeout(() => result.app.server.closeAllConnections(), times.graceMs);
+    // after the grace period a request that is still running is dropped, and no new write of the events of reads starts: what is in flight ends inside the stop limit of the audit writers
+    const dropRequests = setTimeout(() => {
+      result.closeAdmission?.();
+      result.app.server.closeAllConnections();
+    }, times.graceMs);
     const giveUp = setTimeout(() => signals.exit(1), times.deadlineMs);
     const finish = (code: number): void => {
       clearTimeout(dropRequests);

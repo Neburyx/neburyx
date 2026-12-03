@@ -1,5 +1,5 @@
 import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAuditStore, StoreProbeError, StoreSinkError, type StorePool } from './store-sink.js';
 
 const EVENT: AuditEvent = { actorId: '0190c1a0-0000-7000-8000-000000000001', actorRole: 'investigator', action: 'entity.load', result: 'success', sourceId: 'demo', traceId: 'tr-1' };
@@ -106,5 +106,118 @@ describe('the start-up probe', () => {
     const { store, released } = rig({ query: (text) => (text === 'ROLLBACK' ? Promise.reject(new Error('gone')) : Promise.resolve()) });
     await store.probe();
     expect(released).toEqual([true]);
+  });
+});
+
+describe('the deadline and the bound of the writes', () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** A write that ends when the test says so. */
+  function held() {
+    const pending: { resolve(): void; reject(error: Error): void }[] = [];
+    const query = (): Promise<unknown> => new Promise<void>((resolve, reject) => void pending.push({ resolve, reject }));
+    return { pending, query };
+  }
+
+  it('refuses a write that is not acknowledged within the deadline, counts it as timed out with an outcome not yet known, and counts the late acknowledgement when it comes', async () => {
+    vi.useFakeTimers();
+    const writes = held();
+    const { store } = rig({ query: writes.query });
+    const refused = store.sink.record(EVENT).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await refused).toBeInstanceOf(StoreSinkError);
+    expect(store.counters()).toMatchObject({ written: 0, refused: 1, timedOut: 1, unknownCommit: 1, lateAcknowledged: 0, outstanding: 1 });
+    writes.pending[0]?.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.counters()).toMatchObject({ refused: 1, unknownCommit: 0, lateAcknowledged: 1, outstanding: 0 });
+    expect(store.counts()).toEqual({ written: 0, failed: 1, dropped: 0, queued: 0 });
+  });
+
+  it('counts the late failure of a write whose caller was already refused as no unknown outcome', async () => {
+    vi.useFakeTimers();
+    const writes = held();
+    const { store } = rig({ query: writes.query });
+    const refused = store.sink.record(EVENT).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(300);
+    await refused;
+    writes.pending[0]?.reject(new Error('gone'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.counters()).toMatchObject({ unknownCommit: 0, lateAcknowledged: 0, outstanding: 0 });
+  });
+
+  it('counts the wait for a connection inside the deadline: a write that is queued behind the pool for the whole of it is refused at the deadline', async () => {
+    vi.useFakeTimers();
+    const { store } = rig({ query: () => new Promise<void>(() => undefined) });
+    const refused = store.sink.record(EVENT).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(store.counters().timedOut).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await refused).toBeInstanceOf(StoreSinkError);
+  });
+
+  it('keeps the writes in flight and waiting at twice the pool, refuses the next at once as saturated, and takes writes again when one ends', async () => {
+    const writes = held();
+    const { store } = rig({ query: writes.query });
+    const taken = Array.from({ length: 8 }, () => store.sink.record(EVENT).catch(() => undefined));
+    expect(store.counters().outstanding).toBe(8);
+    await expect(store.sink.record(EVENT)).rejects.toMatchObject({ code: 'AUDIT_WRITE_FAILED' });
+    expect(store.counters()).toMatchObject({ saturated: 1, refused: 1, outstanding: 8 });
+    writes.pending[0]?.resolve();
+    await taken[0];
+    expect(store.counters()).toMatchObject({ outstanding: 7, written: 1 });
+    const again = store.sink.record(EVENT).catch(() => undefined);
+    expect(store.counters().outstanding).toBe(8);
+    for (const pending of writes.pending) pending.resolve();
+    await Promise.all([...taken, again]);
+  });
+
+  it('refuses a write when the caller has given up, and one whose caller gives up while it waits, without losing sight of the write', async () => {
+    const writes = held();
+    const { store } = rig({ query: writes.query });
+    const gone = new AbortController();
+    gone.abort();
+    await expect(store.sink.record(EVENT, { signal: gone.signal })).rejects.toMatchObject({ code: 'AUDIT_WRITE_FAILED' });
+    expect(writes.pending).toHaveLength(0);
+    const leaving = new AbortController();
+    const waiting = store.sink.record(EVENT, { signal: leaving.signal }).catch((error: unknown) => error);
+    leaving.abort();
+    expect(await waiting).toBeInstanceOf(StoreSinkError);
+    expect(store.counters()).toMatchObject({ unknownCommit: 1, outstanding: 1 });
+    writes.pending[0]?.resolve();
+    await vi.waitFor(() => expect(store.counters()).toMatchObject({ unknownCommit: 0, lateAcknowledged: 1, outstanding: 0 }));
+  });
+
+  it('puts the deadline on a write in the caller’s transaction too, and does not count it against the bound of the pool', async () => {
+    vi.useFakeTimers();
+    const { store } = rig();
+    const stuck = { query: () => new Promise<void>(() => undefined) } as never;
+    const refused = store.sink.record(EVENT, { transaction: stuck }).catch((error: unknown) => error);
+    expect(store.counters().outstanding).toBe(0);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await refused).toBeInstanceOf(StoreSinkError);
+  });
+
+  it('refuses every write once the admission is closed, and answers the writes already in flight as they end', async () => {
+    const writes = held();
+    const { store } = rig({ query: writes.query });
+    const inFlight = store.sink.record(EVENT);
+    store.closeAdmission();
+    await expect(store.sink.record(EVENT)).rejects.toMatchObject({ code: 'AUDIT_WRITE_FAILED' });
+    writes.pending[0]?.resolve();
+    await expect(inFlight).resolves.toBeUndefined();
+    expect(store.counters()).toMatchObject({ written: 1, refused: 1 });
+  });
+
+  it('ends the pool within the limit it is given when a write in flight never ends', async () => {
+    vi.useFakeTimers();
+    const pool: StorePool = { query: () => new Promise<void>(() => undefined), connect: () => Promise.reject(new Error('x')), end: () => new Promise<void>(() => undefined), on: () => undefined };
+    const store = createAuditStore({ databaseUrl: 'postgres://app@db.example.test/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 200, queryTimeoutMs: 300, newId: () => 'id', onConnectionError: () => undefined }, { createPool: () => pool });
+    let closed = false;
+    const closing = store.close(1500).then(() => (closed = true));
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await closing;
+    expect(closed).toBe(true);
   });
 });

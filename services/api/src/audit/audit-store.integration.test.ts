@@ -15,13 +15,14 @@ import { plainNode } from '../testing/normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AuditSinkContext } from '@neburyx/contracts';
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
 import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { uuidv7 } from '../identity/uuid.js';
-import { createAuditStore, type AuditStore } from './store-sink.js';
+import pg from 'pg';
+import { createAuditStore, type AuditStore, type StorePool } from './store-sink.js';
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const PREVIEW_MIGRATIONS = fileURLToPath(new URL('../../../../ee/migrations', import.meta.url));
@@ -164,6 +165,38 @@ const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }], relationships: [], budgets: { requests_per_minute: 60 } })), 'neburyx.yaml');
 
+/** A store on a real pool whose acknowledgement of a write can be held: the row is committed when the write ends on the server, and the writer is told after `hold` resolves. */
+function holdingStore(database: TestDatabase, queryTimeoutMs: number): { readonly store: AuditStore; hold(): { release(): void; seen(): number } } {
+  const real = new pg.Pool({ connectionString: database.appUrl, max: 2 });
+  stores.push({ close: () => real.end() } as AuditStore);
+  let held: { gate: Promise<void>; seen: number } | undefined;
+  const pool: StorePool = {
+    query: async (text, values) => {
+      const result = await real.query(text, values as unknown[]);
+      if (held !== undefined) {
+        held.seen += 1;
+        await held.gate;
+      }
+      return result;
+    },
+    connect: async () => (await real.connect()) as never,
+    end: () => real.end(),
+    on: () => undefined,
+  };
+  const context: AuditSinkContext = { databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 2000, statementTimeoutMs: 2000, queryTimeoutMs, newId: uuidv7, onConnectionError: () => undefined };
+  const store = createAuditStore(context, { createPool: () => pool });
+  return {
+    store,
+    hold() {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const state = { gate, seen: 0 };
+      held = state;
+      return { release: () => (held = undefined, release()), seen: () => state.seen };
+    },
+  };
+}
+
 describe('a read of an entity answered over the real audit store', () => {
   async function appOver(store: AuditStore) {
     const [source] = mapping.sources;
@@ -198,6 +231,49 @@ describe('a read of an entity answered over the real audit store', () => {
     await rows(database.ownerUrl, `GRANT INSERT ON audit_events TO ${database.appRole}`);
     expect((await app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-1' })).statusCode).toBe(200);
     expect((await entityEvents()).map((row) => row['result'])).toEqual(['success', 'success']);
+    await app.close();
+  });
+
+  it('holds the answer while the commit acknowledgement is held, with the row already stored as a second connection sees it, and answers when it is released', async () => {
+    const database = await postgres.newDatabase();
+    await migrated(environment(database), SHIPPED);
+    const { store, hold } = holdingStore(database, 2000);
+    const app = await appOver(store);
+    const storedEvents = () => rows(database.ownerUrl, `SELECT action FROM audit_events`);
+    const held = hold();
+    let answered = false;
+    const pending = app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-1' }).then((response) => ((answered = true), response));
+    await vi.waitFor(() => expect(held.seen()).toBe(1));
+    // committed on the server, not yet acknowledged to the writer: the read is not answered
+    expect((await storedEvents()).length).toBe(1);
+    expect(answered).toBe(false);
+    held.release();
+    const response = await pending;
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('W-1');
+    expect(store.counters()).toMatchObject({ refused: 0, outstanding: 0 });
+    expect(store.counters().written).toBeGreaterThanOrEqual(2);
+    await app.close();
+  });
+
+  it('refuses the read, with no data, when the acknowledgement of a committed row comes after the deadline, and counts it as late: the row exists and the read was not answered', async () => {
+    const database = await postgres.newDatabase();
+    await migrated(environment(database), SHIPPED);
+    const { store, hold } = holdingStore(database, 300);
+    const app = await appOver(store);
+    const held = hold();
+    const response = await app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-1' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(response.body).not.toContain('W-1');
+    // the writes were committed on the server though their acknowledgement came too late: the rows exist, and the read was not answered
+    const stored = (await rows(database.ownerUrl, `SELECT action FROM audit_events WHERE action <> 'audit.probe'`)).length;
+    expect(stored).toBeGreaterThanOrEqual(1);
+    const timedOut = store.counters().timedOut;
+    expect(timedOut).toBeGreaterThanOrEqual(1);
+    expect(store.counters()).toMatchObject({ unknownCommit: timedOut, written: 0 });
+    held.release();
+    await vi.waitFor(() => expect(store.counters()).toMatchObject({ lateAcknowledged: timedOut, unknownCommit: 0, outstanding: 0 }));
     await app.close();
   });
 });

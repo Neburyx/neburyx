@@ -621,6 +621,23 @@ describe('the enterprise extension at start', () => {
         await result.app.close();
       });
 
+      it('counts the writes of the durable writer in the audit figures of /readyz, and keeps /readyz ready while the writer refuses every write', async () => {
+        const store = createMemoryAuditStore();
+        const rig = withCalls();
+        const result = await start(KEY_ONLY, { ...rig.io, openAuditStore: () => store });
+        expect(result.exitCode).toBe(0);
+        if (result.exitCode !== 0) return;
+        const before = (await result.app.inject({ url: '/readyz' })).json().audit;
+        await store.sink.record({ actorId: 'u', actorRole: 'investigator', action: 'entity.load', result: 'success', traceId: 't-1' });
+        store.failWrites = true;
+        await store.sink.record({ actorId: 'u', actorRole: 'investigator', action: 'entity.load', result: 'success', traceId: 't-2' }).catch(() => undefined);
+        const response = await result.app.inject({ url: '/readyz' });
+        expect(response.statusCode).toBe(200);
+        expect(response.json().status).toBe('ready');
+        expect(response.json().audit).toMatchObject({ written: before.written + 1, failed: before.failed + 1 });
+        await result.app.close();
+      });
+
       it('keeps the stored run records off stdout when stdout is a sink: they go to their own store through their own queue, and neither their text nor their failure text reaches stdout or a log line', async () => {
         const written: string[] = [];
         const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((text: string, done?: (error?: Error | null) => void) => (written.push(String(text)), done?.(null), true)) as never);

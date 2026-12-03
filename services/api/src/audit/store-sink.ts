@@ -1,4 +1,4 @@
-import { SYSTEM_ACTOR_ID, auditDetailSchema, type AuditEvent, type AuditSink, type AuditSinkContext } from '@neburyx/contracts';
+import { SYSTEM_ACTOR_ID, auditDetailSchema, type AuditCounts, type AuditEvent, type AuditSink, type AuditSinkContext } from '@neburyx/contracts';
 import pg from 'pg';
 
 const INSERT = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail)
@@ -51,12 +51,36 @@ export interface StoreSinkDeps {
 
 const defaultDeps: StoreSinkDeps = { createPool: (config) => new pg.Pool(config) as unknown as StorePool };
 
+/** What the writer counts beyond the figures `GET /readyz` shows: how a write that was refused was refused, and the writes whose end the caller did not see. */
+interface StoreCounters {
+  /** Rows the store acknowledged inside the deadline. */
+  readonly written: number;
+  /** Writes refused for any cause: a failed statement, the deadline, a full queue of writes, a stopped writer, a caller that gave up. */
+  readonly refused: number;
+  /** Refused because the writes in flight and waiting were already at the bound. */
+  readonly saturated: number;
+  /** Refused because the deadline came before an acknowledgement. */
+  readonly timedOut: number;
+  /** Writes that were acknowledged after the caller had been told they were refused: the row exists, the read was not answered. */
+  readonly lateAcknowledged: number;
+  /** Writes whose deadline came and whose outcome has not been seen yet: the row may or may not exist. */
+  readonly unknownCommit: number;
+  /** Writes in flight or waiting for a connection now. */
+  readonly outstanding: number;
+}
+
 /** The built-in audit store: the writer of every event that must be stored before a read is answered, and of the privileged actions. */
 export interface AuditStore {
   readonly sink: AuditSink;
+  /** The figures `GET /readyz` adds to its audit counts: rows written, writes refused, writes outstanding. */
+  counts(): AuditCounts;
+  counters(): StoreCounters;
+  /** From now on a write is refused at once: nothing new starts while the process stops. Writes already in flight end as they would. */
+  closeAdmission(): void;
   /** One transaction on the writer's own pool that inserts a row and rolls it back: proves the table, the application's right to insert and a write within the time limit, and leaves nothing behind. */
   probe(): Promise<void>;
-  close(): Promise<void>;
+  /** Ends the pool; waits for the writes in flight for at most `limitMs`, then lets go of them. */
+  close(limitMs?: number): Promise<void>;
 }
 
 function valuesOf(event: AuditEvent, context: AuditSinkContext, detail: string | null): readonly unknown[] {
@@ -84,7 +108,13 @@ function probeFailureOf(error: unknown): StoreProbeFailure {
   return /timeout|timed out/i.test(message) ? 'timeout' : 'unreachable';
 }
 
-/** Records audit events in `audit_events` through the application's own database login, or through the transaction a caller hands it so the event commits with the caller's change; it reads no source and logs nothing. */
+/** The writes in flight and waiting for a connection are bounded at twice the pool: the pool's own and an equal wait queue. */
+const WAIT_QUEUE_FACTOR = 2;
+
+/**
+ * Records audit events in `audit_events` through the application's own database login, or through the transaction a caller hands it so the event commits with the caller's change; it reads no source and logs nothing.
+ * A write ends at `context.queryTimeoutMs` from the moment it is asked for, the wait for a connection included, and is refused at once when the writes outstanding are already at the bound.
+ */
 export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps = defaultDeps): AuditStore {
   const pool = deps.createPool({
     connectionString: context.databaseUrl,
@@ -95,7 +125,60 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     query_timeout: context.queryTimeoutMs,
   });
   pool.on('error', context.onConnectionError);
+  const deadlineMs = context.queryTimeoutMs;
+  const bound = Math.max(1, context.poolSize) * WAIT_QUEUE_FACTOR;
+  const counted = { written: 0, refused: 0, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0 };
+  let admitting = true;
   let closing: Promise<void> | undefined;
+
+  const refuse = (): never => {
+    counted.refused += 1;
+    throw new StoreSinkError('AUDIT_WRITE_FAILED');
+  };
+
+  /** Waits for the write, the deadline or the caller's signal, whichever comes first; a write that ends after the caller stopped waiting is counted, never lost. */
+  function waitFor(write: Promise<unknown>, signal: AbortSignal | undefined): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let over = false;
+      const end = (error: boolean): void => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        if (error) reject(new StoreSinkError('AUDIT_WRITE_FAILED'));
+        else resolve();
+      };
+      const timer = setTimeout(() => {
+        if (over) return;
+        counted.timedOut += 1;
+        counted.unknownCommit += 1;
+        end(true);
+      }, deadlineMs);
+      const onAbort = (): void => {
+        if (over) return;
+        counted.unknownCommit += 1;
+        end(true);
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      write.then(
+        () => {
+          if (over) {
+            counted.lateAcknowledged += 1;
+            counted.unknownCommit -= 1;
+            return;
+          }
+          end(false);
+        },
+        () => {
+          if (over) {
+            counted.unknownCommit -= 1;
+            return;
+          }
+          end(true);
+        },
+      );
+    });
+  }
 
   return {
     sink: {
@@ -106,13 +189,37 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
           if (!parsed.success) throw new StoreSinkError('AUDIT_DETAIL_REFUSED');
           detail = JSON.stringify(parsed.data);
         }
+        if (!admitting || options?.signal?.aborted === true) return refuse();
+        const inTransaction = options?.transaction !== undefined;
+        // a write in the caller's transaction takes no connection of the pool, so the bound does not count it
+        if (!inTransaction && counted.outstanding >= bound) {
+          counted.saturated += 1;
+          return refuse();
+        }
+        if (!inTransaction) counted.outstanding += 1;
+        // the driver's error can hold the failing row, so only a fixed code leaves the sink
+        const write = (async () => (options?.transaction ?? pool).query(INSERT, valuesOf(event, context, detail)))();
+        void write.then(
+          () => {
+            if (!inTransaction) counted.outstanding -= 1;
+          },
+          () => {
+            if (!inTransaction) counted.outstanding -= 1;
+          },
+        );
         try {
-          await (options?.transaction ?? pool).query(INSERT, valuesOf(event, context, detail));
+          await waitFor(write, options?.signal);
         } catch {
-          // the driver's error can hold the failing row, so only a fixed code leaves the sink
+          counted.refused += 1;
           throw new StoreSinkError('AUDIT_WRITE_FAILED');
         }
+        counted.written += 1;
       },
+    },
+    counts: () => ({ written: counted.written, failed: counted.refused, dropped: 0, queued: counted.outstanding }),
+    counters: () => ({ ...counted }),
+    closeAdmission: () => {
+      admitting = false;
     },
     async probe() {
       let client: ProbeClient;
@@ -135,6 +242,16 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         client.release(broken);
       }
     },
-    close: () => (closing ??= pool.end()),
+    close: (limitMs) => {
+      admitting = false;
+      closing ??= (async () => {
+        const ended = pool.end();
+        if (limitMs === undefined) return ended;
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([ended, new Promise<void>((resolve) => (timer = setTimeout(resolve, limitMs)))]);
+        clearTimeout(timer);
+      })();
+      return closing;
+    },
   };
 }

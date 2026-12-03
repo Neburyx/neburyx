@@ -2,6 +2,8 @@ import type { AuditEvent, AuditWriteOptions } from '@neburyx/contracts';
 import type { AuditStore } from '../audit/store-sink.js';
 
 export interface MemoryAuditStore extends AuditStore {
+  /** Writes refused while `failWrites` was set. */
+  refused: number;
   readonly events: AuditEvent[];
   /** While set, every write rejects (as the store's sink does, with a fixed error) and nothing is kept. */
   failWrites: boolean;
@@ -14,14 +16,21 @@ export function createMemoryAuditStore(): MemoryAuditStore {
   const store: MemoryAuditStore = {
     events: [],
     failWrites: false,
+    refused: 0,
     failProbe: false,
     sink: {
       record(event: AuditEvent, _options?: AuditWriteOptions) {
-        if (store.failWrites) return Promise.reject(new Error('the audit event could not be written'));
+        if (store.failWrites) {
+          store.refused += 1;
+          return Promise.reject(new Error('the audit event could not be written'));
+        }
         store.events.push(event);
         return Promise.resolve();
       },
     },
+    counts: () => ({ written: store.events.length, failed: store.refused, dropped: 0, queued: 0 }),
+    counters: () => ({ written: store.events.length, refused: store.refused, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0 }),
+    closeAdmission: () => undefined,
     probe() {
       return store.failProbe ? Promise.reject(new Error('the audit store cannot take a write')) : Promise.resolve();
     },

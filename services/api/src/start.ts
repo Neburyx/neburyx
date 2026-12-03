@@ -83,7 +83,8 @@ export interface StartIo {
 
 class StartupStop extends Error {}
 
-export type StartResult = { readonly exitCode: 0; readonly app: FastifyInstance } | { readonly exitCode: 1 };
+/** `closeAdmission` makes the writer of the events of reads refuse every new write: the signal handler calls it when the grace period of a stop is over, so nothing new starts while the process ends. */
+export type StartResult = { readonly exitCode: 0; readonly app: FastifyInstance; readonly closeAdmission?: () => void } | { readonly exitCode: 1 };
 
 function hasReadableIndex(webRoot: string): boolean {
   try {
@@ -356,7 +357,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     });
     recordQueue = records;
     extension?.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
-    const queues = [auditQueue, audit.copyQueue, historyQueue, recordQueue].flatMap((queue) => (queue === undefined ? [] : [queue.counts]));
+    const queues = [...[auditQueue, audit.copyQueue, historyQueue, recordQueue].flatMap((queue) => (queue === undefined ? [] : [queue.counts])), auditStore.counts];
     const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit };
     copyQueue = audit.copyQueue;
     sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, logger: io.logger, cursors, referenceKeys, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
@@ -421,7 +422,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
         await gate.close();
         await stopQueues([auditQueue, copyQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
         await mountedAudit?.close();
-        await auditStore?.close();
+        await auditStore?.close(AUDIT_STOP_LIMIT_MS);
       },
     });
     await app.listen({ host: config.host, port: io.portOverride ?? config.port });
@@ -469,7 +470,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
         io.logger.warn({ event: 'mapping.dev_reload_on' }, 'NEBURYX_DEV is 1: the mapping file is read again when it is saved; this is for development, not for production');
       }
     }
-    return { exitCode: 0, app };
+    return { exitCode: 0, app, closeAdmission: () => auditStore?.closeAdmission() };
   } catch (error) {
     io.stderr.write(`${error instanceof IdentityStartError || error instanceof SourceGateError || error instanceof StartupStop ? error.message : describeStartFailure(error)}\n`);
     if (app) await app.close();
@@ -478,7 +479,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       await sourceGate?.close();
       await stopQueues([auditQueue, copyQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
       await mountedAudit?.close();
-      await auditStore?.close();
+      await auditStore?.close(AUDIT_STOP_LIMIT_MS);
       await store?.close();
     }
     return { exitCode: 1 };

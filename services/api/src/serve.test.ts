@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { serve, type ShutdownTimes, type Signals } from './serve.js';
 import { assembleGate } from './gate/assemble.js';
 import type { SourceGate, SourceGateOptions } from './gate/source-gate.js';
+import { createMemoryAuditStore } from './testing/memory-audit-store.js';
 import { communitySeams } from './seams/community-seams.js';
 import { createNeo4jExecutor } from './sources/executor.js';
 import { memoryAppStore } from './testing/app-store.js';
@@ -46,6 +47,7 @@ const io = (stderr: string[] = []): Parameters<typeof serve>[1] => ({
   logger: pino({ level: 'silent' }),
   defaultWebRoot: webRoot, defaultExportDirectory: exportDirectory,
   openStore: memoryAppStore,
+  openAuditStore: () => createMemoryAuditStore(),
   tasks: [],
   portOverride: 0,
 });
@@ -99,6 +101,48 @@ describe('serve', () => {
     await serve(ENV, { ...io(), openStore: stuck }, run.signals, { graceMs: 50, deadlineMs: 200 });
     run.emitter.emit('SIGINT');
     await vi.waitFor(() => expect(run.exits).toEqual([1]), { timeout: 1500 });
+  });
+});
+
+describe('serve and the writer of the events of reads', () => {
+  it('closes the admission of new writes when the grace period is over and a request is still running, not before, and then exits 0', async () => {
+    const run = signals();
+    const calls: number[] = [];
+    const store = createMemoryAuditStore();
+    store.closeAdmission = () => void calls.push(Date.now());
+    const hanging = (): ReturnType<typeof memoryAppStore> => ({ ...memoryAppStore(), current: () => new Promise(() => undefined) });
+    const started = await serve(ENV, { ...io(), openStore: hanging, openAuditStore: () => store }, run.signals, { graceMs: 300, deadlineMs: 2000 });
+    if (started.exitCode !== 0) throw new Error('the server did not start');
+    const address = started.app.server.address();
+    if (address === null || typeof address === 'string') throw new Error('the server has no port');
+    const socket = connect(address.port, '127.0.0.1');
+    socket.on('error', () => undefined);
+    await new Promise<void>((resolve) => socket.once('connect', resolve));
+    socket.write('GET /v1/me HTTP/1.1\r\nHost: localhost\r\n\r\n');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const signalled = Date.now();
+    run.emitter.emit('SIGTERM');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(calls).toEqual([]);
+    await vi.waitFor(() => expect(run.exits).toEqual([0]), { timeout: 1800 });
+    expect(calls).toHaveLength(1);
+    expect((calls[0] ?? 0) - signalled).toBeGreaterThanOrEqual(280);
+    socket.destroy();
+  });
+
+  it('closes the admission at the grace period when the stop is held up, and gives up with exit 1 at the deadline when the writer never ends', async () => {
+    const run = signals();
+    const closed: number[] = [];
+    const store = createMemoryAuditStore();
+    store.closeAdmission = () => void closed.push(Date.now());
+    const stalled = { ...store, close: () => new Promise<void>(() => undefined) };
+    await serve(ENV, { ...io(), openAuditStore: () => stalled }, run.signals, { graceMs: 100, deadlineMs: 400 });
+    const signalled = Date.now();
+    run.emitter.emit('SIGTERM');
+    await vi.waitFor(() => expect(run.exits).toEqual([1]), { timeout: 2000 });
+    expect(closed).toHaveLength(1);
+    expect((closed[0] ?? 0) - signalled).toBeGreaterThanOrEqual(90);
+    expect(Date.now() - signalled).toBeLessThan(1500);
   });
 });
 
