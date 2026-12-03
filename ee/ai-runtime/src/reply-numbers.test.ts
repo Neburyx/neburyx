@@ -12,6 +12,10 @@ import { judgeSentences, type CheckedText } from './reply-checks.js';
  * 4. The words from one to ten, alone, stay ordinary words unless a type of an element follows them; every other number in words is a number to verify, as the same number in digits is: it must be written by a cited line, and
  *    a count that is not known, or an estimate or a lower bound written without its phrase, removes the sentence with the reason count.
  * 5. Not numbers: a scale word with nothing before it (`Thousand Oaks`), an ordinal (`hundredth`, `fourth`), a word that holds a number word (`someone`, `anyone`, `stone`), an identifier (`W-1`).
+ * 6. `a half million` is 500000, `a quarter million` 250000, `a score` 20 where nothing goes on from it (`a score of 85` and `a score is listed` are a rating and a noun), `nil` 0, and `a couple of hundred` and `a couple hundred` are a size no line states, as `a few hundred` is.
+ * 7. A figure with a scale on a line (`members: 5 million`) is the scaled number alone; the bare number and the scaled one are both held only for a figure in a quoted title (`12 Thousand Club`). `4 thousand 2 hundred and 5` is 4205
+ *    and `4 thousand 5` is 4005. The bare value of an inexact count in double quotes is judged like the same value without them.
+ * The rows of the reading-rule defects (a ranking in words, a range with one end in words, the scale after a ranked figure, `none of these ...`) are in `reply-rule-defects.test.ts`.
  */
 const element = (members: string): string => `p1 | "Payment" | title: "P" | id: "p1x" | members: ${members}`;
 const held = (members: string, over: Partial<CheckedText> = {}): CheckedText => ({

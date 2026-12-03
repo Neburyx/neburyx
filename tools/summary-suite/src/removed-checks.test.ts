@@ -28,7 +28,7 @@ const CASES: readonly { readonly mutation: Mutation; readonly breaking: (e: Evid
     breaking: (e) => ({ text: 'There were 7311 transfers.', cites: [e.unknown, e.second] }),
   },
   {
-    mutation: { name: 'the label of an inexact count', from: 'return !statesCountBare(scanned, assembled.inexactCounts, written);', to: 'return true;' },
+    mutation: { name: 'the label of an inexact count', from: "return !statesCountBare(scanned, assembled.inexactCounts, written, numberCites.map((cite) => assembled.lines.get(cite) ?? ''));", to: 'return true;' },
     breaking: (e) => ({ text: 'There were 40 transfers.', cites: [e.estimated] }),
   },
   {
