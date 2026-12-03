@@ -18,7 +18,12 @@ function installedLibrary(): string {
   return realpathSync(resolve(import.meta.dirname, '../node_modules', LIBRARY));
 }
 
-const occurrences = (text: string, part: string): number => (part === '' ? 0 : text.split(part).length - 1);
+/** How many places of a text start with a part, overlapping places included. */
+function occurrences(text: string, part: string): number {
+  let count = 0;
+  for (let at = part === '' ? -1 : text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) count += 1;
+  return count;
+}
 
 /**
  * A copy of the installed library, in a folder of its own with its dependencies beside it, so that the changed file is read and nothing of the install is written. Every folder next to the library in the install (its dependencies and

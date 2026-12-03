@@ -14,19 +14,26 @@ const wordsOf = (text: string): string[] => [...new Set(text.toLowerCase().match
 
 const SENT_TITLE = /\| title: ("(?:[^"\\]|\\.)*")(?: \| id: ("(?:[^"\\]|\\.)*"))?/u;
 
-/** The names of an element as its line sent them, once each: its title (the one the element came with, or the one its line writes) and its id only where the line writes it as `| id: "…"`. */
-function namesSentOf(held: AssembledText['keys'] extends ReadonlyMap<string, infer Held> ? Held : never, line: string): string[] {
-  const written = SENT_TITLE.exec(line);
-  const parse = (quoted: string | undefined): string[] => {
-    try {
-      const value: unknown = quoted === undefined ? undefined : JSON.parse(quoted);
-      return typeof value === 'string' && value !== '' ? [value] : [];
-    } catch {
-      return [];
-    }
-  };
-  const id = held.kind === 'entity' && written?.[2] === JSON.stringify(held.ref.stableId) ? [held.ref.stableId] : [];
-  return [...new Set([...(held.title === undefined ? parse(written?.[1]) : [held.title]), ...id])];
+type Held = AssembledText['keys'] extends ReadonlyMap<string, infer Value> ? Value : never;
+
+/** The text of a title quoted in a line, or nothing. */
+function unquoted(quoted: string | undefined): string | undefined {
+  try {
+    const value: unknown = quoted === undefined ? undefined : JSON.parse(quoted);
+    return typeof value === 'string' && value !== '' ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The title of an element: the one it came with, or the one its line writes. */
+const titleSentOf = (held: Held, line: string): string | undefined => held.title ?? unquoted(SENT_TITLE.exec(line)?.[1]);
+
+/** The names of an element as its line sent them, once each: its title and its id only where the line writes it as `| id: "…"`. */
+function namesSentOf(held: Held, line: string): string[] {
+  const title = titleSentOf(held, line);
+  const id = held.kind === 'entity' && SENT_TITLE.exec(line)?.[2] === JSON.stringify(held.ref.stableId) ? [held.ref.stableId] : [];
+  return [...new Set([...(title === undefined ? [] : [title]), ...id])];
 }
 
 /** The library refused the evidence of a check: it names the problem, the key and the place in the evidence, never a value. Thrown, so that every caller's own failure boundary ends the request as it ends any other unexpected failure. */
@@ -47,11 +54,13 @@ function evidenceRefOf(ref: EdgeRef): HostElement['ref'] {
 }
 
 /** The properties of an element as the library states them: the value as its line sent it, a masked one as its mask, a property that is not shown as unavailable, each with the class the gate returned. */
-function propertiesOfElement(assembled: AssembledText, key: string): { readonly values: readonly HostSentValue[]; readonly ranked: readonly HostRankedProperty[]; readonly title?: string } {
+function propertiesOfElement(assembled: AssembledText, key: string, sentTitle: string | undefined): { readonly values: readonly HostSentValue[]; readonly ranked: readonly HostRankedProperty[]; readonly title?: string } {
   const sent = assembled.sentValues?.get(key) ?? [];
   const classOf = new Map((assembled.rankedValues?.get(key) ?? []).map((property) => [property.key, property.dataClass] as const));
-  const title = sent.find((value) => value.key === SENSITIVE_TITLE_KEY)?.text;
-  const values = sent.filter((value) => value.key !== SENSITIVE_TITLE_KEY).map((value): HostSentValue => ({ key: value.key, text: value.text, masked: value.masked, dataClass: classOf.get(value.key) ?? 'text' }));
+  const [first, ...rest] = sent;
+  const holdsTitle = first !== undefined && first.key === SENSITIVE_TITLE_KEY && !first.masked && sentTitle !== undefined && first.text === sentTitle;
+  const title = holdsTitle ? sentTitle : undefined;
+  const values = (holdsTitle ? rest : sent).map((value): HostSentValue => ({ key: value.key, text: value.text, masked: value.masked, dataClass: classOf.get(value.key) ?? 'text' }));
   const ranked = (assembled.rankedValues?.get(key) ?? []).map((property): HostRankedProperty => {
     const shown = values.find((value) => value.key === property.key);
     if (shown === undefined) return { key: property.key, state: 'unavailable', dataClass: property.dataClass };
@@ -67,7 +76,7 @@ function propertiesOfElement(assembled: AssembledText, key: string): { readonly 
 export function checkedTextOf(assembled: AssembledText, instructions?: string): CheckedText {
   const elements = [...assembled.keys].map(([key, held]): HostElement => {
     const line = assembled.lines.get(key) ?? '';
-    const properties = propertiesOfElement(assembled, key);
+    const properties = propertiesOfElement(assembled, key, titleSentOf(held, line));
     const names = namesSentOf(held, line);
     const type = held.kind === 'entity' ? held.ref.entityType : 'aggregate' in held.ref ? held.ref.aggregate.type : 'derived' in held.ref ? held.ref.derived.ruleId : held.ref.type;
     const ends = held.kind === 'entity' ? undefined : (assembled.relationshipEnds?.get(key) ?? []).map(([entityType, id]) => [entityType, id] as const);

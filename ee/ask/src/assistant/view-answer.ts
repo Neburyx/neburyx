@@ -247,7 +247,6 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     const { assembled } = prepared;
     const allowed = settings.maxCalls - input.callsUsed;
     if (allowed < 1) return outcome({ status: 'stopped', because: 'calls' });
-    notePropertyValuesSent(assembled.carriesPropertyValues);
     const typeLines = typeLinesOf(input.typeDescriptions, assembled, input.message, input.askedTypes, input.contextTypes);
     let checkedText: ReturnType<typeof withTypeLines>;
     try {
@@ -257,6 +256,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
       if (error instanceof CheckedTextRefused) return outcome({ status: 'failed', kind: 'service' });
       throw error;
     }
+    notePropertyValuesSent(assembled.carriesPropertyValues);
     input.onAnswering?.();
     const cited = new Set<number>();
     // the names of the last reply that named types without a description, for the answer when it is the one accepted

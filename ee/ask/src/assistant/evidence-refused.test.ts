@@ -14,6 +14,9 @@ describe('evidence the library refuses, in the view answer', () => {
     expect(JSON.stringify(answer)).not.toContain('is in view');
     expect(JSON.stringify(answer)).not.toContain('SENTINEL');
     expect(t.fixture.calls.map((call) => call.promptId)).not.toContain('assistant.view');
+    const closing = JSON.stringify(t.events);
+    expect(closing).toContain('"propertyValuesSent":false');
+    expect(closing).not.toContain('"propertyValuesSent":true');
   });
 });
 

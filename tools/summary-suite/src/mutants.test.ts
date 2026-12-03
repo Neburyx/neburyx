@@ -29,15 +29,33 @@ describe('the mutation harness on the installed check library', () => {
     await expect(mutatedChecks({ name: 'a text twice in one module', from: twice, to: 'false' })).rejects.toThrow(/a text twice in one module.*more than once/u);
   });
 
+  it('refuses a text whose two matches overlap, which a split of the module would count once', async () => {
+    const overlapping = 'estimated|estimate';
+    const source = readFileSync(join(LIBRARY, 'dist', 'checked-text.js'), 'utf8');
+    expect(source.split(overlapping).length - 1).toBe(1);
+    await expect(mutatedChecks({ name: 'an overlapping text', from: overlapping, to: 'estimated' })).rejects.toThrow(/an overlapping text.*more than once/u);
+  });
+
   it('leaves the installed library as it was', async () => {
     const before = readFileSync(join(LIBRARY, 'dist', 'judge.js'), 'utf8');
     await mutatedChecks({ name: 'verdict wording', from: 'if (holdsVerdict(original, assembled)) {', to: 'if (false) {' });
     expect(readFileSync(join(LIBRARY, 'dist', 'judge.js'), 'utf8')).toBe(before);
   });
 
-  it('gives, without a change, the same verdicts as the installed library', async () => {
+  it('gives, without a change, the same whole result as the installed library for sentences of each kind of check', async () => {
     const control = (await unchangedChecks())['judgeSentences'] as typeof judgeSentences;
-    const sentences = [{ text: 'Item A has the top amount, 900.', cites: [...(TEXT.elementTypes?.keys() ?? [])] }];
-    expect(control(sentences, TEXT).kept).toEqual(judgeSentences(sentences, TEXT).kept);
+    const keys = [...(TEXT.elementTypes?.keys() ?? [])];
+    const sentences = [
+      'Item A has the top amount, 900.',
+      'Item A has the top amount, 901.',
+      'Item A has by far the largest amount, 900.',
+      'Item A is the best item and has the amount 900.',
+      'Item A is listed.',
+      'This does not hold for all of the transactions.',
+    ].map((text) => ({ text, cites: keys }));
+    const installed = judgeSentences([...sentences, { text: 'Item A is listed.', cites: [] }], TEXT);
+    expect(installed.rejected.length).toBeGreaterThan(0);
+    expect(installed.kept.length).toBeGreaterThan(0);
+    expect(control([...sentences, { text: 'Item A is listed.', cites: [] }], TEXT)).toEqual(installed);
   });
 });

@@ -96,11 +96,28 @@ describe('the check input built by the library from the assembled text', () => {
       { text: "Bo Chen's amountDue is abc.", cites: ['n2'] },
       { text: "Ana Silva's amountDue is 900.", cites: ['n1'] },
       { text: 'Ana Silva is listed.', cites: ['n1'] },
+      { text: 'Ana Silva is listed.', cites: [] },
+      { text: 'Ana Silva is listed.', cites: ['zz9'] },
     ];
     const now = judgeSentences(sentences, built);
     expect(now).toEqual(judgeSentences(sentences, reference));
-    expect(now.kept.map((sentence) => sentence.text)).toContain('Ana Silva is listed.');
-    expect(now.removed).toBeGreaterThan(0);
+    // the verdicts and reasons the product's own check gave for these sentences before the move, taken from that check
+    expect(now.kept.map((sentence) => `${sentence.text}|${sentence.cites.join(',')}`)).toEqual([
+      'Ana Silva and Bo Chen have the same tier.|n1,n2',
+      'Bo Chen was opened before Cy Park.|n2,n3',
+      'Ana Silva was opened before Cy Park.|n1,n3',
+      "Bo Chen's amountDue is abc.|n2",
+      "Ana Silva's amountDue is 900.|n1",
+      'Ana Silva is listed.|n1',
+    ]);
+    expect(now.rejected).toEqual([
+      { text: 'Ana Silva has the highest amountDue of the three.', reason: 'comparison' },
+      { text: 'Bo Chen has the lowest amountDue of the three.', reason: 'comparison' },
+      { text: 'Bo Chen and Cy Park have the same amountDue.', reason: 'comparison' },
+      { text: 'Ana Silva and Cy Park have the same tier.', reason: 'comparison' },
+      { text: 'Ana Silva is listed.', reason: 'citation' },
+      { text: 'Ana Silva is listed.', reason: 'citation' },
+    ]);
   });
 
   it('carries a sent value that cannot be ordered as it was sent, which the library keeps by its key and class', () => {
@@ -122,6 +139,30 @@ describe('a masked value in the check input', () => {
     expect(judged.rejected).toEqual([{ text: 'Hal Ito has the lowest amountDue of the two.', reason: 'comparison' }]);
     expect(removalNoteOf(judged.rejected)).not.toContain('REAL-9999');
     expect(built.elementValues?.get('n1')).toEqual([{ key: '(title)', text: 'Gus Ho', masked: false }, { key: 'amountDue', text: '***', masked: true }]);
+  });
+});
+
+describe('a mapped property that is named like the title key', () => {
+  const people = (masked: boolean) => assembleText(reading([['W-9', 'Ana Silva', 19], ['W-10', 'Bo Chen', 4], ['W-11', 'Cy Park', 7]].map(([id, title, value]) => node(String(id), String(title), [prop('(title)', masked ? '***' : value, 'number', masked)]))));
+
+  it('is a property, not the title: a ranking over it holds as it did with the product builder', () => {
+    const assembled = people(false);
+    const built = checkedTextOf(assembled);
+    const reference = referenceOf(assembled);
+    expect(built.elementValues?.get('n1')).toEqual(reference.elementValues?.get('n1'));
+    const sentences = [{ text: 'Ana Silva has the highest title, 19.', cites: ['n1', 'n2', 'n3'] }, { text: 'Bo Chen has the highest title, 4.', cites: ['n1', 'n2', 'n3'] }];
+    expect(judgeSentences(sentences, built)).toEqual(judgeSentences(sentences, reference));
+    expect(judgeSentences(sentences, built).kept.map((sentence) => sentence.text)).toEqual([sentences[0]?.text]);
+  });
+
+  it('stays masked: a claim of sameness over masks is not accepted and no value is in the input', () => {
+    const assembled = people(true);
+    const built = checkedTextOf(assembled);
+    expect(built.elementValues?.get('n1')).toEqual(assembled.sentValues?.get('n1'));
+    expect(JSON.stringify([...(built.elementValues ?? [])])).not.toMatch(/"text":"(19|4|7)"/u);
+    const sentences = [{ text: 'Ana Silva and Bo Chen have the same title.', cites: ['n1', 'n2'] }];
+    expect(judgeSentences(sentences, built)).toEqual(judgeSentences(sentences, referenceOf(assembled)));
+    expect(judgeSentences(sentences, built).kept).toEqual([]);
   });
 });
 
