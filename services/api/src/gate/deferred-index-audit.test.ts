@@ -61,4 +61,13 @@ describe('the event of the index read a data read makes for itself', () => {
     expect(response.statusCode).not.toBe(200);
     await app.close();
   });
+
+  it('refuses a search, with no data, when the source refused the index list and the event of that read cannot be stored', async () => {
+    const readAudit = { record: (event: AuditEvent) => (event.action === INDEX_ACTION ? Promise.reject(new Error('down')) : Promise.resolve()) };
+    const { app } = await startSearchApp({ rows: [widget(1)], readAudit, ownSchema: true, respond: (call) => Promise.resolve(call.templateId === 'schema-indexes' ? { status: 'unavailable' as const, reason: 'refused' as const } : { status: 'rows' as const, rows: [widget(1)] }) });
+    const response = await app.inject({ method: 'POST', url: '/v1/search/entities', payload: { sourceId: 'demo', text: 'W-001' } });
+    expect(response.statusCode).not.toBe(200);
+    expect(response.body).not.toContain('W-001');
+    await app.close();
+  });
 });

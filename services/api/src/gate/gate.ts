@@ -252,7 +252,8 @@ async function runGate(deps: GateDeps, request: GateRequest, system: boolean, ro
         deferred.push(started);
         throw outcome.failure;
       }
-      if (audited) await recordAudit(deps, request, progress, outcome.failure);
+      // the standalone index reader turns a refused listing into "unverified" and goes on, so the loss of its event must stop it
+      if (audited) await recordAudit(deps, request, progress, outcome.failure, role === 'index');
       // the events of the index reads are still waited for, and the failure of the read is the answer whatever they say
       await Promise.allSettled(progress.deferred ?? []);
       throw outcome.failure;
