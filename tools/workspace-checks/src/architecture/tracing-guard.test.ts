@@ -9,7 +9,10 @@ const SRC = 'ee/assistant-agent/src';
 const file = (name: string, text: string): SourceFile => ({ path: `${SRC}/${name}`, text });
 const LOADER = file('tracing-guard-load.ts', "import { clearTracingVariables } from './tracing-guard.js';\nclearTracingVariables();");
 const TURN = "import './tracing-guard-load.js';\nimport { clearTracingVariables } from './tracing-guard.js';\nimport { tool } from 'langchain';\nexport const run = () => clearTracingVariables();";
-const CLEAN: readonly SourceFile[] = [LOADER, file('agent-run.ts', TURN), file('chat-model.ts', TURN), file('types.ts', "import type { BaseChatModel } from '@langchain/core/language_models/chat_models';\nexport type { Runnable } from '@langchain/core/runnables';")];
+const RUNTIME = 'ee/ai-runtime/src';
+const runtimeFile = (name: string, text: string): SourceFile => ({ path: `${RUNTIME}/${name}`, text });
+const RUNTIME_LOADER = runtimeFile('tracing-guard-load.ts', "import { clearTracingVariables } from './tracing-guard.js';\nclearTracingVariables();");
+const CLEAN: readonly SourceFile[] = [LOADER, file('agent-run.ts', TURN), file('chat-model.ts', TURN), file('types.ts', "import type { BaseChatModel } from '@langchain/core/language_models/chat_models';\nexport type { Runnable } from '@langchain/core/runnables';"), RUNTIME_LOADER];
 const without = (name: string): SourceFile[] => CLEAN.filter((candidate) => candidate.path !== `${SRC}/${name}`);
 const reasons = (files: readonly SourceFile[]): string[] => checkTracingGuard(files).map((violation) => `${violation.file}:${violation.line} ${violation.reason}`);
 
@@ -84,13 +87,26 @@ describe('the guard that keeps the assistant from tracing', () => {
     expect(checkTracingGuard([...CLEAN, { path: 'services/api/src/x.ts', text: "import { tool } from 'langchain';" }, { path: 'ee/ask/src/y.ts', text: "const m = await import('@langchain/core/runnables');" }]).map((violation) => violation.file)).toEqual(['services/api/src/x.ts', 'ee/ask/src/y.ts']);
   });
 
+  it('treats the kit libraries whose entry points load the stack as the stack: a first import of the loader is needed in both packages, and no other package loads them', () => {
+    const kit = "import { createAnthropicModel } from '@neburyx-kit/llm-providers';";
+    expect(checkTracingGuard([...CLEAN, runtimeFile('text.ts', `import './tracing-guard-load.js';\n${kit}`), file('chat.ts', `import './tracing-guard-load.js';\nimport { x } from '@neburyx-kit/agent-kit';`)])).toEqual([]);
+    expect(reasons([...CLEAN, runtimeFile('text.ts', kit)])).toEqual([`${RUNTIME}/text.ts:1 loads the tracing stack, so its first import must be the loader of the guard, which clears the tracing variables`]);
+    expect(reasons([...CLEAN, runtimeFile('text.ts', `import './tracing-guard-load.js';\nimport { x } from '@neburyx-kit/llm-runtime';\nimport { y } from './elsewhere.js';`)])).toEqual([]);
+    expect(reasons([...CLEAN, { path: 'ee/ask/src/p.ts', text: "import { createLocalModel } from '@neburyx-kit/llm-providers';" }])).toEqual([expect.stringContaining('only the AI runtime and the assistant agent packages')]);
+    expect(checkTracingGuard([...CLEAN, { path: 'ee/ask/src/p.ts', text: "import type { TextModel } from '@neburyx-kit/llm-runtime';" }])).toEqual([]);
+  });
+
+  it('needs the loader of the runtime package too', () => {
+    expect(reasons(CLEAN.filter((candidate) => candidate.path !== RUNTIME_LOADER.path))[0]).toContain('is missing');
+  });
+
   it('skips test files and test stand-ins', () => {
     expect(checkTracingGuard([...CLEAN, file('x.test.ts', "import { tool } from 'langchain';"), file('testing/y.ts', "import { tool } from 'langchain';")])).toEqual([]);
   });
 
   it('passes on the real tree', () => {
     const real = loadTree(repoRoot, { include: TRACING_GUARD_SCAN_ROOTS });
-    expect(real.map((candidate) => candidate.path)).toContain(`${SRC}/tracing-guard-load.ts`);
+    expect(real.map((candidate) => candidate.path)).toEqual(expect.arrayContaining([`${SRC}/tracing-guard-load.ts`, `${RUNTIME}/tracing-guard-load.ts`]));
     expect(formatViolations(checkTracingGuard(real))).toBe('');
   }, 30_000);
 });

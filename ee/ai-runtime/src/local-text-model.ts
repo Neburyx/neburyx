@@ -1,3 +1,4 @@
+import './tracing-guard-load.js';
 import { createLocalModel, type LocalModelOptions } from '@neburyx-kit/llm-providers';
 import type { TextModel } from '@neburyx-kit/llm-runtime';
 import { LocalProviderSettingError } from './local.js';

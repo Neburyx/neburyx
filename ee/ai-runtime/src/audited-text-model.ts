@@ -1,3 +1,4 @@
+import './tracing-guard-load.js';
 import { randomUUID } from 'node:crypto';
 import { AuditUnavailableError as LibraryAuditUnavailableError, createAuditedModelCall as createLibraryAuditedModelCall, type TextModel } from '@neburyx-kit/llm-runtime';
 import { isAuditUnavailable, type ProductAuditAdapter } from './audit-adapter.js';

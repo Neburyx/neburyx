@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { z } from 'zod';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TRACING_OPT_IN_VARIABLE, applyTracingSetting, clearTracingVariables, isTracingVariable, readTracingOptIn, resetTracingGuardForTest, tracingNotice } from './tracing-guard.js';
 
@@ -108,13 +107,19 @@ describe('the package loaded in a fresh process whose environment turns tracing 
       child: { KEEP_ME: child.KEEP_ME, NEW_ONE: child.NEW_ONE, NEW_TWO: child.NEW_TWO ?? null, path: child.PATH !== undefined, tracing: Object.keys(child).filter((name) => /^(LANGSMITH|LANGCHAIN)_/i.test(name)) },
     }));
   `;
-  const reported = z.object({ before: z.array(z.string()), imported: z.object({ tracing: z.array(z.string()), key: z.unknown(), copy: z.array(z.string()) }), others: z.record(z.string(), z.unknown()), child: z.record(z.string(), z.unknown()) });
-  let result: z.infer<typeof reported> | undefined;
+  interface Reported {
+    readonly before: string[];
+    readonly imported: { readonly tracing: string[]; readonly key: unknown; readonly copy: string[] };
+    readonly others: Record<string, unknown>;
+    readonly child: Record<string, unknown>;
+  }
+  let result: Reported | undefined;
   const fresh = () => {
     if (result !== undefined) return result;
     const run = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { env: { PATH: process.env['PATH'] ?? '', KEEP_ME: 'kept', OTHER_ONE: 'o', ...OPERATOR_VARIABLES }, encoding: 'utf8' });
     expect(run.stderr).toBe('');
-    result = reported.parse(JSON.parse(run.stdout));
+    // the output of the probe above, whose shape is written there
+    result = JSON.parse(run.stdout) as Reported;
     return result;
   };
 

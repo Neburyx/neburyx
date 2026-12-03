@@ -1,3 +1,4 @@
+import './tracing-guard-load.js';
 export { createAnthropicProvider, type ProviderFailure } from './anthropic.js';
 export { readProviderKey } from './provider-key.js';
 export { LocalProviderSettingError, createLocalProvider, type LocalProviderOptions } from './local.js';
@@ -18,3 +19,4 @@ export { DEFAULT_OFFLOAD_THRESHOLD_MS, createCheckRunner, createInlineCheckRunne
 export { AI_FEATURES, featureSwitches, type AiFeature, type AiFeatureSwitches } from './feature-switches.js';
 export { createTextModel, productAnswerOf, productProviderOf, productUsageOf, type TextModelOptions } from './text-model.js';
 export { createAuditedTextModel, type AuditedTextModelOptions } from './audited-text-model.js';
+export { TRACING_OPT_IN_VARIABLE, applyTracingSetting, clearTracingVariables, readTracingOptIn, resetTracingGuardForTest, tracingNotice, type TracingOutcome } from './tracing-guard.js';

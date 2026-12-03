@@ -1,3 +1,4 @@
+import './tracing-guard-load.js';
 import { createAnthropicModel, type ProviderFailure } from '@neburyx-kit/llm-providers';
 import { promptRecordOf, type ModelAnswer as LibraryAnswer, type ModelRequest as LibraryRequest, type TextModel, type TokenUsage as LibraryUsage } from '@neburyx-kit/llm-runtime';
 import type { ProviderConfiguration } from './provider-configuration.js';
