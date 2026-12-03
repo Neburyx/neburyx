@@ -1,7 +1,7 @@
 import { createCheckRunner, type CheckRunner, type HeavyCheck } from '@neburyx-kit/grounded-answers';
 
 /** Where a test's replacement checks are; the library's worker script loads them by this address. */
-export const WORKER_CHECKS = new URL('./worker-checks.mjs', import.meta.url).href;
+const WORKER_CHECKS = new URL('./worker-checks.mjs', import.meta.url).href;
 
 export interface WorkerRunner {
   readonly runner: CheckRunner;
