@@ -259,8 +259,8 @@ const numberMentionsIn = (text: string): { readonly value: string; readonly afte
 const NUMBER_UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
 const NUMBER_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const SCALE_WORDS = ['hundred', 'thousand', 'million', 'billion', 'trillion'];
-/** What may stand between a ranked property and a figure written in words (`, about`, `of`, ` — `, `(`), and the `of` after a figure that makes a share of a group (`of the two`, `one of two`). */
-const SPOKEN_LEAD_IN = /^[\s,:;()[\]\u2014\u2013-]*(?:(?:is|of|at|was|which\s+is|standing\s+at|stands\s+at|equal\s+to|namely|about|around|roughly|nearly|almost|approximately|exactly|just|only|some)[\s,:;()[\]\u2014\u2013-]*)*$/iu;
+/** A figure written in words that a determiner leads (`the two`, `the other one`) is no figure; and the `of` after a figure that makes a share of a group (`of the two`, `one of two`). */
+const SPOKEN_DETERMINED = /(?<![\p{L}])(?:the|these|those|other|another|each|every|both|all)\s+$/iu;
 const SPOKEN_PARTITIVE = new RegExp(`^\\s+of\\s+(?:the|these|those|both|all|a|an|\\d|${[...NUMBER_UNITS, ...NUMBER_TENS].join('|')})(?![\\p{L}])`, 'iu');
 /** `dozens`, `hundreds` and the like: a quantity of no stated size, which no line holds. */
 const VAGUE_WORDS = ['dozens', 'hundreds', 'thousands', 'millions', 'billions', 'trillions'];
@@ -1433,7 +1433,7 @@ function rankingHolds(sentence: SummarySentence, assembled: CheckedText): boolea
   if (ASTRAL_DIGIT.test(blanked.slice(property.end).split(/[.;!?](?:\s|$)/u)[0] ?? '')) return false;
   // a figure written in words that the check cannot read is no claim that went unmade: the first number of the clause, straight after the property (`, three`, `of nine`), and not before `of` or after a determiner (`of the two`, `one of two`)
   const spoken = wordNumbersIn(clause)[0];
-  if (claimed.value === undefined && spoken !== undefined && SPOKEN_LEAD_IN.test(clause.slice(0, spoken.index)) && !SPOKEN_PARTITIVE.test(clause.slice(spoken.index + spoken.length))) return false;
+  if (claimed.value === undefined && spoken !== undefined && !SPOKEN_DETERMINED.test(clause.slice(0, spoken.index)) && !SPOKEN_PARTITIVE.test(clause.slice(spoken.index + spoken.length))) return false;
   const [only] = candidates;
   if (only === undefined && claimed.value === undefined) return false;
   if (only !== undefined && only !== top[0]) return false;

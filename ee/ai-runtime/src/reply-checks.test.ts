@@ -179,7 +179,7 @@ describe('the comparison check: the larger is named only from lines that show wh
     for (const figure of ['3', 'three', 'nine']) expect(kept(`Transaction T-2 has the largest figure, ${figure}.`, ['r1', 'r2'], small)).toBe(false);
     expect(kept('Transaction T-1 has the smallest figure, nine.', ['r1', 'r2'], small)).toBe(false);
     // a wrong figure in words after a dash, parentheses or a hedge word
-    for (const tail of ['— nine', '(nine)', ', about nine', ', around nine', ', exactly nine', ', namely nine', ', which is nine', ', standing at nine', ', nine of them']) expect(kept(`Transaction T-2 has the largest figure ${tail}.`.replace('figure ,', 'figure,'), ['r1', 'r2'], small)).toBe(false);
+    for (const tail of ['— nine', '(nine)', ', about nine', ', around nine', ', exactly nine', ', namely nine', ', which is nine', ', standing at nine', ', nine of them', ', more than nine', ', at least nine', ', just over nine', ', a full nine', ', by two']) expect(kept(`Transaction T-2 has the largest figure ${tail}.`.replace('figure ,', 'figure,'), ['r1', 'r2'], small)).toBe(false);
     expect(kept('Transaction T-2 has the largest figure, 𝟓𝟎𝟎𝟎.', ['r1', 'r2'], two)).toBe(false);
     // words that are no figure: of the two, one of two, the other one
     for (const text of ['Transaction T-2 has the largest figure of the two.', 'Transaction T-2 has the largest figure of the two transactions.', 'Transaction T-2 has the largest figure, one of two cited.', 'Transaction T-2 has the largest figure, ahead of the other one.']) expect(kept(text, ['r1', 'r2'], two)).toBe(true);
