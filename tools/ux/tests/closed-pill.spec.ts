@@ -12,6 +12,9 @@ async function closeAndReload(page: Page, id: string): Promise<void> {
 }
 
 test.describe('the pill of a closed investigation', () => {
+  // a fixture stays on the source until a reset, and the specs that open an entity by hand read from it
+  test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
+
   test('is exactly "Closed · read-only" after each of several reloads nobody has touched', async ({ page }) => {
     const id = await openFixture(page, 'T3');
     await page.waitForTimeout(3000);
