@@ -87,7 +87,7 @@ describe('the overview beside a refusal of a verdict, over a labelled view, with
     const evidence = await viewOf(labelled);
     const counted: SummarySentence = { text: `The ledger shows ${NUMBER_ON_THE_SECOND}.`, cites: [evidence.first, evidence.estimated] };
     expect(shown((await refusalWith(undefined, [counted], evidence)).answer)).toEqual([]);
-    const weakened = await refusalWith({ name: 'numbers on the cited lines', from: 'if (!numbers.every((number) => cited.has(number))) return false;', to: '' }, [counted], evidence);
+    const weakened = await refusalWith({ name: 'numbers on the cited lines', from: '!numbers.every((number) => cited.has(number))', to: 'false' }, [counted], evidence);
     expect(shown(weakened.answer)).toEqual([`The ledger shows ${NUMBER_ON_THE_SECOND}.`]);
   });
 
@@ -102,7 +102,7 @@ describe('the overview beside a refusal of a verdict, over a labelled view, with
 
   it('keeps the overview’s own contract as a second line: with the citation test taken out of the checks, a sentence that cites nothing still does not reach the answer', async () => {
     const evidence = await viewOf(labelled);
-    const weakened = await refusalWith({ name: 'citations', from: 'return sentence.cites.length > 0 && sentence.cites.every((cite) => assembled.keys.has(cite));', to: 'return true;' }, [{ text: 'Something else is listed.', cites: [] }], evidence);
+    const weakened = await refusalWith({ name: 'citations', from: 'sentence.cites.length > 0 && sentence.cites.every((cite) => checked.keys.has(cite))', to: 'true' }, [{ text: 'Something else is listed.', cites: [] }], evidence);
     expect(shown(weakened.answer)).toEqual([]);
   });
 });

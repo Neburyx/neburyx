@@ -18,8 +18,8 @@ afterEach(() => {
 });
 
 const VERDICT_TEST: Mutation = { name: 'verdict wording', from: 'if (holdsVerdict(original, assembled)) {', to: 'if (false) {' };
-const NUMBERS_TEST: Mutation = { name: 'numbers on the cited lines', from: 'if (!numbers.every((number) => cited.has(number))) return false;', to: '' };
-const CITATION_TEST: Mutation = { name: 'citations', from: 'return sentence.cites.length > 0 && sentence.cites.every((cite) => assembled.keys.has(cite));', to: 'return true;' };
+const NUMBERS_TEST: Mutation = { name: 'numbers on the cited lines', from: '!numbers.every((number) => cited.has(number))', to: 'false' };
+const CITATION_TEST: Mutation = { name: 'citations', from: 'sentence.cites.length > 0 && sentence.cites.every((cite) => checked.keys.has(cite))', to: 'true' };
 
 /** What the model is scripted to say, for every call of the turn. */
 type Script = string;

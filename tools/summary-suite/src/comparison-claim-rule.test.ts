@@ -5,7 +5,7 @@ import { mutatedChecks, type Mutation } from './mutants.js';
 
 type Judge = (sentences: readonly SummarySentence[], text: CheckedText) => { readonly kept: readonly SummarySentence[] };
 
-const NO_COMPARISON_CLAIMS: Mutation = { name: 'the rule of comparison claims', from: '&& comparisonClaimsHold(sentence, assembled) && claimsAreBacked', to: '&& claimsAreBacked' };
+const NO_COMPARISON_CLAIMS: Mutation = { name: 'the rule of comparison claims', from: '&& comparisonStatementsHold(sentence, assembled) && statementsAreBacked', to: '&& statementsAreBacked' };
 
 describe.each([
   { pack: 'banking-fraud', item: 'transaction', holder: 'account', link: 'PAID_TO' },

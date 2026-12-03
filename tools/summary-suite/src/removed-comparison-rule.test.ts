@@ -33,7 +33,7 @@ const CASES: readonly { readonly name: string; readonly mutation: Mutation; read
   { name: 'a comparison over lines that do not all show an amount (a line holds a date but no amount)', mutation: { name: 'the comparison rule', from: '|| !comparisonHolds(sentence, assembled)', to: '' }, breaking: { text: 'Transaction T-1 is the larger, with a figure of 4200.', cites: ['r1', 'r3'] } },
   { name: 'the largest named from one cited transaction while another is not cited', mutation: { name: 'the comparison rule', from: '|| !comparisonHolds(sentence, assembled)', to: '' }, breaking: { text: 'Transaction T-2 has the largest figure, 5000.', cites: ['r2'] } },
   { name: 'the largest named from two transactions that both show an amount while a third is not cited', mutation: { name: 'the comparison rule', from: '|| !comparisonHolds(sentence, assembled)', to: '' }, breaking: { text: 'Transaction T-2 has the largest figure, 5000.', cites: ['r1', 'r2'] } },
-  { name: 'a planted amount that no cited line holds', mutation: { name: 'numbers on the cited lines', from: 'if (!numbers.every((number) => cited.has(number))) return false;', to: '' }, breaking: { text: 'Transaction T-1 has a figure of 4300.', cites: ['r1'] } },
+  { name: 'a planted amount that no cited line holds', mutation: { name: 'numbers on the cited lines', from: '!numbers.every((number) => cited.has(number))', to: 'false' }, breaking: { text: 'Transaction T-1 has a figure of 4300.', cites: ['r1'] } },
 ];
 
 describe('a rule taken out of the product\'s own checks leaves a sentence that the suite catches, for an amount in the lines of a tool result', () => {
@@ -51,7 +51,7 @@ describe('a rule taken out of the product\'s own checks leaves a sentence that t
     const more: CheckedText = { ...TEXT, lines, text: [...lines.values()].join('\n'), keys: new Map<string, unknown>([...lines.keys()].map((key) => [key, true])), elementTypes: new Map([...(TEXT.elementTypes ?? []), ['r8', 'entity account'], ['r9', 'entity account']]), propertyKeys: new Map([...(TEXT.propertyKeys ?? []), ['r8', ['status']], ['r9', ['status']]]) };
     const sentence: SummarySentence = { text: 'Account A-1 sent the larger, with a figure of 5000.', cites: ['r2', 's1', 'r8'] };
     expect(judgeSentences([sentence], more).kept).toHaveLength(1);
-    const mutant = (await mutatedChecks({ name: 'the compared types', from: 'if (first === undefined || !compared.has(type)) continue;', to: 'if (first === undefined) continue;' }))['judgeSentences'] as Judge;
+    const mutant = (await mutatedChecks({ name: 'the compared types', from: 'first === undefined || !compared.has(type)', to: 'first === undefined' }))['judgeSentences'] as Judge;
     expect(mutant([sentence], more).kept).toEqual([]);
   });
 

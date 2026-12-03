@@ -9,7 +9,7 @@ import { node, prop, reading } from './view.js';
 type Judge = (sentences: readonly SummarySentence[], text: CheckedText) => { readonly kept: readonly SummarySentence[] };
 
 const NO_TOP: Mutation = { name: 'the top rankings', from: ', ...rankingTopsIn(text)]', to: ']' };
-const NO_GAP: Mutation = { name: 'the words for the size of a gap', from: '&& gapClaimsHold(sentence, assembled) && comparisonClaimsHold', to: '&& comparisonClaimsHold' };
+const NO_GAP: Mutation = { name: 'the words for the size of a gap', from: '&& gapStatementsHold(sentence, assembled) && comparisonStatementsHold', to: '&& comparisonStatementsHold' };
 
 describe.each([
   { pack: 'banking-fraud', item: 'transaction', property: 'amount' },
@@ -62,8 +62,8 @@ describe.each([
   });
 
   it.each([
-    [{ name: 'the denial of a claim about all', from: 'if (DENIED_ALL.test(before)) continue;', to: '' }, `This does not hold for all of the ${item}s.`],
-    [{ name: 'the refusal to rank', from: ' && !refusesToRank(sentence, assembled, text, claim)', to: '' }, 'The largest cannot be named from the read.'],
+    [{ name: 'the denial of a claim about all', from: 'DENIED_ALL.test(before)', to: 'false' }, `This does not hold for all of the ${item}s.`],
+    [{ name: 'the refusal to rank', from: ' && !refusesToRank(sentence, assembled, text, statement)', to: '' }, 'The largest cannot be named from the read.'],
   ] as const)('removes a limit again once its rule is taken out of the product: %o', async (mutation, sentence) => {
     // the read alone is cited: the set the sentence speaks of is not
     const limit: SummarySentence = { text: sentence, cites: ['s1'] };

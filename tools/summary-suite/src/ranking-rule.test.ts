@@ -17,11 +17,11 @@ afterEach(() => {
 });
 
 const NO_RANKING_TEST: Mutation = { name: 'the ranking test', from: '&& rankingHolds(sentence, assembled) && rangeHolds', to: '&& rangeHolds' };
-const NO_TIE_RULE: Mutation = { name: 'the tie rule', from: 'if (top === undefined || (next !== undefined && compareValues(dataClass, top[1].value, next[1].value) === 0)) return false;', to: 'if (top === undefined) return false;' };
+const NO_TIE_RULE: Mutation = { name: 'the tie rule', from: 'top === undefined || (next !== undefined && compareValues(dataClass, top[1].value, next[1].value) === 0)', to: 'top === undefined' };
 const NO_MASKED_RULE: Mutation = {
   name: 'the rule of a missing or masked value',
-  from: 'if (!cited.includes(key) || entry === undefined || entry.value === undefined || !ORDERED_CLASSES.has(entry.dataClass)) return false;',
-  to: 'if (!cited.includes(key) || entry === undefined) return false;\n    if (entry.value === undefined || !ORDERED_CLASSES.has(entry.dataClass)) continue;',
+  from: 'candidate.key === property.key);\n        if (!cited.includes(key) || entry === undefined || entry.value === undefined || !ORDERED_CLASSES.has(entry.dataClass))\n            return false;',
+  to: 'candidate.key === property.key);\n        if (!cited.includes(key) || entry === undefined)\n            return false;\n        if (entry.value === undefined || !ORDERED_CLASSES.has(entry.dataClass))\n            continue;',
 };
 
 async function keptWith(labelled: LabelledCase, sentenceId: string, mutation?: Mutation): Promise<boolean> {

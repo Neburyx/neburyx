@@ -16,15 +16,15 @@ afterEach(() => {
 
 const CASES: readonly { readonly mutation: Mutation; readonly breaking: (e: Evidence) => SummarySentence }[] = [
   {
-    mutation: { name: 'citations', from: 'return sentence.cites.length > 0 && sentence.cites.every((cite) => assembled.keys.has(cite));', to: 'return true;' },
+    mutation: { name: 'citations', from: 'sentence.cites.length > 0 && sentence.cites.every((cite) => checked.keys.has(cite))', to: 'true' },
     breaking: (e) => ({ text: 'The first entity is listed.', cites: [e.first, 'n99'] }),
   },
   {
-    mutation: { name: 'numbers on the cited lines', from: 'if (!numbers.every((number) => cited.has(number))) return false;', to: '' },
+    mutation: { name: 'numbers on the cited lines', from: '!numbers.every((number) => cited.has(number))', to: 'false' },
     breaking: (e) => ({ text: 'The ledger shows 7311.', cites: [e.first] }),
   },
   {
-    mutation: { name: 'the unknown count', from: 'if (sentence.cites.some((cite) => assembled.unknownCountKeys.has(cite))) return false;', to: '' },
+    mutation: { name: 'the unknown count', from: 'if (sentence.cites.some((cite) => assembled.unknownCountKeys.has(cite)))\n        return false;', to: '' },
     breaking: (e) => ({ text: 'There were 7311 transfers.', cites: [e.unknown, e.second] }),
   },
   {
