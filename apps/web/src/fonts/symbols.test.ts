@@ -274,13 +274,26 @@ function scriptSymbols(text: string, tsx: boolean, path = 'scan'): Found[] {
     (ts.isNoSubstitutionTemplateLiteral(node) && ts.isTaggedTemplateExpression(node.parent) && node.parent.template === node && rawTag(node.parent)) ||
     (ts.isTemplateHead(node) && ts.isTemplateExpression(node.parent) && node.parent.head === node && rawTag(node.parent.parent)) ||
     ((ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) && ts.isTemplateSpan(node.parent) && node.parent.literal === node && rawTag(node.parent.parent.parent));
+  // a stretch of plain ASCII with no backslash and no ampersand draws nothing and decodes to itself, so it is not read character by character
+  const quiet = (from: number, to: number) => !/[^\x00-\x7e]|[\\&]/.test(text.slice(from, to));
   const visit = (node: ts.Node) => {
-    const start = node.getStart(file);
-    if (ts.isJsxText(node)) decoded.push(...jsxText(text, node.pos, node.end, where));
-    else if (ts.isStringLiteral(node) && ts.isJsxAttribute(node.parent)) decoded.push(...jsxText(text, start + 1, node.end - 1, where));
-    else if (ts.isStringLiteral(node)) decoded.push(...scriptText(text, start + 1, node.end - 1));
-    else if (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateTail(node)) decoded.push(...scriptText(text, start + 1, node.end - 1, tagged(node)));
-    else if (ts.isTemplateHead(node) || ts.isTemplateMiddle(node)) decoded.push(...scriptText(text, start + 1, node.end - 2, tagged(node)));
+    // the start of a node is read only for the few kinds that hold text, which saves part of the time spent visiting a parsed file
+    const start = ts.isJsxText(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateLiteralToken(node) ? node.getStart(file) : 0;
+    if (ts.isJsxText(node)) {
+      if (!quiet(node.pos, node.end)) decoded.push(...jsxText(text, node.pos, node.end, where));
+    }
+    else if (ts.isStringLiteral(node) && ts.isJsxAttribute(node.parent)) {
+      if (!quiet(start + 1, node.end - 1)) decoded.push(...jsxText(text, start + 1, node.end - 1, where));
+    }
+    else if (ts.isStringLiteral(node)) {
+      if (!quiet(start + 1, node.end - 1)) decoded.push(...scriptText(text, start + 1, node.end - 1));
+    }
+    else if (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateTail(node)) {
+      if (!quiet(start + 1, node.end - 1)) decoded.push(...scriptText(text, start + 1, node.end - 1, tagged(node)));
+    }
+    else if (ts.isTemplateHead(node) || ts.isTemplateMiddle(node)) {
+      if (!quiet(start + 1, node.end - 2)) decoded.push(...scriptText(text, start + 1, node.end - 2, tagged(node)));
+    }
     ts.forEachChild(node, visit);
   };
   visit(file);
@@ -332,10 +345,15 @@ interface Use {
   readonly where: string;
 }
 
+// A script can draw a symbol only through a character past the plain ASCII range, a \u or \x escape or a character reference, so a file with none of the three is not parsed:
+// parsing every file of the tree with the compiler is what made the scan take over 5 s on a busy runner.
+const mayDraw = (text: string) => /[^\x00-\x7e]|\\[ux]|&[#A-Za-z]/.test(text);
+
 function uses(): Use[] {
   const files = readdirSync(SOURCE, { recursive: true, encoding: 'utf8' }).filter((name) => /\.(tsx?|css)$/.test(name) && !/\.test\.tsx?$/.test(name));
   return files.flatMap((name) => {
     const text = readFileSync(join(SOURCE, name), 'utf8');
+    if (!name.endsWith('.css') && !mayDraw(text)) return [];
     const found = name.endsWith('.css') ? stylesheetSymbols(text) : scriptSymbols(text, name.endsWith('.tsx'), name);
     return found.map(({ point, line }) => ({ point, where: `${name}:${line}` }));
   });
@@ -416,9 +434,16 @@ describe('the Inter symbol subset', () => {
   const symbols = listed();
   const sorted = [...symbols].sort((a, b) => a - b).map(name);
 
-  it('accounts for every scanned UI symbol in the Inter stack', () => {
+  // The scan reads every script of the source tree and parses each one that may draw a symbol with the TypeScript compiler: about 0.3 s alone and over 5 s
+  // on the runner of CI while the tests of every package ran at once (runs 47033268705 and 47035792742). No file can be left out of the reading, so the test is given the time.
+  it('accounts for every scanned UI symbol in the Inter stack', { timeout: 30_000 }, () => {
     const served = new Set([...packagedCodePoints(), ...symbols]);
     expect(uses().filter((use) => !served.has(use.point)).map((use) => `${use.where} ${name(use.point)}`)).toEqual([]);
+  });
+
+  it('reads a script as able to draw a symbol when it holds a character past ASCII, a \\u or \\x escape or a character reference', () => {
+    for (const text of ['const a = "\\u2192";', 'const a = "\\x7f";', 'const a = "\\u{2192}";', 'const a = <b>&rarr;</b>;', 'const a = "\u2192";', "const a = 'é';"]) expect(mayDraw(text), text).toBe(true);
+    for (const text of ['const a = "plain" && b;', 'const a = `line\\n`;']) expect(mayDraw(text), text).toBe(false);
   });
 
   it('lists only symbols the packaged latin subsets leave out', () => {
