@@ -212,6 +212,12 @@
   font-weight: var(--font-weight-medium);
 }
 
+/* frame 378:1361, On canvas: the shared disabled look (its border and fill), the label 12 from the edge (85 wide with the frame's 61 px label) */
+.paths-card .paths-add:disabled {
+  padding: 0 calc(var(--space-12) - var(--border-width));
+  border-color: var(--color-workspace-border);
+}
+
 .patterns-panel.paths-panel {
   gap: var(--space-4);
   /* the frame's content is 288 wide, 16 from the panel's outer edge: the 1 px border counts in the app's padding */

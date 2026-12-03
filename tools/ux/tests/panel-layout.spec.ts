@@ -282,6 +282,23 @@ test.describe('the path cards', () => {
       near(box.x - other.box.x, 8, `other step ${at + 1} from the left edge`);
       near(box.height, 35, `other step ${at + 1} height`);
     });
+    // frame 378:1352: once the path is on the canvas the same card is 153 high with an 85 by 32 disabled button at the same place
+    await page.locator('.paths-card[data-selected="true"] .paths-add').click();
+    const done = page.locator('.paths-card[data-selected="true"] .paths-add');
+    await expect(done).toHaveText('On canvas');
+    await expect(done).toBeDisabled();
+    const [card, onCanvas] = [await boxOf(page.locator('.paths-card[data-selected="true"]')), await boxOf(done)];
+    near(card.height, 153, 'the card height once on canvas');
+    near(onCanvas.x - card.x, 8, 'the On canvas button from the left edge');
+    near(onCanvas.y - card.y, 113, 'the On canvas button from the top');
+    near(onCanvas.width, 85, 'the On canvas button width');
+    near(onCanvas.height, 32, 'the On canvas button height');
+    const disabled = await done.evaluate((element) => {
+      const css = getComputedStyle(element);
+      return [css.borderTopColor, css.borderTopWidth, css.borderTopLeftRadius, css.paddingLeft, css.fontWeight, css.color, css.backgroundColor];
+    });
+    // the label colour is the shared disabled #525b6a; the frame's #525b6b is one step lighter
+    expect(disabled, 'the On canvas button style').toEqual(['rgb(227, 230, 236)', '1px', '6px', '11px', '500', 'rgb(82, 91, 106)', 'rgb(247, 248, 250)']);
   });
 });
 
