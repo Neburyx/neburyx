@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PatternValidateResponse } from '@neburyx/contracts';
 import type { ApiResult } from '../../api/client.js';
 import { settle } from '../patterns-kit.js';
-import { addStepButton, addCondition, editRow, openStep, afterDebounce, buildStep, chooseArrival, chooseDirection, chooseStart, cleanup, conditionRow, conditionsWorkspace, fireEvent, openBuilder, optionTexts, rowField, screen, stepCard, toggleType, userEvent, within } from './builder-kit.js';
+import { addStepButton, addCondition, addConditions, editRow, openStep, afterDebounce, buildStep, chooseArrival, chooseDirection, chooseStart, cleanup, conditionRow, conditionsWorkspace, fireEvent, openBuilder, optionTexts, rowField, screen, stepCard, toggleType, userEvent, within } from './builder-kit.js';
+
+// each test builds the builder through its interface (a render, a step and a dozen clicks): 0.1 s to 0.2 s alone, but 2 s to 4.3 s in the CI run where this file took 67 s beside the tests of every other package, so the default 5 s left no margin; the work is the interface's own, which these tests exist to exercise
+vi.setConfig({ testTimeout: 20_000 });
 
 // user-event waits a timer between its steps; the clock moves only with the real ticks, so a coarse tick makes every click cost its length several times over
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 }));
@@ -193,7 +196,7 @@ describe('conditions on the relationship', () => {
 describe('caps and personal data', () => {
   it('stops the node at six conditions with the reason, and does not offer the node’s properties in a relationship row', async () => {
     await started(['k-1']);
-    for (let count = 0; count < 6; count += 1) await addCondition(1);
+    await addConditions(1, 6);
     expect(addDisabledReason(1)).toBeUndefined();
     await addCondition(1, 'q-size');
     expect(screen.getByText('Arriving C-B has 6 of 6. Remove one to add another.')).toBeTruthy();
@@ -204,7 +207,7 @@ describe('caps and personal data', () => {
 
   it('says at six node conditions with nothing else offered that the node is full', async () => {
     await started(NODE_ONLY);
-    for (let count = 0; count < 6; count += 1) await addCondition(1);
+    await addConditions(1, 6);
     expect(addDisabledReason(1)).toBe('At most 6 conditions on the node of a step.');
   });
 

@@ -1,11 +1,20 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEventLibrary, { type UserEvent } from '@testing-library/user-event';
 import { PATTERN_LIMITS, type SourceProfile } from '@neburyx/contracts';
 import { testProfile } from '../../dev/test-profile.js';
 import { typedNode } from '../../workspace/filters-kit.js';
 import { openPatterns, patternsWorkspace, settle, type KitOptions, type PatternsKit } from '../patterns-kit.js';
 import { CHECK_DEBOUNCE_MS } from './use-check.js';
 import { vi } from 'vitest';
+
+// no timer between the steps of one action: the library waits one by default, and under the fake clock of these tests that wait costs a real tick each time; a fresh pointer state for each call, as its own direct calls have
+const events = (): UserEvent => userEventLibrary.setup({ delay: null });
+const userEvent = {
+  click: (...args: Parameters<UserEvent['click']>) => events().click(...args),
+  keyboard: (...args: Parameters<UserEvent['keyboard']>) => events().keyboard(...args),
+  selectOptions: (...args: Parameters<UserEvent['selectOptions']>) => events().selectOptions(...args),
+  tab: (...args: Parameters<UserEvent['tab']>) => events().tab(...args),
+};
 
 const row = (type: string, from: string, to: string) => ({ type, from, to, aggregate: false, observedAt: null, filterable: [], sortable: [], evidence: [], properties: [], stableIdProperty: null });
 
@@ -137,6 +146,14 @@ export async function conditionsWorkspace(options: KitOptions = {}): Promise<Pat
 /** Adds a condition to step n from the menu, on `property` or on the first one offered; its form is open when this returns. */
 export const addCondition = async (n: number, property?: string): Promise<void> => {
   await openStep(n, 'Conditions');
+  await addOpened(n, property);
+};
+/** Adds `count` conditions in a row, opening the Conditions part once. */
+export const addConditions = async (n: number, count: number, property?: string): Promise<void> => {
+  await openStep(n, 'Conditions');
+  for (let added = 0; added < count; added += 1) await addOpened(n, property);
+};
+const addOpened = async (n: number, property: string | undefined): Promise<void> => {
   await userEvent.click(within(stepCard(n)).getByRole('button', { name: '+ Add condition' }));
   const items = screen.getAllByRole('menuitem');
   const item = property === undefined ? items[0] : items.find((candidate) => candidate.querySelector('.popup-menu-type')?.textContent === property);

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { ASSISTANT_CLEAR_OUTCOME_HEADER, assistantChatLookupResponseSchema, assistantThreadListResponseSchema, ASSISTANT_CLEAR_OUTCOME_UNKNOWN, ASSISTANT_REFUSAL_SENTENCES, assistantThreadResponseSchema, assistantTurnAnswerSchema, type AuditCounts, type AuditEvent, type AuditSink, type RecordJob, type RecordQueue } from '@neburyx/contracts';
 import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore, sealToken } from '@neburyx/ee-ask';
 import fc from 'fast-check';
+import { fuzzParams } from '../testing/fuzz-corpus.js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { createAuditQueue, createEventQueue } from '../audit/queue.js';
@@ -293,6 +294,8 @@ describe('the ask route through the real gate', () => {
   });
 });
 
+const HOSTILE_VALUES = ["W-1' OR 1=1 //", '}) DETACH DELETE n //', '$id', '`; CALL dbms.shutdown()', 'W-1\u0000'];
+
 describe('the ask route and hostile values the router names', () => {
   it('never puts a value of the router into a statement text, whatever it holds, and answers 200 or a refusal of the product', async () => {
     const hostile = { value: 'W-1' };
@@ -301,19 +304,18 @@ describe('the ask route and hostile values the router names', () => {
     await rig.post({ ...rig.body, message: 'Show a widget' });
     // the fixed words of the statements: a value that is one of them (such as `name`) is not a value that leaked
     const fixed = rig.rig.executor.calls.slice(first).map((call) => call.cypher).join('\n');
-    await fc.assert(
-      fc.asyncProperty(fc.oneof(fc.string({ maxLength: 120 }), fc.constantFrom("W-1' OR 1=1 //", '}) DETACH DELETE n //', '$id', '`; CALL dbms.shutdown()', 'W-1\u0000')), async (value) => {
-        hostile.value = value;
-        const before = rig.rig.executor.calls.length;
-        const answer = await rig.post({ ...rig.body, message: 'Show a widget' });
-        expect([200, 400]).toContain(answer.statusCode);
-        if (answer.statusCode === 200) assistantTurnAnswerSchema.parse(answer.json());
-        const text = rig.rig.executor.calls.slice(before).map((call) => call.cypher).join('\n');
-        if (value.length >= 4 && !fixed.includes(value)) expect(text).not.toContain(value);
-      }),
-      // each turn's reads count against the person's rate of 120 requests a minute, so the runs stay under it
-      { numRuns: 50 },
-    );
+    const check = async (value: string): Promise<void> => {
+      hostile.value = value;
+      const before = rig.rig.executor.calls.length;
+      const answer = await rig.post({ ...rig.body, message: 'Show a widget' });
+      expect([200, 400]).toContain(answer.statusCode);
+      if (answer.statusCode === 200) assistantTurnAnswerSchema.parse(answer.json());
+      const text = rig.rig.executor.calls.slice(before).map((call) => call.cypher).join('\n');
+      if (value.length >= 4 && !fixed.includes(value)) expect(text).not.toContain(value);
+    };
+    // each of the hostile values is sent in every run; they were only drawn at random among the strings, and a turn costs a request of the person's rate of 120 a minute
+    for (const value of HOSTILE_VALUES) await check(value);
+    await fc.assert(fc.asyncProperty(fc.string({ maxLength: 120 }), check), fuzzParams(15));
     await rig.stop();
   });
 });
