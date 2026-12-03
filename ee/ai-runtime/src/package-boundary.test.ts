@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -41,6 +42,29 @@ describe('the test support of the package', () => {
 });
 
 const readText = (file: string): string => readFileSync(file, 'utf8');
+const SOURCE_DRIVER = /neo4j|bolt/i;
+
+/** The production dependencies of a package and of each of them, found as node would find them from the real path of the one that asks. */
+function productionClosure(folder: string): Set<string> {
+  const seen = new Set<string>();
+  const visit = (from: string): void => {
+    const manifest = JSON.parse(readText(join(from, 'package.json'))) as { dependencies?: Record<string, string> };
+    for (const name of Object.keys(manifest.dependencies ?? {})) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      for (let dir = from; ; dir = dirname(dir)) {
+        const found = join(dir, 'node_modules', name);
+        if (existsSync(join(found, 'package.json'))) {
+          visit(realpathSync(found));
+          break;
+        }
+        if (dirname(dir) === dir) break;
+      }
+    }
+  };
+  visit(folder);
+  return seen;
+}
 const productionFiles = (): string[] => productionFilesOutsideTesting(sourceFolder);
 
 describe('the reach of the package to a source', () => {
@@ -53,10 +77,22 @@ describe('the reach of the package to a source', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('declares no dependency that reaches a source, directly or by a package of the workspace that does', () => {
-    const manifest = JSON.parse(readText(join(packageFolder, 'package.json'))) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
-    const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
-    expect(names.filter((name) => /neo4j|bolt|^pg$|@neburyx\/(api|core|ee-ask|ee-audit|ee-assistant-agent)$/.test(name))).toEqual([]);
+  it('has no production dependency, direct or through the dependencies of those, that is a Neo4j driver or a Bolt client', () => {
+    expect([...productionClosure(packageFolder)].filter((name) => SOURCE_DRIVER.test(name))).toEqual([]);
+  });
+
+  it('notices a driver that is only reached through another package', () => {
+    const root = mkdtempSync(join(tmpdir(), 'reach-'));
+    const install = (folder: string, name: string, dependencies: Record<string, string>): void => {
+      const target = join(folder, 'node_modules', name);
+      mkdirSync(target, { recursive: true });
+      writeFileSync(join(target, 'package.json'), JSON.stringify({ name, dependencies }));
+    };
+    mkdirSync(join(root, 'app'), { recursive: true });
+    writeFileSync(join(root, 'app', 'package.json'), JSON.stringify({ name: 'app', dependencies: { helper: '1' } }));
+    install(join(root, 'app'), 'helper', { 'neo4j-driver': '5' });
+    install(join(root, 'app', 'node_modules', 'helper'), 'neo4j-driver', {});
+    expect([...productionClosure(join(root, 'app'))].filter((name) => SOURCE_DRIVER.test(name))).toEqual(['neo4j-driver']);
   });
 
   it('notices an import that reaches a source', () => {

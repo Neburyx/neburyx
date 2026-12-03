@@ -50,6 +50,17 @@ describe('cancellation of a read', () => {
     expect(projected).toBe(0);
   });
 
+  it('starts no investigation check when the abort comes during the source check', async () => {
+    const hold = gateOf<void>();
+    const { gate, calls } = recordingGate({ sourceReadable: () => hold.pending });
+    const controller = new AbortController();
+    const read = createGateReader(optionsOf(gate, { binding: { sourceId: 'src-1', investigationId: 'inv-1', mask: false } })).read(run, controller.signal);
+    controller.abort(new Error('stop'));
+    hold.release();
+    await expect(read).rejects.toThrow('stop');
+    expect(calls.log).toEqual(['sourceReadable']);
+  });
+
   it('passes the signal to an element read and aborts it when the read aborts', async () => {
     const hold = gateOf<ReturnType<typeof reading>>();
     const { gate, calls } = recordingGate({ reading: () => hold.pending });

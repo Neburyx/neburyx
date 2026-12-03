@@ -1,11 +1,16 @@
 import { parseReadResult } from '@neburyx-kit/contracts';
-import type { AskRun } from '@neburyx/contracts';
+import { askRunResultSchema, parseExtensionRefusal, type AskRun } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createGateReader, type GateAnswer, type GateOperation } from './gate-reader.js';
-import { NODE, never, operationNamed, optionsOf, reading, recordingGate } from './testing/gate-reader-support.js';
+import { NODE, heavyRun, never, operationNamed, optionsOf, productNode, reading, recordingGate } from './testing/gate-reader-support.js';
 
 const ref = { entityType: 'Item', stableId: 'a-1' };
 const elements = { operation: 'elements', parameters: { ids: ['a'] } };
+const refusalOf = (code: string): AskRun => {
+  const refusal = parseExtensionRefusal({ name: 'ExtensionRefusal', code });
+  if (refusal === undefined) throw new Error(`not a refusal the gate gives: ${code}`);
+  return { status: 'refused', refusal };
+};
 const parsed = (result: unknown) => expect(parseReadResult(result).ok).toBe(true);
 
 describe('the count of an element read', () => {
@@ -31,10 +36,10 @@ describe('the count of an element read', () => {
 
   it('carries masked values, an omission and unresolved references as what was not read', async () => {
     const masked = { key: 'iban', state: 'masked' } as const;
-    const { gate } = recordingGate({ reading: () => reading({ omitted: true, unresolved: 2, uncounted: 1 }) });
-    const withMasked: GateOperation = { ...operationNamed('elements'), project: () => ({ elements: [{ ...NODE, values: [masked] }] }) };
-    const result = await createGateReader(optionsOf(gate, { operations: [withMasked], binding: { sourceId: 'src-1', mask: true } })).read(elements, never);
+    const { gate } = recordingGate({ reading: () => reading({ nodes: [productNode('a', { key: 'iban', masked: true })], omitted: true, unresolved: 2, uncounted: 1 }) });
+    const result = await createGateReader(optionsOf(gate, { binding: { sourceId: 'src-1', mask: true } })).read(elements, never);
     parsed(result);
+    expect(JSON.stringify(result)).not.toContain('Pat');
     expect(result).toMatchObject({ status: 'partial', elements: [{ values: [masked] }], notRead: [{ code: 'omitted' }, { code: 'unresolved', count: { quality: 'exact', value: 2, scope: 'input' } }] });
   });
 });
@@ -43,8 +48,8 @@ describe('what the gate answers to a run', () => {
   const askedRun = { operation: 'expand', parameters: { ref } };
 
   it('answers a runner refusal by its gate code, a missing and an inaccessible source alike', async () => {
-    for (const code of ['NOT_FOUND', 'ACCESS_DENIED', 'CONFLICT', 'SOURCE_BUSY']) {
-      const { gate } = recordingGate({ run: (): AskRun => ({ status: 'refused', refusal: { name: 'ExtensionRefusal', code } as never }) });
+    for (const code of ['NOT_FOUND', 'ACCESS_DENIED']) {
+      const { gate } = recordingGate({ run: () => refusalOf(code) });
       expect(await createGateReader(optionsOf(gate)).read(askedRun, never)).toEqual({ status: 'refused', code: code.toLowerCase().replace('_', '-') });
     }
   });
@@ -64,7 +69,7 @@ describe('what the gate answers to a run', () => {
   });
 
   it('answers a heavy run as partial heavy with no continuation, and reads nothing further', async () => {
-    const { gate, calls } = recordingGate({ run: (): AskRun => ({ status: 'ok', result: { templateId: 'linked-entities', result: { status: 'heavy' } } as never }) });
+    const { gate, calls } = recordingGate({ run: () => heavyRun });
     const result = await createGateReader(optionsOf(gate)).read(askedRun, never);
     parsed(result);
     expect(result).toMatchObject({ status: 'partial', elements: [], notRead: [{ code: 'heavy' }] });
@@ -81,19 +86,44 @@ describe('what the gate answers to a run', () => {
     expect(result).not.toHaveProperty('continuation');
   });
 
-  it('carries a capped file-query count with its label, scope and notice in data, never in coverage', async () => {
-    const answer = { templateId: 'file-query', result: { status: 'ok', intent: 'by-name', count: { quality: 'lowerBound', value: 100, scope: 'rows' }, nodes: [], edges: [], notices: [{ code: 'readBounded' }], warnings: [] } };
-    const { gate } = recordingGate({ run: (): AskRun => ({ status: 'ok', result: answer as never }) });
-    const file: GateOperation = {
-      ...operationNamed('by_name'),
-      project: (given) => {
-        const { count, notices } = (given as { kind: 'run'; result: typeof answer }).result.result;
-        return { elements: [NODE], data: { count, notices }, ...(notices.length > 0 ? { stop: 'page' as const } : {}) };
-      },
-    };
-    const result = await createGateReader(optionsOf(gate, { operations: [file] })).read({ operation: 'by_name', parameters: { name: 'a' } }, never);
+  it('carries a capped file-query answer as the gate gives it: the row count with its label, scope and notice in data, and a stop on the page, with no help from the projection', async () => {
+    const answer = askRunResultSchema.parse({ templateId: 'file-query', result: { status: 'ok', intent: 'by-name', count: { quality: 'lowerBound', value: 100, scope: 'rows' }, nodes: [], edges: [], notices: [{ code: 'readBounded' }], warnings: [] } });
+    const { gate } = recordingGate({ run: (): AskRun => ({ status: 'ok', result: answer }) });
+    const result = await createGateReader(optionsOf(gate)).read({ operation: 'by_name', parameters: { name: 'a' } }, never);
     parsed(result);
-    expect(result).toMatchObject({ data: { count: { quality: 'lowerBound', value: 100, scope: 'rows' }, notices: [{ code: 'readBounded' }] }, coverage: { retrieved: { quality: 'unknown', scope: 'input' } } });
+    expect(result).toMatchObject({ status: 'partial', notRead: [{ code: 'page' }], data: { count: { quality: 'lowerBound', value: 100, scope: 'rows' }, notices: [{ code: 'readBounded' }] }, coverage: { retrieved: { quality: 'unknown', scope: 'input' } } });
+  });
+
+  it('carries a search of paths that ran out of time as a stop on the timeout', async () => {
+    const paths = askRunResultSchema.parse({ templateId: 'shortest-paths', result: { status: 'ok', paths: [], nodes: [], edges: [], capReached: false, partial: true, retained: 1, requested: 5, elapsedMs: 5, warnings: [] } });
+    const { gate } = recordingGate({ run: (): AskRun => ({ status: 'ok', result: paths }) });
+    const result = await createGateReader(optionsOf(gate)).read({ operation: 'expand', parameters: { ref } }, never);
+    expect(result).toMatchObject({ status: 'partial', notRead: [{ code: 'timeout' }] });
+  });
+
+  it('keeps the scope a projection counts in and the time an estimate was made', async () => {
+    const { gate } = recordingGate({ reading: () => reading({ notRetrieved: { quality: 'estimated', value: 9, scope: 'relationships', observedAt: '2026-01-02T03:04:05Z' } }) });
+    const paged: GateOperation = { ...operationNamed('elements'), project: () => ({ elements: [NODE], scope: 'page', retrieved: { quality: 'exact', value: 3, scope: 'page' } }) };
+    const result = await createGateReader(optionsOf(gate, { operations: [paged] })).read(elements, never);
+    parsed(result);
+    expect(result).toMatchObject({ coverage: { scope: 'page', retrieved: { quality: 'exact', value: 3, scope: 'page' }, notRetrieved: { quality: 'estimated', value: 9, scope: 'not-retrieved', observedAt: '2026-01-02T03:04:05Z' } } });
+  });
+
+  it('drops the time of an estimate that is not a valid instant instead of failing the read', async () => {
+    const { gate } = recordingGate({ reading: () => reading({ notRetrieved: { quality: 'estimated', value: 9, scope: 'relationships', observedAt: 'last tuesday' } }) });
+    const result = await createGateReader(optionsOf(gate)).read(elements, never);
+    parsed(result);
+    expect(result).toMatchObject({ coverage: { notRetrieved: { quality: 'estimated', value: 9, scope: 'not-retrieved' } } });
+    expect(JSON.stringify(result)).not.toContain('observedAt');
+  });
+
+  it('answers an internal error as a failure with no cause, and another failing code of the gate as a failure with its code', async () => {
+    const internal = recordingGate({ reading: () => Promise.reject(Object.assign(new Error('driver says secret-host'), { code: 'INTERNAL_ERROR' })) });
+    expect(await createGateReader(optionsOf(internal.gate)).read(elements, never)).toEqual({ status: 'failed', code: 'unavailable' });
+    const unavailable = recordingGate({ reading: () => Promise.reject(Object.assign(new Error('x'), { code: 'SOURCE_UNAVAILABLE' })) });
+    expect(await createGateReader(optionsOf(unavailable.gate)).read(elements, never)).toEqual({ status: 'failed', code: 'source-unavailable' });
+    const returned = recordingGate({ run: () => refusalOf('INTERNAL_ERROR') });
+    expect(await createGateReader(optionsOf(returned.gate)).read(askedRun, never)).toEqual({ status: 'failed', code: 'unavailable' });
   });
 
   it('answers a projection the library rejects as a failure, not as data', async () => {

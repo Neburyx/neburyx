@@ -34,7 +34,7 @@ describe('a request refused before the gate', () => {
   it('reads a search string as a value, not as syntax', async () => {
     const { reader: gate, calls } = reader();
     expect((await gate.read({ operation: 'search', parameters: { value: 'MATCH (n) DETACH DELETE n' } }, never)).status).toBe('ok');
-    expect(calls.runs[0]?.input).toEqual({ templateId: 'search', params: { entityTypes: ['Item'], text: 'MATCH (n) DETACH DELETE n' } });
+    expect(calls.runs[0]?.input).toEqual({ templateId: 'search', params: { entityTypes: ['Item'], text: 'MATCH (n) DETACH DELETE n', limit: 25 } });
   });
 
   it('refuses a registered operation that is open or has no sound bound, and one named for a query', () => {
@@ -44,6 +44,46 @@ describe('a request refused before the gate', () => {
     expect(build({ descriptor: { ...first.descriptor, parameters: { type: 'object', properties: {} } } })).toThrow(GateReaderError);
     expect(build({ descriptor: { ...first.descriptor, parameters: { type: 'object', properties: { cypher: { type: 'string' } }, additionalProperties: false } } })).toThrow(/raw-query-name/);
     for (const bound of [{ kind: 'page-limit', parameter: 'limit', max: 10, fallback: 20 }, { kind: 'refs', max: 0 }, { kind: 'refs', max: MAX_READ_REFS + 1 }, { kind: 'file-query', maxPage: 1.5 }, { kind: 'none' }] as unknown as OperationBound[]) expect(build({ bound })).toThrow(/invalid-bound/);
+  });
+});
+
+describe('a schema or a read that does not match its declared bound', () => {
+  const { gate } = recordingGate();
+  const entity = operationNamed('entity');
+  const withParameters = (parameters: Record<string, unknown>) => () => createGateReader(optionsOf(gate, { operations: [{ ...entity, descriptor: { ...entity.descriptor, parameters } }] }));
+
+  it.each([
+    ['an open object nested in a property', { type: 'object', properties: { ref: { type: 'object', properties: {} } }, additionalProperties: false }],
+    ['an open object in array items', { type: 'object', properties: { list: { type: 'array', items: { type: 'object', properties: {} } } }, additionalProperties: false }],
+    ['an open object in a combinator', { type: 'object', properties: { x: { anyOf: [{ type: 'object', properties: {} }, { type: 'string' }] } }, additionalProperties: false }],
+    ['an open object in a definition', { type: 'object', properties: {}, additionalProperties: false, $defs: { loose: { type: 'object' } } }],
+  ])('refuses to register %s', (_name, parameters) => {
+    expect(withParameters(parameters)).toThrow(/open-parameters/);
+  });
+
+  it('refuses a request whose limit and page size disagree, and applies the smaller bound to references', async () => {
+    const { gate: client, calls } = recordingGate();
+    const reader = createGateReader(optionsOf(client));
+    expect(await reader.read({ operation: 'expand', parameters: { ref, limit: 20 }, limits: { pageSize: 5 } }, never)).toEqual({ status: 'refused', code: 'over-bound' });
+    expect(await reader.read({ operation: 'elements', parameters: { ids: ['a', 'b'] }, limits: { pageSize: 1 } }, never)).toEqual({ status: 'refused', code: 'over-bound' });
+    expect(calls.log).toEqual([]);
+    expect((await reader.read({ operation: 'expand', parameters: { ref, limit: 5 }, limits: { pageSize: 5 } }, never)).status).toBe('ok');
+  });
+
+  it('refuses a read whose kind is not the kind the bound was declared for, with no call', async () => {
+    const { gate: client, calls } = recordingGate();
+    const many = { bind: () => ({ kind: 'run' as const, input: { templateId: 'search' as const, params: {} } }) };
+    const one = { bind: () => ({ kind: 'run' as const, input: { templateId: 'entity' as const, params: {} } }) };
+    const reader = createGateReader(optionsOf(client, { operations: operations({ entity: many, expand: one }).slice(0, 2) }));
+    expect(await reader.read({ operation: 'entity', parameters: { ref } }, never)).toEqual({ status: 'refused', code: 'bound-mismatch' });
+    expect(await reader.read({ operation: 'expand', parameters: { ref } }, never)).toEqual({ status: 'refused', code: 'bound-mismatch' });
+    expect(calls.log).toEqual([]);
+  });
+
+  it('refuses a deadline too large for a timer, with no call', async () => {
+    const { gate: client, calls } = recordingGate();
+    expect(await createGateReader(optionsOf(client)).read({ operation: 'entity', parameters: { ref }, limits: { deadlineMs: Number.MAX_SAFE_INTEGER } }, never)).toEqual({ status: 'refused', code: 'over-bound' });
+    expect(calls.log).toEqual([]);
   });
 });
 

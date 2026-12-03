@@ -1,7 +1,7 @@
 import { parseReadResult } from '@neburyx-kit/contracts';
 import { describe, expect, it } from 'vitest';
 import { createGateReader } from './gate-reader.js';
-import { never, operationNamed, optionsOf, recordingGate, reading, SOURCE } from './testing/gate-reader-support.js';
+import { never, operationNamed, optionsOf, recordingGate, SOURCE } from './testing/gate-reader-support.js';
 
 const entity = { operation: 'entity', parameters: { ref: { entityType: 'Item', stableId: 'a-1' } } };
 
@@ -96,7 +96,4 @@ describe('binding to the turn', () => {
     expect(calls.log).toEqual([]);
   });
 
-  it('keeps an unused reading helper honest', () => {
-    expect(reading().unresolved).toBe(0);
-  });
 });
