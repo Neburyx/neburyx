@@ -239,11 +239,11 @@ const numbersIn = (text: string, leaveQuotedOut = false, scales: boolean | 'both
   return out;
 };
 
-/** The standalone numbers of a text with the text that follows each (after a scale word, when one is read with it), as the sentence wrote it; a word or identifier is blanked to the same length. */
-const numberMentionsIn = (text: string): { readonly value: string; readonly after: string }[] => {
+/** The standalone numbers of a text with the place each is written in (`index` to `end`, a scale word read with it included) and the text that follows it, as the sentence wrote it; a word or identifier is blanked to the same length. */
+const numberMentionsIn = (text: string): { readonly value: string; readonly after: string; readonly index: number; readonly end: number }[] => {
   const { text: source, from } = withAsciiDigits(text);
   const plain = source.replace(TOKEN, (token) => (/[\p{L}_]/u.test(token) ? ' '.repeat(token.length) : token));
-  const out: { value: string; after: string }[] = [];
+  const out: { value: string; after: string; index: number; end: number }[] = [];
   let until = 0;
   for (const found of plain.matchAll(NUMBER_TOKEN)) {
     if (found.index < until) continue;
@@ -251,7 +251,7 @@ const numberMentionsIn = (text: string): { readonly value: string; readonly afte
     const scale = scaleAfter(source.slice(end));
     const value = normalise(found[0]);
     until = end + (scale?.length ?? 0);
-    out.push({ value: scale === undefined ? value : scaledValue(value, scale), after: text.slice(from[until] ?? text.length) });
+    out.push({ value: scale === undefined ? value : scaledValue(value, scale), after: text.slice(from[until] ?? text.length), index: from[found.index] ?? 0, end: from[until] ?? text.length });
   }
   return out;
 };
@@ -606,6 +606,19 @@ function withoutTemporalParts(text: string, lines: readonly string[]): string {
   return text.replace(TEMPORAL_LITERAL_IN_TEXT, (found) => (isTemporalPartOf(found, lines) ? ' '.repeat(found.length) : found));
 }
 
+/**
+ * Whether a sentence states the value of an inexact count outside the phrase that labels it: every standalone mention of the value, in digits or in words, must lie inside an occurrence of the phrase, by position. A copy of the phrase
+ * elsewhere in the sentence does not excuse a bare `400` (`has 400 rows, at least 400 in all`). Quoted texts are left out, as in the other number checks.
+ */
+function statesCountBare(text: string, counts: CheckedText['inexactCounts'], written: readonly { readonly index: number; readonly length: number; readonly value: string }[]): boolean {
+  const mentions = [...numberMentionsIn(text.replace(QUOTED, (quoted) => ' '.repeat(quoted.length))).map((found) => ({ value: found.value, start: found.index, end: found.end })), ...written.map((found) => ({ value: found.value, start: found.index, end: found.index + found.length }))];
+  return counts.some((count) => {
+    const places: [number, number][] = [];
+    for (let at = text.indexOf(count.phrase); count.phrase !== '' && at !== -1; at = text.indexOf(count.phrase, at + 1)) places.push([at, at + count.phrase.length]);
+    return mentions.some((found) => found.value === count.value && !places.some(([start, end]) => found.start >= start && found.end <= end));
+  });
+}
+
 function numbersHold(sentence: SummarySentence, assembled: CheckedText, countElements: boolean): boolean {
   // a date or a time that is an exact part of an instant of a cited line is judged with the instant, not as numbers
   const scanned = withoutTemporalParts(sentence.text, sentence.cites.map((cite) => assembled.lines.get(cite) ?? ''));
@@ -620,8 +633,7 @@ function numbersHold(sentence: SummarySentence, assembled: CheckedText, countEle
   const numbers = countElements ? [...numberMentionsIn(scanned), ...written].filter((mention) => !countsCitedElements(mention.value, mention.after, sentence, assembled)).map((mention) => mention.value) : stated;
   const cited = new Set(numberCites.flatMap((cite) => [...numbersIn(assembled.lines.get(cite) ?? '', false, 'both'), ...writtenValuesOfLine(assembled.lines.get(cite) ?? '')]));
   if (!numbers.every((number) => cited.has(number))) return false;
-  const standalone = [...numbersIn(scanned, true), ...written.map((number) => number.value)];
-  return assembled.inexactCounts.every((count) => !standalone.includes(count.value) || sentence.text.includes(count.phrase));
+  return !statesCountBare(scanned, assembled.inexactCounts, written);
 }
 
 /** The superlatives and comparatives the comparison check looks for: fixed lists of the code. "most" and "more than" are on neither: they are ordinary words of a count. */
@@ -2416,8 +2428,7 @@ function breaksCountRule(sentence: SummarySentence, assembled: CheckedText): boo
   const written = writtenNumbersIn(sentence.text, assembled, sentence.cites);
   if (numbersIn(sentence.text).length === 0 && written.length === 0) return false;
   if (sentence.cites.some((cite) => assembled.unknownCountKeys.has(cite))) return true;
-  const standalone = [...numbersIn(sentence.text, true), ...written.map((number) => number.value)];
-  return assembled.inexactCounts.some((count) => standalone.includes(count.value) && !sentence.text.includes(count.phrase));
+  return statesCountBare(sentence.text, assembled.inexactCounts, written);
 }
 
 function removalReasonOf(sentence: SummarySentence, assembled: CheckedText, countElements: boolean): RemovalReason {

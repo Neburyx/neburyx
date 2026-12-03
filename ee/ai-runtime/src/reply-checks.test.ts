@@ -701,7 +701,8 @@ describe('a count of the cited elements', () => {
         expect(judged('Twenty-five payments are listed.', ['p1'], held).kept).toEqual([]);
         expect(judged('Twenty-five payments are listed.', ['p1'], held).rejected).toEqual([{ text: 'Twenty-five payments are listed.', reason: 'count' }]);
       }
-      expect(judged('There are ≥ 25 (lower bound) payments, twenty-five of them listed.', ['p1'], lower).kept).toHaveLength(1);
+      expect(judged('There are ≥ 25 (lower bound) payments listed.', ['p1'], lower).kept).toHaveLength(1);
+      expect(judged('There are ≥ 25 (lower bound) payments, twenty-five of them listed.', ['p1'], lower).kept).toEqual([]);
     });
 
     it('removes another number written in words that no cited line holds, though the count of the sentence stands', () => {

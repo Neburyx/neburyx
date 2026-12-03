@@ -90,12 +90,18 @@ describe('a number a sentence writes is read whatever its form, as the same numb
       it('lower bound: is removed without the phrase of the count, and kept with it', () => {
         const lower = held(phrase('≥'), { inexactCounts: [{ phrase: phrase('≥'), value }] });
         expect(verdict(sentence, lower)).toBe('count');
-        expect(verdict(`There are ${phrase('≥')} members, the figure is ${form}.`, lower)).toBe('kept');
+        expect(verdict(`There are ${phrase('≥')} members.`, lower)).toBe('kept');
+        // a copy of the phrase does not excuse the value written bare beside it, whatever its form
+        expect(verdict(`There are ${phrase('≥')} members, the figure is ${form}.`, lower)).toBe('count');
+        expect(verdict(`The figure is ${form}, there are ${phrase('≥')} members.`, lower)).toBe('count');
       });
       it('estimated: is removed without the phrase of the count, and kept with it', () => {
         const estimated = held(phrase('~'), { inexactCounts: [{ phrase: phrase('~'), value }] });
         expect(verdict(sentence, estimated)).toBe('count');
-        expect(verdict(`There are ${phrase('~')} members, the figure is ${form}.`, estimated)).toBe('kept');
+        expect(verdict(`There are ${phrase('~')} members.`, estimated)).toBe('kept');
+        // a copy of the phrase does not excuse the value written bare beside it, whatever its form
+        expect(verdict(`There are ${phrase('~')} members, the figure is ${form}.`, estimated)).toBe('count');
+        expect(verdict(`The figure is ${form}, there are ${phrase('~')} members.`, estimated)).toBe('count');
       });
       it('unknown: is removed with the reason count', () => {
         expect(verdict(sentence, held('not known', { unknownCountKeys: new Set(['p1']) }))).toBe('count');
