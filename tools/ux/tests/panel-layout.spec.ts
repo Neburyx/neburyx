@@ -229,6 +229,16 @@ test.describe('the Paths panel layout', () => {
   }
 });
 
+test.describe('the step text of a path', () => {
+  test('starts 7 px inside its card (the border and 6 px of padding) and is 272 wide, as the frame draws the step', async ({ page }) => {
+    await searched(page, pathsResult(TWO_PATHS));
+    const card = await boxOf(page.locator('.paths-card').first());
+    const step = await boxOf(page.locator('.paths-step').first());
+    near(step.x - card.x, 7, 'the step text from the card edge');
+    near(step.width, 272, 'the step text width');
+  });
+});
+
 test.describe('the Patterns panel layout', () => {
   test('keeps its rows 12 apart and a label 4 above its control with a form open', async ({ page }) => {
     await page.request.post('/__support/patterns-mode', { data: { noPresets: false } });

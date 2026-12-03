@@ -141,7 +141,7 @@
 .search-panel-heading {
   margin: 0;
   font-size: var(--legend-heading-size);
-  line-height: var(--line-height-compact);
+  line-height: var(--panel-heading-height);
   font-weight: var(--font-weight-semibold);
 }
 

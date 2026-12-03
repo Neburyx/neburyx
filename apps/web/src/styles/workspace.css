@@ -1445,7 +1445,7 @@
 .legend-heading {
   margin: 0;
   font-size: var(--legend-heading-size);
-  line-height: var(--line-height-compact);
+  line-height: var(--panel-heading-height);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -1658,7 +1658,7 @@
   /* the drawn cross stands flush right in its heading, as the frames place it */
   justify-content: flex-end;
   width: var(--legend-close-size);
-  height: var(--legend-close-size);
+  height: var(--panel-heading-height);
   padding: 0;
   border: none;
   background: none;
@@ -1699,7 +1699,7 @@
 .supernode-heading {
   margin: 0;
   font-size: var(--legend-heading-size);
-  line-height: var(--line-height-compact);
+  line-height: var(--panel-heading-height);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -2179,7 +2179,7 @@ button.primary.status-banner-danger:not(:disabled) {
 .inspector-title {
   margin: 0;
   font-size: var(--legend-heading-size);
-  line-height: var(--line-height-compact);
+  line-height: var(--panel-heading-height);
   font-weight: var(--font-weight-semibold);
 }
 

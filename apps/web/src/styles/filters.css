@@ -53,8 +53,9 @@
   color: var(--color-text-muted);
 }
 
-.filters-close {
+.legend-close.filters-close {
   position: absolute;
+  height: var(--legend-close-size);
   top: var(--space-12);
   right: var(--space-12);
 }

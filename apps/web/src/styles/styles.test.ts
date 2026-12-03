@@ -132,14 +132,15 @@ describe('the stylesheets', () => {
     expect(workspace).toMatch(/\.legend-swatch \{[^}]*flex: none;/s);
   });
 
-  it('set the legend\'s lines to the frame\'s heights: 18 px for the heading, 13 px for the section labels, 15 px for the rows, and centre a one-line label on its swatch', () => {
+  it('set the legend\'s lines to the frame\'s heights: 20 px for the heading, 13 px for the section labels, 15 px for the rows, and centre a one-line label on its swatch', () => {
     const tokens = readFileSync(join(DIRECTORY, 'tokens.css'), 'utf8');
     expect(tokens).toMatch(/--line-height-compact:\s*18px;/);
+    expect(tokens).toMatch(/--panel-heading-height:\s*20px;/);
     expect(tokens).toMatch(/--line-height-caption:\s*13px;/);
     expect(tokens).toMatch(/--line-height-legend:\s*15px;/);
     const workspace = readFileSync(join(DIRECTORY, 'workspace.css'), 'utf8');
     expect(workspace).toMatch(/\.legend-panel \{[^}]*line-height: var\(--line-height-legend\);/s);
-    expect(workspace).toMatch(/\.legend-heading \{[^}]*line-height: var\(--line-height-compact\);/s);
+    expect(workspace).toMatch(/\.legend-heading \{[^}]*line-height: var\(--panel-heading-height\);/s);
     expect(workspace).toMatch(/\.legend-label \{[^}]*line-height: var\(--line-height-caption\);/s);
     expect(workspace).toMatch(/\.legend-type-label \{[^}]*margin-top: calc\(\(var\(--legend-swatch-size\) - var\(--line-height-legend\)\) \/ 2\);/s);
   });

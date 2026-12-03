@@ -26,6 +26,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'inspector.spec.ts',
   'layouts.spec.ts',
   'page-shell.spec.ts',
+  'panel-headings.spec.ts',
   'panel-layout.spec.ts',
   'panel-placement.spec.ts',
   'open-panels-changed-source.spec.ts',

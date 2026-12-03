@@ -98,6 +98,23 @@ test.describe('the patterns library page', () => {
     await expect(page.getByText('A saved pattern stores the pattern and its parameters, never query text. Running it applies your own access and limits.')).toHaveCSS('border-top-width', '0px');
   });
 
+  test('lays the columns out as the frame does, as shares of the table, with Run at the left edge of the Actions column and the dots 8 px after it', async ({ page }) => {
+    const row = rowOf(page, 'Device ring');
+    const heads = await page.getByRole('columnheader').evaluateAll((all) => all.map((each) => each.getBoundingClientRect()));
+    const run = await row.getByRole('button', { name: /^Run / }).boundingBox();
+    const menu = await row.getByRole('button', { name: /^More: / }).boundingBox();
+    const last = heads[5];
+    const width = heads.reduce((sum, head) => sum + head.width, 0);
+    expect(run).not.toBeNull();
+    expect(menu).not.toBeNull();
+    expect(last).toBeDefined();
+    // the frame's 266, 166, 226, 126, 166 and 160 of 1110
+    [266, 166, 226, 126, 166, 160].forEach((wanted, at) => expect(Math.abs((heads[at]?.width ?? 0) / width - wanted / 1110), `column ${at + 1} share`).toBeLessThan(0.001));
+    expect(Math.abs((run?.x ?? 0) - (last?.x ?? 999)), 'Run at the left edge of its column').toBeLessThanOrEqual(0.5);
+    expect(Math.abs((menu?.x ?? 0) + (menu?.width ?? 0) / 2 - ((run?.x ?? 0) + (run?.width ?? 0) + 8 + 8)), 'the dots 8 px after Run, centred in the menu box').toBeLessThanOrEqual(0.5);
+    if (page.viewportSize()?.width === 1440) expect(Math.abs((run?.x ?? 0) - 1219), 'Run at the frame\'s x at 1440').toBeLessThanOrEqual(0.5);
+  });
+
   test('keeps Run and the menu of a row side by side at the width of the project', async ({ page }) => {
     for (const row of await page.getByRole('row').filter({ has: page.locator('.library-pill') }).all()) {
       const run = await row.getByRole('button', { name: /^Run / }).boundingBox();

@@ -25,8 +25,9 @@
   font-size: var(--font-size-body);
 }
 
-.group-close {
+.legend-close.group-close {
   position: absolute;
+  height: var(--legend-close-size);
   top: var(--space-12);
   right: var(--space-12);
 }
