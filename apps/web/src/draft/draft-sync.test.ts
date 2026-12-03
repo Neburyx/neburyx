@@ -6,7 +6,7 @@ import { createClientState, type ClientState } from '../state/client-state.js';
 import { elementKey } from '../state/keys.js';
 import type { MappedPropertySets } from '../state/presentation-state.js';
 import { key, ref, result } from '../state/test-data.js';
-import { AUTOSAVE_DELAY_MS, createDraftSync, KEEPALIVE_LIMIT_BYTES, RETRY_STEADY_MS, STALLED_AFTER_MS, type DraftSync } from './draft-sync.js';
+import { AUTOSAVE_DELAY_MS, createDraftSync, unsavedChangesOf, KEEPALIVE_LIMIT_BYTES, RETRY_STEADY_MS, STALLED_AFTER_MS, type DraftSync } from './draft-sync.js';
 import { carriedOf } from './draft-document.js';
 
 const ID = '0192f000-0000-7000-8000-0000000000a1';
@@ -104,6 +104,44 @@ describe('the first viewport of a draft that held none', () => {
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(moved.writes).toHaveLength(1);
     expect(moved.writes[0]?.body.layout.viewport).toEqual({ zoom: 1, x: 612, y: 318 });
+  });
+});
+
+describe('the places and the viewport the drawing gives a draft that cannot be written', () => {
+  function closed(entities: readonly string[], kept: readonly string[] = []) {
+    const state: ClientState = createClientState();
+    state.bindSource('demo');
+    const read = result('demo', [...entities]);
+    state.show({ id: ID, sourceId: 'demo', record: { title: 'T', caseRef: null, status: 'closed' as const, readOnly: true, version: 1, save: { kind: 'unsaved' } }, resultKeys: [key('demo')], nodeRefs: read.nodes.map((n) => n.ref), edgeRefs: [] }, [{ key: key('demo'), result: read }]);
+    const sync = createDraftSync({ client: fakeClient({}), state, page: new FakePage(), document: new FakePage() });
+    sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, writable: true, ...(kept.length === 0 ? {} : { kept: { nodes: kept.map((id) => ({ t: 'type-a', id, pinned: false, hidden: false, groupId: null })), edges: [] } }) });
+    const place = (name: string, x: number): void => state.presentation.setPositions(new Map([[elementKey(ref('demo', 'type-a', name)), { x, y: 0 }]]));
+    return { state, differs: () => unsavedChangesOf(state).getState(), place };
+  }
+
+  it('are not a change when the layout places every entity at once and the fit follows', () => {
+    const { state, differs } = closed(['A', 'B']);
+    state.presentation.setPositions(new Map([[elementKey(ref('demo', 'type-a', 'A')), { x: 1, y: 2 }], [elementKey(ref('demo', 'type-a', 'B')), { x: 3, y: 4 }]]));
+    state.presentation.setViewport({ zoom: 1, x: 5, y: 6 });
+    expect(differs()).toBe(false);
+  });
+
+  it('are not a change either when the draft keeps an entity the source no longer gives back, which the layout never places', () => {
+    const { state, differs } = closed(['A', 'B'], ['GONE']);
+    state.presentation.setPositions(new Map([[elementKey(ref('demo', 'type-a', 'A')), { x: 1, y: 2 }], [elementKey(ref('demo', 'type-a', 'B')), { x: 3, y: 4 }]]));
+    state.presentation.setViewport({ zoom: 1, x: 5, y: 6 });
+    expect(differs()).toBe(false);
+  });
+
+  it('are a change when only one of several entities is placed, and when an entity moves after the layout', () => {
+    const one = closed(['A', 'B']);
+    one.place('A', 9);
+    expect(one.differs()).toBe(true);
+    const later = closed(['A', 'B']);
+    later.state.presentation.setPositions(new Map([[elementKey(ref('demo', 'type-a', 'A')), { x: 1, y: 2 }], [elementKey(ref('demo', 'type-a', 'B')), { x: 3, y: 4 }]]));
+    later.state.presentation.setViewport({ zoom: 1, x: 5, y: 6 });
+    later.place('A', 8);
+    expect(later.differs()).toBe(true);
   });
 });
 

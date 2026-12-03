@@ -14,6 +14,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'assistant-selection-windows.spec.ts',
   'assistant-wide.spec.ts',
   'chat-list.spec.ts',
+  'closed-pill.spec.ts',
   'new-chat.spec.ts',
   'compare.spec.ts',
   'evidence.spec.ts',

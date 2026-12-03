@@ -36,7 +36,7 @@ interface Write {
   readonly body: DraftWriteRequest;
 }
 
-function rig(status: 'open' | 'closed' | 'archived', answer: (call: number) => ApiResult<{ version: number; save: { state: 'unsaved'; savedAt: null }; notes: null }> = (call) => ({ ok: true, value: { version: call + 1, save: { state: 'unsaved', savedAt: null }, notes: null } })) {
+function rig(status: 'open' | 'closed' | 'archived', answer: (call: number) => ApiResult<{ version: number; save: { state: 'unsaved'; savedAt: null }; notes: null }> = (call) => ({ ok: true, value: { version: call + 1, save: { state: 'unsaved', savedAt: null }, notes: null } }), placed = true) {
   const state: ClientState = shownState(status);
   const writes: Write[] = [];
   const page = new FakePage();
@@ -49,6 +49,8 @@ function rig(status: 'open' | 'closed' | 'archived', answer: (call: number) => A
     getInvestigation: reads,
   });
   const sync: DraftSync = createDraftSync({ client, state, page, document: page });
+  // a saved draft holds the places of its entities; one saved before the drawing laid them out holds none
+  if (placed) state.presentation.setPosition(elementKey(ref('demo', 'type-a', 'A')), { x: 0, y: 0 });
   sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, writable: true });
   render(
     <MemoryRouter>
@@ -97,6 +99,28 @@ describe('the draft of a closed or archived investigation', () => {
     move(1);
     expect(pillText()).toBe(text);
     expect(page.fire('beforeunload').defaultPrevented).toBe(true);
+  });
+
+  it.each(['closed', 'archived'] as const)('keeps the %s pill plain when the drawing lays out and fits a draft that held no places and no viewport, and adds the suffix for a move after that', (status) => {
+    const { pillText, page, state, move } = rig(status, undefined, false);
+    expect(pillText()).toBe(`${status === 'closed' ? 'Closed' : 'Archived'} · read-only`);
+    act(() => {
+      state.presentation.setPosition(elementKey(ref('demo', 'type-a', 'A')), { x: 40, y: 50 });
+      state.presentation.setViewport({ zoom: 0.5, x: 10, y: 20 });
+    });
+    expect(pillText()).toBe(`${status === 'closed' ? 'Closed' : 'Archived'} · read-only`);
+    expect(page.fire('beforeunload').defaultPrevented).toBe(false);
+    move(7);
+    expect(pillText()).toBe(`${status === 'closed' ? 'Closed' : 'Archived'} · read-only · changes not saved`);
+  });
+
+  it('keeps it plain when the viewport comes before the places, and shows the suffix for a viewport move after both', () => {
+    const { pillText, state } = rig('closed', undefined, false);
+    act(() => state.presentation.setViewport({ zoom: 0.5, x: 10, y: 20 }));
+    act(() => state.presentation.setPosition(elementKey(ref('demo', 'type-a', 'A')), { x: 40, y: 50 }));
+    expect(pillText()).toBe('Closed · read-only');
+    act(() => state.presentation.setViewport({ zoom: 2, x: 0, y: 0 }));
+    expect(pillText()).toBe('Closed · read-only · changes not saved');
   });
 
   it('does not hold the person at a page they leave for changes that cannot be saved', async () => {

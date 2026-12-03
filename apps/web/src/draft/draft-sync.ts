@@ -61,6 +61,8 @@ interface Session {
   applied: { readonly entityTypes: { listed: boolean; readonly off: string }; readonly relTypes: { listed: boolean; readonly off: string } } | undefined;
   /** The draft held no viewport when it was adopted, so the first one the drawing makes is the drawing's own and not a change of the person's. */
   awaitingFit: boolean;
+  /** The draft held no position for any entity when it was adopted and cannot be written (the investigation is closed or archived): the places the drawing's layout gives are the drawing's own too, since nothing waits to write them and the person made no change. */
+  awaitingPlaces: boolean;
   /** The document last stored or read, as text. */
   lastJson: string | undefined;
 }
@@ -448,22 +450,34 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     refreshUnsaved();
   }
 
-  /** The text of a draft without its viewport. */
-  const withoutViewport = (json: string): string => {
-    const parsed = JSON.parse(json) as { layout?: { viewport?: unknown } };
-    if (parsed.layout !== undefined) delete parsed.layout.viewport;
+  /** The text of a draft without what the drawing makes of itself: its viewport when `fit` and, when `places`, the position of every entity. */
+  const withoutDrawn = (json: string, fit: boolean, places: boolean): string => {
+    const parsed = JSON.parse(json) as { layout?: { viewport?: unknown; nodes?: { x?: unknown; y?: unknown }[] } };
+    if (parsed.layout !== undefined) {
+      if (fit) delete parsed.layout.viewport;
+      if (places) for (const node of parsed.layout.nodes ?? []) {
+        delete node.x;
+        delete node.y;
+      }
+    }
     return JSON.stringify(parsed);
   };
 
-  /** Moves what the draft is compared with to the first viewport the drawing made of an opened draft that held none, as long as nothing else differs, so that opening is not a change to write: whether the fit comes before or after the draft is adopted. */
+  /** Moves what the draft is compared with to the first viewport, and for a draft that cannot be written the first places, that the drawing made of an opened draft that held none, as long as nothing else differs, so that opening is not a change to write or to tell: whether the fit comes before or after the draft is adopted. */
   function absorbFit(session: Session, body: DraftWriteRequest, next: string): void {
     const stored = session.lastJson;
-    if (stored === undefined || withoutViewport(next) !== withoutViewport(stored)) {
+    const { awaitingFit: fit, awaitingPlaces: places } = session;
+    // the layout places every entity it draws at once, the kept ones it does not draw have none: a place for some of the drawn only is the person moving one
+    const placed = body.layout.nodes.filter((node) => node.x !== undefined).length;
+    const moved = places && placed > 0 && placed < state.loadedGraph().nodes.length;
+    if (stored === undefined || moved || withoutDrawn(next, fit, places) !== withoutDrawn(stored, fit, places)) {
       session.awaitingFit = false;
+      session.awaitingPlaces = false;
       return;
     }
     session.lastJson = next;
     if (body.layout.viewport !== undefined) session.awaitingFit = false;
+    if (body.layout.nodes.some((node) => node.x !== undefined)) session.awaitingPlaces = false;
   }
 
   function handleChange(): void {
@@ -483,7 +497,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     applyFilters(shown.session);
     const body = documentOf(shown.session);
     const next = JSON.stringify(body);
-    if (shown.session.awaitingFit) absorbFit(shown.session, body, next);
+    if (shown.session.awaitingFit || shown.session.awaitingPlaces) absorbFit(shown.session, body, next);
     watched = { id: shown.id, session: shown.session, body, json: next };
     if (next === shown.session.lastJson) {
       if (!retrying && !writing) cancel();
@@ -644,13 +658,14 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     adoptionsOf: (investigationId) => adoptions.get(investigationId) ?? 0,
     adopt(investigationId, session) {
       adoptions.set(investigationId, (adoptions.get(investigationId) ?? 0) + 1);
-      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, lastJson: undefined };
+      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined };
       sessions.set(investigationId, adopted);
       if (state.investigation.getState().id === investigationId && adopted.writable) {
         applyFilters(adopted);
         const document = documentOf(adopted);
         adopted.lastJson = JSON.stringify(document);
         adopted.awaitingFit = document.layout.viewport === undefined;
+        adopted.awaitingPlaces = state.investigation.getState().record?.readOnly === true && document.layout.nodes.length > 0 && document.layout.nodes.every((node) => node.x === undefined);
       }
       refreshUnsaved();
     },
