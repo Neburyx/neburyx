@@ -1,5 +1,5 @@
 import { createOperationRegistry, parseCountLabel, parseReadResult, type OperationDescriptor, type OperationRegistry, type Reader, type ReadRequest, type ReadResult } from '@neburyx-kit/contracts';
-import { MAX_READ_REFS, SAVED_PATTERN_TEMPLATE_ID, isHeavyResult, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
+import { MAX_READ_REFS, SAVED_PATTERN_TEMPLATE_ID, SEARCH_GROUP_CAP, isHeavyResult, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
 import type { GateClient } from './gate-client.js';
 import { outcomeOfGateCode, thrownGateCodeOf, thrownIndexReasonOf } from './gate-reader-codes.js';
 
@@ -13,8 +13,8 @@ type NotRead = Extract<ReadResult, { status: 'partial' }>['notRead'];
 export type OperationBound =
   /** One reference and no page. */
   | { readonly kind: 'single' }
-  /** A page the operation takes as the parameter `parameter`: at most `max`, `fallback` when the request gives none. A template that takes no limit of its own is read at the cap the gate gives it, `fixedCap`: the read is refused when that cap exceeds the checked limit. */
-  | { readonly kind: 'page-limit'; readonly parameter: string; readonly max: number; readonly fallback: number; readonly fixedCap?: number }
+  /** A page the operation takes as the parameter `parameter`: at most `max`, `fallback` when the request gives none. A search takes no limit: it is read at the product's group cap, so it is refused when that cap exceeds the checked limit; every other template must carry the limit. */
+  | { readonly kind: 'page-limit'; readonly parameter: string; readonly max: number; readonly fallback: number }
   /** An element read: at most `max` references of a kind. */
   | { readonly kind: 'refs'; readonly max: number }
   /** A file query: its page is the source's `max_page`, which the gate fixes; a request cannot change it. */
@@ -115,7 +115,7 @@ function matchesBound(bound: OperationBound, read: GateRead): boolean {
 
 function checkBoundShape(name: string, bound: OperationBound): void {
   const whole = (value: number): boolean => Number.isSafeInteger(value) && value >= 1;
-  const sound = bound.kind === 'single' || (bound.kind === 'page-limit' && bound.parameter !== '' && whole(bound.max) && whole(bound.fallback) && bound.fallback <= bound.max && (bound.fixedCap === undefined || (whole(bound.fixedCap) && bound.fixedCap <= bound.max))) || (bound.kind === 'refs' && whole(bound.max) && bound.max <= MAX_READ_REFS) || (bound.kind === 'file-query' && whole(bound.maxPage));
+  const sound = bound.kind === 'single' || (bound.kind === 'page-limit' && bound.parameter !== '' && whole(bound.max) && whole(bound.fallback) && bound.fallback <= bound.max) || (bound.kind === 'refs' && whole(bound.max) && bound.max <= MAX_READ_REFS) || (bound.kind === 'file-query' && whole(bound.maxPage));
   if (!sound) throw new GateReaderError('invalid-bound', name);
 }
 
@@ -213,13 +213,13 @@ export function createGateReader(options: GateReaderOptions): Reader {
     return [read.refs.entities, read.refs.edges, read.refs.aggregates, read.refs.derived].every((list) => list.length <= limit);
   };
 
-  /** The limit the runner will consume is the one `bind` put in the input, not the one that was checked: it must be present and not exceed the checked one; a template with no limit of its own is read at the operation's `fixedCap`, which must not exceed it either. */
+  /** The limit the runner will consume is the one `bind` put in the input, not the one that was checked: it must be present and not exceed the checked one. The one template with no limit, search, is read at the product's group cap, which must not exceed the checked limit. */
   const runLimitWithinBound = (operation: GateOperation, read: GateRead, parameters: Record<string, unknown>): boolean => {
     const { bound } = operation;
     if (bound.kind !== 'page-limit' || read.kind !== 'run' || !('templateId' in read.input)) return true;
     const dispatched = (read.input.params as Record<string, unknown> | undefined)?.limit;
     const checked = parameters[bound.parameter];
-    if (dispatched === undefined) return bound.fixedCap !== undefined && typeof checked === 'number' && bound.fixedCap <= checked;
+    if (dispatched === undefined) return read.input.templateId === 'search' && typeof checked === 'number' && SEARCH_GROUP_CAP <= checked;
     return typeof dispatched === 'number' && typeof checked === 'number' && Number.isSafeInteger(dispatched) && dispatched >= 1 && dispatched <= checked;
   };
 

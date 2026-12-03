@@ -82,11 +82,12 @@ describe('a schema or a read that does not match its declared bound', () => {
     expect((await within.read({ operation: 'expand', parameters: { ref }, limits: { pageSize: 5 } }, never)).status).toBe('ok');
   });
 
-  it('refuses a read whose bound input drops the limit, and a fixed-cap read whose cap is above the checked limit, with no call', async () => {
+  it('refuses a read whose bound input drops the limit, even for an operation that would be fixed, and a search read at a cap above the checked limit, with no call', async () => {
     const { gate: client, calls } = recordingGate();
     const dropped = { bind: (p: Readonly<Record<string, unknown>>) => ({ kind: 'run' as const, input: { templateId: 'expand' as const, params: { ref: p.ref } as never } }) };
     expect(await createGateReader(optionsOf(client, { operations: operations({ expand: dropped }) })).read({ operation: 'expand', parameters: { ref }, limits: { pageSize: 1 } }, never)).toEqual({ status: 'refused', code: 'over-bound' });
     expect(await createGateReader(optionsOf(client)).read({ operation: 'search', parameters: { value: 'a', limit: 10 } }, never)).toEqual({ status: 'refused', code: 'over-bound' });
+    expect(await createGateReader(optionsOf(client, { operations: operations({ expand: { ...dropped, bound: { kind: 'page-limit', parameter: 'limit', max: 50, fallback: 25 } } }) })).read({ operation: 'expand', parameters: { ref }, limits: { pageSize: 30 } }, never)).toEqual({ status: 'refused', code: 'over-bound' });
     expect(calls.log).toEqual([]);
     expect((await createGateReader(optionsOf(client)).read({ operation: 'search', parameters: { value: 'a' } }, never)).status).toBe('ok');
   });
