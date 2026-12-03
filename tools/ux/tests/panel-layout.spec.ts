@@ -229,13 +229,25 @@ test.describe('the Paths panel layout', () => {
   }
 });
 
-test.describe('the step text of a path', () => {
-  test('starts 7 px inside its card (the border and 6 px of padding) and is 272 wide, as the frame draws the step', async ({ page }) => {
+test.describe('the selected path card', () => {
+  test('is 288 wide with its title 8 from the top and the steps 8 from its sides, 35 high and 7 apart, as the frame draws it', async ({ page }) => {
     await searched(page, pathsResult(TWO_PATHS));
     const card = await boxOf(page.locator('.paths-card').first());
-    const step = await boxOf(page.locator('.paths-step').first());
-    near(step.x - card.x, 7, 'the step text from the card edge');
-    near(step.width, 272, 'the step text width');
+    const title = await boxOf(page.locator('.paths-card-title').first());
+    const steps = await page.locator('.paths-card').first().locator('.paths-steps > li').all();
+    const boxes = await Promise.all(steps.map((step) => boxOf(step)));
+    near(card.width, 288, 'the card width');
+    near(card.height, 117, 'the card height');
+    near(title.x - card.x, 8, 'the title from the left edge');
+    near(title.y - card.y, 8, 'the title from the top');
+    expect(boxes).toHaveLength(2);
+    boxes.forEach((box, at) => {
+      near(box.x - card.x, 8, `step ${at + 1} from the left edge`);
+      near(box.width, 272, `step ${at + 1} width`);
+      near(box.height, 35, `step ${at + 1} height`);
+    });
+    near((boxes[0]?.y ?? 0) - card.y, 32, 'the first step from the top');
+    near((boxes[1]?.y ?? 0) - (boxes[0]?.y ?? 0) - (boxes[0]?.height ?? 0), 7, 'the gap between the steps');
   });
 });
 

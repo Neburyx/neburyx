@@ -125,8 +125,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  /* the step text starts 4 px nearer the card's edge than the card's own 10 px, as the frame draws it: 272 wide inside the 288 of the card */
-  padding: var(--space-10) var(--space-6);
+  /* 8 from the card's outer edge on every side, as the frame draws it, the 1 px border included */
+  padding: calc(var(--space-8) - var(--border-width));
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-panel);
 }
@@ -136,8 +136,10 @@
   border-color: var(--color-accent-surface);
 }
 
+/* the frame's 17 px lines, and 7 between the title and the first step */
 .paths-card-title {
-  margin: 0;
+  margin: 0 0 var(--space-3);
+  line-height: var(--line-height-note);
   font-size: var(--font-size-small);
   font-weight: var(--font-weight-medium);
 }
@@ -145,7 +147,7 @@
 .paths-steps {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: calc(var(--space-8) - var(--border-width));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -154,7 +156,8 @@
 .paths-steps li {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--border-width);
+  line-height: var(--line-height-note);
 }
 
 .paths-step {
@@ -196,6 +199,8 @@
 
 .patterns-panel.paths-panel {
   gap: var(--space-4);
+  /* the frame's content is 288 wide, 16 from the panel's outer edge: the 1 px border counts in the app's padding */
+  padding-inline: calc(var(--space-16) - var(--border-width));
 }
 
 .paths-panel .paths-end {

@@ -58,3 +58,41 @@ for (const [name, open] of PANELS) {
     expect([iconBox.width, iconBox.height], 'the cross').toEqual([14, 14]);
   });
 }
+
+test('draws the heading row of the Expand relationships panel 20 high with the cross 3 below its top and flush right', async ({ page }) => {
+  await page.route((url) => url.pathname === '/v1/graph/preview-expansion', async (route) => {
+    const body = route.request().postDataJSON() as { sourceId: string; ref: { entityType: string; stableId: string } };
+    await route.fulfill({ json: { ref: { sourceId: body.sourceId, ...body.ref }, total: { value: 40, quality: 'exact', scope: 'relationships' }, byType: [], byNeighborType: [], warnings: [], pageSize: 25, heavyOpThreshold: 500 } });
+  });
+  await openSample(page);
+  await canvasOf(page).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ContextMenu');
+  await menuOf(page).first().getByRole('menuitem', { name: 'Expand by type', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  const panel = page.getByRole('complementary', { name: 'Expand relationships' });
+  await expect(panel).toBeVisible();
+  const close = panel.locator('.legend-close').first();
+  const [rowBox, iconBox] = [await boxOf(close.locator('xpath=..')), await boxOf(close.locator('.icon'))];
+  expect(rowBox.height, 'the heading row').toBeGreaterThanOrEqual(20);
+  expect(iconBox.y - rowBox.y, 'the cross below the top of the row').toBeCloseTo(3, 0);
+  expect(rowBox.x + rowBox.width - (iconBox.x + iconBox.width), 'the cross from the right end of the row').toBeCloseTo(0, 0);
+  expect((await boxOf(panel.getByRole('heading', { level: 2 }).first())).height, 'the title line').toBeCloseTo(20, 0);
+});
+
+/** No frame draws the header of a selected entity, which has a caption above its title: its cross keeps the place it had, 1 below the top of the block, flush right, and its title line is 20 high. A guard, not a frame value. */
+test('keeps the cross of the captioned header of the Inspector 1 below the top of the block and flush right', async ({ page }) => {
+  await openSample(page);
+  await canvasOf(page).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  const panel = page.getByRole('complementary', { name: 'Inspector' });
+  await expect(panel.locator('.inspector-caption').first()).toBeVisible();
+  const close = panel.locator('.legend-close').first();
+  const [blockBox, iconBox, closeBox] = [await boxOf(close.locator('xpath=..')), await boxOf(close.locator('.icon')), await boxOf(close)];
+  expect(closeBox.height, 'the close box').toBeCloseTo(16, 0);
+  expect(iconBox.y - blockBox.y, 'the cross below the top of the block').toBeCloseTo(1, 0);
+  expect(blockBox.x + blockBox.width - (iconBox.x + iconBox.width), 'the cross from the right end of the block').toBeCloseTo(0, 0);
+  expect((await boxOf(panel.locator('.inspector-title').first())).height, 'the title line').toBeCloseTo(20, 0);
+});
