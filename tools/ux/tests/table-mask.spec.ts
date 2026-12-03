@@ -1,7 +1,7 @@
 import { sourceProfileSchema } from '@neburyx/contracts';
 import { expect, test, type Page } from '@playwright/test';
 import { all, drawer, entity, expectOneSet, firstLink, opened, rowAction, secondLink, tab, without, type Shape } from './support/fixture-shape.ts';
-import { holdOrFail, INSURANCE_ORIGIN, INSURANCE_SOURCE } from './support/states.ts';
+import { holdOrFail, INSURANCE_ORIGIN, INSURANCE_SOURCE, openFixture } from './support/states.ts';
 import { expectSameKeys, tableSets } from './support/table-sets.ts';
 import { PERSONAL_AMOUNT } from '../src/support-fixtures.ts';
 import { canvasOf } from './support/workspace.ts';
@@ -51,14 +51,7 @@ async function offered(page: Page): Promise<string[]> {
 
 /** T1 again with the personal amount on the first type: the same keys, and a personal number with a unit that a group row summarises. */
 async function withPersonalAmount(page: Page, maskedByPolicy = false): Promise<void> {
-  await page.request.post('/__support/reset');
-  const answer = await page.request.post('/__support/fixture', { data: { name: 'T1', personalAmount: true, ...(maskedByPolicy ? { maskedByPolicy: true } : {}) } });
-  expect(answer.status()).toBe(200);
-  const body: unknown = await answer.json();
-  const id: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'investigationId') : undefined;
-  if (typeof id !== 'string') throw new Error(`FIXTURE_NOT_OPENED: ${JSON.stringify(body)}`);
-  await page.goto(`/explore/${id}`);
-  await expect(page.locator('.graph-canvas')).toHaveAttribute('data-dev-readout', /.+/);
+  await openFixture(page, 'T1', { personalAmount: true, maskedByPolicy });
   await page.locator('.table-toggle').click();
 }
 

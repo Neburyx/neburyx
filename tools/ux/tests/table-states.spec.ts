@@ -1,9 +1,11 @@
 import { investigationResponseSchema, meResponseSchema, sourceProfileSchema } from '@neburyx/contracts';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { canvasSet, expectSameKeys, tableSets } from './support/table-sets.ts';
-import { asViewer, changedSource, closedInvestigation, holdOrFail, INSURANCE_ORIGIN, INSURANCE_SOURCE, openFixture, type FixtureName } from './support/states.ts';
+import { asViewer, changedSource, closedInvestigation, holdOrFail, INSURANCE_ORIGIN, INSURANCE_SOURCE, investigationShown, openFixture, type FixtureName } from './support/states.ts';
 
 const FIXTURES: readonly FixtureName[] = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
+/** Long enough that a toggle clicked at once after the reload lands before the investigation, as it did on a busy runner. */
+const SLOW_INVESTIGATION_READ_MS = 800;
 
 test.describe('the named states the table checks start from', () => {
   test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
@@ -89,9 +91,31 @@ test('sets a Viewer, a closed investigation and a held read, and their undo leav
     expect(investigationResponseSchema.parse(after.opened).investigation.status).toBe('open');
     expect(after.readAnswered).not.toBe(503);
     await page.reload();
+    await investigationShown(page);
     await page.locator('.table-toggle').click();
     expect((await tableSets(page)).listed.length).toBeGreaterThan(1);
   } finally {
+    await page.request.post('/__support/reset');
+  }
+});
+
+test('waits through a slow read of the investigation, so the Table toggle opened after the wait stays open once the investigation arrives', async ({ page }) => {
+  const id = await openFixture(page, 'T1');
+  // the read of the investigation held back, as on a busy runner: the canvas and the toggle are drawn before it answers
+  const slow = async (route: Route): Promise<void> => {
+    if (route.request().method() === 'GET') await new Promise((resolve) => setTimeout(resolve, SLOW_INVESTIGATION_READ_MS));
+    await route.continue();
+  };
+  await page.route(`**/v1/investigations/${id}`, slow);
+  try {
+    await page.reload();
+    await investigationShown(page);
+    await page.locator('.table-toggle').click();
+    // the rows of the investigation, which a drawer opened before it arrived never shows: that drawer is empty until the reset closes it
+    await expect(page.getByRole('region', { name: 'Table', exact: true }).locator('[role="row"][data-item]').first()).toBeVisible();
+    await expect(page.locator('.table-toggle')).toHaveAttribute('aria-expanded', 'true');
+  } finally {
+    await page.unroute(`**/v1/investigations/${id}`, slow);
     await page.request.post('/__support/reset');
   }
 });

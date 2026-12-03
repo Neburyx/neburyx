@@ -2,7 +2,7 @@ import { expandRequestSchema, readRefsRequestSchema } from '@neburyx/contracts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { all, drawer, entity, firstLink, opened, tab, type Shape } from './support/fixture-shape.ts';
 import { asked, expectNoSourceRead, investigationOf, recordRequests, sourceReadCounts, type Recorded } from './support/requests.ts';
-import { asViewer, closedInvestigation, holdOrFail, openFixture } from './support/states.ts';
+import { asViewer, closedInvestigation, holdOrFail, investigationShown, openFixture } from './support/states.ts';
 import { canvasOf, menuOf } from './support/workspace.ts';
 
 type Recorder = ReturnType<typeof recordRequests>;
@@ -262,6 +262,7 @@ async function startIn(page: Page, recorder: Recorder, state: Restricted): Promi
   if (state === 'closed') {
     await closedInvestigation(page, investigationOf(page));
     await page.reload();
+    await investigationShown(page);
     await page.locator('.table-toggle').click();
   }
   await expect(drawer(page).locator('[aria-rowcount]')).toBeVisible();
