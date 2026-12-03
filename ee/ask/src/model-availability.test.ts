@@ -28,7 +28,7 @@ beforeAll(async () => {
 afterAll(() => stub.close());
 
 /** What the real extension says is usable, and what the feature ports of the same settings give. */
-async function observe(env: Record<string, string>, features: Partial<typeof ON>) {
+async function observe(env: Record<string, string>, features: typeof ON) {
   const extension = createEnterpriseExtension({ features, modelBaseUrl: stub.baseUrl, runStore: () => ({ record: async () => undefined, close: async () => undefined }) });
   const outcome = await extension.configure?.({ preview: true }, env, { ...CONTEXT, features });
   extension.createAuditSink?.(SINK_CONTEXT);
