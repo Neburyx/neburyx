@@ -139,24 +139,117 @@ export interface Judged {
 
 const normalise = (token: string): string => token.replaceAll(',', '').replace(/^\+/, '');
 
+/** The value 0 to 9 of a decimal digit of any script: its place in its run of ten, every run of Unicode decimal digits being whole sets of ten. */
+function digitValue(digit: string): string {
+  const point = digit.codePointAt(0) ?? 0;
+  let start = point;
+  while (/^\p{Nd}$/u.test(String.fromCodePoint(start - 1))) start -= 1;
+  return String((point - start) % 10);
+}
+
+/** The separators of other scripts between digits (the Arabic thousands and decimal separators, the full-width comma and full stop) and the ASCII ones they stand for. */
+const DIGIT_SEPARATORS: ReadonlyMap<string, string> = new Map([['٬', ','], ['٫', '.'], ['，', ','], ['．', '.']]);
+
+/**
+ * The text with every decimal digit of any script (`\p{Nd}`: full-width, Arabic-Indic and the rest) written as the ASCII digit it stands for, and the separators of those scripts between two digits as `,` and `.`, with the
+ * place in the text that each place of the result came from (and the length of the text, for the end): a digit outside the first plane takes two places of the text and one of the result.
+ */
+function withAsciiDigits(text: string): { readonly text: string; readonly from: readonly number[] } {
+  let out = '';
+  const from: number[] = [];
+  let at = 0;
+  let before = '';
+  const chars = [...text];
+  chars.forEach((char, position) => {
+    const separator = DIGIT_SEPARATORS.get(char);
+    const between = separator !== undefined && /^\p{Nd}$/u.test(before) && /^\p{Nd}$/u.test(chars[position + 1] ?? '');
+    const written = between ? (separator ?? char) : /^\p{Nd}$/u.test(char) && !/^\d$/u.test(char) ? digitValue(char) : char;
+    out += written;
+    for (let index = 0; index < written.length; index += 1) from.push(at);
+    at += char.length;
+    before = char;
+  });
+  from.push(at);
+  return { text: out, from };
+}
+
+const SCALE_FACTORS: ReadonlyMap<string, bigint> = new Map([['hundred', 100n], ['thousand', 1000n], ['million', 1000000n], ['billion', 1000000000n], ['trillion', 1000000000000n], ['dozen', 12n]]);
+const SCALE_AFTER = /^\s*(hundred|thousand|million|billion|trillion|dozen)(?![\p{L}\p{N}_])/iu;
+const SCALE_THEN = /^\s*(thousand|million|billion|trillion)(?![\p{L}\p{N}_])/iu;
+
+/** The scale words that follow a number written in digits, as the factor they give and the length they take: `thousand`, `million`, `dozen`, and `hundred thousand` (a hundred is followed by a larger scale only). */
+function scaleAfter(text: string): { readonly factor: bigint; readonly length: number; readonly half?: true } | undefined {
+  const half = /^\s+and\s+a\s+half\s+(hundred|thousand|million|billion|trillion|dozen)(?![\p{L}\p{N}_])/iu.exec(text);
+  if (half !== null) return { factor: SCALE_FACTORS.get((half[1] ?? '').toLowerCase()) ?? 1n, length: half[0].length, half: true };
+  const first = SCALE_AFTER.exec(text);
+  if (first === null) return undefined;
+  const factor = SCALE_FACTORS.get((first[1] ?? '').toLowerCase()) ?? 1n;
+  const then = first[1]?.toLowerCase() === 'hundred' ? SCALE_THEN.exec(text.slice(first[0].length)) : null;
+  return then === null ? { factor, length: first[0].length } : { factor: factor * (SCALE_FACTORS.get((then[1] ?? '').toLowerCase()) ?? 1n), length: first[0].length + then[0].length };
+}
+
+/** The digits of a number with a point (`1.2`) times a whole factor, as the digits a line would write: no point when the result is whole. */
+function scaledDigits(number: string, factor: bigint): string {
+  const negative = number.startsWith('-');
+  const [whole = '0', fraction = ''] = number.replace(/^[-+]/, '').split('.');
+  const product = BigInt(`${whole}${fraction}` || '0') * factor;
+  const places = fraction.length;
+  const text = product.toString().padStart(places + 1, '0');
+  const split = text.length - places;
+  const tail = text.slice(split).replace(/0+$/u, '');
+  return `${negative ? '-' : ''}${text.slice(0, split)}${tail === '' ? '' : `.${tail}`}`;
+}
+
+/** The number a digit figure and the scale words after it state: `1.2 million`, and `1 and a half million` for a whole figure. */
+const scaledValue = (value: string, scale: { readonly factor: bigint; readonly half?: true }): string =>
+  scale.half === true && /^\d+$/u.test(value) ? (BigInt(value) * scale.factor + scale.factor / 2n).toString() : scaledDigits(value, scale.factor);
+
 /**
  * The standalone numbers of a text, with a sign or a leading point when they have one. A word or identifier (a token with a letter or an underscore, whatever digits it holds, such as `W-1` or `123ABC`) is not a
- * number; a token of digits, hyphens, points and commas (a date) is. A sentence's quoted texts can be left out of its count-label check, since the name check judges them.
+ * number; a token of digits, hyphens, points and commas (a date) is. Digits of any script are read as their ASCII digits. With `scales` a number followed by a scale word is the number it states (`12 thousand` is 12000,
+ * `1.2 million` is 1200000, `5 hundred thousand` is 500000, `2 dozen` is 24): `true` for a sentence's own text, and `both` for a line of the text sent, which may hold a title (`12 Thousand Club`) as well as a number, so that
+ * both the number and the scaled one are its numbers. A sentence's quoted texts can be left out of its count-label check, since the name check judges them.
  */
-const numbersIn = (text: string, leaveQuotedOut = false): string[] => {
-  const plain = (leaveQuotedOut ? text.replace(QUOTED, ' ') : text).replace(TOKEN, (token) => (/[\p{L}_]/u.test(token) ? ' ' : token));
-  return (plain.match(NUMBER_TOKEN) ?? []).map(normalise);
+const numbersIn = (text: string, leaveQuotedOut = false, scales: boolean | 'both' = true): string[] => {
+  const source = withAsciiDigits(text).text;
+  const open = leaveQuotedOut ? source.replace(QUOTED, (quoted) => ' '.repeat(quoted.length)) : source;
+  const plain = open.replace(TOKEN, (token) => (/[\p{L}_]/u.test(token) ? ' '.repeat(token.length) : token));
+  return [...plain.matchAll(NUMBER_TOKEN)].flatMap((found) => {
+    const value = normalise(found[0]);
+    const scale = scales === false ? undefined : scaleAfter(open.slice(found.index + found[0].length));
+    if (scale === undefined) return [value];
+    return scales === 'both' ? [value, scaledValue(value, scale)] : [scaledValue(value, scale)];
+  });
 };
 
-/** The standalone numbers of a text with the text that follows each; a word or identifier is blanked to the same length, so the positions are those of the sentence. */
+/** The standalone numbers of a text with the text that follows each (after a scale word, when one is read with it), as the sentence wrote it; a word or identifier is blanked to the same length. */
 const numberMentionsIn = (text: string): { readonly value: string; readonly after: string }[] => {
-  const plain = text.replace(TOKEN, (token) => (/[\p{L}_]/u.test(token) ? ' '.repeat(token.length) : token));
-  return [...plain.matchAll(NUMBER_TOKEN)].map((found) => ({ value: normalise(found[0]), after: text.slice(found.index + found[0].length) }));
+  const { text: source, from } = withAsciiDigits(text);
+  const plain = source.replace(TOKEN, (token) => (/[\p{L}_]/u.test(token) ? ' '.repeat(token.length) : token));
+  return [...plain.matchAll(NUMBER_TOKEN)].map((found) => {
+    const end = found.index + found[0].length;
+    const scale = scaleAfter(source.slice(end));
+    const value = normalise(found[0]);
+    return { value: scale === undefined ? value : scaledValue(value, scale), after: text.slice(from[end + (scale?.length ?? 0)] ?? text.length) };
+  });
 };
 
 const NUMBER_UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
 const NUMBER_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
-const NUMBER_WORD = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:(?:${NUMBER_TENS.join('|')})(?:-(?:${NUMBER_UNITS.slice(1, 10).join('|')}))?|${NUMBER_UNITS.join('|')})(?![\\p{L}\\p{N}_-])`, 'giu');
+const SCALE_WORDS = ['hundred', 'thousand', 'million', 'billion', 'trillion'];
+/** `dozens`, `hundreds` and the like: a quantity of no stated size, which no line holds. */
+const VAGUE_WORDS = ['dozens', 'hundreds', 'thousands', 'millions', 'billions', 'trillions'];
+/** The ordinals of the same words (`first`, `twenty-first`, `hundredth`): a position, never a number; the number words that lead to one are no number. */
+const ORDINAL_WORDS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth', 'twentieth', 'thirtieth', 'fortieth', 'fiftieth', 'sixtieth', 'seventieth', 'eightieth', 'ninetieth', 'hundredth', 'thousandth', 'millionth', 'billionth', 'trillionth'];
+const WORD_ALTERNATIVES = [...NUMBER_UNITS, ...NUMBER_TENS, ...SCALE_WORDS, 'dozen', ...VAGUE_WORDS, ...ORDINAL_WORDS].sort((first, second) => second.length - first.length).join('|');
+/** A run of number words, joined by white space, hyphens or `and`, with the article or `half a` that may open it (`a hundred`, `half a dozen`, `one-hundred-and-five`): where a written number may be. */
+const NUMBER_RUN = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:(?:a\\s+few|several|many|some|few)\\s+)?(?:(?:half\\s+)?an?\\s+)?(?:${WORD_ALTERNATIVES})(?:(?:\\s+|-)(?:and(?:\\s+|-))?(?:${WORD_ALTERNATIVES}))*(?![\\p{L}\\p{N}_])`, 'giu');
+
+interface WordToken {
+  readonly word: string;
+  readonly index: number;
+  readonly end: number;
+}
 
 /** The value of a cardinal written in words, from zero to ninety-nine (`twenty-five` is 25). */
 function numberWordValue(word: string): string {
@@ -165,29 +258,166 @@ function numberWordValue(word: string): string {
   return String(tens >= 0 ? (tens + 2) * 10 + (unit === undefined ? 0 : NUMBER_UNITS.indexOf(unit)) : NUMBER_UNITS.indexOf(head));
 }
 
-/** The values of the cardinals written in words from eleven up in a line of the text sent, quoted values included: a reply that restates `twenty-five` finds it where the line holds it. */
-const writtenValuesOfLine = (line: string): string[] => [...line.matchAll(NUMBER_WORD)].map((found) => numberWordValue(found[0])).filter((value) => Number(value) > 10);
+const isGroupWord = (word: string | undefined): boolean => word !== undefined && word !== 'zero' && (NUMBER_UNITS.includes(word) || NUMBER_TENS.includes(word));
+
+/**
+ * One written number from the token at `from`: its value as the digits a line would write (a quantity of no stated size is its word), and where it ends. Undefined when no number starts there. `a` opens a hundred, a scale
+ * or a dozen (`a hundred and five`, `a thousand two hundred`) and `half a` a half of one. A hundred or a dozen comes once to a group, the scales go down (`one million one thousand`), and `and` joins only ones and tens, with a scale that goes down after them (`one hundred and five thousand`), to
+ * what comes before it (never `one hundred and two hundred`); a number ends before the words that break these rules, and before the group that breaks the order of the scales.
+ */
+function readWrittenNumber(tokens: readonly WordToken[], from: number): { readonly value: string; readonly next: number } | undefined {
+  let at = from;
+  const first = tokens[at]?.word ?? '';
+  // `several thousand`, `a few hundred`: a size, said by a quantifier and a scale, and no number a line can hold
+  const quantifier = first === 'a' && tokens[at + 1]?.word === 'few' ? 'a few' : ['several', 'many', 'some', 'few'].includes(first) ? first : undefined;
+  if (quantifier !== undefined) {
+    const scale = tokens[at + (quantifier === 'a few' ? 2 : 1)]?.word ?? '';
+    return SCALE_WORDS.includes(scale) || scale === 'dozen' ? { value: `${quantifier} ${scale}`, next: at + (quantifier === 'a few' ? 3 : 2) } : undefined;
+  }
+  const half = first === 'half' && /^an?$/u.test(tokens[at + 1]?.word ?? '');
+  const article = half || /^an?$/u.test(first);
+  if (half) at += 2;
+  else if (article) at += 1;
+  const head = tokens[at]?.word ?? '';
+  if (VAGUE_WORDS.includes(head)) return article ? undefined : { value: head, next: at + 1 };
+  if (article && head !== 'dozen' && !SCALE_WORDS.includes(head)) return undefined;
+  if (half) return { value: ((SCALE_FACTORS.get(head) ?? 1n) / 2n).toString(), next: at + 1 };
+  if (head === 'zero') return { value: '0', next: at + 1 };
+  let total = 0n;
+  let current = article ? 1n : 0n;
+  let lastScale = Number.POSITIVE_INFINITY;
+  let next = at;
+  let value = 0n;
+  // where the number ends if a scale breaks the order of the scales: after the last scale that was in order
+  let committed: { readonly next: number; readonly value: bigint } | undefined;
+  for (let index = at; index < tokens.length; index += 1) {
+    const word = tokens[index]?.word ?? '';
+    const low = current % 100n;
+    const unit = NUMBER_UNITS.indexOf(word);
+    const tens = NUMBER_TENS.indexOf(word);
+    const rank = SCALE_WORDS.indexOf(word);
+    if (word === 'and') {
+      // `one hundred and five`, `one thousand and five`: after a hundred or a scale, before ones and tens that no hundred, scale or dozen follows
+      let end = index + 1;
+      while (isGroupWord(tokens[end]?.word)) end += 1;
+      const stopper = tokens[end]?.word ?? '';
+      const stopperRank = SCALE_WORDS.indexOf(stopper);
+      if (end === index + 1 || stopper === 'hundred' || stopper === 'dozen' || (stopperRank > 0 && stopperRank >= lastScale) || !SCALE_WORDS.includes(tokens[index - 1]?.word ?? '')) break;
+      continue;
+    }
+    if (unit > 0 && unit < 10 && (low === 0n || (low >= 20n && low % 10n === 0n))) current += BigInt(unit);
+    else if (unit >= 10 && low === 0n) current += BigInt(unit);
+    else if (tens >= 0 && low === 0n) current += BigInt((tens + 2) * 10);
+    else if (word === 'hundred' && current > 0n && current < 100n) current *= 100n;
+    else if (word === 'dozen' && current > 0n && current < 100n && total === 0n) return { value: (current * 12n).toString(), next: index + 1 };
+    else if (rank > 0 && current > 0n && rank < lastScale) {
+      total += current * (SCALE_FACTORS.get(word) ?? 1n);
+      current = 0n;
+      lastScale = rank;
+      next = index + 1;
+      value = total;
+      committed = { next, value };
+      continue;
+    } else if (rank > 0 && committed !== undefined) return { value: committed.value.toString(), next: committed.next };
+    else break;
+    next = index + 1;
+    value = total + current;
+  }
+  return next === at ? undefined : { value: value.toString(), next };
+}
+
+const HALF_BEFORE_SCALE = /^\s+and\s+a\s+half\s+(hundred|thousand|million|billion|trillion|dozen)(?![\p{L}\p{N}_])/iu;
+const HALF_AFTER_SCALE = /^\s+and\s+a\s+half(?![\p{L}\p{N}_])/iu;
+
+/** Whether an ordinal and the number before it are one ordinal (`twenty-first`, `one hundred and fifth`, `twenty-one hundredth`): the units ordinals come after a tens word, a hundred or a scale, the tens and the teens after a hundred or a scale, `hundredth` and the larger after any group. */
+function formsOrdinal(value: string, ordinal: string): boolean {
+  if (!/^\d+$/u.test(value)) return false;
+  const number = BigInt(value);
+  if (number === 0n) return false;
+  if (/^(?:hundredth|thousandth|millionth|billionth|trillionth)$/u.test(ordinal)) return true;
+  if (/^(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)$/u.test(ordinal)) return number % 100n === 0n || (number % 100n >= 20n && number % 10n === 0n);
+  return number % 100n === 0n;
+}
+
+/** The numbers a text writes in words, in order: `forty-two`, `four hundred`, `two million`, `a dozen`, `one and a half million`, `zero`, and the quantities of no stated size (`dozens`, `several thousand`). A scale word alone (`Thousand Oaks`) and an ordinal or the number words that form one with it (`hundredth`, `twenty-first`; not `twelve second-degree`) are none. */
+function wordNumbersIn(text: string): { readonly index: number; readonly length: number; readonly value: string }[] {
+  return [...text.matchAll(NUMBER_RUN)].flatMap((run) => {
+    const tokens = [...run[0].matchAll(/\p{L}+/gu)].map((found) => ({ word: found[0].toLowerCase(), index: run.index + found.index, end: run.index + found.index + found[0].length }));
+    const out: { index: number; length: number; value: string }[] = [];
+    for (let at = 0; at < tokens.length; ) {
+      const read = readWrittenNumber(tokens, at);
+      if (read === undefined) {
+        at += 1;
+        continue;
+      }
+      // `twenty-first`, `one hundred and fifth`: the number words that form one ordinal with the word after them are its, and no number; an ordinal that a hyphen joins to a word (`second-degree`) takes nothing in
+      const joined = tokens[read.next]?.word === 'and' ? read.next + 1 : read.next;
+      const ordinal = tokens[joined];
+      if (ordinal !== undefined && ORDINAL_WORDS.includes(ordinal.word) && !/^-\p{L}/u.test(text.slice(ordinal.end, ordinal.end + 2)) && formsOrdinal(read.value, ordinal.word)) {
+        at = joined + 1;
+        continue;
+      }
+      const start = tokens[at]?.index ?? 0;
+      const end = tokens[read.next - 1]?.end ?? start;
+      const last = tokens[read.next - 1]?.word ?? '';
+      const before = HALF_BEFORE_SCALE.exec(text.slice(end));
+      const after = SCALE_FACTORS.has(last) && /^\d+$/u.test(read.value) ? HALF_AFTER_SCALE.exec(text.slice(end)) : null;
+      // `one and a half million` is 1500000 and `a million and a half` the same
+      if (before !== null && /^\d+$/u.test(read.value)) {
+        const factor = SCALE_FACTORS.get((before[1] ?? '').toLowerCase()) ?? 1n;
+        out.push({ index: start, length: end + before[0].length - start, value: (BigInt(read.value) * factor + factor / 2n).toString() });
+      } else if (after !== null) {
+        out.push({ index: start, length: end + after[0].length - start, value: (BigInt(read.value) + (SCALE_FACTORS.get(last) ?? 1n) / 2n).toString() });
+      } else out.push({ index: start, length: end - start, value: read.value });
+      at = read.next;
+    }
+    return out;
+  });
+}
+
+/** The values of the cardinals written in words from eleven up in a line of the text sent, quoted values included, and zero: a reply that restates `twenty-five` finds it where the line holds it. A quantity of no stated size is no value of a line. */
+const writtenValuesOfLine = (line: string): string[] => wordNumbersIn(line).map((found) => found.value).filter((value) => /^\d+$/u.test(value) && (value === '0' || Number(value) > 10));
 
 /**
  * The cardinals written in words, outside quoted text (a quoted title is a name the name check judges), as the digits would give them. One is `counting` when a word that names a type of an element the text sent holds,
- * or a kind (entity, relationship, element), follows at once: the count rule may then verify it against the cited elements. From eleven up every cardinal is a number to verify; the words up to ten are ordinary words of
- * a sentence (`one of`, `no one`, `two payments`) that no number check reads unless they count.
+ * or a kind (entity, relationship, element), follows at once: the count rule may then verify it against the cited elements. From eleven up every cardinal is a number to verify, and so are zero and a quantity of no
+ * stated size (`dozens of accounts`); the words from one to ten are ordinary words of a sentence (`one of`, `no one`, `two payments`) that no number check reads unless they count. `none` is the number zero in the closed forms of `noneIsZero`
+ * (the form `none of the …` only with a cited count that is not known, an estimate or a lower bound) and no number otherwise.
  */
-function writtenNumbersIn(text: string, assembled: CheckedText): { readonly index: number; readonly length: number; readonly value: string; readonly after: string; readonly counting: boolean }[] {
+function writtenNumbersIn(text: string, assembled: CheckedText, cites: readonly string[] = []): { readonly index: number; readonly length: number; readonly value: string; readonly after: string; readonly counting: boolean }[] {
   if (assembled.readWordNumbers === false) return [];
   const ended = [...(assembled.elementEnds?.values() ?? [])].flatMap((ends) => ends.map(([type]) => elementTypeName(`entity ${type}`)));
   const types = assembled.elementTypes === undefined ? [] : [...new Set([...assembled.elementTypes.values()].map(elementTypeName)), ...new Set(ended), 'entity', 'relationship', 'element'];
   const outside = text.replace(QUOTED, (quoted) => ' '.repeat(quoted.length));
-  return [...outside.matchAll(NUMBER_WORD)].flatMap((found) => {
-    const value = numberWordValue(found[0]);
-    const after = text.slice(found.index + found[0].length);
+  const labelled = citesLabelledCount(cites, assembled);
+  const found = [...wordNumbersIn(outside), ...[...outside.matchAll(NONE_WORD)].filter((none) => noneIsZero(outside, none.index, none[0].length, labelled)).map((none) => ({ index: none.index, length: none[0].length, value: '0' }))];
+  return found.flatMap((number) => {
+    const after = text.slice(number.index + number.length);
     // `no two widgets share an owner`: a pair of the set, not a count of what is cited
     // only the words just before are read: the whole text before each number would make a long reply take time that grows with the square of its length
-    const pairwise = /(?<![\p{L}\p{N}_-])(?:no|any)\s+$/iu.test(text.slice(Math.max(0, found.index - 60), found.index));
+    const pairwise = /(?<![\p{L}\p{N}_-])(?:no|any)\s+$/iu.test(text.slice(Math.max(0, number.index - 60), number.index));
     const counting = !pairwise && /^\s+\S/u.test(after) && types.some((name) => namesType(after.trimStart(), name));
-    return Number(value) <= 10 && !counting ? [] : [{ index: found.index, length: found[0].length, value, after, counting }];
+    const small = /^\d+$/u.test(number.value) && Number(number.value) <= 10 && number.value !== '0';
+    return small && !counting ? [] : [{ index: number.index, length: number.length, value: number.value, after, counting }];
   });
 }
+
+const NONE_WORD = /(?<![\p{L}\p{N}_-])none(?![\p{L}\p{N}_-])/giu;
+/** The words before `none` in the closed forms that make it the number zero: `there are none`, `found none`, `has none`. */
+const NONE_AFTER_WORDS = /(?<![\p{L}\p{N}_-])(?:there\s+(?:is|are|was|were)|found|returned|matched|has|have|had)\s+$/iu;
+/** The words after `none` in the closed forms that make it the number zero: `none were found`. */
+const NONE_BEFORE_WORDS = /^\s+(?:was|were|is|are)\s+(?:found|linked|connected|returned|matched|shared)(?![\p{L}\p{N}_-])/iu;
+/** `none of the filters` (a noun after the determiner, not a number word: `none of these three` says of a counted set that it does not): the number zero only where a cited count is not known, an estimate or a lower bound (`labelled`); with every cited count exact or absent it is a quantifier (`None of the widgets is hidden`). */
+const NONE_OF = new RegExp(`^\\s+of\\s+(?:the|these|those|its|their|his|her)\\s+(?!(?:${NUMBER_UNITS.join('|')}|${NUMBER_TENS.join('|')})(?![\\p{L}\\p{N}_-]))\\p{L}`, 'iu');
+/** Whether the `none` at a place is the number zero: in one of the closed forms and no other (`none yet`, `Status: none`, `set to none` are no number). */
+const noneIsZero = (text: string, index: number, length: number, labelled: boolean): boolean => {
+  const after = text.slice(index + length, index + length + 40);
+  return NONE_AFTER_WORDS.test(text.slice(Math.max(0, index - 16), index)) || NONE_BEFORE_WORDS.test(after) || (labelled && NONE_OF.test(after));
+};
+
+/** Whether a cited element has a count that is not known, an estimate or a lower bound: a cited key of an unknown count, or a cited line that writes the phrase of one. */
+const citesLabelledCount = (cites: readonly string[], assembled: CheckedText): boolean =>
+  cites.some((cite) => assembled.unknownCountKeys.has(cite) || assembled.inexactCounts.some((count) => (assembled.lines.get(cite) ?? '').includes(count.phrase)));
 
 /** Whether a text occurs in another as a whole: not in the middle of a longer word or identifier. */
 const occursWhole = (text: string, inside: string): boolean => inside.includes(text) && new RegExp(`(?<![\\p{L}\\p{N}_-])${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_-])`, 'u').test(inside);
@@ -355,7 +585,7 @@ function numbersHold(sentence: SummarySentence, assembled: CheckedText, countEle
   // a date or a time that is an exact part of an instant of a cited line is judged with the instant, not as numbers
   const scanned = withoutTemporalParts(sentence.text, sentence.cites.map((cite) => assembled.lines.get(cite) ?? ''));
   const stated = numbersIn(scanned);
-  const written = countElements ? writtenNumbersIn(sentence.text, assembled) : [];
+  const written = countElements ? writtenNumbersIn(sentence.text, assembled, sentence.cites) : [];
   if (stated.length === 0 && written.length === 0) return true;
   if (sentence.cites.some((cite) => assembled.unknownCountKeys.has(cite))) return false;
   const descriptions = assembled.descriptionKeys;
@@ -363,7 +593,7 @@ function numbersHold(sentence: SummarySentence, assembled: CheckedText, countEle
   // a sentence that cites an element holds the numbers of the element lines alone; one that cites only meanings may restate their numbers
   const numberCites = elementCites.length === 0 ? sentence.cites : elementCites;
   const numbers = countElements ? [...numberMentionsIn(scanned), ...written].filter((mention) => !countsCitedElements(mention.value, mention.after, sentence, assembled)).map((mention) => mention.value) : stated;
-  const cited = new Set(numberCites.flatMap((cite) => [...numbersIn(assembled.lines.get(cite) ?? ''), ...writtenValuesOfLine(assembled.lines.get(cite) ?? '')]));
+  const cited = new Set(numberCites.flatMap((cite) => [...numbersIn(assembled.lines.get(cite) ?? '', false, 'both'), ...writtenValuesOfLine(assembled.lines.get(cite) ?? '')]));
   if (!numbers.every((number) => cited.has(number))) return false;
   const standalone = [...numbersIn(scanned, true), ...written.map((number) => number.value)];
   return assembled.inexactCounts.every((count) => !standalone.includes(count.value) || sentence.text.includes(count.phrase));
@@ -396,7 +626,7 @@ function comparedElementsHold(sentence: SummarySentence, assembled: CheckedText)
   const reads = sentence.cites.filter((key) => key.startsWith('s') && assembled.readKeys?.has(key) === true);
   // the types compared are those whose cited lines hold a number the sentence states; with no number stated, those with two or more cited elements; with none of those, every type: an element of another type is context
   const stated = new Set(numbersIn(sentence.text));
-  const holdsStated = (keys: readonly string[]): boolean => keys.some((key) => numbersIn(assembled.lines.get(key) ?? '').some((number) => stated.has(number)));
+  const holdsStated = (keys: readonly string[]): boolean => keys.some((key) => numbersIn(assembled.lines.get(key) ?? '', false, 'both').some((number) => stated.has(number)));
   const byNumber = [...cited].filter(([, keys]) => stated.size > 0 && holdsStated(keys)).map(([type]) => type);
   const byCount = [...cited].filter(([, keys]) => stated.size === 0 && keys.length >= 2).map(([type]) => type);
   const compared = new Set(byNumber.length > 0 ? byNumber : byCount.length > 0 ? byCount : [...cited.keys()]);
@@ -757,7 +987,7 @@ function countsBack(sentence: SummarySentence, assembled: CheckedText, holders: 
   const reads = sentence.cites.flatMap((cite) => {
     const line = assembled.lines.get(cite) ?? '';
     const at = line.search(/relationship ends/iu);
-    return assembled.readKeys?.has(cite) === true && at >= 0 ? [{ counts: numbersIn(line.slice(at)), of: assembled.readElements?.get(cite) ?? [] }] : [];
+    return assembled.readKeys?.has(cite) === true && at >= 0 ? [{ counts: numbersIn(line.slice(at), false, 'both'), of: assembled.readElements?.get(cite) ?? [] }] : [];
   });
   const own = reads.filter((read) => holders.some((key) => read.of.includes(key)));
   if (own.length === 0) return false;
@@ -1033,6 +1263,11 @@ function propertyBefore(text: string, until: number, keys: readonly string[]): {
   return written.length === 1 ? only : undefined;
 }
 
+/** The text with the decimal digits of other scripts written as ASCII digits, and the separators of those scripts between digits as `,` and `.`, place for place; a digit that takes two places is its digit and a space, which no figure reads. */
+const asciiDigitsInPlace = (text: string): string =>
+  text.replace(/(?<=\p{Nd})[٫٬，．](?=\p{Nd})/gu, (separator) => DIGIT_SEPARATORS.get(separator) ?? separator).replace(/\p{Nd}/gu, (digit) => (/^\d$/u.test(digit) ? digit : digitValue(digit) + (digit.length > 1 ? ' ' : '')));
+
+const ASTRAL_DIGIT = /(?=[\u{10000}-\u{10FFFF}])\p{Nd}/u;
 const NUMBER_LITERAL = /[-+]?(?:\d(?:[\d,]*\d)?(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?/u;
 const TEMPORAL_LITERAL: Readonly<Record<string, RegExp>> = {
   dateTime: /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})(?:\[[^\]]*\])?/u,
@@ -1078,7 +1313,7 @@ function refusesToRank(sentence: SummarySentence, assembled: CheckedText, text: 
     const until = stop === null ? text.length : from + stop.index;
     const rest = written.slice(from, until);
     if (GOES_ON_TO_HOLD.test(text.slice(from, until)) || names.some((name) => occursWhole(name, rest))) return false;
-    const read = new Set(sentence.cites.filter((cite) => assembled.readKeys?.has(cite) === true).flatMap((cite) => numbersIn(assembled.lines.get(cite) ?? '')));
+    const read = new Set(sentence.cites.filter((cite) => assembled.readKeys?.has(cite) === true).flatMap((cite) => numbersIn(assembled.lines.get(cite) ?? '', false, 'both')));
     const values = new Set(sentence.cites.flatMap((cite) => (assembled.rankedValues?.get(cite) ?? []).flatMap((property) => (property.value === undefined ? [] : [property.value]))));
     return numbersIn(text.slice(from, until)).every((figure) => read.has(figure) && !values.has(figure));
   };
@@ -1099,7 +1334,8 @@ function refusesToRank(sentence: SummarySentence, assembled: CheckedText, text: 
 function rankingHolds(sentence: SummarySentence, assembled: CheckedText): boolean {
   const names = namesOfElements(assembled);
   // what names an element is no ranking word and no property: the names are taken out, and what is quoted otherwise stays, since a claimed value may be quoted
-  const text = blankNames(sentence.text.normalize('NFC'), names, true);
+  const blanked = blankNames(sentence.text.normalize('NFC'), names, true);
+  const text = asciiDigitsInPlace(blanked);
   const all = rankingWordsIn(text);
   if (all.length === 0) return true;
   // one ranking is verified at most: a sentence with dozens of ranking words is not read word by word against its rest
@@ -1166,6 +1402,13 @@ function rankingHolds(sentence: SummarySentence, assembled: CheckedText): boolea
   if (top === undefined || (next !== undefined && compareValues(dataClass, top[1].value, next[1].value) === 0)) return false;
   const claimed = claimedValueOf(text, property.end, dataClass);
   if (claimed.invalid === true) return false;
+  // a figure written in words that the check cannot read is no claim that went unmade: a ranking that states one is not verified
+  const clause = text.slice(property.end).split(/[.;!?](?:\s|$)/u)[0] ?? '';
+  // a digit outside the first plane is not read in place: such a figure is not verified (read before the digits are written in place)
+  if (ASTRAL_DIGIT.test(blanked.slice(property.end).split(/[.;!?](?:\s|$)/u)[0] ?? '')) return false;
+  // a figure written in words that the check cannot read is no claim that went unmade: the first number of the clause, straight after the property (`, three`, `of nine`), and not before `of` or after a determiner (`of the two`, `one of two`)
+  const spoken = wordNumbersIn(clause)[0];
+  if (claimed.value === undefined && spoken !== undefined && /^[\s,:]*(?:(?:is|of|at|was)\s+)*$/iu.test(clause.slice(0, spoken.index)) && !/^\s+of(?![\p{L}])/iu.test(clause.slice(spoken.index + spoken.length))) return false;
   const [only] = candidates;
   if (only === undefined && claimed.value === undefined) return false;
   if (only !== undefined && only !== top[0]) return false;
@@ -1185,9 +1428,18 @@ const instantOfLine = (line: string, dataClass: string, value: string): string |
  * date the sentence gives besides (`on 2022-09-09`) is the date of every one of them. A partly cited set, a mixed class, a wrong end and a masked or missing value are not verified.
  */
 function rangeHolds(sentence: SummarySentence, assembled: CheckedText): boolean {
-  const text = sentence.text.normalize('NFC');
+  const plain = sentence.text.normalize('NFC');
+  // the ends of a range are figures of one run of digits: a scale after an end (`5 thousand`) is read into the figure, and an end that is written in words or in digits outside the first plane is a range the check cannot read, so that it is not verified
+  const text = asciiDigitsInPlace(plain).replace(/([-+]?(?:\d[\d,]*(?:\.\d+)?|\.\d+))(\s*(?:hundred(?:\s+(?:thousand|million|billion|trillion))?|thousand|million|billion|trillion|dozen))(?![\p{L}\p{N}_])/giu, (_found, figure: string, scale: string) => scaledDigits(normalise(figure), scaleAfter(scale)?.factor ?? 1n));
   const range = RANGE.exec(text);
-  if (range === null) return true;
+  if (range === null) {
+    const spoken = wordNumbersIn(plain);
+    const opens = spoken.some((first, index) => {
+      const second = spoken[index + 1];
+      return second !== undefined && /(?:between|from)\s+["“]?$/iu.test(plain.slice(Math.max(0, first.index - 12), first.index)) && /^["”]?\s+(?:and|to)\s+["“]?$/iu.test(plain.slice(first.index + first.length, second.index));
+    });
+    return !opens && !(ASTRAL_DIGIT.test(plain) && /(?<![\p{L}\p{N}_-])(?:between|from)(?![\p{L}\p{N}_-])/iu.test(plain));
+  }
   const [whole = '', first = '', second = ''] = range;
   const cited = citedElements(sentence, assembled);
   const carries = (key: string): readonly RankedProperty[] => assembled.rankedValues?.get(key) ?? [];
@@ -2121,7 +2373,7 @@ function withoutKeys(text: string, assembled: CheckedText): { readonly text: str
 
 /** Whether a sentence states a number for a count that is not known, or the number of an estimated or lower-bound count without the phrase that labels it. */
 function breaksCountRule(sentence: SummarySentence, assembled: CheckedText): boolean {
-  const written = writtenNumbersIn(sentence.text, assembled);
+  const written = writtenNumbersIn(sentence.text, assembled, sentence.cites);
   if (numbersIn(sentence.text).length === 0 && written.length === 0) return false;
   if (sentence.cites.some((cite) => assembled.unknownCountKeys.has(cite))) return true;
   const standalone = [...numbersIn(sentence.text, true), ...written.map((number) => number.value)];

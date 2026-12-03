@@ -166,6 +166,32 @@ describe('the comparison check: the larger is named only from lines that show wh
   const kept = (text: string, cites: string[], over: Partial<CheckedText> = {}): boolean => judgeSentences([{ text, cites }], { ...LINES_TEXT, ...over }).kept.length === 1;
   const reasonOf = (text: string, cites: string[], over: Partial<CheckedText> = {}): unknown => judgeSentences([{ text, cites }], { ...LINES_TEXT, ...over }).rejected;
 
+  it('reads the figure of a ranking and the ends of a range in the digits of any script as it reads ASCII digits, and removes a ranking whose figure is written in words it cannot read', () => {
+    const two = { elementTypes: new Map([['r1', 'entity transaction'], ['r2', 'entity transaction'], ['r4', 'entity customer']]) };
+    const ranked = (figure: string): boolean => kept(`Transaction T-2 has the largest figure, ${figure}.`, ['r1', 'r2'], two);
+    expect(ranked('5000')).toBe(true);
+    for (const figure of ['٥٠٠٠', '５０００']) expect(ranked(figure)).toBe(true);
+    for (const figure of ['4200', '٤٢٠٠', '４２００', 'four thousand two hundred', 'five thousand']) expect(ranked(figure)).toBe(false);
+    // a figure of the smallest values written in words, a scale on an end of a range, and an end in digits outside the first plane
+    const lines = new Map([...LINES_TEXT.lines].map(([key, line]) => [key, line.replace('4200', '3').replace('5000', '7')] as const));
+    const small = { ...two, lines, text: [...lines.values()].join('\n'), rankedValues: new Map([['r1', [{ key: 'figure', dataClass: 'number', value: '3' }]], ['r2', [{ key: 'figure', dataClass: 'number', value: '7' }]]]) };
+    expect(kept('Transaction T-2 has the largest figure, 7.', ['r1', 'r2'], small)).toBe(true);
+    for (const figure of ['3', 'three', 'nine']) expect(kept(`Transaction T-2 has the largest figure, ${figure}.`, ['r1', 'r2'], small)).toBe(false);
+    expect(kept('Transaction T-1 has the smallest figure, nine.', ['r1', 'r2'], small)).toBe(false);
+    expect(kept('Transaction T-2 has the largest figure, 𝟓𝟎𝟎𝟎.', ['r1', 'r2'], two)).toBe(false);
+    // words that are no figure: of the two, one of two, the other one
+    for (const text of ['Transaction T-2 has the largest figure of the two.', 'Transaction T-2 has the largest figure of the two transactions.', 'Transaction T-2 has the largest figure, one of two cited.', 'Transaction T-2 has the largest figure, ahead of the other one.']) expect(kept(text, ['r1', 'r2'], two)).toBe(true);
+    // a figure of digits outside the first plane that reads as the top value in part: 𝟕𝟓 is 75, and r1 holds 75 elsewhere
+    const part = { ...two, lines: new Map([...small.lines].map(([key, line]) => [key, key === 'r1' ? `${line} | count: 75` : line] as const)), rankedValues: small.rankedValues };
+    expect(kept('Transaction T-2 has the largest figure, 𝟕𝟓.', ['r1', 'r2'], part)).toBe(false);
+    for (const text of ['The figure ranges between 5 thousand and 4.2 thousand.', 'The figure ranges between 𝟓𝟎𝟎𝟎 and 𝟒𝟐𝟎𝟎.', 'The figure ranges from 𝟓𝟎𝟎𝟎 to 𝟒𝟐𝟎𝟎.', 'The figure ranges between three and nine.']) expect(kept(text, ['r1', 'r2'], two)).toBe(false);
+    expect(kept('The figure ranges between 4.2 thousand and 5 thousand.', ['r1', 'r2'], two)).toBe(true);
+    for (const [ascii, other] of [['between 5000 and 4200', 'between ٥٠٠٠ and ٤٢٠٠'], ['between 4200 and 4200', 'between ٤٢٠٠ and ٤٢٠٠']]) {
+      const verdictOf = (text: string): unknown => (reasonOf(`The figure ranges ${text}.`, ['r1', 'r2'], two) as { reason: string }[]).map((each) => each.reason);
+      expect(verdictOf(other)).toEqual(verdictOf(ascii));
+    }
+  });
+
   it('keeps the larger of two transactions that both hold an amount, with its amount', () => {
     expect(kept('Transaction T-2 is the larger, with a figure of 5000.', ['r1', 'r2'])).toBe(true);
   });
