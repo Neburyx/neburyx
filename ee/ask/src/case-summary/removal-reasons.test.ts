@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { REMOVAL_REASONS } from '@neburyx/ee-ai-runtime';
+import { REMOVAL_REASONS } from '@neburyx-kit/grounded-answers';
 import { describe, expect, it } from 'vitest';
 
 describe('the reasons of a removed sentence', () => {

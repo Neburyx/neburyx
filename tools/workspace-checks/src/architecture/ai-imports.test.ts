@@ -52,6 +52,17 @@ describe('the imports of the AI packages', () => {
     for (const name of ['graph-analysis', 'screening', 'grounded-answers']) {
       expect(checkAiImports([{ path: 'ee/assistant-agent/src/a.ts', text: `import { x } from '@neburyx-kit/${name}';` }]).map((violation) => violation.specifier)).toEqual([`@neburyx-kit/${name}`]);
     }
+    for (const name of ['graph-analysis', 'screening']) {
+      expect(checkAiImports([{ path: 'ee/ask/src/a.ts', text: `import { x } from '@neburyx-kit/${name}';` }]).map((violation) => violation.specifier)).toEqual([`@neburyx-kit/${name}`]);
+    }
+  });
+
+  it('lets the Ask package import the answer check library and refuses it in the other two AI packages', () => {
+    const text = "import { judgeSentences } from '@neburyx-kit/grounded-answers';";
+    expect(checkAiImports([{ path: 'ee/ask/src/a.ts', text }])).toEqual([]);
+    for (const owner of ['ee/ai-runtime/src/a.ts', 'ee/assistant-agent/src/a.ts']) {
+      expect(checkAiImports([{ path: owner, text }]).map((violation) => violation.specifier)).toEqual(['@neburyx-kit/grounded-answers']);
+    }
   });
 
   it('passes on the real tree', () => {

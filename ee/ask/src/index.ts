@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type AuditSinkContext, type ExtensionLogger, type MountedAuditSink, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
-import { createAuditedModelCall, createProductAuditAdapter, createCheckRunner, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, type AiFeatureSwitches, type AuditedModelCall, type CheckRunner, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
+import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
+import { createAuditedModelCall, createProductAuditAdapter, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, type AiFeatureSwitches, type AuditedModelCall, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
 import { createAuditSink } from '@neburyx/ee-audit';
 import { configureAsk, optionalFolderChoice, type AskConfiguration } from './configure.js';
 import { createAskClassifier } from './classify/classifier.js';
@@ -56,7 +57,7 @@ export { createSummaryRoute } from './case-summary/summary-route.js';
 /** @public Used by the preview-guard test of `services/api`, which mounts the guard on the real application beside the other route groups. */
 export { ROUTE_REFUSED_ACTION, guardAiRouteGroup } from './route-guard.js';
 /** @public Test hook: the suites and the `services/api` tests give the extension, the case summarizer and the eval hooks a runner that never offloads a check, so that a loaded machine does not decide where a check runs. */
-export { createInlineCheckRunner } from '@neburyx/ee-ai-runtime';
+export { createInlineCheckRunner } from '@neburyx-kit/grounded-answers';
 /** @public Used by the completed-route test of `services/api`, which builds the case summarizer of the extension over a stub provider and the real application. */
 export { createCaseSummarizer } from './case-summary/summarizer.js';
 /** @public Test hooks: the services/api tests build a case summarizer with the in-memory store, and the integration test runs the real store on a Postgres. */

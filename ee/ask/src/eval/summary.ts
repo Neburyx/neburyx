@@ -3,7 +3,8 @@ import { loadSummaryInstructions } from '../case-summary/load-instructions.js';
 import { createMemorySummaryRunStore } from '../case-summary/run-store.js';
 import { readSummarySettings, type SummarySettings } from '../case-summary/settings.js';
 import { createCaseSummarizer, type ReplyObservation } from '../case-summary/summarizer.js';
-import { promptRecordOf, type CheckRunner, type ModelAnswer, type ModelProvider, type ModelRequest } from '@neburyx/ee-ai-runtime';
+import { type CheckRunner } from '@neburyx-kit/grounded-answers';
+import { promptRecordOf, type ModelAnswer, type ModelProvider, type ModelRequest } from '@neburyx/ee-ai-runtime';
 import type { CaseSummaryOutcome, SummaryReading } from '@neburyx/contracts';
 
 type Env = Readonly<Record<string, string | undefined>>;

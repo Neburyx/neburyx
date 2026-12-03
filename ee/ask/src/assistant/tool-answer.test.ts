@@ -6,7 +6,7 @@ import { answerOf, derivedRuleResult, expandResult, fileQueryResult, lowerBoundR
 import { assistantTurnAnswerSchema } from '@neburyx/contracts';
 import { assembleText } from '../case-summary/assemble.js';
 import { checkedTextOf } from '../case-summary/judge.js';
-import { judgeSentences } from '@neburyx/ee-ai-runtime';
+import { judgeSentences } from '@neburyx-kit/grounded-answers';
 import { listedElements } from '../summary/index.js';
 import { anchorItem } from '../summary/shared.js';
 import { assembleResults, citationTitleOf } from './tool-answer.js';

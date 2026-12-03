@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, ASSISTANT_POINTERS, RELATIONSHIP_COUNT_LABEL, type AskAnswer, type AssistantLimit, type AssistantPointer, type AssistantRead, type SummaryReading, type SummarySentence } from '@neburyx/contracts';
 import { AuditedModelFailure, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type ChatCallHook } from '@neburyx/ee-assistant-agent';
-import { AuditUnavailableError, removalNoteOf, type AuditedCallContext, type CheckRunner, type RejectedSentence } from '@neburyx/ee-ai-runtime';
+import { removalNoteOf, type CheckRunner, type RejectedSentence } from '@neburyx-kit/grounded-answers';
+import { AuditUnavailableError, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import { assembleText, estimateTokens, type AssembledText } from '../case-summary/assemble.js';
-import { judgeCheck } from '../case-summary/judge.js';
+import { judgeCheck, plainSentences } from '../case-summary/judge.js';
 import { OFFERED_LABEL_WORDS, judgeTableRows, refusedLabelNote, rowSentenceOf, withEndsCited } from './table.js';
 import { combineOutcomes, type BlocksAnswer, type JudgedBlock } from './answer-blocks.js';
 import { parseBlocksInput } from './blocks.js';
@@ -352,7 +353,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
             rejected.push(...judgedRows.rejected);
             removed += judgedRows.removed + draft.uncited;
             verdictFound ||= judgedRows.verdictFound;
-            const tabled = outcomeOfDraft({ drafted: { status: 'drafted', table: draft, sentences: judgedRows.kept, removed: judgedRows.removed, calls: 0, verdictFound: judgedRows.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads, scope }, modelRef, keptRows: judgedRows.positions, lastNames: named });
+            const tabled = outcomeOfDraft({ drafted: { status: 'drafted', table: draft, sentences: plainSentences(judgedRows.kept), removed: judgedRows.removed, calls: 0, verdictFound: judgedRows.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads, scope }, modelRef, keptRows: judgedRows.positions, lastNames: named });
             if (tabled.kind === 'sentences' || tabled.kind === 'table') judgedBlocks.push(tabled);
             else {
               // a table with no row left is left out, and its rows are counted with those of the table that is shown
@@ -373,7 +374,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           rejected.push(...judged.rejected);
           removed += judged.removed;
           verdictFound ||= judged.verdictFound;
-          const outcome = outcomeOfDraft({ drafted: { status: 'drafted', sentences: judged.kept, removed: judged.removed, calls: 0, verdictFound: judged.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads, scope }, modelRef, keptRows: [], lastNames: named });
+          const outcome = outcomeOfDraft({ drafted: { status: 'drafted', sentences: plainSentences(judged.kept), removed: judged.removed, calls: 0, verdictFound: judged.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads, scope }, modelRef, keptRows: [], lastNames: named });
           if (outcome.kind === 'sentences' && block.kind === 'list') judgedBlocks.push({ ...outcome, list: true, ...(block.label === undefined ? {} : { label: block.label }) });
           else if (outcome.kind === 'sentences' || outcome.kind === 'table') judgedBlocks.push(outcome);
           else other ??= outcome.kind === 'noDescription' || outcome.kind === 'unsupported' ? outcome : undefined;

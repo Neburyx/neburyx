@@ -1,5 +1,5 @@
 import type { AuditSinkContext } from '@neburyx/contracts';
-import type { RejectedSentence } from '@neburyx/ee-ai-runtime';
+import type { RejectedSentence } from '@neburyx-kit/grounded-answers';
 import pg from 'pg';
 
 /** The size of the pool the store keeps of its own: a record is a few short statements. */

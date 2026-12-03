@@ -280,6 +280,9 @@ importers:
 
   ee/ask:
     dependencies:
+      '@neburyx-kit/grounded-answers':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz(ajv@8.20.0)
       '@neburyx-kit/llm-runtime':
         specifier: file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz
         version: file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))

@@ -106,4 +106,10 @@ describe('the summary section of an export', () => {
     expect(render('x.y', reading([ANA]))).toEqual({ status: 'refused' });
     expect(renderForExport(KEYS, { token, investigationId: 'another', actorId: ME, policyVersion: 'p1', reading: reading([ANA]) }, Date.now())).toEqual({ status: 'refused' });
   });
+
+  // new with the move of the answer check to the library
+  it('is the one refusal when the library refuses the evidence of the check, so that no summary section is made', () => {
+    const twice = { ...ANA, properties: [{ key: 'tier', value: 'gold', dataClass: 'text', masked: false }, { key: 'tier', value: 'silver', dataClass: 'text', masked: false }] } as GraphNode;
+    expect(render(sealed([{ text: 'Ana Silva is listed.', cites: ['n1'] }]), reading([twice, BO]))).toEqual({ status: 'refused' });
+  });
 });

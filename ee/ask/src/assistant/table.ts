@@ -1,5 +1,5 @@
 import type { AssembledText } from '../case-summary/assemble.js';
-import { descriptionHoldsVerdict, type CheckedText, type CheckRunner, type HeavyCheck, type JudgeInput, type Judged, type RejectedSentence } from '@neburyx/ee-ai-runtime';
+import { descriptionHoldsVerdict, type CheckedText, type CheckRunner, type HeavyCheck, type JudgeInput, type Judged, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { pluralOf, tableRowsPhrase, ASSISTANT_TABLE_CELL_MAX, ASSISTANT_TABLE_CITES_MAX, ASSISTANT_TABLE_COLUMNS_MAX, ASSISTANT_TABLE_LABEL_MAX, type SummarySentence, type TypeDescriptions } from '@neburyx/contracts';
 
 /** The most rows a reply may hold: a sanity bound of the reply, not the limit of the answer (the answer shows at most 25 rows and counts the rest). */

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { VERDICT } from '@neburyx/ee-ai-runtime';
+import { VERDICT } from '@neburyx-kit/grounded-answers';
 import { describe, expect, it } from 'vitest';
 
 const PACKS = ['banking-fraud', 'insurance-claims'] as const;

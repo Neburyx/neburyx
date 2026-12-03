@@ -1,4 +1,4 @@
-import { JUDGE_MODULE, createCheckRunner, judgeSentences, parseJudged, type JudgeInput } from '@neburyx/ee-ai-runtime';
+import { JUDGE_MODULE, createCheckRunner, judgeSentences, parseJudged, type JudgeInput } from '@neburyx-kit/grounded-answers';
 import type { GraphNode, SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { assembleText, rankedOf } from './assemble.js';

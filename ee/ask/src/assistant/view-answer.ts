@@ -1,5 +1,6 @@
 import { ASSISTANT_VIEW_KEYS_MAX, readViewKeys, type AssistantFailureKind, type ElementRefs, type AssistantTurnAnswer, type ExtensionRequest, type SummaryReading, type TypeDescriptions } from '@neburyx/contracts';
-import { AuditUnavailableError, type AuditedModelCall, type CheckRunner, type Judged, type FailureCode, type GateClient } from '@neburyx/ee-ai-runtime';
+import { type CheckRunner, type Judged } from '@neburyx-kit/grounded-answers';
+import { AuditUnavailableError, type AuditedModelCall, type FailureCode, type GateClient } from '@neburyx/ee-ai-runtime';
 import { prepareSummary } from '../case-summary/prepare.js';
 import type { AssembledText } from '../case-summary/assemble.js';
 import { citationsOf, retrievalLine, summaryLine } from '../case-summary/coverage.js';

@@ -1,5 +1,5 @@
 import type { AssistantDescriptionCitation, SummarySentence, TypeDescriptions } from '@neburyx/contracts';
-import { descriptionHoldsVerdict, type CheckedText } from '@neburyx/ee-ai-runtime';
+import { descriptionHoldsVerdict, type CheckedText } from '@neburyx-kit/grounded-answers';
 import type { AssembledText } from '../case-summary/assemble.js';
 
 /** The most meaning lines one call carries; the types of the elements come first, then the types the message names. */

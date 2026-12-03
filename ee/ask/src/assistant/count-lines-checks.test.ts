@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { askRunResultSchema, type AskRunResult } from '@neburyx/contracts';
-import { judgeSentences } from '@neburyx/ee-ai-runtime';
+import { judgeSentences } from '@neburyx-kit/grounded-answers';
 import { describe, expect, it } from 'vitest';
 import { checkedTextOf } from '../case-summary/judge.js';
 import { assembleResults } from './tool-answer.js';

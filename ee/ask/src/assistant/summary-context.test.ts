@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASSISTANT_SUMMARY_INVALID_SENTENCE, assistantTurnAuditDetailSchema, auditDetailSchema, type ElementRefs, type RecordJob, type RecordQueue, sentencesOfBlocks, type AssistantBlocks } from '@neburyx/contracts';
-import type { CheckRunner } from '@neburyx/ee-ai-runtime';
+import type { CheckRunner } from '@neburyx-kit/grounded-answers';
 import { sealToken, type SealInput } from '../case-summary/token.js';
 import type { TokenKeys } from '../case-summary/token-keys.js';
 import { createMemoryAssistantRunStore } from './run-store.js';

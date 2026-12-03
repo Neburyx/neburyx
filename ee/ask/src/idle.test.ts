@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ExtensionRefusal, type AuditEvent, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import type * as WorkerThreads from 'node:worker_threads';
-import { JUDGE_MODULE, createCheckRunner, judgeSentences, parseJudged } from '@neburyx/ee-ai-runtime';
+import { JUDGE_MODULE, createCheckRunner, judgeSentences, parseJudged } from '@neburyx-kit/grounded-answers';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemorySummaryRunStore } from './case-summary/run-store.js';
 import { createMemoryAssistantRunStore } from './assistant/run-store.js';

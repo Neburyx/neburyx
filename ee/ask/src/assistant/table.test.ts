@@ -1,5 +1,5 @@
 import { pluralOf } from '@neburyx/contracts';
-import { createCheckRunner, removalNoteOf } from '@neburyx/ee-ai-runtime';
+import { createCheckRunner, removalNoteOf } from '@neburyx-kit/grounded-answers';
 import { describe, expect, it } from 'vitest';
 import { judgeCheck } from '../case-summary/judge.js';
 import { exactSetCount, judgeTableRows, labelWordsOf, labelsHold, parseTable, rowSentenceOf } from './table.js';

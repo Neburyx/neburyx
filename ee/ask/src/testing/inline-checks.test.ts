@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HeavyCheck } from '@neburyx/ee-ai-runtime';
+import type { HeavyCheck } from '@neburyx-kit/grounded-answers';
 import { inlineChecks } from './assistant-rig.js';
 
 describe('the check runner of the test rig', () => {

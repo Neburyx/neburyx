@@ -1,4 +1,4 @@
-import type { CheckRunner } from '@neburyx/ee-ai-runtime';
+import type { CheckRunner } from '@neburyx-kit/grounded-answers';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { VIEW_BODY, VIEW_KEYS, answerOf, inlineChecks, ok, rig, type RigOptions } from '../testing/assistant-rig.js';

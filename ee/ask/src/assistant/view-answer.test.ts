@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ExtensionRefusal, sentencesOfBlocks, tablesOfBlocks, type AssistantBlocks } from '@neburyx/contracts';
-import { createCheckRunner, type CheckRunner } from '@neburyx/ee-ai-runtime';
+import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
 import { estimateTokens } from '../case-summary/assemble.js';

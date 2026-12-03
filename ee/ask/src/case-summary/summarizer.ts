@@ -1,10 +1,11 @@
 import { renderForExport } from './export-render.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuditResult, AuditSink, CaseSummarizer, CaseSummaryAuditDetail, CaseSummaryInput, CaseSummaryOutcome, SummarySentence } from '@neburyx/contracts';
-import { AuditUnavailableError, createCheckRunner, type AuditedModelCall, type CheckRunner, type Judged, type RejectedSentence } from '@neburyx/ee-ai-runtime';
+import { createCheckRunner, type CheckRunner, type Judged, type RejectedSentence } from '@neburyx-kit/grounded-answers';
+import { AuditUnavailableError, type AuditedModelCall } from '@neburyx/ee-ai-runtime';
 import { canonicalText } from '../questions/canonical.js';
 import { citationsOf, retrievalLine, summaryLine } from './coverage.js';
-import { checkedTextOf, judgeCheck } from './judge.js';
+import { checkedTextOf, judgeCheck, plainSentences } from './judge.js';
 import { draftSummary, type Checked } from './draft.js';
 import type { SummaryInstructions } from './instructions.js';
 import { storableMarkOf, templatesOf } from './notes-convert.js';
@@ -88,7 +89,7 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
     if (options.observe === undefined) return;
     try {
       // a promise the observer returns is let go too: a rejection of it is not an unhandled one
-      void Promise.resolve(options.observe(structuredClone({ written, kept: judged.kept, removed: judged.removed, rejected: judged.rejected, keysStripped: judged.keysStripped, keysRemoved: judged.keysRemoved, verdictFound: judged.verdictFound }))).catch(() => undefined);
+      void Promise.resolve(options.observe(structuredClone({ written, kept: plainSentences(judged.kept), removed: judged.removed, rejected: judged.rejected, keysStripped: judged.keysStripped, keysRemoved: judged.keysRemoved, verdictFound: judged.verdictFound }))).catch(() => undefined);
     } catch {
       // an observer that fails changes nothing of the click
     }
@@ -176,10 +177,11 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
         return outcome;
       };
       if (!prepared.ready) return record(prepared.refusal);
-      const checkedText = checkedTextOf(prepared.assembled, instructions.text);
       let callsMade = 0;
       let lastChecked: Checked | undefined;
       try {
+        // built inside the failure boundary: evidence the library refuses ends the request as any unexpected failure does
+        const checkedText = checkedTextOf(prepared.assembled, instructions.text);
         const drafted = await draftSummary({
           call,
           context: { runId, action: SUMMARY_AUDIT_ACTION, actorId: input.actorId, actorRole: input.actorRole, traceId: input.traceId, ...auditInvestigationOf(input.request.investigationId), sourceId: input.request.sourceId },

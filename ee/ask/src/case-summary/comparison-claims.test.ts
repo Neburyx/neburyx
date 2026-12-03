@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { JUDGE_MODULE, createCheckRunner, judgeSentences, parseJudged, type JudgeInput } from '@neburyx/ee-ai-runtime';
+import { JUDGE_MODULE, createCheckRunner, judgeSentences, parseJudged, type JudgeInput } from '@neburyx-kit/grounded-answers';
 import { sentencesOfBlocks, type AssistantBlocks, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { assembleResults } from '../assistant/tool-answer.js';

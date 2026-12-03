@@ -73,7 +73,7 @@ async function viewAnswer(mutation: Mutation | undefined, reply: Script, evidenc
 async function toolAnswer(mutation: Mutation | undefined, reply: Script, evidence: Counted, form?: 'table') {
   const { createCheckRunner } = await parts(mutation, reply);
   const { answerBasisOf, outcomeOfDraft, withElementsOfNotes } = await import('../../../ee/ask/src/assistant/tool-answer.js');
-  const { judgeCheck } = await import('../../../ee/ask/src/case-summary/judge.js');
+  const { judgeCheck, plainSentences } = await import('../../../ee/ask/src/case-summary/judge.js');
   const { judgeTableRows, parseTable, rowSentenceOf } = await import('../../../ee/ask/src/assistant/table.js');
   const { assembleText } = await import('../../../ee/ask/src/case-summary/assemble.js');
   const reading = evidence.view;
@@ -90,11 +90,11 @@ async function toolAnswer(mutation: Mutation | undefined, reply: Script, evidenc
     const rows = await judgeTableRows({ rows: draft.rows.map(rowSentenceOf), columns: draft.columns, checks, judge: judgeCheck, text: basis.checkedText, timeoutMs: 10_000, signal, drop: (row) => row.cites.some((key) => !basis.assembled.keys.has(key)) });
     if ('refused' in rows) return { kind: 'unsupported' as const, calls: 0 };
     if (rows.verdictFound || rows.kept.length === 0) return { kind: 'unsupported' as const, calls: 0 };
-    return outcomeOfDraft({ drafted: { status: 'drafted', table: draft, sentences: rows.kept, removed: rows.removed, calls: 0, verdictFound: rows.verdictFound, model: 'claude-sonnet-5-5' }, basis, input: done, modelRef: 'claude-sonnet-5-5', keptRows: rows.positions, lastNames: undefined });
+    return outcomeOfDraft({ drafted: { status: 'drafted', table: draft, sentences: plainSentences(rows.kept), removed: rows.removed, calls: 0, verdictFound: rows.verdictFound, model: 'claude-sonnet-5-5' }, basis, input: done, modelRef: 'claude-sonnet-5-5', keptRows: rows.positions, lastNames: undefined });
   }
   const checked = await checks.run(judgeCheck, { sentences: withElementsOfNotes(data.sentences ?? [], basis.noteElements), text: basis.checkedText }, { timeoutMs: 10_000, signal });
   if (checked.status === 'refused') return { kind: 'unsupported' as const, calls: 0 };
-  return outcomeOfDraft({ drafted: { status: 'drafted', sentences: checked.value.kept, removed: checked.value.removed, calls: 0, verdictFound: checked.value.verdictFound, model: 'claude-sonnet-5-5' }, basis, input: done, modelRef: 'claude-sonnet-5-5', keptRows: [], lastNames: undefined });
+  return outcomeOfDraft({ drafted: { status: 'drafted', sentences: plainSentences(checked.value.kept), removed: checked.value.removed, calls: 0, verdictFound: checked.value.verdictFound, model: 'claude-sonnet-5-5' }, basis, input: done, modelRef: 'claude-sonnet-5-5', keptRows: [], lastNames: undefined });
 }
 
 type Path = (mutation: Mutation | undefined, reply: Script, evidence: Counted) => Promise<string[]>;

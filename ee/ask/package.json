@@ -26,6 +26,7 @@
     "@neburyx/ee-audit": "workspace:*",
     "zod": "4.6.7",
     "pg": "8.23.1",
+    "@neburyx-kit/grounded-answers": "file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz",
     "@neburyx-kit/llm-runtime": "file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz"
   },
   "devDependencies": {

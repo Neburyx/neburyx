@@ -1,4 +1,5 @@
 import { type SummaryFailureKind, type SummarySentence } from '@neburyx/contracts';
+import { plainSentences } from './judge.js';
 import type { AuditedCallContext, AuditedModelCall } from '@neburyx/ee-ai-runtime';
 import type { FailureCode, ModelAnswer } from '@neburyx/ee-ai-runtime';
 import type { SummaryCallEnd } from './run-store.js';
@@ -47,7 +48,7 @@ export type Drafted =
   | { readonly status: 'failed'; readonly kind: SummaryFailureKind; readonly calls: number; readonly checked?: Checked };
 
 interface Judgement {
-  readonly kept: readonly SummarySentence[];
+  readonly kept: readonly { readonly text: string; readonly cites: readonly string[] }[];
   readonly removed: number;
   readonly verdictFound: boolean;
 }
@@ -220,7 +221,7 @@ export async function draftSummary(options: DraftOptions): Promise<DraftedOrAlte
         values = `${options.values}\n\n${judged.verdictFound ? VERDICT_NOTE : NOTHING_LEFT_NOTE}`;
         continue;
       }
-      return { status: 'drafted', sentences: judged.kept, removed: judged.removed, calls, verdictFound: judged.verdictFound, model, ...(fixed === undefined ? {} : { noDescription: fixed }), ...(parsed.table === undefined ? {} : { table: parsed.table }) };
+      return { status: 'drafted', sentences: plainSentences(judged.kept), removed: judged.removed, calls, verdictFound: judged.verdictFound, model, ...(fixed === undefined ? {} : { noDescription: fixed }), ...(parsed.table === undefined ? {} : { table: parsed.table }) };
     } finally {
       clearTimeout(timer);
     }

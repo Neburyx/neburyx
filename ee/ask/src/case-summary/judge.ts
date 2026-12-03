@@ -1,9 +1,13 @@
-import { JUDGE_MODULE, parseJudged, type CheckedText, type EntityEnd, type HeavyCheck, type JudgeInput, type Judged } from '@neburyx/ee-ai-runtime';
+import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type HeavyCheck, type HostElement, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
+import { SENSITIVE_TITLE_KEY, type EdgeRef, type SummarySentence } from '@neburyx/contracts';
 import type { AssembledText } from './assemble.js';
 import { judgeSentences } from './checks.js';
 
 /** The check of the sentences of a reply, run by the check runner: inline when short, in a worker when long. */
 export const judgeCheck: HeavyCheck<JudgeInput, Judged> = { name: 'judge-sentences', inline: (input) => judgeSentences(input.sentences, input.text, { tableRows: input.tableRows === true }), module: JUDGE_MODULE, parse: parseJudged };
+
+/** The sentences the library kept, as the product's own: the library states a sentence's citations as read-only. */
+export const plainSentences = (kept: readonly { readonly text: string; readonly cites: readonly string[] }[]): SummarySentence[] => kept.map((sentence) => ({ text: sentence.text, cites: [...sentence.cites] }));
 
 /** The words of a text, lower case, once each. */
 const wordsOf = (text: string): string[] => [...new Set(text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
@@ -25,19 +29,76 @@ function namesSentOf(held: AssembledText['keys'] extends ReadonlyMap<string, inf
   return [...new Set([...(held.title === undefined ? parse(written?.[1]) : [held.title]), ...id])];
 }
 
-/** The entities each element is or joins: a count of entities cited through relationships is a count of these. */
-function endsOf(assembled: AssembledText): ReadonlyMap<string, readonly EntityEnd[]> {
-  return new Map([...assembled.keys].map(([key, held]) => [key, held.kind === 'entity' ? [[held.ref.entityType, held.ref.stableId] as const] : (assembled.relationshipEnds?.get(key) ?? []).map(([type, id]) => [type, id] as const)] as const));
+/** The library refused the evidence of a check: it names the problem, the key and the place in the evidence, never a value. Thrown, so that every caller's own failure boundary ends the request as it ends any other unexpected failure. */
+export class CheckedTextRefused extends Error {
+  readonly failure: CheckedTextFailure;
+  constructor(failure: CheckedTextFailure) {
+    super(failure.kind === 'adapter' ? `the evidence of a check was refused: ${failure.problem} (${failure.key}, ${failure.path})` : `the evidence of a check was refused by the contracts: ${failure.issues.map((issue) => `${issue.code} (${issue.path})`).join(', ')}`);
+    this.name = 'CheckedTextRefused';
+    this.failure = failure;
+  }
 }
 
-/** What the checks read of the text, without the references each key stands for, which a worker thread would have to copy; with the instructions, the words the model was told to use. */
-export const checkedTextOf = (assembled: AssembledText, instructions?: string): CheckedText => ({ text: assembled.text, keys: new Map([...assembled.keys.keys()].map((key) => [key, true] as const)), elementTypes: new Map([...assembled.keys].map(([key, held]) => [key, held.kind === 'entity' ? `entity ${held.ref.entityType}` : `relationship ${'aggregate' in held.ref ? held.ref.aggregate.type : 'derived' in held.ref ? held.ref.derived.ruleId : held.ref.type}`] as const)),
-  ...(instructions === undefined ? {} : { knownWords: wordsOf(instructions) }),
-  // a name is the title and the id the line sent, read from the line as it was written: a read's line holds a title and no id
-  elementNames: new Map([...assembled.keys].map(([key, held]) => [key, namesSentOf(held, assembled.lines.get(key) ?? '')] as const)),
-  elementEnds: endsOf(assembled),
-  ...(assembled.rankedValues === undefined ? {} : { rankedValues: assembled.rankedValues }),
-  ...(assembled.propertyKeys === undefined ? {} : { propertyKeys: assembled.propertyKeys }),
-  // the values as they were sent, a masked one as its mask: what a claim of sameness or difference is tested against
-  ...(assembled.sentValues === undefined ? {} : { elementValues: assembled.sentValues }),
-  ...(assembled.readElements === undefined ? {} : { readElements: assembled.readElements }), lines: assembled.lines, inexactCounts: assembled.inexactCounts, unknownCountKeys: assembled.unknownCountKeys });
+/** A relationship's reference in the library's form, which tells a relationship from an entity by its `form`. A derived reference carries no version in the product, so none is told apart. */
+function evidenceRefOf(ref: EdgeRef): HostElement['ref'] {
+  if ('aggregate' in ref) return { form: 'aggregate', sourceId: ref.sourceId, type: ref.aggregate.type, from: ref.aggregate.from, to: ref.aggregate.to };
+  if ('derived' in ref) return { form: 'derived', sourceId: ref.sourceId, ruleId: ref.derived.ruleId, ruleVersion: 0, from: ref.derived.from, to: ref.derived.to };
+  return { form: 'stored', sourceId: ref.sourceId, type: ref.type, from: ref.from, to: ref.to, stableId: ref.stableId };
+}
+
+/** The properties of an element as the library states them: the value as its line sent it, a masked one as its mask, a property that is not shown as unavailable, each with the class the gate returned. */
+function propertiesOfElement(assembled: AssembledText, key: string): { readonly values: readonly HostSentValue[]; readonly ranked: readonly HostRankedProperty[]; readonly title?: string } {
+  const sent = assembled.sentValues?.get(key) ?? [];
+  const classOf = new Map((assembled.rankedValues?.get(key) ?? []).map((property) => [property.key, property.dataClass] as const));
+  const title = sent.find((value) => value.key === SENSITIVE_TITLE_KEY)?.text;
+  const values = sent.filter((value) => value.key !== SENSITIVE_TITLE_KEY).map((value): HostSentValue => ({ key: value.key, text: value.text, masked: value.masked, dataClass: classOf.get(value.key) ?? 'text' }));
+  const ranked = (assembled.rankedValues?.get(key) ?? []).map((property): HostRankedProperty => {
+    const shown = values.find((value) => value.key === property.key);
+    if (shown === undefined) return { key: property.key, state: 'unavailable', dataClass: property.dataClass };
+    return shown.masked ? { key: property.key, state: 'masked', dataClass: property.dataClass } : { key: property.key, state: 'present', dataClass: property.dataClass, text: shown.text };
+  });
+  return { values, ranked, ...(title === undefined ? {} : { title }) };
+}
+
+/**
+ * What the checks read of the text, without the references each key stands for, which a worker thread would have to copy; with the instructions, the words the model was told to use. Built by the library from the elements of the
+ * text; its evidence is refused by throwing `CheckedTextRefused`. The lines, the count labels and the reads of the text, which a view or a tool answer assembles beyond its elements, are the text's own and are passed on as the text holds them.
+ */
+export function checkedTextOf(assembled: AssembledText, instructions?: string): CheckedText {
+  const elements = [...assembled.keys].map(([key, held]): HostElement => {
+    const line = assembled.lines.get(key) ?? '';
+    const properties = propertiesOfElement(assembled, key);
+    const names = namesSentOf(held, line);
+    const type = held.kind === 'entity' ? held.ref.entityType : 'aggregate' in held.ref ? held.ref.aggregate.type : 'derived' in held.ref ? held.ref.derived.ruleId : held.ref.type;
+    const ends = held.kind === 'entity' ? undefined : (assembled.relationshipEnds?.get(key) ?? []).map(([entityType, id]) => [entityType, id] as const);
+    return {
+      key,
+      line,
+      ref: held.kind === 'entity' ? held.ref : evidenceRefOf(held.ref),
+      type,
+      names,
+      ...(properties.title === undefined ? {} : { title: properties.title }),
+      ...(ends === undefined ? {} : { ends }),
+      ...(assembled.sentValues === undefined ? {} : { values: properties.values }),
+      ...(assembled.rankedValues === undefined ? {} : { properties: properties.ranked }),
+    };
+  });
+  const built = checkedTextOfLibrary({ text: assembled.text, elements, ...(instructions === undefined ? {} : { knownWords: wordsOf(instructions) }) });
+  if (!built.ok) throw new CheckedTextRefused(built.failure);
+  const { value } = built;
+  return {
+    text: value.text,
+    keys: value.keys,
+    lines: assembled.lines,
+    inexactCounts: assembled.inexactCounts,
+    unknownCountKeys: assembled.unknownCountKeys,
+    ...(value.elementTypes === undefined ? {} : { elementTypes: value.elementTypes }),
+    ...(value.knownWords === undefined ? {} : { knownWords: value.knownWords }),
+    ...(value.elementNames === undefined ? {} : { elementNames: value.elementNames }),
+    ...(assembled.propertyKeys === undefined || value.propertyKeys === undefined ? {} : { propertyKeys: value.propertyKeys }),
+    ...(assembled.readElements === undefined ? {} : { readElements: assembled.readElements }),
+    ...(value.elementEnds === undefined ? {} : { elementEnds: value.elementEnds }),
+    ...(value.rankedValues === undefined ? {} : { rankedValues: value.rankedValues }),
+    ...(assembled.sentValues === undefined || value.elementValues === undefined ? {} : { elementValues: value.elementValues }),
+  };
+}

@@ -1,4 +1,4 @@
-import { JUDGE_MODULE, createCheckRunner, judgeSentences, parseJudged, type CheckedText, type JudgeInput } from '@neburyx/ee-ai-runtime';
+import { JUDGE_MODULE, createCheckRunner, judgeSentences, parseJudged, type CheckedText, type JudgeInput } from '@neburyx-kit/grounded-answers';
 import { describe, expect, it } from 'vitest';
 
 const TEXT: CheckedText = { text: 'n1: Ledger A', keys: new Map([['n1', true]]), lines: new Map([['n1', 'Ledger A']]), inexactCounts: [], unknownCountKeys: new Set() };

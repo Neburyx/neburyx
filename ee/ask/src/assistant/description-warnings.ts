@@ -1,5 +1,5 @@
 import type { ConfigureWarning, TypeDescriptions } from '@neburyx/contracts';
-import { descriptionHoldsVerdict } from '@neburyx/ee-ai-runtime';
+import { descriptionHoldsVerdict } from '@neburyx-kit/grounded-answers';
 
 /**
  * One warning for each description the assistant will not use because it holds a word of the verdict list: it is kept out of the model's input and the panel, and a question about its type is answered as for a type with no description, which is

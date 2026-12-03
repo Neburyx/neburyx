@@ -1,5 +1,6 @@
 import { askRunResultSchema, assistantTurnAnswerSchema, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
-import { createAuditedModelCall, createCheckRunner, type CheckRunner, type ModelProvider } from '@neburyx/ee-ai-runtime';
+import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
+import { createAuditedModelCall, type ModelProvider } from '@neburyx/ee-ai-runtime';
 import { createAssistantRouter } from '../assistant/router.js';
 import { createAssistantTurnRoute } from '../assistant/turn-route.js';
 import { createViewAnswer } from '../assistant/view-answer.js';

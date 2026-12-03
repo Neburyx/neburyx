@@ -1,6 +1,7 @@
 import type { CaseSummaryExportInput, CaseSummaryExportOutcome, ExportSummary } from '@neburyx/contracts';
 import { canonicalText } from '../questions/canonical.js';
 import { retrievalLine, summaryLine } from './coverage.js';
+import { CheckedTextRefused } from './judge.js';
 import { rejudge } from './rejudge.js';
 import { openToken } from './token.js';
 import type { TokenKeys } from './token-keys.js';
@@ -15,7 +16,15 @@ export function renderForExport(keys: TokenKeys, input: CaseSummaryExportInput, 
   const opened = openToken(keys, input.token, { investigationId: input.investigationId, actorId: input.actorId, policyVersion: input.policyVersion, now });
   if (!opened.ok) return { status: 'refused' };
   const { payload } = opened;
-  const { kept, dropped } = rejudge(payload, input.reading);
+  // evidence the library refuses is the one refusal: nothing is judged and no file is written
+  let judged: ReturnType<typeof rejudge>;
+  try {
+    judged = rejudge(payload, input.reading);
+  } catch (error) {
+    if (error instanceof CheckedTextRefused) return { status: 'refused' };
+    throw error;
+  }
+  const { kept, dropped } = judged;
   const sentences: ExportSummary['sentences'] = kept.map((sentence) => ({ text: sentence.text, cites: [...sentence.refs] }));
   const section: ExportSummary = {
     label: 'AI-drafted',

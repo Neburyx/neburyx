@@ -1,1 +1,1 @@
-export { judgeSentences } from '@neburyx/ee-ai-runtime';
+export { judgeSentences } from '@neburyx-kit/grounded-answers';

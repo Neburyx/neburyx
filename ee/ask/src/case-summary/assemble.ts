@@ -1,5 +1,5 @@
 import { canonicalText } from '../questions/canonical.js';
-import { decimalKey, temporalKey, type RankedProperty } from '@neburyx/ee-ai-runtime';
+import { decimalKey, temporalKey, type RankedProperty } from '@neburyx-kit/grounded-answers';
 import { RELATIONSHIP_COUNT_LABEL, SENSITIVE_TITLE_KEY } from '@neburyx/contracts';
 import type { Count, ElementRef, GraphEdge, GraphNode, GraphProperty, SummaryReading } from '@neburyx/contracts';
 
