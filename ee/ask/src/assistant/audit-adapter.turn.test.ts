@@ -15,31 +15,26 @@ const scriptedModel = () =>
     .respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `${V.title} A-1 is in view.`, cites: ['n1'] }] }] } }])
     .respond(new AIMessage('Done.'));
 
-async function turn(agentAudit?: RigOptions['agentAudit']) {
+async function turn() {
   const store = createMemoryAssistantRunStore();
-  const r = await rig({ reply: VIEW, agent: { model: scriptedModel() }, runStore: store, ...(agentAudit === undefined ? {} : { agentAudit }) });
+  const r = await rig({ reply: VIEW, agent: { model: scriptedModel() }, runStore: store });
   const answer = await answerOf(r.route.handler(r.request(VIEW_BODY)));
   return { r, answer, runId: store.runs[0]?.id };
 }
 
-/** An event with its run ID replaced by a fixed placeholder, so two runs of the same turn compare while the presence of the ID is asserted apart. */
-const normalised = (event: AuditEvent, runId: string | undefined): unknown => JSON.parse(JSON.stringify(event).split(runId ?? '\u0000').join('RUN-ID'));
-
 describe('a tool-using assistant turn whose model calls are audited through the library wrapper and the adapter', () => {
-  it('answers, writes the same events as the same turn on the legacy path, and no event of an application tool is skipped', async () => {
-    const legacy = await turn();
-    const library = await turn('library');
-    expect(library.answer).toEqual(legacy.answer);
-    expect(library.r.elementReads.map(({ refs, mask }) => ({ refs, mask }))).toEqual(legacy.r.elementReads.map(({ refs, mask }) => ({ refs, mask })));
-    expect(library.r.elementReads.length).toBeGreaterThan(0);
-    expect(library.r.viaAdapter.length).toBeGreaterThan(0);
-    expect(library.r.viaAdapter.every((event) => event.action === 'assistant.agent')).toBe(true);
-    expect(library.r.adapter?.skipped()).toEqual({ 'tool-call': 0, 'operation-call': 0 });
-    expect(library.r.events.map((event) => normalised(event, library.runId))).toEqual(legacy.r.events.map((event) => normalised(event, legacy.runId)));
+  it('answers, writes the model events through the adapter, and no event of an application tool is skipped', async () => {
+    const { r, answer } = await turn();
+    expect(answer).toBeDefined();
+    expect(r.elementReads.length).toBeGreaterThan(0);
+    expect(r.viaAdapter.length).toBeGreaterThan(0);
+    expect(r.viaAdapter.every((event) => event.action === 'assistant.agent')).toBe(true);
+    expect(r.adapter?.skipped()).toEqual({ 'tool-call': 0, 'operation-call': 0 });
+    for (const event of r.viaAdapter) expect(r.events).toContainEqual(event);
   });
 
   it('names the same present run in each model event the adapter wrote and in the closing event of the turn', async () => {
-    const { r, runId } = await turn('library');
+    const { r, runId } = await turn();
     expect(runId).toBeDefined();
     for (const event of r.viaAdapter) expect(event.detail).toMatchObject({ ai: { runId } });
     const closed = r.events.filter((event) => event.action === 'assistant.turn.closed');

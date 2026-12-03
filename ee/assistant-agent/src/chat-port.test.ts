@@ -1,13 +1,11 @@
 import type { ServerResponse } from 'node:http';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import type { AuditEvent, AuditSink } from '@neburyx/contracts';
-import { createCallRecorder as createLegacyCallRecorder, createProductAuditAdapter, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
+import { createProductAuditAdapter, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import { json, message, startLocalStub, type LocalStub, type StubReply } from '@neburyx-kit/llm-providers/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createAnthropicChatModel as createLegacyChatModel } from './chat-model.js';
-import { createAuditedChatModel } from './chat-port.js';
+import { createAuditedChatModel, type CallTrace } from './chat-port.js';
 import { applyTracingSetting, resetTracingGuardForTest } from './tracing-guard.js';
-import type { CallTrace } from './audited-model.js';
 
 const KEY = ['synthetic', 'credential', '1212'].join('-');
 const CONTEXT: AuditedCallContext = { action: 'assistant.agent', actorId: 'person-1', actorRole: 'investigator', traceId: 'trace-1', sourceId: 'source-1', investigationId: 'inv-1' };
@@ -51,54 +49,38 @@ function tracker(log: string[]): (call: { instructions: string }) => CallTrace {
   };
 }
 
-async function both(reply: StubReply, options: { cache?: boolean; abortAfterMs?: number } = {}) {
+async function one(reply: StubReply, options: { cache?: boolean; abortAfterMs?: number } = {}) {
   stub.reply = reply;
   const fresh = memory();
-  const old = memory();
-  const freshLog: string[] = [];
-  const oldLog: string[] = [];
-  const modern = await createAuditedChatModel({
+  const log: string[] = [];
+  const model = await createAuditedChatModel({
     configuration: configuration(options.cache ?? true),
     env: ENV,
     baseUrl: stub.baseUrl,
     audit: createProductAuditAdapter({ sink: fresh.sink }),
-    hook: { context: () => CONTEXT, promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a', trace: tracker(freshLog) },
+    hook: { context: () => CONTEXT, promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a', trace: tracker(log) },
   });
-  const previous = await createLegacyChatModel({
-    configuration: configuration(options.cache ?? true),
-    env: ENV,
-    baseUrl: stub.baseUrl,
-    hook: { recorder: createLegacyCallRecorder({ sink: old.sink }), context: () => CONTEXT, promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a', trace: tracker(oldLog) },
-  });
-  const run = async (model: typeof modern) => {
-    const controller = new AbortController();
-    if (options.abortAfterMs !== undefined) setTimeout(() => controller.abort(), options.abortAfterMs);
-    return model?.invoke(MESSAGES, { signal: controller.signal }).then(
-      (answer) => ({ answer: String(answer.content) }),
-      (failure: unknown) => ({ code: (failure as { code?: string }).code, name: (failure as Error).name }),
-    );
-  };
-  const outcomeNew = await run(modern);
-  const bodyNew = stub.bodies.splice(0);
-  const outcomeOld = await run(previous);
-  const bodyOld = stub.bodies.splice(0);
-  return { fresh, old, freshLog, oldLog, outcomeNew, outcomeOld, bodyNew, bodyOld };
+  const controller = new AbortController();
+  if (options.abortAfterMs !== undefined) setTimeout(() => controller.abort(), options.abortAfterMs);
+  const outcome = await model?.invoke(MESSAGES, { signal: controller.signal }).then(
+    (answer) => ({ answer: String(answer.content) }),
+    (failure: unknown) => ({ code: (failure as { code?: string }).code, name: (failure as Error).name }),
+  );
+  return { fresh, log, outcome, body: stub.bodies.splice(0) };
 }
 
 describe('the audited Anthropic chat model over the library and the audit adapter', () => {
-  it('sends the request the old chat model sent: model, output limit, effort, no retry, cache breakpoints with the lifetime, and the credential', async () => {
-    const seen = await both(json(200, message()));
-    expect(seen.bodyNew).toHaveLength(1);
-    expect(JSON.parse(seen.bodyNew[0] ?? '{}')).toEqual(JSON.parse(seen.bodyOld[0] ?? '{}'));
-    expect(JSON.parse(seen.bodyNew[0] ?? '{}')).toMatchObject({ model: 'model-a', max_tokens: 321, output_config: { effort: 'low' } });
-    expect(seen.bodyNew[0]).toContain('"ttl":"1h"');
-    expect(stub.headers.map((headers) => headers.authorization)).toEqual([`Bearer ${KEY}`, `Bearer ${KEY}`]);
+  it('sends the request: model, output limit, effort, no retry, cache breakpoints with the lifetime, and the credential', async () => {
+    const seen = await one(json(200, message()));
+    expect(seen.body).toHaveLength(1);
+    expect(JSON.parse(seen.body[0] ?? '{}')).toMatchObject({ model: 'model-a', max_tokens: 321, output_config: { effort: 'low' } });
+    expect(seen.body[0]).toContain('"ttl":"1h"');
+    expect(stub.headers.map((headers) => headers.authorization)).toEqual([`Bearer ${KEY}`]);
   });
 
   it('sends no cache marker with caching off', async () => {
-    const seen = await both(json(200, message()), { cache: false });
-    expect(seen.bodyNew[0]).not.toContain('cache_control');
-    expect(JSON.parse(seen.bodyNew[0] ?? '{}')).toEqual(JSON.parse(seen.bodyOld[0] ?? '{}'));
+    const seen = await one(json(200, message()), { cache: false });
+    expect(seen.body[0]).not.toContain('cache_control');
   });
 
   it('is undefined, with no request, when the key cannot be read, and keeps no reason', async () => {
@@ -114,27 +96,33 @@ describe('the audited Anthropic chat model over the library and the audit adapte
   });
 });
 
-describe('one product event for each call, equal to the one the old chat model stores', () => {
+describe('one product event for each call', () => {
   it.each([
-    ['a success', json(200, message({ usage: { input_tokens: 120, output_tokens: 7, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } }))],
-    ['a 429', error(429, 'rate_limit_error')],
-    ['a 401', error(401, 'authentication_error')],
-    ['a 500', error(500, 'api_error')],
-    ['a dropped connection', (response: ServerResponse) => response.destroy()],
-  ] as const)('for %s: the events, the failure class and codes, and the order of what the host is told', async (_name, reply) => {
-    const seen = await both(reply);
+    ['a success', json(200, message({ usage: { input_tokens: 120, output_tokens: 7, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } })), 'success'],
+    ['a 429', error(429, 'rate_limit_error'), 'failed'],
+    ['a 401', error(401, 'authentication_error'), 'failed'],
+    ['a 500', error(500, 'api_error'), 'failed'],
+    ['a dropped connection', (response: ServerResponse) => response.destroy(), 'failed'],
+  ] as const)('for %s: one event, the failure code, and the order of what the host is told', async (_name, reply, result) => {
+    const seen = await one(reply);
     expect(seen.fresh.events).toHaveLength(1);
-    expect(seen.fresh.events).toEqual(seen.old.events);
-    expect(seen.freshLog).toEqual(seen.oldLog);
-    expect(seen.outcomeNew).toEqual(seen.outcomeOld);
+    expect(seen.fresh.events[0]?.result).toBe(result);
+    expect(seen.log[0]).toBe('start:the fixed instructions');
+    expect(seen.log).toHaveLength(result === 'success' ? 3 : 2);
+    expect(seen.log[1]?.startsWith(result === 'success' ? 'received:' : 'end:false:')).toBe(true);
+    if (result === 'success') expect(seen.log[2]).toBe('end:false:none:none');
   });
 
-  it('for an aborted call: a failed event with the short failure detail, as the old model stores it, and the same error class', async () => {
-    const seen = await both((response) => void held.push(response), { abortAfterMs: 100 });
+  it('for a success: the counts the provider stated', async () => {
+    const seen = await one(json(200, message({ usage: { input_tokens: 120, output_tokens: 7, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } })));
+    expect(seen.fresh.events[0]?.detail).toMatchObject({ ai: { tokensIn: 120, tokensOut: 7, cacheReadTokens: 100, cacheWriteTokens: 10 } });
+  });
+
+  it('for an aborted call: a failed event with the short failure detail', async () => {
+    const seen = await one((response) => void held.push(response), { abortAfterMs: 100 });
     expect(seen.fresh.events).toHaveLength(1);
     expect(seen.fresh.events[0]?.result).toBe('failed');
-    expect(seen.fresh.events).toEqual(seen.old.events);
-    expect(seen.freshLog).toEqual(seen.oldLog);
+    expect(seen.log.at(-1)?.startsWith('end:true:')).toBe(true);
   });
 });
 

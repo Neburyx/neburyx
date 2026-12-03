@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type AuditSinkContext, type ExtensionLogger, type MountedAuditSink, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
-import { createAuditedModelCall, createCallRecorder, createCheckRunner, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, type AiFeatureSwitches, type AuditedModelCall, type CheckRunner, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
+import { createAuditedModelCall, createProductAuditAdapter, createCheckRunner, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, type AiFeatureSwitches, type AuditedModelCall, type CheckRunner, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
 import { createAuditSink } from '@neburyx/ee-audit';
 import { configureAsk, optionalFolderChoice, type AskConfiguration } from './configure.js';
 import { createAskClassifier } from './classify/classifier.js';
@@ -37,7 +37,7 @@ import { assistantProviderConfiguration } from './assistant/provider-configurati
 import { createAssistantRouter } from './assistant/router.js';
 import { createViewAnswer } from './assistant/view-answer.js';
 import { AGENT_PROMPT_ID, AGENT_PROMPT_VERSION, createAgentTurn } from './assistant/agent-turn.js';
-import { applyTracingSetting, createAnthropicChatModel, readTracingOptIn, tracingNotice } from '@neburyx/ee-assistant-agent';
+import { applyTracingSetting, createAuditedChatModel, readTracingOptIn, tracingNotice } from '@neburyx/ee-assistant-agent';
 import { loadViewInstructions, type ViewInstructions } from './assistant/view-instructions.js';
 import { loadOverviewInstructions, type OverviewInstructions } from './assistant/overview-instructions.js';
 import { OVERVIEW_AUDIT_ACTION, OVERVIEW_PROMPT_ID, OVERVIEW_PROMPT_VERSION } from './assistant/verdict-overview.js';
@@ -209,9 +209,9 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     const sink = auditOf();
     if (!features.assistant || provider === undefined || sink === undefined || settings === undefined || viewInstructions === undefined) return undefined;
     const own = assistantProviderConfiguration(provider, settings);
-    const recorder = createCallRecorder({ sink });
+    const adapter = createProductAuditAdapter({ sink });
     return createAgentTurn({
-      model: (context, trace) => createAnthropicChatModel({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }), hook: { recorder, context, promptId: AGENT_PROMPT_ID, promptVersion: AGENT_PROMPT_VERSION, modelRef: own.model, ...(trace === undefined ? {} : { trace }) } }),
+      model: (context, trace) => createAuditedChatModel({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }), audit: adapter, hook: { context, promptId: AGENT_PROMPT_ID, promptVersion: AGENT_PROMPT_VERSION, modelRef: own.model, ...(trace === undefined ? {} : { trace }) } }),
       modelRef: () => own.model,
       instructions: (sourceId) => viewInstructions?.(sourceId),
       settings: (sourceId) => {

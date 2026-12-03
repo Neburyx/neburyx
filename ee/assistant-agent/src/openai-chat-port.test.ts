@@ -1,10 +1,9 @@
 import type { ServerResponse } from 'node:http';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import type { AuditEvent, AuditSink } from '@neburyx/contracts';
-import { createCallRecorder as createLegacyCallRecorder, createProductAuditAdapter, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
+import { createProductAuditAdapter, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import { completion, json, startLocalStub, type LocalStub, type StubReply } from '@neburyx-kit/llm-providers/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createOpenAiCompatibleChatModel as createLegacyChatModel } from './chat-model.js';
 import { createAuditedOpenAiChatModel } from './chat-port.js';
 import { applyTracingSetting, resetTracingGuardForTest } from './tracing-guard.js';
 
@@ -33,96 +32,66 @@ const memory = () => {
   return { events, sink };
 };
 
-interface Pair {
-  readonly newEvents: AuditEvent[];
-  readonly oldEvents: AuditEvent[];
-  readonly outcomeNew: unknown;
-  readonly outcomeOld: unknown;
-  readonly bodyNew: string[];
-  readonly bodyOld: string[];
-  readonly headersNew: Record<string, unknown> | undefined;
-  readonly headersOld: Record<string, unknown> | undefined;
-  readonly urlNew: string | undefined;
-  readonly urlOld: string | undefined;
-}
-
-async function both(reply: StubReply, extra: { key?: string; baseUrl?: string; abortAfterMs?: number } = {}): Promise<Pair> {
+async function one(reply: StubReply, extra: { key?: string; baseUrl?: string; abortAfterMs?: number } = {}) {
   stub.reply = reply;
   const baseUrl = extra.baseUrl ?? stub.baseUrl;
   const fresh = memory();
-  const old = memory();
   const keyed = extra.key === undefined ? {} : { key: extra.key };
-  const modern = await createAuditedOpenAiChatModel({ model: 'local-model', baseUrl, limits: LIMITS, ...keyed, audit: createProductAuditAdapter({ sink: fresh.sink }), hook: HOOK });
-  const previous = createLegacyChatModel({ model: 'local-model', baseUrl, limits: LIMITS, ...keyed, hook: { ...HOOK, recorder: createLegacyCallRecorder({ sink: old.sink }) } });
-  const run = async (model: { invoke: typeof previous.invoke } | undefined): Promise<unknown> => {
-    const controller = new AbortController();
-    if (extra.abortAfterMs !== undefined) setTimeout(() => controller.abort(), extra.abortAfterMs);
-    return model?.invoke(MESSAGES, { signal: controller.signal }).then(
-      (answer) => ({ answer: String(answer.content) }),
-      (failure: unknown) => ({ code: (failure as { code?: string }).code, name: (failure as Error).name }),
-    );
-  };
-  const outcomeNew = await run(modern);
-  const bodyNew = stub.bodies.splice(0);
-  const headersNew = stub.headers.splice(0)[0];
-  const urlNew = stub.urls.splice(0)[0];
-  const outcomeOld = await run(previous);
-  const bodyOld = stub.bodies.splice(0);
-  const headersOld = stub.headers.splice(0)[0];
-  const urlOld = stub.urls.splice(0)[0];
-  return { newEvents: fresh.events, oldEvents: old.events, outcomeNew, outcomeOld, bodyNew, bodyOld, headersNew, headersOld, urlNew, urlOld };
+  const model = await createAuditedOpenAiChatModel({ model: 'local-model', baseUrl, limits: LIMITS, ...keyed, audit: createProductAuditAdapter({ sink: fresh.sink }), hook: HOOK });
+  const controller = new AbortController();
+  if (extra.abortAfterMs !== undefined) setTimeout(() => controller.abort(), extra.abortAfterMs);
+  const outcome = await model?.invoke(MESSAGES, { signal: controller.signal }).then(
+    (answer) => ({ answer: String(answer.content) }),
+    (failure: unknown) => ({ code: (failure as { code?: string }).code, name: (failure as Error).name }),
+  );
+  return { events: fresh.events, outcome, body: stub.bodies.splice(0), headers: stub.headers.splice(0)[0], url: stub.urls.splice(0)[0] };
 }
 
 describe('the audited OpenAI-compatible chat model over the library and the audit adapter', () => {
-  it('sends the request the old model sent, to the same path: model, output limit, messages, no cache marker', async () => {
-    const seen = await both(json(200, completion()));
-    expect(seen.bodyNew).toHaveLength(1);
-    expect(JSON.parse(seen.bodyNew[0] ?? '{}')).toEqual(JSON.parse(seen.bodyOld[0] ?? '{}'));
-    expect(seen.bodyNew[0]).not.toContain('cache_control');
-    expect(seen.urlNew).toBe(seen.urlOld);
-    expect(seen.urlNew).toContain('/v1/chat/completions');
-    expect(seen.outcomeNew).toEqual(seen.outcomeOld);
+  it('sends the request to the path: model, output limit, messages, no cache marker', async () => {
+    const seen = await one(json(200, completion()));
+    expect(seen.body).toHaveLength(1);
+    expect(JSON.parse(seen.body[0] ?? '{}')).toMatchObject({ model: 'local-model' });
+    expect(seen.body[0]).toContain('111');
+    expect(seen.body[0]).not.toContain('cache_control');
+    expect(seen.url).toContain('/v1/chat/completions');
+    expect(seen.outcome).toHaveProperty('answer');
   });
 
-  it('sends the same fixed placeholder as the bearer value when no key is given, and the key when one is', async () => {
-    const without = await both(json(200, completion()));
-    expect(without.headersNew?.['authorization']).toBe(without.headersOld?.['authorization']);
-    expect(String(without.headersNew?.['authorization'])).toMatch(/^Bearer a-local-server-needs-no-key$/);
-    const keyed = await both(json(200, completion()), { key: KEY });
-    expect(keyed.headersNew?.['authorization']).toBe(`Bearer ${KEY}`);
-    expect(keyed.headersOld?.['authorization']).toBe(`Bearer ${KEY}`);
+  it('sends a fixed placeholder as the bearer value when no key is given, and the key when one is', async () => {
+    const without = await one(json(200, completion()));
+    expect(String(without.headers?.['authorization'])).toMatch(/^Bearer a-local-server-needs-no-key$/);
+    const keyed = await one(json(200, completion()), { key: KEY });
+    expect(keyed.headers?.['authorization']).toBe(`Bearer ${KEY}`);
   });
 
-  it('accepts an address with a trailing slash, as before', async () => {
-    const seen = await both(json(200, completion()), { baseUrl: `${stub.baseUrl}/` });
-    expect(seen.urlNew).toBe(seen.urlOld);
-    expect(seen.urlNew).toBe('/v1/chat/completions');
+  it('accepts an address with a trailing slash', async () => {
+    const seen = await one(json(200, completion()), { baseUrl: `${stub.baseUrl}/` });
+    expect(seen.url).toBe('/v1/chat/completions');
   });
 });
 
-describe('one product event for each call, equal to the one the old chat model stores', () => {
+describe('one product event for each call', () => {
   it.each([
-    ['a success', json(200, completion())],
-    ['a 429', json(429, { error: { type: 'rate_limit_error', message: 'slow' } })],
-    ['a 401', json(401, { error: { type: 'authentication_error', message: 'no' } })],
-    ['a 500', json(500, { error: { type: 'server_error', message: 'broken' } })],
-    ['a dropped connection', (response: ServerResponse) => response.destroy()],
-  ] as const)('for %s', async (_name, reply) => {
-    const seen = await both(reply);
-    expect(seen.newEvents).toHaveLength(1);
-    expect(seen.newEvents).toEqual(seen.oldEvents);
-    expect(seen.outcomeNew).toEqual(seen.outcomeOld);
+    ['a success', json(200, completion()), 'success'],
+    ['a 429', json(429, { error: { type: 'rate_limit_error', message: 'slow' } }), 'failed'],
+    ['a 401', json(401, { error: { type: 'authentication_error', message: 'no' } }), 'failed'],
+    ['a 500', json(500, { error: { type: 'server_error', message: 'broken' } }), 'failed'],
+    ['a dropped connection', (response: ServerResponse) => response.destroy(), 'failed'],
+  ] as const)('for %s', async (_name, reply, result) => {
+    const seen = await one(reply);
+    expect(seen.events).toHaveLength(1);
+    expect(seen.events[0]?.result).toBe(result);
   });
 
-  it('for an aborted call: one failed event, equal to the old one', async () => {
-    const seen = await both((response) => void held.push(response), { abortAfterMs: 100 });
-    expect(seen.newEvents).toHaveLength(1);
-    expect(seen.newEvents[0]?.result).toBe('failed');
-    expect(seen.newEvents).toEqual(seen.oldEvents);
+  it('for an aborted call: one failed event', async () => {
+    const seen = await one((response) => void held.push(response), { abortAfterMs: 100 });
+    expect(seen.events).toHaveLength(1);
+    expect(seen.events[0]?.result).toBe('failed');
   });
 });
 
-describe('what the library builds that the old model did not', () => {
+describe('what the library builds beyond the plain request', () => {
   const build = (extra: { key?: string; baseUrl?: string }) =>
     createAuditedOpenAiChatModel({ model: 'local-model', baseUrl: extra.baseUrl ?? stub.baseUrl, limits: LIMITS, ...(extra.key === undefined ? {} : { key: extra.key }), audit: createProductAuditAdapter({ sink: memory().sink }), hook: HOOK });
 
@@ -144,7 +113,7 @@ describe('what the library builds that the old model did not', () => {
     expect(failure?.message).not.toContain(baseUrl);
   });
 
-  it('reaches the path prefix of a gateway before /v1, as the old constructor did', async () => {
+  it('reaches the path prefix of a gateway before /v1', async () => {
     stub.reply = json(200, completion());
     const model = await build({ baseUrl: `${stub.baseUrl}/gateway/` });
     await model?.invoke(MESSAGES);

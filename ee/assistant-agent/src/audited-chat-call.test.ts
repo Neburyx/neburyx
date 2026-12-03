@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { FakeListChatModel } from '@langchain/core/utils/testing';
-import { createCallRecorder, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
+import { createProductAuditAdapter, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import type { AuditEvent, AuditSink } from '@neburyx/contracts';
-import { AuditedModelFailure, auditChatModel, failureCodeOf, failureDetailOf, usageOf, withoutEarlierThinking, withCacheMarkers } from './audited-model.js';
+import { AuditedModelFailure, auditChatModel, failureCodeOf, failureDetailOf, withCacheMarkers, withoutEarlierThinking } from '@neburyx-kit/llm-runtime';
+import { libraryHookOf, usageOf } from './chat-port.js';
 
 const context: AuditedCallContext = { action: 'assistant.agent', actorId: 'person-1', actorRole: 'investigator', traceId: 'trace-1', sourceId: 'source-1', investigationId: 'investigation-1' };
 
@@ -11,7 +12,8 @@ function sinkOf(events: AuditEvent[]): AuditSink {
   return { record: (event) => { events.push(event); return Promise.resolve(); } } as AuditSink;
 }
 
-const hookOf = (events: AuditEvent[]) => ({ recorder: createCallRecorder({ sink: sinkOf(events) }), context: () => context, promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a' });
+const hookWith = (sink: AuditSink, over: { readonly promptId?: string; readonly trace?: NonNullable<Parameters<typeof libraryHookOf>[0]['hook']['trace']> } = {}) => libraryHookOf({ audit: createProductAuditAdapter({ sink }), hook: { context: () => context, promptId: over.promptId ?? 'assistant.agent', promptVersion: 1, modelRef: 'model-a', ...(over.trace === undefined ? {} : { trace: over.trace }) } });
+const hookOf = (events: AuditEvent[]) => hookWith(sinkOf(events));
 
 class UsageModel extends FakeListChatModel {
   override async _generate(): Promise<{ generations: { text: string; message: AIMessage }[] }> {
@@ -120,7 +122,7 @@ describe('the audited chat model', () => {
       seen.push({ tools: call.tools, values: call.values });
       return { received: () => undefined, end: () => undefined };
     };
-    const model = auditChatModel(new Bindable({ responses: ['x'] }), { ...hookOf([]), trace });
+    const model = auditChatModel(new Bindable({ responses: ['x'] }), hookWith(sinkOf([]), { trace }));
     await model.invoke([new HumanMessage('q')]);
     const bound = (model as unknown as { bindTools(tools: unknown[]): { invoke(messages: BaseMessage[]): Promise<unknown> } }).bindTools([{ name: 'view', description: 'SECRET-DESCRIPTION', schema: {} }, { type: 'function', function: { name: 'answer', description: 'SECRET-DESCRIPTION' } }, { description: 'a tool with no name' }]);
     await bound.invoke([new HumanMessage('q')]);
@@ -138,7 +140,7 @@ describe('the audited chat model', () => {
   });
 
   it('withholds the answer when the event cannot be built', async () => {
-    const hook = { ...hookOf([]), promptId: 'not a valid prompt id !' };
+    const hook = hookWith(sinkOf([]), { promptId: 'not a valid prompt id !' });
     let sent = 0;
     class Counting extends FakeListChatModel {
       override async _generate(...args: Parameters<FakeListChatModel['_generate']>): ReturnType<FakeListChatModel['_generate']> {
@@ -153,7 +155,7 @@ describe('the audited chat model', () => {
 
   it('does not discard the answer when the sink fails to write', async () => {
     const sink = { record: () => Promise.reject(new Error('store down')) } as unknown as AuditSink;
-    const model = auditChatModel(new FakeListChatModel({ responses: ['hello'] }), { ...hookOf([]), recorder: createCallRecorder({ sink }) });
+    const model = auditChatModel(new FakeListChatModel({ responses: ['hello'] }), hookWith(sink));
     await expect(model.invoke([new HumanMessage('q')])).resolves.toBeDefined();
   });
 });

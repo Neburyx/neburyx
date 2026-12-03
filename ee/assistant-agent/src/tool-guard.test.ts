@@ -6,9 +6,9 @@ import { createDeepAgent } from 'deepagents';
 import { createMiddleware, tool } from 'langchain';
 import { AIMessage, HumanMessage, type BaseMessage } from '@langchain/core/messages';
 import { FakeListChatModel } from '@langchain/core/utils/testing';
-import { createCallRecorder, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
+import { createProductAuditAdapter, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import type { AuditSink } from '@neburyx/contracts';
-import { auditChatModel } from './audited-model.js';
+import { auditChatModel, libraryHookOf } from './chat-port.js';
 import { KNOWN_REMOVED_FRAMEWORK_TOOLS, toolListFailures } from './testing.js';
 import type { AgentControl, runAgent as RunAgent } from './agent-run.js';
 
@@ -80,7 +80,7 @@ describe('canaries: a hole is found, by tool name', () => {
       const specifier = copy;
       const mutant = (await import(/* @vite-ignore */ specifier)) as { runAgent: typeof RunAgent };
       const inner = new Recording();
-      const model = auditChatModel(inner, { recorder: createCallRecorder({ sink }), context: () => context, promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a' });
+      const model = auditChatModel(inner, libraryHookOf({ audit: createProductAuditAdapter({ sink }), hook: { context: () => context, promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a' } }));
       const control: AgentControl = { stop: false, calls: 0, extra: 0, answerOnly: false };
       await mutant.runAgent({ model, system: 'rules', user: 'question', control, maxCalls: 1, finalTool: 'answer', signal: new AbortController().signal, tools: [{ name: 'read_view', description: 'x', schema: z.object({}), run: () => Promise.resolve('read') }, { name: 'answer', description: 'x', schema: z.object({ text: z.string() }), run: () => Promise.resolve('checked') }] });
       const failures = check({ sent: inner.bound, lastCallOnly: 'answer', requireAllOnFirst: false });

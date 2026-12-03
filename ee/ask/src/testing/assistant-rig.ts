@@ -1,18 +1,16 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHmac } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ExtensionRefusal, askRunResultSchema, assistantTurnAnswerSchema, type AskPatternOffer, type ElementRefs, type AskRun, type AskRunResult, type AuditEvent, type AuditSink, type ExtensionRequest, type ExtensionRoute, type RecordQueue } from '@neburyx/contracts';
-import { createAuditedModelCall, createCallRecorder, createInlineCheckRunner, createProductAuditAdapter, type AuditedCallContext, type CheckRunner, type ModelProvider, type ProductAuditAdapter, type ProductCallAudit } from '@neburyx/ee-ai-runtime';
-import { auditChatModel as auditChatModelOfLibrary, createCallRecorder as createLibraryCallRecorder } from '@neburyx-kit/llm-runtime';
+import { createAuditedModelCall, createInlineCheckRunner, createProductAuditAdapter, type AuditedCallContext, type CheckRunner, type ModelProvider, type ProductAuditAdapter } from '@neburyx/ee-ai-runtime';
 import { createFixtureProvider, replyKey, type FixtureReply, type FixtureReplies } from '../../../ai-runtime/src/testing/fixture.js';
 import { loadAskFolder } from '../folder/load.js';
 import { buildAssistantInstructions } from '../assistant/instructions.js';
 import { ROUTER_PROMPT_ID, ROUTER_PROMPT_VERSION, createAssistantRouter } from '../assistant/router.js';
 import { createAssistantTurnRoute } from '../assistant/turn-route.js';
 import { AGENT_PROMPT_ID, AGENT_PROMPT_VERSION, createAgentTurn } from '../assistant/agent-turn.js';
-import { auditChatModel, type AgentChatModel, type AgentRun } from '@neburyx/ee-assistant-agent';
+import { auditChatModel, libraryHookOf, type AgentChatModel, type AgentRun } from '@neburyx/ee-assistant-agent';
 import { AIMessage, fakeModel } from '@neburyx/ee-assistant-agent/testing';
 import type { AssistantRunStore } from '../assistant/run-store.js';
 import type { AssistantThreadStore } from '../assistant/thread-store.js';
@@ -157,8 +155,6 @@ export const offerOf = (id: string, name: string): AskPatternOffer => ({
 export const inlineChecks = (): CheckRunner => createInlineCheckRunner();
 
 export interface RigOptions {
-  /** Test only: audit the agent's chat model through the library's wrapper and the product adapter instead of the legacy recorder. */
-  readonly agentAudit?: 'library';
   readonly reply?: FixtureReplies[string];
   readonly sink?: 'fails';
   readonly readable?: 'source' | 'investigation' | 'both';
@@ -250,7 +246,7 @@ export interface Rig {
   readonly fixture: ReturnType<typeof createFixtureProvider>;
   readonly instructions: ReturnType<typeof buildAssistantInstructions>;
   readonly clock: { now: number };
-  /** With `agentAudit: 'library'`: the adapter and the events that reached the product sink through it. */
+  /** The adapter and the events that reached the product sink through it. */
   readonly adapter?: ProductAuditAdapter;
   readonly viaAdapter: AuditEvent[];
   request(body?: unknown, over?: Partial<ExtensionRequest>): ExtensionRequest;
@@ -269,7 +265,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const clock = { now: NOW };
   const sink: AuditSink = { record: (event) => (options.sink === 'fails' ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) };
   const viaAdapter: AuditEvent[] = [];
-  const adapter = options.agentAudit === 'library' ? createProductAuditAdapter({ sink: { record: (event) => (viaAdapter.push(event), sink.record(event)) } }) : undefined;
+  const adapter = createProductAuditAdapter({ sink: { record: (event) => (viaAdapter.push(event), sink.record(event)) } });
   const fixture = createFixtureProvider({ replies: { [replyKey(ROUTER_PROMPT_ID, ROUTER_PROMPT_VERSION)]: options.reply ?? ok('{"route":"view"}'), ...(options.view === undefined ? {} : { [replyKey(VIEW_PROMPT_ID, VIEW_PROMPT_VERSION)]: options.view }), ...(options.overview === undefined ? {} : { [replyKey(OVERVIEW_PROMPT_ID, OVERVIEW_PROMPT_VERSION)]: options.overview }) } });
   const provider: ModelProvider = options.viewProvider === undefined ? fixture : { complete: (request, signal) => (request.promptId === VIEW_PROMPT_ID && options.viewProvider !== undefined ? options.viewProvider(request, signal) : fixture.complete(request, signal)) };
   const model = createAuditedModelCall({ provider, configuration: { model: 'configured-model' }, sink });
@@ -289,7 +285,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       : agentOptions === undefined
       ? undefined
       : createAgentTurn({
-          model: (context, trace) => Promise.resolve(agentOptions === undefined ? undefined : (adapter === undefined ? auditChatModel(agentOptions.model, { recorder: createCallRecorder({ sink }), context, promptId: agentOptions.promptId ?? AGENT_PROMPT_ID, promptVersion: AGENT_PROMPT_VERSION, modelRef: 'configured-model', ...(trace === undefined ? {} : { trace }) }) : libraryAuditedModel(agentOptions.model, adapter, context, agentOptions.promptId ?? AGENT_PROMPT_ID, trace))),
+          model: (context, trace) => Promise.resolve(agentOptions === undefined ? undefined : auditChatModel(agentOptions.model, libraryHookOf({ audit: adapter, now: () => new Date(NOW).toISOString(), newEventId: () => crypto.randomUUID(), hook: { context, promptId: agentOptions.promptId ?? AGENT_PROMPT_ID, promptVersion: AGENT_PROMPT_VERSION, modelRef: 'configured-model', ...(trace === undefined ? {} : { trace }) } }))),
           modelRef: () => 'configured-model',
           instructions: () => buildSummaryInstructions('You answer from what was read. SENTINEL-AGENT-PROMPT', ''),
           settings: () => ({ maxCalls: agentOptions?.maxCalls ?? options.maxCalls ?? 8, maxSteps: options.loopSteps ?? 4, maxInputTokens: agentOptions?.maxInputTokens ?? options.maxInputTokens ?? 25_000, ...(options.loopRows === undefined ? {} : { rowsAllowed: options.loopRows }), timeoutMs: 10_000 }),
@@ -424,44 +420,3 @@ function isTable(value: unknown): value is { columns: unknown; rows: unknown } {
   return typeof value === 'object' && value !== null && 'columns' in value && 'rows' in value;
 }
 
-/**
- * The agent's chat model audited by the library's wrapper over the adapter. The wrapper calls the trace hook before the inner model and the context after it, so the call's binding is made in the trace hook, after the product's trace has opened the run that gives the scope its run ID and before the model is called, and is kept in the async context of that call so that calls in flight together read their own; the sink for the context and `onFailure` both come from that one result.
- */
-function libraryAuditedModel(model: AgentChatModel, adapter: ProductAuditAdapter, context: () => AuditedCallContext, promptId: string, trace: Parameters<typeof auditChatModel>[1]['trace']): AgentChatModel {
-  const bound = new AsyncLocalStorage<ProductCallAudit>();
-  const hook = {
-    recorder: createLibraryCallRecorder({ sink: { record: () => Promise.reject(new Error('the call context carries the sink')) }, now: () => new Date(NOW).toISOString(), newEventId: () => crypto.randomUUID() }),
-    context: () => {
-      const asked = context();
-      const current = bound.getStore();
-      if (current === undefined) throw new Error('the call was not bound before the model was called');
-      return { action: asked.action, actorId: asked.actorId, traceId: asked.traceId, sink: current.sink };
-    },
-    onFailure: (failure: Parameters<ProductCallAudit['onFailure']>[0]) => bound.getStore()?.onFailure(failure),
-    promptId,
-    promptVersion: AGENT_PROMPT_VERSION,
-    modelRef: 'configured-model',
-    trace: (call: Parameters<NonNullable<typeof trace>>[0]) => {
-      const traced = trace === undefined ? { received: () => undefined, end: () => undefined } : trace(call);
-      const asked = context();
-      try {
-        bound.enterWith(adapter.forCall({ actorRole: asked.actorRole, ...(asked.sourceId === undefined ? {} : { sourceId: asked.sourceId }), ...(asked.investigationId === undefined ? {} : { investigationId: asked.investigationId }), ...(asked.runId === undefined ? {} : { runId: asked.runId }) }));
-      } catch (error) {
-        traced.end({ error, aborted: false });
-        throw error;
-      }
-      return withLibraryUsage(traced);
-    },
-  };
-  return auditChatModelOfLibrary(model, hook);
-}
-
-type ProductTrace = ReturnType<NonNullable<Parameters<typeof auditChatModel>[1]['trace']>>;
-
-/** The trace of a call reads the legacy usage shape (`kind`); the library's wrapper states it as `state`, so the answer a trace receives is converted. */
-function withLibraryUsage(trace: ProductTrace): { received: (answer: Parameters<ProductTrace['received']>[0] | { readonly text: string; readonly usage: { readonly state: 'known'; readonly inputTokens: number; readonly outputTokens: number; readonly cacheReadTokens?: number; readonly cacheWriteTokens?: number } | { readonly state: 'unknown' }; readonly model: string; readonly prompt: { readonly id: string; readonly version: number; readonly sha256: string } }) => void; end: ProductTrace['end'] } {
-  return {
-    received: (answer) => trace.received({ ...answer, usage: 'state' in answer.usage ? (answer.usage.state === 'unknown' ? { kind: 'unknown' } : { kind: 'known', inputTokens: answer.usage.inputTokens, outputTokens: answer.usage.outputTokens, ...(answer.usage.cacheReadTokens === undefined ? {} : { cacheReadTokens: answer.usage.cacheReadTokens }), ...(answer.usage.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: answer.usage.cacheWriteTokens }) }) : answer.usage }),
-    end: (outcome) => trace.end(outcome),
-  };
-}

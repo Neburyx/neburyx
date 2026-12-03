@@ -12,7 +12,7 @@ const TURN = "import './tracing-guard-load.js';\nimport { clearTracingVariables 
 const RUNTIME = 'ee/ai-runtime/src';
 const runtimeFile = (name: string, text: string): SourceFile => ({ path: `${RUNTIME}/${name}`, text });
 const RUNTIME_LOADER = runtimeFile('tracing-guard-load.ts', "import { clearTracingVariables } from './tracing-guard.js';\nclearTracingVariables();");
-const CLEAN: readonly SourceFile[] = [LOADER, file('agent-run.ts', TURN), file('chat-model.ts', TURN), file('types.ts', "import type { BaseChatModel } from '@langchain/core/language_models/chat_models';\nexport type { Runnable } from '@langchain/core/runnables';"), RUNTIME_LOADER];
+const CLEAN: readonly SourceFile[] = [LOADER, file('agent-run.ts', TURN), file('chat-port.ts', TURN), file('types.ts', "import type { BaseChatModel } from '@langchain/core/language_models/chat_models';\nexport type { Runnable } from '@langchain/core/runnables';"), RUNTIME_LOADER];
 const without = (name: string): SourceFile[] => CLEAN.filter((candidate) => candidate.path !== `${SRC}/${name}`);
 const reasons = (files: readonly SourceFile[]): string[] => checkTracingGuard(files).map((violation) => `${violation.file}:${violation.line} ${violation.reason}`);
 

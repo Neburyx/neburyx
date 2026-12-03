@@ -5,7 +5,7 @@ import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import type { BaseMessage } from '@langchain/core/messages';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { ZodObject, ZodRawShape } from 'zod';
-import { withoutEarlierThinking, withoutThinking } from './audited-model.js';
+import { withoutEarlierThinking, withoutThinking } from '@neburyx-kit/llm-runtime';
 import { clearTracingVariables } from './tracing-guard.js';
 
 /** The names deepagents adds on its own: the file tools, the shell, the sub-agent tool, the async-task tools and the planning tool. None is ever offered or run. */

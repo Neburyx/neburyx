@@ -4,14 +4,14 @@ import { createDeepAgent } from 'deepagents';
 import { tool } from 'langchain';
 import { AIMessage, HumanMessage, type BaseMessage } from '@langchain/core/messages';
 import { fakeModel } from '@langchain/core/testing';
-import { createCallRecorder, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
+import { createProductAuditAdapter, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import type { AuditSink } from '@neburyx/contracts';
-import { AUDITED_MODEL_NAME, auditChatModel } from './audited-model.js';
+import { AUDITED_MODEL_NAME, auditChatModel, libraryHookOf } from './chat-port.js';
 import { DEFAULT_TOOL_NAMES, registerProfiles } from './agent-run.js';
 
 const context: AuditedCallContext = { action: 'assistant.agent', actorId: 'person-1', actorRole: 'investigator', traceId: 'trace-1' };
 const sink = { record: () => Promise.resolve() } as unknown as AuditSink;
-const hookOf = (modelRef: string) => ({ recorder: createCallRecorder({ sink }), context: () => context, promptId: 'assistant.agent', promptVersion: 1, modelRef });
+const hookOf = (modelRef: string) => (libraryHookOf({ audit: createProductAuditAdapter({ sink }), hook: { context: () => context, promptId: 'assistant.agent', promptVersion: 1, modelRef } }));
 
 interface Seen {
   readonly bound: string[][];

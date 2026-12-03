@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, ASSISTANT_POINTERS, RELATIONSHIP_COUNT_LABEL, type AskAnswer, type AssistantLimit, type AssistantPointer, type AssistantRead, type SummaryReading, type SummarySentence } from '@neburyx/contracts';
-import { AuditedModelFailure, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type AuditedModelHook } from '@neburyx/ee-assistant-agent';
+import { AuditedModelFailure, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type ChatCallHook } from '@neburyx/ee-assistant-agent';
 import { AuditUnavailableError, removalNoteOf, type AuditedCallContext, type CheckRunner, type RejectedSentence } from '@neburyx/ee-ai-runtime';
 import { assembleText, estimateTokens, type AssembledText } from '../case-summary/assemble.js';
 import { judgeCheck } from '../case-summary/judge.js';
@@ -78,7 +78,7 @@ interface AgentTurnSettings {
 
 export interface AgentTurnOptions {
   /** The chat model of one turn, with the audit under it; undefined when the provider is not usable. */
-  readonly model: (context: () => AuditedCallContext, trace: AuditedModelHook['trace']) => Promise<AgentChatModel | undefined>;
+  readonly model: (context: () => AuditedCallContext, trace: ChatCallHook['trace']) => Promise<AgentChatModel | undefined>;
   readonly modelRef: () => string | undefined;
   readonly instructions: (sourceId: string) => ViewInstructions | undefined;
   readonly settings: (sourceId: string) => AgentTurnSettings | undefined;
@@ -137,7 +137,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const settings = options.settings(scope.sourceId);
     if (instructions === undefined || modelRef === undefined || settings === undefined) return undefined;
     let runId: string | undefined;
-    const trace: AuditedModelHook['trace'] = (call) => {
+    const trace: ChatCallHook['trace'] = (call) => {
       const record = startModelCall({ modelRef, promptId: AGENT_PROMPT_ID, promptVersion: AGENT_PROMPT_VERSION, instructionsSha256: call.instructionsSha256, instructions: call.instructions, values: call.values, tools: call.tools });
       runId = record.runId;
       return {

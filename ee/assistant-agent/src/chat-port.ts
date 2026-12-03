@@ -3,14 +3,25 @@ import '@neburyx-kit/agent-kit';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { createAnthropicChatModel as createLibraryAnthropicChatModel, createOpenAiCompatibleChatModel as createLibraryOpenAiChatModel } from '@neburyx-kit/llm-providers';
-import { AuditUnavailableError as LibraryAuditUnavailableError, createCallRecorder, type AuditedModelHook as LibraryHook, type CallTrace as LibraryTrace } from '@neburyx-kit/llm-runtime';
+import { AuditUnavailableError as LibraryAuditUnavailableError, createCallRecorder, usageOf as libraryUsageOf, type AuditedModelHook as LibraryHook, type CallTrace as LibraryTrace } from '@neburyx-kit/llm-runtime';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
-import { productUsageOf, readProviderKey, type AuditedCallContext, type ProductAuditAdapter, type ProductCallAudit, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
-import type { CallTrace } from './audited-model.js';
+import { productUsageOf, readProviderKey, type AuditedCallContext, type PromptRecord, type ProductAuditAdapter, type ProductCallAudit, type ProviderConfiguration, type TokenUsage } from '@neburyx/ee-ai-runtime';
 import { clearTracingVariables } from './tracing-guard.js';
 
 export { registerProfiles } from '@neburyx-kit/agent-kit';
-export { AUDITED_MODEL_NAME } from '@neburyx-kit/llm-runtime';
+/** The audited chat wrapper, its failure and the helpers that read a call are the model runtime's; the usage below is the one that says `kind`, as every caller of the product reads it. */
+export { AUDITED_MODEL_NAME, AuditedModelFailure, auditChatModel, failureCodeOf, systemTextOf } from '@neburyx-kit/llm-runtime';
+
+/** LangChain counts the cached tokens inside `input_tokens`; the usage holds what the provider counts after the last cache breakpoint. */
+export function usageOf(metadata: unknown): TokenUsage {
+  return productUsageOf(libraryUsageOf(metadata));
+}
+
+/** What a caller keeps of one call besides its audit event: the record of the turn's calls, with the fixed instructions, the messages sent and what came back. */
+export interface CallTrace {
+  received(answer: { readonly text: string; readonly usage: TokenUsage; readonly model: string; readonly prompt: PromptRecord }): void;
+  end(outcome: { readonly error?: unknown; readonly aborted: boolean; readonly failure?: { readonly code: string; readonly errorClass: string; readonly errorType?: string; readonly errorCode?: string } }): void;
+}
 
 /** The address of the service; a test points the model at a stub on the loopback address instead, and the environment's own base address is never used. */
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
@@ -69,17 +80,24 @@ export function libraryHookOf(options: Pick<AuditedChatModelOptions, 'audit' | '
     promptVersion: hook.promptVersion,
     modelRef: hook.modelRef,
     trace: (call) => {
+      // the product's trace opens the run that gives the scope its run ID, so it comes first; the scope is read after it
+      const traced = libraryTraceOf(hook.trace?.(call));
       const given = hook.context();
-      bound.enterWith(
-        options.audit.forCall({
-          actorRole: given.actorRole,
-          ...(given.sourceId === undefined ? {} : { sourceId: given.sourceId }),
-          ...(given.investigationId === undefined ? {} : { investigationId: given.investigationId }),
-          ...(given.runId === undefined ? {} : { runId: given.runId }),
-          ...(given.patternCatalog === undefined ? {} : { patternCatalog: given.patternCatalog }),
-        }),
-      );
-      return libraryTraceOf(hook.trace?.(call));
+      try {
+        bound.enterWith(
+          options.audit.forCall({
+            actorRole: given.actorRole,
+            ...(given.sourceId === undefined ? {} : { sourceId: given.sourceId }),
+            ...(given.investigationId === undefined ? {} : { investigationId: given.investigationId }),
+            ...(given.runId === undefined ? {} : { runId: given.runId }),
+            ...(given.patternCatalog === undefined ? {} : { patternCatalog: given.patternCatalog }),
+          }),
+        );
+      } catch (error) {
+        traced.end({ error, aborted: false });
+        throw error;
+      }
+      return traced;
     },
     // an error type that holds the credential, which a server could echo in a form that passes the short-code check, is recorded as unrecognized
     onFailure: (failure) => bound.getStore()?.onFailure(options.credential !== undefined && options.credential !== '' && failure.errorType?.includes(options.credential) === true ? { ...failure, errorType: 'unrecognized' } : failure),

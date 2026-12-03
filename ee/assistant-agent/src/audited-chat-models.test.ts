@@ -3,9 +3,9 @@ import { INVALID_SPAN_CONTEXT, trace } from '@opentelemetry/api';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
-import { createCallRecorder, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
-import type { AuditEvent, AuditSink } from '@neburyx/contracts';
-import { createAnthropicChatModel, createOpenAiCompatibleChatModel } from './chat-model.js';
+import { createProductAuditAdapter, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
+import type { AuditEvent } from '@neburyx/contracts';
+import { createAuditedChatModel, createAuditedOpenAiChatModel } from './chat-port.js';
 
 interface Seen {
   readonly url: string | undefined;
@@ -32,16 +32,16 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 const context: AuditedCallContext = { action: 'assistant.agent', actorId: 'p', actorRole: 'investigator', traceId: 't' };
-const hookOf = (events: AuditEvent[]) => ({ recorder: createCallRecorder({ sink: { record: (event) => { events.push(event); return Promise.resolve(); } } as AuditSink }), context: () => context, promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a' });
+const hookOf = (events: AuditEvent[]) => ({ audit: createProductAuditAdapter({ sink: { record: (event: AuditEvent) => { events.push(event); return Promise.resolve(); } } }), hook: { context: () => context, promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a' } });
 const configuration = (cache: boolean) => ({ model: 'model-a', key: { kind: 'env' as const, name: 'THE_KEY' }, cache: { enabled: cache, ttl: '1h' as const }, limits: { timeoutMs: 5000, maxRetries: 0, maxTokens: 321, effort: 'low' as const } });
 
 describe('the chat models', () => {
   it('builds the Anthropic model from the provider settings: model, key, output limit, effort, no retries, and the cache breakpoints only when caching is on', async () => {
     const events: AuditEvent[] = [];
     seen.length = 0;
-    const on = await createAnthropicChatModel({ configuration: configuration(true), env: { THE_KEY: 'k-1' }, baseUrl, hook: hookOf(events) });
+    const on = await createAuditedChatModel({ configuration: configuration(true), env: { THE_KEY: 'k-1' }, baseUrl, ...hookOf(events) });
     await on?.invoke([new SystemMessage('rules'), new HumanMessage('q')]);
-    const off = await createAnthropicChatModel({ configuration: configuration(false), env: { THE_KEY: 'k-1' }, baseUrl, hook: hookOf(events) });
+    const off = await createAuditedChatModel({ configuration: configuration(false), env: { THE_KEY: 'k-1' }, baseUrl, ...hookOf(events) });
     await off?.invoke([new SystemMessage('rules'), new HumanMessage('q')]);
     expect(seen[0]?.body).toMatchObject({ model: 'model-a', max_tokens: 321, output_config: { effort: 'low' } });
     expect(JSON.stringify(seen[0]?.body)).toContain('"ttl":"1h"');
@@ -62,7 +62,7 @@ describe('the chat models', () => {
     await new Promise<void>((resolve) => busy.listen(0, '127.0.0.1', resolve));
     const events: AuditEvent[] = [];
     try {
-      const model = await createAnthropicChatModel({ configuration: configuration(false), env: { THE_KEY: 'k-1' }, baseUrl: `http://127.0.0.1:${(busy.address() as AddressInfo).port}`, hook: hookOf(events) });
+      const model = await createAuditedChatModel({ configuration: configuration(false), env: { THE_KEY: 'k-1' }, baseUrl: `http://127.0.0.1:${(busy.address() as AddressInfo).port}`, ...hookOf(events) });
       await expect(model?.invoke([new HumanMessage('q')])).rejects.toMatchObject({ code: 'provider-error' });
       expect(hits).toBe(1);
       expect(events.map((event) => event.result)).toEqual(['failed']);
@@ -72,14 +72,14 @@ describe('the chat models', () => {
   });
 
   it('is unavailable when the key cannot be read, and never names the key', async () => {
-    expect(await createAnthropicChatModel({ configuration: configuration(false), env: {}, baseUrl, hook: hookOf([]) })).toBeUndefined();
+    expect(await createAuditedChatModel({ configuration: configuration(false), env: {}, baseUrl, ...hookOf([]) })).toBeUndefined();
   });
 
   it('builds the OpenAI-compatible model for the endpoint, with the output limit and no key unless one is named', async () => {
     const events: AuditEvent[] = [];
     seen.length = 0;
-    const model = createOpenAiCompatibleChatModel({ model: 'local-model', baseUrl, limits: { timeoutMs: 5000, maxTokens: 111 }, hook: hookOf(events) });
-    await model.invoke([new SystemMessage('rules'), new HumanMessage('q')]);
+    const model = await createAuditedOpenAiChatModel({ model: 'local-model', baseUrl, limits: { timeoutMs: 5000, maxTokens: 111 }, ...hookOf(events) });
+    await model?.invoke([new SystemMessage('rules'), new HumanMessage('q')]);
     expect(seen[0]?.url).toContain('/v1/chat/completions');
     expect(seen[0]?.body).toMatchObject({ model: 'local-model' });
     expect(JSON.stringify(seen[0]?.body)).toContain('111');
@@ -103,9 +103,9 @@ describe('the chat models', () => {
     };
     trace.setGlobalTracerProvider({ getTracer: () => tracer as never });
     try {
-      const anthropic = await createAnthropicChatModel({ configuration: configuration(false), env: { THE_KEY: 'k-1' }, baseUrl, hook: hookOf([]) });
+      const anthropic = await createAuditedChatModel({ configuration: configuration(false), env: { THE_KEY: 'k-1' }, baseUrl, ...hookOf([]) });
       await anthropic?.invoke([new HumanMessage('SENTINEL-QUESTION')]);
-      await createOpenAiCompatibleChatModel({ model: 'local-model', baseUrl, limits: { timeoutMs: 5000, maxTokens: 50 }, hook: hookOf([]) }).invoke([new HumanMessage('SENTINEL-QUESTION')]);
+      await (await createAuditedOpenAiChatModel({ model: 'local-model', baseUrl, limits: { timeoutMs: 5000, maxTokens: 50 }, ...hookOf([]) }))?.invoke([new HumanMessage('SENTINEL-QUESTION')]);
       expect(written.flatMap((spy) => spy.mock.calls)).toEqual([]);
       expect(spans).toBe(0);
     } finally {

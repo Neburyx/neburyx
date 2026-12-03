@@ -5,11 +5,9 @@ import { ChatAnthropic } from '@langchain/anthropic';
 import { AIMessage, HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { FakeListChatModel } from '@langchain/core/utils/testing';
 import type { AuditEvent, AuditSink } from '@neburyx/contracts';
-import { createCallRecorder as createLegacyCallRecorder, createProductAuditAdapter, isAuditUnavailable, type ProductAuditAdapter, type ProductAuditScope, type ProductCallAudit } from '@neburyx/ee-ai-runtime';
+import { createProductAuditAdapter, isAuditUnavailable, type ProductAuditAdapter, type ProductAuditScope, type ProductCallAudit } from '@neburyx/ee-ai-runtime';
 import { auditChatModel, createCallRecorder, AuditedModelFailure } from '@neburyx-kit/llm-runtime';
 import { describe, expect, it } from 'vitest';
-import { auditChatModel as createLegacyAuditChatModel } from './audited-model.js';
-import { createAnthropicChatModel } from './chat-model.js';
 
 const SCOPE = { actorRole: 'investigator' as const, sourceId: 'source-1', investigationId: 'investigation-1' };
 const BASE = { action: 'assistant.agent', actorId: 'person-1', traceId: 'trace-1' };
@@ -131,19 +129,14 @@ describe('the audited chat model through the library wrapper and the adapter', (
     expect(JSON.stringify(events)).not.toContain('SECRET');
   });
 
-  it('records a cancelled call as the legacy wrapper does: one failed event with the class, the code and the type of the error', async () => {
+  it('records a cancelled call as one failed event with the class, the code and the type of the error', async () => {
     const thrown = Object.assign(new Error('aborted'), { status: 529, error: { type: 'error', error: { type: 'overloaded_error' } } });
     const controller = new AbortController();
     controller.abort();
 
-    const legacyEvents: AuditEvent[] = [];
-    const legacyHook = { recorder: createLegacyCallRecorder({ sink: { record: (event: AuditEvent) => (legacyEvents.push(event), Promise.resolve()) } }), context: () => ({ ...BASE, ...SCOPE }), promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a' };
-    await expect(createLegacyAuditChatModel(new FailingModel(thrown), legacyHook).invoke([new HumanMessage('q')], { signal: controller.signal })).rejects.toBeDefined();
-
     const { events, hook } = rig();
     await expect(auditChatModel(new FailingModel(thrown), hook()).invoke([new HumanMessage('q')], { signal: controller.signal })).rejects.toBeInstanceOf(AuditedModelFailure);
     expect(events.map((event) => event.result)).toEqual(['failed']);
-    expect(events[0]?.detail).toEqual(legacyEvents[0]?.detail);
     expect(events[0]?.detail).toMatchObject({ ai: { failure: { errorClass: 'Error', errorCode: '529', errorType: 'overloaded_error' } } });
   });
 
@@ -236,7 +229,7 @@ describe('chat calls started together from one parent', () => {
 });
 
 describe('a service that answers 529, audited through the library wrapper and the adapter', () => {
-  it('stores the same failure detail as the legacy chat model for the same fixture: one failed event with the error class and the status the client threw, while the thrown wrapper code is provider-error', async () => {
+  it('stores one failed event with the error class and the status the client threw, while the thrown wrapper code is provider-error', async () => {
     let hits = 0;
     const busy = createServer((request, response) => {
       hits += 1;
@@ -249,19 +242,12 @@ describe('a service that answers 529, audited through the library wrapper and th
     if (address === null || typeof address === 'string') throw new Error('the stand-in service has no port');
     const baseUrl = `http://127.0.0.1:${address.port}`;
     try {
-      const legacyEvents: AuditEvent[] = [];
-      const legacyHook = { recorder: createLegacyCallRecorder({ sink: { record: (event: AuditEvent) => (legacyEvents.push(event), Promise.resolve()) } }), context: () => ({ action: 'assistant.agent', actorId: 'person-1', actorRole: 'investigator' as const, traceId: 'trace-1', sourceId: 'source-1', investigationId: 'investigation-1' }), promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a' };
-      const legacy = await createAnthropicChatModel({ configuration: { model: 'model-a', key: { kind: 'env', name: 'THE_KEY' }, cache: { enabled: false, ttl: '1h' }, limits: { timeoutMs: 5000, maxRetries: 0, maxTokens: 321, effort: 'low' } }, env: { THE_KEY: 'k-1' }, baseUrl, hook: legacyHook });
-      await expect(legacy?.invoke([new HumanMessage('q')])).rejects.toMatchObject({ code: 'provider-error' });
-
       const { events, hook } = rig();
       const inner = new ChatAnthropic({ model: 'model-a', apiKey: 'k-1', maxTokens: 321, maxRetries: 0, anthropicApiUrl: baseUrl, clientOptions: { timeout: 5000 } });
       await expect(auditChatModel(inner, hook()).invoke([new HumanMessage('q')])).rejects.toMatchObject({ code: 'provider-error' });
 
-      expect(hits).toBe(2);
+      expect(hits).toBe(1);
       expect(events.map((event) => event.result)).toEqual(['failed']);
-      expect(legacyEvents).toHaveLength(1);
-      expect(events[0]?.detail).toEqual(legacyEvents[0]?.detail);
       expect(events[0]?.detail).toMatchObject({ ai: { failure: { errorClass: expect.any(String), errorCode: '529' } } });
     } finally {
       await new Promise<void>((resolve) => busy.close(() => resolve()));
