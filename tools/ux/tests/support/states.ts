@@ -26,10 +26,7 @@ export async function openFixture(page: Page, name: FixtureName, options: { read
   return investigationId;
 }
 
-/**
- * Waits until the page shows the investigation it loads: its title in the header, which comes with the reset of the view that loading does.
- * The canvas and the table's toggle are drawn before it, so a toggle opened before this is closed again when the investigation arrives.
- */
+/** Waits until the page shows the investigation it loads: its title in the header, which comes with the reset of the view that loading does, so a check made after it sees the investigation's own view. */
 export async function investigationShown(page: Page): Promise<void> {
   // attached, not visible: a narrow header can squeeze the title to nothing while the investigation is shown
   await expect(page.locator('.header-bar .header-title:not(.header-title-empty)')).toHaveText(/\S/);

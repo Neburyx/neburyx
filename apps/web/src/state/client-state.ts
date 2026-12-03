@@ -193,9 +193,12 @@ export function createClientState(): ClientState {
         presentation.restore(held.presentation);
         return 'resumed';
       }
+      // a table opened on an empty workspace, as while this investigation was read after a reload, shows no other rows to take away
+      const keepTableOpen = shown.id === null && shown.nodeRefs.length === 0 && shown.edgeRefs.length === 0 && presentation.view.getState().tableOpen;
       investigation.load(loaded);
       rereading.setState(false);
       presentation.reset();
+      if (keepTableOpen) presentation.setTableOpen(true);
       return 'fresh';
     },
     replace(loaded, results) {

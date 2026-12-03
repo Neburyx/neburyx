@@ -11,6 +11,13 @@ import { PACKS, packEdge, packNode, packOf, textProperty } from './table-kit.js'
 import { drawer, open, press, rowTitles, tabNames, tableWorkspace as workspace, toggle } from './table-workspace-kit.js';
 import { drawnText } from '../test-utils.js';
 
+/** An open investigation `id` of source `a` with one entity, as the open flow hands it to the client state. */
+const read = (id: string) => {
+  const readKey = { ...key('a', `open:${id}`), mask: false };
+  const record = { title: id, caseRef: null, status: 'open' as const, readOnly: false, sourceState: 'available' as const, startingEntity: null, version: 1, save: { kind: 'unsaved' as const } };
+  return { loaded: { id, sourceId: 'a', record, resultKeys: [readKey], nodeRefs: [ref('a', 'type-a', id)], edgeRefs: [] }, results: [{ key: readKey, result: result('a', [id]) }] };
+};
+
 describe('the table state', () => {
   it('is no part of what a view saves', () => {
     const store = createPresentationStore({ isNode: () => true, isElement: () => true });
@@ -23,11 +30,6 @@ describe('the table state', () => {
 
   it.each(['resume', 'show'] as const)('is closed, on its first tab, when an investigation set aside comes back by %s', (way) => {
     const state = createClientState();
-    const read = (id: string) => {
-      const readKey = { ...key('a', `open:${id}`), mask: false };
-      const record = { title: id, caseRef: null, status: 'open' as const, readOnly: false, sourceState: 'available' as const, startingEntity: null, version: 1, save: { kind: 'unsaved' as const } };
-      return { loaded: { id, sourceId: 'a', record, resultKeys: [readKey], nodeRefs: [ref('a', 'type-a', id)], edgeRefs: [] }, results: [{ key: readKey, result: result('a', [id]) }] };
-    };
     const [first, second] = [read('n1'), read('n2')];
     state.show(first.loaded, first.results);
     state.show(second.loaded, second.results);
@@ -36,6 +38,35 @@ describe('the table state', () => {
     if (way === 'resume') expect(state.resume('n1', false)).toBe('resumed');
     else expect(state.show(first.loaded, first.results)).toBe('resumed');
     expect(state.presentation.view.getState()).toMatchObject({ tableOpen: false, tableTab: 'entities' });
+  });
+
+  it('stays open, on its first tab, when it was opened on an empty workspace and an investigation arrives', () => {
+    const state = createClientState();
+    const first = read('n1');
+    state.presentation.setTableOpen(true);
+    state.presentation.setTableTab('relationships');
+    expect(state.show(first.loaded, first.results)).toBe('fresh');
+    expect(state.presentation.view.getState()).toMatchObject({ tableOpen: true, tableTab: 'entities' });
+  });
+
+  it('is closed when an investigation arrives over a graph loaded with no investigation, as a pattern loads one', () => {
+    const state = createClientState();
+    const first = read('n1');
+    state.bindSource('a');
+    state.putResult(key('a', 'pattern'), result('a', ['p1']));
+    state.setLoaded([key('a', 'pattern')], [ref('a', 'type-a', 'p1')], []);
+    state.presentation.setTableOpen(true);
+    expect(state.show(first.loaded, first.results)).toBe('fresh');
+    expect(state.presentation.view.getState().tableOpen).toBe(false);
+  });
+
+  it('is closed when another investigation arrives fresh over one on screen', () => {
+    const state = createClientState();
+    const [first, second] = [read('n1'), read('n2')];
+    state.show(first.loaded, first.results);
+    state.presentation.setTableOpen(true);
+    expect(state.show(second.loaded, second.results)).toBe('fresh');
+    expect(state.presentation.view.getState().tableOpen).toBe(false);
   });
 });
 
