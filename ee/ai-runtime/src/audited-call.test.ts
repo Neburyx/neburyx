@@ -3,8 +3,8 @@ import type { AuditEvent, AuditSink } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditUnavailableError, type AuditedCallContext } from './audited-contract.js';
 import { createAuditedModelCall } from './audited-text-model.js';
-import { promptRecordOf, type ModelProvider, type ModelRequest, type TokenUsage } from './reply-contract.js';
-import { CONFORMANCE_CASES, type ConformanceRig } from './testing/conformance.js';
+import { libraryModelOf, promptRecordOf, type ModelProvider, type ModelRequest, type TokenUsage } from './reply-contract.js';
+import { CONFORMANCE_CASES, type ConformanceRig } from '@neburyx-kit/llm-runtime/testing';
 import { createFixtureProvider, replyKey, type FixtureReply } from './testing/fixture.js';
 
 const SIGNAL = new AbortController().signal;
@@ -152,7 +152,7 @@ describe('an answered model call', () => {
     const replying = createFixtureProvider({ replies: { [replyKey('conformance', 1)]: () => next } });
     const wrapped = createAuditedModelCall({ provider: replying, configuration: { model: CONFIGURED_MODEL }, sink: recordingSink().sink });
     const conformanceRig: ConformanceRig = {
-      provider: wrapped.asProvider(CONTEXT),
+      model: libraryModelOf(wrapped.asProvider(CONTEXT)),
       arrange(scenario) {
         next = scenario === 'refused' ? { kind: 'refused' } : scenario === 'ok-unknown-usage' ? { kind: 'ok', text: 'a plan' } : scenario === 'ok-known-usage' ? { kind: 'ok', text: 'a plan', usage: { kind: 'known', inputTokens: 12, outputTokens: 34 } } : scenario === 'timeout' ? { kind: 'failed', code: 'timeout' } : scenario === 'rate-limited' ? { kind: 'failed', code: 'rate-limited' } : scenario === 'rejected' ? { kind: 'failed', code: 'rejected' } : scenario === 'provider-error' ? { kind: 'failed', code: 'provider-error' } : scenario === 'unreachable' ? { kind: 'failed', code: 'unreachable' } : scenario === 'truncated' ? { kind: 'failed', code: 'truncated' } : { kind: 'failed', code: 'bad-reply' };
       },

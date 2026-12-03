@@ -11,8 +11,7 @@ export { FAILURE_CODES, promptRecordOf, type FailureCode, type ModelAnswer, type
 export { parseKeyText } from './key-file.js';
 export { gateClientOf, type GateClient } from './gate-client.js';
 export { GateReaderError, createGateReader, type GateAnswer, type GateOperation, type GateRead, type GateReaderErrorCode, type GateReaderOptions, type OperationBound, type Projected } from './gate-reader.js';
-export { BudgetReached, percentileOf, recordingProvider, type Recording, type Usage } from './eval/recording.js';
-export { replayProvider, type ReplayAnswer } from './eval/replay.js';
+export { BudgetReached, percentileOf, recordingProvider, replayProvider, type Recording, type ReplayAnswer, type Usage } from './recording-adapters.js';
 export { removalNoteOf } from './removed-sentences.js';
 export { JUDGE_MODULE, REMOVAL_REASONS, VERDICT, decimalKey, descriptionHoldsVerdict, judgeSentences, parseJudged, temporalKey, type CheckedText, type EntityEnd, type RankedProperty, type JudgeInput, type Judged, type RejectedSentence, type RemovalReason } from './reply-checks.js';
 export { DEFAULT_OFFLOAD_THRESHOLD_MS, createCheckRunner, createInlineCheckRunner, type CheckModule, type CheckOutcome, type CheckRunner, type CheckRunnerOptions, type HeavyCheck } from './check-runner.js';

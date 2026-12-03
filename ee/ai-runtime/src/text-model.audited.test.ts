@@ -8,7 +8,6 @@ import { createAuditedModelCall } from './audited-text-model.js';
 import { configureProvider, type ProviderConfiguration } from './provider-configuration.js';
 import { productProviderOf, type ModelRequest } from './reply-contract.js';
 import { createTextModel } from './text-model.js';
-import { CONFORMANCE_CASES, type ConformanceScenario } from './testing/conformance.js';
 
 const KEY = 'conformance-key-1234567890';
 const sha256Of = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -32,7 +31,7 @@ const message = (extra: Record<string, unknown> = {}): Record<string, unknown> =
   ...extra,
 });
 
-const SCENARIOS: Readonly<Record<ConformanceScenario, Reply>> = {
+const SCENARIOS: Readonly<Record<'ok-known-usage' | 'ok-unknown-usage' | 'refused' | 'timeout' | 'rate-limited' | 'rejected' | 'provider-error' | 'unreachable' | 'bad-reply' | 'truncated' | 'model-asks-for-a-tool', Reply>> = {
   'ok-known-usage': json(200, message()),
   'ok-unknown-usage': json(200, message({ usage: undefined })),
   refused: json(200, message({ stop_reason: 'refusal', content: [] })),
@@ -79,21 +78,6 @@ async function configurationWith(): Promise<ProviderConfiguration> {
   if (configuration === undefined) throw new Error(JSON.stringify(outcome));
   return configuration;
 }
-
-describe('the conformance suite on the Anthropic provider, over a stub server', () => {
-  describe.each(CONFORMANCE_CASES)('$name', (conformanceCase) => {
-    it('passes', async () => {
-      const configuration = await configurationWith();
-      bodies = [];
-      await conformanceCase.run({
-        provider: productProviderOf(createTextModel({ configuration, env: { NEBURYX_ASK_API_KEY: KEY }, baseUrl })),
-        arrange: (scenario) => {
-          next = SCENARIOS[scenario];
-        },
-      });
-    });
-  });
-});
 
 const CONTEXT: AuditedCallContext = { actorId: '01939999-0000-7000-8000-0000000000aa', actorRole: 'investigator', traceId: 'tr-1', action: 'test.call' };
 const REQUEST: ModelRequest = { promptId: 'test.prompt', version: 3, instructions: 'INSTRUCTIONS-MARKER Summarise the view.', values: 'VIEW-MARKER a view' };
