@@ -144,8 +144,7 @@ describe('what the library builds that the old model did not', () => {
     expect(failure?.message).not.toContain(baseUrl);
   });
 
-  // Waits for kit 0.1.1: the old model reached a gateway under a path prefix and the library refuses one. When 0.1.1 is vendored, change `it.fails` to `it`.
-  it.fails('reaches the path prefix of a gateway before /v1, as the old constructor did (waits for kit 0.1.1)', async () => {
+  it('reaches the path prefix of a gateway before /v1, as the old constructor did', async () => {
     stub.reply = json(200, completion());
     const model = await build({ baseUrl: `${stub.baseUrl}/gateway/` });
     await model?.invoke(MESSAGES);

@@ -135,8 +135,12 @@ describe('a redirect', () => {
       response.writeHead(307, { location: `${other.baseUrl}/v1/messages` });
       response.end();
     };
-    const answer = await createTextModel({ configuration: configuration(2000), env: ENV, baseUrl: stub.baseUrl }).complete(REQUEST, SIGNAL);
+    const reported: unknown[] = [];
+    const answer = await createTextModel({ configuration: configuration(2000), env: ENV, baseUrl: stub.baseUrl, onFailure: (failure) => reported.push(failure) }).complete(REQUEST, SIGNAL);
     expect(answer).toMatchObject({ status: 'failed', code: 'unreachable' });
     expect(reached).toBe(0);
+    // the report says why, and holds neither the target of the redirect nor its query
+    expect(reported).toEqual([{ code: 'unreachable', reason: 'redirect-refused' }]);
+    expect(JSON.stringify(reported)).not.toContain(other.baseUrl);
   });
 });

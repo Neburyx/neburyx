@@ -196,3 +196,25 @@ describe('the credential in the events of the chat model, with a server that ech
     expect(JSON.stringify(events).includes(ECHO)).toBe(false);
   });
 });
+
+describe('a refused redirect on the chat model', () => {
+  it('stores one failed event with the redirect-refused code, and holds no target of the redirect', async () => {
+    stub.reply = (response) => {
+      response.writeHead(307, { location: 'http://127.0.0.1:9/elsewhere?secret=1' });
+      response.end();
+    };
+    const { events, sink } = memory();
+    const model = await createAuditedChatModel({
+      configuration: configuration(true),
+      env: ENV,
+      baseUrl: stub.baseUrl,
+      audit: createProductAuditAdapter({ sink }),
+      hook: { context: () => CONTEXT, promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a' },
+    });
+    await model?.invoke(MESSAGES).catch(() => undefined);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.result).toBe('failed');
+    expect(JSON.stringify(events)).not.toContain('secret');
+    expect(events[0]?.detail).toMatchObject({ ai: { failure: { errorCode: 'redirect-refused' } } });
+  });
+});

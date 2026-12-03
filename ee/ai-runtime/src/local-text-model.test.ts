@@ -90,6 +90,21 @@ describe('the local text model against the local provider it replaces', () => {
     expect(await pending).toMatchObject({ status: 'failed', code: 'timeout' });
   });
 
+  it('does not follow a redirect and reports why, without the target', async () => {
+    const reported: unknown[] = [];
+    const answer = await run('new', (response) => {
+      response.writeHead(307, { location: 'http://127.0.0.1:9/elsewhere?secret=1' });
+      response.end();
+    }).then((outcome) => outcome.answer);
+    expect(answer).toMatchObject({ status: 'failed', code: 'unreachable' });
+    stub.reply = (response) => {
+      response.writeHead(307, { location: 'http://127.0.0.1:9/elsewhere?secret=1' });
+      response.end();
+    };
+    await createLocalTextModel(options({ onFailure: (failure) => reported.push(failure) })).complete(REQUEST, signal());
+    expect(reported).toEqual([{ code: 'unreachable', reason: 'redirect-refused' }]);
+  });
+
   it('writes no text of the request or the reply to a report', async () => {
     const { reported } = await run('new', json(200, { unexpected: 'REPLY-TEXT' }));
     expect(JSON.stringify(reported)).not.toMatch(/REPLY-TEXT|THE-VALUES|FIXED-INSTRUCTIONS/);
