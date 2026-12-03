@@ -135,8 +135,9 @@ function seeds(steps: readonly Step[], known: ReadonlyMap<string, Position>, nei
   return current;
 }
 
-function relax(ids: readonly string[], movable: readonly string[], known: ReadonlyMap<string, Position>, neighbours: ReadonlyMap<string, readonly string[]>, current: Map<string, Position>, pushReach: number): void {
+function relax(ids: readonly string[], movable: readonly string[], known: ReadonlyMap<string, Position>, neighbours: ReadonlyMap<string, readonly string[]>, current: Map<string, Position>, pushReach: number, groupOf?: ReadonlyMap<string, number>): void {
   const index = new Map(ids.map((id, at) => [id, at]));
+  const groups = Int32Array.from(ids.map((id) => groupOf?.get(id) ?? 0));
   const xs = new Float64Array(ids.length);
   const ys = new Float64Array(ids.length);
   ids.forEach((id, at) => {
@@ -157,7 +158,7 @@ function relax(ids: readonly string[], movable: readonly string[], known: Readon
       let dx = 0;
       let dy = 0;
       for (let other = 0; other < xs.length; other += 1) {
-        if (other === at) continue;
+        if (other === at || groups[other] !== groups[at]) continue;
         const gapX = hereX - (xs[other] ?? 0);
         const gapY = hereY - (ys[other] ?? 0);
         const apart = gapX * gapX + gapY * gapY;
@@ -187,6 +188,68 @@ function relax(ids: readonly string[], movable: readonly string[], known: Readon
     });
   }
   for (const at of moving) current.set(ids[at] ?? '', { x: xs[at] ?? 0, y: ys[at] ?? 0 });
+}
+
+/** The connected parts of the entities given, each in the order its first entity comes in `ids`, with the entities of a part in that order too. */
+function componentsOf(ids: readonly string[], neighbours: ReadonlyMap<string, readonly string[]>): string[][] {
+  const wanted = new Set(ids);
+  const seen = new Set<string>();
+  const parts: string[][] = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    const part: string[] = [];
+    const queue = [id];
+    seen.add(id);
+    for (let at = 0; at < queue.length; at += 1) {
+      const here = queue[at] ?? '';
+      part.push(here);
+      for (const other of neighbours.get(here) ?? []) {
+        if (wanted.has(other) && !seen.has(other)) {
+          seen.add(other);
+          queue.push(other);
+        }
+      }
+    }
+    parts.push(part);
+  }
+  return parts;
+}
+
+/**
+ * Moves each connected part, as it is, next to the others: the largest first, in rows of about the width that makes the whole roughly square, a box apart, and the whole centred where the spiral starts.
+ * The force step pushes entities of one part only, so nothing drives two parts apart; this is what sets where they stand to each other.
+ */
+function packComponents(current: Map<string, Position>, parts: readonly (readonly string[])[]): void {
+  const frames = parts.map((part) => {
+    const points = part.flatMap((id) => current.get(id) ?? []);
+    const minX = Math.min(...points.map((point) => point.x));
+    const minY = Math.min(...points.map((point) => point.y));
+    return { part, minX, minY, width: Math.max(...points.map((point) => point.x)) - minX + BOX_WIDTH, height: Math.max(...points.map((point) => point.y)) - minY + BOX_HEIGHT };
+  });
+  const order = frames.map((frame, at) => ({ frame, at })).sort((a, b) => b.frame.width * b.frame.height - a.frame.width * a.frame.height || a.at - b.at).map(({ frame }) => frame);
+  const rowWidth = Math.max(order[0]?.width ?? 0, Math.sqrt(order.reduce((sum, frame) => sum + frame.width * frame.height, 0)) * 1.5);
+  const moves: { readonly frame: (typeof frames)[number]; readonly x: number; readonly y: number }[] = [];
+  let x = 0;
+  let y = 0;
+  let rowHeight = 0;
+  for (const frame of order) {
+    if (x > 0 && x + frame.width > rowWidth) {
+      x = 0;
+      y += rowHeight + BOX_HEIGHT;
+      rowHeight = 0;
+    }
+    moves.push({ frame, x, y });
+    x += frame.width + BOX_WIDTH;
+    rowHeight = Math.max(rowHeight, frame.height);
+  }
+  const totalWidth = Math.max(...moves.map(({ frame, x: left }) => left + frame.width));
+  const totalHeight = Math.max(...moves.map(({ frame, y: top }) => top + frame.height));
+  for (const { frame, x: left, y: top } of moves) {
+    for (const id of frame.part) {
+      const at = current.get(id);
+      if (at !== undefined) current.set(id, { x: at.x - frame.minX + left - totalWidth / 2, y: at.y - frame.minY + top - totalHeight / 2 });
+    }
+  }
 }
 
 /** The cells of the block of isolated entities are a box apart and a hair more, so that a sum that comes out a hair short never reads as an overlap. */
@@ -259,7 +322,11 @@ export function placeNewEntities({ ids, links, positions }: PlacementInput): Map
   const rowStart = bounds === undefined ? 0 : bounds.maxX + BOX_WIDTH;
   const row = (index: number): Position => (bounds === undefined ? spiral(index) : { x: rowStart + index * BOX_WIDTH, y: bounds.minY });
   const current = seeds(steps, known, neighbours, row);
-  relax(ids.filter((id) => !isolated.has(id)), steps.filter(({ kind }) => kind !== 'loner' || !anchored).map(({ id }) => id), known, neighbours, current, Infinity);
+  const parts = anchored ? [] : componentsOf(ids.filter((id) => !isolated.has(id)), neighbours);
+  // a first placement of a graph in parts: the parts do not push each other, and are packed next to each other after
+  const apart = parts.length > 1 ? new Map(parts.flatMap((part, at) => part.map((id) => [id, at] as const))) : undefined;
+  relax(ids.filter((id) => !isolated.has(id)), steps.filter(({ kind }) => kind !== 'loner' || !anchored).map(({ id }) => id), known, neighbours, current, Infinity, apart);
+  if (apart !== undefined) packComponents(current, parts);
   const grid = new BoxGrid();
   for (const position of known.values()) grid.add(position);
   let rightEdge = bounds?.maxX ?? 0;

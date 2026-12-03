@@ -479,3 +479,41 @@ describe('entities joined to nothing', () => {
     expect(lengths[Math.floor(lengths.length / 2)]).toBeLessThanOrEqual(NEIGHBOUR_REACH);
   });
 });
+
+describe('a first placement of a graph in several connected parts', () => {
+  const chain = { ids: ['a', 'b', 'c', 'd', 'e'], links: [['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'e']] as Link[] };
+  const triangles = { ids: ['p', 'q', 'r', 's', 't', 'u'], links: [['p', 'q'], ['q', 'r'], ['r', 'p'], ['r', 's'], ['s', 't'], ['t', 'u'], ['u', 's']] as Link[] };
+  const round = (positions: ReadonlyMap<string, Position>): [string, number, number][] => [...positions].map(([id, at]) => [id, Math.round(at.x * 1000) / 1000, Math.round(at.y * 1000) / 1000]);
+
+  it('leaves a graph of one part exactly where it was placed before', () => {
+    expect(round(placeNewEntities({ ...chain, positions: new Map() }))).toEqual([['a', 371.601, 257.243], ['b', 66.679, 105.987], ['c', 81.352, -85.701], ['d', 154.082, 207.799], ['e', 15.438, 483.223]]);
+    expect(round(placeNewEntities({ ...triangles, positions: new Map() }))).toEqual([['p', 110.485, 329.474], ['q', -82.368, 263.871], ['r', 97.536, 51.275], ['s', 216.556, -298.597], ['t', 205.252, -579.44], ['u', 396.781, -514.28]]);
+  });
+
+  it('packs two parts next to each other, not thousands of units apart', () => {
+    const two = { ids: ['a', 'b', 'x', 'y', 'z', 'w'], links: [['a', 'b'], ['x', 'y'], ['y', 'z'], ['z', 'w']] as Link[] };
+    const placed = placeNewEntities({ ...two, positions: new Map() });
+    const pair = centroidOf(['a', 'b'].map((id) => placed.get(id) as Position));
+    const run = centroidOf(['x', 'y', 'z', 'w'].map((id) => placed.get(id) as Position));
+    expect(Math.hypot(pair.x - run.x, pair.y - run.y)).toBeLessThan(1000);
+    expectNoOverlap(placed, two.ids);
+  });
+
+  it('keeps many parts together and clear of each other, the same every time', () => {
+    const parts = [0, 1, 2, 3, 4].map((at) => graph(6, 7, 11 + at, `g${at}-`));
+    const input = { ids: parts.flatMap((part) => part.ids), links: parts.flatMap((part) => part.links), positions: new Map<string, Position>() };
+    const placed = placeNewEntities(input);
+    expectNoOverlap(placed, input.ids);
+    const xs = [...placed.values()].map((at) => at.x);
+    const ys = [...placed.values()].map((at) => at.y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(5000);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(5000);
+    expect(round(placeNewEntities(input))).toEqual(round(placed));
+  });
+
+  it('places entities beside what is already placed exactly where it did before, parts or not', () => {
+    const known = new Map<string, Position>([['a', { x: 0, y: 0 }], ['b', { x: 220, y: 0 }]]);
+    const placed = placeNewEntities({ ids: ['a', 'b', 'x', 'y', 'p', 'q'], links: [['a', 'b'], ['x', 'y'], ['p', 'q']], positions: known });
+    expect(round(placed)).toEqual([['x', 380, 0], ['y', 405.167, 330.818], ['p', 565.167, 0], ['q', 840.432, -100.305]]);
+  });
+});

@@ -20,6 +20,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'evidence.spec.ts',
   'expand-filters.spec.ts',
   'expand-window.spec.ts',
+  'first-open-zoom.spec.ts',
   'first-run.spec.ts',
   'help-menu.spec.ts',
   'home-controls.spec.ts',
