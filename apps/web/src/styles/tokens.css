@@ -457,7 +457,7 @@
   --radius-host-panel: 10px;
 
   --font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-mono: 'IBM Plex Mono', 'Neburyx Mono Symbols', ui-monospace, 'SF Mono', Menlo, monospace;
   --viewport-width: 100vw;
   --viewport-height: 100vh;
   --sheet-width: 760px;

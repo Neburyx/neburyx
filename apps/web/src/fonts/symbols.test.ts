@@ -9,10 +9,11 @@ import { describe, expect, it } from 'vitest';
 const FONTS = import.meta.dirname;
 const SOURCE = join(FONTS, '..');
 const WEIGHTS = [400, 500, 600] as const;
+const MONO_WEIGHTS = [400, 500] as const;
 const PACKAGED_SUBSETS = ['latin', 'latin-ext'] as const;
 
-function listed(): number[] {
-  return readFileSync(join(FONTS, 'inter-symbols.txt'), 'utf8')
+function listed(file = 'inter-symbols.txt'): number[] {
+  return readFileSync(join(FONTS, file), 'utf8')
     .split('\n')
     .map((line) => line.split('#', 1)[0]?.trim() ?? '')
     .filter((entry) => entry !== '')
@@ -33,15 +34,15 @@ function base128(bytes: Buffer, at: number): { readonly value: number; readonly 
 }
 
 // the indices of the woff2 table directory's known tags that this reader needs by name
-const KNOWN_TAGS: Readonly<Record<number, string>> = { 0: 'cmap', 10: 'glyf', 11: 'loca' };
+const KNOWN_TAGS: Readonly<Record<number, string>> = { 0: 'cmap', 5: 'name', 10: 'glyf', 11: 'loca' };
 
-function cmapTable(woff2: Buffer): Buffer {
+function woff2Table(woff2: Buffer, wanted: string): Buffer {
   if (woff2.toString('latin1', 0, 4) !== 'wOF2') throw new Error('not a woff2 file');
   const tableCount = woff2.readUInt16BE(12);
   const compressedSize = woff2.readUInt32BE(20);
   let at = 48;
   let streamAt = 0;
-  let cmap: { readonly offset: number; readonly length: number } | undefined;
+  let found: { readonly offset: number; readonly length: number } | undefined;
   for (let table = 0; table < tableCount; table += 1) {
     const flags = woff2.readUInt8(at);
     at += 1;
@@ -60,12 +61,33 @@ function cmapTable(woff2: Buffer): Buffer {
       at = transformed.next;
       length = transformed.value;
     }
-    if (tag === 'cmap') cmap = { offset: streamAt, length };
+    if (tag === wanted) found = { offset: streamAt, length };
     streamAt += length;
   }
-  if (cmap === undefined) throw new Error('the woff2 file has no cmap table');
+  if (found === undefined) throw new Error(`the woff2 file has no ${wanted} table`);
   const stream = brotliDecompressSync(woff2.subarray(at, at + compressedSize));
-  return stream.subarray(cmap.offset, cmap.offset + cmap.length);
+  return stream.subarray(found.offset, found.offset + found.length);
+}
+
+// every record of a font's name table, by name ID, each in Windows Unicode for US English; a record in any other platform,
+// encoding or language fails, so no record goes unread
+function fontNames(path: string): Record<number, string> {
+  const table = woff2Table(readFileSync(path), 'name');
+  const count = table.readUInt16BE(2);
+  const strings = table.readUInt16BE(4);
+  const names: Record<number, string> = {};
+  for (let index = 0; index < count; index += 1) {
+    const at = 6 + index * 12;
+    const platform = table.readUInt16BE(at);
+    const encoding = table.readUInt16BE(at + 2);
+    const language = table.readUInt16BE(at + 4);
+    const id = table.readUInt16BE(at + 6);
+    if (platform !== 3 || encoding !== 1 || language !== 0x409) throw new Error(`name ${id} is in platform ${platform}, encoding ${encoding}, language ${language}`);
+    if (id in names) throw new Error(`name ${id} is given twice`);
+    const start = strings + table.readUInt16BE(at + 10);
+    names[id] = Buffer.from(table.subarray(start, start + table.readUInt16BE(at + 8))).swap16().toString('utf16le');
+  }
+  return names;
 }
 
 // the Unicode maps a browser may choose, the one it prefers first: full Unicode before the Basic Multilingual Plane
@@ -124,20 +146,31 @@ function mappedCodePoints(cmap: Buffer): Set<number> {
 }
 
 function fontCodePoints(path: string): Set<number> {
-  return mappedCodePoints(cmapTable(readFileSync(path)));
+  return mappedCodePoints(woff2Table(readFileSync(path), 'cmap'));
 }
 
-function packagedCodePoints(): Set<number> {
+// the code points every packaged weight of a family maps, in the subsets the app loads
+function packagedCodePoints(family = 'inter', weights: readonly number[] = WEIGHTS): Set<number> {
   const resolve = createRequire(import.meta.url).resolve;
-  const perWeight = WEIGHTS.map((weight) => {
+  const perWeight = weights.map((weight) => {
     const points = new Set<number>();
     for (const subset of PACKAGED_SUBSETS) {
-      const css = resolve(`@fontsource/inter/${subset}-${weight}.css`);
-      for (const point of fontCodePoints(join(css, '..', 'files', `inter-${subset}-${weight}-normal.woff2`))) points.add(point);
+      const css = resolve(`@fontsource/${family}/${subset}-${weight}.css`);
+      for (const point of fontCodePoints(join(css, '..', 'files', `${family}-${subset}-${weight}-normal.woff2`))) points.add(point);
     }
     return points;
   });
   return new Set([...(perWeight[0] ?? [])].filter((point) => perWeight.every((points) => points.has(point))));
+}
+
+function fontFaces(): Array<Record<string, string>> {
+  const css = readFileSync(join(SOURCE, 'styles', 'fonts.css'), 'utf8');
+  return [...css.matchAll(/@font-face\s*{([^}]*)}/g)].map((match) =>
+    Object.fromEntries((match[1] ?? '').split(';').map((line) => line.trim()).filter((line) => line !== '').map((line) => {
+      const colon = line.indexOf(':');
+      return [line.slice(0, colon).trim(), line.slice(colon + 1).trim().replaceAll(/\s+/g, ' ')];
+    })),
+  );
 }
 
 interface Found {
@@ -398,13 +431,7 @@ describe('the Inter symbol subset', () => {
   });
 
   it('loads each weight from its own file for exactly the listed symbols', () => {
-    const css = readFileSync(join(SOURCE, 'styles', 'fonts.css'), 'utf8');
-    const rules = [...css.matchAll(/@font-face\s*{([^}]*)}/g)].map((match) =>
-      Object.fromEntries((match[1] ?? '').split(';').map((line) => line.trim()).filter((line) => line !== '').map((line) => {
-        const colon = line.indexOf(':');
-        return [line.slice(0, colon).trim(), line.slice(colon + 1).trim().replaceAll(/\s+/g, ' ')];
-      })),
-    );
+    const rules = fontFaces().filter((rule) => rule['font-family'] === "'Inter'");
     expect(rules.map(({ 'unicode-range': range, ...rest }) => rest)).toEqual(WEIGHTS.map((weight) => ({ 'font-family': "'Inter'", 'font-style': 'normal', 'font-display': 'swap', 'font-weight': `${weight}`, src: `url(../fonts/inter-symbols-${weight}.woff2) format('woff2')` })));
     for (const rule of rules) expect(rangePoints(rule['unicode-range'] ?? '').map(name)).toEqual(sorted);
   });
@@ -464,5 +491,58 @@ describe('the Inter symbol subset', () => {
     expect(() => mappedCodePoints(cmapOf(basic, withoutArrow))).toThrow('the (0, 3) map gives U+2192 → glyph none');
     const shorterFull = { platform: 3, encoding: 10, table: format12([{ start: 0x2190, end: 0x2191, glyph: 1 }]) };
     expect(() => mappedCodePoints(cmapOf(basic, shorterFull))).toThrow('the (3, 1) map gives U+2192 → glyph 3');
+  });
+});
+
+describe('the IBM Plex Mono symbol subset', () => {
+  const symbols = listed('plex-mono-symbols.txt');
+  const sorted = [...symbols].sort((a, b) => a - b).map(name);
+  const file = (weight: number) => join(FONTS, `plex-mono-symbols-${weight}.woff2`);
+
+  it('lists the two arrows', () => {
+    expect(sorted).toEqual([0x2190, 0x2192].map(name));
+  });
+
+  it('lists only symbols that no packaged IBM Plex Mono weight has', () => {
+    for (const weight of MONO_WEIGHTS) {
+      const packaged = packagedCodePoints('ibm-plex-mono', [weight]);
+      expect(symbols.filter((point) => packaged.has(point)).map(name), `${weight}`).toEqual([]);
+    }
+  });
+
+  it('has a font file for each packaged weight that maps exactly the listed symbols', () => {
+    for (const weight of MONO_WEIGHTS) expect([...fontCodePoints(file(weight))].sort((a, b) => a - b).map(name), `${weight}`).toEqual(sorted);
+  });
+
+  it('loads them under their own name, in each packaged weight, for exactly the listed symbols', () => {
+    const rules = fontFaces().filter((rule) => rule['font-family'] === "'Neburyx Mono Symbols'");
+    expect(rules.map(({ 'unicode-range': range, ...rest }) => rest)).toEqual(MONO_WEIGHTS.map((weight) => ({ 'font-family': "'Neburyx Mono Symbols'", 'font-style': 'normal', 'font-display': 'swap', 'font-weight': `${weight}`, src: `url(../fonts/plex-mono-symbols-${weight}.woff2) format('woff2')` })));
+    for (const rule of rules) expect(rangePoints(rule['unicode-range'] ?? '').map(name)).toEqual(sorted);
+  });
+
+  it('declares no other font family', () => {
+    expect([...new Set(fontFaces().map((rule) => rule['font-family']))]).toEqual(["'Inter'", "'Neburyx Mono Symbols'"]);
+  });
+
+  it('stands right after IBM Plex Mono in the monospace stack', () => {
+    const tokens = readFileSync(join(SOURCE, 'styles', 'tokens.css'), 'utf8');
+    expect(/--font-mono:\s*'IBM Plex Mono', 'Neburyx Mono Symbols', /.test(tokens)).toBe(true);
+  });
+
+  it('carries names of its own, since the licence reserves the name Plex, and keeps the copyright, trademark and licence', () => {
+    const kept = {
+      0: 'Copyright 2017 IBM Corp. All rights reserved.',
+      5: 'Version 2.005',
+      7: 'IBM Plex® is a trademark of IBM Corp, registered in many jurisdictions worldwide.',
+      8: 'Bold Monday',
+      9: 'Mike Abbink, Paul van der Laan, Pieter van Rosmalen',
+      11: 'http://www.boldmonday.com',
+      12: 'http://www.ibm.com',
+      13: 'This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: http://scripts.sil.org/OFL',
+      14: 'http://scripts.sil.org/OFL',
+      19: 'How razorback-jumping frogs can level six piqued gymnasts!',
+    };
+    expect(fontNames(file(400))).toEqual({ ...kept, 1: 'Neburyx Mono Symbols', 2: 'Regular', 3: 'Neburyx Mono Symbols Regular 2.005', 4: 'Neburyx Mono Symbols Regular', 6: 'NeburyxMonoSymbols-Regular' });
+    expect(fontNames(file(500))).toEqual({ ...kept, 1: 'Neburyx Mono Symbols Medium', 2: 'Regular', 3: 'Neburyx Mono Symbols Medium 2.005', 4: 'Neburyx Mono Symbols Medium', 6: 'NeburyxMonoSymbols-Medium', 16: 'Neburyx Mono Symbols', 17: 'Medium' });
   });
 });

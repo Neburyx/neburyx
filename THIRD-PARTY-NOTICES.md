@@ -17,7 +17,17 @@ Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter). The li
 IBM Plex Mono, version 5.3.0 of the `@fontsource/ibm-plex-mono` package.
 Copyright 2017 IBM Corp. All rights reserved.
 
-All three are licensed under the SIL Open Font License, Version 1.1, given in full below. The `@fontsource` packaging is MIT licensed.
+A subset of IBM Plex Mono 2.5.0 (font version 2.005) holding only the symbols listed in
+`apps/web/src/fonts/plex-mono-symbols.txt`, in `apps/web/src/fonts/plex-mono-symbols-400.woff2` and `-500.woff2`. Made with
+fontTools 4.60.2 by `tools/fonts/subset-plex-mono-symbols.py` from `IBMPlexMono-Regular.ttf` and `IBMPlexMono-Medium.ttf` in
+`ibm-plex-mono/fonts/complete/ttf/` of the release
+archive `ibm-plex-mono.zip` (https://github.com/IBM/plex/releases/tag/%40ibm%2Fplex-mono%402.5.0; 6,940,652 bytes; sha256
+6d23f01257663d8cc49a0d64c22ced630b79e0e2a0ac08a0da86e9a38bbc481c), at weights 400 and 500.
+Copyright 2017 IBM Corp., with Reserved Font Name "Plex". The subset is a Modified Version under the licence, so it is
+renamed "Neburyx Mono Symbols" in its name tables and declared under that name; its copyright, trademark and licence records
+are kept. IBM Plex® is a trademark of IBM Corp, registered in many jurisdictions worldwide.
+
+All four are licensed under the SIL Open Font License, Version 1.1, given in full below. The `@fontsource` packaging is MIT licensed.
 
 ```
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

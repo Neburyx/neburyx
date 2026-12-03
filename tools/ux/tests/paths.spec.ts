@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { canvasOf, openOneEntity, screenOf } from './support/workspace.ts';
+import { drawnFonts } from './support/fonts.ts';
 
 const SOURCE = 'banking-demo';
 const TYPE = 'account';
@@ -87,6 +88,29 @@ test.describe('the Paths tool', () => {
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '3');
     await expect(panelOf(page).getByRole('button', { name: 'On canvas' })).toBeDisabled();
     await expect(panelOf(page).getByRole('button', { name: 'Evidence · AUTH-77102 ↗' }).first()).toBeVisible();
+  });
+
+  test('draws a step and its arrow in IBM Plex Mono, the arrow from the subset cut from it in the same weight, on every platform', async ({ page }) => {
+    await answerWith(page, pathsAnswer([['AC-1', 'AC-2']]));
+    await openPanel(page);
+    await chooseEnds(page);
+    await panelOf(page).getByRole('button', { name: 'Find paths' }).click();
+    const step = panelOf(page).locator('.paths-step').first();
+    await expect(step).toHaveText('AC-1 → AC-2');
+    await expect(step).toHaveCSS('font-weight', '400');
+    await expect(step).toHaveCSS('font-size', '12px');
+    // a face loads only once laying out the text asks for it, so the fonts are read until they settle
+    await expect.poll(() => drawnFonts(step)).toEqual([
+      { familyName: 'IBM Plex Mono', postScriptName: 'IBMPlexMono-Regular', isCustomFont: true, glyphCount: 10 },
+      { familyName: 'Neburyx Mono Symbols', postScriptName: 'NeburyxMonoSymbols-Regular', isCustomFont: true, glyphCount: 1 },
+    ]);
+    // monospace text set in Medium, as a search result's title is, takes the arrow from the Medium cut
+    await step.evaluate((element) => void (element.style.fontWeight = '500'));
+    await expect(step).toHaveCSS('font-weight', '500');
+    await expect.poll(() => drawnFonts(step)).toEqual([
+      { familyName: 'IBM Plex Mono Medium', postScriptName: 'IBMPlexMono-Medium', isCustomFont: true, glyphCount: 10 },
+      { familyName: 'Neburyx Mono Symbols Medium', postScriptName: 'NeburyxMonoSymbols-Medium', isCustomFont: true, glyphCount: 1 },
+    ]);
   });
 
   test('fits the chosen path in the part of the canvas the panel does not cover', async ({ page }) => {
