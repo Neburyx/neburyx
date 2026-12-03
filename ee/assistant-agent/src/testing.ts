@@ -47,3 +47,4 @@ export function recordMismatches(recorded: Readonly<Record<string, string>>, ins
     .map((name) => `${name}: recorded ${recorded[name] ?? 'nothing'}, installed ${installed[name] ?? 'nothing'}; run the guard's update mode so that the allowlist suite is run against the new version`);
 }
 export { resetTracingGuardForTest } from './tracing-guard.js';
+export { awaitAllCallbacks } from '@langchain/core/callbacks/promises';

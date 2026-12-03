@@ -217,30 +217,31 @@ describe('a route of a feature that is switched off', () => {
     expect(JSON.stringify(quiet)).not.toContain('description_withheld');
   });
 
-  it('keeps the assistant from tracing: a start with the tracing variables set warns by name, never by value, and the process has none left; the opt-in puts the operator\'s back; a value that is neither on nor off refuses the start', async () => {
-    const saved = { ...process.env };
-    const clearTracing = (): void => void Object.keys(process.env).filter((name) => /^(LANGSMITH|LANGCHAIN)_/u.test(name)).forEach((name) => delete process.env[name]);
+  it('keeps the assistant from tracing: a start with the tracing variables set warns by name, never by value, and the process shows none; the opt-in shows the operator\'s supported ones; a refused start or a value that is neither on nor off leaves it off', async () => {
+    const SECRET = 'SENTINEL-TRACING-KEY';
+    const variables = { LANGSMITH_TRACING: 'true', LANGSMITH_API_KEY: SECRET, LANGSMITH_ENDPOINT: 'https://tracing.example.test', LANGCHAIN_VERBOSE: 'true' };
+    const configure = (env: Record<string, string>, folder = ENV.NEBURYX_ASK_MAPPING_FOLDER) => counted({ ask: false, summary: false }).extension.configure?.({ preview: true }, { ...ENV, NEBURYX_ASK_MAPPING_FOLDER: folder, ...env }, CONTEXT);
     try {
-      clearTracing();
-      process.env['LANGSMITH_API_KEY'] = 'SENTINEL-TRACING-KEY';
-      const { extension } = counted({ ask: false, summary: false });
-      const off = await extension.configure?.({ preview: true }, ENV, CONTEXT);
+      Object.assign(process.env, variables);
+      const off = await configure({});
       expect(off).toMatchObject({ ok: true, warnings: [{ event: 'assistant.tracing_variables', message: expect.stringContaining('LANGSMITH_API_KEY') }] });
-      expect(JSON.stringify(off)).not.toContain('SENTINEL-TRACING-KEY');
+      expect(JSON.stringify(off)).not.toContain(SECRET);
       expect(process.env['LANGSMITH_API_KEY']).toBeUndefined();
-      const on = await counted({ ask: false, summary: false }).extension.configure?.({ preview: true }, { ...ENV, NEBURYX_ASSISTANT_TRACING: 'on' }, CONTEXT);
+      const on = await configure({ NEBURYX_ASSISTANT_TRACING: 'on' });
       expect(on).toMatchObject({ ok: true, warnings: [{ event: 'assistant.tracing_variables', message: expect.stringContaining('NEBURYX_ASSISTANT_TRACING is on') }] });
-      expect(JSON.stringify(on)).not.toContain('SENTINEL-TRACING-KEY');
-      expect(process.env['LANGSMITH_API_KEY']).toBe('SENTINEL-TRACING-KEY');
-      const refused = await counted({ ask: false, summary: false }).extension.configure?.({ preview: true }, { ...ENV, NEBURYX_ASSISTANT_TRACING: 'SENTINEL-VALUE' }, CONTEXT);
-      expect(refused).toEqual({ ok: false, problems: ['NEBURYX_ASSISTANT_TRACING must be on or off'] });
-      // back to off: the variables go again
-      await counted({ ask: false, summary: false }).extension.configure?.({ preview: true }, ENV, CONTEXT);
+      expect(JSON.stringify(on)).not.toContain(SECRET);
+      expect(JSON.stringify(on)).toContain('ignored (not supported): LANGCHAIN_VERBOSE');
+      expect(process.env['LANGSMITH_API_KEY']).toBe(SECRET);
+      expect(process.env['LANGCHAIN_VERBOSE']).toBeUndefined();
+      expect(await configure({ NEBURYX_ASSISTANT_TRACING: 'SENTINEL-VALUE' })).toEqual({ ok: false, problems: ['NEBURYX_ASSISTANT_TRACING must be on or off'] });
+      expect(process.env['LANGSMITH_API_KEY']).toBeUndefined();
+      await configure({ NEBURYX_ASSISTANT_TRACING: 'on' });
+      expect(process.env['LANGSMITH_API_KEY']).toBe(SECRET);
+      // a start the folder refuses (Ask on) leaves it off, whatever the earlier one set
+      expect((await counted({ summary: false, assistant: false }).extension.configure?.({ preview: true }, { ...ENV, NEBURYX_ASK_MAPPING_FOLDER: '/not/there', NEBURYX_ASSISTANT_TRACING: 'on' }, CONTEXT))?.ok).toBe(false);
       expect(process.env['LANGSMITH_API_KEY']).toBeUndefined();
     } finally {
       resetTracingGuardForTest();
-      clearTracing();
-      Object.assign(process.env, saved);
     }
   });
 

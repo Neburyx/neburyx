@@ -34,7 +34,7 @@ export async function createAnthropicChatModel(options: ChatModelOptions): Promi
     maxTokens,
     maxRetries: 0,
     anthropicApiUrl: options.baseUrl ?? ANTHROPIC_BASE_URL,
-    clientOptions: { timeout: timeoutMs },
+    clientOptions: { timeout: timeoutMs, logLevel: 'off', openTelemetry: false },
     invocationKwargs: { output_config: { effort } },
   });
   return auditChatModel(model, { ...options.hook, ...(configuration.cache.enabled ? { cache: { ttl: configuration.cache.ttl } } : {}) });
@@ -61,7 +61,7 @@ export function createOpenAiCompatibleChatModel(options: OpenAiCompatibleOptions
     maxTokens: options.limits.maxTokens,
     timeout: options.limits.timeoutMs,
     maxRetries: 0,
-    configuration: { baseURL: `${options.baseUrl.replace(/\/$/, '')}/v1` },
+    configuration: { baseURL: `${options.baseUrl.replace(/\/$/, '')}/v1`, logLevel: 'off' },
   });
   return auditChatModel(model, options.hook);
 }

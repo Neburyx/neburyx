@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repoRoot } from '../workspace.js';
 import { TRACING_GUARD_SCAN_ROOTS, checkTracingGuard } from './tracing-guard.js';
@@ -7,50 +6,85 @@ import type { SourceFile } from './tree.js';
 import { formatViolations } from './violations.js';
 
 const SRC = 'ee/assistant-agent/src';
-const loader: SourceFile = { path: `${SRC}/tracing-guard-load.ts`, text: "import { clearTracingVariables } from './tracing-guard.js';\nclearTracingVariables();" };
-const enforcing = (name: string, extra = ''): SourceFile => ({ path: `${SRC}/${name}`, text: `import './tracing-guard-load.js';\nimport { tool } from 'langchain';\n${extra}\nclearTracingVariables();` });
-const clean: SourceFile[] = [loader, enforcing('agent-run.ts'), enforcing('chat-model.ts'), { path: `${SRC}/types.ts`, text: "import type { BaseChatModel } from '@langchain/core/language_models/chat_models';" }];
-const reasons = (files: SourceFile[]) => checkTracingGuard(files).map((violation) => `${violation.file}: ${violation.reason}`);
+const file = (name: string, text: string): SourceFile => ({ path: `${SRC}/${name}`, text });
+const LOADER = file('tracing-guard-load.ts', "import { guardTracingEnvironment } from './tracing-guard.js';\nguardTracingEnvironment();");
+const TURN = "import './tracing-guard-load.js';\nimport { clearTracingVariables } from './tracing-guard.js';\nimport { tool } from 'langchain';\nexport const run = () => clearTracingVariables();";
+const CLEAN: readonly SourceFile[] = [LOADER, file('agent-run.ts', TURN), file('chat-model.ts', TURN), file('types.ts', "import type { BaseChatModel } from '@langchain/core/language_models/chat_models';\nexport type { Runnable } from '@langchain/core/runnables';")];
+const without = (name: string): SourceFile[] => CLEAN.filter((candidate) => candidate.path !== `${SRC}/${name}`);
+const reasons = (files: readonly SourceFile[]): string[] => checkTracingGuard(files).map((violation) => `${violation.file}:${violation.line} ${violation.reason}`);
 
 describe('the guard that keeps the assistant from tracing', () => {
-  it('passes when the loader comes first in every file that loads the stack, and a type-only import needs none', () => {
-    expect(checkTracingGuard(clean)).toEqual([]);
+  it('passes when the loader runs first, and type-only imports and re-exports need none', () => {
+    expect(checkTracingGuard(CLEAN)).toEqual([]);
   });
 
   it('fails when the loader is removed', () => {
-    expect(reasons(clean.filter((file) => file !== loader))).toEqual([expect.stringContaining('is missing')]);
+    expect(reasons(without('tracing-guard-load.ts'))[0]).toContain('is missing');
   });
 
-  it('fails when the loader no longer calls the guard', () => {
-    expect(reasons([{ ...loader, text: "import './tracing-guard.js';" }, ...clean.slice(1)])).toEqual([expect.stringContaining('must import the guard and call')]);
+  it.each([
+    ['a call that is only a comment', "import { guardTracingEnvironment } from './tracing-guard.js';\n// guardTracingEnvironment();"],
+    ['a call of a function of the same name that is not the guard\'s', "import { other } from './tracing-guard.js';\nconst guardTracingEnvironment = () => undefined;\nguardTracingEnvironment();"],
+    ['a call inside a function that is never run', "import { guardTracingEnvironment } from './tracing-guard.js';\nexport const later = () => guardTracingEnvironment();"],
+  ])('fails when the loader has %s', (_name, text) => {
+    expect(reasons([file('tracing-guard-load.ts', text), ...CLEAN.slice(1)])).toEqual([expect.stringContaining('must import guardTracingEnvironment')]);
   });
 
-  it('fails when a file that loads the stack does not begin with the loader, whether it has none or puts it second', () => {
-    const none: SourceFile = { path: `${SRC}/new.ts`, text: "import { ChatAnthropic } from '@langchain/anthropic';" };
-    const second: SourceFile = { path: `${SRC}/second.ts`, text: "import { tool } from 'langchain';\nimport './tracing-guard-load.js';" };
-    expect(checkTracingGuard([...clean, none, second]).map((violation) => violation.file)).toEqual([none.path, second.path]);
+  it('fails when the loader loads the stack before the guard runs, or anything but the guard', () => {
+    const text = "import { tool } from 'langchain';\nimport { guardTracingEnvironment } from './tracing-guard.js';\nguardTracingEnvironment();";
+    expect(reasons([file('tracing-guard-load.ts', text), ...CLEAN.slice(1)])).toEqual([expect.stringContaining('loads only the guard')]);
   });
 
-  it('fails on a re-export of the stack that has no loader before it', () => {
-    expect(checkTracingGuard([...clean, { path: `${SRC}/testing.ts`, text: "export { fakeModel } from '@langchain/core/testing';" }]).map((violation) => violation.file)).toEqual([`${SRC}/testing.ts`]);
+  it('fails when a file that loads the stack has no loader import, or puts it after the stack, or imports another file of that name', () => {
+    const none = file('none.ts', "import { ChatAnthropic } from '@langchain/anthropic';");
+    const second = file('second.ts', "import { tool } from 'langchain';\nimport './tracing-guard-load.js';");
+    const other = file('nested/deep.ts', "import '../tracing-guard-load.js';\nimport { tool } from 'langchain';");
+    const wrong = file('nested/wrong.ts', "import './tracing-guard-load.js';\nimport { tool } from 'langchain';");
+    expect(checkTracingGuard([...CLEAN, none, second, other, wrong]).map((violation) => violation.file)).toEqual([none.path, second.path, wrong.path]);
   });
 
-  it('fails on a dynamic import or a require of the stack, which no order guards', () => {
-    const dynamic: SourceFile = { path: `${SRC}/late.ts`, text: "import './tracing-guard-load.js';\nconst agents = await import('deepagents');" };
-    expect(reasons([...clean, dynamic])).toEqual([expect.stringContaining('only by a static import')]);
+  it.each([
+    ['a re-export', "export { fakeModel } from '@langchain/core/testing';"],
+    ['a bare import', "import 'deepagents';"],
+    ['langsmith itself', "import { Client } from 'langsmith/client';"],
+    ['a sub-path of a LangChain package', "import { x } from 'langchain/agents';"],
+    ['an import = require', "import x = require('langchain');"],
+  ])('fails on %s with no loader before it', (_name, text) => {
+    expect(checkTracingGuard([...CLEAN, file('late.ts', text)])).toHaveLength(1);
   });
 
-  it('fails when the file that runs a turn or builds a model stops calling the guard', () => {
-    expect(reasons([loader, { path: `${SRC}/agent-run.ts`, text: "import './tracing-guard-load.js';\nimport { tool } from 'langchain';" }, clean[2] as SourceFile])).toEqual([`${SRC}/agent-run.ts: must call clearTracingVariables() when a turn or a model is started`]);
+  it.each([
+    ['a dynamic import', "import './tracing-guard-load.js';\nconst agents = await import('deepagents');"],
+    ['a require', "import './tracing-guard-load.js';\nconst agents = require('langchain');"],
+  ])('fails on %s of the stack, which no order guards', (_name, text) => {
+    expect(reasons([...CLEAN, file('late.ts', text)])).toEqual([expect.stringContaining('only by a static import')]);
+  });
+
+  it('fails on a load whose module is computed', () => {
+    expect(reasons([...CLEAN, file('computed.ts', "const name = 'lang' + 'chain';\nawait import(name);")])).toEqual([expect.stringContaining('computed')]);
+  });
+
+  it('does not take another package for the stack', () => {
+    expect(checkTracingGuard([...CLEAN, file('other.ts', "import { x } from 'langchain-other';\nimport { y } from 'langsmith-fake';")])).toEqual([]);
+  });
+
+  it('fails when a file that starts a turn or a model no longer calls the guard, or only names it', () => {
+    const named = file('agent-run.ts', "import './tracing-guard-load.js';\nimport { clearTracingVariables } from './tracing-guard.js';\nimport { tool } from 'langchain';\nexport const names = [clearTracingVariables];");
+    expect(reasons([...without('agent-run.ts'), named])).toEqual([`${SRC}/agent-run.ts:1 must import clearTracingVariables from the guard and call it when a turn or a model is started`]);
+    expect(reasons(without('agent-run.ts'))[0]).toContain('is missing');
+  });
+
+  it('fails on a load of the stack outside the package, in the API or an extension', () => {
+    expect(checkTracingGuard([...CLEAN, { path: 'services/api/src/x.ts', text: "import { tool } from 'langchain';" }, { path: 'ee/ask/src/y.ts', text: "const m = await import('@langchain/core/runnables');" }]).map((violation) => violation.file)).toEqual(['services/api/src/x.ts', 'ee/ask/src/y.ts']);
   });
 
   it('skips test files and test stand-ins', () => {
-    expect(checkTracingGuard([...clean, { path: `${SRC}/x.test.ts`, text: "import { tool } from 'langchain';" }, { path: `${SRC}/testing/y.ts`, text: "import { tool } from 'langchain';" }])).toEqual([]);
+    expect(checkTracingGuard([...CLEAN, file('x.test.ts', "import { tool } from 'langchain';"), file('testing/y.ts', "import { tool } from 'langchain';")])).toEqual([]);
   });
 
   it('passes on the real tree', () => {
-    const real = loadTree(join(repoRoot), { include: TRACING_GUARD_SCAN_ROOTS });
-    expect(real.map((file) => file.path)).toContain(`${SRC}/tracing-guard-load.ts`);
+    const real = loadTree(repoRoot, { include: TRACING_GUARD_SCAN_ROOTS });
+    expect(real.map((candidate) => candidate.path)).toContain(`${SRC}/tracing-guard-load.ts`);
     expect(formatViolations(checkTracingGuard(real))).toBe('');
   }, 30_000);
 });

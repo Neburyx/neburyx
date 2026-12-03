@@ -1,50 +1,120 @@
-import { readImports } from './imports.js';
-import { isInside } from './resolve.js';
+import ts from 'typescript';
+import { scriptKindOf } from './imports.js';
+import { isFileModule, isInside, resolveRelative } from './resolve.js';
 import type { SourceFile } from './tree.js';
 import type { Violation } from './violations.js';
 
-export const TRACING_GUARD_SCAN_ROOTS: readonly string[] = ['ee'];
+export const TRACING_GUARD_SCAN_ROOTS: readonly string[] = ['ee', 'services', 'packages'];
 
-const PACKAGE = 'ee/assistant-agent';
-const LOAD_FILE = `${PACKAGE}/src/tracing-guard-load.ts`;
-const LOAD_SPECIFIER = './tracing-guard-load.js';
-/** The files that run an agent or build a model call the guard again at each use, which catches a variable set after the load. */
-const ENFORCING_FILES = [`${PACKAGE}/src/agent-run.ts`, `${PACKAGE}/src/chat-model.ts`];
-const CALL = /\bclearTracingVariables\s*\(/u;
-const TRACING_STACK = /^(?:langchain|deepagents|@langchain\/)/u;
+const PACKAGE = 'ee/assistant-agent/src';
+const LOADER = `${PACKAGE}/tracing-guard-load`;
+const GUARD = `${PACKAGE}/tracing-guard`;
+const LOADER_CALL = 'guardTracingEnvironment';
+const TURN_CALL = 'clearTracingVariables';
+const TURN_FILES = [`${PACKAGE}/agent-run.ts`, `${PACKAGE}/chat-model.ts`];
+const STACK = /^(?:(?:langchain|deepagents|langsmith)(?:\/|$)|@langchain\/)/u;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
 
-const isProduction = (path: string): boolean => !TEST_FILE.test(path) && !path.split('/').includes('testing');
+const isProduction = (path: string): boolean => !TEST_FILE.test(path) && !path.split('/').includes('testing') && !path.endsWith('.d.ts');
+const isStack = (specifier: string): boolean => STACK.test(specifier);
+
+interface Load {
+  readonly specifier: string;
+  readonly line: number;
+  /** A static import or re-export, which runs in the order written; a dynamic load, or a computed one (specifier undefined), runs when it is reached. */
+  readonly kind: 'static' | 'dynamic' | 'computed';
+}
+
+const literal = (node: ts.Node | undefined): string | undefined => (node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : undefined);
+
+/** What a file loads at run time: type-only imports and re-exports load nothing. */
+function loadsOf(file: ts.SourceFile): Load[] {
+  const loads: Load[] = [];
+  const at = (node: ts.Node): number => file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly !== true) loads.push({ specifier: literal(node.moduleSpecifier) ?? '', line: at(node), kind: 'static' });
+    else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined && !node.isTypeOnly) loads.push({ specifier: literal(node.moduleSpecifier) ?? '', line: at(node), kind: 'static' });
+    else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) loads.push({ specifier: literal(node.moduleReference.expression) ?? '', line: at(node), kind: 'static' });
+    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
+      const specifier = literal(node.arguments[0]);
+      loads.push({ specifier: specifier ?? '', line: at(node), kind: specifier === undefined ? 'computed' : 'dynamic' });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return loads;
+}
+
+/** The identifiers a file imports from the guard module, by local name. */
+function guardBindings(file: ts.SourceFile, path: string): Set<string> {
+  const names = new Set<string>();
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly === true) continue;
+    const resolved = resolveRelative(path, literal(statement.moduleSpecifier) ?? '');
+    const bindings = statement.importClause?.namedBindings;
+    if (resolved === undefined || !isFileModule(resolved, GUARD) || bindings === undefined || !ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) if (!element.isTypeOnly && (element.propertyName ?? element.name).text === element.name.text) names.add(element.name.text);
+  }
+  return names;
+}
+
+const callsOf = (file: ts.SourceFile, names: ReadonlySet<string>, wanted: string, topLevelOnly: boolean): boolean => {
+  if (!names.has(wanted)) return false;
+  const isCall = (node: ts.Node): boolean => ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === wanted;
+  if (topLevelOnly) return file.statements.some((statement) => ts.isExpressionStatement(statement) && isCall(statement.expression));
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (isCall(node)) found = true;
+    else ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+};
 
 /**
- * The guard that keeps the assistant's tracing stack from sending traces unless the operator opts in: a file of `ee/assistant-agent` that loads `langchain`, `deepagents` or a `@langchain/*` package must import the
- * loader of the guard first, the loader must call the guard, the files that run a turn must call it at each use, and no file may load the stack by `import()` or `require` (a load that order cannot guard). Removing the
- * loader, moving its import below the stack's, or loading the stack another way fails here.
+ * What keeps the assistant from sending traces: the files of `ee/assistant-agent` that load the LangChain stack (or `langsmith`) begin with the import of the loader, the loader runs the guard first and loads nothing else,
+ * the files that start a turn or a model call the guard again, and nothing outside that package, and no `import()` or `require` anywhere, loads the stack.
  */
-export function checkTracingGuard(files: readonly SourceFile[], read: typeof readImports = readImports): Violation[] {
+export function checkTracingGuard(files: readonly SourceFile[]): Violation[] {
   const violations: Violation[] = [];
   const fail = (file: string, line: number, specifier: string, reason: string): void => void violations.push({ rule: 'tracing-guard', file, line, specifier, reason });
-  const inPackage = files.filter((file) => isInside(file.path, `${PACKAGE}/src`) && isProduction(file.path));
-  const load = inPackage.find((file) => file.path === LOAD_FILE);
-  if (load === undefined) fail(LOAD_FILE, 1, LOAD_SPECIFIER, 'the module that clears the tracing variables before the stack is loaded is missing');
+  const production = files.filter((file) => isProduction(file.path));
+  const parsed = new Map(production.map((file) => [file.path, ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true, scriptKindOf(file.path))]));
+  const isLoader = (path: string, specifier: string): boolean => {
+    const resolved = resolveRelative(path, specifier);
+    return resolved !== undefined && isFileModule(resolved, LOADER);
+  };
+
+  const loader = production.find((file) => file.path.replace(/\.[cm]?[jt]sx?$/u, '') === LOADER);
+  const loaderAst = loader === undefined ? undefined : parsed.get(loader.path);
+  if (loader === undefined || loaderAst === undefined) fail(`${LOADER}.ts`, 1, LOADER_CALL, 'the module that clears the tracing variables before the stack is loaded is missing');
   else {
-    const guardImported = read(load.path, load.text).some((ref) => ref.specifier === './tracing-guard.js');
-    if (!guardImported || !CALL.test(load.text)) fail(load.path, 1, './tracing-guard.js', 'the loader must import the guard and call clearTracingVariables()');
-  }
-  for (const path of ENFORCING_FILES) {
-    const file = inPackage.find((candidate) => candidate.path === path);
-    if (file === undefined || !CALL.test(file.text)) fail(path, 1, 'clearTracingVariables', 'must call clearTracingVariables() when a turn or a model is started');
-  }
-  for (const file of inPackage) {
-    if (file.path === LOAD_FILE) continue;
-    const refs = [...read(file.path, file.text)].sort((a, b) => a.line - b.line);
-    for (const ref of refs.filter((candidate) => TRACING_STACK.test(candidate.specifier) && (candidate.form === 'dynamic' || candidate.form === 'require'))) {
-      fail(file.path, ref.line, ref.specifier, 'the tracing stack is loaded only by a static import that follows the guard\'s loader');
+    if (!callsOf(loaderAst, guardBindings(loaderAst, loader.path), LOADER_CALL, true)) fail(loader.path, 1, LOADER_CALL, `the loader must import ${LOADER_CALL} from the guard and call it at the top of the module`);
+    for (const load of loadsOf(loaderAst)) {
+      const resolved = resolveRelative(loader.path, load.specifier);
+      if (resolved === undefined || !isFileModule(resolved, GUARD)) fail(loader.path, load.line, load.specifier, 'the loader loads only the guard, so that nothing of the stack runs before it');
     }
-    const loading = refs.filter((ref) => ref.form !== 'type' && ref.form !== 'dynamic' && ref.form !== 'require');
-    const stack = loading.find((ref) => TRACING_STACK.test(ref.specifier));
-    if (stack === undefined) continue;
-    if (loading[0]?.specifier !== LOAD_SPECIFIER) fail(file.path, stack.line, stack.specifier, `loads the tracing stack, so its first import must be '${LOAD_SPECIFIER}', which clears the tracing variables`);
   }
+
+  for (const file of production) {
+    const ast = parsed.get(file.path);
+    if (ast === undefined || file === loader) continue;
+    const loads = loadsOf(ast);
+    const inPackage = isInside(file.path, PACKAGE);
+    for (const load of loads) {
+      if (load.kind === 'computed' && inPackage) fail(file.path, load.line, '(computed)', 'a load whose module is computed cannot be checked, so the package makes none');
+      if (!isStack(load.specifier)) continue;
+      if (!inPackage) fail(file.path, load.line, load.specifier, 'only the assistant agent package loads the tracing stack, behind its guard');
+      else if (load.kind === 'dynamic') fail(file.path, load.line, load.specifier, 'the tracing stack is loaded only by a static import that follows the loader');
+    }
+    if (!inPackage) continue;
+    const staticLoads = loads.filter((load) => load.kind === 'static');
+    const stack = staticLoads.find((load) => isStack(load.specifier));
+    if (stack !== undefined && !(staticLoads[0] !== undefined && isLoader(file.path, staticLoads[0].specifier))) {
+      fail(file.path, stack.line, stack.specifier, 'loads the tracing stack, so its first import must be the loader of the guard, which clears the tracing variables');
+    }
+    if (TURN_FILES.includes(file.path) && !callsOf(ast, guardBindings(ast, file.path), TURN_CALL, false)) fail(file.path, 1, TURN_CALL, `must import ${TURN_CALL} from the guard and call it when a turn or a model is started`);
+  }
+  for (const path of TURN_FILES) if (!production.some((file) => file.path === path)) fail(path, 1, TURN_CALL, 'the file that starts a turn or a model is missing, so the check cannot hold');
   return violations;
 }

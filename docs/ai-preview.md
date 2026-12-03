@@ -309,13 +309,26 @@ The turn stops at a limit: model calls (`NEBURYX_ASSISTANT_MAX_CALLS`, 7 by defa
 
 ### Traces stay off
 
-The assistant runs on LangChain, which can send a trace of every run (the question, the data of the case that was read, the model's replies) to a tracing service when its own environment variables ask for it. The assistant never does that on its own. Before the LangChain packages are loaded, the product takes every variable that begins with `LANGSMITH_` or `LANGCHAIN_` (for example `LANGSMITH_TRACING`, `LANGCHAIN_TRACING_V2`, `LANGSMITH_API_KEY`, `LANGCHAIN_API_KEY`, `LANGCHAIN_ENDPOINT` and `LANGCHAIN_PROJECT`) out of the environment of the API process, and it takes them out again at each turn, so that a variable set after the start is not used either. Your other programs keep their environment: only the API process is changed.
+The assistant runs on LangChain, which can send a trace of every run (the question, the data of the case that was read, the model's replies) to a tracing service when its own environment variables ask for it. The assistant never does that on its own. When the API process starts, before the LangChain packages are loaded, every variable that begins with `LANGSMITH_` or `LANGCHAIN_` is taken out of the environment of the API process, and the process then ignores any such variable set later. Your other programs keep their environment: only the API process is changed, and a program it starts does not inherit these variables.
 
-The variables are cleared and the start goes on: they are often set for other programs in the same shell or runner, and the product has no use for them. At start the log gets one warning, `assistant.tracing_variables`, that names the variables it found, such as `LANGSMITH_API_KEY`, and never their values.
+They are cleared and the start goes on, since they are often set for other programs in the same shell or runner. When the assistant is on, the log gets one warning at start, `assistant.tracing_variables`, that names the variables it found (for example `LANGSMITH_API_KEY`) and never their values.
 
-To send traces on purpose, set both of these in the environment of the API process: `NEBURYX_ASSISTANT_TRACING=on`, and the `LANGSMITH_*` variables of your tracing account (`LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY` and, if you use one, `LANGSMITH_ENDPOINT` and `LANGSMITH_PROJECT`). The product then leaves your variables in place, and the warning says that tracing is on and names the variables. With the setting on and no variable of yours, nothing is sent. Any other value of `NEBURYX_ASSISTANT_TRACING` than `on` or `off` stops the start and names the variable, never the value.
+To send traces on purpose, set `NEBURYX_ASSISTANT_TRACING=on` and these variables in the environment of the API process:
 
-Tracing sends the text of questions and of the case data the assistant reads to the service you name, outside your deployment and outside the masking and the audit of this product. Turn it on only for a service you are allowed to give that data to. Ask and the case summary do not use LangChain and send no traces. The setting is read only when the assistant is on.
+| Variable | |
+|---|---|
+| `LANGSMITH_TRACING` | `true` |
+| `LANGSMITH_API_KEY` | the key of your tracing account |
+| `LANGSMITH_ENDPOINT` | the address of the tracing service; required, so that no address or key from a file in the home folder is used |
+| `LANGSMITH_PROJECT` | optional |
+
+Only these four are passed on. Any other `LANGSMITH_*` or `LANGCHAIN_*` variable (the older `LANGCHAIN_TRACING_V2` and `LANGCHAIN_API_KEY` names, extra endpoints, verbose logging of run contents, OpenTelemetry export) stays out even then, and the warning names it as ignored. With the setting on but a required variable missing, the warning names what is missing and nothing is sent.
+
+`NEBURYX_ASSISTANT_TRACING` is `on` or `off`; empty or unset means `off`, and any other value stops the start and names the variable, never the value. The setting is read when the assistant is on, and takes effect at start: restart the API to change it. A start that is refused leaves tracing off.
+
+In Docker Compose, put `NEBURYX_ASSISTANT_TRACING` and the `LANGSMITH_*` variables in `source.env`, like the provider key (see [The key file](#the-key-file)), not in `.env`, which the compose file does not pass to the `api` service. `pnpm dev` and `pnpm dev:enterprise` do not pass them on: tracing is not available there.
+
+Tracing sends the text of questions and of the case data the assistant reads to the service you name. That export happens outside the gate, the masking and the audit of this product: a source read still passes through the gate, but the trace that carries its result is not an audited event. Turn it on only for a service you are allowed to give that data to. Ask and the case summary do not use LangChain and send no traces.
 
 ### The tools of your own data
 

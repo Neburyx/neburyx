@@ -245,6 +245,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     caseSummarizer,
     async configure(_settings, env, context) {
       environment = env;
+      // a refused start, or one with the assistant off, leaves tracing off whatever an earlier configuration set
+      applyTracingSetting(false);
       if (context.features !== undefined) features = featureSwitches(context.features);
       const askConfigured = features.ask ? await configureAsk(env) : undefined;
       const providerConfigured = askConfigured ?? (features.summary || features.assistant ? await configureProvider(env) : undefined);
@@ -259,10 +261,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       const overviewPrompt = features.assistant ? await loadOverviewInstructions({ env, ...(options.shippedAssistantDirectory === undefined ? {} : { shippedDirectory: options.shippedAssistantDirectory }) }) : undefined;
       const assistantProblems = [...(assistant?.ok === false ? assistant.problems : []), ...(assistantPrompt?.ok === false ? assistantPrompt.problems : []), ...(viewPrompt?.ok === false ? viewPrompt.problems : []), ...(overviewPrompt?.ok === false ? overviewPrompt.problems : [])];
       if (assistantProblems.length > 0) return { ok: false, problems: assistantProblems };
-      // the tracing stack of the assistant is kept off unless the operator opts in here; the names found are reported, never the values
       const tracingOptIn = features.assistant ? readTracingOptIn(env) : undefined;
       if (tracingOptIn?.ok === false) return { ok: false, problems: [tracingOptIn.problem] };
-      const tracingNote = tracingOptIn === undefined ? undefined : tracingNotice(applyTracingSetting(tracingOptIn.optIn));
       if (providerConfigured === undefined) return { ok: true };
       configuration = askConfigured?.configuration;
       provider = providerConfigured.configuration;
@@ -274,7 +274,6 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       };
       let loadedFolder: AskFolder | undefined;
       const warnings: ConfigureWarning[] = [];
-      if (tracingNote !== undefined) warnings.push({ event: 'assistant.tracing_variables', message: tracingNote });
       // the assistant's `ask` route reads the folder of intents when there is one; with Ask off the folder is optional
       const folderChoice = askConfigured?.configuration === undefined ? (features.assistant ? optionalFolderChoice(env) : undefined) : { folder: askConfigured.configuration.mappingFolder, problems: [] };
       if (folderChoice !== undefined && folderChoice.problems.length > 0) return refuse(folderChoice.problems);
@@ -309,6 +308,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       instructions = readInstructions;
       summarySettings = readSettings;
       tokenKeys = readKeys;
+      const tracingNote = tracingOptIn === undefined ? undefined : tracingNotice(applyTracingSetting(tracingOptIn.optIn));
+      if (tracingNote !== undefined) warnings.push({ event: 'assistant.tracing_variables', message: tracingNote });
       return warnings.length === 0 ? providerConfigured.outcome : { ok: true, warnings };
     },
     auditSink: auditOf,

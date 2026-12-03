@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { createCallRecorder, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import type { AuditEvent, AuditSink } from '@neburyx/contracts';
@@ -84,5 +84,20 @@ describe('the chat models', () => {
     expect(JSON.stringify(seen[0]?.body)).toContain('111');
     expect(JSON.stringify(seen[0]?.body)).not.toContain('cache_control');
     expect(events).toHaveLength(1);
+  });
+
+  it('writes no debug log, though the SDKs are told to log (their environment variables)', async () => {
+    const written = ['debug', 'info', 'log', 'warn', 'error'].map((level) => vi.spyOn(console, level as 'log').mockImplementation(() => undefined));
+    vi.stubEnv('ANTHROPIC_LOG', 'debug');
+    vi.stubEnv('OPENAI_LOG', 'debug');
+    try {
+      const anthropic = await createAnthropicChatModel({ configuration: configuration(false), env: { THE_KEY: 'k-1' }, baseUrl, hook: hookOf([]) });
+      await anthropic?.invoke([new HumanMessage('SENTINEL-QUESTION')]);
+      await createOpenAiCompatibleChatModel({ model: 'local-model', baseUrl, limits: { timeoutMs: 5000, maxTokens: 50 }, hook: hookOf([]) }).invoke([new HumanMessage('SENTINEL-QUESTION')]);
+      expect(written.flatMap((spy) => spy.mock.calls)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
   });
 });
