@@ -1147,9 +1147,12 @@
 }
 
 .library-actions .pattern-row-menu > button.secondary {
-  /* the dots stand 8 px after Run, as the frame draws them; the button keeps its whole box, drawn after the dots */
-  padding: 0 calc(var(--space-16) * 2) 0 0;
-  margin-left: calc(var(--border-width) * -1);
+  /* the dots stand 8 px after Run, as the frame draws them, centred in a square box that starts at Run's edge */
+  justify-content: center;
+  width: var(--library-menu-size);
+  height: var(--library-menu-size);
+  padding: 0;
+  margin-left: calc(var(--library-menu-size) / -2 + var(--space-8));
 }
 
 .library-actions .pattern-row-menu > button.secondary:not(:hover, [aria-expanded='true']) {
