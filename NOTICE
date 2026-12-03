@@ -3,4 +3,6 @@ Copyright 2026 Shashank Shukla
 
 This product includes software developed by the Neburyx authors.
 
-Third-party material bundled in the web app is listed in THIRD-PARTY-NOTICES.md.
+This product includes the Neburyx Kit libraries, developed by the Neburyx Kit authors and vendored in vendor/neburyx-kit/.
+
+Third-party material bundled in the web app, and the libraries and packages the server carries, are listed in THIRD-PARTY-NOTICES.md.

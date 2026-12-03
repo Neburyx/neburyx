@@ -102,6 +102,12 @@ describe('dependency versions', () => {
     ]);
   });
 
+  it('allows a vendored library tarball and no other file path', () => {
+    const tarball = 'file:../../vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz';
+    expect(rangeViolations({ name: 'x', dependencies: { '@neburyx-kit/evals': tarball } })).toEqual([]);
+    expect(rangeViolations({ name: 'x', dependencies: { a: 'file:../other/a.tgz', b: 'file:../../vendor/other/b.tgz', c: 'file:../../vendor/neburyx-kit/x.tgz' } })).toHaveLength(3);
+  });
+
   it('allows a workspace link and an exact version', () => {
     expect(
       rangeViolations({ name: 'x', dependencies: { '@neburyx/contracts': 'workspace:*', yaml: '2.9.1' } }),

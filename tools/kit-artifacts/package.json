@@ -1,0 +1,23 @@
+{
+  "name": "@neburyx/kit-artifacts",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@neburyx-kit/contracts": "file:../../vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz",
+    "@neburyx-kit/llm-runtime": "file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz",
+    "@neburyx-kit/llm-providers": "file:../../vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz",
+    "@neburyx-kit/grounded-answers": "file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz",
+    "@neburyx-kit/agent-kit": "file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz",
+    "@neburyx-kit/evals": "file:../../vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz"
+  },
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3",
+    "vitest": "5.0.5"
+  }
+}

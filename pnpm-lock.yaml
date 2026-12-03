@@ -162,6 +162,16 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz
+  '@neburyx-kit/llm-runtime': file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz
+  '@neburyx-kit/llm-providers': file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz
+  '@neburyx-kit/grounded-answers': file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz
+  '@neburyx-kit/agent-kit': file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz
+  '@neburyx-kit/evals': file:vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz
+  '@neburyx-kit/graph-analysis': file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.0.tgz
+  '@neburyx-kit/screening': file:vendor/neburyx-kit/neburyx-kit-screening-0.1.0.tgz
+
 importers:
 
   .:
@@ -644,6 +654,37 @@ importers:
         specifier: 5.0.5
         version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3)(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  tools/kit-artifacts:
+    dependencies:
+      '@neburyx-kit/agent-kit':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@neburyx-kit/contracts':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)
+      '@neburyx-kit/evals':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz(ajv@8.20.0)
+      '@neburyx-kit/grounded-answers':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz(ajv@8.20.0)
+      '@neburyx-kit/llm-providers':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(undici@8.12.3)(zod@4.6.7)
+      '@neburyx-kit/llm-runtime':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(jsdom@30.1.3)(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))
+
   tools/release-checks:
     dependencies:
       '@neburyx/test-neo4j':
@@ -1083,6 +1124,48 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
+
+  '@neburyx-kit/agent-kit@file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz':
+    resolution: {integrity: sha512-0gDLwcKgwnLZsnQJgaDvk0TZ6LYh1HNnVnO6J18HCaj7gFU4qd380Aq02QYwKuM3xNLQY8kJys9vEVYTPepmRA==, tarball: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz}
+    version: 0.1.0
+
+  '@neburyx-kit/contracts@file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz':
+    resolution: {integrity: sha512-gLYEAr/AkdzFv0x49U3Xzmb/BOGdX7BY8KxOa0vKSL/t2lNBZ5Y6zlLt7grePsivBOEtyZ+ZXZwhIWyWKLIbNg==, tarball: file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz}
+    version: 0.1.0
+    peerDependencies:
+      ajv: 8.20.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
+
+  '@neburyx-kit/evals@file:vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz':
+    resolution: {integrity: sha512-RISUqm6T/taFQOWEccqyd33fokh8tQkLwmShpxjw8KMC/+6cAQeZRDDwyTw+qQpsgacF6xx7eBK5tXRKFo1YEg==, tarball: file:vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz}
+    version: 0.1.0
+    peerDependencies:
+      ajv: 8.20.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
+
+  '@neburyx-kit/graph-analysis@file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.0.tgz':
+    resolution: {integrity: sha512-APiVAo+wzBzPwLlwjckyspGEPcS7FfjwM6Rj/SEWAgXbOveQZ6n8OKX1bSx4riyXSgUB0kDXJKLBbXILM/lUBQ==, tarball: file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.0.tgz}
+    version: 0.1.0
+
+  '@neburyx-kit/grounded-answers@file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz':
+    resolution: {integrity: sha512-Z8MTuj+/2m89p2eMef/6Ua2odpSN2C8plpeQol0WrESdvkYDS6ojLzC7VNs8q7DyscuZGhGrEXBIRZOIri2AxA==, tarball: file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz}
+    version: 0.1.0
+
+  '@neburyx-kit/llm-providers@file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz':
+    resolution: {integrity: sha512-H69c+5u5Us6RI00bIgvl4kNfjCnzwZ6DO+db2VxNqcJzo0ipZIRwliwnFtyGz84JKjQzdSbJtf/KwTx6UZPJNQ==, tarball: file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz}
+    version: 0.1.0
+
+  '@neburyx-kit/llm-runtime@file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz':
+    resolution: {integrity: sha512-+h0pVpxcglJK07HHFpHCryq78QnybC+MlWcSSB/vZtutzqEb00XpJxD13JQdnccWq32v8YyCwKih+ntix/Jylw==, tarball: file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz}
+    version: 0.1.0
+
+  '@neburyx-kit/screening@file:vendor/neburyx-kit/neburyx-kit-screening-0.1.0.tgz':
+    resolution: {integrity: sha512-apa1JM+bIpFQFg5NrIl59DSmoEUhzVgR0AK98z8HraiGTnKOM9IZ9RGJRsIG4oJElUzRVF4rGOICzVOzK2Ad4Q==, tarball: file:vendor/neburyx-kit/neburyx-kit-screening-0.1.0.tgz}
+    version: 0.1.0
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
@@ -2224,6 +2307,16 @@ packages:
     engines: {node: '>=22.18.0'}
     hasBin: true
 
+  graphology-communities-louvain@2.0.2:
+    resolution: {integrity: sha512-zt+2hHVPYxjEquyecxWXoUoIuN/UvYzsvI7boDdMNz0rRvpESQ7+e+Ejv6wK7AThycbZXuQ6DkG8NPMCq6XwoA==}
+    peerDependencies:
+      graphology-types: '>=0.19.0'
+
+  graphology-indices@0.17.1:
+    resolution: {integrity: sha512-ZY5zVyAVPJh/x+Topc+lcW+z2HHPn4YjhPS/orydotmmIhQ4dA13lK4KAD2RfPdsU8Z3HGwWQaBthQkJaTAF6w==}
+    peerDependencies:
+      graphology-types: '>=0.20.0'
+
   graphology-layout-forceatlas2@0.10.1:
     resolution: {integrity: sha512-ogzBeF1FvWzjkikrIFwxhlZXvD2+wlY54lqhsrWprcdPjopM2J9HoMweUmIgwaTvY4bUYVimpSsOdvDv1gPRFQ==}
     peerDependencies:
@@ -2573,6 +2666,9 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
+  mnemonist@0.39.8:
+    resolution: {integrity: sha512-vyWo2K3fjrUw8YeeZ1zF0fy6Mu59RHokURlld8ymdUPjMlD9EC9ov1/YPqTgqRvUN9nTr3Gqfz29LYAmu0PHPQ==}
+
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
 
@@ -2604,6 +2700,9 @@ packages:
   normalize-path@3.0.0:
     resolution: {integrity: sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==}
     engines: {node: '>=0.10.0'}
+
+  obliterator@2.0.5:
+    resolution: {integrity: sha512-42CPE9AhahZRsMNslczq0ctAEtqk8Eka26QofnqC346BZdHDySk3LWka23LI7ULIw11NmltpiLagIq8gBozxTw==}
 
   obug@3.0.0:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
@@ -2691,6 +2790,9 @@ packages:
 
   package-manager-detector@1.9.0:
     resolution: {integrity: sha512-zAMfbta9nPA8AKkA4WdmNAT8R8s6Dk0/xwPsqNnRidMFcLo1YkLuPDTgs2f64XdzS8vbLNnoJ+uUIkgbz7oRHA==}
+
+  pandemonium@2.4.1:
+    resolution: {integrity: sha512-wRqjisUyiUfXowgm7MFH2rwJzKIr20rca5FsHXCMNm1W5YPP1hCtrZfgmQ62kP7OZ7Xt+cR858aB28lu5NX55g==}
 
   parent-module@1.0.1:
     resolution: {integrity: sha512-GQ2EWRpQV8/o+Aw8YqtfZZPfNRWZYkbidE9k5rpl/hC3vtHHBfGm2Ifi6qWV+coDGkrUKZAxE3Lot5kcsRlh+g==}
@@ -3108,6 +3210,7 @@ packages:
 
   tldts-core@7.4.20:
     resolution: {integrity: sha512-C630TWXZCZmLq0F2bW4QqwnaaxCQ/svpAqvJwnC4JvgEM5ohhBnGsEzTLSOXcN+xjz+kEaHS5uoWIw2klnqd0A==}
+    deprecated: Partial release, see https://github.com/remusao/tldts/issues/2735. Use >=7.4.22.
 
   tldts@7.4.19:
     resolution: {integrity: sha512-48dH6aSpQnpbzDUc4vIQZ1VjB8tkK+e8c1yx05/SZK+rkssgjEOlxDd/yU8/a4vGYQ9vRgJr9dwMq9TJ0b3X2Q==}
@@ -3679,6 +3782,101 @@ snapshots:
       '@emnapi/runtime': 1.11.2
       '@tybys/wasm-util': 0.10.4
     optional: true
+
+  '@neburyx-kit/agent-kit@file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@langchain/core': 1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))
+      '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)
+      '@neburyx-kit/graph-analysis': file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.0.tgz(ajv@8.20.0)
+      '@neburyx-kit/llm-runtime': file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))
+      '@neburyx-kit/screening': file:vendor/neburyx-kit/neburyx-kit-screening-0.1.0.tgz(ajv@8.20.0)
+      deepagents: 1.17.0(a8eb16f64a9db6160ca796a6ac153a87)
+      langchain: 1.6.7(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@langchain/anthropic'
+      - '@langchain/langgraph'
+      - '@langchain/langgraph-checkpoint'
+      - '@langchain/langgraph-sdk'
+      - '@langchain/openai'
+      - '@opentelemetry/api'
+      - '@opentelemetry/exporter-trace-otlp-proto'
+      - '@opentelemetry/sdk-trace-base'
+      - ajv
+      - langsmith
+      - openai
+      - react
+      - react-dom
+      - ws
+
+  '@neburyx-kit/contracts@file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)':
+    dependencies:
+      zod: 4.6.7
+    optionalDependencies:
+      ajv: 8.20.0
+
+  '@neburyx-kit/evals@file:vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz(ajv@8.20.0)':
+    dependencies:
+      '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)
+      zod: 4.6.7
+    optionalDependencies:
+      ajv: 8.20.0
+
+  '@neburyx-kit/graph-analysis@file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.0.tgz(ajv@8.20.0)':
+    dependencies:
+      '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)
+      graphology: 0.26.0(graphology-types@0.24.8)
+      graphology-communities-louvain: 2.0.2(graphology-types@0.24.8)
+      graphology-types: 0.24.8
+    transitivePeerDependencies:
+      - ajv
+
+  '@neburyx-kit/grounded-answers@file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz(ajv@8.20.0)':
+    dependencies:
+      '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)
+    transitivePeerDependencies:
+      - ajv
+
+  '@neburyx-kit/llm-providers@file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(undici@8.12.3)(zod@4.6.7)':
+    dependencies:
+      '@anthropic-ai/sdk': 1.8.0(zod@4.6.7)
+      '@langchain/anthropic': 1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))
+      '@langchain/core': 1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))
+      '@langchain/openai': 1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3)
+      '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)
+      '@neburyx-kit/llm-runtime': file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@opentelemetry/api'
+      - '@opentelemetry/exporter-trace-otlp-proto'
+      - '@opentelemetry/sdk-trace-base'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - ajv
+      - google-auth-library
+      - openai
+      - undici
+      - ws
+      - zod
+
+  '@neburyx-kit/llm-runtime@file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))':
+    dependencies:
+      '@langchain/core': 1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))
+      '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+      - '@opentelemetry/exporter-trace-otlp-proto'
+      - '@opentelemetry/sdk-trace-base'
+      - ajv
+      - openai
+      - ws
+
+  '@neburyx-kit/screening@file:vendor/neburyx-kit/neburyx-kit-screening-0.1.0.tgz(ajv@8.20.0)':
+    dependencies:
+      '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - ajv
 
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
@@ -4733,6 +4931,20 @@ snapshots:
       - supports-color
       - typescript
 
+  graphology-communities-louvain@2.0.2(graphology-types@0.24.8):
+    dependencies:
+      graphology-indices: 0.17.1(graphology-types@0.24.8)
+      graphology-types: 0.24.8
+      graphology-utils: 2.5.2(graphology-types@0.24.8)
+      mnemonist: 0.39.8
+      pandemonium: 2.4.1
+
+  graphology-indices@0.17.1(graphology-types@0.24.8):
+    dependencies:
+      graphology-types: 0.24.8
+      graphology-utils: 2.5.2(graphology-types@0.24.8)
+      mnemonist: 0.39.8
+
   graphology-layout-forceatlas2@0.10.1(graphology-types@0.24.8):
     dependencies:
       graphology-types: 0.24.8
@@ -5036,6 +5248,10 @@ snapshots:
 
   mkdirp@3.0.1: {}
 
+  mnemonist@0.39.8:
+    dependencies:
+      obliterator: 2.0.5
+
   ms@2.1.3: {}
 
   mustache@4.2.0: {}
@@ -5062,6 +5278,8 @@ snapshots:
       rxjs: 7.8.2
 
   normalize-path@3.0.0: {}
+
+  obliterator@2.0.5: {}
 
   obug@3.0.0: {}
 
@@ -5164,6 +5382,10 @@ snapshots:
   package-json-from-dist@1.0.1: {}
 
   package-manager-detector@1.9.0: {}
+
+  pandemonium@2.4.1:
+    dependencies:
+      mnemonist: 0.39.8
 
   parent-module@1.0.1:
     dependencies:

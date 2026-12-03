@@ -11,6 +11,8 @@ export const repoRoot = resolve(fileURLToPath(new URL('../../..', import.meta.ur
 
 const dependencyFields = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
 const exactVersion = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+/** A vendored library tarball, the one `file:` form a manifest may use; its checksum is checked by tools/kit-artifacts. */
+const vendoredTarball = /^file:(?:\.\.\/)+vendor\/neburyx-kit\/neburyx-kit-[a-z-]+-\d+\.\d+\.\d+\.tgz$/;
 
 const workspaceFileSchema = z.object({ packages: z.array(z.string()), engineStrict: z.boolean().optional() });
 const packageJsonSchema = z.object({
@@ -67,7 +69,7 @@ export function eeDependencyViolations(pkg: PackageJson): readonly string[] {
 export function rangeViolations(pkg: PackageJson): readonly string[] {
   return dependencyFields.flatMap((field) =>
     Object.entries(pkg[field] ?? {})
-      .filter(([, version]) => !version.startsWith('workspace:') && !exactVersion.test(version))
+      .filter(([, version]) => !version.startsWith('workspace:') && !exactVersion.test(version) && !vendoredTarball.test(version))
       .map(([name, version]) => `${field}: ${name}@${version}`),
   );
 }

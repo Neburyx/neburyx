@@ -75,6 +75,7 @@ Node 24 LTS (`.nvmrc`; with nvm, `nvm use`) and pnpm through Corepack, at the ve
 | Build | `pnpm build` |
 | Type-check | `pnpm typecheck` |
 | Lint (eslint, then knip, which fails on unused files, exports, types and dependencies; see `docs/unused-code.md`) | `pnpm lint` |
+| Vendored kit libraries: checksum check, then licence and notices check (see `docs/kit-artifacts.md`) | `pnpm check:kit-artifacts`, `pnpm check:kit-licences` |
 | Unused code only | `pnpm knip` |
 | Unit tests (include the input fuzz suite, [docs/fuzz-suite.md](docs/fuzz-suite.md)) | `pnpm test` |
 | The unit tests as CI runs them, in three groups with one package at a time in each, so a run has the cores of its machine to itself: the web client, the API, and every other package (`tools/workspace-checks` fails when a package with tests is in no group, or in two) | `pnpm test:unit:web`, `pnpm test:unit:api`, `pnpm test:unit:rest` |

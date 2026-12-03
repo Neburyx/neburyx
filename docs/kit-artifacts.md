@@ -1,0 +1,79 @@
+# Kit artifacts
+
+The product uses eight libraries of the Neburyx Kit (`@neburyx-kit/*`, Apache-2.0). This page says
+where they come from, how a build checks them, how to move to a new version and what the licence
+check covers.
+
+## Where the libraries come from
+
+Three ways to fetch them were considered:
+
+| Way | Verdict |
+|---|---|
+| The public npm registry | The right long-term home. Not available until the libraries repository is public. |
+| GitHub Packages | Needs a credential on every build, CI job and image build. Refused: a clean clone must install with no secret. |
+| Checksummed tarballs in this repository | Chosen for now. |
+
+The project owner decided on 2026-12-02: tarballs now, the public npm registry once the libraries
+repository is public. The tarballs live in `vendor/neburyx-kit/`, next to `checksums.txt`, which
+lists each file, its SHA-256, its package name and version and its licence.
+
+Eight tarballs are vendored: `contracts`, `llm-runtime`, `llm-providers`, `grounded-answers`,
+`agent-kit`, `evals`, `graph-analysis` and `screening`. The product depends directly on the first
+six (through `tools/kit-artifacts`). `agent-kit` imports `graph-analysis` and `screening` at run
+time, so those two are pinned only as dependencies of `agent-kit`. Nothing in the product imports
+them, no manifest names them, and none of their tools is registered or shown. A unit test of
+`tools/workspace-checks` (`kit-imports`, in the `rest` group of the CI unit tests) fails if that changes.
+
+The tool catalogue lists only the product's own tools. The product's template tool `expand` keeps
+its name and is not the starter tool of the same name in the kit.
+
+Every `@neburyx-kit/*` name is mapped to its tarball by `overrides` in `pnpm-workspace.yaml`, so the
+lockfile records a `file:` resolution with an integrity hash for each.
+
+## What a build checks
+
+- `pnpm install` runs `node tools/kit-artifacts/verify.mjs` first (the root `preinstall` script). At install time it leaves the lockfile to pnpm, which rewrites it during a version change; the lockfile part runs with `--lockfile`.
+  It fails, naming the package, when a checksum is wrong or missing, when a tarball is absent or
+  extra, when a tarball's own name, version or licence differs from `checksums.txt`, or when an
+  override or dependency does not match.
+- CI runs the check with `--lockfile` as its own job, before any install (`kit-artifacts`).
+- The check also reads `pnpm-lock.yaml`: its overrides, and a `file:` resolution with a sha512 integrity for each of the eight, and nothing else under `@neburyx-kit/`. A kit name in another form in the workspace file, in the root manifest or in a `.pnpmfile.cjs` fails it.
+- pnpm also checks the lockfile integrity of each tarball. Its message does not name the package,
+  which is why the project check runs first.
+- The image build copies the repository, so `vendor/` is in the build context before the install.
+
+Run it by hand, with the lockfile part, as `pnpm check:kit-artifacts`.
+
+## Licences and notices
+
+`pnpm check:kit-licences` (CI job `licences`) checks every production package of the workspace:
+
+- The eight public-registry packages that `graph-analysis` brings (the five graphology packages, `mnemonist`, `obliterator` and `pandemonium`) must be in the production tree and in the notices.
+- Each licence is one of MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, BlueOak-1.0.0 or 0BSD.
+- The exceptions are listed in `tools/kit-artifacts/licence-exceptions.txt`, one exact package
+  and version each, bound to every full dependency path that brings it in (one line for each path), with who approved it and why.
+  A new package under another licence still fails, and so does an exception whose package moved to
+  another path.
+- Each vendored tarball carries a LICENSE (Apache-2.0) and a NOTICE.
+- `THIRD-PARTY-NOTICES.md` lists the eight libraries, the graphology packages they pull in (MIT) and
+  every excepted package; `NOTICE` points to it.
+
+## Moving to a new version
+
+1. Take the new tarballs from a tagged release of the libraries. Confirm that the release records a
+   passing archive scan for each exact SHA-256 and that the SHA-256 equals the one published with
+   the release.
+2. Replace the files in `vendor/neburyx-kit/` and update `checksums.txt`.
+3. Update the `overrides` in `pnpm-workspace.yaml` and the dependencies in
+   `tools/kit-artifacts/package.json`. The tests read the file names from `checksums.txt`, so they need no edit.
+4. Run `pnpm install` to refresh the lockfile.
+5. Update `THIRD-PARTY-NOTICES.md` for any new or changed package.
+6. Update the `via` lines of `tools/kit-artifacts/licence-exceptions.txt` for every path the licence check reports as new or gone, in the same reviewed change. Each line records a whole path, so an upgrade of a package on it changes the line; a new package or version still needs approval.
+7. Run `pnpm check:kit-artifacts` and `pnpm check:kit-licences`, then review the whole diff.
+
+## When the registry replaces the folder
+
+Once the libraries are on the public npm registry, the `overrides` and the `vendor/neburyx-kit/`
+folder go, the dependencies become ordinary version ranges, the lockfile integrity covers the
+download, and `check:kit-artifacts` is retired. The licence check stays.

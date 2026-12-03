@@ -1,0 +1,69 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { repoRoot } from '../workspace.js';
+import { checkKitImports, checkKitManifests, KIT_IMPORT_EXCLUDE, KIT_IMPORT_SCAN_ROOTS, loadManifests, STARTER_TOOL_FACTORIES, TOOL_CATALOGUE_FILES } from './kit-imports.js';
+import { loadTree } from './tree.js';
+import { formatViolations } from './violations.js';
+
+const file = (path: string, text: string) => ({ path, text });
+const check = (path: string, text: string) => checkKitImports([file(path, text)]);
+
+describe('the imports of the vendored libraries', () => {
+  it.each([
+    ['a static import', "import { x } from '@neburyx-kit/graph-analysis';"],
+    ['a type import', "import type { x } from '@neburyx-kit/screening';"],
+    ['a subpath import', "import { x } from '@neburyx-kit/graph-analysis/testing';"],
+    ['a dynamic import', "const x = await import('@neburyx-kit/screening');"],
+    ['a require', "const x = require('@neburyx-kit/graph-analysis');"],
+    ['a re-export', "export * from '@neburyx-kit/screening';"],
+  ])('reports %s of a transitive library, with the file and the line', (_label, text) => {
+    expect(check('services/api/src/a.ts', `\n${text}`)).toMatchObject([{ rule: 'kit-imports', file: 'services/api/src/a.ts', line: 2 }]);
+  });
+
+  it.each(STARTER_TOOL_FACTORIES)('reports a use of the starter-tool factory %s next to an import of agent-kit', (factory) => {
+    const violations = check('ee/ask/src/a.ts', `import { ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`);
+    expect(violations).toMatchObject([{ rule: 'kit-imports', specifier: '@neburyx-kit/agent-kit', line: 1 }]);
+  });
+
+  it('accepts an import of agent-kit and of the other libraries that names no starter tool, and a product tool called expand', () => {
+    expect(check('ee/ask/src/a.ts', "import { registerProfiles, DEFAULT_TOOL_NAMES, runAgent } from '@neburyx-kit/agent-kit';\nimport { z } from '@neburyx-kit/contracts';")).toEqual([]);
+    expect(check('ee/ask/src/tool-templates.ts', "export const tools = [{ name: 'expand', template: 'expand' }];")).toEqual([]);
+    expect(check('services/api/src/a.ts', "const names = ['@neburyx-kit/screening', 'createToolSet'];")).toEqual([]);
+  });
+
+  it('does not name a factory in a file that does not import agent-kit', () => {
+    expect(check('services/api/src/a.ts', 'function createToolSet() {}\ncreateToolSet();')).toEqual([]);
+  });
+
+  it.each(TOOL_CATALOGUE_FILES)('reports any import from the libraries in the tool catalogue file %s', (path) => {
+    expect(check(path, "import { z } from '@neburyx-kit/contracts';")).toMatchObject([{ rule: 'kit-imports', file: path, specifier: '@neburyx-kit/contracts' }]);
+    expect(check(path, "import { z } from 'zod';")).toEqual([]);
+  });
+
+  it('reports a manifest that names a transitive library, and accepts one that names the others', () => {
+    expect(checkKitManifests([file('services/api/package.json', '{"dependencies":{"@neburyx-kit/graph-analysis":"0.1.0"}}')])).toMatchObject([{ file: 'services/api/package.json', specifier: '@neburyx-kit/graph-analysis' }]);
+    expect(checkKitManifests([file('ee/ask/package.json', '{"dependencies":{"@neburyx-kit/screening":"file:x"}}')])).toHaveLength(1);
+    expect(checkKitManifests([file('tools/kit-artifacts/package.json', '{"dependencies":{"@neburyx-kit/agent-kit":"file:x","@neburyx-kit/contracts":"file:y"}}')])).toEqual([]);
+  });
+});
+
+describe('the real repository tree', () => {
+  const files = loadTree(repoRoot, { include: KIT_IMPORT_SCAN_ROOTS, exclude: KIT_IMPORT_EXCLUDE });
+  const manifests = loadManifests(repoRoot);
+
+  it('reads the product source and the manifests', () => {
+    expect(files.map((entry) => entry.path)).toEqual(expect.arrayContaining(['ee/ask/src/assistant/tool-registry.ts', 'ee/ask/src/assistant/tool-templates.ts', 'tools/kit-artifacts/src/vendor.test.ts']));
+    expect(files.length).toBeGreaterThan(300);
+    expect(manifests.map((entry) => entry.path)).toEqual(expect.arrayContaining(['package.json', 'tools/kit-artifacts/package.json', 'services/api/package.json']));
+    expect(manifests.some((entry) => entry.path.includes('vendor/'))).toBe(false);
+  });
+
+  it('imports neither transitive library and no starter-tool factory, and no manifest names them', () => {
+    expect(formatViolations([...checkKitImports(files), ...checkKitManifests(manifests)])).toBe('');
+  }, 30_000);
+
+  it('keeps the product template tool expand under its own name in the catalogue, which the check does not read as a starter tool', () => {
+    expect(readFileSync(join(repoRoot, 'ee/ask/src/assistant/tool-templates.ts'), 'utf8')).toContain("name: 'expand'");
+  });
+});

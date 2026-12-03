@@ -24,6 +24,27 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
 
+  # runs before any install: the install itself checks the SHA-256 of the vendored libraries in its preinstall script, which `--ignore-scripts` would skip
+  kit-artifacts:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: node tools/kit-artifacts/verify.mjs --lockfile
+
+  licences:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:kit-licences
+
   unused-code:
     runs-on: ubuntu-26.04
     steps:

@@ -27,6 +27,10 @@
       "ignoreDependencies": ["@neburyx/contracts"]
     },
     "tools/driver-check": {},
+    "tools/kit-artifacts": {
+      // The scripts run by node (the install and CI; the root scripts name them) and are typed by their .d.mts files, which only the compiler reads.
+      "project": ["*.mjs", "src/**/*.ts"]
+    },
     "tools/release-checks": {},
     "tools/save-suite": {
       // Imported by services/api source that this package compiles through a relative path; declared so that a build from a clean tree makes it first.

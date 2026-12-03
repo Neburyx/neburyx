@@ -1,0 +1,9 @@
+# SHA-256 of each vendored artifact, as published with its tagged release: <sha256>  <file>  <name>@<version>  <licence>
+1c5139e5f5ee26e51598e78471e03a25edeb31150098270d0fcc3636384469ec  neburyx-kit-contracts-0.1.0.tgz  @neburyx-kit/contracts@0.1.0  Apache-2.0
+7bd1db3573cc73e08935e5e419f1355774ecb6ebefb4da44cbd6064fd5d76601  neburyx-kit-llm-runtime-0.1.0.tgz  @neburyx-kit/llm-runtime@0.1.0  Apache-2.0
+fc4da86624b9696326f150c2f7c365408dc8c74c098981246603ce9189e06db3  neburyx-kit-llm-providers-0.1.0.tgz  @neburyx-kit/llm-providers@0.1.0  Apache-2.0
+ac80d1d54d8daf012c623c9ef636ab5dafcd27190d1eaa7f3b2071692d640fe5  neburyx-kit-grounded-answers-0.1.0.tgz  @neburyx-kit/grounded-answers@0.1.0  Apache-2.0
+5fab7f3fe4a0497ea9063ba6c57ffdaf49618a63a95d6dc4cb754b77287af259  neburyx-kit-agent-kit-0.1.0.tgz  @neburyx-kit/agent-kit@0.1.0  Apache-2.0
+9f882fdb5b3620fe1647456967ace420062724a714f301c7214fee0d37063a18  neburyx-kit-evals-0.1.0.tgz  @neburyx-kit/evals@0.1.0  Apache-2.0
+f4815e24ea007ab21449c5ab1c353e9598f84824591a2c9df1da10d343971850  neburyx-kit-graph-analysis-0.1.0.tgz  @neburyx-kit/graph-analysis@0.1.0  Apache-2.0
+c4c45c6c7cc56a189dc54dd48f5cceb4f9d3f0f1c4f89e959d671c1666b5b362  neburyx-kit-screening-0.1.0.tgz  @neburyx-kit/screening@0.1.0  Apache-2.0

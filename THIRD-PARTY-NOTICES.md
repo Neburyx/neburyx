@@ -1,6 +1,38 @@
 # Third-party notices
 
-The web app bundles the material below. Each part keeps its own licence.
+The web app bundles the material below, and the server carries the libraries below. Each part keeps its own licence.
+
+## Libraries
+
+The Neburyx Kit libraries are vendored as tarballs in `vendor/neburyx-kit/` (see `docs/kit-artifacts.md`) and are licensed under the Apache-2.0 licence, which the `LICENSE` file of each tarball gives. The `NOTICE` file of each tarball is the attribution of the libraries: "This product includes software developed by the Neburyx Kit authors."
+
+- `@neburyx-kit/contracts` 0.1.0, Apache-2.0
+- `@neburyx-kit/llm-runtime` 0.1.0, Apache-2.0
+- `@neburyx-kit/llm-providers` 0.1.0, Apache-2.0
+- `@neburyx-kit/grounded-answers` 0.1.0, Apache-2.0
+- `@neburyx-kit/agent-kit` 0.1.0, Apache-2.0
+- `@neburyx-kit/evals` 0.1.0, Apache-2.0
+- `@neburyx-kit/graph-analysis` 0.1.0, Apache-2.0 (a dependency of `@neburyx-kit/agent-kit`)
+- `@neburyx-kit/screening` 0.1.0, Apache-2.0 (a dependency of `@neburyx-kit/agent-kit`)
+
+`@neburyx-kit/graph-analysis` brings these packages from the public registry, all MIT licensed:
+
+- `graphology` 0.26.0, MIT
+- `graphology-communities-louvain` 2.0.2, MIT
+- `graphology-types` 0.24.8, MIT
+- `graphology-indices` 0.17.1, MIT
+- `graphology-utils` 2.5.2, MIT
+- `mnemonist` 0.39.8, MIT
+- `obliterator` 2.0.5, MIT
+- `pandemonium` 2.4.1, MIT
+
+## Server packages with other permissive licences
+
+Three packages of the production dependency tree carry a licence that is not on the list of the licence check (`tools/kit-artifacts/licence-exceptions.txt`), each listed there for its exact version and dependency path. The two typefaces of the first section are the other two.
+
+- `argparse` 2.0.1, Python-2.0 (the Python Software Foundation licence), below `js-yaml`
+- `fast-sha256` 1.3.0, Unlicense (a public-domain dedication), below the webhook helper of the Anthropic SDK
+- `tweetnacl` 0.14.5, Unlicense (a public-domain dedication), below the SSH client of the container test tools
 
 ## Typefaces
 
