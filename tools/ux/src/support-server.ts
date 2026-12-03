@@ -8,7 +8,7 @@ import { createSavedPatterns } from './support-saved-patterns.ts';
 import { createServed, type Served } from './support-served.ts';
 import { coverageOf, derivedNeighborsOf, isFixtureName, makeFixture, previewOf, type Fixture, type FixtureName } from './support-fixtures.ts';
 import { tableFileOf } from './support-table-export.ts';
-import { coverageRequestSchema, degreePreviewRequestSchema, derivedNeighborsRequestSchema, exportRequestSchema, sourceProfileSchema, IDEMPOTENCY_KEY_PATTERN, deleteViewRequestSchema, restoreInvestigationRequestSchema, DEFAULT_INVESTIGATION_LIST_LIMIT, DEFAULT_VIEW_PAGE, MAX_INVESTIGATION_LIST_LIMIT, MAX_VIEW_PAGE, viewListQuerySchema, parseEdgeRefSegment, renameRequestSchema, renameViewRequestSchema, saveViewRequestSchema, statusChangeRequestSchema, investigationListCountsSchema, nodeSchema, investigationListQuerySchema, type Investigation, type LastTest, openInvestigationRequestSchema, SEARCH_GROUP_CAP, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, type SourceSummary, sourceSummaryFieldsSchema, sourceSummarySchema, type SourceTestReport, type EdgeReadRef, valueOfPathSegment } from '@neburyx/contracts';
+import { coverageRequestSchema, degreePreviewRequestSchema, derivedNeighborsRequestSchema, exportRequestSchema, sourceProfileSchema, IDEMPOTENCY_KEY_PATTERN, deleteViewRequestSchema, restoreInvestigationRequestSchema, DEFAULT_INVESTIGATION_LIST_LIMIT, DEFAULT_VIEW_PAGE, MAX_INVESTIGATION_LIST_LIMIT, MAX_VIEW_PAGE, viewListQuerySchema, parseEdgeRefSegment, renameRequestSchema, renameViewRequestSchema, saveViewRequestSchema, statusChangeRequestSchema, investigationListCountsSchema, nodeSchema, investigationListQuerySchema, type Investigation, type LastTest, openInvestigationRequestSchema, SEARCH_GROUP_CAP, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, type SourceSummary, sourceSummaryFieldsSchema, sourceSummarySchema, type SourceTestReport, type EdgeReadRef, type ElementRef, valueOfPathSegment } from '@neburyx/contracts';
 
 interface SupportProfile {
   readonly sourceId: string;
@@ -326,20 +326,25 @@ function countsOf(stored: StoredInvestigation): { nodeCount: number; edgeCount: 
 /** The named fixture each source answers from, set by `POST /__support/fixture` and put back by `POST /__support/reset`: while one holds, its entities and relationships are read from it and, for T6, its profile is served. */
 function createFixtureState() {
   const active = new Map<string, { readonly name: FixtureName; readonly maskedByPolicy: boolean; readonly personalAmount: boolean }>();
-  // the previews served while the fixture holds, by source, mask and entity: the service's coverage counts only an entity whose preview is in its degree cache
-  const previewed = new Set<string>();
-  const previewKey = (sourceId: string, mask: boolean, ref: { readonly entityType: string; readonly stableId: string }): string => JSON.stringify([sourceId, mask, ref.entityType, ref.stableId]);
+  // the API's coverage reads only totals its degree cache holds, which a preview fills
+  const previewed = new Map<string, Set<string>>();
+  const previewKey = (mask: boolean, ref: Pick<ElementRef, 'entityType' | 'stableId'>): string => JSON.stringify([mask, ref.entityType, ref.stableId]);
   return {
     set: (sourceId: string, name: FixtureName, maskedByPolicy: boolean, personalAmount: boolean): void => {
       active.set(sourceId, { name, maskedByPolicy, personalAmount });
-      previewed.clear();
+      previewed.delete(sourceId);
     },
     clear: (): void => {
       active.clear();
       previewed.clear();
     },
-    markPreviewed: (sourceId: string, mask: boolean, ref: { readonly entityType: string; readonly stableId: string }): void => void previewed.add(previewKey(sourceId, mask, ref)),
-    wasPreviewed: (sourceId: string, mask: boolean, ref: { readonly entityType: string; readonly stableId: string }): boolean => previewed.has(previewKey(sourceId, mask, ref)),
+    holdsAny: (): boolean => active.size > 0,
+    markPreviewed: (sourceId: string, mask: boolean, ref: Pick<ElementRef, 'entityType' | 'stableId'>): void => {
+      const held = previewed.get(sourceId) ?? new Set<string>();
+      held.add(previewKey(mask, ref));
+      previewed.set(sourceId, held);
+    },
+    wasPreviewed: (sourceId: string, mask: boolean, ref: Pick<ElementRef, 'entityType' | 'stableId'>): boolean => previewed.get(sourceId)?.has(previewKey(mask, ref)) === true,
     /** The fixture a source answers from now, made under the mask asked for. */
     of: (sourceId: string, profile: unknown, mask: boolean): Fixture | undefined => {
       const held = active.get(sourceId);
@@ -348,6 +353,31 @@ function createFixtureState() {
   };
 }
 type FixtureState = ReturnType<typeof createFixtureState>;
+
+/**
+ * Coverage and a rule-derived run, answered from the fixture of the source asked about and refused as the API refuses them. Without any fixture both stay an unknown method,
+ * as before, so a spec that answers them itself is not affected.
+ */
+function fixtureRead(path: '/v1/graph/coverage' | '/v1/graph/derived-neighbors', body: unknown, fixtures: FixtureState, profiles: readonly { readonly sourceId: string }[], response: ServerResponse): void {
+  if (!fixtures.holdsAny()) return json(response, 405, { error: { code: 'METHOD_NOT_ALLOWED' } });
+  const asked = (path === '/v1/graph/coverage' ? coverageRequestSchema : derivedNeighborsRequestSchema).safeParse(body);
+  if (!asked.success) return json(response, 400, INVALID);
+  const { sourceId } = asked.data;
+  const mask = asked.data.mask === true;
+  const fixture = fixtures.of(sourceId, profiles.find((profile) => profile.sourceId === sourceId), mask);
+  if (fixture === undefined) return json(response, 405, { error: { code: 'METHOD_NOT_ALLOWED' } });
+  const known = (entityType: string): boolean => fixture.profile.entityTypes.some((entry) => entry.type === entityType);
+  if ('ref' in asked.data) {
+    const ref = asked.data.ref;
+    if (!known(ref.entityType)) return json(response, 404, NOT_FOUND);
+    return json(response, 200, derivedNeighborsOf(fixture, { sourceId, ...ref }));
+  }
+  const { entities } = asked.data;
+  if (entities.some((entity) => entity.ref.sourceId !== sourceId)) return json(response, 400, MISMATCH);
+  if (new Set(entities.map((entity) => JSON.stringify([entity.ref.entityType, entity.ref.stableId]))).size !== entities.length) return json(response, 400, INVALID);
+  if (entities.some((entity) => !known(entity.ref.entityType))) return json(response, 404, NOT_FOUND);
+  return json(response, 200, coverageOf(fixture, entities, (ref) => fixtures.wasPreviewed(sourceId, mask, ref)));
+}
 
 const sameRef = (one: unknown, other: unknown): boolean => JSON.stringify(one) === JSON.stringify(other);
 
@@ -1106,22 +1136,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
         }
         return api(path, options, response, fixtures);
       }
-      if (request.method === 'POST' && path === '/v1/graph/coverage') {
-        const asked = coverageRequestSchema.safeParse(await bodyOf(request));
-        const fixture = asked.success ? fixtures.of(asked.data.sourceId, profilesOf(options).find((profile) => profile.sourceId === asked.data.sourceId), asked.data.mask === true) : undefined;
-        if (asked.success && fixture !== undefined) {
-          const { sourceId, mask } = asked.data;
-          return json(response, 200, coverageOf(fixture, asked.data.entities, (ref) => fixtures.wasPreviewed(sourceId, mask === true, ref)));
-        }
-        // only a fixture answers coverage and a rule-derived run; without one the method stays unknown, as before
-        return json(response, 405, { error: { code: 'METHOD_NOT_ALLOWED' } });
-      }
-      if (request.method === 'POST' && path === '/v1/graph/derived-neighbors') {
-        const asked = derivedNeighborsRequestSchema.safeParse(await bodyOf(request));
-        const fixture = asked.success ? fixtures.of(asked.data.sourceId, profilesOf(options).find((profile) => profile.sourceId === asked.data.sourceId), asked.data.mask === true) : undefined;
-        if (asked.success && fixture !== undefined) return json(response, 200, derivedNeighborsOf(fixture, { sourceId: asked.data.sourceId, ...asked.data.ref }));
-        return json(response, 405, { error: { code: 'METHOD_NOT_ALLOWED' } });
-      }
+      if (request.method === 'POST' && (path === '/v1/graph/coverage' || path === '/v1/graph/derived-neighbors')) return fixtureRead(path, await bodyOf(request), fixtures, profilesOf(options), response);
       const exporting = /^\/v1\/investigations\/([^/]+)\/exports$/.exec(path);
       if (request.method === 'POST' && exporting?.[1] !== undefined) return investigations.createExport(decodeURIComponent(exporting[1]), typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined, await bodyOf(request), response);
       const downloading = /^\/v1\/exports\/([^/]+)\/download$/.exec(path);

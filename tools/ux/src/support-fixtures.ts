@@ -1,4 +1,4 @@
-import { COVERAGE_SCOPE, sourceProfileSchema, type Count, type CoverageEntity, type CoverageResponse, type DegreePreview, type DerivedNeighborsResponse, type GraphEdge, type GraphNode, type GraphProperty, type SourceProfile } from '@neburyx/contracts';
+import { COVERAGE_SCOPE, sourceProfileSchema, type Count, type CoverageEntity, type CoverageResponse, type DegreePreview, type DerivedNeighborsResponse, type ElementRef, type GraphEdge, type GraphNode, type GraphProperty, type SourceProfile } from '@neburyx/contracts';
 
 /**
  * The named states the table checks start from, made from the served profile so that every name comes from the pack: T1 every property kind with empty, personal, decimal and very
@@ -219,29 +219,36 @@ function disagreeingUnits(profile: SourceProfile, types: readonly string[]): Sou
   };
 }
 
+type EntityRef = Pick<ElementRef, 'entityType' | 'stableId'>;
+const sameEntity = (one: EntityRef, other: EntityRef): boolean => one.entityType === other.entityType && one.stableId === other.stableId;
+
 /**
  * What the source answers a degree preview of one entity with while a fixture holds: every mapped relationship of the fixture at that entity, the ones the draft does not
- * load included, so T5's A2 shows more neighbors than are loaded and the canvas draws a "not loaded" remainder. Rule-derived relationships are not mapped ones and are not
- * counted.
+ * load included, so T5's A2 shows more neighbors than are loaded and the canvas draws a "not loaded" remainder. A degree count counts an aggregate by its members and a
+ * relationship from the entity to itself at both of its ends, as the client counts what is loaded. Rule-derived relationships are not mapped ones and are not counted.
  */
-export function previewOf(fixture: Fixture, ref: { readonly entityType: string; readonly stableId: string }): DegreePreview {
-  const at = (end: { readonly entityType: string; readonly stableId: string }): boolean => end.entityType === ref.entityType && end.stableId === ref.stableId;
-  const touching = [...fixture.edges, ...fixture.unloadedEdges].filter((edge) => edge.semantics !== 'derived' && (at(edge.from) || at(edge.to)));
+export function previewOf(fixture: Fixture, ref: EntityRef): DegreePreview {
   const exact = (value: number) => ({ value, quality: 'exact' as const, scope: 'relationships' });
   const byType = new Map<string, { readonly direction: 'out' | 'in'; readonly neighbor: string; count: number }>();
   const byNeighbor = new Map<string, number>();
-  for (const edge of touching) {
-    const direction = at(edge.from) ? 'out' : 'in';
-    const neighbor = direction === 'out' ? edge.to.entityType : edge.from.entityType;
-    const key = `${edge.type} ${direction}`;
-    const held = byType.get(key) ?? { direction, neighbor, count: 0 };
-    held.count += 1;
-    byType.set(key, held);
-    byNeighbor.set(neighbor, (byNeighbor.get(neighbor) ?? 0) + 1);
+  let total = 0;
+  for (const edge of [...fixture.edges, ...fixture.unloadedEdges]) {
+    if (edge.semantics === 'derived') continue;
+    const weight = 'aggregate' in edge.ref ? (edge.memberCount?.value ?? 1) : 1;
+    for (const direction of ['out', 'in'] as const) {
+      if (!sameEntity(direction === 'out' ? edge.from : edge.to, ref)) continue;
+      const neighbor = direction === 'out' ? edge.to.entityType : edge.from.entityType;
+      const key = `${edge.type} ${direction}`;
+      const held = byType.get(key) ?? { direction, neighbor, count: 0 };
+      held.count += weight;
+      byType.set(key, held);
+      byNeighbor.set(neighbor, (byNeighbor.get(neighbor) ?? 0) + weight);
+      total += weight;
+    }
   }
   return {
     ref: { sourceId: fixture.nodes[0]?.ref.sourceId ?? '', ...ref },
-    total: exact(touching.length),
+    total: exact(total),
     byType: [...byType].map(([key, entry]) => ({ relationshipType: key.split(' ')[0] ?? '', direction: entry.direction, count: exact(entry.count), neighborTypes: [entry.neighbor] })),
     byNeighborType: [...byNeighbor].map(([entityType, count]) => ({ entityType, count: exact(count) })),
     warnings: [],
@@ -260,27 +267,32 @@ function withPersonalAmount(profile: SourceProfile, type: string | undefined): S
 }
 
 /**
- * What the source answers a rule-derived neighbor run of one entity with while a fixture holds: one result for each rule of the profile that starts at the entity's type, with
- * the fixture's derived relationships of that rule at the entity, the entities at their ends and an exact count, as a run that read every other end does.
+ * What the source answers a rule-derived neighbor run of one entity with while a fixture holds: one result for each rule that starts at the entity's type, as a run that read
+ * every other end does. A run starts at the entity, so a relationship of a rule between two entities of one type is turned to start there.
  */
-export function derivedNeighborsOf(fixture: Fixture, ref: { readonly sourceId: string; readonly entityType: string; readonly stableId: string }): DerivedNeighborsResponse {
-  const same = (one: { readonly entityType: string; readonly stableId: string }, other: { readonly entityType: string; readonly stableId: string }): boolean => one.entityType === other.entityType && one.stableId === other.stableId;
+export function derivedNeighborsOf(fixture: Fixture, ref: ElementRef): DerivedNeighborsResponse {
+  const held = [...fixture.edges, ...fixture.unloadedEdges];
   const results = fixture.profile.derivedRules
     .filter((rule) => rule.from === ref.entityType)
     .map((rule) => {
-      const edges = fixture.edges.filter((edge) => edge.semantics === 'derived' && edge.derivation?.ruleId === rule.id && (same(edge.from, ref) || same(edge.to, ref)));
-      const nodes = fixture.nodes.filter((node) => edges.some((edge) => same(edge.from, node.ref) || same(edge.to, node.ref)));
-      return { ruleId: rule.id, ruleVersion: rule.ruleVersion, count: { value: edges.length, quality: 'exact' as const, scope: 'derived:neighbors' }, nodes: [...nodes], edges: [...edges], warnings: [] };
+      const derived = fixture.edges.flatMap((edge): GraphEdge[] => {
+        if (edge.semantics !== 'derived' || edge.derivation?.ruleId !== rule.id || !('derived' in edge.ref)) return [];
+        if (sameEntity(edge.from, ref)) return [edge];
+        return sameEntity(edge.to, ref) ? [{ ...edge, ref: { ...edge.ref, derived: { ...edge.ref.derived, from: edge.ref.derived.to, to: edge.ref.derived.from } }, from: edge.to, to: edge.from }] : [];
+      });
+      const named = new Set(derived.flatMap((edge) => edge.derivation?.supportingEdgeRefs ?? []).map((supporting) => JSON.stringify(supporting)));
+      const edges = [...held.filter((edge) => edge.semantics !== 'derived' && named.has(JSON.stringify(edge.ref))), ...derived];
+      const nodes = fixture.nodes.filter((node) => edges.some((edge) => sameEntity(edge.from, node.ref) || sameEntity(edge.to, node.ref)));
+      return { ruleId: rule.id, ruleVersion: rule.ruleVersion, count: { value: derived.length, quality: 'exact' as const, scope: 'derived:neighbors' }, nodes, edges, warnings: [] };
     });
   return { ref, results };
 }
 
 /**
- * What the source answers a coverage call with while a fixture holds, summed as the service sums it: an entity counts only when a preview of it was served (the service reads its
- * degree cache, which a preview fills), and its remainder is that preview's total less what is loaded. Only one entity with anything left is exact; an entity not previewed
- * leaves the sum unknown, with the largest exact remainder as a floor.
+ * What the source answers a coverage call with while a fixture holds, summed as the service sums it. The service reads the totals from its degree cache, which only a preview
+ * fills, so an entity counts only once a preview of it was served.
  */
-export function coverageOf(fixture: Fixture, entities: readonly CoverageEntity[], previewed: (ref: { readonly entityType: string; readonly stableId: string }) => boolean): CoverageResponse {
+export function coverageOf(fixture: Fixture, entities: readonly CoverageEntity[], previewed: (ref: EntityRef) => boolean): CoverageResponse {
   const unknown: Count = { quality: 'unknown', scope: COVERAGE_SCOPE };
   const parts = entities.map((entity) => ({ entity, total: previewed(entity.ref) ? previewOf(fixture, entity.ref).total.value : undefined }));
   const uncounted = parts.filter((part) => part.total === undefined).length;

@@ -41,6 +41,12 @@ async function investigationIdOf(opened: Response): Promise<string> {
   return id;
 }
 
+/** The relationships loaded at an entity as the client counts them for coverage: a stored relationship once at each of its ends, an aggregate by its members. */
+function endsAt(edges: readonly GraphEdge[], ref: { readonly entityType: string; readonly stableId: string }): number {
+  const at = (end: { readonly entityType: string; readonly stableId: string }): number => (end.entityType === ref.entityType && end.stableId === ref.stableId ? 1 : 0);
+  return edges.filter((edge) => edge.semantics === 'stored').reduce((sum, edge) => sum + ('aggregate' in edge.ref ? (edge.memberCount?.value ?? 0) : 1) * (at(edge.from) + at(edge.to)), 0);
+}
+
 /** Every reference a fixture's draft loads, as the page asks for them again. */
 function askAgain(sourceId: string, edges: readonly GraphEdge[], nodes: readonly { readonly ref: { readonly entityType: string; readonly stableId: string } }[], mask = false): unknown {
   return {
@@ -147,8 +153,7 @@ describe.each([
     if (held === undefined) throw new Error('NO_UNLOADED_RELATIONSHIP');
     await post(base, '/__support/fixture', { name: 'T5', sourceId });
     const preview = degreePreviewSchema.parse(await (await post(base, '/v1/graph/preview-expansion', { sourceId, ref: { entityType: held.from.entityType, stableId: held.from.stableId } })).json());
-    const loadedThere = t5.edges.filter((edge) => JSON.stringify(edge.from) === JSON.stringify(held.from) || JSON.stringify(edge.to) === JSON.stringify(held.from)).length;
-    expect(preview.total.value).toBe(loadedThere + 1);
+    expect(preview.total.value).toBe(endsAt(t5.edges, held.from) + endsAt([held], held.from));
     const read = readRefsResponseSchema.parse(await (await post(base, '/v1/graph/read-refs', askAgain(sourceId, t5.edges, t5.loadedNodes))).json());
     expect(read.edges.map((edge) => JSON.stringify(edge.ref))).not.toContain(JSON.stringify(held.ref));
     await post(base, '/__support/reset', {});
@@ -169,6 +174,16 @@ describe.each([
     expect(own?.count).toEqual({ value: 1, quality: 'exact', scope: 'derived:neighbors' });
     expect(own?.edges.map((edge) => JSON.stringify(edge.ref))).toEqual([JSON.stringify(derived.ref)]);
     expect(own?.nodes.map((node) => JSON.stringify(node.ref)).sort()).toEqual([JSON.stringify(derived.from), JSON.stringify(derived.to)].sort());
+    if (derived.from.entityType === derived.to.entityType && 'derived' in derived.ref) {
+      const far = { entityType: derived.to.entityType, stableId: derived.to.stableId };
+      const turned = derivedNeighborsResponseSchema.parse(await (await post(base, '/v1/graph/derived-neighbors', { sourceId, ref: far })).json()).results.find((result) => result.ruleId === derived.derivation?.ruleId);
+      expect(turned?.edges).toHaveLength(1);
+      expect(turned?.edges[0]?.from).toEqual(derived.to);
+      expect(turned?.edges[0]?.to).toEqual(derived.from);
+      expect(turned?.edges[0]?.ref).toEqual({ sourceId, derived: { ruleId: derived.ref.derived.ruleId, from: derived.ref.derived.to, to: derived.ref.derived.from } });
+    }
+    expect((await post(base, '/v1/graph/derived-neighbors', { sourceId, ref: { entityType: 'no-such-type', stableId: 'x' } })).status).toBe(404);
+    expect((await post(base, '/v1/graph/derived-neighbors', { sourceId })).status).toBe(400);
     await post(base, '/__support/reset', {});
     expect((await post(base, '/v1/graph/derived-neighbors', { sourceId, ref })).status).toBe(405);
   });
@@ -180,14 +195,22 @@ describe.each([
     const [held] = t5.unloadedEdges;
     if (held === undefined) throw new Error('NO_UNLOADED_RELATIONSHIP');
     const ref = { entityType: held.from.entityType, stableId: held.from.stableId };
-    const loadedThere = t5.edges.filter((edge) => JSON.stringify(edge.from) === JSON.stringify(held.from) || JSON.stringify(edge.to) === JSON.stringify(held.from)).length;
-    const ask = { sourceId, entities: [{ ref: { sourceId, ...ref }, loadedRelationships: loadedThere, loadedQuality: 'exact' }] };
+    const ask = { sourceId, entities: [{ ref: { sourceId, ...ref }, loadedRelationships: endsAt(t5.edges, held.from), loadedQuality: 'exact' }] };
     const coverage = async () => coverageResponseSchema.parse(await (await post(base, '/v1/graph/coverage', ask)).json());
     await post(base, '/__support/fixture', { name: 'T5', sourceId });
     expect(await coverage()).toEqual({ notRetrieved: { quality: 'unknown', scope: 'not yet retrieved' }, uncounted: 1 });
     await post(base, '/v1/graph/preview-expansion', { sourceId, ref });
-    expect(await coverage()).toEqual({ notRetrieved: { value: 1, quality: 'exact', scope: 'not yet retrieved' }, uncounted: 0 });
+    expect(await coverage()).toEqual({ notRetrieved: { value: endsAt([held], held.from), quality: 'exact', scope: 'not yet retrieved' }, uncounted: 0 });
     expect(coverageResponseSchema.parse(await (await post(base, '/v1/graph/coverage', { ...ask, mask: true })).json()).uncounted).toBe(1);
+    const refusal = async (body: unknown) => {
+      const answer = await post(base, '/v1/graph/coverage', body);
+      return [answer.status, Reflect.get(Reflect.get((await answer.json()) as object, 'error') as object, 'code')];
+    };
+    const [entry] = ask.entities;
+    expect(await refusal({ ...ask, entities: [{ ...entry, ref: { ...entry?.ref, sourceId: 'another-source' } }] })).toEqual([400, 'SOURCE_MISMATCH']);
+    expect(await refusal({ ...ask, entities: [entry, entry] })).toEqual([400, 'INVALID_REQUEST']);
+    expect(await refusal({ ...ask, entities: [{ ...entry, ref: { sourceId, entityType: 'no-such-type', stableId: 'x' } }] })).toEqual([404, 'NOT_FOUND']);
+    expect(await refusal({ sourceId })).toEqual([400, 'INVALID_REQUEST']);
     await post(base, '/__support/fixture', { name: 'T5', sourceId });
     expect((await coverage()).uncounted).toBe(1);
     await post(base, '/__support/reset', {});
@@ -272,5 +295,26 @@ describe('the fourth support server', () => {
     expect(listed.items.map((item) => item.id)).toEqual([INSURANCE_SOURCE]);
     const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${INSURANCE_SOURCE}/profile`)).json());
     expect(profile.sourceId).toBe(INSURANCE_SOURCE);
+  });
+});
+
+describe('coverage beside two sources', () => {
+  it('keeps the previews of one source when a fixture is set on another, and forgets them all on a reset', async () => {
+    const base = await start('two-sources');
+    const sourceId = 'banking-demo';
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    const [node] = makeFixture('T1', sourceId, profile, false).nodes;
+    if (node === undefined) throw new Error('NO_ENTITY');
+    const ref = { entityType: node.ref.entityType, stableId: node.ref.stableId };
+    const ask = { sourceId, entities: [{ ref: node.ref, loadedRelationships: 0, loadedQuality: 'exact' }] };
+    const uncounted = async () => coverageResponseSchema.parse(await (await post(base, '/v1/graph/coverage', ask)).json()).uncounted;
+    await post(base, '/__support/fixture', { name: 'T1', sourceId });
+    await post(base, '/v1/graph/preview-expansion', { sourceId, ref });
+    expect(await uncounted()).toBe(0);
+    expect((await post(base, '/__support/fixture', { name: 'T1', sourceId: 'claims-demo' })).status).toBe(200);
+    expect(await uncounted()).toBe(0);
+    await post(base, '/__support/reset', {});
+    await post(base, '/__support/fixture', { name: 'T1', sourceId });
+    expect(await uncounted()).toBe(1);
   });
 });
