@@ -590,9 +590,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
     devDependencies:
-      '@neburyx/ee-ai-runtime':
-        specifier: workspace:*
-        version: link:../../ee/ai-runtime
+      '@neburyx-kit/grounded-answers':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz(ajv@8.20.0)
       '@neburyx/ee-ask':
         specifier: workspace:*
         version: link:../../ee/ask
@@ -811,6 +811,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@neburyx-kit/grounded-answers':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz(ajv@8.20.0)
       '@neburyx/ee-ask':
         specifier: workspace:*
         version: link:../../ee/ask

@@ -1,6 +1,6 @@
 import type { SummarySentence } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { judgeSentences, type CheckedText } from '../../../ee/ai-runtime/src/reply-checks.js';
+import { judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
 import { mutatedChecks, type Mutation } from './mutants.js';
 
 const LINES: Record<string, string> = {

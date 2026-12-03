@@ -24,7 +24,7 @@ async function refusalWith(mutation: Mutation | undefined, sentences: readonly S
   }
   const { createViewAnswer } = await import('../../../ee/ask/src/assistant/view-answer.js');
   const { verdictRefusal, OVERVIEW_PROMPT_ID, OVERVIEW_PROMPT_VERSION, OVERVIEW_AUDIT_ACTION } = await import('../../../ee/ask/src/assistant/verdict-overview.js');
-  const { createCheckRunner } = await import('../../../ee/ai-runtime/src/index.js');
+  const { createCheckRunner } = await import('@neburyx-kit/grounded-answers');
   const requests: ModelRequest[] = [];
   const provider: ModelProvider = {
     complete: async (request) => {
