@@ -10,9 +10,12 @@ interface AiPackage {
 
 /** The AI packages reach the core only through the gate client, so what they may import is a short list: their own files, Node built-ins and these packages. */
 const AI_PACKAGES: readonly AiPackage[] = [
-  { folder: 'ee/ai-runtime', allowed: ['@neburyx/contracts', '@neburyx/ee-audit', '@anthropic-ai/sdk', '@neburyx-kit/contracts'] },
-  { folder: 'ee/ask', allowed: ['@neburyx/contracts', '@neburyx/ee-ai-runtime', '@neburyx/ee-assistant-agent', '@neburyx/ee-audit', 'pg', 'zod'] },
-  { folder: 'ee/assistant-agent', allowed: ['@neburyx/contracts', '@neburyx/ee-ai-runtime', 'deepagents', 'langchain', '@langchain/anthropic', '@langchain/core', '@langchain/openai', 'zod'] },
+  { folder: 'ee/ai-runtime', allowed: ['@neburyx/contracts', '@neburyx/ee-audit', '@anthropic-ai/sdk', '@neburyx-kit/contracts', '@neburyx-kit/llm-providers', '@neburyx-kit/llm-runtime'] },
+  { folder: 'ee/ask', allowed: ['@neburyx/contracts', '@neburyx/ee-ai-runtime', '@neburyx/ee-assistant-agent', '@neburyx/ee-audit', '@neburyx-kit/llm-runtime', 'pg', 'zod'] },
+  {
+    folder: 'ee/assistant-agent',
+    allowed: ['@neburyx/contracts', '@neburyx/ee-ai-runtime', '@neburyx-kit/agent-kit', '@neburyx-kit/llm-providers', '@neburyx-kit/llm-runtime', 'deepagents', 'langchain', '@langchain/anthropic', '@langchain/core', '@langchain/openai', 'zod'],
+  },
 ];
 
 export const AI_IMPORT_SCAN_ROOTS: readonly string[] = ['ee'];

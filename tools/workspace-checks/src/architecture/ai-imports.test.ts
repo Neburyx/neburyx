@@ -42,12 +42,16 @@ describe('the imports of the AI packages', () => {
     expect(checkAiImports([{ path: 'ee/ai-runtime/src/a.ts', text }]).map((violation) => violation.specifier)).toEqual(['@neburyx/ee-assistant-agent']);
   });
 
-  it('lets the runtime package import the kit contracts the audit adapter maps from, and no kit package that loads the model stack', () => {
-    const allowed = "import { AuditUnavailableError } from '@neburyx-kit/llm-runtime';\nimport type { AuditEvent } from '@neburyx-kit/contracts';";
-    expect(checkAiImports([{ path: 'ee/ai-runtime/src/a.ts', text: "import type { AuditEvent } from '@neburyx-kit/contracts';" }])).toEqual([]);
-    expect(checkAiImports([{ path: 'ee/ai-runtime/src/a.ts', text: allowed }]).map((violation) => violation.specifier)).toEqual(['@neburyx-kit/llm-runtime']);
+  it('lets the AI packages import the kit libraries their model adapters use, and no other kit package', () => {
+    const runtime = "import { createAnthropicModel } from '@neburyx-kit/llm-providers';\nimport type { TextModel } from '@neburyx-kit/llm-runtime';\nimport type { AuditEvent } from '@neburyx-kit/contracts';";
+    expect(checkAiImports([{ path: 'ee/ai-runtime/src/a.ts', text: runtime }])).toEqual([]);
     expect(checkAiImports([{ path: 'ee/ai-runtime/src/a.ts', text: "import { x } from '@neburyx-kit/agent-kit';" }]).map((violation) => violation.specifier)).toEqual(['@neburyx-kit/agent-kit']);
-    expect(checkAiImports([{ path: 'ee/ask/src/a.ts', text: allowed }]).map((violation) => violation.specifier)).toEqual(['@neburyx-kit/llm-runtime', '@neburyx-kit/contracts']);
+    expect(checkAiImports([{ path: 'ee/assistant-agent/src/a.ts', text: "import { registerProfiles } from '@neburyx-kit/agent-kit';\nimport { x } from '@neburyx-kit/llm-providers';\nimport { y } from '@neburyx-kit/llm-runtime';" }])).toEqual([]);
+    expect(checkAiImports([{ path: 'ee/ask/src/a.ts', text: "import type { TextModel } from '@neburyx-kit/llm-runtime';" }])).toEqual([]);
+    expect(checkAiImports([{ path: 'ee/ask/src/a.ts', text: "import { x } from '@neburyx-kit/llm-providers';" }]).map((violation) => violation.specifier)).toEqual(['@neburyx-kit/llm-providers']);
+    for (const name of ['graph-analysis', 'screening', 'grounded-answers']) {
+      expect(checkAiImports([{ path: 'ee/assistant-agent/src/a.ts', text: `import { x } from '@neburyx-kit/${name}';` }]).map((violation) => violation.specifier)).toEqual([`@neburyx-kit/${name}`]);
+    }
   });
 
   it('passes on the real tree', () => {
