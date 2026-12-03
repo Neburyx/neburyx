@@ -68,33 +68,50 @@
   min-height: 0;
 }
 
+/*
+ * One row of every part of the header, so that a narrow header takes room from them in one order, each part no further than its floor:
+ * the title, then the case reference, then the note of the pill, then the state of the source line and the end of the source's name.
+ * The shrink weights are far apart, as flexbox scales them by each part's width, so that a later part gives way by less than a layout unit while an earlier one can.
+ */
 .header-bar {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-16);
   height: var(--header-height);
   padding: 0 var(--space-16);
   box-shadow: inset 0 calc(-1 * var(--border-width)) 0 var(--color-workspace-border);
   background: var(--color-surface);
 }
 
+.header-identity,
+.header-actions {
+  display: contents;
+}
+
 .header-identity {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: var(--space-12);
-  min-width: 0;
   color: var(--color-workspace-muted);
   font-size: var(--font-size-small);
   line-height: var(--line-height-workspace);
   white-space: nowrap;
 }
 
+.header-identity > * {
+  flex: none;
+}
+
+.header-identity > * + * {
+  margin-left: var(--space-12);
+}
+
+/* the room between the identity and the actions, which takes up what the row leaves */
+.header-identity::after {
+  flex: 1 0 var(--space-16);
+  content: '';
+}
+
 .header-identity nav {
   display: block;
-  flex: none;
 }
 
 .header-identity nav a {
@@ -105,13 +122,21 @@
   color: inherit;
 }
 
-.header-title {
-  min-width: 0;
-  overflow: hidden;
+/* the width of the title and of the reference is their floor: a flex item gives way no further than the lesser of its width and its text's, so a text shorter than the floor keeps all of it */
+.header-identity > .header-title {
+  flex: 0 1e18 max-content;
+  width: var(--header-title-floor);
   color: var(--color-text);
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height);
+}
+
+/* the ellipsis is the text's, as the title and the reference must not hide their overflow for their floor to hold */
+.header-title-text,
+.header-reference-text {
+  display: block;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 
@@ -120,9 +145,36 @@
   font-weight: var(--font-weight-medium);
 }
 
-.header-reference {
-  flex: none;
+.header-identity > .header-reference {
+  flex: 0 1e12 max-content;
+  width: var(--header-reference-floor);
   font-family: var(--font-mono);
+}
+
+/* the pill gives way by its note alone: its state keeps its whole width, so "read-only" is never cut, and the note after it ends in an ellipsis */
+.header-identity > .header-pill {
+  display: flex;
+  flex: 0 1e6 auto;
+}
+
+/* a grid, as its narrowest is its state alone while it is as wide as both when there is room */
+.header-pill > .pill {
+  display: grid;
+  flex: 0 1 auto;
+  grid-template-columns: max-content minmax(0, max-content);
+}
+
+/* spaces kept, as the parts of a flex or grid box drop those at their edges */
+.header-pill-state,
+.header-pill-note,
+.header-source p > *,
+.header-source .source-status-place > * {
+  white-space: pre;
+}
+
+.header-pill-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pill {
@@ -147,15 +199,23 @@
   color: var(--color-caution-text);
 }
 
-.header-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-10);
-}
-
 .header-actions > * {
   flex: none;
+}
+
+/* the hidden texts beside the actions take no room of the row */
+.header-actions > * + :not(.visually-hidden) {
+  margin-left: var(--space-10);
+}
+
+/*
+ * The source line gives way last: first the end of the reason of its state, then its state, which goes to a second row that is not shown, then the end of the source's name, down to its floor.
+ * Its tip and its text still hold the state, so the dot's colour is not alone in giving it.
+ * Its floor is the line's, not the name's, as a width on the name would cap the line's own width.
+ */
+.header-actions > .header-source {
+  flex: 0 1 auto;
+  min-width: var(--header-source-floor);
 }
 
 .header-source {
@@ -168,8 +228,37 @@
   white-space: nowrap;
 }
 
+/* to the end, so that the room the state leaves joins the room before the actions */
 .header-source p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  height: var(--line-height-workspace);
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-source .source-status-place {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.header-source .source-status-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.header-source .source-status-reason {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-source .source-status-name-text {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
 }

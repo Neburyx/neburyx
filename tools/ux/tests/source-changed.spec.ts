@@ -153,7 +153,7 @@ for (const kind of ['repointed', 'removed'] as const) {
     await expect(banner(page)).toBeVisible();
     expect(await styleOf(page.locator('.status-banner'), ['background-color'])).toEqual({ 'background-color': 'rgb(255, 243, 215)' });
     expect(await styleOf(page.locator('.status-banner-chip'), ['color', 'background-color'])).toEqual({ color: 'rgb(153, 97, 13)', 'background-color': 'rgba(0, 0, 0, 0)' });
-    expect(await styleOf(header(page).getByText('Read-only', { exact: true }), ['background-color', 'color', 'border-top-left-radius'])).toEqual({ 'background-color': 'rgb(255, 243, 215)', color: 'rgb(153, 97, 13)', 'border-top-left-radius': '5px' });
+    expect(await styleOf(header(page).getByRole('status').filter({ hasText: /^Read-only$/ }), ['background-color', 'color', 'border-top-left-radius'])).toEqual({ 'background-color': 'rgb(255, 243, 215)', color: 'rgb(153, 97, 13)', 'border-top-left-radius': '5px' });
     expect(await styleOf(page.locator('.tool-strip-buttons'), ['opacity'])).toEqual({ opacity: '0.45' });
     expect(await styleOf(header(page).getByRole('button', { name: 'Save' }), ['opacity', 'background-color', 'color'])).toEqual({ opacity: '0.4', 'background-color': 'rgb(82, 100, 167)', color: 'rgb(255, 255, 255)' });
     expect(await styleOf(header(page).getByRole('button', { name: 'Export' }), ['opacity', 'background-color', 'border-top-width'])).toEqual({ opacity: '0.4', 'background-color': 'rgba(0, 0, 0, 0)', 'border-top-width': '0px' });

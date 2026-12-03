@@ -123,6 +123,12 @@
   --rail-width: 56px;
   --rail-item-size: 40px;
   --header-height: 48px;
+  /* the least a long investigation title keeps in a narrow header: about 12 characters of its text */
+  --header-title-floor: 8em;
+  /* the least a long case reference keeps there: a few characters of its monospace text and the ellipsis, as its tip holds the whole */
+  --header-reference-floor: 4em;
+  /* the least the source line keeps in a narrow header: its dot, about 8 characters of the source's name and "· read-only" */
+  --header-source-floor: 11em;
   --table-height: 332px;
   --table-tabs-height: 40px;
   --table-tabs-gap: 24px;

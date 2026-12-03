@@ -17,6 +17,11 @@ describe('the source status in the header', () => {
     expect(within(region).getByText('●').getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('keeps the whole status as the tip of the line, for a narrow header that shows only part of it', async () => {
+    renderApp('/explore', clientWith({ me: me(), sources: [source('a', { alias: 'fincrime' })] }));
+    expect((await status()).getAttribute('title')).toBe('fincrime · read-only · connected');
+  });
+
   it.each([
     ['degraded', null, 'fincrime · read-only · degraded'],
     ['unavailable', null, 'fincrime · read-only · unavailable'],
@@ -115,7 +120,7 @@ describe('a later read of the sources', () => {
   it('asks for the sources once for the whole app', async () => {
     const { client, calls } = counted(clientWith({ me: me(), sources: [source('a')] }));
     renderApp('/explore', client);
-    await screen.findByText(/read-only · connected/);
+    expect((await status()).textContent).toContain('read-only · connected');
     expect(calls.sources).toBe(1);
     expect(calls.me).toBe(1);
   });

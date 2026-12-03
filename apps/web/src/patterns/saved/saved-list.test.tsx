@@ -32,7 +32,8 @@ describe('the list of the panel', () => {
   it('has no search box and no line about the source, the three sections with their counts, the built-in rows with Run and no menu, and the footnote', async () => {
     await savedWorkspace();
     expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.queryByText(/read-only$/)).toBeNull();
+    // the header's source line, in parts that a narrow header lets go of, is not the panel's
+    expect(screen.queryByText(/read-only$/, { ignore: 'script, style, .header-source *' })).toBeNull();
     expect(screen.getAllByRole('heading', { level: 3 }).map((entry) => entry.textContent)).toEqual(['Built-in · 3', 'My patterns · 0', 'Shared on this source · 0']);
     const builtIn = section(/Built-in/);
     expect(builtIn.getAllByRole('listitem')).toHaveLength(3);

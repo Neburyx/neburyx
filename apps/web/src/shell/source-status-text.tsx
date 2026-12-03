@@ -1,32 +1,75 @@
 import type { CurrentSource } from './current-source.js';
 
-/** The status of the source: its alias, read-only and its state, and with `reason` (the default) the reason of the state too; the sidebar leaves it out, the Sources page and the workspace header hold it. */
-export function SourceStatusText({ current, reason = true }: { readonly current: CurrentSource; readonly reason?: boolean }) {
+/** The words of the status of the source after its dot, as its tip reads them: its alias, read-only and its state, and with `reason` the reason of the state too. */
+export function sourceStatusOf(current: CurrentSource, reason = true): string {
   switch (current.kind) {
     case 'none':
-      return <p>No source connected</p>;
+      return 'No source connected';
     case 'only':
     case 'bound':
-      return (
-        <p>
-          <span aria-hidden="true">● </span>
-          {current.source.alias} · read-only · {current.source.state}
-          {!reason || current.source.stateReason === null ? '' : ` · ${current.source.stateReason}`}
-        </p>
-      );
+      return `${current.source.alias}${READ_ONLY}${stateOf(current.source.state)}${reasonOf(!reason ? null : current.source.stateReason)}`;
     case 'bound-unknown':
-      return (
+      return `${current.sourceId}${READ_ONLY}${stateOf('unknown')}`;
+    case 'summary':
+      return `${current.total} sources · ${current.connected} connected`;
+    default: {
+      const unreachable: never = current;
+      return unreachable;
+    }
+  }
+}
+
+const READ_ONLY = ' · read-only';
+
+function stateOf(state: string): string {
+  return ` · ${state}`;
+}
+
+function reasonOf(reason: string | null): string {
+  return reason === null ? '' : ` · ${reason}`;
+}
+
+/** A source's dot, alias, read-only, state and reason, in parts that a narrow header can let go of one by one: the end of the reason first, then the state, then the end of the alias. */
+function SourceParts({ alias, state, reason }: { readonly alias: string; readonly state: string; readonly reason: string }) {
+  return (
+    <p>
+      <span className="source-status-place">
+        <span aria-hidden="true">● </span>
+        <span className="source-status-name">
+          <span className="source-status-name-text">{alias}</span>
+        </span>
+        <span className="source-status-access">{READ_ONLY}</span>
+      </span>
+      <span className="source-status-state">{state}</span>
+      {reason === '' ? null : <span className="source-status-reason">{reason}</span>}
+    </p>
+  );
+}
+
+/**
+ * The status of the source: its alias, read-only and its state, and with `reason` (the default) the reason of the state too; the sidebar leaves it out, the Sources page and the workspace header hold it.
+ * With `parts`, as the workspace header asks, a source's line is in parts it can let go of one by one.
+ */
+export function SourceStatusText({ current, reason = true, parts = false }: { readonly current: CurrentSource; readonly reason?: boolean; readonly parts?: boolean }) {
+  switch (current.kind) {
+    case 'none':
+    case 'summary':
+      return <p>{sourceStatusOf(current)}</p>;
+    case 'only':
+    case 'bound':
+    case 'bound-unknown': {
+      const alias = current.kind === 'bound-unknown' ? current.sourceId : current.source.alias;
+      const state = stateOf(current.kind === 'bound-unknown' ? 'unknown' : current.source.state);
+      const because = current.kind === 'bound-unknown' ? '' : reasonOf(!reason ? null : current.source.stateReason);
+      return parts ? (
+        <SourceParts alias={alias} state={state} reason={because} />
+      ) : (
         <p>
           <span aria-hidden="true">● </span>
-          {current.sourceId} · read-only · unknown
+          {`${alias}${READ_ONLY}${state}${because}`}
         </p>
       );
-    case 'summary':
-      return (
-        <p>
-          {current.total} sources · {current.connected} connected
-        </p>
-      );
+    }
     default: {
       const unreachable: never = current;
       return unreachable;

@@ -12,7 +12,8 @@ import { elementKey } from '../state/keys.js';
 import { ref } from '../state/test-data.js';
 import { InvestigationIdentity } from '../workspace/investigation-identity.js';
 import { SlotsProvider, createSlotRegistry } from '../workspace/slots.js';
-import { failure, ID, investigationOf, shownState } from './harness.js';
+import { CHANGES_NOT_SAVED_SENTENCE } from './copy.js';
+import { failure, ID, investigationOf, renderLifecycle, shownState } from './harness.js';
 import { refreshRecord } from './refresh-record.js';
 
 class FakePage {
@@ -153,6 +154,20 @@ describe('the draft of a closed or archived investigation', () => {
     reopen();
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 3);
     expect(writes).toHaveLength(0);
+  });
+});
+
+describe('the banner of a closed or archived investigation', () => {
+  it.each(['closed', 'archived'] as const)('says the latest changes in this tab were not saved once the %s canvas differs from the draft by a pin, and not before', (status) => {
+    const state = shownState(status);
+    const page = new FakePage();
+    const { client } = renderLifecycle(state);
+    createDraftSync({ client, state, page, document: page }).adopt(ID, { version: 1, notes: null, basedOnViewId: null, writable: true });
+    const banner = (): string => screen.getByRole('region', { name: 'Request status' }).textContent ?? '';
+    expect(banner()).not.toContain(CHANGES_NOT_SAVED_SENTENCE);
+    // a pin, as a first position may be taken for the canvas's own layout
+    act(() => state.presentation.pin([elementKey(ref('demo', 'type-a', 'A'))]));
+    expect(banner()).toContain(CHANGES_NOT_SAVED_SENTENCE);
   });
 });
 

@@ -74,7 +74,8 @@ describe('the investigation identity in the header', () => {
       slots.register('investigation-menu', () => <button type="button">Menu</button>);
     });
     const pill = within(header()).getByRole('status');
-    expect(pill.nextElementSibling?.textContent).toBe('Menu');
+    // the pill stands in a wrapper that carries its tip
+    expect(pill.parentElement?.nextElementSibling?.textContent).toBe('Menu');
     const without = renderApp('/explore', client, stateWith(null));
     act(() => {
       without.slots.register('investigation-menu', () => <button type="button">Menu</button>);

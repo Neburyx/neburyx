@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { openFixture } from './support/states.ts';
 
 const header = (page: Page) => page.getByRole('banner', { name: 'Investigation' });
-const text = async (page: Page): Promise<string> => (await header(page).innerText()).split('\n').find((line) => /^(Closed|Archived) · read-only/.test(line)) ?? '';
+// the pill's own text, whole: a narrow header may show only part of it
+const text = async (page: Page): Promise<string> => (await header(page).locator('.header-pill [role="status"]').textContent()) ?? '';
 
 async function closeAndReload(page: Page, id: string): Promise<void> {
   expect((await page.request.post('/__support/set-status', { data: { id, status: 'closed' } })).status()).toBe(200);

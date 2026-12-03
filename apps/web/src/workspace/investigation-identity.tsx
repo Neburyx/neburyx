@@ -10,11 +10,12 @@ import { Slot } from './slots.js';
 
 const NO_INVESTIGATION_OPEN = 'No investigation open';
 
-function pillTextOf(record: NonNullable<InvestigationState['record']>, unsavedChanges: boolean): string {
-  if (!record.readOnly) return saveStateText(record.save);
+// the state, which the pill always shows whole, and the note that may follow it, which gives way in a narrow header
+function pillTextOf(record: NonNullable<InvestigationState['record']>, unsavedChanges: boolean): { readonly state: string; readonly note: string } {
+  if (!record.readOnly) return { state: saveStateText(record.save), note: '' };
   // a changed source is the cause an operator must act on, so its pill is the one shown; nothing is saved, so there are no unsaved changes to name
-  if (isSourceChanged(record.sourceState)) return SOURCE_CHANGED_PILL;
-  return `${record.status === 'archived' ? ARCHIVED_PILL : CLOSED_PILL}${unsavedChanges ? CHANGES_NOT_SAVED_SUFFIX : ''}`;
+  if (isSourceChanged(record.sourceState)) return { state: SOURCE_CHANGED_PILL, note: '' };
+  return { state: record.status === 'archived' ? ARCHIVED_PILL : CLOSED_PILL, note: unsavedChanges ? CHANGES_NOT_SAVED_SUFFIX : '' };
 }
 
 export function InvestigationIdentity() {
@@ -22,6 +23,7 @@ export function InvestigationIdentity() {
   const record = useStoreSelector(state.investigation, (held) => held.record);
   const sourceBound = useStoreSelector(state.investigation, (held) => held.sourceId !== null);
   const unsavedChanges = useStoreSelector(unsavedChangesOf(state), (value) => value);
+  const pill = record === null ? { state: '', note: '' } : pillTextOf(record, unsavedChanges);
   return (
     <div className="header-identity">
       <nav aria-label="Breadcrumb">
@@ -34,10 +36,20 @@ export function InvestigationIdentity() {
         ) : null
       ) : (
         <>
-          <h1 className="header-title">{record.title}</h1>
-          {record.caseRef === null ? null : <span className="header-reference">{record.caseRef}</span>}
-          <span role="status" className={isSourceChanged(record.sourceState) ? 'pill pill-caution' : record.save.kind === 'saved' && !record.readOnly ? 'pill pill-success' : 'pill pill-neutral'}>
-            {pillTextOf(record, unsavedChanges)}
+          <h1 className="header-title">
+            <span className="header-title-text">{record.title}</span>
+          </h1>
+          {record.caseRef === null ? null : (
+            <span className="header-reference" title={record.caseRef}>
+              <span className="header-reference-text">{record.caseRef}</span>
+            </span>
+          )}
+          {/* the tip is the wrapper's, so the status keeps no name of its own and is read by its text */}
+          <span className="header-pill" title={`${pill.state}${pill.note}`}>
+            <span role="status" className={isSourceChanged(record.sourceState) ? 'pill pill-caution' : record.save.kind === 'saved' && !record.readOnly ? 'pill pill-success' : 'pill pill-neutral'}>
+              <span className="header-pill-state">{pill.state}</span>
+              {pill.note === '' ? null : <span className="header-pill-note">{pill.note}</span>}
+            </span>
           </span>
           <Slot name="investigation-menu" />
         </>
