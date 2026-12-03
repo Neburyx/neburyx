@@ -19,6 +19,8 @@ const verdict = (text: string, over: CheckedText): string => {
 describe.each([
   { label: 'lowerBound' as const, phrase: 'at least 400' },
   { label: 'estimated' as const, phrase: 'about 400' },
+  { label: 'lowerBound' as const, phrase: '≥ 400' },
+  { label: 'estimated' as const, phrase: '~ 400' },
 ])('the phrase of a $label count covers the value only where it is written inside the phrase ($phrase)', ({ label, phrase }) => {
   const over = held(phrase);
   const removed = [
@@ -30,8 +32,9 @@ describe.each([
     `The account has ${phrase} rows, four hundred in all.`,
     `The account has 0.4 thousand rows, ${phrase} in all.`,
     `The account has ${phrase} rows, 4 hundred in all.`,
+    `The account has ${phrase}, 400, in all.`,
   ];
-  const kept = [`The account has ${phrase} rows.`, `The account has ${phrase} rows, ${phrase} in all.`, `The account has ${phrase} rows, 7 shown.`];
+  const kept = [`The account has ${phrase} rows.`, `The account has ${phrase} rows, ${phrase} in all.`, `The account has ${phrase} rows, 7 shown.`, `The account has ${phrase}, 7 shown.`, `The account has ${phrase}, and 7 shown.`];
   it.each(removed)('removes: %s', (text) => {
     expect(verdict(text, over)).toBe('count');
   });

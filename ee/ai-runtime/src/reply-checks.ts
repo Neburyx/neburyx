@@ -239,7 +239,7 @@ const numbersIn = (text: string, leaveQuotedOut = false, scales: boolean | 'both
   return out;
 };
 
-/** The standalone numbers of a text with the place each is written in (`index` to `end`, a scale word read with it included) and the text that follows it, as the sentence wrote it; a word or identifier is blanked to the same length. */
+/** The standalone numbers of a text with the place each is written in (`index` to `end`: a scale word read with it included, the commas that follow it left out) and the text that follows it, as the sentence wrote it; a word or identifier is blanked to the same length. */
 const numberMentionsIn = (text: string): { readonly value: string; readonly after: string; readonly index: number; readonly end: number }[] => {
   const { text: source, from } = withAsciiDigits(text);
   const plain = source.replace(TOKEN, (token) => (/[\p{L}_]/u.test(token) ? ' '.repeat(token.length) : token));
@@ -251,7 +251,7 @@ const numberMentionsIn = (text: string): { readonly value: string; readonly afte
     const scale = scaleAfter(source.slice(end));
     const value = normalise(found[0]);
     until = end + (scale?.length ?? 0);
-    out.push({ value: scale === undefined ? value : scaledValue(value, scale), after: text.slice(from[until] ?? text.length), index: from[found.index] ?? 0, end: from[until] ?? text.length });
+    out.push({ value: scale === undefined ? value : scaledValue(value, scale), after: text.slice(from[until] ?? text.length), index: from[found.index] ?? 0, end: from[scale === undefined ? found.index + found[0].replace(/,+$/u, '').length : until] ?? text.length });
   }
   return out;
 };
