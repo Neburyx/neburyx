@@ -61,6 +61,7 @@ describe('the credential in the outputs of the product, with a server that echoe
   describe.each(SOURCES)('with %s', (_source, make) => {
     it.each(ECHOES)('is in no audit event, no report, no log line and no line written, %s', async (_name, reply) => {
       stub.reply = reply;
+      const before = stub.headers.length;
       const { configuration, env, path } = make();
       const written = ['debug', 'info', 'log', 'warn', 'error'].map((level) => vi.spyOn(console, level as 'log').mockImplementation(() => undefined));
       const events: AuditEvent[] = [];
@@ -72,6 +73,9 @@ describe('the credential in the outputs of the product, with a server that echoe
       await call.call(REQUEST, CONTEXT, new AbortController().signal);
       const seen = [events, lines, written.flatMap((spy) => spy.mock.calls)];
       expect(events).toHaveLength(1);
+      // the call went out with the key, so the echo checks below test something; a boolean, so a failure cannot print the header
+      expect(stub.headers.length - before).toBe(1);
+      expect(stub.headers.slice(before).every((headers) => String(headers['authorization']).includes(KEY))).toBe(true);
       for (const output of seen) {
         expect(holds(output, KEY)).toBe(false);
         if (path !== undefined) expect(holds(output, path) || holds(output, FOLDER_NAME)).toBe(false);
