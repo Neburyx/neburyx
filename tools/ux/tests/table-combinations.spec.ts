@@ -376,6 +376,17 @@ async function expectStep(page: Page, shape: Shape, causes: readonly CanvasCause
   else await expect(count, `${what}: the count line`).toHaveText(`${view.listed.length} of ${view.of} loaded rows`);
 }
 
+const UNCOUNTED = / \((\d+) entit(?:y|ies) not yet counted\)$/;
+const withoutUncounted = (line: string): string => line.replace(UNCOUNTED, '');
+const uncountedOf = (lines: readonly string[]): number => lines.reduce((sum, line) => sum + Number(UNCOUNTED.exec(line)?.[1] ?? 0), 0);
+
+/** A table cause changes no scope line. A drill selects an entity, and its preview can let coverage count it, so how many entities are not yet counted may fall, never rise. */
+async function expectScopeKept(page: Page, before: readonly string[]): Promise<void> {
+  const after = await scope(page).allTextContents();
+  expect(after.map(withoutUncounted), 'a table cause changes no scope line').toEqual(before.map(withoutUncounted));
+  expect(uncountedOf(after), 'no entity becomes uncounted').toBeLessThanOrEqual(uncountedOf(before));
+}
+
 const entitiesView = (shown: Keys): View => ({ tab: 'Entities', listed: shown.entities, drawn: shown.entities });
 
 /** A table cause on the Entities tab, from a view, giving the next view. */
@@ -451,7 +462,7 @@ test.describe('every pair of causes, the canvas and the table one set after each
           await expectStep(page, shape, causes, view, `${one} + ${other}: after ${cause}`);
         }
       }
-      expect(await scope(page).allTextContents(), 'a table cause changes no scope line').toEqual(lines);
+      await expectScopeKept(page, lines);
     });
   }
 });
@@ -540,7 +551,7 @@ test.describe('on the insurance pack\'s own source, an entity-type filter with e
       const lines = await scope(page).allTextContents();
       const view = cause === 'drill' ? await drill(page, shape, entity(shape, shape.a, 1), shown) : await onEntities(page, shape, await columnsOf(page, shape, INSURANCE_ORIGIN), cause, entitiesView(shown), shown);
       await expectStep(page, shape, ['entity-type filter'], view, `insurance: entity-type filter + ${cause}`);
-      expect(await scope(page).allTextContents()).toEqual(lines);
+      await expectScopeKept(page, lines);
     });
   }
 });
