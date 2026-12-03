@@ -139,7 +139,7 @@ export function reportLines(report: SourceTestReport): string {
 
 /**
  * `neburyx test-source --name <source> [--write-probe]`: tests one configured source as the local identity and prints the report; the flag also runs the write probe.
- * Exit 0 for pass and warn, 1 for fail and for any configuration, database or run error, 2 for a usage error or an unknown source name.
+ * Exit 0 for pass and warn, 1 for fail and for any configuration, database or run error (the audit store not taking a write included, since the reads of the test are audited before they are answered), 2 for a usage error or an unknown source name.
  */
 export async function runTestSourceCommand(args: readonly string[], env: Readonly<Record<string, string | undefined>>, io: TestSourceIo): Promise<number> {
   const parsed = parseTestSourceArgs(args);

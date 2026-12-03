@@ -21,8 +21,8 @@ const CONSTRUCTION = /\b(createAuditSink|createAuditStore|createStdoutSink|creat
 /** Any use of the sink the store mounted, called or only named (an alias would hide the call): the wiring hands it to the queue and to the privileged member, and nothing else holds it. */
 const MOUNTED_SINK = /\bmounted\w*\??\.sink\b/g;
 
-/** Where the member of the seams that holds the event of a read is named: the seams, the wiring that builds it, the start-up module that hands it on and the gate that records through it. */
-const READ_AUDIT_ALLOWED: ReadonlySet<string> = new Set(['services/api/src/seams/seams.ts', 'services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'services/api/src/gate/gate.ts']);
+/** Where the member of the seams that holds the event of a read is named: the seams, the wiring that builds it, the start-up module that hands it on, the gate that records through it, the assembly of the gate, the application that gives it to the services that record a delivery, and the command that tests a source. */
+const READ_AUDIT_ALLOWED: ReadonlySet<string> = new Set(['services/api/src/seams/seams.ts', 'services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'services/api/src/gate/gate.ts', 'services/api/src/gate/assemble.ts', 'services/api/src/gate/source-gate.ts', 'services/api/src/app.ts', 'services/api/src/source-test/command.ts']);
 const READ_AUDIT_NAME = /\breadAudit\w*\b/g;
 const WIRING_PATH = 'services/api/src/audit/wiring.ts';
 const GATE_PATH = 'services/api/src/gate/gate.ts';
@@ -49,11 +49,11 @@ export interface InventoryRow {
   readonly action: string;
   /** What the event records: `any`, or the result a row is about (an export that was refused is queued, one that was made is privileged). */
   readonly result: string;
-  readonly path: 'queued' | 'privileged';
+  readonly path: 'queued' | 'durable' | 'privileged';
   readonly files: readonly string[];
 }
 
-const ROW = /^\|\s*`([^`]+)`\s*\|\s*([a-z]+)\s*\|\s*(queued|privileged)\s*\|\s*([^|]*)\|/;
+const ROW = /^\|\s*`([^`]+)`\s*\|\s*([a-z]+)\s*\|\s*(queued|durable|privileged)\s*\|\s*([^|]*)\|/;
 
 /** The rows of the table in the inventory document: the action, the result, the path and the files that write it. */
 export function readInventory(text: string): readonly InventoryRow[] {
@@ -62,7 +62,7 @@ export function readInventory(text: string): readonly InventoryRow[] {
     const match = ROW.exec(line);
     if (match === null) continue;
     const [, action, result, path, cell] = match;
-    if (action === undefined || result === undefined || (path !== 'queued' && path !== 'privileged') || cell === undefined) continue;
+    if (action === undefined || result === undefined || (path !== 'queued' && path !== 'durable' && path !== 'privileged') || cell === undefined) continue;
     rows.push({ action, result, path, files: [...cell.matchAll(/`([^`]+)`/g)].flatMap((file) => (file[1] === undefined ? [] : [file[1]])) });
   }
   return rows;
@@ -151,7 +151,7 @@ export function checkAuditRouting(files: readonly SourceFile[], inventoryText: s
   for (const file of product) {
     for (const { action, line } of actionsOf(file)) {
       const rows = byAction.get(action);
-      if (rows === undefined) report(file.path, line, action, `the event is not in ${AUDIT_INVENTORY_PATH}: say whether it is queued or privileged, and why`);
+      if (rows === undefined) report(file.path, line, action, `the event is not in ${AUDIT_INVENTORY_PATH}: say whether it is queued, durable or privileged, and why`);
       else if (!rows.some((row) => row.files.includes(file.path))) report(file.path, line, action, `the file is not among the writers of this event in ${AUDIT_INVENTORY_PATH}`);
     }
   }

@@ -10,7 +10,7 @@ Every YAML example in this guide is a complete mapping file, and a test loads ea
 - Neburyx reads **only the properties the mapping names**. The mapping is also the projection list: a property that is not mapped is never read and never shown.
 - The file holds names, not queries. It has no query text and never will: Neburyx asks the database only through fixed, parameterized templates.
 - The path of the file is given by the environment variable `NEBURYX_CONFIG`. The credentials are named by environment variable (`auth`), never written in the file.
-- Give Neburyx a login that can only read. `test-source` (below) checks it.
+- Give Neburyx a login that can only read. `test-source` (below) checks it. The test needs the application's audit store too: every read of a source is stored in the audit log before it is answered, so `test-source` stops with a failure when the store cannot take a write.
 
 ## A minimal mapping
 

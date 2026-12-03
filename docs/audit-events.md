@@ -1,57 +1,60 @@
 # Audit events
 
-Every audit event of the product, which path writes it and why. There are two paths:
+Every audit event of the product, which path writes it and why. There are three paths:
 
-- **queued**: the event is handed to a bounded in-process queue and written after the request has gone on, with retry. A failed or dropped write is counted in `GET /readyz` and logged by its id fields, never its text, and never fails or delays the request that raised the event.
+- **durable**: the event is written to the built-in store and awaited. This is the path of every read of a source: the answer is given only after the event is stored, and when it cannot be stored (the store is down, a write passes its deadline, the writer is saturated or the process is stopping) the read is refused with `AUDIT_UNAVAILABLE` (HTTP 503, retryable) and no data is returned. A read that fails keeps its own error, and the loss of its event is logged. A stored answer handed out again to a repeated request records a `request.replay` event first, on the same terms. No store write is held for more than `NEBURYX_AUDIT_WRITE_TIMEOUT_MS`, the wait for a connection included, and no more than 16 times the pool are outstanding at once.
+- **queued**: the event is handed to a bounded in-process queue and written after the request has gone on, with retry. A failed or dropped write is counted in `GET /readyz` and logged by its id fields, never its text, and never fails or delays the request that raised the event. The events of Ask, the summary and the assistant are still queued: an exception until the AI follow-up, marked in the table. The reads they make through the gate are durable.
 - **privileged**: the event is written directly, awaited, and for an action that changes stored data it is inserted through the transaction of the change, so the action does not happen when its event cannot be written. These are the privileged and administrative actions of the audit rule: investigation status change, delete and restore, exports, and the retention deletions.
 
-The table is checked against the code (`pnpm test` runs the check in `tools/workspace-checks/src/architecture/audit-routing.ts`): an event written anywhere without a row here fails it, and so does a row for an event no longer written in the file it names. A privileged row must name files that write through a transaction.
+The command `neburyx init` is the one named exception: it reads a source's schema before any store is set up for the audit, so it keeps no event. `neburyx test-source` opens the store, checks that it takes a write and stops with exit code 1 when it does not, because its reads are durable like any other.
+
+The table is checked against the code (`pnpm test` runs the check in `tools/workspace-checks/src/architecture/audit-routing.ts`): an event written anywhere without a row here fails it, and so does a row for an event no longer written in the file it names. A privileged row must name files that write through a transaction, and the gate and the wiring must keep every read on the durable member (the same check).
 
 | Event | Result | Path | Written in | Why |
 |---|---|---|---|---|
-| `ai.case-summary` | any | queued | `ee/ask/src/case-summary/summarizer.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `ai.case-summary.closed` | any | queued | `ee/ask/src/case-summary/summarizer.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `ai.case-summary.copied` | any | queued | `ee/ask/src/case-summary/copy-route.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `ai.case-summary.read` | any | queued | `services/api/src/graph/elements-reader.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `ai.route_refused` | any | queued | `ee/ask/src/route-guard.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `assistant.ask` | any | queued | `ee/ask/src/assistant/turn-route.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `assistant.continue` | any | queued | `ee/ask/src/assistant/turn-route.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `assistant.route` | any | queued | `ee/ask/src/assistant/router.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
+| `ai.case-summary` | any | queued | `ee/ask/src/case-summary/summarizer.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `ai.case-summary.closed` | any | queued | `ee/ask/src/case-summary/summarizer.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `ai.case-summary.copied` | any | queued | `ee/ask/src/case-summary/copy-route.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `ai.case-summary.read` | any | queued | `services/api/src/graph/elements-reader.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `ai.route_refused` | any | queued | `ee/ask/src/route-guard.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `assistant.ask` | any | queued | `ee/ask/src/assistant/turn-route.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `assistant.continue` | any | queued | `ee/ask/src/assistant/turn-route.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `assistant.route` | any | queued | `ee/ask/src/assistant/router.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
 | `assistant.thread.cleared` | any | queued | `ee/ask/src/assistant/thread-clear-route.ts` | A person cleared their own thread: queued, so the answer is never withheld for it. The detail is `threadClear.cleared` (whether a thread was deleted); a failed clearing is `failed` with no detail. Never a text, a count of turns, a hash or a run id. |
-| `assistant.turn.closed` | any | queued | `ee/ask/src/assistant/turn-audit.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `assistant.view` | any | queued | `ee/ask/src/assistant/view-answer.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
+| `assistant.turn.closed` | any | queued | `ee/ask/src/assistant/turn-audit.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `assistant.view` | any | queued | `ee/ask/src/assistant/view-answer.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
 | `assistant.overview` | any | queued | `ee/ask/src/assistant/verdict-overview.ts` | The audit of the model call that drafts the overview beside a refusal of a verdict: queued, so the answer is never withheld for it. |
 | `assistant.agent` | any | queued | `ee/ask/src/assistant/agent-turn.ts` | The audit of a model call of the deepagents turn (one event for each call): queued, so the answer is never withheld for it. |
 | `assistant.confirmation` | any | queued | `ee/ask/src/assistant/confirmation.ts` | What happened to a confirmation of a heavy step that waits for the analyst: queued, so the answer is never withheld for it. |
-| `ask.classify` | any | queued | `ee/ask/src/classify/classifier.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `ask.continue` | any | queued | `ee/ask/src/questions/question-routes.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `ask.file_query` | any | queued | `services/api/src/gate/templates/file-query.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `ask.question` | any | queued | `ee/ask/src/questions/question-routes.ts`, `services/api/src/app.ts` | An Ask, summary or assistant event: queued, so the answer is never withheld for it. |
-| `edge.aggregate_sample` | any | queued | `services/api/src/gate/templates/aggregate-evidence.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `edge.aggregate_summary` | any | queued | `services/api/src/gate/templates/aggregate-evidence.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `edge.derived_support` | any | queued | `services/api/src/gate/templates/derived-edge-support.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `edge.load` | any | queued | `services/api/src/gate/templates/edge-load-many.ts`, `services/api/src/gate/templates/edge-load.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.degree_preview` | any | queued | `services/api/src/gate/templates/degree-preview.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.derived_rule_run` | any | queued | `services/api/src/gate/templates/derived-rule-run.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.linked_entities_count` | any | queued | `services/api/src/gate/templates/linked-entities-count.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.linked_entities_run` | any | queued | `services/api/src/gate/templates/linked-entities.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.load` | any | queued | `services/api/src/gate/templates/entity-load-many.ts`, `services/api/src/gate/templates/entity-load.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.search` | any | queued | `services/api/src/gate/templates/search-exact.ts`, `services/api/src/gate/templates/search-prefix.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.search_context` | any | queued | `services/api/src/gate/templates/related-context.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.search_evidence` | any | queued | `services/api/src/gate/templates/search-evidence.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.search_facets` | any | queued | `services/api/src/gate/templates/search-facets.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.search_related` | any | queued | `services/api/src/gate/templates/search-related.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.shared_attribute_count` | any | queued | `services/api/src/gate/templates/shared-attribute-count.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `entity.shared_attribute_run` | any | queued | `services/api/src/gate/templates/shared-attribute.ts` | A read or a system read: the response does not depend on its event, which is queued. |
+| `ask.classify` | any | queued | `ee/ask/src/classify/classifier.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `ask.continue` | any | queued | `ee/ask/src/questions/question-routes.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `ask.file_query` | any | durable | `services/api/src/gate/templates/file-query.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `ask.question` | any | queued | `ee/ask/src/questions/question-routes.ts`, `services/api/src/app.ts` | Exception until the AI follow-up: queued, so the answer is not yet withheld for it. The reads these routes make through the gate are durable. |
+| `edge.aggregate_sample` | any | durable | `services/api/src/gate/templates/aggregate-evidence.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `edge.aggregate_summary` | any | durable | `services/api/src/gate/templates/aggregate-evidence.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `edge.derived_support` | any | durable | `services/api/src/gate/templates/derived-edge-support.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `edge.load` | any | durable | `services/api/src/gate/templates/edge-load-many.ts`, `services/api/src/gate/templates/edge-load.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.degree_preview` | any | durable | `services/api/src/gate/templates/degree-preview.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.derived_rule_run` | any | durable | `services/api/src/gate/templates/derived-rule-run.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.linked_entities_count` | any | durable | `services/api/src/gate/templates/linked-entities-count.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.linked_entities_run` | any | durable | `services/api/src/gate/templates/linked-entities.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.load` | any | durable | `services/api/src/gate/templates/entity-load-many.ts`, `services/api/src/gate/templates/entity-load.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.search` | any | durable | `services/api/src/gate/templates/search-exact.ts`, `services/api/src/gate/templates/search-prefix.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.search_context` | any | durable | `services/api/src/gate/templates/related-context.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.search_evidence` | any | durable | `services/api/src/gate/templates/search-evidence.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.search_facets` | any | durable | `services/api/src/gate/templates/search-facets.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.search_related` | any | durable | `services/api/src/gate/templates/search-related.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.shared_attribute_count` | any | durable | `services/api/src/gate/templates/shared-attribute-count.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `entity.shared_attribute_run` | any | durable | `services/api/src/gate/templates/shared-attribute.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
 | `export.create` | success | privileged | `services/api/src/exports/export-service.ts` | An export is a privileged action (exports and evidence packs): its event is inserted with the export's completion and fails with it. |
 | `export.create` | refused | queued | `services/api/src/exports/export-service.ts` | A refusal is not the action: its event is queued through `refusalAudit`, so a refusal is never withheld for it. |
 | `export.download` | success | privileged | `services/api/src/exports/export-service.ts` | A download of an export is a privileged action: the event is written before the file is handed out and a failure refuses the download. |
 | `export.download` | refused | queued | `services/api/src/exports/export-service.ts` | A refusal is not the action: its event is queued through `refusalAudit`, so a refusal is never withheld for it. |
-| `gate.read` | any | queued | `services/api/src/gate/audit.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `graph.expand` | any | queued | `services/api/src/gate/templates/expand-count.ts`, `services/api/src/gate/templates/expand-neighbors.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `graph.read_refs` | any | queued | `services/api/src/graph/read-refs-service.ts`, `services/api/src/graph/elements-reader.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `graph.shortest_paths_count` | any | queued | `services/api/src/gate/templates/shortest-paths-count.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `graph.shortest_paths_run` | any | queued | `services/api/src/gate/templates/shortest-paths.ts` | A read or a system read: the response does not depend on its event, which is queued. |
+| `gate.read` | any | durable | `services/api/src/gate/audit.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `graph.expand` | any | durable | `services/api/src/gate/templates/expand-count.ts`, `services/api/src/gate/templates/expand-neighbors.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `graph.read_refs` | any | durable | `services/api/src/graph/read-refs-service.ts`, `services/api/src/graph/elements-reader.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `graph.shortest_paths_count` | any | durable | `services/api/src/gate/templates/shortest-paths-count.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `graph.shortest_paths_run` | any | durable | `services/api/src/gate/templates/shortest-paths.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
 | `investigation.archive` | any | privileged | `services/api/src/investigations/status-change.ts` | Investigation status, delete and restore are privileged (TAS section 10): the event commits with the change and fails with it. |
 | `investigation.close` | any | privileged | `services/api/src/investigations/status-change.ts` | Investigation status, delete and restore are privileged (TAS section 10): the event commits with the change and fails with it. |
 | `investigation.delete` | any | privileged | `services/api/src/investigations/investigation-service.ts` | Investigation status, delete and restore are privileged (TAS section 10): the event commits with the change and fails with it. |
@@ -60,28 +63,30 @@ The table is checked against the code (`pnpm test` runs the check in `tools/work
 | `investigation.restore` | any | privileged | `services/api/src/investigations/investigation-service.ts` | Investigation status, delete and restore are privileged (TAS section 10): the event commits with the change and fails with it. |
 | `pattern.change` | any | queued | `services/api/src/patterns/pattern-events.ts`, `services/api/src/patterns/saved-pattern-service.ts` | A change of a saved pattern: committed first, its event queued with the history row. |
 | `pattern.copy` | any | queued | `services/api/src/patterns/pattern-events.ts`, `services/api/src/patterns/saved-pattern-service.ts` | A change of a saved pattern: committed first, its event queued with the history row. |
-| `pattern.count` | any | queued | `services/api/src/gate/templates/pattern-count.ts` | A read or a system read: the response does not depend on its event, which is queued. |
+| `pattern.count` | any | durable | `services/api/src/gate/templates/pattern-count.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
 | `pattern.delete` | any | queued | `services/api/src/patterns/pattern-events.ts`, `services/api/src/patterns/saved-pattern-service.ts` | A change of a saved pattern: committed first, its event queued with the history row. |
-| `pattern.list` | any | queued | `services/api/src/patterns/saved-pattern-service.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `pattern.preview` | any | queued | `services/api/src/patterns/preview-service.ts` | A read or a system read: the response does not depend on its event, which is queued. |
+| `pattern.list` | any | durable | `services/api/src/patterns/saved-pattern-service.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `pattern.preview` | any | durable | `services/api/src/patterns/preview-service.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
 | `pattern.purge` | any | privileged | `services/api/src/jobs/maintenance.ts` | The retention job deletes saved patterns: a privileged deletion, written with it. |
-| `pattern.run` | any | queued | `services/api/src/gate/templates/pattern.ts` | A read or a system read: the response does not depend on its event, which is queued. |
+| `pattern.run` | any | durable | `services/api/src/gate/templates/pattern.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
 | `pattern.save` | any | queued | `services/api/src/patterns/pattern-events.ts`, `services/api/src/patterns/saved-pattern-service.ts` | A change of a saved pattern: committed first, its event queued with the history row. |
 | `pattern.share` | any | queued | `services/api/src/patterns/pattern-events.ts` | A change of a saved pattern: committed first, its event queued with the history row. |
 | `pattern.unshare` | any | queued | `services/api/src/patterns/pattern-events.ts` | A change of a saved pattern: committed first, its event queued with the history row. |
 | `pattern.validate` | any | queued | `services/api/src/patterns/validate-service.ts` | A change of a saved pattern: committed first, its event queued with the history row. |
-| `source.capabilities` | any | queued | `services/api/src/gate/templates/capabilities.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.connectivity` | any | queued | `services/api/src/gate/templates/connectivity.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.degree_probe` | any | queued | `services/api/src/gate/templates/degree-probe.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.link` | any | queued | `services/api/src/source-links/source-link-service.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.privileges` | any | queued | `services/api/src/gate/templates/privileges.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.schema_draft_constraints` | any | queued | `services/api/src/gate/templates/schema-draft.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.schema_draft_indexes` | any | queued | `services/api/src/gate/templates/schema-draft.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.schema_draft_tokens` | any | queued | `services/api/src/gate/templates/schema-draft.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.schema_indexes` | any | queued | `services/api/src/gate/templates/schema-indexes.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.schema_tokens` | any | queued | `services/api/src/gate/templates/schema-tokens.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.stable_id_duplicates` | any | queued | `services/api/src/gate/templates/stable-id-duplicates.ts` | A read or a system read: the response does not depend on its event, which is queued. |
-| `source.test` | any | queued | `services/api/src/app.ts` | A read or a system read: the response does not depend on its event, which is queued. |
+| `request.replay` | any | durable | `services/api/src/audit/delivery.ts` | A stored answer delivered again to a repeated request (the idempotency record of a template, pattern or export run): its event is stored before the answer is handed out again. |
+| `source.list` | any | durable | `services/api/src/app.ts` | The list of sources, once its stored check is in the list of persisted payloads (see below). |
+| `source.capabilities` | any | durable | `services/api/src/gate/templates/capabilities.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.connectivity` | any | durable | `services/api/src/gate/templates/connectivity.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.degree_probe` | any | durable | `services/api/src/gate/templates/degree-probe.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.link` | any | durable | `services/api/src/source-links/source-link-service.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.privileges` | any | durable | `services/api/src/gate/templates/privileges.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.schema_draft_constraints` | any | durable | `services/api/src/gate/templates/schema-draft.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.schema_draft_indexes` | any | durable | `services/api/src/gate/templates/schema-draft.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.schema_draft_tokens` | any | durable | `services/api/src/gate/templates/schema-draft.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.schema_indexes` | any | durable | `services/api/src/gate/templates/schema-indexes.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.schema_tokens` | any | durable | `services/api/src/gate/templates/schema-tokens.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.stable_id_duplicates` | any | durable | `services/api/src/gate/templates/stable-id-duplicates.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
+| `source.test` | any | durable | `services/api/src/app.ts` | A read of a source: the answer is given only after its event is stored; when it cannot be stored the read is refused with `AUDIT_UNAVAILABLE`. |
 
 ## The end of an assistant turn
 
@@ -105,18 +110,24 @@ The stored model-run records (`ask_runs`, `summary_runs`, `summary_run_calls`, `
 
 | Setting | Default | What it does |
 |---|---|---|
-| `NEBURYX_AUDIT_SINKS` | `postgres` | Where ordinary events go: `postgres` (the built-in store), `stdout` (one line of JSON for each event: its fields and the time it was written, for a log shipper or a SIEM) or both, separated by a comma. The events of privileged actions always go to the built-in store. The stored run records never go to stdout. |
+| `NEBURYX_AUDIT_SINKS` | `postgres` | Where ordinary events go: `postgres` (the built-in store), `stdout` (one line of JSON for each event: its fields and the time it was written, for a log shipper or a SIEM) or both, separated by a comma. `stdout` alone is refused at start, because the event of a read must be stored before the answer. The events of reads and of privileged actions always go to the built-in store; the stdout line is written after the store has acknowledged the event. The stored run records never go to stdout. |
 | `NEBURYX_AUDIT_QUEUE_SIZE` | 1000 (1 to 100000) | How many events one sink's queue holds before it drops new ones. |
 | `NEBURYX_AUDIT_RETRY_LIMIT` | 3 (0 to 10) | How many times a failed write is tried again. |
 | `NEBURYX_AUDIT_RETRY_WAIT_MS` | 500 (10 to 60000) | The wait before the first retry, doubled for each later one. |
-| `NEBURYX_AUDIT_WRITE_TIMEOUT_MS` | 5000 (100 to 60000) | How long one write may take before it counts as failed. |
+| `NEBURYX_AUDIT_WRITE_TIMEOUT_MS` | 5000 (100 to 60000) | How long one write may take before it counts as failed, the wait for a connection included. For a read it is the longest the answer can wait for its event. |
 
 The defaults of the four queue settings are provisional: they are to be measured from a burst of the product's own events and confirmed or replaced before a release. A setting outside its range, or not a whole number, stops the API at start and names the setting, not its value.
 
 ## What `GET /readyz` shows
 
-The `audit` block counts, since the process started, the events written, failed (after their retries), dropped (the queue was full, or the process stopped first) and queued now, with the stored run records and the history of the patterns added in. It is information: it never changes the status of the probe, and the probe never waits for a sink.
+The `audit` block counts, since the process started, the events written, failed (after their retries), dropped (the queue was full, or the process stopped first) and queued now, with the stored run records and the history of the patterns added in. The counts include the durable writer (written, refused as failed, outstanding as queued). It is information: it never changes the status of the probe, which stays 200 when only the audit store is down, and the probe never waits for a sink. A read is refused in that case, as the `AUDIT_UNAVAILABLE` of the API says.
 
 ## What a loss means
 
 An event that is queued when the process stops, or dropped because its queue is full, is lost; a write that is tried again can repeat an event, so delivery is best effort. A stored run record can be lost the same way, so a model call can have no stored record. On a graceful stop the queues are given a few seconds to empty first.
+
+A durable event is different: it is lost only if the store has committed it and the connection fails before the acknowledgement (the read is then refused, and a retry records a second event, never none), or if the write is refused. On a stop, new writes are refused from the end of the grace period and the writer is closed within 1.5 seconds.
+
+## What a stored answer holds
+
+Some answers hold data of the source in the database of the product: the saved results of exports and the stored check of a source in the list of sources (the server's version, the verdict on the login's privileges and the degree warnings). A single list in `services/api/src/audit/persisted-payloads.ts` says, for each, whether it is `exempt` or records a `delivery-event`. The stored check of `GET /v1/sources` is listed as exempt, **proposed and not yet decided**: it reads no data of the source's graph. Changing the entry to `delivery-event` makes the list record `source.list` before it is answered, refused with `AUDIT_UNAVAILABLE` when that cannot be stored.

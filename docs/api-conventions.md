@@ -281,7 +281,7 @@ The app offers "Open source record" only where the mapping declares a `link` (fo
 
 ## A model call that could not be recorded
 
-A call to the model is recorded by an audit event that is queued and written after the answer has gone, so an answer never waits for its event and is never withheld for it (see [Audit events](audit-events.md)). `AUDIT_UNAVAILABLE` (`503`, retryable, no details) remains for the two cases in which nothing of a call may leave: the model answered a prompt other than the one sent, and an AI feature that has no store or sink to record to. A privileged action keeps its own rule: when its event cannot be written the action does not happen and the call answers `INTERNAL_ERROR`; a table export answers `AUDIT_UNAVAILABLE` instead (see Table exports).
+A call to the model is recorded by an audit event that is queued and written after the answer has gone, so an answer never waits for its event and is never withheld for it: an exception until the AI follow-up, which makes it durable (see [Audit events](audit-events.md)). The reads these routes make of a source are durable, like every read: when the event of a read cannot be stored, the answer is `AUDIT_UNAVAILABLE`. `AUDIT_UNAVAILABLE` (`503`, retryable, no details) remains for the two cases in which nothing of a call may leave: the model answered a prompt other than the one sent, and an AI feature that has no store or sink to record to. A privileged action keeps its own rule: when its event cannot be written the action does not happen and the call answers `INTERNAL_ERROR`; a table export answers `AUDIT_UNAVAILABLE` instead (see Table exports).
 
 ## Asking a question
 
@@ -379,3 +379,7 @@ A saved pattern is a structure the person keeps on a source: either a pattern bu
 ## Built-in definitions in the template list
 
 `GET /v1/templates?sourceId=…` answers `templates`, `presets` and `builtInDefinitions`: the patterns the source's mapping declares as definitions (`{ id, name, description?, group?, tag?, definition }`, in the mapping's order, `[]` when it declares none). The list reads no source and has the access check it had. A built-in definition runs like a pattern a person built: the client sends its `definition` to `POST /v1/patterns/run` (or `preview`/`validate`) with the starting entity; nothing is stored by running it. The response schema is strict and the API and the web client ship in one image, so an old web bundle against this API is not a supported pairing; the field is optional in the schema, so a client that reads an answer without it (a source with none, an older answer) sees none.
+
+## Audit of reads
+
+Every route that reads a source (search, expand, paths, patterns, templates, coverage, degree preview, read by references, source links, exports, `POST /v1/sources/{id}/test` and the like) answers only after the event of its read is stored. When it cannot be stored the answer is `AUDIT_UNAVAILABLE` (`503`, retryable, no details) and no data of the read is returned; the 503 description of each of these operations in `openapi.json` lists it. A read that fails keeps its own error. A repeated request that is answered from its stored answer (`Idempotency-Key`) records a `request.replay` event first and is refused the same way. `GET /readyz` stays 200 when only the audit store is down: it is information, and the refusal is made per read.

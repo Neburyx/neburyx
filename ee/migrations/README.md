@@ -7,3 +7,5 @@ A file is named `NNNN-what-it-does.sql`, one statement list per file, in the ord
 ## Rights
 
 The first `neburyx migrate` gives the application role read and write rights on tables that the migration role creates later (see the "Rights on new tables" section of `services/api/migrations/README.md`). `audit_events` is append-only, so its migration takes `UPDATE`, `DELETE` and `TRUNCATE` away from every role but the owner, which leaves the application role with `INSERT` and `SELECT`. If you removed those default rights before the first migrate, the application role has no right on `audit_events` and the migration grants none: grant `INSERT` and `SELECT` on `audit_events` to the application role by hand.
+
+The application writes `audit_events` through its own durable writer for every read of a source (awaited, with a deadline, refused as `AUDIT_UNAVAILABLE` when it fails), so the application role's `INSERT` right on the table is on the path of every read; see `docs/audit-events.md`.
