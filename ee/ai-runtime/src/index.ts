@@ -1,5 +1,7 @@
-export { createAnthropicProvider, readProviderKey, type ProviderFailure } from './anthropic.js';
+export { createAnthropicProvider, type ProviderFailure } from './anthropic.js';
+export { readProviderKey } from './provider-key.js';
 export { LocalProviderSettingError, createLocalProvider, type LocalProviderOptions } from './local.js';
+export { createLocalTextModel, type LocalTextModelOptions } from './local-text-model.js';
 export { AuditUnavailableError, createAuditedModelCall, createCallRecorder, type AuditedCallContext, type AuditedModelCall, type CallOutcome, type CallRecorder } from './audited.js';
 export { AuditDetailRefusedError, createProductAuditAdapter, isAuditUnavailable, productEventOf, type ProductAuditAdapter, type ProductAuditScope, type ProductCallAudit } from './audit-adapter.js';
 export { createFailureReporter } from './failure-line.js';
@@ -14,3 +16,5 @@ export { removalNoteOf } from './removed-sentences.js';
 export { JUDGE_MODULE, REMOVAL_REASONS, VERDICT, decimalKey, descriptionHoldsVerdict, judgeSentences, parseJudged, temporalKey, type CheckedText, type EntityEnd, type RankedProperty, type JudgeInput, type Judged, type RejectedSentence, type RemovalReason } from './reply-checks.js';
 export { DEFAULT_OFFLOAD_THRESHOLD_MS, createCheckRunner, createInlineCheckRunner, type CheckModule, type CheckOutcome, type CheckRunner, type CheckRunnerOptions, type HeavyCheck } from './check-runner.js';
 export { AI_FEATURES, featureSwitches, type AiFeature, type AiFeatureSwitches } from './feature-switches.js';
+export { createTextModel, productAnswerOf, productProviderOf, productUsageOf, type TextModelOptions } from './text-model.js';
+export { createAuditedTextModel, type AuditedTextModelOptions } from './audited-text-model.js';

@@ -1,13 +1,10 @@
-import { readFile, stat } from 'node:fs/promises';
 import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from '@anthropic-ai/sdk';
 import type { ProviderConfiguration } from './provider-configuration.js';
-import { parseKeyText } from './key-file.js';
+import { readProviderKey } from './provider-key.js';
 import { promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './provider.js';
 
 /** The address of the service. A test points the provider at a stub instead; the environment's own base address is never used. */
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
-
-const GROUP_AND_OTHER_BITS = 0o077;
 
 export interface AnthropicProviderOptions {
   readonly configuration: Pick<ProviderConfiguration, 'model' | 'key' | 'limits' | 'cache'>;
@@ -31,26 +28,6 @@ const UNRECOGNIZED = 'unrecognized';
 
 const noop = (): void => undefined;
 const SILENT_LOGGER = { error: noop, warn: noop, info: noop, debug: noop };
-
-/** The key, read from its reference now, or undefined when it cannot be read; the reason is never kept, since it could name a path. */
-export async function readProviderKey(configuration: AnthropicProviderOptions['configuration'], env: Readonly<Record<string, string | undefined>>): Promise<string | undefined> {
-  const reference = configuration.key;
-  let text: string | undefined;
-  if (reference.kind === 'env') {
-    text = env[reference.name];
-  } else {
-    try {
-      const found = await stat(reference.path);
-      if (!found.isFile() || found.size === 0 || (found.mode & GROUP_AND_OTHER_BITS) !== 0) return undefined;
-      const parsed = parseKeyText(await readFile(reference.path, 'utf8'));
-      return parsed.ok ? parsed.key : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-  const key = text?.trim();
-  return key === undefined || key === '' ? undefined : key;
-}
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

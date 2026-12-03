@@ -23,6 +23,9 @@
     "@langchain/anthropic": "1.6.6",
     "@langchain/core": "1.5.0",
     "@langchain/openai": "1.8.5",
+    "@neburyx-kit/agent-kit": "file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz",
+    "@neburyx-kit/llm-providers": "file:../../vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz",
+    "@neburyx-kit/llm-runtime": "file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz",
     "@neburyx/contracts": "workspace:*",
     "@neburyx/ee-ai-runtime": "workspace:*",
     "deepagents": "1.17.0",
@@ -30,7 +33,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@neburyx-kit/llm-runtime": "file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz",
     "@opentelemetry/api": "1.10.0",
     "@types/node": "24.19.2",
     "vitest": "5.0.5"

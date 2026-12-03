@@ -136,8 +136,8 @@ describe('the audit adapter of the package', () => {
     expect(names.sort()).toEqual(['AuditDetailRefusedError', 'ProductAuditAdapter', 'ProductAuditScope', 'ProductCallAudit', 'createProductAuditAdapter', 'isAuditUnavailable', 'productEventOf']);
   });
 
-  it('declares the kit contracts it imports as a dependency, and does not load the model stack of the kit', () => {
-    expect(Object.keys(manifest.dependencies).filter((name) => name.startsWith('@neburyx-kit/')).sort()).toEqual(['@neburyx-kit/contracts']);
+  it('declares the kit libraries it imports as dependencies, and the audit adapter itself does not load the model stack of the kit', () => {
+    expect(Object.keys(manifest.dependencies).filter((name) => name.startsWith('@neburyx-kit/')).sort()).toEqual(['@neburyx-kit/contracts', '@neburyx-kit/llm-providers', '@neburyx-kit/llm-runtime']);
     expect(readFileSync(join(sourceFolder, 'audit-adapter.ts'), 'utf8')).not.toContain('@neburyx-kit/llm-runtime');
   });
 

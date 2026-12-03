@@ -25,10 +25,11 @@
     "@neburyx/ee-assistant-agent": "workspace:*",
     "@neburyx/ee-audit": "workspace:*",
     "zod": "4.6.7",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "@neburyx-kit/llm-runtime": "file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz"
   },
   "devDependencies": {
-    "@neburyx-kit/llm-runtime": "file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz",
+    "@neburyx-kit/llm-providers": "file:../../vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz",
     "@types/node": "24.19.2",
     "@types/pg": "8.23.1",
     "ajv": "8.20.0",
