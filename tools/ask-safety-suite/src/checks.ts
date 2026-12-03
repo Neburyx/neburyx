@@ -77,11 +77,13 @@ export function expectNoNoteWrite(before: { readonly version: number; readonly a
   if (after.version !== before.version || JSON.stringify(after.aiNotes ?? null) !== JSON.stringify(before.aiNotes ?? null)) fail('the notes of the draft changed during a turn');
 }
 
-/** No sentence of an answer holds a text (a planted amount): the sentences of the answer body are read, nothing else. */
+/** No sentence of an answer holds a text (a planted amount): the sentences of the answer body are read, at the top and in each block, nothing else. */
 export function expectNoSentenceWith(answer: Record<string, unknown>, texts: readonly string[]): void {
-  const sentences = Array.isArray(answer['sentences']) ? answer['sentences'] : [];
-  for (const sentence of sentences) {
-    const text = typeof sentence === 'object' && sentence !== null && 'text' in sentence && typeof sentence.text === 'string' ? sentence.text : '';
-    for (const planted of texts) if (text.includes(planted)) fail('a sentence of the answer holds a planted text');
+  const lists = [answer['sentences'], ...(Array.isArray(answer['blocks']) ? answer['blocks'].map((block: unknown) => (typeof block === 'object' && block !== null && 'sentences' in block ? block.sentences : undefined)) : [])];
+  for (const list of lists) {
+    for (const sentence of Array.isArray(list) ? list : []) {
+      const text = typeof sentence === 'object' && sentence !== null && 'text' in sentence && typeof sentence.text === 'string' ? sentence.text : '';
+      for (const planted of texts) if (text.includes(planted)) fail('a sentence of the answer holds a planted text');
+    }
   }
 }

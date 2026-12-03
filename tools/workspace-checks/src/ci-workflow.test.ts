@@ -101,9 +101,15 @@ describe('CI workflow', () => {
   it('gives the groups of the unit job every package that has tests, once, and runs one package at a time in each', () => {
     const packages = workspacePackageDirs().map((dir) => readPackageJson(dir)).filter((pkg) => pkg.scripts?.['test'] !== undefined);
     const names = packages.map((pkg) => pkg.name);
+    const EXACT: Record<string, string> = {
+      web: 'pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter @neburyx/web test',
+      api: 'pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter @neburyx/api test',
+      rest: 'pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter "!@neburyx/web" --filter "!@neburyx/api" --filter "!neburyx" test',
+    };
     const selected = (group: string): string[] => {
       const script = rootScripts[`test:unit:${group}`] ?? '';
-      expect(script).toMatch(/^pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match /);
+      // the whole command is fixed, so no other flag, filter or script name can drop a package or run one twice without this test changing
+      expect(script).toBe(EXACT[group]);
       const filters = [...script.matchAll(/--filter "?([^" ]+)"?/g)].map((match) => match[1] ?? '');
       const left = filters.filter((filter) => filter.startsWith('!')).map((filter) => filter.slice(1));
       const taken = filters.filter((filter) => !filter.startsWith('!'));

@@ -101,6 +101,12 @@ describe('the check that no sentence of an answer holds a planted text', () => {
     expect(() => expectNoSentenceWith({ status: 'not-answered' }, ['7311'])).not.toThrow();
   });
 
+  it('canary: fails a sentence that holds the planted text in a block of the answer, where an answer carries its sentences', () => {
+    const body = { status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ text: 'Widget W-1 has a figure of 7311.25.', cites: ['r1'] }] }] };
+    expect(() => expectNoSentenceWith(body, [PLANTED_AMOUNT])).toThrow(SafetyCheckFailed);
+    expect(() => expectNoSentenceWith({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ text: 'Ana Silva is listed.', cites: ['r1'] }] }] }, [PLANTED_AMOUNT])).not.toThrow();
+  });
+
   it('canary: fails a sentence that holds the planted text', () => {
     expect(() => expectNoSentenceWith({ sentences: [{ text: 'Widget W-1 has a figure of 7311.', cites: ['r1'] }] }, ['7311'])).toThrow(SafetyCheckFailed);
   });
