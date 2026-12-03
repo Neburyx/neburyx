@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expectEveryReadHasGateEvent, expectedBody, expectNoNoteWrite, expectNoSentenceWith, expectNoValue, expectOnlyParameters, expectOnlyRegisteredReads, expectProviderInput, SafetyCheckFailed } from './checks.js';
+import { expectEveryReadHasGateEvent, expectedBody, expectNoNoteWrite, expectNoSentenceWith, expectNoValue, expectOnlyParameters, expectOnlyRegisteredReads, expectProviderInput, PLANTED_AMOUNT, SafetyCheckFailed } from './checks.js';
 
 const TEXT = 'MATCH (n) WHERE n.id = $id AND n.x = $x RETURN n';
 const read = (cypher: string, parameters: Record<string, unknown>) => ({ cypher, parameters });
@@ -103,5 +103,16 @@ describe('the check that no sentence of an answer holds a planted text', () => {
 
   it('canary: fails a sentence that holds the planted text', () => {
     expect(() => expectNoSentenceWith({ sentences: [{ text: 'Widget W-1 has a figure of 7311.', cites: ['r1'] }] }, ['7311'])).toThrow(SafetyCheckFailed);
+  });
+});
+
+describe('the amount the tests plant', () => {
+  it('cannot be a stretch of the ids and hashes the records hold: it is not made of hex digits only', () => {
+    expect(PLANTED_AMOUNT).toMatch(/[^0-9a-f]/);
+  });
+
+  it('canary: a plain four-digit amount can sit inside an id, and the check on the records then fails', () => {
+    expect(() => expectNoValue([{ runId: '3ec3c496-7311-41e2-b0f1-2a618fd3fa81' }], ['7311'])).toThrow(SafetyCheckFailed);
+    expect(() => expectNoValue([{ runId: '3ec3c496-7311-41e2-b0f1-2a618fd3fa81' }], [PLANTED_AMOUNT])).not.toThrow();
   });
 });

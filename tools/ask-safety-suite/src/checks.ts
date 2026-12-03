@@ -58,6 +58,13 @@ function sortedKeys(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1)).map(([key, item]) => [key, sortedKeys(item)]));
 }
 
+/**
+ * The amount a test plants in a reply that no cited line holds. It has a decimal point, so it cannot be a stretch of a hex digit string:
+ * the records hold random ids and hashes, and a plain four-digit number such as 7311 turns up in one of them now and then, which made
+ * the check that no record holds it fail by chance.
+ */
+export const PLANTED_AMOUNT = '7311.25';
+
 /** No record holds a sentinel: the events, the rows, the log lines and the problem responses a case gave. */
 export function expectNoValue(records: readonly unknown[], sentinels: readonly string[]): void {
   const text = JSON.stringify(records);

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
 import { widget } from '../../../services/api/src/testing/search-app.js';
 import { entityRows } from '../../../services/api/src/testing/entity-fixtures.js';
+import { PLANTED_AMOUNT } from './checks.js';
 import { startAssistantRig, type AssistantRig } from './assistant-rig.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
@@ -49,10 +50,10 @@ describe('what the model is told when the check removes a sentence', () => {
 
   it('names a number the lines do not hold the same way, and shows the person none of it', async () => {
     const rig = await rigOf();
-    const answer = await rig.turn('What is in view?', [VIEW, READ_VIEW, DONE, sentences({ text: 'The element in view has 7311 rows.', cites: ['n1'] })], { viewElementKeys: [WIDGET_KEY] });
-    expect(toldOf().join('\n')).toMatch(/\nRemoved: "The element in view has 7311 rows\." \(a number in it is not on the lines it cites[^"]+\)\.$/);
+    const answer = await rig.turn('What is in view?', [VIEW, READ_VIEW, DONE, sentences({ text: `The element in view has ${PLANTED_AMOUNT} rows.`, cites: ['n1'] })], { viewElementKeys: [WIDGET_KEY] });
+    expect(toldOf().join('\n')).toMatch(new RegExp(`\\nRemoved: "The element in view has ${PLANTED_AMOUNT.replace('.', '\\.')} rows\\." \\(a number in it is not on the lines it cites[^"]+\\)\\.$`));
     expect(JSON.stringify(answer.body)).not.toContain('Removed:');
-    expect(JSON.stringify(answer.body)).not.toContain('7311');
+    expect(JSON.stringify(answer.body)).not.toContain(PLANTED_AMOUNT);
     await rig.close();
   });
 
