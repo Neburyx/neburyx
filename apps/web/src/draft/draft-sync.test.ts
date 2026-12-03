@@ -399,6 +399,25 @@ describe('the type filters of a stored draft that name a type the mapping no lon
     expect(writes.at(-1)?.body.queryContext.filters.relTypes).toEqual(['rel-gone']);
   });
 
+  it('write the layout the drawing made of a draft that held none whether the mapping comes after the drawing or before it, and the filters they apply are no change', async () => {
+    const late = rig(undefined, false);
+    late.sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, filters: { entityTypes: ['type-a', 'type-b'], relTypes: ['rel-a'], time: null, properties: [] }, writable: true });
+    late.state.presentation.setPositions(new Map([[elementKey(ref('demo', 'type-a', 'A')), { x: 5, y: 6 }]]));
+    late.state.presentation.setMappedTypes({ entityTypes: ['type-a', 'type-b'], relationshipTypes: ['rel-a'] });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(late.writes).toHaveLength(1);
+    expect(late.writes[0]?.body.layout.nodes[0]).toMatchObject({ x: 5, y: 6 });
+    const early = rig(undefined, false);
+    early.sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, filters: { entityTypes: ['type-a', 'type-b'], relTypes: ['rel-a'], time: null, properties: [] }, writable: true });
+    early.state.presentation.setMappedTypes({ entityTypes: ['type-a', 'type-b'], relationshipTypes: ['rel-a'] });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    expect(early.writes).toHaveLength(0);
+    early.state.presentation.setPositions(new Map([[elementKey(ref('demo', 'type-a', 'A')), { x: 5, y: 6 }]]));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(early.writes).toHaveLength(1);
+    expect(early.writes[0]?.body.layout.nodes[0]).toMatchObject({ x: 5, y: 6 });
+  });
+
   it('keep the saved list as a list when the type that was off is the one the mapping dropped, and stop keeping it once the person changes a type filter', async () => {
     const { writes, move, sync, state } = rig(undefined, false);
     sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, filters: { entityTypes: ['type-a', 'type-b'], relTypes: ['rel-a'], time: null, properties: [] }, writable: true });

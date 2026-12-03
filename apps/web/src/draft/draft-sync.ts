@@ -540,7 +540,11 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const filter = state.presentation.view.getState().typeFilter;
     session.applied = { entityTypes: { listed: filters.entityTypes.length > 0, off: offKey(filter.offEntityTypes) }, relTypes: { listed: filters.relTypes.length > 0, off: offKey(filter.offRelationshipTypes) } };
     const shown = shownSession();
-    if (shown !== undefined && shown.session.lastJson !== undefined) shown.session.lastJson = JSON.stringify(documentOf(shown.session));
+    if (shown !== undefined && shown.session.lastJson !== undefined) {
+      // the stored filters being applied is no change of the draft, and nothing else is rebased with it: the layout the drawing has made since is still waiting to be written
+      const stored = JSON.parse(shown.session.lastJson) as { layout: unknown };
+      shown.session.lastJson = JSON.stringify({ ...documentOf(shown.session), layout: stored.layout });
+    }
   }
 
   const flush = (): void => {
