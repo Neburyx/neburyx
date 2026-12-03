@@ -229,25 +229,42 @@ test.describe('the Paths panel layout', () => {
   }
 });
 
-test.describe('the selected path card', () => {
-  test('is 288 wide with its title 8 from the top and the steps 8 from its sides, 35 high and 7 apart, as the frame draws it', async ({ page }) => {
+test.describe('the path cards', () => {
+  async function cardParts(page: Page, at: number) {
+    const card = page.locator('.paths-card').nth(at);
+    const [box, title] = [await boxOf(card), await boxOf(card.locator('.paths-card-title'))];
+    const steps = await Promise.all((await card.locator('.paths-steps > li').all()).map((step) => boxOf(step)));
+    return { box, title, steps };
+  }
+
+  test('draws the selected card as frame 3:22134 does (288 wide, title 8 from the top, steps 8 from the sides, 35 high, 7 apart) and the other as 3:22142 does (115 high, 6 and 6)', async ({ page }) => {
     await searched(page, pathsResult(TWO_PATHS));
-    const card = await boxOf(page.locator('.paths-card').first());
-    const title = await boxOf(page.locator('.paths-card-title').first());
-    const steps = await page.locator('.paths-card').first().locator('.paths-steps > li').all();
-    const boxes = await Promise.all(steps.map((step) => boxOf(step)));
-    near(card.width, 288, 'the card width');
-    near(card.height, 117, 'the card height');
-    near(title.x - card.x, 8, 'the title from the left edge');
-    near(title.y - card.y, 8, 'the title from the top');
-    expect(boxes).toHaveLength(2);
-    boxes.forEach((box, at) => {
-      near(box.x - card.x, 8, `step ${at + 1} from the left edge`);
+    await page.locator('.paths-choose').first().click();
+    await expect(page.locator('.paths-card[data-selected="true"]')).toHaveCount(1);
+    const [selected, other] = [await cardParts(page, 0), await cardParts(page, 1)];
+    near(selected.box.width, 288, 'the selected card width');
+    near(selected.title.x - selected.box.x, 8, 'the title from the left edge');
+    near(selected.title.y - selected.box.y, 8, 'the title from the top');
+    expect(selected.steps).toHaveLength(2);
+    selected.steps.forEach((box, at) => {
+      near(box.x - selected.box.x, 8, `step ${at + 1} from the left edge`);
       near(box.width, 272, `step ${at + 1} width`);
       near(box.height, 35, `step ${at + 1} height`);
     });
-    near((boxes[0]?.y ?? 0) - card.y, 32, 'the first step from the top');
-    near((boxes[1]?.y ?? 0) - (boxes[0]?.y ?? 0) - (boxes[0]?.height ?? 0), 7, 'the gap between the steps');
+    near((selected.steps[0]?.y ?? 0) - selected.box.y, 32, 'the first step from the top');
+    near((selected.steps[1]?.y ?? 0) - (selected.steps[0]?.y ?? 0) - (selected.steps[0]?.height ?? 0), 7, 'the gap between the steps');
+    // the frame has no button in the card; the app's Add to graph is 32 high, 4 below the last step, and the card ends 8 below it
+    const last = selected.steps[1];
+    near(selected.box.y + selected.box.height - ((last?.y ?? 0) + (last?.height ?? 0)), 4 + PATHS_BUTTON_HEIGHT + 8, 'the foot of the selected card, with the Add button the frame does not draw');
+    near(other.box.width, 288, 'the other card width');
+    near(other.box.height, 115, 'the other card height');
+    near(other.title.y - other.box.y, 8, 'the other title from the top');
+    near((other.steps[0]?.y ?? 0) - other.box.y, 31, 'the other first step from the top');
+    near((other.steps[1]?.y ?? 0) - other.box.y, 72, 'the other second step from the top');
+    other.steps.forEach((box, at) => {
+      near(box.x - other.box.x, 8, `other step ${at + 1} from the left edge`);
+      near(box.height, 35, `other step ${at + 1} height`);
+    });
   });
 });
 

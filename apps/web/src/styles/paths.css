@@ -136,9 +136,9 @@
   border-color: var(--color-accent-surface);
 }
 
-/* the frame's 17 px lines, and 7 between the title and the first step */
+/* the frame's 17 px lines; an alternative path (frame 3:22142) has 6 between the title and the first step and 6 between the steps, the selected one (3:22134) has 7 and 7 */
 .paths-card-title {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-2);
   line-height: var(--line-height-note);
   font-size: var(--font-size-small);
   font-weight: var(--font-weight-medium);
@@ -147,10 +147,18 @@
 .paths-steps {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--space-8) - var(--border-width));
+  gap: var(--space-6);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.paths-card[data-selected='true'] .paths-card-title {
+  margin-bottom: var(--space-3);
+}
+
+.paths-card[data-selected='true'] .paths-steps {
+  gap: calc(var(--space-8) - var(--border-width));
 }
 
 .paths-steps li {
