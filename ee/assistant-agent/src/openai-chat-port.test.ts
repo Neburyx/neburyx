@@ -122,19 +122,19 @@ describe('one product event for each call, equal to the one the old chat model s
   });
 });
 
-describe('where the library differs from the old model in what it builds', () => {
+describe('what the library builds that the old model did not', () => {
   const build = (extra: { key?: string; baseUrl?: string }) =>
     createAuditedOpenAiChatModel({ model: 'local-model', baseUrl: extra.baseUrl ?? stub.baseUrl, limits: LIMITS, ...(extra.key === undefined ? {} : { key: extra.key }), audit: createProductAuditAdapter({ sink: memory().sink }), hook: HOOK });
 
-  // Open parity finding: the old model builds for a supplied blank key and sends it; the library answers undefined for a credential it cannot use.
-  it.each(['', '   '])('answers undefined for the supplied blank key %j, where the old model was built', async (key) => {
-    expect(await build({ key })).toBeUndefined();
-    expect(createLegacyChatModel({ model: 'local-model', baseUrl: stub.baseUrl, limits: LIMITS, key, hook: { ...HOOK, recorder: createLegacyCallRecorder({ sink: memory().sink }) } })).toBeDefined();
-    expect(stub.bodies).toHaveLength(0);
+  it.each(['', '   '])('treats the supplied blank key %j as no key: the model is built and the placeholder is sent, never a blank bearer value', async (key) => {
+    stub.reply = json(200, completion());
+    const model = await build({ key });
+    expect(model).toBeDefined();
+    await model?.invoke(MESSAGES);
+    expect(stub.headers.map((headers) => headers['authorization'])).toEqual(['Bearer a-local-server-needs-no-key']);
   });
 
-  // Open parity finding: the old model took any path before `/v1`; the library takes an origin only and refuses the rest, as it refuses user information.
-  it.each([`${'http://127.0.0.1:9'}/prefix`, 'http://user:secret@127.0.0.1:9', 'http://127.0.0.1:9?x=1'])('refuses %s with a setting error that never holds the value', async (baseUrl) => {
+  it.each(['http://user:secret@127.0.0.1:9', 'http://127.0.0.1:9?x=1', 'http://127.0.0.1:9#frag'])('refuses %s with a setting error that never holds the value', async (baseUrl) => {
     const failure = await build({ baseUrl }).then(
       () => undefined,
       (error: unknown) => error as Error,
@@ -142,6 +142,14 @@ describe('where the library differs from the old model in what it builds', () =>
     expect(failure).toBeInstanceOf(Error);
     expect(failure?.message).not.toContain('secret');
     expect(failure?.message).not.toContain(baseUrl);
+  });
+
+  // Waits for kit 0.1.1: the old model reached a gateway under a path prefix and the library refuses one. When 0.1.1 is vendored, change `it.fails` to `it`.
+  it.fails('reaches the path prefix of a gateway before /v1, as the old constructor did (waits for kit 0.1.1)', async () => {
+    stub.reply = json(200, completion());
+    const model = await build({ baseUrl: `${stub.baseUrl}/gateway/` });
+    await model?.invoke(MESSAGES);
+    expect(stub.urls).toEqual(['/gateway/v1/chat/completions']);
   });
 });
 

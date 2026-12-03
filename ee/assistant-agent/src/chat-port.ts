@@ -119,12 +119,12 @@ export interface AuditedOpenAiChatModelOptions {
 }
 
 /**
- * The chat model for an OpenAI-compatible endpoint (a self-hosted server) with the same timeout and output-token limit as the Anthropic one, no retries, and the product's audit event for every call. A key given
- * and unusable, such as a blank one, answers undefined. The tracing variables are removed before the model is made.
+ * The chat model for an OpenAI-compatible endpoint (a self-hosted server) with the same timeout and output-token limit as the Anthropic one, no retries, and the product's audit event for every call. A blank key
+ * is no key: the placeholder is sent, never a blank value. The tracing variables are removed before the model is made.
  */
 export async function createAuditedOpenAiChatModel(options: AuditedOpenAiChatModelOptions): Promise<BaseChatModel | undefined> {
   clearTracingVariables();
-  const { key } = options;
+  const key = options.key?.trim() === '' ? undefined : options.key;
   return createLibraryOpenAiChatModel({
     model: options.model,
     baseUrl: options.baseUrl,
