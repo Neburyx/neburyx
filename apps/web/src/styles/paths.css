@@ -205,6 +205,13 @@
   align-self: flex-start;
 }
 
+/* frame 377:1353: the label 10 inside a 1 px #cad0da border (97 wide with the frame's 75 px label), Inter Medium */
+.paths-card .paths-add {
+  padding: 0 var(--space-10);
+  border-color: var(--color-paths-add-border);
+  font-weight: var(--font-weight-medium);
+}
+
 .patterns-panel.paths-panel {
   gap: var(--space-4);
   /* the frame's content is 288 wide, 16 from the panel's outer edge: the 1 px border counts in the app's padding */

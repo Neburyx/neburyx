@@ -258,9 +258,21 @@ test.describe('the path cards', () => {
     });
     near((selected.steps[0]?.y ?? 0) - selected.box.y, 32, 'the first step from the top');
     near((selected.steps[1]?.y ?? 0) - (selected.steps[0]?.y ?? 0) - (selected.steps[0]?.height ?? 0), 7, 'the gap between the steps');
-    // the frame has no button in the card; the app's Add to graph is 32 high, 4 below the last step, and the card ends 8 below it
+    // frame 377:1353 draws the Add button: 97 by 32, 4 below the last step, the card 153 high
     const last = selected.steps[1];
-    near(selected.box.y + selected.box.height - ((last?.y ?? 0) + (last?.height ?? 0)), 4 + PATHS_BUTTON_HEIGHT + 8, 'the foot of the selected card, with the Add button the frame does not draw');
+    near(selected.box.height, 153, 'the selected card height');
+    const add = await boxOf(page.locator('.paths-card[data-selected="true"] .paths-add'));
+    near(add.x - selected.box.x, 8, 'the Add button from the left edge');
+    near(add.y - selected.box.y, 113, 'the Add button from the top');
+    near(add.width, 97, 'the Add button width');
+    near(add.height, 32, 'the Add button height');
+    near(selected.box.y + selected.box.height - (add.y + add.height), 8, 'the card foot below the Add button');
+    near(add.y - ((last?.y ?? 0) + (last?.height ?? 0)), 4, 'the Add button below the last step');
+    const style = await page.locator('.paths-card[data-selected="true"] .paths-add').evaluate((element) => {
+      const css = getComputedStyle(element);
+      return [css.borderTopColor, css.borderTopWidth, css.borderTopLeftRadius, css.paddingLeft, css.fontWeight, css.color, css.backgroundColor];
+    });
+    expect(style, 'the Add button style').toEqual(['rgb(202, 208, 218)', '1px', '6px', '10px', '500', 'rgb(37, 41, 50)', 'rgb(255, 255, 255)']);
     near(other.box.width, 288, 'the other card width');
     near(other.box.height, 115, 'the other card height');
     near(other.title.y - other.box.y, 8, 'the other title from the top');
