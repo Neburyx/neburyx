@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createAnthropicProvider } from '@neburyx/ee-ai-runtime';
+import { createTextModel, productProviderOf } from '@neburyx/ee-ai-runtime';
 import { configureAsk } from '../configure.js';
 import { summaryProviderConfiguration } from './provider-configuration.js';
 import { readSummarySettings } from './settings.js';
@@ -57,7 +57,7 @@ describe("the summary's own provider configuration", () => {
     const { own, env } = await configurations({ NEBURYX_ASK_MAX_RETRIES: '3' });
     bodies.length = 0;
     respondWith = 500;
-    const answer = await createAnthropicProvider({ configuration: own, env, baseUrl }).complete({ promptId: 'case-summary', version: 1, instructions: 'i', values: 'v' }, new AbortController().signal);
+    const answer = await productProviderOf(createTextModel({ configuration: own, env, baseUrl })).complete({ promptId: 'case-summary', version: 1, instructions: 'i', values: 'v' }, new AbortController().signal);
     expect(answer.status).toBe('failed');
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 4000 });

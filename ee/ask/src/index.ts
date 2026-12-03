@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type AuditSinkContext, type ExtensionLogger, type MountedAuditSink, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
-import { createAnthropicProvider, createAuditedModelCall, createCallRecorder, createCheckRunner, createFailureReporter, configureProvider, featureSwitches, type AiFeatureSwitches, type AuditedModelCall, type CheckRunner, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
+import { createAuditedModelCall, createCallRecorder, createCheckRunner, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, type AiFeatureSwitches, type AuditedModelCall, type CheckRunner, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
 import { createAuditSink } from '@neburyx/ee-audit';
 import { configureAsk, optionalFolderChoice, type AskConfiguration } from './configure.js';
 import { createAskClassifier } from './classify/classifier.js';
@@ -168,10 +168,12 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let retentionTimer: ReturnType<typeof setInterval> | undefined;
   let runs: RunStore | undefined;
   const reportFailure = createFailureReporter(() => logger);
+  /** The text model of the model runtime as the provider the audited call takes. */
+  const textProviderOf = (given: Parameters<typeof createTextModel>[0]): ModelProvider => productProviderOf(createTextModel(given));
   const summaryModelOf = (): AuditedModelCall | undefined => {
     if (provider === undefined || mounted === undefined || summarySettings === undefined) return undefined;
     const own = summaryProviderConfiguration(provider, summarySettings);
-    return createAuditedModelCall({ provider: createAnthropicProvider({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }) }), configuration: own, sink: queuedAudit ?? mounted.sink });
+    return createAuditedModelCall({ provider: textProviderOf({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }) }), configuration: own, sink: queuedAudit ?? mounted.sink });
   };
   const caseSummarizer = (): CaseSummarizer | undefined =>
     !features.summary || summarySettings === undefined || instructions === undefined ? undefined : createCaseSummarizer({ settings: summarySettings, instructions, checks, onCheckRefused: (reason) => logger?.warn({ event: 'summary.check_refused', reason }, 'a check of a summary reply could not run'), model: summaryModelOf, audit: auditOf, tokenKeys: () => tokenKeys, runs: () => summaryRuns, availability: () => summaryAvailability({ askConfigured: provider !== undefined && instructions !== undefined, settings: summarySettings, tokenKeyConfigured: tokenKeys !== undefined }), ...(options.now === undefined ? {} : { now: options.now }) });
@@ -179,12 +181,12 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     const model = modelOf();
     return !features.ask || model === undefined || folder === undefined ? undefined : createAskClassifier({ model, folder: () => folder });
   };
-  const modelOf = (): AuditedModelCall | undefined => (configuration === undefined || mounted === undefined ? undefined : createAuditedModelCall({ provider: createAnthropicProvider({ configuration, env: environment, baseUrl: options.modelBaseUrl, onFailure: reportFailure }), configuration, sink: queuedAudit ?? mounted.sink }));
+  const modelOf = (): AuditedModelCall | undefined => (configuration === undefined || mounted === undefined ? undefined : createAuditedModelCall({ provider: textProviderOf({ configuration, env: environment, baseUrl: options.modelBaseUrl, onFailure: reportFailure }), configuration, sink: queuedAudit ?? mounted.sink }));
   const assistantModelOf = (): AuditedModelCall | undefined => {
     const sink = auditOf();
     if (provider === undefined || sink === undefined || assistantSettings === undefined) return undefined;
     const own = assistantProviderConfiguration(provider, assistantSettings);
-    return createAuditedModelCall({ provider: createAnthropicProvider({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }) }), configuration: own, sink });
+    return createAuditedModelCall({ provider: textProviderOf({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }) }), configuration: own, sink });
   };
   const assistantViewAnswer = (): ReturnType<typeof createViewAnswer> | undefined => {
     const model = assistantModelOf();

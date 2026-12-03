@@ -17,7 +17,7 @@ const providerCalls = vi.hoisted(() => ({ made: 0 }));
 vi.mock('@neburyx/ee-audit', () => ({ createAuditSink: () => ({ sink, close: async () => undefined }) }));
 vi.mock('@neburyx/ee-ai-runtime', async (importOriginal) => {
   const original = await importOriginal<typeof import('@neburyx/ee-ai-runtime')>();
-  return { ...original, createAnthropicProvider: (...args: Parameters<typeof original.createAnthropicProvider>) => (providerCalls.made++, original.createAnthropicProvider(...args)) };
+  return { ...original, createTextModel: (...args: Parameters<typeof original.createTextModel>) => (providerCalls.made++, original.createTextModel(...args)) };
 });
 
 const { createEnterpriseExtension } = await import('./index.js');
