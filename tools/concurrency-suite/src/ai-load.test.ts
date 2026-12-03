@@ -66,8 +66,8 @@ function assistantModelReply(body: string): string {
 }
 
 /** The same extension with the assistant on, its model a stand-in on the loopback address: a turn makes its two reads through the gate as AI reads, beside the Ask and summary reads. */
-async function assistantLoadOptions(model: ModelStub): Promise<RigOptions> {
-  const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: model.baseUrl, assistantRunStore: () => createMemoryAssistantRunStore(), assistantThreadStore: () => createMemoryAssistantThreadStore(), assistantPendingStore: () => createMemoryAssistantPendingStore() });
+async function assistantLoadOptions(model: ModelStub, checks: 'inline' | 'packaged' = 'inline'): Promise<RigOptions> {
+  const extension = createEnterpriseExtension({ ...(checks === 'inline' ? { checks: createInlineCheckRunner() } : {}), modelBaseUrl: model.baseUrl, assistantRunStore: () => createMemoryAssistantRunStore(), assistantThreadStore: () => createMemoryAssistantThreadStore(), assistantPendingStore: () => createMemoryAssistantPendingStore() });
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS), NEBURYX_ASSISTANT_MAX_STEPS: '4' }, { sourceIds: ['demo'], features: { ask: true, summary: true, assistant: true } });
   if (configured?.ok !== true) throw new Error('the extension of the assistant load could not be configured');
   extension.attachAudit?.({ record: () => Promise.resolve() });
@@ -172,11 +172,11 @@ describe.skipIf(CALIBRATING)('a manual expand beside AI requests', () => {
 describe.skipIf(CALIBRATING)('a manual expand beside real assistant turns', () => {
   const KINDS = ['ask', 'summary', 'assistant'] as const;
 
-  async function measured(aiShare: number | undefined): Promise<{ record: AiRuntimeRecord; alone: Statistics; withAi: Statistics; steps: number }> {
+  async function measured(aiShare: number | undefined, checks: 'inline' | 'packaged' = 'inline'): Promise<{ record: AiRuntimeRecord; alone: Statistics; withAi: Statistics; steps: number }> {
     const record = readRecord();
     const model = await startModelStub(assistantModelReply);
     try {
-      const options = await assistantLoadOptions(model);
+      const options = await assistantLoadOptions(model, checks);
       const alone: number[] = [];
       const withAi: number[] = [];
       for (const readMs of record.workload.readMsList) {
@@ -192,6 +192,13 @@ describe.skipIf(CALIBRATING)('a manual expand beside real assistant turns', () =
 
   it('stays within the recorded margin of its time alone with a third of the AI requests real assistant turns, whose model is asked for a next step and whose reads go through the gate', { timeout: LOADED_RUN_TIMEOUT_MS }, async () => {
     const { record, alone, withAi, steps } = await measured(readRecord().share);
+    expect(steps).toBeGreaterThan(0);
+    expect(within(record, withAi, alone)).toBe(true);
+  });
+
+  // new with the move of the answer check to the library: the extension is not given the inline runner, so it makes the library's own, which sends a slow check to its worker thread
+  it('stays within the recorded margin with the extension making its own check runner, the packaged one, instead of the inline runner a test injects', { timeout: LOADED_RUN_TIMEOUT_MS }, async () => {
+    const { record, alone, withAi, steps } = await measured(readRecord().share, 'packaged');
     expect(steps).toBeGreaterThan(0);
     expect(within(record, withAi, alone)).toBe(true);
   });
