@@ -66,4 +66,14 @@ describe('downloadExport', () => {
     expect(await createApiClient(() => Promise.reject(new Error('offline'))).downloadExport('e')).toEqual({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } });
     expect(await createApiClient(once(() => new Response('x', { status: 200 })).fetcher).downloadExport('e')).toEqual({ ok: false, failure: { code: 'UNREADABLE_RESPONSE' } });
   });
+
+  it('reads an error status the way every other call does: a failed request for JSON the contract does not type, an unreadable answer for a page that is not JSON, the API unreachable for a gateway or an empty body', async () => {
+    const answer = (status: number, text: string) => createApiClient(once(() => new Response(text, { status })).fetcher).downloadExport('e');
+    expect(await answer(405, JSON.stringify({ error: { code: 'METHOD_NOT_ALLOWED' } }))).toEqual({ ok: false, failure: { code: 'UNEXPECTED_FAILURE' } });
+    expect(await answer(400, JSON.stringify({ code: 'NOT_FOUND' }))).toEqual({ ok: false, failure: { code: 'UNEXPECTED_FAILURE' } });
+    expect(await answer(502, JSON.stringify({ error: { code: 'MADE_UP' } }))).toEqual({ ok: false, failure: { code: 'UNEXPECTED_FAILURE' } });
+    expect(await answer(500, '<html>')).toEqual({ ok: false, failure: { code: 'UNREADABLE_RESPONSE' } });
+    expect(await answer(502, 'bad gateway')).toEqual({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } });
+    expect(await answer(500, '')).toEqual({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } });
+  });
 });

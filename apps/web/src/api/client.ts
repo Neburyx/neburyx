@@ -346,6 +346,21 @@ function isEnvelope(value: unknown): boolean {
   return typeof value === 'object' && value !== null && !Array.isArray(value) && 'error' in value;
 }
 
+/**
+ * The failure of an answer with an error status: the server's own error when the body is one the contract types, the API being unreachable for a gateway status or an empty body,
+ * a body that could not be read when it is not JSON, and otherwise a request that failed: JSON the contract does not type says nothing more about what went wrong.
+ */
+function refusalOf(status: number, text: string): { readonly ok: false; readonly failure: ApiFailure } {
+  const parsedBody = parseJson(text);
+  if (parsedBody.parsed && isEnvelope(parsedBody.value)) {
+    const strict = errorResponseSchema.safeParse(parsedBody.value);
+    const typed = errorBodySchema.safeParse(parsedBody.value);
+    return strict.success && typed.success ? { ok: false, failure: typed.data.error } : failed('UNEXPECTED_FAILURE');
+  }
+  if (GATEWAY_STATUSES.has(status) || text === '') return failed('NETWORK_UNAVAILABLE');
+  return failed(parsedBody.parsed ? 'UNEXPECTED_FAILURE' : 'UNREADABLE_RESPONSE');
+}
+
 interface RequestExtras {
   readonly headers?: Readonly<Record<string, string>>;
   readonly keepalive?: boolean;
@@ -371,16 +386,8 @@ async function request<T>(fetcher: Fetcher, path: string, schema: z.ZodType<T>, 
     return failed(wasAborted(signal) ? 'ABORTED' : 'NETWORK_UNAVAILABLE');
   }
   if (wasAborted(signal)) return failed('ABORTED');
+  if (!response.ok) return refusalOf(response.status, text);
   const parsedBody = parseJson(text);
-  if (!response.ok) {
-    if (parsedBody.parsed && isEnvelope(parsedBody.value)) {
-      const strict = errorResponseSchema.safeParse(parsedBody.value);
-      const typed = errorBodySchema.safeParse(parsedBody.value);
-      return strict.success && typed.success ? { ok: false, failure: typed.data.error } : failed('SCHEMA_MISMATCH');
-    }
-    if (GATEWAY_STATUSES.has(response.status) || text === '') return failed('NETWORK_UNAVAILABLE');
-    return failed(parsedBody.parsed ? 'SCHEMA_MISMATCH' : 'UNREADABLE_RESPONSE');
-  }
   if (!parsedBody.parsed) return failed('UNREADABLE_RESPONSE');
   const parsed = schema.safeParse(parsedBody.value);
   return parsed.success ? { ok: true, value: parsed.data } : failed('SCHEMA_MISMATCH');
@@ -400,16 +407,7 @@ async function download(fetcher: Fetcher, path: string, signal: AbortSignal | un
     return failed(wasAborted(signal) ? 'ABORTED' : 'NETWORK_UNAVAILABLE');
   }
   if (wasAborted(signal)) return failed('ABORTED');
-  if (!response.ok) {
-    const text = new TextDecoder().decode(bytes);
-    const parsedBody = parseJson(text);
-    if (parsedBody.parsed && isEnvelope(parsedBody.value)) {
-      const strict = errorResponseSchema.safeParse(parsedBody.value);
-      const typed = errorBodySchema.safeParse(parsedBody.value);
-      return strict.success && typed.success ? { ok: false, failure: typed.data.error } : failed('SCHEMA_MISMATCH');
-    }
-    return GATEWAY_STATUSES.has(response.status) || text === '' ? failed('NETWORK_UNAVAILABLE') : failed('UNREADABLE_RESPONSE');
-  }
+  if (!response.ok) return refusalOf(response.status, new TextDecoder().decode(bytes));
   const filename = FILENAME.exec(response.headers.get('content-disposition') ?? '')?.[1];
   if (filename === undefined) return failed('UNREADABLE_RESPONSE');
   return { ok: true, value: { blob: new Blob([bytes], { type: response.headers.get('content-type') ?? 'application/octet-stream' }), filename } };

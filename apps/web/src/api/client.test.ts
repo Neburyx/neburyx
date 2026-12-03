@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ASSISTANT_CLEAR_OUTCOME_HEADER, ERROR_TABLE, SOURCE_UNAVAILABLE_ENTRIES, SOURCE_UNAVAILABLE_REASONS } from '@neburyx/contracts';
-import { createApiClient, type Fetcher } from './client.js';
+import { createApiClient, type ApiFailure, type ApiResult, type Fetcher } from './client.js';
+import { failureWords } from '../failure-words.js';
 
 const ME = {
   principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Local user', role: 'administrator' },
@@ -8,6 +9,11 @@ const ME = {
   identityMode: 'none',
   sources: [{ sourceId: 'source-a', viewSensitive: true, synthetic: true }],
 };
+
+function failureOf(result: ApiResult<unknown>): ApiFailure {
+  if (result.ok) throw new Error('expected a failure');
+  return result.failure;
+}
 
 function respondWith(body: unknown): Fetcher {
   return async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -84,8 +90,22 @@ describe('the API client, reading an error body', () => {
     ['a message that is not the code\'s message', body('RATE_LIMITED', { message: 'something else' })],
     ['a body of the wrong type', ['error']],
     ['no error key', { code: 'SOURCE_UNAVAILABLE' }],
-  ])('returns a schema mismatch, never a partial error, for %s', async (_name, payload) => {
-    expect(await createApiClient(failWith(400, payload)).getMe()).toEqual({ ok: false, failure: { code: 'SCHEMA_MISMATCH' } });
+  ])('returns a failed request, never a partial error or a schema mismatch, for %s', async (_name, payload) => {
+    expect(await createApiClient(failWith(400, payload)).getMe()).toEqual({ ok: false, failure: { code: 'UNEXPECTED_FAILURE' } });
+  });
+
+  it('returns a failed request for a status the contract never sends, with an error code outside it, as a proxy in front of the API may answer', async () => {
+    const result = await createApiClient(failWith(405, { error: { code: 'METHOD_NOT_ALLOWED' } })).getMe();
+    expect(result).toEqual({ ok: false, failure: { code: 'UNEXPECTED_FAILURE' } });
+    // shown with the words and the Try again of a request that failed, not those of an answer in the wrong form
+    expect(failureWords(failureOf(result), 'source-a')).toEqual({ text: 'Something went wrong.', action: 'try-again' });
+    const misfit = await createApiClient(respondWith({ principal: {} })).getMe();
+    expect(failureWords(failureOf(misfit), 'source-a')).toEqual({ text: 'The answer was not in the form expected.', action: 'close' });
+  });
+
+  it('keeps an error page that is not JSON as an answer that could not be read, and a 2xx body that does not fit as a schema mismatch', async () => {
+    expect(await createApiClient(async () => new Response('<html>', { status: 500 })).getMe()).toEqual({ ok: false, failure: { code: 'UNREADABLE_RESPONSE' } });
+    expect(await createApiClient(respondWith({ error: { code: 'METHOD_NOT_ALLOWED' } })).getMe()).toEqual({ ok: false, failure: { code: 'SCHEMA_MISMATCH' } });
   });
 
   it('gives ABORTED, and no value, when the transport answers after the caller aborted', async () => {
@@ -97,10 +117,10 @@ describe('the API client, reading an error body', () => {
     expect(await createApiClient(late).getMe(controller.signal)).toEqual({ ok: false, failure: { code: 'ABORTED' } });
   });
 
-  it.each([400, 502, 503, 504])('reads an invalid error envelope as a schema mismatch at %i too, never as an unreachable API', async (status) => {
+  it.each([400, 502, 503, 504])('reads an invalid error envelope as a failed request at %i too, never as an unreachable API', async (status) => {
     const unknownCode = { error: { code: 'MADE_UP', message: 'x', retryable: false, traceId: 't' } };
-    expect(await createApiClient(failWith(status, unknownCode)).getMe()).toEqual({ ok: false, failure: { code: 'SCHEMA_MISMATCH' } });
-    expect(await createApiClient(failWith(status, body('SOURCE_UNAVAILABLE', { extra: 1 }))).getMe()).toEqual({ ok: false, failure: { code: 'SCHEMA_MISMATCH' } });
+    expect(await createApiClient(failWith(status, unknownCode)).getMe()).toEqual({ ok: false, failure: { code: 'UNEXPECTED_FAILURE' } });
+    expect(await createApiClient(failWith(status, body('SOURCE_UNAVAILABLE', { extra: 1 }))).getMe()).toEqual({ ok: false, failure: { code: 'UNEXPECTED_FAILURE' } });
   });
 
   it('never repeats the response body in a failure', async () => {
