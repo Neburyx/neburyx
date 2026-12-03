@@ -1,0 +1,256 @@
+import { createOperationRegistry, parseReadResult, type OperationDescriptor, type OperationRegistry, type Reader, type ReadRequest, type ReadResult } from '@neburyx-kit/contracts';
+import { MAX_READ_REFS, isHeavyResult, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
+import type { GateClient } from './gate-client.js';
+import { refusalCodeOf, thrownGateCodeOf } from './gate-reader-codes.js';
+
+type Ok = Extract<ReadResult, { status: 'ok' }>;
+type Element = Ok['elements'][number];
+type Coverage = Ok['coverage'];
+type CountLabel = Coverage['retrieved'];
+type NotRead = Extract<ReadResult, { status: 'partial' }>['notRead'];
+
+/** The size bound of an operation, which the host declares beside its descriptor (the library descriptor has no field for it). */
+export type OperationBound =
+  /** One reference and no page. */
+  | { readonly kind: 'single' }
+  /** A page the operation takes as the parameter `parameter`: at most `max`, `fallback` when the request gives none. */
+  | { readonly kind: 'page-limit'; readonly parameter: string; readonly max: number; readonly fallback: number }
+  /** An element read: at most `max` references of a kind. */
+  | { readonly kind: 'refs'; readonly max: number }
+  /** A file query: its page is the source's `max_page`, which the gate fixes; a request cannot change it. */
+  | { readonly kind: 'file-query'; readonly maxPage: number };
+
+/** What one admitted read asks of the gate: a run, or an element read by references. */
+export type GateRead = { readonly kind: 'run'; readonly input: AskRunInput } | { readonly kind: 'elements'; readonly refs: ElementRefs };
+
+/** What the gate answered, before the host projection. */
+export type GateAnswer = { readonly kind: 'run'; readonly result: AskRunResult } | { readonly kind: 'elements'; readonly reading: SummaryReading };
+
+/** The library form of an answer, made by the host (the product's projection is a later piece of work); the adapter names no product type. */
+export interface Projected {
+  readonly elements: readonly Element[];
+  /** The physical relationships loaded, when the answer counts them; absent, `unknown`. Row counts of a file query go in `data`, never here. */
+  readonly retrieved?: CountLabel;
+  readonly data?: Ok['data'];
+  /** Why the answer stopped before everything was read, when it did and the gate's answer does not say (a page the runner cannot resume, retained results on a timeout). */
+  readonly stop?: 'page' | 'timeout';
+}
+
+export interface GateOperation {
+  readonly descriptor: OperationDescriptor;
+  readonly bound: OperationBound;
+  /** Only the heavy-capable templates (`shared-attribute`, `linked-entities`, `shortest-paths`, a saved pattern) can continue a heavy run. */
+  readonly resumable?: boolean;
+  /** Turns checked parameters (the page limit already filled in) into one gate read; the host selects the template or intent, the request never does. */
+  bind(parameters: Readonly<Record<string, unknown>>): GateRead;
+  project(answer: GateAnswer): Projected;
+}
+
+export interface GateReaderOptions {
+  /** The gate client of the current request: its actor, trace and signal are the request's. */
+  readonly gate: GateClient;
+  /** Fixed by the host for the turn; a request cannot change any of it. */
+  readonly binding: { readonly sourceId: string; readonly investigationId?: string; readonly mask: boolean };
+  readonly operations: readonly GateOperation[];
+  /** For a continuation request: whether the token the request carries is the host's verified proof for this operation, version and parameters (the existing `verifyContinueToken`). Absent, no continuation is accepted. */
+  readonly continuation?: { verify(token: string, operation: string, version: string, parameters: Readonly<Record<string, unknown>>): boolean };
+}
+
+export type GateReaderErrorCode = 'open-parameters' | 'no-bound' | 'raw-query-name' | 'invalid-bound';
+
+/** Thrown when the reader is built with an operation it must not serve. */
+export class GateReaderError extends Error {
+  readonly code: GateReaderErrorCode;
+  constructor(code: GateReaderErrorCode, operation: string) {
+    super(`gate reader refused: ${code} for ${operation}`);
+    this.name = 'GateReaderError';
+    this.code = code;
+  }
+}
+
+const RAW_QUERY_NAMES = new Set(['query', 'cypher', 'statement']);
+const SCOPE_NAMES = new Set(['mask', 'investigationid']);
+
+const refused = (code: string): ReadResult => ({ status: 'refused', code });
+const failed = (code: string): ReadResult => ({ status: 'failed', code });
+const unknownCount = (scope: string): CountLabel => ({ quality: 'unknown', scope });
+
+type Json = unknown;
+const isRecord = (value: Json): value is Record<string, Json> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Every key of a value at any depth, with the objects that hold a `sourceId`. */
+function walk(value: Json, visit: (key: string, holder: Record<string, Json>) => boolean): boolean {
+  if (Array.isArray(value)) return value.every((item) => walk(item, visit));
+  if (!isRecord(value)) return true;
+  return Object.entries(value).every(([key, item]) => visit(key, value) && walk(item, visit));
+}
+
+function checkBoundShape(name: string, bound: OperationBound): void {
+  const whole = (value: number): boolean => Number.isSafeInteger(value) && value >= 1;
+  const sound = bound.kind === 'single' || (bound.kind === 'page-limit' && bound.parameter !== '' && whole(bound.max) && whole(bound.fallback) && bound.fallback <= bound.max) || (bound.kind === 'refs' && whole(bound.max) && bound.max <= MAX_READ_REFS) || (bound.kind === 'file-query' && whole(bound.maxPage));
+  if (!sound) throw new GateReaderError('invalid-bound', name);
+}
+
+const countOf = (count: SummaryReading['notRetrieved']): CountLabel => {
+  const scope = 'not-retrieved';
+  if (count.quality === 'unknown' || count.value === undefined) return unknownCount(scope);
+  return { quality: count.quality, value: count.value, scope } as CountLabel;
+};
+
+/**
+ * The library `Reader` over the gate of the core: every admitted read is one existing source-read capability call of the `GateClient` of the request (the runner, or an element read), after the checks that the
+ * caller may read the source and the investigation. The registered operation, its typed parameters, its size bound, the source, the investigation and the mask are checked or fixed before that call; a request
+ * that fails any of them makes no source call. The adapter has no meter of its own: it is charged by the typed dispatch above it.
+ *
+ * Cancellation is narrower than the port's wording, by decision: the adapter rejects when the signal aborts and makes no call after that, an element read gets the signal, and `deadlineMs` ends only the caller's wait.
+ * A run already in flight cannot be stopped per call (the runner holds the signal of the request that built it): it still completes inside the gate's own bounds and is still audited there, and its result is never
+ * handed back or used. Stopping it needs a gate-side change.
+ */
+export function createGateReader(options: GateReaderOptions): Reader {
+  const { gate, binding } = options;
+  const byName = new Map<string, GateOperation[]>();
+  for (const operation of options.operations) {
+    const name = operation.descriptor.name;
+    const schema: Json = operation.descriptor.parameters;
+    if (!isRecord(schema) || schema.additionalProperties !== false) throw new GateReaderError('open-parameters', name);
+    if (!walk(schema, (key) => !RAW_QUERY_NAMES.has(key.toLowerCase()))) throw new GateReaderError('raw-query-name', name);
+    checkBoundShape(name, operation.bound);
+    byName.set(name, [...(byName.get(name) ?? []), operation]);
+  }
+  const registry: OperationRegistry = createOperationRegistry(options.operations.map((operation) => operation.descriptor));
+
+  const operationOf = (request: ReadRequest): GateOperation | undefined => {
+    const versions = byName.get(request.operation) ?? [];
+    return request.version === undefined ? versions[0] : versions.find((operation) => operation.descriptor.version === request.version);
+  };
+
+  /** Rejects with the reason of the signal when it aborts first; the work it abandons runs to its end and is discarded. */
+  const raceAbort = async <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => {
+    if (signal.aborted) {
+      work.catch(() => undefined);
+      throw signal.reason;
+    }
+    let onAbort: () => void = () => undefined;
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([work, aborted]);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      work.catch(() => undefined);
+    }
+  };
+
+  /** The refusal or failure a capability's rejection is, or the rejection itself when it is the abort. */
+  const outcomeOfThrown = (error: unknown, signal: AbortSignal): ReadResult => {
+    if (signal.aborted) throw signal.reason;
+    const code = thrownGateCodeOf(error);
+    return code === undefined ? failed('unavailable') : refused(code);
+  };
+
+  const sizeRefusal = (operation: GateOperation, request: ReadRequest, parameters: Record<string, unknown>): { readonly parameters: Record<string, unknown> } | ReadResult => {
+    const { bound } = operation;
+    const asked = request.limits?.pageSize;
+    if (bound.kind === 'single') return asked !== undefined && asked > 1 ? refused('over-bound') : { parameters };
+    if (bound.kind === 'file-query') return asked !== undefined && asked !== bound.maxPage ? refused('over-bound') : { parameters };
+    if (bound.kind === 'refs') return asked !== undefined && asked > bound.max ? refused('over-bound') : { parameters };
+    const given = parameters[bound.parameter];
+    if (asked !== undefined && asked > bound.max) return refused('over-bound');
+    if (given !== undefined && (typeof given !== 'number' || !Number.isSafeInteger(given) || given < 1 || given > bound.max)) return refused('over-bound');
+    return { parameters: { ...parameters, [bound.parameter]: given ?? asked ?? bound.fallback } };
+  };
+
+  const refsWithinBound = (operation: GateOperation, read: GateRead): boolean => {
+    if (operation.bound.kind !== 'refs' || read.kind !== 'elements') return true;
+    const { max } = operation.bound;
+    return [read.refs.entities, read.refs.edges, read.refs.aggregates, read.refs.derived].every((list) => list.length <= max);
+  };
+
+  /** The one capability call of an admitted read, or undefined when the gate client of the request lacks the member it needs: there is no fallback to a less-scoped read. */
+  const attemptOf = (operation: GateOperation, read: GateRead, continuing: boolean, signal: AbortSignal): (() => Promise<ReadResult>) | undefined => {
+    if (read.kind === 'run') {
+      const { runner } = gate;
+      if (runner === undefined) return undefined;
+      return async () => {
+        const answered = await raceAbort(runner({ sourceId: binding.sourceId, mask: binding.mask }).run(read.input, continuing ? { continue: true } : undefined), signal);
+        if (signal.aborted) throw signal.reason;
+        return resultOfRun(operation, answered);
+      };
+    }
+    const { investigationId } = binding;
+    const { readElements, readSourceElements } = gate;
+    if (investigationId !== undefined ? readElements === undefined : readSourceElements === undefined) return undefined;
+    return async () => {
+      const pending = investigationId !== undefined && readElements !== undefined ? readElements({ investigationId, sourceId: binding.sourceId, mask: binding.mask, signal }, read.refs) : (readSourceElements as NonNullable<typeof readSourceElements>)({ sourceId: binding.sourceId, mask: binding.mask, signal }, read.refs);
+      const reading = await raceAbort(pending, signal);
+      if (signal.aborted) throw signal.reason;
+      return resultOfElements(operation, reading);
+    };
+  };
+
+  const finish = (result: ReadResult): ReadResult => {
+    const parsed = parseReadResult(result);
+    return parsed.ok ? parsed.value : failed('invalid-projection');
+  };
+
+  const coverageOf = (retrieved: CountLabel | undefined, notRetrieved: CountLabel, uncounted: number): Coverage => ({ scope: 'input', retrieved: retrieved ?? unknownCount('input'), notRetrieved, uncounted });
+
+  const resultOfRun = (operation: GateOperation, run: AskRun): ReadResult => {
+    if (run.status === 'refused') return refused(refusalCodeOf(run.refusal));
+    const empty = coverageOf(undefined, unknownCount('not-retrieved'), 0);
+    if (isHeavyResult(run.result)) return finish({ status: 'partial', elements: [], coverage: empty, notRead: [{ code: 'heavy' }] });
+    const projected = operation.project({ kind: 'run', result: run.result });
+    const coverage = coverageOf(projected.retrieved, unknownCount('not-retrieved'), 0);
+    const data = projected.data === undefined ? {} : { data: projected.data };
+    if (projected.stop !== undefined) return finish({ status: 'partial', elements: [...projected.elements], coverage, notRead: [{ code: projected.stop }], ...data });
+    return finish({ status: 'ok', elements: [...projected.elements], coverage, ...data });
+  };
+
+  const resultOfElements = (operation: GateOperation, reading: SummaryReading): ReadResult => {
+    const projected = operation.project({ kind: 'elements', reading });
+    const coverage = coverageOf(projected.retrieved, countOf(reading.notRetrieved), reading.uncounted);
+    const notRead: { code: string; count?: CountLabel }[] = [];
+    if (reading.omitted) notRead.push({ code: 'omitted' });
+    if (reading.unresolved > 0) notRead.push({ code: 'unresolved', count: { quality: 'exact', value: reading.unresolved, scope: 'input' } });
+    if (projected.stop !== undefined) notRead.push({ code: projected.stop });
+    const data = projected.data === undefined ? {} : { data: projected.data };
+    if (notRead.length > 0) return finish({ status: 'partial', elements: [...projected.elements], coverage, notRead: notRead as NotRead, ...data });
+    return finish({ status: 'ok', elements: [...projected.elements], coverage, ...data });
+  };
+
+  return {
+    async read(input, outer) {
+      if (outer.aborted) throw outer.reason;
+      const checked = registry.check(input);
+      if (!checked.ok) return refused(checked.code);
+      const { request } = checked;
+      const operation = operationOf(request);
+      if (operation === undefined) return refused('unregistered-operation');
+      const given: Json = request.parameters;
+      if (!walk(given, (key) => !RAW_QUERY_NAMES.has(key.toLowerCase()))) return refused('raw-query-field');
+      if (!walk(given, (key, holder) => !SCOPE_NAMES.has(key.toLowerCase()) && (key !== 'sourceId' || holder[key] === binding.sourceId))) return refused('scope-override');
+      const sized = sizeRefusal(operation, request, request.parameters);
+      if ('status' in sized) return sized;
+      const read = operation.bind(sized.parameters);
+      if (!refsWithinBound(operation, read)) return refused('over-bound');
+      const continuing = request.continuation !== undefined;
+      if (continuing && (operation.resumable !== true || options.continuation === undefined || !options.continuation.verify(request.continuation as string, request.operation, operation.descriptor.version, request.parameters))) return refused('continuation-refused');
+
+      const deadline = request.limits?.deadlineMs;
+      const signal = deadline === undefined ? outer : AbortSignal.any([outer, AbortSignal.timeout(deadline)]);
+      const attempt = attemptOf(operation, read, continuing, signal);
+      if (attempt === undefined || gate.sourceReadable === undefined || (binding.investigationId !== undefined && gate.investigationReadable === undefined)) return refused('unavailable');
+
+      try {
+        await raceAbort(gate.sourceReadable(binding.sourceId), signal);
+        if (binding.investigationId !== undefined && gate.investigationReadable !== undefined) await raceAbort(gate.investigationReadable(binding.investigationId, binding.sourceId), signal);
+        if (signal.aborted) throw signal.reason;
+        return await attempt();
+      } catch (error) {
+        return outcomeOfThrown(error, signal);
+      }
+    },
+  };
+}

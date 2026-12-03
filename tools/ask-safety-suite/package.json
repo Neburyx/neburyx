@@ -12,6 +12,7 @@
     "@neburyx/contracts": "workspace:*"
   },
   "devDependencies": {
+    "@neburyx/ee-ai-runtime": "workspace:*",
     "@neburyx/ee-ask": "workspace:*",
     "@neburyx/ee-audit": "workspace:*",
     "@neburyx/test-neo4j": "workspace:*",

@@ -6,6 +6,7 @@ export { DEFAULT_ASK_MODEL, configureProvider, given, integerChoice, type Env, t
 export { FAILURE_CODES, promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './provider.js';
 export { parseKeyText } from './key-file.js';
 export { gateClientOf, type GateClient } from './gate-client.js';
+export { GateReaderError, createGateReader, type GateAnswer, type GateOperation, type GateRead, type GateReaderErrorCode, type GateReaderOptions, type OperationBound, type Projected } from './gate-reader.js';
 export { BudgetReached, percentileOf, recordingProvider, type Recording, type Usage } from './eval/recording.js';
 export { replayProvider, type ReplayAnswer } from './eval/replay.js';
 export { removalNoteOf } from './removed-sentences.js';
