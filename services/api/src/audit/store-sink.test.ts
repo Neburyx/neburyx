@@ -15,6 +15,7 @@ function rig(options: { readonly query?: (text: string) => Promise<unknown>; rea
   const released: boolean[] = [];
   let ended = 0;
   let errorListener: (() => void) | undefined;
+  let connectListener: ((client: { query(text: string): Promise<unknown>; end?(): unknown }) => void) | undefined;
   const pool: StorePool = {
     query: (text, values) => (calls.push({ via: 'pool', text, values }), options.query?.(text) ?? Promise.resolve()),
     connect: async () => {
@@ -25,12 +26,15 @@ function rig(options: { readonly query?: (text: string) => Promise<unknown>; rea
       };
     },
     end: () => (ended += 1, Promise.resolve()),
-    on: (_event, listener) => void (errorListener = listener),
+    on: (event: string, listener: unknown) => {
+      if (event === 'error') errorListener = listener as () => void;
+      if (event === 'connect') connectListener = listener as typeof connectListener;
+    },
   };
   const context: AuditSinkContext = { databaseUrl: 'postgres://app@db.example.test/neburyx', poolSize: 4, connectionTimeoutMs: 100, statementTimeoutMs: 200, queryTimeoutMs: 300, newId: () => 'id-1', onConnectionError: () => undefined, batchWaitMs: options.batch?.waitMs ?? 0, batchMaxRows: options.batch?.maxRows ?? 1 };
   const configs: unknown[] = [];
   const store = createAuditStore(context, { createPool: (config) => (configs.push(config), pool) });
-  return { store, calls, released, configs, ended: () => ended, errorListener: () => errorListener };
+  return { store, calls, released, configs, ended: () => ended, errorListener: () => errorListener, connectListener: () => connectListener };
 }
 
 const driverError = (code: string): Error => Object.assign(new Error('INSERT INTO audit_events failed for W-1'), { code });
@@ -178,7 +182,20 @@ describe('the audit store', () => {
     const inTransaction: string[] = [];
     await store.sink.record(EVENT, { transaction: { query: (text: string) => (inTransaction.push(text), Promise.resolve()) } as never });
     expect(calls).toEqual([]);
-    expect(inTransaction).toHaveLength(1);
+    // the commit of the caller's transaction waits for the log, whatever the login's default says
+    expect(inTransaction).toHaveLength(2);
+    expect(inTransaction[0]).toBe('SET LOCAL synchronous_commit = on');
+    expect(inTransaction[1]).toContain('INSERT INTO audit_events');
+  });
+
+  it('sets synchronous commit on every session the pool opens, after any option of the connection string, and closes a session that cannot be set', async () => {
+    const { connectListener } = rig();
+    const sent: string[] = [];
+    connectListener()?.({ query: (text) => (sent.push(text), Promise.resolve()) });
+    expect(sent).toEqual(['SET synchronous_commit = on']);
+    let ended = false;
+    connectListener()?.({ query: () => Promise.reject(new Error('no')), end: () => void (ended = true) });
+    await vi.waitFor(() => expect(ended).toBe(true));
   });
 
   it('refuses a detail that is not a known shape, and writes nothing', async () => {
@@ -365,6 +382,27 @@ describe('the deadline and the bound of the writes', () => {
     await expect(inFlight).rejects.toMatchObject({ code: 'AUDIT_WRITE_FAILED' });
     writes.pending[0]?.resolve();
     await vi.waitFor(() => expect(store.counters()).toMatchObject({ written: 0, refused: 2, outstanding: 0 }));
+  });
+
+  it('refuses a read whose statement commits after the cut-off, and counts that commit once: late, and no longer unknown', async () => {
+    const writes = held();
+    const { store } = rig({ query: writes.query });
+    const read = store.sink.record(EVENT).catch((error: unknown) => error);
+    store.closeAdmission();
+    expect(await read).toBeInstanceOf(StoreSinkError);
+    expect(store.counters()).toMatchObject({ unknownCommit: 1, lateAcknowledged: 0 });
+    writes.pending[0]?.resolve();
+    await vi.waitFor(() => expect(store.counters()).toMatchObject({ lateAcknowledged: 1, unknownCommit: 0, written: 0, refused: 1 }));
+  });
+
+  it('releases a read whose statement committed before the cut-off, and counts it as written', async () => {
+    const writes = held();
+    const { store } = rig({ query: writes.query });
+    const read = store.sink.record(EVENT);
+    writes.pending[0]?.resolve();
+    await read;
+    store.closeAdmission();
+    expect(store.counters()).toMatchObject({ written: 1, refused: 0, lateAcknowledged: 0, unknownCommit: 0 });
   });
 
   it('ends the pool within the limit it is given when a write in flight never ends', async () => {

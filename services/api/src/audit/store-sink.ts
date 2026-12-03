@@ -54,6 +54,13 @@ export interface StorePool {
   connect(): Promise<ProbeClient>;
   end(): Promise<void>;
   on(event: 'error', listener: () => void): unknown;
+  on(event: 'connect', listener: (client: SessionClient) => void): unknown;
+}
+
+/** A session the pool has just opened. */
+interface SessionClient {
+  query(text: string): Promise<unknown>;
+  end?(): unknown;
 }
 
 export interface StoreSinkDeps {
@@ -148,6 +155,10 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     options: '-c synchronous_commit=on',
   });
   pool.on('error', context.onConnectionError);
+  // the setting is made on the session itself, after any option of the connection string, which would take precedence over the pool's own; a session that cannot be set is closed, so its writes fail
+  pool.on('connect', (client) => {
+    void Promise.resolve(client.query('SET synchronous_commit = on')).catch(() => void client.end?.());
+  });
   const deadlineMs = context.queryTimeoutMs;
   const bound = Math.max(1, context.poolSize) * WAIT_QUEUE_FACTOR;
   const counted = { written: 0, refused: 0, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0, batches: 0 };
@@ -161,6 +172,8 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     readonly expiresAt: number;
     readonly stored: () => void;
     readonly failed: (commitUnknown: boolean) => void;
+    /** The reader stops waiting for the outcome of a statement already sent; the outcome is still counted when it comes. */
+    readonly fence: () => void;
   }
   const held: Member[] = [];
   /** The members of the statements sent and not yet answered. */
@@ -204,16 +217,19 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
   }
 
   /** Holds the event for the group that the next flush sends; a full group goes at once. */
-  function hold(values: readonly unknown[], signal: AbortSignal | undefined): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      held.push({ values, signal, expiresAt: Date.now() + deadlineMs, stored: resolve, failed: (commitUnknown) => reject(new StoreSinkError('AUDIT_WRITE_FAILED', commitUnknown)) });
+  function hold(values: readonly unknown[], signal: AbortSignal | undefined): { readonly write: Promise<void>; readonly fenced: Promise<void> } {
+    let fence: () => void = () => undefined;
+    const fenced = new Promise<void>((resolve) => (fence = resolve));
+    const write = new Promise<void>((resolve, reject) => {
+      held.push({ values, signal, expiresAt: Date.now() + deadlineMs, stored: resolve, failed: (commitUnknown) => reject(new StoreSinkError('AUDIT_WRITE_FAILED', commitUnknown)), fence });
       if (held.length >= batchMaxRows) flush();
       else flushTimer ??= setTimeout(flush, batchWaitMs);
     });
+    return { write, fenced };
   }
 
   /** Waits for the write, the deadline or the caller's signal, whichever comes first; a write that ends after the caller stopped waiting is counted, never lost. */
-  function waitFor(write: Promise<unknown>, signal: AbortSignal | undefined, counting = true): Promise<void> {
+  function waitFor(write: Promise<unknown>, signal: AbortSignal | undefined, counting = true, fenced?: Promise<void>): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       let over = false;
       const end = (error: boolean): void => {
@@ -238,6 +254,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         end(true);
       };
       signal?.addEventListener('abort', onAbort, { once: true });
+      void fenced?.then(onAbort);
       write.then(
         () => {
           if (over) {
@@ -284,7 +301,12 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         const values = valuesOf(event, context, detail);
         const transaction = options?.transaction;
         // the driver's error can hold the failing row, so only a fixed code leaves the sink
-        const write = transaction === undefined ? hold(values, options?.signal) : (async () => transaction.query(INSERT, values))();
+        const held = transaction === undefined ? hold(values, options?.signal) : undefined;
+        // a caller's transaction commits with the setting the event needs, whatever the login's default says
+        const write = held?.write ?? (async () => {
+          await transaction?.query('SET LOCAL synchronous_commit = on');
+          return transaction?.query(INSERT, values);
+        })();
         void write.then(
           () => {
             if (!inTransaction) counted.outstanding -= 1;
@@ -294,7 +316,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
           },
         );
         try {
-          await waitFor(write, options?.signal);
+          await waitFor(write, options?.signal, true, held?.fenced);
         } catch {
           counted.refused += 1;
           throw new StoreSinkError('AUDIT_WRITE_FAILED');
@@ -307,7 +329,11 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         const detail = detailOf(event);
         if (!ordinaryAdmitting || options?.signal?.aborted === true) throw new StoreSinkError('AUDIT_WRITE_FAILED');
         const values = valuesOf(event, context, detail);
-        const write = (async () => (options?.transaction ?? pool).query(INSERT, values))();
+        const write = (async () => {
+          if (options?.transaction === undefined) return pool.query(INSERT, values);
+          await options.transaction.query('SET LOCAL synchronous_commit = on');
+          return options.transaction.query(INSERT, values);
+        })();
         try {
           await waitFor(write, options?.signal, false);
         } catch {
@@ -324,7 +350,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
       // a statement already sent may commit, but its readers are not answered after the cut-off
       for (const member of [...submitted]) {
         submitted.delete(member);
-        member.failed(true);
+        member.fence();
       }
       if (flushTimer !== undefined) clearTimeout(flushTimer);
       flushTimer = undefined;

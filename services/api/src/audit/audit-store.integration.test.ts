@@ -100,6 +100,28 @@ describe('the audit store in a Community install', () => {
     expect(await eventCount(database.ownerUrl, 'tr-stored')).toBe(1);
   });
 
+  it('keeps synchronous commit on for the pool when the connection string asks for off, and for the transaction of a caller whose session starts with it off', async () => {
+    const database = await postgres.newDatabase();
+    await migrated(environment(database), SHIPPED);
+    // the probe runs in a session of the pool and refuses a session that reports off
+    const url = `${database.appUrl}${database.appUrl.includes('?') ? '&' : '?'}options=${encodeURIComponent('-c synchronous_commit=off')}`;
+    await storeFor(database, url).probe();
+    const store = storeFor(database);
+    // a session that starts with the setting off, as a login whose default is off does
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      await client.query('BEGIN');
+      expect((await client.query('SHOW synchronous_commit')).rows[0]).toEqual({ synchronous_commit: 'off' });
+      await store.sink.record({ actorId: randomUUID(), actorRole: 'investigator', action: 'entity.load', result: 'success', sourceId: 'demo', traceId: 'tr-tx' }, { transaction: client as never });
+      expect((await client.query('SHOW synchronous_commit')).rows[0]).toEqual({ synchronous_commit: 'on' });
+      await client.query('COMMIT');
+    } finally {
+      await client.end();
+    }
+    expect(await eventCount(database.ownerUrl, 'tr-tx')).toBe(1);
+  });
+
   it('fails the probe for a table that is not there, and for a login that may not insert, and writes no row', async () => {
     const without = await postgres.newDatabase();
     await migrated(environment(without), communityBeforeAuditStore());
