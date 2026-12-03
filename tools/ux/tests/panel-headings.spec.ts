@@ -75,6 +75,7 @@ test('draws the heading row of the Expand relationships panel 20 high with the c
   await expect(panel).toBeVisible();
   const close = panel.locator('.legend-close').first();
   const [rowBox, iconBox] = [await boxOf(close.locator('xpath=..')), await boxOf(close.locator('.icon'))];
+  expect([iconBox.width, iconBox.height], 'the cross').toEqual([14, 14]);
   expect(rowBox.height, 'the heading row').toBeGreaterThanOrEqual(20);
   expect(iconBox.y - rowBox.y, 'the cross below the top of the row').toBeCloseTo(3, 0);
   expect(rowBox.x + rowBox.width - (iconBox.x + iconBox.width), 'the cross from the right end of the row').toBeCloseTo(0, 0);

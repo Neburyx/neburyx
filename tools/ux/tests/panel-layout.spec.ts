@@ -16,6 +16,11 @@ const PATHS_ROUTE = (url: URL): boolean => url.pathname === '/v1/graph/paths';
 // a search returns the paths of minimal length only, so every path has the same number of hops
 const TWO_PATHS = [['AC-1', 'AC-3', 'AC-2'], ['AC-1', 'AC-4', 'AC-2']];
 
+/** For a value the frame gives in whole pixels: the half pixel that a fractional layout leaves is allowed, a whole one is not. */
+function exactly(actual: number, expected: number, name: string): void {
+  expect(Math.abs(actual - expected), `${name}: ${actual}, expected ${expected} (±0.5)`).toBeLessThanOrEqual(0.5);
+}
+
 function near(actual: number, expected: number, name: string): void {
   expect(Math.abs(actual - expected), `${name}: ${actual}, expected ${expected} (±${TOLERANCE})`).toBeLessThanOrEqual(TOLERANCE);
 }
@@ -95,11 +100,11 @@ async function expectDividerBox(page: Page, scrolls = false): Promise<void> {
   if (scrolls) {
     // a scrollbar takes room inside the panel, so the ends line up with the fields' edges rather than the panel's
     const field = await boxOf(one.from.locator('input'));
-    near(divider.x, field.x, 'the divider\'s left end against the From field\'s left edge');
-    near(divider.x + divider.width, field.x + field.width, 'the divider\'s right end against the From field\'s right edge');
+    exactly(divider.x, field.x, 'the divider\'s left end against the From field\'s left edge');
+    exactly(divider.x + divider.width, field.x + field.width, 'the divider\'s right end against the From field\'s right edge');
   } else {
-    near(divider.x - panel.x, 16, 'the divider\'s left end from the panel\'s outer left');
-    near(panel.x + panel.width - (divider.x + divider.width), 16, 'the divider\'s right end from the panel\'s outer right');
+    exactly(divider.x - panel.x, 16, 'the divider\'s left end from the panel\'s outer left');
+    exactly(panel.x + panel.width - (divider.x + divider.width), 16, 'the divider\'s right end from the panel\'s outer right');
   }
   const style = await one.divider.evaluate((element) => {
     const computed = getComputedStyle(element);
