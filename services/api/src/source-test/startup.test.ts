@@ -95,6 +95,22 @@ describe('the startup check', () => {
     ]);
   });
 
+  it('ends a check whose event cannot be stored without a verdict, says so in its result, and a later check of the same source recovers', async () => {
+    const store = memoryAppStore();
+    const recording = auditing();
+    let down = true;
+    const seams = { ...recording.seams, readAudit: { record: (event: Parameters<typeof recording.seams.audit.record>[0]) => (down ? Promise.reject(new Error('down')) : recording.seams.audit.record(event)) } };
+    const parts = testSourceGate(mapping, { executor: answering(), seams });
+    const startup = createStartupChecker({ system: parts.system, mapping, store, logger: logger(), clock });
+    const first = await startup.run();
+    expect(first.map((result) => [result.outcome, result.auditUnavailable])).toEqual([['error', true], ['error', true]]);
+    expect(store.checks).toEqual([]);
+    down = false;
+    const later = await startup.run();
+    expect(later.map((result) => [result.outcome, result.auditUnavailable])).toEqual([['pass', undefined], ['pass', undefined]]);
+    expect(store.checks.length).toBeGreaterThan(0);
+  });
+
   it('runs nothing for a mapping with no source', async () => {
     const executor = answering();
     const { checker: startup, log } = checker(executor, memoryAppStore(), { sources: [] });

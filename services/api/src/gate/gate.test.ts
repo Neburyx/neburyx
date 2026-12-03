@@ -1,4 +1,3 @@
-import { queuedAudit } from '../testing/queued-audit.js';
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../errors.js';
 import type { AuditEvent, AuditSink, PolicyProvider } from '../seams/seams.js';
@@ -127,33 +126,88 @@ describe('a failure at any stage', () => {
   });
 });
 
-describe('an audit sink that rejects, behind the queue', () => {
-  const rejecting = (): AuditSink & { calls: number } => {
-    const sink = { calls: 0, record: () => (sink.calls++, Promise.reject(new Error('audit store down'))) };
+describe('an audit event that cannot be stored', () => {
+  const rejecting = (): AuditSink & { calls: number; readonly events: AuditEvent[] } => {
+    const events: AuditEvent[] = [];
+    const sink = { calls: 0, events, record: (event: AuditEvent) => (sink.calls++, events.push(event), Promise.reject(new Error('audit store down CANARY-ROW-TEXT'))) };
     return sink;
   };
 
-  it('does not change a successful page, is tried once, and the queue counts the failure and logs it without event data', async () => {
+  it('refuses a successful read with AUDIT_UNAVAILABLE, returns no page, is tried once and logs without event data', async () => {
     const sink = rejecting();
-    const lines: Record<string, unknown>[] = [];
-    const queued = queuedAudit(sink, (fields) => void lines.push(fields));
-    const { gate } = harness({ seams: { audit: queued.audit } });
-    const page = await gate.run(gateRequest());
-    expect(page.items).toHaveLength(10);
-    await vi.waitFor(() => expect(queued.counts().failed).toBe(1));
+    const { gate, observer, logs } = harness({ seams: { audit: recordingAudit(), readAudit: sink } });
+    const outcome = await gate.run(gateRequest()).then(
+      (page) => page,
+      (error: unknown) => error,
+    );
+    expect(outcome).toBeInstanceOf(AppError);
+    expect(outcome).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(sink.calls).toBe(1);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({ event: 'audit.event_failed' });
-    expect(JSON.stringify(lines)).not.toContain('audit store down');
+    expect(observer.events.at(-1)).toEqual({ stage: 'audit', outcome: 'failed' });
+    expect(logs).toEqual([{ fields: { event: 'gate.audit_failed', action: 'test.read', traceId: 'tr-test' }, message: expect.any(String) }]);
+    expect(JSON.stringify([logs, outcome])).not.toContain('CANARY-ROW-TEXT');
   });
 
-  it('does not change the original error of an earlier stage, and is tried once', async () => {
+  it('keeps the original error of a read that failed at an earlier stage, and is tried once', async () => {
     const sink = rejecting();
-    const queued = queuedAudit(sink);
-    const { gate } = harness({ seams: { audit: queued.audit, policy: denyingPolicy } });
+    const { gate } = harness({ seams: { audit: recordingAudit(), readAudit: sink, policy: denyingPolicy } });
     await expect(gate.run(gateRequest())).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
-    await vi.waitFor(() => expect(queued.counts().failed).toBe(1));
     expect(sink.calls).toBe(1);
+    expect(sink.events.map((event) => event.result)).toEqual(['denied']);
+  });
+
+  it('holds the page until the event is stored: nothing is returned while the write is held, and the page is the normal one after it', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { gate } = harness({ seams: { audit: recordingAudit(), readAudit: { record: () => held } } });
+    let returned = false;
+    const pending = gate.run(gateRequest()).then((page) => ((returned = true), page));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(returned).toBe(false);
+    release();
+    expect((await pending).items).toHaveLength(10);
+  });
+
+  it('refuses a partial page the same way, and returns none of its items, counts, warnings or cursor', async () => {
+    const sink = rejecting();
+    const { gate } = harness({ seams: { audit: recordingAudit(), readAudit: sink }, executor: new TestExecutor(() => Promise.resolve(rowsOf(11))) });
+    const outcome = await gate.run(gateRequest({ limit: 10 })).then(
+      (page) => page,
+      (error: unknown) => error,
+    );
+    expect(outcome).toBeInstanceOf(AppError);
+    expect(JSON.stringify(outcome)).not.toMatch(/item 1|cursor|hasMore/);
+  });
+
+  it('never writes the event to the queued member of the seams', async () => {
+    const queued = recordingAudit();
+    const { gate } = harness({ seams: { audit: queued, readAudit: recordingAudit() } });
+    await gate.run(gateRequest());
+    expect(queued.events).toEqual([]);
+  });
+
+  it('refuses the file query whose request cannot be built, with its own error, and audits that failure', async () => {
+    const sink = recordingAudit();
+    const { gate } = harness({
+      seams: { audit: recordingAudit(), readAudit: sink },
+      budgetsFor: () => {
+        throw new Error('no budgets');
+      },
+    });
+    await expect(gate.fileQuery({ traceId: 'tr-fq', principal: LOCAL_PRINCIPAL, sourceId: SOURCE_A, intent: 'who', values: {} })).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(sink.events.map((event) => [event.traceId, event.result])).toEqual([['tr-fq', 'failed']]);
+  });
+
+  it('keeps the error of a file query whose request cannot be built when that failure cannot be stored either', async () => {
+    const { gate } = harness({
+      seams: { audit: recordingAudit(), readAudit: rejecting() },
+      budgetsFor: () => {
+        throw new Error('no budgets');
+      },
+    });
+    await expect(gate.fileQuery({ traceId: 'tr-fq', principal: LOCAL_PRINCIPAL, sourceId: SOURCE_A, intent: 'who', values: {} })).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
   });
 });
 

@@ -279,7 +279,19 @@ export function createGates(deps: GateDeps): { readonly gate: Gate; readonly sys
     gate: {
       run: (request) => runGate(deps, request, false, 'data'),
       runMany: (requests) => runManyGate(deps, requests),
-      fileQuery: async (request) => runGate(deps, fileQueryRequestOf(deps, request), false, 'data'),
+      fileQuery: async (request) => {
+        let built: GateRequest;
+        try {
+          built = fileQueryRequestOf(deps, request);
+        } catch (error) {
+          // building the request (the source's budgets) can fail before any stage runs: the failure is audited like every other failed read, and keeps its own error
+          const failure = asAppError(deps, error, 'resolve');
+          const stub: GateRequest = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, templateId: FILE_QUERY_ID, params: {}, limit: 1 };
+          await recordAudit(deps, stub, { stage: 'resolve', action: FALLBACK_AUDIT_ACTION }, failure);
+          throw failure;
+        }
+        return runGate(deps, built, false, 'data');
+      },
     },
     indexes: {
       async read(request) {

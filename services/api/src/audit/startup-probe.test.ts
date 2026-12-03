@@ -4,6 +4,11 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { stringify } from 'yaml';
 import { afterAll, describe, expect, it } from 'vitest';
+import { assembleGate } from '../gate/assemble.js';
+import type { SourceGate, SourceGateOptions } from '../gate/source-gate.js';
+import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
+import { TestExecutor } from '../testing/gate.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
 import { start, type StartIo } from '../start.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { makeExportDirectory } from '../testing/export-directory.js';
@@ -65,5 +70,21 @@ describe('the start-up proof of the audit store', () => {
     expect(result).toEqual({ exitCode: 1 });
     expect(errors.join('')).toContain('NEBURYX_AUDIT_SINKS');
     expect(closed).toEqual([]);
+  });
+
+  it('stops the start, naming the audit store, when a check of a source cannot have its event stored after the probe passed', async () => {
+    const store = createMemoryAuditStore();
+    store.failWrites = true;
+    const { io, errors } = rig(store);
+    const executor = new TestExecutor(() => Promise.resolve({ status: 'rows', rows: [{ name: 'Neo4j Kernel', version: '5.26.0', edition: 'community' }] }));
+    const openSourceGate = (options: SourceGateOptions): SourceGate => {
+      const parts = assembleGate({ mapping: mappingOf(sourceWith('alpha')), seams: options.seams, executor, logger: { warn: () => undefined } });
+      return { ...parts, close: () => Promise.resolve() };
+    };
+    const config = join(folder, 'one-source.yaml');
+    writeFileSync(config, fileOf(baseSource({ id: 'alpha' })));
+    const result = await start({ DATABASE_URL, NEBURYX_CONFIG: config }, { ...io, openSourceGate });
+    expect(result).toEqual({ exitCode: 1 });
+    expect(errors.join('')).toMatch(/audit store|start-up checks/);
   });
 });

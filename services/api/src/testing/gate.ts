@@ -118,7 +118,7 @@ export interface Harness {
 }
 
 export interface HarnessOptions {
-  readonly seams?: Partial<Pick<Seams, 'policy' | 'coordinator' | 'audit'>>;
+  readonly seams?: Partial<Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'>>;
   readonly catalog?: TemplateCatalog;
   readonly executor?: TestExecutor;
   readonly budgetsFor?: (sourceId: string) => Budgets;

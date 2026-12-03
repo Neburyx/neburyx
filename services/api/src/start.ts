@@ -366,6 +366,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const served: MappingModel = live ?? mapping;
     const gate = switchable ?? initialGate;
     const results = await createStartupChecker({ system: gate.system, mapping, store: observingStore, logger: io.logger }).run();
+    // a read of a source is refused when its event cannot be stored, so a start that cannot store the events of its own checks does not go on
+    if (results.some((result) => result.auditUnavailable === true)) throw new StartupStop('the events of the start-up checks of the sources could not be stored in the audit store, so the start stops; check the database and start again');
     const reachability = createReachabilityCache(mapping.sources.map((source) => source.id));
     seedFromStartup(reachability, results);
     const problem = (io.startupProblem ?? startupProblem)(results);

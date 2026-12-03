@@ -7,7 +7,7 @@ import type { ExecuteOutcome } from './executor.js';
 
 const rows = (count: number): ExecuteOutcome => ({ status: 'rows', rows: Array.from({ length: count }, (_, index) => ({ title: `item ${index + 1}` })) });
 
-function rig(options: { readonly answer?: (call: number) => ExecuteOutcome; readonly template?: Parameters<typeof testTemplate>[0]; readonly redact?: Parameters<typeof harness>[0] extends infer O ? (O extends { redact?: infer R } ? R : never) : never; readonly refuse?: 'busy' | 'unavailable'; readonly clock?: () => number } = {}) {
+function rig(options: { readonly readAudit?: { record(event: AuditEvent): Promise<void> }; readonly answer?: (call: number) => ExecuteOutcome; readonly template?: Parameters<typeof testTemplate>[0]; readonly redact?: Parameters<typeof harness>[0] extends infer O ? (O extends { redact?: infer R } ? R : never) : never; readonly refuse?: 'busy' | 'unavailable'; readonly clock?: () => number } = {}) {
   let call = 0;
   const executor = new TestExecutor(() => Promise.resolve((options.answer ?? (() => rows(1)))(call++)));
   const lease = { held: 0, acquired: 0 };
@@ -26,7 +26,7 @@ function rig(options: { readonly answer?: (call: number) => ExecuteOutcome; read
   const parts = harness({
     catalog: testCatalog([testTemplate(options.template)]),
     executor,
-    seams: { coordinator, audit: { record: (event) => (events.push(event), Promise.resolve()) } },
+    seams: { coordinator, audit: { record: (event) => (events.push(event), Promise.resolve()) }, ...(options.readAudit === undefined ? {} : { readAudit: options.readAudit }) },
     ...(options.redact === undefined ? {} : { redact: options.redact }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
   });
@@ -93,5 +93,57 @@ describe('a request that reads several pages under one lease', () => {
       expect(await codeOf(gate.runMany([request(), request(other)]))).toBe('INVALID_REQUEST');
     }
     expect(executor.calls).toEqual([]);
+  });
+});
+
+describe('a request that reads several pages when its event cannot be stored', () => {
+  const failing = () => {
+    const attempts: AuditEvent[] = [];
+    return { attempts, readAudit: { record: (event: AuditEvent) => (attempts.push(event), Promise.reject(new Error('down'))) } };
+  };
+
+  it('refuses the whole request with AUDIT_UNAVAILABLE, returns no page, tries the event once, and releases the lease', async () => {
+    const sink = failing();
+    const { gate, lease } = rig({ readAudit: sink.readAudit });
+    expect(await codeOf(gate.runMany([request(), request(), request()]))).toBe('AUDIT_UNAVAILABLE');
+    expect(sink.attempts.map((event) => event.result)).toEqual(['success']);
+    expect(lease.held).toBe(0);
+  });
+
+  it('keeps the error of a read that failed when the event of that failure cannot be stored, and tries once', async () => {
+    const sink = failing();
+    const { gate } = rig({ readAudit: sink.readAudit, answer: (call) => (call === 1 ? { status: 'timeout' } : rows(1)) });
+    expect(await codeOf(gate.runMany([request(), request()]))).toBe('QUERY_TIMEOUT');
+    expect(sink.attempts.map((event) => event.result)).toEqual(['failed']);
+  });
+
+  it('holds every page until the one event of the request is stored', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stored: AuditEvent[] = [];
+    const { gate } = rig({ readAudit: { record: async (event) => (stored.push(event), held) } });
+    let returned = false;
+    const pending = gate.runMany([request(), request()]).then((pages) => ((returned = true), pages));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect([returned, stored.length]).toEqual([false, 1]);
+    release();
+    expect(await pending).toHaveLength(2);
+  });
+
+  it('writes no event for an empty request', async () => {
+    const sink = failing();
+    const { gate } = rig({ readAudit: sink.readAudit });
+    expect(await gate.runMany([])).toEqual([]);
+    expect(sink.attempts).toEqual([]);
+  });
+
+  it('records one event of the result partial when a page of the request is partial, and refuses the request when it cannot be stored', async () => {
+    const sink = failing();
+    const { gate } = rig({ readAudit: sink.readAudit, template: { partialOnTimeout: true }, answer: (call) => (call === 1 ? { status: 'timeout', rows: [{ title: 'kept' }] } : rows(1)) });
+    const outcome = await codeOf(gate.runMany([request(), request()]));
+    expect(outcome).toBe('AUDIT_UNAVAILABLE');
+    expect(sink.attempts.map((event) => event.result)).toEqual(['partial']);
   });
 });

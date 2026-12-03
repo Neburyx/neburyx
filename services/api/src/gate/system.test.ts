@@ -92,3 +92,25 @@ describe('createSourceGate', () => {
     await parts.close();
   });
 });
+
+describe('the system runner when the event of a read cannot be stored', () => {
+  const failing = () => {
+    const recording = auditing();
+    const attempts: string[] = [];
+    return { attempts, seams: { ...recording.seams, readAudit: { record: (event: { readonly action: string }) => (attempts.push(event.action), Promise.reject(new Error('down'))) } } };
+  };
+
+  it('still answers the connectivity ping, which has no payload and is not audited, and writes no event for it', async () => {
+    const { attempts, seams } = failing();
+    const { system } = testSourceGate(mapping, { catalog, seams, executor: withComponent() });
+    expect(await codeOf(system.run(systemRequest('connectivity')))).toBe('no error');
+    expect(attempts).toEqual([]);
+  });
+
+  it('refuses an audited system read with AUDIT_UNAVAILABLE, so a read that depends on it cannot go on without its event', async () => {
+    const { attempts, seams } = failing();
+    const { system } = testSourceGate(mapping, { catalog, seams, executor: withComponent() });
+    expect(await codeOf(system.run(systemRequest('capabilities')))).toBe('AUDIT_UNAVAILABLE');
+    expect(attempts).toEqual(['source.capabilities']);
+  });
+});

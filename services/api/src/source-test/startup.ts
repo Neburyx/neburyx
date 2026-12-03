@@ -16,6 +16,8 @@ export interface StartupResult {
   readonly outcome: 'pass' | 'warn' | 'fail' | 'error';
   readonly answered: boolean;
   readonly findings: readonly MappingFinding[];
+  /** Set when the check ended because the event of one of its reads could not be stored: the start stops on it, and a check made later in the background just ends without a verdict and is made again. */
+  readonly auditUnavailable?: true;
 }
 
 interface StartupLogger {
@@ -63,6 +65,7 @@ export function createStartupChecker(deps: StartupCheckerDeps): StartupChecker {
     let outcome: StartupResult['outcome'];
     let answered = false;
     let findings: readonly MappingFinding[] = [];
+    let auditUnavailable = false;
     try {
       const report = await checkSource({ store: deps.store, clock, logger: deps.logger, onAnswered: () => void (answered = true) }, source, (request) => deps.system.run(request), `tr-startup-${sourceId}`, null);
       outcome = report.outcome;
@@ -72,6 +75,7 @@ export function createStartupChecker(deps: StartupCheckerDeps): StartupChecker {
       // a failure of the gate says nothing about the source; a failure of the database is not caught here and stops the start
       if (!(error instanceof AppError)) throw error;
       outcome = 'error';
+      auditUnavailable = error.code === 'AUDIT_UNAVAILABLE';
       // nothing was stored: mark the source as not checked unless a check of any copy qualifies, so a state another copy decided stays
       await deps.store.markSourceUnchecked(sourceId, NOT_CHECKED_SINCE_START, { identityHash: identityHashOf(source), configHash: source.configHash });
     }
@@ -80,7 +84,7 @@ export function createStartupChecker(deps: StartupCheckerDeps): StartupChecker {
     if (findings.some((finding) => finding.check === 'schema-refused')) {
       deps.logger.warn({ event: 'source.mapping_not_verified', sourceId }, 'source mapping checks were not verified');
     }
-    return { sourceId, outcome, answered, findings };
+    return { sourceId, outcome, answered, findings, ...(auditUnavailable ? { auditUnavailable: true as const } : {}) };
   }
   return { run: () => Promise.all(deps.mapping.sources.map((source) => checkOne(source.id))) };
 }
