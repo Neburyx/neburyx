@@ -267,24 +267,46 @@ function withPersonalAmount(profile: SourceProfile, type: string | undefined): S
 }
 
 /**
- * What the source answers a rule-derived neighbor run of one entity with while a fixture holds: one result for each rule that starts at the entity's type, as a run that read
- * every other end does. A run starts at the entity, so a relationship of a rule between two entities of one type is turned to start there.
+ * A rule-derived relationship as a run from one of its ends gives it: a run starts at the entity it was asked about, so a relationship that ends there is turned, its
+ * supports listed in path order from that entity. Undefined when neither end is that entity.
  */
-export function derivedNeighborsOf(fixture: Fixture, ref: ElementRef): DerivedNeighborsResponse {
+function derivedFrom(edge: GraphEdge, at: EntityRef): GraphEdge | undefined {
+  if (!('derived' in edge.ref) || edge.derivation === undefined) return undefined;
+  if (sameEntity(edge.from, at)) return edge;
+  if (!sameEntity(edge.to, at)) return undefined;
+  const { derived } = edge.ref;
+  return { ...edge, ref: { ...edge.ref, derived: { ...derived, from: derived.to, to: derived.from } }, from: edge.to, to: edge.from, derivation: { ...edge.derivation, supportingEdgeRefs: [...edge.derivation.supportingEdgeRefs].reverse() } };
+}
+
+/** Every relationship of the fixture a read again can be asked for: each rule-derived one under the reference a run from either of its ends gives it. */
+export function readableEdgesOf(fixture: Fixture): readonly GraphEdge[] {
+  const turned = fixture.edges.flatMap((edge) => {
+    const other = edge.from.entityType === edge.to.entityType ? derivedFrom(edge, edge.to) : undefined;
+    return other === undefined || other === edge ? [] : [other];
+  });
+  return [...fixture.edges, ...turned];
+}
+
+/**
+ * What the source answers a rule-derived neighbor run of one entity with while a fixture holds: one result for each rule that starts at the entity's type, as a run that read
+ * every other end does, with the supports each relationship names and the entities at their ends. Undefined when the entity does not exist and no rule reached anything,
+ * where the API reads the entity and finds it missing.
+ */
+export function derivedNeighborsOf(fixture: Fixture, ref: ElementRef): DerivedNeighborsResponse | undefined {
   const held = [...fixture.edges, ...fixture.unloadedEdges];
   const results = fixture.profile.derivedRules
     .filter((rule) => rule.from === ref.entityType)
     .map((rule) => {
-      const derived = fixture.edges.flatMap((edge): GraphEdge[] => {
-        if (edge.semantics !== 'derived' || edge.derivation?.ruleId !== rule.id || !('derived' in edge.ref)) return [];
-        if (sameEntity(edge.from, ref)) return [edge];
-        return sameEntity(edge.to, ref) ? [{ ...edge, ref: { ...edge.ref, derived: { ...edge.ref.derived, from: edge.ref.derived.to, to: edge.ref.derived.from } }, from: edge.to, to: edge.from }] : [];
+      const derived = fixture.edges.flatMap((edge) => {
+        const found = edge.derivation?.ruleId === rule.id ? derivedFrom(edge, ref) : undefined;
+        return found === undefined ? [] : [found];
       });
       const named = new Set(derived.flatMap((edge) => edge.derivation?.supportingEdgeRefs ?? []).map((supporting) => JSON.stringify(supporting)));
       const edges = [...held.filter((edge) => edge.semantics !== 'derived' && named.has(JSON.stringify(edge.ref))), ...derived];
       const nodes = fixture.nodes.filter((node) => edges.some((edge) => sameEntity(edge.from, node.ref) || sameEntity(edge.to, node.ref)));
       return { ruleId: rule.id, ruleVersion: rule.ruleVersion, count: { value: derived.length, quality: 'exact' as const, scope: 'derived:neighbors' }, nodes, edges, warnings: [] };
     });
+  if (results.every((result) => result.nodes.length === 0) && !fixture.nodes.some((node) => sameEntity(node.ref, ref))) return undefined;
   return { ref, results };
 }
 

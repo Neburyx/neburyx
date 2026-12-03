@@ -6,7 +6,7 @@ import { createPatterns } from './support-patterns.ts';
 import { previewPattern, runPattern } from './support-pattern-runs.ts';
 import { createSavedPatterns } from './support-saved-patterns.ts';
 import { createServed, type Served } from './support-served.ts';
-import { coverageOf, derivedNeighborsOf, isFixtureName, makeFixture, previewOf, type Fixture, type FixtureName } from './support-fixtures.ts';
+import { coverageOf, derivedNeighborsOf, isFixtureName, makeFixture, previewOf, readableEdgesOf, type Fixture, type FixtureName } from './support-fixtures.ts';
 import { tableFileOf } from './support-table-export.ts';
 import { coverageRequestSchema, degreePreviewRequestSchema, derivedNeighborsRequestSchema, exportRequestSchema, sourceProfileSchema, IDEMPOTENCY_KEY_PATTERN, deleteViewRequestSchema, restoreInvestigationRequestSchema, DEFAULT_INVESTIGATION_LIST_LIMIT, DEFAULT_VIEW_PAGE, MAX_INVESTIGATION_LIST_LIMIT, MAX_VIEW_PAGE, viewListQuerySchema, parseEdgeRefSegment, renameRequestSchema, renameViewRequestSchema, saveViewRequestSchema, statusChangeRequestSchema, investigationListCountsSchema, nodeSchema, investigationListQuerySchema, type Investigation, type LastTest, openInvestigationRequestSchema, SEARCH_GROUP_CAP, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, type SourceSummary, sourceSummaryFieldsSchema, sourceSummarySchema, type SourceTestReport, type EdgeReadRef, type ElementRef, valueOfPathSegment } from '@neburyx/contracts';
 
@@ -358,10 +358,10 @@ type FixtureState = ReturnType<typeof createFixtureState>;
  * Coverage and a rule-derived run, answered from the fixture of the source asked about and refused as the API refuses them. Without any fixture both stay an unknown method,
  * as before, so a spec that answers them itself is not affected.
  */
-function fixtureRead(path: '/v1/graph/coverage' | '/v1/graph/derived-neighbors', body: unknown, fixtures: FixtureState, profiles: readonly { readonly sourceId: string }[], response: ServerResponse): void {
+function fixtureRead(path: '/v1/graph/coverage' | '/v1/graph/derived-neighbors', hasQuery: boolean, body: unknown, fixtures: FixtureState, profiles: readonly { readonly sourceId: string }[], response: ServerResponse): void {
   if (!fixtures.holdsAny()) return json(response, 405, { error: { code: 'METHOD_NOT_ALLOWED' } });
   const asked = (path === '/v1/graph/coverage' ? coverageRequestSchema : derivedNeighborsRequestSchema).safeParse(body);
-  if (!asked.success) return json(response, 400, INVALID);
+  if (hasQuery || !asked.success) return json(response, 400, INVALID);
   const { sourceId } = asked.data;
   const mask = asked.data.mask === true;
   const fixture = fixtures.of(sourceId, profiles.find((profile) => profile.sourceId === sourceId), mask);
@@ -370,7 +370,8 @@ function fixtureRead(path: '/v1/graph/coverage' | '/v1/graph/derived-neighbors',
   if ('ref' in asked.data) {
     const ref = asked.data.ref;
     if (!known(ref.entityType)) return json(response, 404, NOT_FOUND);
-    return json(response, 200, derivedNeighborsOf(fixture, { sourceId, ...ref }));
+    const run = derivedNeighborsOf(fixture, { sourceId, ...ref });
+    return run === undefined ? json(response, 404, NOT_FOUND) : json(response, 200, run);
   }
   const { entities } = asked.data;
   if (entities.some((entity) => entity.ref.sourceId !== sourceId)) return json(response, 400, MISMATCH);
@@ -386,7 +387,8 @@ function readFixture(fixture: Fixture, served: Served, sourceId: string, refs: r
   const asked = (field: string): unknown[] => (Array.isArray(given?.[field]) ? (given[field] as unknown[]) : []);
   const nodes = refs.flatMap((ref) => fixture.nodes.filter((found) => found.ref.entityType === ref.entityType && found.ref.stableId === ref.stableId));
   const edgeRefs = [...asked('edges'), ...asked('aggregates'), ...asked('derived')];
-  const edges = edgeRefs.flatMap((ref) => fixture.edges.filter((edge) => sameRef(edge.ref, ref)));
+  const readable = readableEdgesOf(fixture);
+  const edges = edgeRefs.flatMap((ref) => readable.filter((edge) => sameRef(edge.ref, ref)));
   served.reread(mask, nodes);
   served.added(mask, [], edges);
   json(response, 200, {
@@ -1136,7 +1138,7 @@ export function createSupportServer(options: SupportServerOptions): Server {
         }
         return api(path, options, response, fixtures);
       }
-      if (request.method === 'POST' && (path === '/v1/graph/coverage' || path === '/v1/graph/derived-neighbors')) return fixtureRead(path, await bodyOf(request), fixtures, profilesOf(options), response);
+      if (request.method === 'POST' && (path === '/v1/graph/coverage' || path === '/v1/graph/derived-neighbors')) return fixtureRead(path, new URL(request.url ?? '/', 'http://localhost').search !== '', await bodyOf(request), fixtures, profilesOf(options), response);
       const exporting = /^\/v1\/investigations\/([^/]+)\/exports$/.exec(path);
       if (request.method === 'POST' && exporting?.[1] !== undefined) return investigations.createExport(decodeURIComponent(exporting[1]), typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined, await bodyOf(request), response);
       const downloading = /^\/v1\/exports\/([^/]+)\/download$/.exec(path);

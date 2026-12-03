@@ -3,9 +3,9 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { coverageResponseSchema, degreePreviewSchema, derivedNeighborsResponseSchema, investigationResponseSchema, readRefsResponseSchema, sourceProfileSchema, sourcesResponseSchema, type GraphEdge } from '@neburyx/contracts';
+import { coverageResponseSchema, degreePreviewSchema, derivedNeighborsResponseSchema, errorBodySchema, errorResponseSchema, investigationResponseSchema, readRefsResponseSchema, sourceProfileSchema, sourcesResponseSchema, type GraphEdge } from '@neburyx/contracts';
 import { INSURANCE_SOURCE, serveOptions, type ServeMode } from './serve-options.ts';
-import { FIXTURE_NAMES, makeFixture, PERSONAL_AMOUNT, WINDOW_EDGE, WINDOW_END } from './support-fixtures.ts';
+import { derivedNeighborsOf, FIXTURE_NAMES, makeFixture, PERSONAL_AMOUNT, WINDOW_EDGE, WINDOW_END } from './support-fixtures.ts';
 import { createSupportServer } from './support-server.ts';
 
 let folder = '';
@@ -39,6 +39,14 @@ async function investigationIdOf(opened: Response): Promise<string> {
   const id: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'investigationId') : undefined;
   if (typeof id !== 'string') throw new Error(`FIXTURE_NOT_OPENED: ${JSON.stringify(body)}`);
   return id;
+}
+
+/** The status and the code of a refusal, whose body must be the API's error envelope as the client checks it. */
+async function refusalOf(answer: Promise<Response>): Promise<readonly [number, string]> {
+  const settled = await answer;
+  const body: unknown = await settled.json();
+  errorResponseSchema.parse(body);
+  return [settled.status, errorBodySchema.parse(body).error.code];
 }
 
 /** The relationships loaded at an entity as the client counts them for coverage: a stored relationship once at each of its ends, an aggregate by its members. */
@@ -181,9 +189,16 @@ describe.each([
       expect(turned?.edges[0]?.from).toEqual(derived.to);
       expect(turned?.edges[0]?.to).toEqual(derived.from);
       expect(turned?.edges[0]?.ref).toEqual({ sourceId, derived: { ruleId: derived.ref.derived.ruleId, from: derived.ref.derived.to, to: derived.ref.derived.from } });
+      // the turned reference is the one the page saves, so a read again must find it
+      const again = readRefsResponseSchema.parse(await (await post(base, '/v1/graph/read-refs', { sourceId, mask: false, entities: [], edges: [], aggregates: [], derived: [turned?.edges[0]?.ref] })).json());
+      expect(again.edges.map((edge) => edge.ref)).toEqual([turned?.edges[0]?.ref]);
+      expect(again.missing.edges).toEqual([]);
     }
-    expect((await post(base, '/v1/graph/derived-neighbors', { sourceId, ref: { entityType: 'no-such-type', stableId: 'x' } })).status).toBe(404);
-    expect((await post(base, '/v1/graph/derived-neighbors', { sourceId })).status).toBe(400);
+    const derivedRefusal = (body: unknown, query = '') => refusalOf(post(base, `/v1/graph/derived-neighbors${query}`, body));
+    expect(await derivedRefusal({ sourceId, ref: { entityType: 'no-such-type', stableId: 'x' } })).toEqual([404, 'NOT_FOUND']);
+    expect(await derivedRefusal({ sourceId, ref: { entityType: ref.entityType, stableId: 'no-such-entity' } })).toEqual([404, 'NOT_FOUND']);
+    expect(await derivedRefusal({ sourceId })).toEqual([400, 'INVALID_REQUEST']);
+    expect(await derivedRefusal({ sourceId, ref }, '?extra=1')).toEqual([400, 'INVALID_REQUEST']);
     await post(base, '/__support/reset', {});
     expect((await post(base, '/v1/graph/derived-neighbors', { sourceId, ref })).status).toBe(405);
   });
@@ -202,15 +217,13 @@ describe.each([
     await post(base, '/v1/graph/preview-expansion', { sourceId, ref });
     expect(await coverage()).toEqual({ notRetrieved: { value: endsAt([held], held.from), quality: 'exact', scope: 'not yet retrieved' }, uncounted: 0 });
     expect(coverageResponseSchema.parse(await (await post(base, '/v1/graph/coverage', { ...ask, mask: true })).json()).uncounted).toBe(1);
-    const refusal = async (body: unknown) => {
-      const answer = await post(base, '/v1/graph/coverage', body);
-      return [answer.status, Reflect.get(Reflect.get((await answer.json()) as object, 'error') as object, 'code')];
-    };
+    const refusal = (body: unknown) => refusalOf(post(base, '/v1/graph/coverage', body));
     const [entry] = ask.entities;
     expect(await refusal({ ...ask, entities: [{ ...entry, ref: { ...entry?.ref, sourceId: 'another-source' } }] })).toEqual([400, 'SOURCE_MISMATCH']);
     expect(await refusal({ ...ask, entities: [entry, entry] })).toEqual([400, 'INVALID_REQUEST']);
     expect(await refusal({ ...ask, entities: [{ ...entry, ref: { sourceId, entityType: 'no-such-type', stableId: 'x' } }] })).toEqual([404, 'NOT_FOUND']);
     expect(await refusal({ sourceId })).toEqual([400, 'INVALID_REQUEST']);
+    expect(await refusalOf(post(base, '/v1/graph/coverage?extra=1', ask))).toEqual([400, 'INVALID_REQUEST']);
     await post(base, '/__support/fixture', { name: 'T5', sourceId });
     expect((await coverage()).uncounted).toBe(1);
     await post(base, '/__support/reset', {});
@@ -316,5 +329,31 @@ describe('coverage beside two sources', () => {
     await post(base, '/__support/reset', {});
     await post(base, '/__support/fixture', { name: 'T1', sourceId });
     expect(await uncounted()).toBe(1);
+  });
+});
+
+describe('a rule-derived run from the far end of a relationship', () => {
+  it('turns it to start there, with its supports in path order from there and the entities they pass through', async () => {
+    const base = await start('');
+    const sourceId = 'banking-demo';
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    const t4 = makeFixture('T4', sourceId, profile, false);
+    const rule = profile.derivedRules.find((entry) => entry.from === entry.to);
+    const [first, second] = t4.edges.filter((edge) => edge.semantics === 'stored' && 'stableId' in edge.ref);
+    const [sample] = t4.nodes;
+    if (rule === undefined || first === undefined || second === undefined || sample === undefined) throw new Error('NO_SAME_TYPE_RULE_OR_SUPPORTS');
+    const end = (stableId: string) => ({ sourceId, entityType: rule.from, stableId });
+    const near = end('near');
+    const far = end('far');
+    const node = (ref: { readonly sourceId: string; readonly entityType: string; readonly stableId: string }) => ({ ...sample, ref });
+    const middle = [first.from, first.to, second.from, second.to];
+    const linked = { ref: { sourceId, derived: { ruleId: rule.id, from: near, to: far } }, from: near, to: far, type: rule.id, direction: 'from-to' as const, semantics: 'derived' as const, derivation: { ruleId: rule.id, ruleVersion: rule.ruleVersion, supportingEdgeRefs: [first.ref, second.ref] }, properties: [], evidenceRefs: [], qualityFlags: [] };
+    const fixture = { ...t4, nodes: [node(near), node(far), ...t4.nodes], edges: [first, second, linked] };
+    const result = derivedNeighborsOf(fixture, far)?.results.find((entry) => entry.ruleId === rule.id);
+    const [turned] = result?.edges.filter((edge) => edge.semantics === 'derived') ?? [];
+    expect(turned?.from).toEqual(far);
+    expect(turned?.derivation?.supportingEdgeRefs).toEqual([second.ref, first.ref]);
+    expect(result?.edges.filter((edge) => edge.semantics === 'stored').map((edge) => edge.ref)).toEqual([first.ref, second.ref]);
+    for (const ref of middle) expect(result?.nodes.map((entry) => JSON.stringify(entry.ref))).toContain(JSON.stringify(ref));
   });
 });
