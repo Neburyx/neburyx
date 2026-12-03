@@ -62,7 +62,7 @@ describe('the list of exceptions', () => {
     const lines = exceptions.map((entry) => `${entry.name}@${entry.version} ${entry.licence} via ${entry.via}`);
     expect([...new Set(lines.map((line) => line.split(' via ')[0]))]).toEqual(['@fontsource/inter@5.3.0 OFL-1.1', '@fontsource/ibm-plex-mono@5.3.0 OFL-1.1', 'argparse@2.0.1 Python-2.0', 'fast-sha256@1.3.0 Unlicense', 'tweetnacl@0.14.5 Unlicense']);
     expect(lines).toContain('argparse@2.0.1 Python-2.0 via @neburyx/api > graphile-worker@0.18.0 > cosmiconfig@8.3.6 > js-yaml@4.3.2');
-    expect(lines.filter((line) => line.startsWith('fast-sha256'))).toHaveLength(6);
+    expect(lines.filter((line) => line.startsWith('fast-sha256'))).toHaveLength(9);
     expect(lines.filter((line) => line.startsWith('tweetnacl'))).toHaveLength(2);
     expect(parseExceptions(exceptionText).problems).toEqual([]);
   });
