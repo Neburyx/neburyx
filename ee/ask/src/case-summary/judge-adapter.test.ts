@@ -1,9 +1,9 @@
 import { judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
-import { askRunResultSchema, type Count, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
+import { askRunResultSchema, type AskRunResult, type Count, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { answerTurn } from '../testing/answer-turn.js';
-import { V, VIEW_BODY, nodeOf } from '../testing/assistant-rig.js';
+import { V, VIEW_BODY, expandResult, nodeOf } from '../testing/assistant-rig.js';
 import { removedLine } from '../testing/removal-words.js';
 import { assembleResults } from '../assistant/tool-answer.js';
 import { assembleText, type AssembledText } from './assemble.js';
@@ -211,6 +211,21 @@ describe('where the title comes from', () => {
     expect(built.propertyKeys?.get('r1')).toContain('(title)');
     expect(built.rankedValues?.get('r1')?.map((property) => property.key)).toContain('(title)');
     expect(built.elementValues?.get('r1')).toEqual(assembled.sentValues?.get('r1'));
+  });
+
+  it('is no title of a relationship a read listed whose mapped property named (title) has the generated title as its value', () => {
+    const base = expandResult();
+    if (base.templateId !== 'expand') throw new Error('an expansion');
+    const withProperty = (value: string): AskRunResult => ({ ...base, result: { ...base.result, edges: base.result.edges.map((edge) => ({ ...edge, properties: [{ key: '(title)', value, dataClass: 'text' as const, masked: false }] })) } });
+    const results = (value: string) => [{ tool: 'expand', result: withProperty(value) }];
+    const probe = assembleResults(results('x')).assembled;
+    const relationship = [...probe.keys].find(([, held]) => held.kind === 'relationship');
+    if (relationship === undefined || relationship[1].title === undefined) throw new Error('a listed relationship');
+    const { assembled } = assembleResults(results(relationship[1].title));
+    const built = checkedTextOf(assembled);
+    expect(assembled.titledKeys?.has(relationship[0])).toBe(false);
+    expect(built.propertyKeys?.get(relationship[0])).toContain('(title)');
+    expect(built.elementValues?.get(relationship[0])).toEqual([{ key: '(title)', text: relationship[1].title, masked: false }]);
   });
 });
 

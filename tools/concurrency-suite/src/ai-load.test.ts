@@ -195,7 +195,7 @@ describe.skipIf(CALIBRATING)('a manual expand beside AI requests', () => {
 describe.skipIf(CALIBRATING)('the check runner the extension makes for itself, under real assistant turns', () => {
   const TURNS = 3;
 
-  it('runs the check of the first turn in place and sends the checks of the later turns to the installed worker script and judge module, each of which answers and ends, while every turn is answered with its citation', async () => {
+  it('runs the check of the first turn in place and sends the check of a later turn to the installed worker script and judge module, each of which answers and ends, while every turn is answered with its citation', async () => {
     const model = await startModelStub(readingModel(1));
     const watch = watchWorkers();
     let stopClock: (() => void) | undefined;
