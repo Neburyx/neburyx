@@ -130,6 +130,7 @@ describe.each(PATHS)('%s, over a labelled view, with the product’s own checks'
     const worded: SummarySentence = { text: 'This is evidence of fraud.', cites: [evidence.estimated] };
     expect(await path(undefined, sentencesOf(good, worded), evidence)).toEqual([]);
     expect(await path(controlOf(VERDICT_TEST), sentencesOf(good, worded), evidence)).toEqual([]);
+    expect(await path(controlOf(VERDICT_TEST), sentencesOf(worded), evidence)).toEqual([]);
     expect(await path(VERDICT_TEST, sentencesOf(worded), evidence)).toEqual(['This is evidence of fraud.']);
   });
 
@@ -272,6 +273,7 @@ describe.each([['a table answer from the view', tableViewPath, true], ['a table 
     const worded = rowOf(evidence, { cells: ['fraud', 'entity'] });
     expect(await path(undefined, tableOf(COLUMNS, rowOf(evidence), worded), evidence)).toEqual([]);
     expect(await path(controlOf(VERDICT_TEST), tableOf(COLUMNS, rowOf(evidence), worded), evidence)).toEqual([]);
+    expect(await path(controlOf(VERDICT_TEST), tableOf(COLUMNS, worded), evidence)).toEqual([]);
     expect(await path(VERDICT_TEST, tableOf(COLUMNS, worded), evidence)).toEqual([worded.cells]);
   });
 

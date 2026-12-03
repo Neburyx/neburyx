@@ -161,16 +161,21 @@ describe('the AI case summary with its check in a worker thread', () => {
     const worker = await workerRunner(primer, (call) => (call === 0 ? 'never' : undefined));
     const click = summarizerOf(worker.runner, { timeoutMs: 1_500 });
     let firstEnded = false;
+    // the first click is only ever seen as rejected: a fulfilled one resolves to nothing, and the instance check below fails it
     const first = click.summarize().then(
-      () => (firstEnded = true),
-      () => (firstEnded = true),
+      () => undefined,
+      (error: unknown) => {
+        firstEnded = true;
+        return error;
+      },
     );
     await worker.started;
     const second = await click.summarize();
     expect(second).toMatchObject({ status: 'partial', sentences: [KEPT], removedCount: 1 });
     expect(firstEnded).toBe(false);
     expect(worker.inline()).toBe(0);
-    await first;
+    expect(await first).toBeInstanceOf(SummaryHandled);
+    expect(firstEnded).toBe(true);
     const [stuck, finished] = worker.workers.observed;
     await Promise.all([stuck?.exited, finished?.answered, finished?.exited]);
     expect(worker.workers.observed).toHaveLength(2);

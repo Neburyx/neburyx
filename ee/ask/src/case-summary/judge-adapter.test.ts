@@ -1,10 +1,11 @@
 import { judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
-import type { Count, GraphEdge, GraphNode, SummaryReading } from '@neburyx/contracts';
+import { askRunResultSchema, type Count, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { answerTurn } from '../testing/answer-turn.js';
 import { V, VIEW_BODY, nodeOf } from '../testing/assistant-rig.js';
 import { removedLine } from '../testing/removal-words.js';
+import { assembleResults } from '../assistant/tool-answer.js';
 import { assembleText, type AssembledText } from './assemble.js';
 import { CheckedTextRefused, checkedTextOf } from './judge.js';
 
@@ -202,11 +203,14 @@ describe('where the title comes from', () => {
     expect(built.elementValues?.get('n1')).toEqual(assembled.sentValues?.get('n1'));
   });
 
-  it('is no title when the assembly marked none, even if a mapped property has the title as its value', () => {
-    const assembled = assembleText(reading([node('W-13', 'Ana Silva', [])]));
-    const unmarked: AssembledText = { ...assembled, sentValues: new Map([['n1', [{ key: '(title)', text: 'Ana Silva', masked: false }]]]), titledKeys: new Set() };
-    expect(checkedTextOf(unmarked).elementValues?.get('n1')).toEqual([{ key: '(title)', text: 'Ana Silva', masked: false }]);
-    expect(checkedTextOf({ ...unmarked, titledKeys: new Set(['n1']) }).elementValues?.get('n1')).toEqual([{ key: '(title)', text: 'Ana Silva', masked: false }]);
+  it('is the display title of an element a read listed, and a mapped property named (title) with the same value stays a property', () => {
+    const listed = node('W-13', 'Ana Silva', [prop('(title)', 'Ana Silva', 'text')]);
+    const { assembled } = assembleResults([{ tool: 'entity', result: askRunResultSchema.parse({ templateId: 'entity', result: listed }) }]);
+    expect(assembled.titledKeys?.has('r1')).toBe(true);
+    const built = checkedTextOf(assembled);
+    expect(built.propertyKeys?.get('r1')).toContain('(title)');
+    expect(built.rankedValues?.get('r1')?.map((property) => property.key)).toContain('(title)');
+    expect(built.elementValues?.get('r1')).toEqual(assembled.sentValues?.get('r1'));
   });
 });
 

@@ -60,14 +60,25 @@ function toolNamesOf(body: string): string[] {
 
 /** The model of the assistant as a load sees it: the router sends every turn to the intent, the agent asks for the reads it is given in turn and is then done, and its answer cites the first read. */
 function readingModel(readsWanted: number): (body: string) => string {
+  return scriptedModel({ route: { route: 'ask', intent: 'nodeById', entities: { id: 'H-1' } }, readsWanted, read: (reads) => ({ tool: 'nodeById', values: { id: `H-${reads + 1}` } }), sentence: { text: 'A node is listed.', cites: ['r1'] } });
+}
+
+interface Script {
+  readonly route: Record<string, unknown>;
+  readonly readsWanted: number;
+  readonly read: (reads: number) => Record<string, unknown>;
+  readonly sentence: { readonly text: string; readonly cites: readonly string[] };
+}
+
+function scriptedModel(script: Script): (body: string) => string {
   let lastBody = '';
   return (body) => {
     const offered = toolNamesOf(body);
-    if (offered.length === 0) return JSON.stringify({ route: 'ask', intent: 'nodeById', entities: { id: 'H-1' } });
-    const answer = JSON.stringify({ sentences: [{ text: 'A node is listed.', cites: ['r1'] }] });
+    if (offered.length === 0) return JSON.stringify(script.route);
+    const answer = JSON.stringify({ sentences: [script.sentence] });
     if (offered.length === 1 && offered[0] === 'answer') return answer;
     const reads = body.split('"tool_result"').length - 1;
-    if (reads < readsWanted) return JSON.stringify({ tool: 'nodeById', values: { id: `H-${reads + 1}` } });
+    if (reads < script.readsWanted) return JSON.stringify(script.read(reads));
     // the stand-in asks for this reply twice in a request that ends the reading: first the end of it, then the answer
     const asked = lastBody === body;
     lastBody = asked ? '' : body;
@@ -206,6 +217,45 @@ describe.skipIf(CALIBRATING)('the check runner the extension makes for itself, u
       for (const answer of answers) {
         expect(answer.status).toBe(200);
         expect(answer.body).toMatchObject({ status: 'answered', citations: [{ key: 'r1' }] });
+      }
+    } finally {
+      stopClock?.();
+      watch.stop();
+      await rig?.close();
+      await model.close();
+    }
+  });
+});
+
+describe.skipIf(CALIBRATING)('the check runner the extension makes for itself, with an answer that cites no element', () => {
+  const TURNS = 3;
+  const CASES = [
+    { name: 'the coverage line of the view', key: 'c1', view: [JSON.stringify(['node', 'demo', 'node_a', 'H-1'])], model: () => scriptedModel({ route: { route: 'view' }, readsWanted: 1, read: () => ({ tool: 'view', values: {} }), sentence: { text: 'No relationship is shown in the view.', cites: ['c1'] } }) },
+    { name: 'the line of a read', key: 's1', view: [], model: () => scriptedModel({ route: { route: 'ask', intent: 'nodeById', entities: { id: 'H-1' } }, readsWanted: 1, read: () => ({ tool: 'nodeById', values: { id: 'H-1' } }), sentence: { text: 'The read of nodeById is listed.', cites: ['s1'] } }) },
+  ] as const;
+
+  it.each(CASES)('keeps $name cited in every answer, the first checked in place and the later ones in worker threads', { timeout: LOADED_RUN_TIMEOUT_MS }, async (chosen) => {
+    const model = await startModelStub(chosen.model());
+    const watch = watchWorkers();
+    let stopClock: (() => void) | undefined;
+    let rig: Awaited<ReturnType<typeof startRig>> | undefined;
+    try {
+      stopClock = tickingClock(DEFAULT_OFFLOAD_THRESHOLD_MS * 2);
+      rig = await startRig({ ...(await assistantLoadOptions(model, 'packaged')), summary: true });
+      const answers: Awaited<ReturnType<typeof rig.http>>[] = [];
+      const startedWorkers: number[] = [];
+      for (let turn = 0; turn < TURNS; turn += 1) {
+        const pending = rig.http(undefined, 'assistant', chosen.view);
+        await finishAll(rig, [pending]);
+        answers.push(await pending);
+        startedWorkers.push(watch.observed.length);
+      }
+      expect(startedWorkers[0]).toBe(0);
+      expect(startedWorkers.at(-1)).toBeGreaterThan(0);
+      await Promise.all(watch.observed.flatMap((worker) => [worker.online, worker.answered, worker.exited]));
+      for (const answer of answers) {
+        expect(answer.status).toBe(200);
+        expect(answer.body).toMatchObject({ status: 'answered', citations: expect.arrayContaining([expect.objectContaining({ key: chosen.key })]) });
       }
     } finally {
       stopClock?.();

@@ -75,7 +75,8 @@ export interface Rig {
   startedAt(sourceId: string): number;
   /** The routes the API registered, as `METHOD pattern`. */
   readonly routes: readonly string[];
-  http(sourceId?: string, route?: Route): Promise<HttpAnswer>;
+  /** `viewElementKeys` are the keys of the elements in view that an assistant turn carries. */
+  http(sourceId?: string, route?: Route, viewElementKeys?: readonly string[]): Promise<HttpAnswer>;
   asPerson(person: Principal, sourceId?: string, signal?: AbortSignal): Promise<unknown>;
   get(path: string): Promise<number>;
   advance(ms: number): Promise<void>;
@@ -231,7 +232,7 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
     roles,
     startedAt: (sourceId) => startedBySource.get(sourceId) ?? 0,
     routes: registeredRoutesOf(app).filter((each) => each.method !== 'HEAD').map((each) => `${each.method} ${each.url}`),
-    http: (sourceId = SOURCE, route = 'entity') =>
+    http: (sourceId = SOURCE, route = 'entity', viewElementKeys = []) =>
       new Promise<HttpAnswer>((resolve, reject) => {
         const path =
           route === 'edge' ? edgePathOf(sourceId) : route === 'link' ? linkPathOf(sourceId) : route === 'derived-edge' ? derivedEdgePathOf(sourceId) : route === 'derived-neighbors' ? DERIVED_NEIGHBORS_PATH : route === 'summary' ? '/v1/summary' : route === 'expand' ? '/v1/graph/expand' : route === 'ask' ? '/v1/ask' : route === 'assistant' ? '/v1/assistant/turns' : `/v1/entities/${sourceId}/node_a/H-1`;
@@ -241,7 +242,7 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
             : route === 'ask'
               ? JSON.stringify({ sourceId, question: 'Show the node H-1' })
               : route === 'assistant'
-                ? JSON.stringify({ sourceId, investigationId: summaryInvestigation, message: 'Show the node H-1 and then the node H-2', viewElementKeys: [] })
+                ? JSON.stringify({ sourceId, investigationId: summaryInvestigation, message: 'Show the node H-1 and then the node H-2', viewElementKeys })
               : route === 'expand'
                 ? JSON.stringify({ sourceId, ref: { entityType: 'node_a', stableId: 'H-1' }, neighborTypes: ['node_b'] })
             : route === 'summary'
