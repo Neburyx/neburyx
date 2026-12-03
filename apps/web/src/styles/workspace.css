@@ -1665,6 +1665,11 @@
   cursor: pointer;
 }
 
+.legend-close.inspector-captioned-close {
+  /* a header with a caption above its title is no plain heading row: its cross stays where it stood, at the top of the block */
+  height: var(--legend-close-size);
+}
+
 .legend-close .icon {
   width: var(--panel-close-icon-size);
   height: var(--panel-close-icon-size);

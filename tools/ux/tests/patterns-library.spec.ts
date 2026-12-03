@@ -138,9 +138,11 @@ test.describe('the patterns library page', () => {
       for (const row of await rows.all()) {
         const pill = await row.locator('.library-pill').boundingBox();
         expect(pill).not.toBeNull();
+        const cell = await row.getByRole('cell').last().boundingBox();
         for (const button of await row.getByRole('button').all()) {
           const box = await button.boundingBox();
           if (pill === null || box === null) continue;
+          expect(cell !== null && box.x >= cell.x - 0.5 && box.x + box.width <= cell.x + cell.width + 0.5, 'a button stays inside the Actions cell when it wraps').toBe(true);
           expect(pill.x + pill.width <= box.x || box.x + box.width <= pill.x || pill.y + pill.height <= box.y || box.y + box.height <= pill.y).toBe(true);
         }
       }

@@ -52,7 +52,7 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
           <code className="inspector-ref">{id}</code>
           {offersEntityLink(profile, node.ref, mask) ? <SourceRecordLink href={entityLinkHref(node.ref, mask)} className="inspector-open-record">{OPEN_SOURCE_RECORD}</SourceRecordLink> : null}
         </div>
-        <button type="button" className="legend-close" aria-label={closeLabel} onClick={onClose}>
+        <button type="button" className="legend-close inspector-captioned-close" aria-label={closeLabel} onClick={onClose}>
           <span className="icon icon-clear" aria-hidden="true" />
         </button>
       </div>
