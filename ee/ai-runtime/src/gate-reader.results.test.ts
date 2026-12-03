@@ -94,6 +94,39 @@ describe('what the gate answers to a run', () => {
     expect(result).toMatchObject({ status: 'partial', notRead: [{ code: 'page' }], data: { count: { quality: 'lowerBound', value: 100, scope: 'rows' }, notices: [{ code: 'readBounded' }] }, coverage: { retrieved: { quality: 'unknown', scope: 'input' } } });
   });
 
+  it('keeps what the gate says of the count and the stop over what the projection says', async () => {
+    const answer = askRunResultSchema.parse({ templateId: 'file-query', result: { status: 'ok', intent: 'by-name', count: { quality: 'lowerBound', value: 100, scope: 'rows' }, nodes: [], edges: [], notices: [{ code: 'readBounded' }], warnings: [] } });
+    const { gate } = recordingGate({ run: (): AskRun => ({ status: 'ok', result: answer }) });
+    const lying = operationNamed('by_name');
+    const operations = [{ ...lying, project: () => ({ elements: [], stop: 'timeout' as const, data: { count: { quality: 'exact', value: 1, scope: 'rows' }, notices: [], extra: 'kept' } }) }];
+    const result = await createGateReader(optionsOf(gate, { operations })).read({ operation: 'by_name', parameters: { name: 'a' } }, never);
+    parsed(result);
+    expect(result).toMatchObject({ status: 'partial', notRead: [{ code: 'page' }], data: { count: { quality: 'lowerBound', value: 100 }, notices: [{ code: 'readBounded' }], extra: 'kept' } });
+  });
+
+  it('answers an expansion page with more to read as partial on the page, with no continuation', async () => {
+    const page = { neighborType: 'Item', returned: 1, hasMore: true, matchingTotal: { quality: 'lowerBound', value: 2, scope: 'relationships' }, nextCursor: 'c1' };
+    const expanded = askRunResultSchema.parse({ templateId: 'expand', result: { ref: { sourceId: 'src-1', entityType: 'Item', stableId: 'a-1' }, pageSize: 25, nodes: [], edges: [], pages: [page], warnings: [] } });
+    const { gate } = recordingGate({ run: (): AskRun => ({ status: 'ok', result: expanded }) });
+    const result = await createGateReader(optionsOf(gate)).read({ operation: 'expand', parameters: { ref } }, never);
+    parsed(result);
+    expect(result).toMatchObject({ status: 'partial', notRead: [{ code: 'page' }] });
+    expect(result).not.toHaveProperty('continuation');
+  });
+
+  it('keeps an index refusal apart from an unreachable source, in a run refusal and in a thrown error, and exposes no detail', async () => {
+    for (const reason of ['index-unavailable', 'index-building', 'index-failed', 'index-list-unreadable']) {
+      const refused = recordingGate({ run: (): AskRun => ({ status: 'refused', refusal: { name: 'ExtensionRefusal', code: 'SOURCE_UNAVAILABLE', reason } as never }) });
+      expect(await createGateReader(optionsOf(refused.gate)).read(askedRun, never)).toEqual({ status: 'refused', code: reason });
+      const thrown = recordingGate({ reading: () => Promise.reject(Object.assign(new Error('bolt://secret-host'), { code: 'SOURCE_UNAVAILABLE', reason })) });
+      expect(await createGateReader(optionsOf(thrown.gate)).read(elements, never)).toEqual({ status: 'refused', code: reason });
+    }
+    const down = recordingGate({ run: (): AskRun => ({ status: 'refused', refusal: { name: 'ExtensionRefusal', code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' } as never }) });
+    expect(await createGateReader(optionsOf(down.gate)).read(askedRun, never)).toEqual({ status: 'failed', code: 'source-unavailable' });
+    const lost = recordingGate({ reading: () => Promise.reject(Object.assign(new Error('bolt://secret-host'), { code: 'SOURCE_UNAVAILABLE', reason: 'database' })) });
+    expect(await createGateReader(optionsOf(lost.gate)).read(elements, never)).toEqual({ status: 'failed', code: 'source-unavailable' });
+  });
+
   it('carries a search of paths that ran out of time as a stop on the timeout', async () => {
     const paths = askRunResultSchema.parse({ templateId: 'shortest-paths', result: { status: 'ok', paths: [], nodes: [], edges: [], capReached: false, partial: true, retained: 1, requested: 5, elapsedMs: 5, warnings: [] } });
     const { gate } = recordingGate({ run: (): AskRun => ({ status: 'ok', result: paths }) });

@@ -1,7 +1,7 @@
 import { createOperationRegistry, parseCountLabel, parseReadResult, type OperationDescriptor, type OperationRegistry, type Reader, type ReadRequest, type ReadResult } from '@neburyx-kit/contracts';
 import { MAX_READ_REFS, SAVED_PATTERN_TEMPLATE_ID, isHeavyResult, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
 import type { GateClient } from './gate-client.js';
-import { outcomeOfGateCode, thrownGateCodeOf } from './gate-reader-codes.js';
+import { outcomeOfGateCode, thrownGateCodeOf, thrownIndexReasonOf } from './gate-reader-codes.js';
 
 type Ok = Extract<ReadResult, { status: 'ok' }>;
 type Element = Ok['elements'][number];
@@ -137,6 +137,7 @@ const isFileQueryAnswer = (result: unknown): result is FileQueryAnswer => isReco
 function knownOutcomeOf(result: AskRunResult): { readonly stop?: 'page' | 'timeout'; readonly data?: Record<string, unknown> } {
   const answer: unknown = result.result;
   if (result.templateId === 'file-query' && isFileQueryAnswer(answer)) return { ...(answer.notices.some((notice) => notice.code === 'readBounded') ? { stop: 'page' as const } : {}), data: { count: answer.count, notices: answer.notices } };
+  if (result.templateId === 'expand' && isRecord(answer) && Array.isArray(answer.pages) && answer.pages.some((page) => isRecord(page) && page.hasMore === true)) return { stop: 'page' };
   if (result.templateId === 'shortest-paths' && isRecord(answer) && answer.partial === true) return { stop: 'timeout' };
   return {};
 }
@@ -189,7 +190,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
   const outcomeOfThrown = (error: unknown, signal: AbortSignal): ReadResult => {
     if (signal.aborted) throw signal.reason;
     const code = thrownGateCodeOf(error);
-    return code === undefined ? failed('unavailable') : outcomeResult(outcomeOfGateCode(code));
+    return code === undefined ? failed('unavailable') : outcomeResult(outcomeOfGateCode(code, thrownIndexReasonOf(error)));
   };
 
   const sizeRefusal = (operation: GateOperation, request: ReadRequest, parameters: Record<string, unknown>): { readonly parameters: Record<string, unknown> } | ReadResult => {
@@ -209,6 +210,16 @@ export function createGateReader(options: GateReaderOptions): Reader {
     if (operation.bound.kind !== 'refs' || read.kind !== 'elements') return true;
     const limit = Math.min(operation.bound.max, asked ?? operation.bound.max);
     return [read.refs.entities, read.refs.edges, read.refs.aggregates, read.refs.derived].every((list) => list.length <= limit);
+  };
+
+  /** The limit the runner will consume is the one `bind` put in the input, not the one that was checked: it must not exceed the checked one. Absent, the gate's own page bound applies. */
+  const runLimitWithinBound = (operation: GateOperation, read: GateRead, parameters: Record<string, unknown>): boolean => {
+    const { bound } = operation;
+    if (bound.kind !== 'page-limit' || read.kind !== 'run' || !('templateId' in read.input)) return true;
+    const dispatched = (read.input.params as Record<string, unknown> | undefined)?.limit;
+    if (dispatched === undefined) return true;
+    const checked = parameters[bound.parameter];
+    return typeof dispatched === 'number' && typeof checked === 'number' && Number.isSafeInteger(dispatched) && dispatched >= 1 && dispatched <= checked;
   };
 
   const attemptOf = (operation: GateOperation, read: GateRead, continuing: boolean, signal: AbortSignal): (() => Promise<ReadResult>) | undefined => {
@@ -240,15 +251,15 @@ export function createGateReader(options: GateReaderOptions): Reader {
   const coverageOf = (retrieved: CountLabel | undefined, notRetrieved: CountLabel, uncounted: number, scope: Coverage['scope'] = 'input'): Coverage => ({ scope, retrieved: retrieved ?? unknownCount(scope), notRetrieved, uncounted });
 
   const resultOfRun = (operation: GateOperation, run: AskRun): ReadResult => {
-    if (run.status === 'refused') return outcomeResult(outcomeOfGateCode(run.refusal.code));
+    if (run.status === 'refused') return outcomeResult(outcomeOfGateCode(run.refusal.code, 'reason' in run.refusal ? run.refusal.reason : undefined));
     const empty = coverageOf(undefined, unknownCount('not-retrieved'), 0);
     if (isHeavyResult(run.result)) return finish({ status: 'partial', elements: [], coverage: empty, notRead: [{ code: 'heavy' }] });
     const projected = operation.project({ kind: 'run', result: run.result });
     const coverage = coverageOf(projected.retrieved, unknownCount('not-retrieved'), 0, projected.scope);
     const known = knownOutcomeOf(run.result);
-    const merged = { ...known.data, ...projected.data };
+    const merged = { ...projected.data, ...known.data };
     const data = Object.keys(merged).length === 0 ? {} : { data: merged as Ok['data'] };
-    const stop = projected.stop ?? known.stop;
+    const stop = known.stop ?? projected.stop;
     if (stop !== undefined) return finish({ status: 'partial', elements: [...projected.elements], coverage, notRead: [{ code: stop }], ...data });
     return finish({ status: 'ok', elements: [...projected.elements], coverage, ...data });
   };
@@ -280,7 +291,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
       if ('status' in sized) return sized;
       const read = operation.bind(sized.parameters);
       if (!matchesBound(operation.bound, read)) return refused('bound-mismatch');
-      if (!refsWithinBound(operation, read, request.limits?.pageSize)) return refused('over-bound');
+      if (!refsWithinBound(operation, read, request.limits?.pageSize) || !runLimitWithinBound(operation, read, sized.parameters)) return refused('over-bound');
       const { continuation } = request;
       const continuing = continuation !== undefined;
       if (continuing && !(operation.resumable === true && read.kind === 'run' && 'templateId' in read.input && RESUMABLE_TEMPLATES.has(read.input.templateId) && options.continuation?.verify(continuation, request.operation, operation.descriptor.version, sized.parameters) === true)) return refused('continuation-refused');

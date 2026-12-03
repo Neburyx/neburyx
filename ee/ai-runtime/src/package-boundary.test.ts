@@ -47,15 +47,19 @@ const SOURCE_DRIVER = /neo4j|bolt/i;
 /** The production dependencies of a package and of each of them, found as node would find them from the real path of the one that asks. */
 function productionClosure(folder: string): Set<string> {
   const seen = new Set<string>();
+  const visited = new Set<string>();
   const visit = (from: string): void => {
     const manifest = JSON.parse(readText(join(from, 'package.json'))) as { dependencies?: Record<string, string> };
     for (const name of Object.keys(manifest.dependencies ?? {})) {
-      if (seen.has(name)) continue;
       seen.add(name);
       for (let dir = from; ; dir = dirname(dir)) {
         const found = join(dir, 'node_modules', name);
         if (existsSync(join(found, 'package.json'))) {
-          visit(realpathSync(found));
+          const resolved = realpathSync(found);
+          if (!visited.has(resolved)) {
+            visited.add(resolved);
+            visit(resolved);
+          }
           break;
         }
         if (dirname(dir) === dir) break;
@@ -92,6 +96,22 @@ describe('the reach of the package to a source', () => {
     writeFileSync(join(root, 'app', 'package.json'), JSON.stringify({ name: 'app', dependencies: { helper: '1' } }));
     install(join(root, 'app'), 'helper', { 'neo4j-driver': '5' });
     install(join(root, 'app', 'node_modules', 'helper'), 'neo4j-driver', {});
+    expect([...productionClosure(join(root, 'app'))].filter((name) => SOURCE_DRIVER.test(name))).toEqual(['neo4j-driver']);
+  });
+
+  it('follows each installed version of a package, not only the first of its name', () => {
+    const root = mkdtempSync(join(tmpdir(), 'reach-'));
+    const install = (folder: string, name: string, dependencies: Record<string, string>): void => {
+      const target = join(folder, 'node_modules', name);
+      mkdirSync(target, { recursive: true });
+      writeFileSync(join(target, 'package.json'), JSON.stringify({ name, dependencies }));
+    };
+    mkdirSync(join(root, 'app'), { recursive: true });
+    writeFileSync(join(root, 'app', 'package.json'), JSON.stringify({ name: 'app', dependencies: { first: '1', second: '1' } }));
+    install(join(root, 'app'), 'first', { shared: '1' });
+    install(join(root, 'app'), 'second', { shared: '2' });
+    install(join(root, 'app', 'node_modules', 'first'), 'shared', {});
+    install(join(root, 'app', 'node_modules', 'second'), 'shared', { 'neo4j-driver': '5' });
     expect([...productionClosure(join(root, 'app'))].filter((name) => SOURCE_DRIVER.test(name))).toEqual(['neo4j-driver']);
   });
 

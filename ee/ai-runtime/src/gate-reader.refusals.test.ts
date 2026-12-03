@@ -34,7 +34,7 @@ describe('a request refused before the gate', () => {
   it('reads a search string as a value, not as syntax', async () => {
     const { reader: gate, calls } = reader();
     expect((await gate.read({ operation: 'search', parameters: { value: 'MATCH (n) DETACH DELETE n' } }, never)).status).toBe('ok');
-    expect(calls.runs[0]?.input).toEqual({ templateId: 'search', params: { entityTypes: ['Item'], text: 'MATCH (n) DETACH DELETE n', limit: 25 } });
+    expect(calls.runs[0]?.input).toEqual({ templateId: 'search', params: { entityTypes: ['Item'], text: 'MATCH (n) DETACH DELETE n' } });
   });
 
   it('refuses a registered operation that is open or has no sound bound, and one named for a query', () => {
@@ -68,6 +68,18 @@ describe('a schema or a read that does not match its declared bound', () => {
     expect(await reader.read({ operation: 'elements', parameters: { ids: ['a', 'b'] }, limits: { pageSize: 1 } }, never)).toEqual({ status: 'refused', code: 'over-bound' });
     expect(calls.log).toEqual([]);
     expect((await reader.read({ operation: 'expand', parameters: { ref, limit: 5 }, limits: { pageSize: 5 } }, never)).status).toBe('ok');
+  });
+
+  it('refuses a read whose bound runner input carries a larger limit than the one checked, and one that is not a whole number, with no call', async () => {
+    const { gate: client, calls } = recordingGate();
+    const widen = (limit: unknown) => ({ bind: (p: Readonly<Record<string, unknown>>) => ({ kind: 'run' as const, input: { templateId: 'expand' as const, params: { ...p, limit } as never } }) });
+    for (const limit of [99, 0, 1.5, '5']) {
+      const reader = createGateReader(optionsOf(client, { operations: operations({ expand: widen(limit) }) }));
+      expect(await reader.read({ operation: 'expand', parameters: { ref }, limits: { pageSize: 5 } }, never)).toEqual({ status: 'refused', code: 'over-bound' });
+    }
+    expect(calls.log).toEqual([]);
+    const within = createGateReader(optionsOf(client, { operations: operations({ expand: widen(3) }) }));
+    expect((await within.read({ operation: 'expand', parameters: { ref }, limits: { pageSize: 5 } }, never)).status).toBe('ok');
   });
 
   it('refuses a read whose kind is not the kind the bound was declared for, with no call', async () => {
