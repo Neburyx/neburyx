@@ -42,6 +42,14 @@ describe('the imports of the AI packages', () => {
     expect(checkAiImports([{ path: 'ee/ai-runtime/src/a.ts', text }]).map((violation) => violation.specifier)).toEqual(['@neburyx/ee-assistant-agent']);
   });
 
+  it('lets the runtime package import the kit contracts the audit adapter maps from, and no kit package that loads the model stack', () => {
+    const allowed = "import { AuditUnavailableError } from '@neburyx-kit/llm-runtime';\nimport type { AuditEvent } from '@neburyx-kit/contracts';";
+    expect(checkAiImports([{ path: 'ee/ai-runtime/src/a.ts', text: "import type { AuditEvent } from '@neburyx-kit/contracts';" }])).toEqual([]);
+    expect(checkAiImports([{ path: 'ee/ai-runtime/src/a.ts', text: allowed }]).map((violation) => violation.specifier)).toEqual(['@neburyx-kit/llm-runtime']);
+    expect(checkAiImports([{ path: 'ee/ai-runtime/src/a.ts', text: "import { x } from '@neburyx-kit/agent-kit';" }]).map((violation) => violation.specifier)).toEqual(['@neburyx-kit/agent-kit']);
+    expect(checkAiImports([{ path: 'ee/ask/src/a.ts', text: allowed }]).map((violation) => violation.specifier)).toEqual(['@neburyx-kit/llm-runtime', '@neburyx-kit/contracts']);
+  });
+
   it('passes on the real tree', () => {
     const real = loadTree(repoRoot, { include: AI_IMPORT_SCAN_ROOTS });
     expect(real.map((file) => file.path)).toContain('ee/ai-runtime/src/index.ts');

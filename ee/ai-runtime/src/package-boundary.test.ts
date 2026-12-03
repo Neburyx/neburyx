@@ -125,3 +125,24 @@ describe('the reach of the package to a source', () => {
     expect(exported).toEqual(['GateReaderError', 'createGateReader']);
   });
 });
+
+describe('the audit adapter of the package', () => {
+  const index = readFileSync(join(sourceFolder, 'index.ts'), 'utf8');
+  const manifest = JSON.parse(readFileSync(join(packageFolder, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
+
+  it('is exported by the main entry with the values and the types of its interface, and no other name of its module', () => {
+    const line = index.split('\n').find((candidate) => candidate.includes("from './audit-adapter.js'")) ?? '';
+    const names = line.replace(/^export \{|\} from.*$/g, '').split(',').map((name) => name.trim().replace(/^type /, ''));
+    expect(names.sort()).toEqual(['AuditDetailRefusedError', 'ProductAuditAdapter', 'ProductAuditScope', 'ProductCallAudit', 'createProductAuditAdapter', 'isAuditUnavailable', 'productEventOf']);
+  });
+
+  it('declares the kit contracts it imports as a dependency, and does not load the model stack of the kit', () => {
+    expect(Object.keys(manifest.dependencies).filter((name) => name.startsWith('@neburyx-kit/')).sort()).toEqual(['@neburyx-kit/contracts']);
+    expect(readFileSync(join(sourceFolder, 'audit-adapter.ts'), 'utf8')).not.toContain('@neburyx-kit/llm-runtime');
+  });
+
+  it('imports no package of ee/ and no file of the gate', () => {
+    const text = readFileSync(join(sourceFolder, 'audit-adapter.ts'), 'utf8');
+    expect(text).not.toMatch(/@neburyx\/ee-|services\/api/);
+  });
+});
