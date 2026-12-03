@@ -1146,6 +1146,12 @@
   padding-inline: var(--space-16);
 }
 
+.library-actions .pattern-row-menu > button.secondary {
+  /* the dots stand 8 px after Run, as the frame draws them; the button keeps its whole box, drawn after the dots */
+  padding: 0 calc(var(--space-16) * 2) 0 0;
+  margin-left: calc(var(--border-width) * -1);
+}
+
 .library-actions .pattern-row-menu > button.secondary:not(:hover, [aria-expanded='true']) {
   border-color: transparent;
   background: transparent;

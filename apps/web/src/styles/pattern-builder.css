@@ -188,7 +188,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  padding: var(--space-10);
+  padding: var(--space-12);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-panel);
 }
@@ -370,12 +370,14 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+  line-height: var(--condition-row-line);
   overflow-wrap: anywhere;
 }
 
 .condition-row-on {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-small);
+  color: var(--condition-row-label);
 }
 
 .condition-row-note {
@@ -384,11 +386,28 @@
 }
 
 .condition-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
   border: 0;
   background: none;
-  color: var(--color-text-muted);
+  color: var(--color-workspace-muted);
   font: inherit;
+  font-size: var(--font-size-small);
+  line-height: var(--condition-row-line);
   cursor: pointer;
+}
+
+/* the icons stand 6 px apart, as the frame draws them; each keeps a target 24 px high and at least as wide as before: edit fills the gaps on both sides of it, and remove reaches past the row's edge into the step panel's padding, so neither covers the text or the other */
+.condition-icon::before {
+  position: absolute;
+  inset: calc(var(--space-6) * -1);
+  content: '';
+}
+
+.condition-icon + .condition-icon::before {
+  inset: calc(var(--space-4) * -1) calc((var(--space-12) + var(--space-2)) * -1) calc(var(--space-4) * -1) 0;
 }
 
 .condition-form {

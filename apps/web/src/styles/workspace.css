@@ -1655,7 +1655,8 @@
 .legend-close {
   display: flex;
   align-items: center;
-  justify-content: center;
+  /* the drawn cross stands flush right in its heading, as the frames place it */
+  justify-content: flex-end;
   width: var(--legend-close-size);
   height: var(--legend-close-size);
   padding: 0;
@@ -1665,8 +1666,13 @@
 }
 
 .legend-close .icon {
-  width: var(--legend-close-size);
-  height: var(--legend-close-size);
+  width: var(--panel-close-icon-size);
+  height: var(--panel-close-icon-size);
+  background: var(--color-tool-icon);
+}
+
+.legend-close .icon-clear {
+  --icon: url('../assets/close-14.svg');
 }
 
 .supernode-panel {

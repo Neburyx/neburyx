@@ -4,6 +4,10 @@
 }
 
 .export-dialog {
+  /* the frames draw the dialog's text in one colour of its own, so the text tokens take it inside the dialog */
+  --color-text: var(--color-export-text);
+  --color-text-strong: var(--color-export-text);
+
   top: var(--export-sheet-top);
   display: flex;
   flex-direction: column;
@@ -55,7 +59,7 @@
 .export-format:has(input:checked) {
   border-color: var(--color-accent);
   background: var(--color-accent-surface);
-  color: var(--color-accent);
+  color: var(--color-export-text);
 }
 
 .export-format:has(input:focus-visible) {
@@ -109,7 +113,6 @@
 .export-summary-reason {
   margin: 0;
   font-size: var(--font-size-small);
-  color: var(--color-text-muted);
 }
 
 .export-mask {
@@ -182,16 +185,11 @@
 .export-footnote {
   padding-top: var(--space-16);
   border-top: var(--border-width) solid var(--color-border);
-  color: var(--color-text-muted);
 }
 
 .export-problem {
   margin: 0;
   font-size: var(--font-size-small);
-}
-
-.export-footnote {
-  color: var(--color-text-muted);
 }
 
 .export-problem {

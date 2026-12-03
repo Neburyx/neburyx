@@ -91,6 +91,8 @@
   --color-control-border: #e3e5ed;
   --color-flyout-hint: #646d80;
   --color-tool-icon: #747a85;
+  --condition-row-line: 16px;
+  --condition-row-label: #646d80;
   --color-menu-icon: #525c6b;
   --color-chosen-mark: #5263a6;
   --color-row-chosen: #edf0f7;
@@ -396,6 +398,7 @@
   --legend-swatch-size: 24px;
   --legend-glyph-size: 14px;
   --legend-close-size: 16px;
+  --panel-close-icon-size: 14px;
   --search-tab-gap: 18px;
   --search-box-height: 36px;
   --search-add-icon-size: 13px;
@@ -462,10 +465,11 @@
   --sheet-padding-block: 24px;
   --sheet-padding-inline: 28px;
   --sheet-gap: 18px;
-  --export-sheet-width: 558px;
-  --export-sheet-top: 135px;
+  --export-sheet-width: 560px;
+  --export-sheet-top: 134px;
   --export-sheet-padding: 23px;
   --line-height-export-title: 1.45;
+  --color-export-text: #374151;
   --export-format-width: 94px;
   --export-format-height: 36px;
   --export-format-dot: 12px;
