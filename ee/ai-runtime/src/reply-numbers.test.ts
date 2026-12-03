@@ -58,6 +58,8 @@ const FORMS: readonly (readonly [string, string])[] = [
   ['1 and a half million', '1500000'],
   ['4 thousand 2 hundred', '4200'],
   ['1 million 200 thousand', '1200000'],
+  ['1 million 2 hundred thousand', '1200000'],
+  ['1 million 2 thousand 3 hundred', '1002300'],
   ['2 thousand 5 hundred', '2500'],
   ['a million and a half', '1500000'],
   ['one hundred and five thousand', '105000'],

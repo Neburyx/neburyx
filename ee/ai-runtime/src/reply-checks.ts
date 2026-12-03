@@ -186,10 +186,11 @@ function scaleAfter(text: string): { readonly factor: bigint; readonly length: n
   const factor = SCALE_FACTORS.get((first[1] ?? '').toLowerCase()) ?? 1n;
   const then = first[1]?.toLowerCase() === 'hundred' ? SCALE_THEN.exec(text.slice(first[0].length)) : null;
   const scaled = then === null ? { factor, length: first[0].length } : { factor: factor * (SCALE_FACTORS.get((then[1] ?? '').toLowerCase()) ?? 1n), length: first[0].length + then[0].length };
-  // `4 thousand 2 hundred`: a whole number of a smaller scale that goes on from a scale of a thousand or more
-  const rest = scaled.factor >= 1000n ? /^\s+(\d{1,3})\s+(hundred|thousand|million|billion)(?![\p{L}\p{N}_])/iu.exec(text.slice(scaled.length)) : null;
-  const next = rest === null ? undefined : (SCALE_FACTORS.get((rest[2] ?? '').toLowerCase()) ?? 1n);
-  return rest !== null && next !== undefined && next < scaled.factor ? { ...scaled, length: scaled.length + rest[0].length, plus: BigInt(rest[1] ?? '0') * next } : scaled;
+  // `4 thousand 2 hundred`, `1 million 2 hundred thousand`, `1 million 2 thousand 3 hundred`: a whole number of a smaller scale that goes on from a scale of a thousand or more; the scales it takes in go down
+  const more = scaled.factor >= 1000n ? /^\s+(\d{1,3})(?=\s)/u.exec(text.slice(scaled.length)) : null;
+  const inner = more === null ? undefined : scaleAfter(text.slice(scaled.length + more[0].length));
+  if (more === null || inner === undefined || inner.half === true || inner.factor >= scaled.factor) return scaled;
+  return { ...scaled, length: scaled.length + more[0].length + inner.length, plus: BigInt(more[1] ?? '0') * inner.factor + (inner.plus ?? 0n) };
 }
 
 /** The digits of a number with a point (`1.2`) times a whole factor, as the digits a line would write: no point when the result is whole. */
@@ -258,6 +259,9 @@ const numberMentionsIn = (text: string): { readonly value: string; readonly afte
 const NUMBER_UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
 const NUMBER_TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const SCALE_WORDS = ['hundred', 'thousand', 'million', 'billion', 'trillion'];
+/** What may stand between a ranked property and a figure written in words (`, about`, `of`, ` — `, `(`), and the `of` after a figure that makes a share of a group (`of the two`, `one of two`). */
+const SPOKEN_LEAD_IN = /^[\s,:;()[\]\u2014\u2013-]*(?:(?:is|of|at|was|which\s+is|standing\s+at|stands\s+at|equal\s+to|namely|about|around|roughly|nearly|almost|approximately|exactly|just|only|some)[\s,:;()[\]\u2014\u2013-]*)*$/iu;
+const SPOKEN_PARTITIVE = new RegExp(`^\\s+of\\s+(?:the|these|those|both|all|a|an|\\d|${[...NUMBER_UNITS, ...NUMBER_TENS].join('|')})(?![\\p{L}])`, 'iu');
 /** `dozens`, `hundreds` and the like: a quantity of no stated size, which no line holds. */
 const VAGUE_WORDS = ['dozens', 'hundreds', 'thousands', 'millions', 'billions', 'trillions'];
 /** The ordinals of the same words (`first`, `twenty-first`, `hundredth`): a position, never a number; the number words that lead to one are no number. */
@@ -1429,7 +1433,7 @@ function rankingHolds(sentence: SummarySentence, assembled: CheckedText): boolea
   if (ASTRAL_DIGIT.test(blanked.slice(property.end).split(/[.;!?](?:\s|$)/u)[0] ?? '')) return false;
   // a figure written in words that the check cannot read is no claim that went unmade: the first number of the clause, straight after the property (`, three`, `of nine`), and not before `of` or after a determiner (`of the two`, `one of two`)
   const spoken = wordNumbersIn(clause)[0];
-  if (claimed.value === undefined && spoken !== undefined && /^[\s,:]*(?:(?:is|of|at|was)\s+)*$/iu.test(clause.slice(0, spoken.index)) && !/^\s+of(?![\p{L}])/iu.test(clause.slice(spoken.index + spoken.length))) return false;
+  if (claimed.value === undefined && spoken !== undefined && SPOKEN_LEAD_IN.test(clause.slice(0, spoken.index)) && !SPOKEN_PARTITIVE.test(clause.slice(spoken.index + spoken.length))) return false;
   const [only] = candidates;
   if (only === undefined && claimed.value === undefined) return false;
   if (only !== undefined && only !== top[0]) return false;
