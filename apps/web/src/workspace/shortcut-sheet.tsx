@@ -7,6 +7,7 @@ import { useKeyBindingRegistry, useKeyBindings, type KeyGroup } from './key-bind
 import { matchesKeys, type Platform } from './key-spec.js';
 import { useWorkspacePresence } from './workspace-presence.js';
 import { UiIcon } from '../shell/ui-icon.js';
+import type { UiIconName } from '../shell/ui-icon-shapes.js';
 
 const SHEET_TITLE = 'Keyboard shortcuts';
 export const SHEET_FOOTNOTE = 'Shortcuts work on the selected node or relationship. Nothing loads until you choose it.';
@@ -20,6 +21,41 @@ const GROUPS: readonly { readonly id: KeyGroup; readonly title: string }[] = [
   { id: 'actions', title: 'ACTIONS' },
   { id: 'view', title: 'VIEW' },
 ];
+
+/** The key symbols a chip draws as icons, since the monospace font has none of them. */
+const KEY_ICONS: Readonly<Record<string, UiIconName>> = { '⌘': 'key-cmd', '⇧': 'key-shift', '⌥': 'key-option', '⌫': 'key-delete', '↵': 'key-return' };
+
+type KeyRun = { readonly text: string } | { readonly symbol: string; readonly icon: UiIconName };
+
+function runsOf(shown: string): KeyRun[] {
+  const runs: KeyRun[] = [];
+  for (const character of shown) {
+    const icon = KEY_ICONS[character];
+    const last = runs.at(-1);
+    if (icon !== undefined) runs.push({ symbol: character, icon });
+    else if (last !== undefined && 'text' in last) runs[runs.length - 1] = { text: last.text + character };
+    else runs.push({ text: character });
+  }
+  return runs;
+}
+
+/** One chip of keys: each key symbol drawn as its icon, with the symbol kept as hidden text, so the chip reads and copies as the keys it shows. */
+function KeyChip({ shown }: { readonly shown: string }) {
+  return (
+    <kbd className="sheet-key">
+      {runsOf(shown).map((run, index) =>
+        'text' in run ? (
+          run.text
+        ) : (
+          <span key={index} className="sheet-key-symbol">
+            <span className="visually-hidden">{run.symbol}</span>
+            <UiIcon name={run.icon} />
+          </span>
+        ),
+      )}
+    </kbd>
+  );
+}
 
 const WORKSPACE_ALWAYS_SHOWN = readable(createStore(true));
 
@@ -112,9 +148,7 @@ function Sheet() {
                     <span className="sheet-label">{binding.label}</span>
                     <span className="sheet-keys">
                       {binding.shown.map((shown) => (
-                        <kbd key={shown} className="sheet-key">
-                          {shown}
-                        </kbd>
+                        <KeyChip key={shown} shown={shown} />
                       ))}
                     </span>
                   </div>

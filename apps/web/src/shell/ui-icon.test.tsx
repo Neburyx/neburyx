@@ -14,6 +14,11 @@ const SIZES: readonly (readonly [UiIconName, number, number])[] = [
   ['edit', 12, 12],
   ['info', 12, 12],
   ['bar', 12, 16],
+  ['key-cmd', 12, 12],
+  ['key-shift', 12, 12],
+  ['key-option', 12, 12],
+  ['key-delete', 12, 12],
+  ['key-return', 12, 12],
 ];
 const NAMES = SIZES.map(([name]) => name);
 
@@ -46,8 +51,16 @@ describe('the UI icon', () => {
     }
   });
 
-  it('rounds the ends of the large close only, as the drawn cross has them', () => {
-    for (const name of NAMES) expect([...drawn(name).querySelectorAll('[stroke-linecap]')].map((part) => part.getAttribute('stroke-linecap')), name).toEqual(name === 'close-large' ? ['round'] : []);
+  it('rounds the ends and corners of the large close and the key symbols only, as their drawings have them', () => {
+    const rounded = (name: UiIconName): boolean => name === 'close-large' || name.startsWith('key-');
+    for (const name of NAMES) {
+      const parts = [...drawn(name).querySelectorAll('path, circle')];
+      expect(parts.map((part) => [part.getAttribute('stroke-linecap'), part.getAttribute('stroke-linejoin')]), name).toEqual(parts.map(() => (rounded(name) ? ['round', 'round'] : [null, null])));
+    }
+  });
+
+  it('draws the key symbols with a 1 px line', () => {
+    for (const name of NAMES.filter((icon) => icon.startsWith('key-'))) expect([...drawn(name).querySelectorAll('path')].map((part) => part.getAttribute('stroke-width')), name).toEqual(['1']);
   });
 
   it('adds its own class names after the shared one', () => {

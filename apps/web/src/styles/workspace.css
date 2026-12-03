@@ -1967,6 +1967,10 @@
 }
 
 .sheet-key {
+  display: inline-flex;
+  align-items: center;
+  /* a chip of icons alone, with no line of text, is as high as one with text */
+  min-height: calc(var(--line-height-sheet-text) + 2 * var(--sheet-key-padding-block));
   padding: var(--sheet-key-padding-block) var(--sheet-key-padding-inline);
   border-radius: var(--radius-small);
   background: var(--color-key-chip);
@@ -1974,6 +1978,11 @@
   font-family: var(--font-mono);
   font-size: var(--font-size-small);
   line-height: var(--line-height-sheet-text);
+}
+
+/* a box of its own, so the icon is not laid on a line of text, which would make it 16 high and sit it on the baseline */
+.sheet-key-symbol {
+  display: inline-flex;
 }
 
 .sheet-footnote {

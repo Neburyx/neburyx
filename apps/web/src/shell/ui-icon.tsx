@@ -7,7 +7,7 @@ interface UiIconProps {
 }
 
 function Part({ part }: { readonly part: UiIconPart }) {
-  const paint = part.stroke === undefined ? { fill: 'currentColor' } : { fill: 'none', stroke: 'currentColor', strokeWidth: part.stroke, strokeLinecap: 'round' in part ? ('round' as const) : undefined };
+  const paint = part.stroke === undefined ? { fill: 'currentColor' } : { fill: 'none', stroke: 'currentColor', strokeWidth: part.stroke, strokeLinecap: 'round' in part ? ('round' as const) : undefined, strokeLinejoin: 'round' in part ? ('round' as const) : undefined };
   return 'circle' in part ? <circle cx={part.circle.cx} cy={part.circle.cy} r={part.circle.r} {...paint} /> : <path d={part.d} {...paint} />;
 }
 

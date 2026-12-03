@@ -56,6 +56,21 @@ describe('the sheet of keyboard shortcuts', () => {
     });
   });
 
+  it('draws each key symbol of a chip as its icon, keeping the symbol as hidden text, and the rest of the keys as text', async () => {
+    workspace(builtInKeyBindings());
+    await act(async () => void (await Promise.resolve()));
+    opener();
+    const icons: Readonly<Record<string, string>> = { '⌘': 'key-cmd', '⇧': 'key-shift', '⌥': 'key-option', '⌫': 'key-delete', '↵': 'key-return' };
+    const chips = [...dialog().querySelectorAll('.sheet-key')];
+    const drawn = (chip: Element): string =>
+      [...chip.childNodes].map((node) => (node instanceof Element ? `[${node.querySelector('svg')?.getAttribute('data-icon') ?? '?'}]` : (node.textContent ?? ''))).join('');
+    const expected = (text: string): string => [...text].map((character) => (icons[character] === undefined ? character : `[${icons[character]}]`)).join('');
+    expect(chips.map(drawn)).toEqual(chips.map((chip) => expected(chip.textContent ?? '')));
+    expect(chips.map(drawn)).toContain('[key-shift][key-cmd]I');
+    expect(chips.map(drawn)).toContain('[key-delete]');
+    for (const symbol of dialog().querySelectorAll('.sheet-key-symbol')) expect([...symbol.children].map((child) => child.getAttribute('class') ?? child.tagName)).toEqual(['visually-hidden', 'ui-icon']);
+  });
+
   it.each([
     ['mac', 'Click with ⌘ held or Shift to add or remove one item.', 'metaKey'],
     ['other', 'Click with Ctrl held or Shift to add or remove one item.', 'ctrlKey'],

@@ -1,6 +1,20 @@
 import { expect, test, type Page } from '@playwright/test';
 import { announcement, canvasOf, focusCanvas, lastPrevented, menuHints, menuOf, modifier, openSample, positions, recordPrevented, shownKey } from './support/workspace.ts';
 
+/** The key chips of the open sheet: the keys each shows, its height, and each icon's box from the chip's corner. */
+async function chipsOf(page: Page): Promise<Array<{ readonly text: string; readonly height: number; readonly icons: number[][] }>> {
+  return page
+    .getByRole('dialog', { name: 'Keyboard shortcuts' })
+    .locator('.sheet-key')
+    .evaluateAll((elements) =>
+      elements.map((chip) => {
+        const box = chip.getBoundingClientRect();
+        const icons = [...chip.querySelectorAll('svg')].map((icon) => icon.getBoundingClientRect()).map((icon) => [icon.x - box.x, icon.y - box.y, icon.width, icon.height]);
+        return { text: chip.textContent ?? '', height: box.height, icons };
+      }),
+    );
+}
+
 const description = (page: Page): Promise<string> => canvasOf(page).evaluate((element) => document.getElementById(element.getAttribute('aria-describedby') ?? '')?.textContent ?? '');
 const legendOpen = async (page: Page): Promise<boolean> => (await page.getByRole('button', { name: 'Close Legend' }).count()) > 0;
 const zoomOf = (page: Page): Promise<number> => canvasOf(page).evaluate((element) => Number(element.dataset['zoom']));
@@ -203,6 +217,7 @@ test.describe('the sheet of shortcuts', () => {
       row('Pin position', 'p'), `Hide ${mac ? '⌫' : 'Del'}`, row('Copy IDs', 'mod+c'), row('Find paths', 'shift+p'), row('Export view', 'mod+e'), row('Copy properties', 'mod+shift+c'),
       row('Fit to view', 'mod+0'), row('Keyboard shortcuts', 'mod+/'), row('Walk the canvas', 'enter', 'space'), row('Next element', 'tab'), row('Previous element', 'shift+tab'), row('Leave the walk', 'escape'), row('Open context menu', 'contextmenu', 'shift+f10'),
     ]);
+    for (const chip of await chipsOf(page)) expect(chip.height, `the chip ${chip.text} is as high as the others`).toBeCloseTo(20, 2);
     await expect(dialog.locator('.sheet-footnote'), 'the footnote names the click that adds and removes one item').toContainText(`Click with ${mac ? '⌘' : 'Ctrl'} held or Shift to add or remove one item.`);
     for (const direction of ['Tab', 'Shift+Tab']) {
       for (let press = 0; press < 4; press += 1) {
@@ -243,5 +258,27 @@ test.describe('the sheet of shortcuts', () => {
     await page.keyboard.press('ContextMenu');
     await expect(menuOf(page)).toHaveCount(1);
     expect(await menuHints(page), 'the hints of the relationship menu').toEqual(expected([['Why is this relationship here?', ''], ['View supporting records', ''], ['Highlight endpoints', ''], ['Select both endpoints', ''], ['Find paths between endpoints', ''], ['Hide this relationship', ''], ['Hide all HAS_LINE', ''], ['Show only HAS_LINE', ''], ['Copy relationship ID', 'mod+c'], ['Copy properties', 'mod+shift+c'], ['Open source record', '']]));
+  });
+});
+
+test.describe('the sheet of shortcuts on a Mac', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel', configurable: true }));
+    await openSample(page);
+  });
+
+  test('draws each key symbol of a chip as a 12 px icon, side by side from the padding and centred in a chip as high as the others', async ({ page }) => {
+    await focusCanvas(page);
+    await page.keyboard.press('Meta+/');
+    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+    const chips = await chipsOf(page);
+    for (const chip of chips) {
+      expect(chip.height, `the chip ${chip.text} is as high as the others`).toBeCloseTo(20, 2);
+      const symbols = [...chip.text].filter((character) => '⌘⇧⌥⌫↵'.includes(character)).length;
+      // to a hundredth of a pixel, since a chip after one of a fractional width starts at a fractional x
+      expect(chip.icons.map((icon) => icon.map((value) => Math.round(value * 100) / 100)), chip.text).toEqual(Array.from({ length: symbols }, (_, index) => [6 + 12 * index, 4, 12, 12]));
+    }
+    // the two-symbol chip, the one-symbol chip and the chip of one icon and no text
+    expect(chips.filter((chip) => chip.icons.length > 0).map((chip) => chip.text)).toEqual(expect.arrayContaining(['⇧⌘I', '⌘K', '⌫']));
   });
 });
