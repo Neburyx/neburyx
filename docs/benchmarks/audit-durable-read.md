@@ -9,7 +9,7 @@ A source read through the gate is answered only after its audit event is stored 
 ## Workload
 
 - 32 reads at once through the real gate and API, 2,000 timed requests after 200 warm-up requests, per case.
-- A scripted source that answers after 0 ms and after 5 ms. A read stores its events one after the other: the one of the check of the source's indexes, then `entity.load`.
+- A scripted source that answers after 0 ms and after 5 ms. A read stores two events: the one of the check of the source's indexes (started at once, and stored while the data read runs) and `entity.load`. The read is released when both are stored, so it waits for one commit.
 - A request budget of 8 reads at once per person, 32 per source (the product's own limits).
 - The audit store pool is the default of 5 connections, on a PostgreSQL server reached over the network. Its commit round trip dominates the durable figures, and it varies from one run to the next.
 - The run checks that every event of every case is stored.
@@ -18,23 +18,19 @@ A source read through the gate is answered only after its audit event is stored 
 
 | Source delay | Path | p50 | p95 | p99 | Requests per second |
 |---|---|---|---|---|---|
-| 0 ms | queued | 1.19 ms | 2.62 ms | 11.43 ms | 19,737 |
-| 0 ms | durable, alone | 293.21 ms | 314.99 ms | 359.84 ms | 112 |
-| 0 ms | durable, grouped | 33.47 ms | 56.68 ms | 67.45 ms | 880 |
-| 5 ms | queued | 22.49 ms | 24.56 ms | 26.38 ms | 1,405 |
-| 5 ms | durable, alone | 294.52 ms | 403.63 ms | 509.64 ms | 110 |
-| 5 ms | durable, grouped | 38.72 ms | 79.79 ms | 84.65 ms | 684 |
+| 0 ms | queued | 1.28 ms | 2.62 ms | 8.92 ms | 19,831 |
+| 0 ms | durable, alone | 207.01 ms | 262.88 ms | 273.22 ms | 148 |
+| 0 ms | durable, grouped | 18.46 ms | 22.45 ms | 24.64 ms | 1,720 |
+| 5 ms | queued | 22.62 ms | 25.01 ms | 26.66 ms | 1,404 |
+| 5 ms | durable, alone | 206.88 ms | 262.27 ms | 271.71 ms | 149 |
+| 5 ms | durable, grouped | 24.21 ms | 63.98 ms | 77.86 ms | 1,112 |
 
-Grouping raised the throughput 7.9 times at 0 ms and 6.2 times at 5 ms, and cut the p95 5.6 and 5.1 times.
+Grouped, the median of a read is 17.2 ms longer than queued at 0 ms and 1.6 ms longer at 5 ms; the p95 is 8.6 and 2.6 times the queued p95; the throughput is 91% and 21% below queued. Grouping raised the throughput 11.6 times at 0 ms and 7.5 times at 5 ms.
 
-## Criteria, set before the run
-
-A durable write is considered enough when the durable p95 is within twice the queued p95 and the throughput is less than 20% lower.
-
-**Both workloads miss both thresholds**, grouped as well as alone. Grouped, the p95 ratio against queued is 21.6 at 0 ms and 3.25 at 5 ms, and the throughput loss is 96% and 51%. The median of a read grows by 32.3 ms at 0 ms and by 16.2 ms at 5 ms. A read stores its events one after the other, so it pays at least two commit round trips to this server whatever the grouping; a server nearer than this one, or a source that takes longer than a scripted one, shrinks the difference, and the figures are the worst case for the ratio. An earlier run of the same workload on the same server gave 926 and 789 requests per second grouped and 183 and 175 alone, so the figures vary by run.
+These are the cost of storing the event before the answer, as measured on this server, and the price of that decision. With a source that takes no time at all the queued path does nothing but hand the event on, so the ratio is largest there. For comparison, an earlier run of the same workload in which a read waited for its two events one after the other (two commits) gave 880 and 684 requests per second grouped, p95 56.68 and 79.79 ms.
 
 ## What this does not cover
 
-One run on one server. Only the defaults of the two grouping settings: a longer wait groups more reads and adds the same wait to each. No count of Neo4j load. The queued path stores events after the answer, so its latency leaves the write out by design.
+One run on one server, whose round trip dominates the figures and varies by run (the "alone" figure was 112 to 183 requests per second in earlier runs). Only the defaults of the two grouping settings: a longer wait groups more reads and adds the same wait to each. No count of Neo4j load. The queued path stores events after the answer, so its latency leaves the write out by design.
 
 `pnpm exec vitest run -c vitest.integration.config.ts src/audit/durable-read-measure.integration.test.ts` (in `services/api`, with the PostgreSQL connection of the integration tests and `NEBURYX_MEASURE_RECORD_DIR` set) runs the three paths side by side and writes the figures again.

@@ -264,7 +264,8 @@ describe('a read of an entity answered over the real audit store', () => {
     const pending = app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-1' }).then((response) => ((answered = true), response));
     await vi.waitFor(() => expect(held.seen()).toBe(1));
     // committed on the server, not yet acknowledged to the writer: the read is not answered
-    expect((await storedEvents()).length).toBe(1);
+    // the events of the read (the index read's and its own) share the statement that is held
+    expect((await storedEvents()).length).toBeGreaterThanOrEqual(1);
     expect(answered).toBe(false);
     held.release();
     const response = await pending;
@@ -327,9 +328,12 @@ describe('a read of an entity answered over the real audit store', () => {
     expect(stored).toBeGreaterThanOrEqual(1);
     const timedOut = store.counters().timedOut;
     expect(timedOut).toBeGreaterThanOrEqual(1);
-    expect(store.counters()).toMatchObject({ unknownCommit: timedOut, written: 0 });
+    // every event of the read whose outcome is not known yet: the one that timed out and any that the end of the request cut short
+    const unknown = store.counters().unknownCommit;
+    expect(unknown).toBeGreaterThanOrEqual(timedOut);
+    expect(store.counters().written).toBe(0);
     held.release();
-    await vi.waitFor(() => expect(store.counters()).toMatchObject({ lateAcknowledged: timedOut, unknownCommit: 0, outstanding: 0 }));
+    await vi.waitFor(() => expect(store.counters()).toMatchObject({ lateAcknowledged: unknown, unknownCommit: 0, outstanding: 0 }));
     await app.close();
   });
 });

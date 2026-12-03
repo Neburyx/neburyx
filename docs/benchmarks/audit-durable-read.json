@@ -4,29 +4,29 @@
     "requests": 2000,
     "poolSize": 5,
     "queued": {
-      "p50Ms": 1.19,
+      "p50Ms": 1.28,
       "p95Ms": 2.62,
-      "p99Ms": 11.43,
-      "requestsPerSecond": 19737
+      "p99Ms": 8.92,
+      "requestsPerSecond": 19831
     },
     "alone": {
-      "p50Ms": 293.21,
-      "p95Ms": 314.99,
-      "p99Ms": 359.84,
-      "requestsPerSecond": 112
+      "p50Ms": 207.01,
+      "p95Ms": 262.88,
+      "p99Ms": 273.22,
+      "requestsPerSecond": 148
     },
     "grouped": {
-      "p50Ms": 33.47,
-      "p95Ms": 56.68,
-      "p99Ms": 67.45,
-      "requestsPerSecond": 880
+      "p50Ms": 18.46,
+      "p95Ms": 22.45,
+      "p99Ms": 24.64,
+      "requestsPerSecond": 1720
     },
-    "p95Ratio": 21.63,
-    "throughputLoss": 0.96,
-    "pairedMedianIncreaseMs": 32.28,
+    "p95Ratio": 8.57,
+    "throughputLoss": 0.91,
+    "pairedMedianIncreaseMs": 17.18,
     "groupingGain": {
-      "requestsPerSecond": 7.86,
-      "p95": 5.56
+      "requestsPerSecond": 11.62,
+      "p95": 11.71
     },
     "criteria": {
       "p95RatioLimit": 2,
@@ -39,29 +39,29 @@
     "requests": 2000,
     "poolSize": 5,
     "queued": {
-      "p50Ms": 22.49,
-      "p95Ms": 24.56,
-      "p99Ms": 26.38,
-      "requestsPerSecond": 1405
+      "p50Ms": 22.62,
+      "p95Ms": 25.01,
+      "p99Ms": 26.66,
+      "requestsPerSecond": 1404
     },
     "alone": {
-      "p50Ms": 294.52,
-      "p95Ms": 403.63,
-      "p99Ms": 509.64,
-      "requestsPerSecond": 110
+      "p50Ms": 206.88,
+      "p95Ms": 262.27,
+      "p99Ms": 271.71,
+      "requestsPerSecond": 149
     },
     "grouped": {
-      "p50Ms": 38.72,
-      "p95Ms": 79.79,
-      "p99Ms": 84.65,
-      "requestsPerSecond": 684
+      "p50Ms": 24.21,
+      "p95Ms": 63.98,
+      "p99Ms": 77.86,
+      "requestsPerSecond": 1112
     },
-    "p95Ratio": 3.25,
-    "throughputLoss": 0.51,
-    "pairedMedianIncreaseMs": 16.23,
+    "p95Ratio": 2.56,
+    "throughputLoss": 0.21,
+    "pairedMedianIncreaseMs": 1.59,
     "groupingGain": {
-      "requestsPerSecond": 6.22,
-      "p95": 5.06
+      "requestsPerSecond": 7.46,
+      "p95": 4.1
     },
     "criteria": {
       "p95RatioLimit": 2,
