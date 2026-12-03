@@ -254,6 +254,8 @@ const NO_FILTERS = { entityTypes: [], relTypes: [], time: null, properties: [] }
 
 /** Opens the first named entity from the open-an-entity page and gives its investigation a stored draft of the named ones, accounts of the banking source unless `from` says otherwise, each at the place `at` gives; the page is not reloaded. */
 export async function openWithDraft(page: Page, ids: readonly string[], at: (index: number) => { readonly x: number; readonly y: number }, from: { readonly source: string; readonly type: string } = { source: 'banking-demo', type: 'account' }): Promise<string> {
+  // a fixture another spec left on the source would be read instead of the entities named here
+  await page.request.post('/__support/reset');
   await page.goto('/dev/open-entity');
   await page.getByRole('button', { name: from.source }).click();
   const form = page.getByRole('form', { name: 'Open an entity' });
