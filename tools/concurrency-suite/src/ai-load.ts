@@ -1,10 +1,13 @@
-import { finishAll, startRig, type Rig, type RigOptions, type Route } from './rig.js';
+import { assistantTurnAnswerSchema, sentencesOfBlocks } from '@neburyx/contracts';
+import { finishAll, startRig, type HttpAnswer, type Rig, type RigOptions, type Route } from './rig.js';
 
 export interface ExpandTiming {
   /** Milliseconds of the suite's clock from the start of the manual expand to its answer. */
   readonly expandMs: number;
   /** How many AI requests held or waited for a slot of the person or the source when the expand started. */
   readonly aiInFlight: number;
+  /** What each AI request was answered once the expand was done, with the kind of the request: the status and, for an answer with a status of its own, that status. */
+  readonly aiAnswers: readonly { readonly kind: Route; readonly status: number; readonly outcome: string; readonly body: unknown }[];
 }
 
 export interface LoadScenario {
@@ -30,6 +33,13 @@ async function pass(rig: Rig, readMs: number): Promise<void> {
   await rig.advance(readMs);
 }
 
+/** The status an answer body states, or the code of its error. */
+function outcomeOf(body: HttpAnswer['body']): string {
+  if (typeof body !== 'object' || body === null) return 'none';
+  if ('status' in body && typeof body.status === 'string') return body.status;
+  return 'error' in body && typeof body.error === 'object' && body.error !== null && 'code' in body.error && typeof body.error.code === 'string' ? body.error.code : 'none';
+}
+
 /** Times one manual expand of the person's own while `aiRequests` AI requests of the same person are running. `base` gives the rig the extension, the summarizer and the classifier. */
 export async function timeManualExpand(base: RigOptions, scenario: LoadScenario): Promise<ExpandTiming> {
   const rig = await startRig({ ...base, summary: true, ...(scenario.aiShare === undefined ? {} : { aiShare: scenario.aiShare }) });
@@ -48,8 +58,26 @@ export async function timeManualExpand(base: RigOptions, scenario: LoadScenario)
     const answer = await expand;
     if (answer.status !== 200) throw new Error(`the manual expand was answered ${answer.status}`);
     await finishAll(rig, ai);
-    return { expandMs, aiInFlight };
+    const aiAnswers = (await Promise.all(ai)).map((each, index) => ({ kind: kinds[index % kinds.length] ?? 'ask', status: each.status, outcome: outcomeOf(each.body), body: each.body }));
+    return { expandMs, aiInFlight, aiAnswers };
   } finally {
     await rig.close();
   }
+}
+
+/** What is wrong with the assistant turns among AI requests answered, as lines to assert on (none when every one reached the answer check): a turn must be answered 200 with the checked sentence of the stand-in model and its citation, after both of its reads. */
+export function assistantTurnProblems(answers: ExpandTiming['aiAnswers']): string[] {
+  return answers
+    .filter((answer) => answer.kind === 'assistant')
+    .flatMap((answer, index) => {
+      const parsed = assistantTurnAnswerSchema.safeParse(answer.body);
+      if (answer.status !== 200 || !parsed.success) return [`turn ${index}: status ${answer.status}, ${answer.outcome}`];
+      const turn = parsed.data;
+      if (turn.status !== 'answered' || !('blocks' in turn) || !('reads' in turn) || turn.reads === undefined) return [`turn ${index}: ${turn.status} by ${'route' in turn ? turn.route : 'no route'}`];
+      const sentences = sentencesOfBlocks(turn.blocks);
+      const checked = sentences.length === 1 && sentences[0]?.text === 'A node is listed.' && sentences[0].cites.join() === 'r1' && turn.citations.some((citation) => citation.key === 'r1');
+      const reads = turn.reads.map((read) => (read.read ? read.subject : undefined));
+      const readsInOrder = reads.length === 2 && reads[0] === 'H-1' && reads[1] === 'H-2';
+      return readsInOrder && checked ? [] : [`turn ${index}: reads ${JSON.stringify(reads)}, ${sentences.length} sentences`];
+    });
 }

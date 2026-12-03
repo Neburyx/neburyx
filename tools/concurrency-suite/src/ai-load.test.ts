@@ -1,14 +1,14 @@
 import { writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
-import type { CaseSummarizer } from '@neburyx/contracts';
 import { DEFAULT_OFFLOAD_THRESHOLD_MS, judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
-import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore } from '@neburyx/ee-ask';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_AI_SLOT_SHARE } from '../../../services/api/src/seams/ai-share.js';
-import { makeAskFolder, removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
+import { removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
 import { stopWorkerWatches, tickingClock, watchWorkers } from '../../../ee/ask/src/testing/worker-runner.js';
-import { startModelStub, type ModelStub } from '../../ask-safety-suite/src/stub.js';
-import { timeManualExpand } from './ai-load.js';
+import { startModelStub } from '../../ask-safety-suite/src/stub.js';
+import { startAssistantModel } from './assistant-model.js';
+import { aiLoadOptions, assistantLoadOptions } from './testing/ai-stand-ins.js';
+import { assistantTurnProblems, timeManualExpand } from './ai-load.js';
 import { RECORD_PATH, percentile, readRecord, statisticsOf, type AiRuntimeRecord, type Statistics } from './ai-load.record.js';
 import { finishAll, startRig, type RigOptions } from './rig.js';
 
@@ -36,29 +36,13 @@ const OFFLOAD_FACTOR = 4;
 // The asserted figures are on the suite's clock and came out the same on fast and slow cores, so 60 s gives a loaded machine time and still ends a hang.
 const LOADED_RUN_TIMEOUT_MS = 60_000;
 
-const SUMMARIZER: CaseSummarizer = {
-  maxElements: 300,
-  availability: () => ({ available: true }),
-  summarize: async () => ({ status: 'ok', sentences: [], citations: [], coverage: { retrieval: '0 shown', summary: 'none' }, removedCount: 0, sent: '', model: 'm', calls: 1, summaryToken: 'v1.x' }),
-};
-
-const INTENTS = { nodeById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'node_a', stableId: '$id' } } } };
-
-/** The real enterprise extension, configured as an operator would, with a stub summarizer and a stub classifier in place of the model: the reads of an Ask question and of a summary click are the real ones. */
-async function aiLoadOptions(): Promise<RigOptions> {
-  const extension = createEnterpriseExtension({ checks: createInlineCheckRunner() });
-  const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS) }, { sourceIds: ['demo'] });
-  if (configured?.ok !== true) throw new Error('the extension of the AI load could not be configured');
-  return { extension, caseSummarizer: SUMMARIZER, askClassifier: { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'nodeById', entities: { id: 'H-1' } }) } };
-}
-
 function toolNamesOf(body: string): string[] {
   const parsed: unknown = JSON.parse(body);
   if (typeof parsed !== 'object' || parsed === null || !('tools' in parsed) || !Array.isArray(parsed.tools)) return [];
   return parsed.tools.flatMap((entry: unknown) => (typeof entry === 'object' && entry !== null && 'name' in entry && typeof entry.name === 'string' ? [entry.name] : []));
 }
 
-/** The model of the assistant as a load sees it: the router sends every turn to the intent, the agent asks for the reads it is given in turn and is then done, and its answer cites the first read. */
+/** The model of the assistant as the packaged-checks tests see it, one turn at a time: the router sends the turn to the intent, the agent asks for the reads it is given in turn and is then done, and its answer cites the first read. */
 function readingModel(readsWanted: number): (body: string) => string {
   return scriptedModel({ route: { route: 'ask', intent: 'nodeById', entities: { id: 'H-1' } }, readsWanted, read: (reads) => ({ tool: 'nodeById', values: { id: `H-${reads + 1}` } }), sentence: { text: 'A node is listed.', cites: ['r1'] } });
 }
@@ -84,17 +68,6 @@ function scriptedModel(script: Script): (body: string) => string {
     lastBody = asked ? '' : body;
     return asked ? answer : '{"done":true}';
   };
-}
-
-const assistantModelReply = readingModel(2);
-
-/** The same extension with the assistant on, its model a stand-in on the loopback address: a turn makes its two reads through the gate as AI reads, beside the Ask and summary reads. */
-async function assistantLoadOptions(model: ModelStub, checks: 'inline' | 'packaged' = 'inline'): Promise<RigOptions> {
-  const extension = createEnterpriseExtension({ ...(checks === 'inline' ? { checks: createInlineCheckRunner() } : {}), modelBaseUrl: model.baseUrl, assistantRunStore: () => createMemoryAssistantRunStore(), assistantThreadStore: () => createMemoryAssistantThreadStore(), assistantPendingStore: () => createMemoryAssistantPendingStore() });
-  const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS), NEBURYX_ASSISTANT_MAX_STEPS: '4' }, { sourceIds: ['demo'], features: { ask: true, summary: true, assistant: true } });
-  if (configured?.ok !== true) throw new Error('the extension of the assistant load could not be configured');
-  extension.attachAudit?.({ record: () => Promise.resolve() });
-  return { extension, caseSummarizer: SUMMARIZER, askClassifier: { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'nodeById', entities: { id: 'H-1' } }) } };
 }
 
 function checkTimeP95(): number {
@@ -269,18 +242,22 @@ describe.skipIf(CALIBRATING)('the check runner the extension makes for itself, w
 describe.skipIf(CALIBRATING)('a manual expand beside real assistant turns', () => {
   const KINDS = ['ask', 'summary', 'assistant'] as const;
 
-  async function measured(aiShare: number | undefined, checks: 'inline' | 'packaged' = 'inline'): Promise<{ record: AiRuntimeRecord; alone: Statistics; withAi: Statistics; steps: number }> {
+  async function measured(aiShare: number | undefined, checks: 'inline' | 'packaged' = 'inline'): Promise<{ record: AiRuntimeRecord; alone: Statistics; withAi: Statistics; steps: number; problems: string[] }> {
     const record = readRecord();
-    const model = await startModelStub(assistantModelReply);
+    const model = await startAssistantModel();
     try {
       const options = await assistantLoadOptions(model, checks);
       const alone: number[] = [];
       const withAi: number[] = [];
+      const problems: string[] = [];
       for (const readMs of record.workload.readMsList) {
         alone.push((await timeManualExpand(options, { aiRequests: 0, readMs })).expandMs);
-        withAi.push((await timeManualExpand(options, { aiRequests: record.workload.aiRequests, readMs, kinds: KINDS, ...(aiShare === undefined ? {} : { aiShare }) })).expandMs);
+        const loaded = await timeManualExpand(options, { aiRequests: record.workload.aiRequests, readMs, kinds: KINDS, ...(aiShare === undefined ? {} : { aiShare }) });
+        withAi.push(loaded.expandMs);
+        if (loaded.aiAnswers.filter((answer) => answer.kind === 'assistant').length !== record.workload.aiRequests / KINDS.length) problems.push(`read time ${readMs}: not every third request was an assistant turn`);
+        problems.push(...assistantTurnProblems(loaded.aiAnswers));
       }
-      return { record, alone: statisticsOf(alone), withAi: statisticsOf(withAi), steps: model.requests.filter((body) => body.includes('"tool_result"')).length };
+      return { record, alone: statisticsOf(alone), withAi: statisticsOf(withAi), steps: model.steps(), problems };
     } finally {
       await model.close();
     }
@@ -288,7 +265,8 @@ describe.skipIf(CALIBRATING)('a manual expand beside real assistant turns', () =
   const within = (record: AiRuntimeRecord, statistics: Statistics, alone: Statistics): boolean => statistics.medianMs <= alone.medianMs * record.margin.ratio && statistics.p95Ms <= alone.p95Ms * record.margin.ratio;
 
   it('stays within the recorded margin of its time alone with a third of the AI requests real assistant turns, whose model is asked for a next step and whose reads go through the gate', { timeout: LOADED_RUN_TIMEOUT_MS }, async () => {
-    const { record, alone, withAi, steps } = await measured(readRecord().share);
+    const { record, alone, withAi, steps, problems } = await measured(readRecord().share);
+    expect(problems).toEqual([]);
     expect(steps).toBeGreaterThan(0);
     expect(within(record, withAi, alone)).toBe(true);
   });
@@ -300,7 +278,8 @@ describe.skipIf(CALIBRATING)('a manual expand beside real assistant turns', () =
   });
 
   it('is caught when the share is off: the same run goes over the margin', { timeout: LOADED_RUN_TIMEOUT_MS }, async () => {
-    const { record, alone, withAi } = await measured(undefined);
+    const { record, alone, withAi, problems } = await measured(undefined);
+    expect(problems).toEqual([]);
     expect(within(record, withAi, alone)).toBe(false);
   });
 });

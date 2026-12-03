@@ -26,10 +26,22 @@ writes `ai-runtime.json` again from a full run. A plain run of the tests never w
 
 The margin is 1.25. With the share off the expand waits behind the queue of AI requests, 13 times its time alone, so the acceptance test also runs with the share off and fails the margin (a test that it can detect a slowdown).
 
+## With real assistant turns
+
+The second acceptance block of `ai-load.test.ts` runs the same 48 AI requests as a third of Ask questions, a third of summary clicks and a third of real assistant turns (`POST /v1/assistant/turns`, over a stand-in of the model that reads the node H-1, then the node H-2, then answers). The figures below are over the same nine source read times, on the suite's clock.
+
+| | Median (ms) | 95th percentile (ms) | Assistant turns answered |
+|---|---|---|---|
+| Manual expand alone | 60 | 100 | |
+| With 48 AI requests, share 0.5 | 60 | 100 | 144 of 144 |
+| With 48 AI requests, no share | 1,230 | 2,050 | 144 of 144 |
+
+The scripted source used to answer a batched read (`entity-load-many`) with the node H-1 whatever references were asked for. The first lookup of H-2 got the node H-1 as a `node_a`, which passed normalization; the written-value check then tried the other mapped type (`node_b`, H-2) and the rig answered a `node_a` again, which normalization rejected (`unreadable-node`). So every assistant turn that read H-2 was answered 500 and the check of its answer was never reached: before the fix, 144 of 144 assistant turns in this run were answered 500 (`INTERNAL_ERROR`), with the share on and off. After it, 144 of 144 are answered with the checked sentence and its citation. The expand times were the same before and after (60 and 100 ms with the share, 1,230 and 2,050 ms without), so the margin of 1.25 stays. What changed is that the load now holds the real path: both assistant timing cases and `assistant-turns.test.ts` fail when an assistant turn of the load is not answered 200 with its checked answer after completed reads of H-1 and H-2, in that order.
+
 ## The check offload
 
 The shared reply check on the largest view (300 elements, 30 sentences) measured a 95th percentile of 11.806 ms over 200 runs on a development machine. A check that measures over four times that, rounded up to 5 ms (50 ms), runs in a worker thread from then on. The measurement is per check, kept for the life of the process, and a check that measures under the threshold again runs in place again.
 
 ## What this does not cover
 
-Real assistant turns (the dispatcher of the assistant, which is not built yet); the proof with them is added when it is. A source with real latency: the source's own contention is bounded by the budgets, not by this share. Event-loop delay under a heavy load, which the check offload's own tests measure with a deliberately slow check.
+A source with real latency: the source's own contention is bounded by the budgets, not by this share. Event-loop delay under a heavy load, which the check offload's own tests measure with a deliberately slow check.

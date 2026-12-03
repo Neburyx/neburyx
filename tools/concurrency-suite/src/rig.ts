@@ -113,8 +113,24 @@ const CHAIN_ROWS: ExecuteOutcome = {
   status: 'rows',
   rows: [{ p: { $type: 'path', start: NODE, segments: [{ relationship: plainRelationship('LINKS', NODE, NODE_B, { relId: 'L-1' }, '4:fixture:r1'), end: NODE_B }, { relationship: plainRelationship('LINKS', NODE_2, NODE_B, { relId: 'L-2' }, '4:fixture:r2'), end: NODE_2 }] } }],
 };
-/** A batched read answers a row for the one reference of a summary request, with its position in the list. */
-const MANY_ROWS: ExecuteOutcome = { status: 'rows', rows: [{ i: 0, dup: false, n: NODE }] };
+/** The nodes the scripted source holds, by entity type and stable ID. */
+const NODES: ReadonlyMap<string, typeof NODE> = new Map([['node_a:H-1', NODE], ['node_a:H-2', NODE_2], ['node_b:K-1', NODE_B]]);
+const SINGLE_READ_TYPE = 'node_a';
+/** The node a single entity read is for, which names its stable ID (the entity type is the template's); a node the source does not hold has no row. */
+export function singleRows(parameters: ExecuteCall['parameters']): ExecuteOutcome {
+  const node = typeof parameters['stableId'] === 'string' ? NODES.get(`${SINGLE_READ_TYPE}:${parameters['stableId']}`) : undefined;
+  return node === undefined ? NO_ROWS : entityRows(node);
+}
+/** A batched read answers a row for each reference it was asked for that the source holds, with its position in the list, as the real statement does; a reference the source does not hold has no row. */
+export function manyRows(parameters: ExecuteCall['parameters']): ExecuteOutcome {
+  const refs: readonly unknown[] = Array.isArray(parameters['refs']) ? parameters['refs'] : [];
+  const rows = refs.flatMap((ref, position) => {
+    const named = typeof ref === 'object' && ref !== null && 'entityType' in ref && 'stableId' in ref ? ref : undefined;
+    const node = typeof named?.entityType === 'string' && typeof named.stableId === 'string' ? NODES.get(`${named.entityType}:${named.stableId}`) : undefined;
+    return node === undefined ? [] : [{ i: position, dup: false, n: node }];
+  });
+  return { status: 'rows', rows };
+}
 /** An expansion that finds no neighbor. */
 const NO_ROWS: ExecuteOutcome = { status: 'rows', rows: [] };
 const EDGE_ROWS: ExecuteOutcome = { status: 'rows', rows: [{ r: plainRelationship('LINKS', NODE, NODE_B, { relId: 'L-1' }), a: NODE, b: NODE_B }] };
@@ -177,7 +193,7 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
     data.inFlight += 1;
     data.peak = Math.max(data.peak, data.inFlight);
     startedBySource.set(call.sourceId, (startedBySource.get(call.sourceId) ?? 0) + 1);
-    const answered = call.templateId === EXPAND_NEIGHBORS_ID ? NO_ROWS : call.templateId === ENTITY_LOAD_MANY_ID ? MANY_ROWS : call.templateId === EDGE_LOAD_ID ? EDGE_ROWS : call.templateId === DERIVED_EDGE_SUPPORT_ID || call.templateId === DERIVED_RULE_RUN_ID ? CHAIN_ROWS : entityRows(NODE);
+    const answered = call.templateId === EXPAND_NEIGHBORS_ID ? NO_ROWS : call.templateId === ENTITY_LOAD_MANY_ID ? manyRows(call.parameters) : call.templateId === EDGE_LOAD_ID ? EDGE_ROWS : call.templateId === DERIVED_EDGE_SUPPORT_ID || call.templateId === DERIVED_RULE_RUN_ID ? CHAIN_ROWS : singleRows(call.parameters);
     const done = (outcome: ExecuteOutcome): ExecuteOutcome => (data.inFlight -= 1, outcome);
     if (rig.mode === 'answer') return Promise.resolve(done(answered));
     if (rig.mode === 'timeout') return Promise.resolve(done({ status: 'timeout' }));
