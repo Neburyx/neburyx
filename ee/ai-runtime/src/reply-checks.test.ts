@@ -186,6 +186,9 @@ describe('the comparison check: the larger is named only from lines that show wh
     expect(kept('Transaction T-2 has the largest figure, 𝟕𝟓.', ['r1', 'r2'], part)).toBe(false);
     for (const text of ['The figure ranges between 5 thousand and 4.2 thousand.', 'The figure ranges between 𝟓𝟎𝟎𝟎 and 𝟒𝟐𝟎𝟎.', 'The figure ranges from 𝟓𝟎𝟎𝟎 to 𝟒𝟐𝟎𝟎.', 'The figure ranges between three and nine.']) expect(kept(text, ['r1', 'r2'], two)).toBe(false);
     expect(kept('The figure ranges between 4.2 thousand and 5 thousand.', ['r1', 'r2'], two)).toBe(true);
+    // a scale that goes on with a smaller one is one number: 4 thousand 2 hundred is 4200
+    expect(kept('The figure ranges from 4 thousand 2 hundred to 5 thousand.', ['r1', 'r2'], two)).toBe(true);
+    expect(kept('The figure ranges between 5 thousand and 4 thousand 2 hundred.', ['r1', 'r2'], two)).toBe(false);
     for (const [ascii, other] of [['between 5000 and 4200', 'between ٥٠٠٠ and ٤٢٠٠'], ['between 4200 and 4200', 'between ٤٢٠٠ and ٤٢٠٠']]) {
       const verdictOf = (text: string): unknown => (reasonOf(`The figure ranges ${text}.`, ['r1', 'r2'], two) as { reason: string }[]).map((each) => each.reason);
       expect(verdictOf(other)).toEqual(verdictOf(ascii));

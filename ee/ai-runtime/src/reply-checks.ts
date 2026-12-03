@@ -178,14 +178,18 @@ const SCALE_AFTER = /^\s*(hundred|thousand|million|billion|trillion|dozen)(?![\p
 const SCALE_THEN = /^\s*(thousand|million|billion|trillion)(?![\p{L}\p{N}_])/iu;
 
 /** The scale words that follow a number written in digits, as the factor they give and the length they take: `thousand`, `million`, `dozen`, and `hundred thousand` (a hundred is followed by a larger scale only). */
-function scaleAfter(text: string): { readonly factor: bigint; readonly length: number; readonly half?: true } | undefined {
+function scaleAfter(text: string): { readonly factor: bigint; readonly length: number; readonly half?: true; readonly plus?: bigint } | undefined {
   const half = /^\s+and\s+a\s+half\s+(hundred|thousand|million|billion|trillion|dozen)(?![\p{L}\p{N}_])/iu.exec(text);
   if (half !== null) return { factor: SCALE_FACTORS.get((half[1] ?? '').toLowerCase()) ?? 1n, length: half[0].length, half: true };
   const first = SCALE_AFTER.exec(text);
   if (first === null) return undefined;
   const factor = SCALE_FACTORS.get((first[1] ?? '').toLowerCase()) ?? 1n;
   const then = first[1]?.toLowerCase() === 'hundred' ? SCALE_THEN.exec(text.slice(first[0].length)) : null;
-  return then === null ? { factor, length: first[0].length } : { factor: factor * (SCALE_FACTORS.get((then[1] ?? '').toLowerCase()) ?? 1n), length: first[0].length + then[0].length };
+  const scaled = then === null ? { factor, length: first[0].length } : { factor: factor * (SCALE_FACTORS.get((then[1] ?? '').toLowerCase()) ?? 1n), length: first[0].length + then[0].length };
+  // `4 thousand 2 hundred`: a whole number of a smaller scale that goes on from a scale of a thousand or more
+  const rest = scaled.factor >= 1000n ? /^\s+(\d{1,3})\s+(hundred|thousand|million|billion)(?![\p{L}\p{N}_])/iu.exec(text.slice(scaled.length)) : null;
+  const next = rest === null ? undefined : (SCALE_FACTORS.get((rest[2] ?? '').toLowerCase()) ?? 1n);
+  return rest !== null && next !== undefined && next < scaled.factor ? { ...scaled, length: scaled.length + rest[0].length, plus: BigInt(rest[1] ?? '0') * next } : scaled;
 }
 
 /** The digits of a number with a point (`1.2`) times a whole factor, as the digits a line would write: no point when the result is whole. */
@@ -201,8 +205,13 @@ function scaledDigits(number: string, factor: bigint): string {
 }
 
 /** The number a digit figure and the scale words after it state: `1.2 million`, and `1 and a half million` for a whole figure. */
-const scaledValue = (value: string, scale: { readonly factor: bigint; readonly half?: true }): string =>
-  scale.half === true && /^\d+$/u.test(value) ? (BigInt(value) * scale.factor + scale.factor / 2n).toString() : scaledDigits(value, scale.factor);
+const scaledValue = (value: string, scale: { readonly factor: bigint; readonly half?: true; readonly plus?: bigint }): string => {
+  const sign = value.startsWith('-') ? '-' : '';
+  const figure = value.replace(/^[-+]/u, '');
+  const base = scale.half === true && /^\d+$/u.test(figure) ? (BigInt(figure) * scale.factor + scale.factor / 2n).toString() : scaledDigits(figure, scale.factor);
+  const sum = scale.plus !== undefined && /^\d+$/u.test(base) ? (BigInt(base) + scale.plus).toString() : base;
+  return `${sign}${sum}`;
+};
 
 /**
  * The standalone numbers of a text, with a sign or a leading point when they have one. A word or identifier (a token with a letter or an underscore, whatever digits it holds, such as `W-1` or `123ABC`) is not a
@@ -214,24 +223,36 @@ const numbersIn = (text: string, leaveQuotedOut = false, scales: boolean | 'both
   const source = withAsciiDigits(text).text;
   const open = leaveQuotedOut ? source.replace(QUOTED, (quoted) => ' '.repeat(quoted.length)) : source;
   const plain = open.replace(TOKEN, (token) => (/[\p{L}_]/u.test(token) ? ' '.repeat(token.length) : token));
-  return [...plain.matchAll(NUMBER_TOKEN)].flatMap((found) => {
+  const out: string[] = [];
+  let until = 0;
+  for (const found of plain.matchAll(NUMBER_TOKEN)) {
+    // a figure that a scale word before it took in (`4 thousand 2 hundred`) is read once
+    if (found.index < until) continue;
     const value = normalise(found[0]);
-    const scale = scales === false ? undefined : scaleAfter(open.slice(found.index + found[0].length));
-    if (scale === undefined) return [value];
-    return scales === 'both' ? [value, scaledValue(value, scale)] : [scaledValue(value, scale)];
-  });
+    const end = found.index + found[0].length;
+    const scale = scales === false ? undefined : scaleAfter(open.slice(end));
+    if (scale !== undefined) until = end + scale.length;
+    if (scale === undefined) out.push(value);
+    else out.push(...(scales === 'both' ? [value, scaledValue(value, scale)] : [scaledValue(value, scale)]));
+  }
+  return out;
 };
 
 /** The standalone numbers of a text with the text that follows each (after a scale word, when one is read with it), as the sentence wrote it; a word or identifier is blanked to the same length. */
 const numberMentionsIn = (text: string): { readonly value: string; readonly after: string }[] => {
   const { text: source, from } = withAsciiDigits(text);
   const plain = source.replace(TOKEN, (token) => (/[\p{L}_]/u.test(token) ? ' '.repeat(token.length) : token));
-  return [...plain.matchAll(NUMBER_TOKEN)].map((found) => {
+  const out: { value: string; after: string }[] = [];
+  let until = 0;
+  for (const found of plain.matchAll(NUMBER_TOKEN)) {
+    if (found.index < until) continue;
     const end = found.index + found[0].length;
     const scale = scaleAfter(source.slice(end));
     const value = normalise(found[0]);
-    return { value: scale === undefined ? value : scaledValue(value, scale), after: text.slice(from[end + (scale?.length ?? 0)] ?? text.length) };
-  });
+    until = end + (scale?.length ?? 0);
+    out.push({ value: scale === undefined ? value : scaledValue(value, scale), after: text.slice(from[until] ?? text.length) });
+  }
+  return out;
 };
 
 const NUMBER_UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
@@ -1422,6 +1443,21 @@ const RANGE = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:between|from)\\s+["“]?(${RAN
 const instantOfLine = (line: string, dataClass: string, value: string): string | undefined =>
   [...line.matchAll(dataClass === 'date' ? /\d{4}-\d{2}-\d{2}(?![\dT])/gu : INSTANT_IN_TEXT)].map((found) => found[0]).find((instant) => temporalKey(dataClass, instant) === value);
 
+/** The text with each figure of digits and the scale words after it (`5 thousand`, `4 thousand 2 hundred`, `1 and a half million`) written as the number they state. */
+function foldScales(text: string): string {
+  let out = '';
+  let last = 0;
+  for (const found of text.matchAll(NUMBER_TOKEN)) {
+    if (found.index < last) continue;
+    const end = found.index + found[0].length;
+    const scale = scaleAfter(text.slice(end));
+    if (scale === undefined) continue;
+    out += text.slice(last, found.index) + scaledValue(normalise(found[0]), scale);
+    last = end + scale.length;
+  }
+  return out + text.slice(last);
+}
+
 /**
  * A sentence that gives the range of a property over a set (`between A and B`, `from A to B`) is verified like a ranking: it names one orderable property of the cited elements, every element of the ranked type that was sent is cited with a
  * shown value of it, A is the least value among them and B the greatest. A figure is the value as the line writes it; a date or a time of an instant is an exact part of the instant the line holds for the least or the greatest, never a rounding; a
@@ -1430,7 +1466,7 @@ const instantOfLine = (line: string, dataClass: string, value: string): string |
 function rangeHolds(sentence: SummarySentence, assembled: CheckedText): boolean {
   const plain = sentence.text.normalize('NFC');
   // the ends of a range are figures of one run of digits: a scale after an end (`5 thousand`) is read into the figure, and an end that is written in words or in digits outside the first plane is a range the check cannot read, so that it is not verified
-  const text = asciiDigitsInPlace(plain).replace(/([-+]?(?:\d[\d,]*(?:\.\d+)?|\.\d+))(\s*(?:hundred(?:\s+(?:thousand|million|billion|trillion))?|thousand|million|billion|trillion|dozen))(?![\p{L}\p{N}_])/giu, (_found, figure: string, scale: string) => scaledDigits(normalise(figure), scaleAfter(scale)?.factor ?? 1n));
+  const text = foldScales(asciiDigitsInPlace(plain));
   const range = RANGE.exec(text);
   if (range === null) {
     const spoken = wordNumbersIn(plain);

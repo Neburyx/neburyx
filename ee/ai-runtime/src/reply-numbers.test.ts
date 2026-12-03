@@ -56,6 +56,9 @@ const FORMS: readonly (readonly [string, string])[] = [
   ['half a million', '500000'],
   ['one and a half million', '1500000'],
   ['1 and a half million', '1500000'],
+  ['4 thousand 2 hundred', '4200'],
+  ['1 million 200 thousand', '1200000'],
+  ['2 thousand 5 hundred', '2500'],
   ['a million and a half', '1500000'],
   ['one hundred and five thousand', '105000'],
   ['two million one hundred and five thousand', '2105000'],
@@ -268,6 +271,11 @@ describe('a number that runs on, joins or breaks the order is read whole, and th
       expect(verdict(text, unknown)).toBe('count');
       expect(verdict(text, held('1000'))).toBe('number');
     }
+  });
+  it('keeps the sign of a figure with a half: -1 and a half million is -1500000', () => {
+    expect(verdict('The members figure is -1 and a half million.', held('-1500000'))).toBe('kept');
+    expect(verdict('The members figure is -1 and a half million.', held('-1000000'))).toBe('number');
+    expect(verdict('The members figure is -1 and a half million.', lower('-1500000'))).toBe('count');
   });
   it('reads a number of a line with its scale and without, as a title that holds it may be restated either way', () => {
     const line = 'p1 | "Payment" | title: "12 Thousand Club" | id: "p1x" | members: 1';
