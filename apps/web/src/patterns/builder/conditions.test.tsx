@@ -8,7 +8,7 @@ import { addStepButton, addCondition, addConditions, editRow, openStep, afterDeb
 // each test builds the builder through its interface (a render, a step and a dozen clicks): 0.1 s to 0.2 s alone, but 2 s to 4.3 s in the CI run where this file took 67 s beside the tests of every other package, so the default 5 s left no margin; the work is the interface's own, which these tests exist to exercise
 vi.setConfig({ testTimeout: 20_000 });
 
-// user-event waits a timer between its steps; the clock moves only with the real ticks, so a coarse tick makes every click cost its length several times over
+// the clock also moves with the real ticks, since a wait on a timer (the checks of waitFor, a debounce) would never end under a frozen one; a coarse tick makes each such wait cost its length several times over
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 }));
 afterEach(() => {
   cleanup();

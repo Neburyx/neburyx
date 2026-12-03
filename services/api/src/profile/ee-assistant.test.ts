@@ -313,7 +313,7 @@ describe('the ask route and hostile values the router names', () => {
       const text = rig.rig.executor.calls.slice(before).map((call) => call.cypher).join('\n');
       if (value.length >= 4 && !fixed.includes(value)) expect(text).not.toContain(value);
     };
-    // each of the hostile values is sent in every run; they were only drawn at random among the strings, and a turn costs a request of the person's rate of 120 a minute
+    // every hostile value is sent in each run and the random strings are few: a turn counts against the person's rate of 120 requests a minute
     for (const value of HOSTILE_VALUES) await check(value);
     await fc.assert(fc.asyncProperty(fc.string({ maxLength: 120 }), check), fuzzParams(15));
     await rig.stop();
@@ -740,19 +740,19 @@ describe('the closing event of a turn in the running application', () => {
     for (const line of logs) expect(Object.keys(line).every((key) => ['event', 'sink', 'action', 'result', 'traceId', 'actorId', 'sourceId', 'investigationId'].includes(key)), label).toBe(true);
   };
 
-  it.each(stores)('gives the same answer for each outcome through the queue of the application over %s, and counts and logs the closing event that fails or is dropped, ids only', async (_name, makeStore, size) => {
-    for (const item of outcomes) {
-      const baseline = await turn(item);
-      const { queue, logs } = queueOver(makeStore, size);
-      const { rig, answer } = await turn(item, { requestAudit: queue.sink, modelAudit: queue.sink });
-      expect(answer.statusCode, item.name).toBe(baseline.answer.statusCode);
-      expect(sameButTokens(answer.json()), item.name).toEqual(sameButTokens(baseline.answer.json()));
-      await vi.waitFor(() => expect(logs.some((line) => line['action'] === 'assistant.turn.closed'), item.name).toBe(true));
-      expect(queue.counts().failed + queue.counts().dropped, item.name).toBeGreaterThan(0);
-      diagnosed(logs, item.name);
-      await rig.stop();
-      await baseline.rig.stop();
-    }
+  const storeOutcomes = stores.flatMap(([storeName, makeStore, size]) => outcomes.map((item) => [storeName, item.name, item, makeStore, size] as const));
+
+  it.each(storeOutcomes)('gives the same answer through the queue of the application over %s for the outcome %s, and counts and logs the closing event that fails or is dropped, ids only', async (_store, _outcome, item, makeStore, size) => {
+    const baseline = await turn(item);
+    const { queue, logs } = queueOver(makeStore, size);
+    const { rig, answer } = await turn(item, { requestAudit: queue.sink, modelAudit: queue.sink });
+    expect(answer.statusCode, item.name).toBe(baseline.answer.statusCode);
+    expect(sameButTokens(answer.json()), item.name).toEqual(sameButTokens(baseline.answer.json()));
+    await vi.waitFor(() => expect(logs.some((line) => line['action'] === 'assistant.turn.closed'), item.name).toBe(true));
+    expect(queue.counts().failed + queue.counts().dropped, item.name).toBeGreaterThan(0);
+    diagnosed(logs, item.name);
+    await rig.stop();
+    await baseline.rig.stop();
   });
 
   it.each(stores)('ends a cancelled turn, model call or read, the same way through the queue over %s, and counts and logs its closing event, ids only', async (_name, makeStore, size) => {
