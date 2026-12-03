@@ -18,4 +18,4 @@ CREATE INDEX ask_plans_proposed_expiry ON ask_plans (expires_at) WHERE state = '
 
 ALTER TABLE ask_runs ADD CONSTRAINT ask_runs_plan_known FOREIGN KEY (plan_id) REFERENCES ask_plans (id);
 
-CREATE INDEX audit_events_trace ON audit_events (trace_id);
+CREATE INDEX IF NOT EXISTS audit_events_trace ON audit_events (trace_id);

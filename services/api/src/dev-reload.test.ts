@@ -11,6 +11,7 @@ import { memoryAppStore } from './testing/app-store.js';
 import { baseSource, fileOf, styleRuleOf, type Json } from './testing/mapping.js';
 import { makeExportDirectory } from './testing/export-directory.js';
 import { makeWebRoot } from './testing/web-root.js';
+import { createMemoryAuditStore } from './testing/memory-audit-store.js';
 
 const webRoot = makeWebRoot();
 const exportDirectory = makeExportDirectory();
@@ -48,6 +49,7 @@ function rig(initial: string, overrides: { openSourceGate?: (options: SourceGate
     logger: pino({ level: 'info' }, stream),
     defaultWebRoot: webRoot,
     defaultExportDirectory: exportDirectory,
+    openAuditStore: () => createMemoryAuditStore(),
     openStore: () => {
       const store = memoryAppStore();
       return { ...store, syncSources: (sources) => (synced.push(sources), store.syncSources(sources)) };

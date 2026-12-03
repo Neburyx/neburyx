@@ -6,6 +6,7 @@ import { start } from './start.js';
 import { memoryAppStore } from './testing/app-store.js';
 import { makeWebRoot } from './testing/web-root.js';
 import { makeExportDirectory } from './testing/export-directory.js';
+import { createMemoryAuditStore } from './testing/memory-audit-store.js';
 
 const webRoot = makeWebRoot();
 const exportDirectory = makeExportDirectory();
@@ -24,6 +25,7 @@ async function serve(env: Readonly<Record<string, string>>): Promise<{ readonly 
       defaultWebRoot: webRoot, defaultExportDirectory: exportDirectory,
       portOverride: 0,
       openStore: memoryAppStore,
+      openAuditStore: () => createMemoryAuditStore(),
       tasks: [],
     },
   );

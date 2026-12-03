@@ -1,4 +1,4 @@
-CREATE TABLE audit_events (
+CREATE TABLE IF NOT EXISTS audit_events (
   id uuid NOT NULL,
   at timestamptz NOT NULL DEFAULT clock_timestamp(),
   actor_id uuid NOT NULL,
@@ -14,10 +14,10 @@ CREATE TABLE audit_events (
   PRIMARY KEY (at, id)
 );
 
-CREATE INDEX audit_events_actor_at ON audit_events (actor_id, at DESC);
-CREATE INDEX audit_events_action_at ON audit_events (action, at DESC);
-CREATE INDEX audit_events_investigation_at ON audit_events (investigation_id, at DESC);
-CREATE INDEX audit_events_source_at ON audit_events (source_id, at DESC);
+CREATE INDEX IF NOT EXISTS audit_events_actor_at ON audit_events (actor_id, at DESC);
+CREATE INDEX IF NOT EXISTS audit_events_action_at ON audit_events (action, at DESC);
+CREATE INDEX IF NOT EXISTS audit_events_investigation_at ON audit_events (investigation_id, at DESC);
+CREATE INDEX IF NOT EXISTS audit_events_source_at ON audit_events (source_id, at DESC);
 
 -- The migration cannot name the application role, so it takes the rights that change or remove a row from every role but the owner.
 DO $$

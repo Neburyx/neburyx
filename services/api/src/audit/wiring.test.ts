@@ -1,6 +1,6 @@
-import type { AuditEvent, AuditSink, MountedAuditSink } from '@neburyx/contracts';
+import type { AuditEvent, AuditSink } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { communityAudit } from '../seams/community-seams.js';
+import type { AuditStore } from './store-sink.js';
 import { stopQueues, wireAudit } from './wiring.js';
 
 const SETTINGS = { queueSize: 10, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 1000 };
@@ -12,60 +12,62 @@ function recorder(): { readonly sink: AuditSink; readonly seen: string[] } {
   return { seen, sink: { record: (recorded) => (seen.push(recorded.action), Promise.resolve()) } };
 }
 
-const mountedOf = (sink: AuditSink): MountedAuditSink => ({ sink, close: () => Promise.resolve() });
+const storeOf = (sink: AuditSink): AuditStore => ({ sink, probe: () => Promise.resolve(), close: () => Promise.resolve() });
 
 describe('where the audit events go', () => {
-  it('sends ordinary events through the queue to the built-in store, and privileged events straight to it', async () => {
+  it('sends ordinary events through the queue to the built-in store, and the events of reads and privileged actions straight to it', async () => {
     const store = recorder();
-    const wiring = wireAudit({ sinkNames: ['postgres'], mounted: mountedOf(store.sink), storeInUse: true, settings: SETTINGS, logger });
+    const wiring = wireAudit({ sinkNames: ['postgres'], store: storeOf(store.sink), settings: SETTINGS, logger });
     expect(wiring.privilegedAudit).toBe(store.sink);
-    await wiring.audit?.record(event);
+    await wiring.audit.record(event);
     await vi.waitFor(() => expect(store.seen).toEqual(['graph.expand']));
+    await wiring.readAudit.record({ ...event, action: 'entity.load' });
+    expect(store.seen).toContain('entity.load');
+    expect(wiring.copyQueue).toBeUndefined();
   });
 
-  it('sends ordinary events to stdout only when stdout alone is chosen, and privileged events still to the store', async () => {
-    const store = recorder();
+  it('writes the event of a read to the store before it answers, and does not answer when the store refuses it', async () => {
+    const down: AuditSink = { record: () => Promise.reject(new Error('down')) };
     const out = recorder();
-    const wiring = wireAudit({ sinkNames: ['stdout'], mounted: mountedOf(store.sink), storeInUse: true, settings: SETTINGS, logger, stdout: out.sink });
-    await wiring.audit?.record(event);
-    await vi.waitFor(() => expect(out.seen).toEqual(['graph.expand']));
-    expect(store.seen).toEqual([]);
-    expect(wiring.privilegedAudit).toBe(store.sink);
+    const wiring = wireAudit({ sinkNames: ['postgres', 'stdout'], store: storeOf(down), settings: SETTINGS, logger, stdout: out.sink });
+    await expect(wiring.readAudit.record(event)).rejects.toThrow('down');
+    await vi.waitFor(() => expect(wiring.copyQueue?.counts().queued).toBe(0));
+    // no copy of an event the store did not take
+    expect(out.seen).toEqual([]);
+  });
+
+  it('copies the event of a read to stdout after the store has taken it, and a broken stdout neither delays nor refuses the read', async () => {
+    const store = recorder();
+    const broken: AuditSink = { record: () => Promise.reject(new Error('stdout is closed')) };
+    const wiring = wireAudit({ sinkNames: ['postgres', 'stdout'], store: storeOf(store.sink), settings: SETTINGS, logger, stdout: broken });
+    await expect(wiring.readAudit.record(event)).resolves.toBeUndefined();
+    expect(store.seen).toEqual(['graph.expand']);
+    await vi.waitFor(() => expect(wiring.copyQueue?.counts().failed).toBe(1));
   });
 
   it('sends each ordinary event to both sinks when both are chosen', async () => {
     const store = recorder();
     const out = recorder();
-    const wiring = wireAudit({ sinkNames: ['postgres', 'stdout'], mounted: mountedOf(store.sink), storeInUse: true, settings: SETTINGS, logger, stdout: out.sink });
-    await wiring.audit?.record(event);
+    const wiring = wireAudit({ sinkNames: ['postgres', 'stdout'], store: storeOf(store.sink), settings: SETTINGS, logger, stdout: out.sink });
+    await wiring.audit.record(event);
     await vi.waitFor(() => expect([store.seen, out.seen]).toEqual([['graph.expand'], ['graph.expand']]));
   });
 
-  it('keeps a privileged event off stdout and on the store whatever the choice, and refuses nothing when the store is down for ordinary events', async () => {
+  it('keeps a privileged event off stdout and on the store, and refuses nothing for ordinary events when the store is down', async () => {
     const down: AuditSink = { record: () => Promise.reject(new Error('down')) };
     const out = recorder();
-    const wiring = wireAudit({ sinkNames: ['postgres', 'stdout'], mounted: mountedOf(down), storeInUse: true, settings: SETTINGS, logger, stdout: out.sink });
-    await expect(wiring.privilegedAudit?.record(event)).rejects.toThrow('down');
-    await expect(wiring.audit?.record(event)).resolves.toBeUndefined();
+    const wiring = wireAudit({ sinkNames: ['postgres', 'stdout'], store: storeOf(down), settings: SETTINGS, logger, stdout: out.sink });
+    await expect(wiring.privilegedAudit.record(event)).rejects.toThrow('down');
+    await expect(wiring.audit.record(event)).resolves.toBeUndefined();
     await vi.waitFor(() => expect(out.seen).toEqual(['graph.expand']));
-    expect(wiring.queue?.counts().failed).toBeGreaterThanOrEqual(0);
   });
 
-  it('is the Community default when the store is not in use and stdout is not chosen, with a mounted extension or without one', () => {
-    const store = recorder();
-    expect(wireAudit({ sinkNames: ['postgres'], mounted: undefined, storeInUse: false, settings: SETTINGS, logger })).toEqual({ queue: undefined, audit: undefined, privilegedAudit: communityAudit });
-    const withExtension = wireAudit({ sinkNames: ['postgres'], mounted: mountedOf(store.sink), storeInUse: false, settings: SETTINGS, logger });
-    expect(withExtension.audit).toBeUndefined();
-    expect(withExtension.privilegedAudit).toBe(communityAudit);
-    expect(withExtension.queue).toBeDefined();
-  });
-
-  it('writes the ordinary events of a Community build to stdout when stdout is chosen, with no store', async () => {
-    const out = recorder();
-    const wiring = wireAudit({ sinkNames: ['stdout'], mounted: undefined, storeInUse: false, settings: SETTINGS, logger, stdout: out.sink });
-    await wiring.audit?.record(event);
-    await vi.waitFor(() => expect(out.seen).toEqual(['graph.expand']));
-    expect(wiring.privilegedAudit).toBe(communityAudit);
+  it('never makes the privileged member or the read member the queue, whatever the sinks', () => {
+    for (const sinkNames of [['postgres'], ['postgres', 'stdout']] as const) {
+      const wiring = wireAudit({ sinkNames, store: storeOf(recorder().sink), settings: SETTINGS, logger, stdout: recorder().sink });
+      expect(wiring.privilegedAudit).not.toBe(wiring.queue.sink);
+      expect(wiring.readAudit).not.toBe(wiring.queue.sink);
+    }
   });
 });
 
@@ -82,22 +84,5 @@ describe('stopping every queue', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe('the privileged member in every configuration', () => {
-  const MOUNTED = [true, false];
-  const SINKS = [['postgres'], ['stdout'], ['postgres', 'stdout']] as const;
-  const IN_USE = [true, false];
-  const cases = SINKS.flatMap((sinkNames) => MOUNTED.flatMap((mounted) => IN_USE.map((storeInUse) => ({ sinkNames, mounted, storeInUse }))));
-
-  it.each(cases)('is never the queue and never writes to stdout: sinks $sinkNames, store mounted $mounted, store in use $storeInUse', async ({ sinkNames, mounted, storeInUse }) => {
-    const store = recorder();
-    const out = recorder();
-    const wiring = wireAudit({ sinkNames, mounted: mounted ? mountedOf(store.sink) : undefined, storeInUse, settings: SETTINGS, logger, stdout: out.sink });
-    expect(wiring.privilegedAudit).not.toBe(wiring.queue?.sink);
-    await wiring.privilegedAudit.record(event);
-    await vi.waitFor(() => expect(out.seen).toEqual([]));
-    expect(store.seen).toEqual(mounted && storeInUse ? ['graph.expand'] : []);
   });
 });

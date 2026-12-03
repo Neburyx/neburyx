@@ -21,6 +21,7 @@ import { makeExportDirectory } from '../testing/export-directory.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { baseSource } from '../testing/mapping.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 
 vi.mock('@neburyx/ee-audit', () => ({ createAuditSink: () => ({ sink: { record: () => Promise.resolve() }, close: async () => undefined }) }));
 
@@ -46,6 +47,7 @@ const startIo = (): StartIo => ({
   defaultWebRoot: webRoot,
   defaultExportDirectory: exportDirectory,
   openStore: memoryAppStore,
+  openAuditStore: () => createMemoryAuditStore(),
   tasks: [],
   portOverride: 0,
   extensionLoader: { load: async () => createEnterpriseExtension() },

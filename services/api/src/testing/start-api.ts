@@ -1,4 +1,5 @@
 import pino from 'pino';
+import { createMemoryAuditStore } from './memory-audit-store.js';
 import { start, type StartIo, type StartResult } from '../start.js';
 import { makeExportDirectory } from './export-directory.js';
 import { makeWebRoot } from './web-root.js';
@@ -12,9 +13,11 @@ export async function startApi(
   extra: Partial<StartIo> = {},
 ): Promise<{ readonly result: StartResult; readonly stderr: string }> {
   let stderr = '';
+  // a test that supplies its own store has no database for the audit store either
+  const auditStore = extra.openStore !== undefined && extra.openAuditStore === undefined ? { openAuditStore: () => createMemoryAuditStore() } : {};
   const result = await start(
     { NEBURYX_WEB_ROOT: webRoot, ...env },
-    { stderr: { write: (text) => (stderr += text) }, logger: pino({ level: 'silent' }), defaultWebRoot: webRoot, defaultExportDirectory: exportDirectory, portOverride: 0, ...(migrationsDirectory === undefined ? {} : { migrationsDirectory }), ...extra },
+    { stderr: { write: (text) => (stderr += text) }, logger: pino({ level: 'silent' }), defaultWebRoot: webRoot, defaultExportDirectory: exportDirectory, portOverride: 0, ...(migrationsDirectory === undefined ? {} : { migrationsDirectory }), ...auditStore, ...extra },
   );
   return { result, get stderr() { return stderr; } };
 }

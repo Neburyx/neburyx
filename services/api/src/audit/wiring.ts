@@ -1,7 +1,7 @@
-import type { AuditCounts, AuditSink, MountedAuditSink } from '@neburyx/contracts';
-import { communityAudit } from '../seams/community-seams.js';
+import type { AuditCounts, AuditSink } from '@neburyx/contracts';
 import { createAuditQueue, type AuditLogger, type AuditQueue } from './queue.js';
 import type { AuditSettings, AuditSinkName } from './settings.js';
+import type { AuditStore } from './store-sink.js';
 import { createStdoutSink } from './stdout-sink.js';
 
 /** The counts of every queue of the process added together. */
@@ -16,34 +16,42 @@ export async function stopQueues(queues: readonly ({ stop(limitMs: number): Prom
 
 export interface AuditWiringInput {
   readonly sinkNames: readonly AuditSinkName[];
-  /** The built-in store's sink, when the extension that provides it is loaded. */
-  readonly mounted: MountedAuditSink | undefined;
-  /** Whether the gate and the privileged writers use the built-in store (the enterprise audit of the old switch). */
-  readonly storeInUse: boolean;
+  /** The built-in store: every event of a read and every event of a privileged action is written to it, whatever the sinks chosen. */
+  readonly store: AuditStore;
   readonly settings: AuditSettings;
   readonly logger: AuditLogger;
   readonly stdout?: AuditSink;
 }
 
 export interface AuditWiring {
-  readonly queue: AuditQueue | undefined;
-  /** Where ordinary events of the application go; absent, the Community default. */
-  readonly audit: AuditSink | undefined;
-  /** Where the events of privileged actions go, written directly: the store's sink, or the Community default that keeps nothing. Never the queue, whatever the sinks chosen. */
+  /** The queue of ordinary events: the built-in store and, when chosen, stdout. */
+  readonly queue: AuditQueue;
+  /** Where ordinary events of the application go. */
+  readonly audit: AuditSink;
+  /** Where the event of a read of a source goes: the built-in store, awaited, so a failure refuses the read; the stdout copy, when chosen, is queued after the store has accepted the event and never delays or refuses the read. */
+  readonly readAudit: AuditSink;
+  /** Where the events of privileged actions go, written directly: the built-in store. Never the queue. */
   readonly privilegedAudit: AuditSink;
+  /** The queue that holds only the stdout copies of read events; absent when stdout is not chosen. */
+  readonly copyQueue: AuditQueue | undefined;
 }
 
-/** Ordinary events go through one queue to the sinks the operator chose; a privileged event goes to the built-in store directly, whichever sinks are chosen. */
+/** Ordinary events go through one queue to the sinks the operator chose; the events of reads and of privileged actions go to the built-in store directly, whichever sinks are chosen. */
 export function wireAudit(input: AuditWiringInput): AuditWiring {
   const stdout = input.sinkNames.includes('stdout');
-  const sinks = [
-    ...(input.sinkNames.includes('postgres') && input.mounted !== undefined ? [{ name: 'postgres', sink: input.mounted.sink }] : []),
-    ...(stdout ? [{ name: 'stdout', sink: input.stdout ?? createStdoutSink() }] : []),
-  ];
-  const queue = sinks.length === 0 ? undefined : createAuditQueue({ sinks, settings: input.settings, logger: input.logger });
+  const stdoutSink = stdout ? (input.stdout ?? createStdoutSink()) : undefined;
+  const queue = createAuditQueue({ sinks: [{ name: 'postgres', sink: input.store.sink }, ...(stdoutSink === undefined ? [] : [{ name: 'stdout', sink: stdoutSink }])], settings: input.settings, logger: input.logger });
+  const copyQueue = stdoutSink === undefined ? undefined : createAuditQueue({ sinks: [{ name: 'stdout', sink: stdoutSink }], settings: input.settings, logger: input.logger });
   return {
     queue,
-    audit: queue !== undefined && (input.storeInUse || stdout) ? queue.sink : undefined,
-    privilegedAudit: input.mounted !== undefined && input.storeInUse ? input.mounted.sink : communityAudit,
+    audit: queue.sink,
+    readAudit: {
+      async record(event, options) {
+        await input.store.sink.record(event, options);
+        if (copyQueue !== undefined) await copyQueue.sink.record(event);
+      },
+    },
+    privilegedAudit: input.store.sink,
+    copyQueue,
   };
 }

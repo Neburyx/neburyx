@@ -35,13 +35,13 @@ describe('the audit inventory', () => {
 });
 
 describe('where an audit sink or a queue may be built', () => {
-  it.each(['createAuditSink', 'createStdoutSink', 'createAuditQueue', 'createEventQueue'])('reports %s built in a route', (name) => {
+  it.each(['createAuditSink', 'createAuditStore', 'createStdoutSink', 'createAuditQueue', 'createEventQueue'])('reports %s built in a route', (name) => {
     expect(check([{ path: 'services/api/src/graph/route.ts', text: `const sink = ${name}(options);` }])).toMatchObject([{ rule: 'audit-routing', file: 'services/api/src/graph/route.ts', line: 1, specifier: name }]);
   });
 
   it('does not report the audit module, the start-up module, the extension factory or the sink package, nor a test or the test support folder', () => {
-    for (const path of ['services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'ee/ask/src/index.ts', 'ee/audit/src/sink.ts', 'services/api/src/graph/a.test.ts', 'services/api/src/testing/queued.ts']) {
-      expect(check([{ path, text: 'const sink = createAuditQueue(options);' }]), path).toEqual([]);
+    for (const path of ['services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'services/api/src/audit/store-sink.ts', 'ee/ask/src/index.ts', 'ee/audit/src/sink.ts', 'services/api/src/graph/a.test.ts', 'services/api/src/testing/queued.ts']) {
+      expect(check([{ path, text: `const sink = createAuditQueue(options);${path.endsWith('wiring.ts') ? `\n${GOOD_WIRING}` : ''}${path.endsWith('start.ts') ? `\n${GOOD_START}` : ''}` }]), path).toEqual([]);
     }
   });
 });
@@ -52,10 +52,41 @@ describe('a use of the sink the store mounted', () => {
   });
 
   it('does not report the wiring, the start-up module or the extension factory, nor a queue handle or an audit handle the application supplies', () => {
-    for (const path of ['services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'ee/ask/src/index.ts']) expect(check([{ path, text: 'const sink = mounted.sink;' }]), path).toEqual([]);
+    for (const path of ['services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'ee/ask/src/index.ts']) expect(check([{ path, text: `const sink = mounted.sink;${path.endsWith('wiring.ts') ? `\n${GOOD_WIRING}` : ''}${path.endsWith('start.ts') ? `\n${GOOD_START}` : ''}` }]), path).toEqual([]);
     expect(check([{ path: 'services/api/src/audit/queue.ts', text: 'await entry.sink.record(event);' }])).toEqual([]);
-    expect(check([{ path: 'services/api/src/start.ts', text: 'void records.sink.record(job);' }])).toEqual([]);
+    expect(check([{ path: 'services/api/src/start.ts', text: `void records.sink.record(job);\n${GOOD_START}` }])).toEqual([]);
     expect(check([{ path: 'services/api/src/graph/route.ts', text: 'await deps.audit.record(event); await request.audit.record(event);' }])).toEqual([]);
+  });
+});
+
+const GOOD_WIRING = 'export function wireAudit() {\n  return {\n    readAudit: { async record(event, options) { await input.store.sink.record(event, options); } },\n    privilegedAudit: input.store.sink,\n  };\n}';
+const GOOD_GATE = 'await readAuditOf(deps.seams).record(event);';
+const GOOD_START = 'const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit };';
+const WIRING_FILE = { path: 'services/api/src/audit/wiring.ts', text: GOOD_WIRING };
+const GATE_FILE = { path: 'services/api/src/gate/gate.ts', text: GOOD_GATE };
+const START_FILE = { path: 'services/api/src/start.ts', text: GOOD_START };
+const READ_PATHS = [WIRING_FILE, GATE_FILE, START_FILE];
+
+describe('the event of a read of a source', () => {
+  it('is accepted when the wiring writes it to the built-in store, the gate records through it and the start-up hands it on', () => {
+    expect(check(READ_PATHS)).toEqual([]);
+  });
+
+  it('is reported when any other file names the member, so no other handle can take its place', () => {
+    expect(check([...READ_PATHS, { path: 'services/api/src/graph/route.ts', text: 'const own = seams.readAudit;' }])).toMatchObject([{ file: 'services/api/src/graph/route.ts', specifier: 'readAudit' }]);
+  });
+
+  it.each(['readAudit: queue.sink,', 'readAudit: communityAudit,', 'readAudit: { record: () => Promise.resolve() },'])('is reported when the wiring gives the member %s', (member) => {
+    const wiring = `export function wireAudit() {\n  return {\n    ${member}\n    privilegedAudit: input.store.sink,\n  };\n}`;
+    expect(check([{ path: 'services/api/src/audit/wiring.ts', text: wiring }, GATE_FILE, START_FILE])).toMatchObject([{ file: 'services/api/src/audit/wiring.ts', specifier: 'readAudit' }]);
+  });
+
+  it('is reported when the gate records through the queued member of the seams, or does not use the read member', () => {
+    expect(check([WIRING_FILE, { path: 'services/api/src/gate/gate.ts', text: 'await deps.seams.audit.record(event);' }, START_FILE])).toMatchObject([{ file: 'services/api/src/gate/gate.ts', specifier: 'readAuditOf' }, { file: 'services/api/src/gate/gate.ts', specifier: 'seams.audit' }]);
+  });
+
+  it('is reported when the start-up module does not hand on the member the wiring built', () => {
+    expect(check([WIRING_FILE, GATE_FILE, { path: 'services/api/src/start.ts', text: 'const seams = { ...community, audit: audit.audit };' }])).toMatchObject([{ file: 'services/api/src/start.ts', specifier: 'readAudit' }]);
   });
 });
 
@@ -138,7 +169,7 @@ describe('the documentation of the check', () => {
     const text = readFileSync(join(repoRoot, 'docs/architecture-checks.md'), 'utf8');
     const section = text.slice(text.indexOf('## Audit routing'));
     expect(section).toContain('tools/workspace-checks/src/architecture/audit-routing.ts');
-    for (const word of ['`services/`', '`createAuditSink`', '`mounted.sink`', '`docs/audit-events.md`', 'transaction']) expect(section).toContain(word);
+    for (const word of ['`services/`', '`createAuditSink`', '`createAuditStore`', '`mounted.sink`', '`readAudit`', '`docs/audit-events.md`', 'transaction']) expect(section).toContain(word);
     expect(text).toContain('A sixth, [audit routing](#audit-routing)');
   });
 });

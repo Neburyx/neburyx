@@ -16,6 +16,7 @@ import { start, type StartIo } from '../start.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { makeExportDirectory } from '../testing/export-directory.js';
 import { makeWebRoot } from '../testing/web-root.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 
 const webRoot = makeWebRoot();
 const exportDirectory = makeExportDirectory();
@@ -35,19 +36,21 @@ function rig() {
   const contexts: AuditSinkContext[] = [];
   const closed: string[] = [];
   const seams: Seams[] = [];
-  const mounted: MountedAuditSink = { sink: { record: (event) => (recorded.push(event), Promise.resolve()) }, close: () => (closed.push('sink'), Promise.resolve()) };
+  const store = createMemoryAuditStore();
+  const mounted: MountedAuditSink = { sink: { record: () => Promise.resolve() }, close: () => (closed.push('sink'), Promise.resolve()) };
   const io: StartIo = {
     stderr: { write: () => true },
     logger: pino({ level: 'silent' }),
     defaultWebRoot: webRoot,
     defaultExportDirectory: exportDirectory,
     openStore: memoryAppStore,
+    openAuditStore: () => store,
     openSourceGate: (options: SourceGateOptions) => (seams.push(options.seams), createSourceGate(options)),
     tasks: [],
     portOverride: 0,
     extensionLoader: { load: async () => ({ name: 'fake', routeGroups: [], createAuditSink: (context) => (contexts.push(context), mounted) }) },
   };
-  return { io, recorded, contexts, closed, seams };
+  return { io, recorded: store.events, store, contexts, closed, seams };
 }
 
 describe('the audit sink of the preview in a start', () => {
@@ -88,14 +91,14 @@ describe('the audit sink of the preview in a start', () => {
     await result.app.close();
   });
 
-  it('is not built when the switch is off, and the audit of the seams keeps nothing', async () => {
+  it('is not built when the switch is off, and the audit of the seams still goes to the built-in store', async () => {
     const { io, contexts, recorded, seams } = rig();
     const result = await start({ DATABASE_URL, NEBURYX_CONFIG: plainFile }, io);
     expect(result.exitCode).toBe(0);
     if (result.exitCode !== 0) return;
     expect(contexts).toEqual([]);
-    await expect(seams[0]?.audit.record(EVENT)).resolves.toBeUndefined();
-    expect(recorded).toEqual([]);
+    await seams[0]?.readAudit?.record(EVENT);
+    expect(recorded).toEqual([EVENT]);
     await result.app.close();
   });
 

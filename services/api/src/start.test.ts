@@ -1,3 +1,4 @@
+import type { AuditEvent } from '@neburyx/contracts';
 import { defaultCatalog } from './gate/default-catalog.js';
 import { seamsOf } from './app.js';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,6 +39,7 @@ import { makeWebRoot } from './testing/web-root.js';
 import { makeExportDirectory } from './testing/export-directory.js';
 import { createEnterpriseExtension, createMemorySummaryRunStore } from '@neburyx/ee-ask';
 import { makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
+import { createMemoryAuditStore } from './testing/memory-audit-store.js';
 
 const webRoot = makeWebRoot();
 const exportDirectory = makeExportDirectory();
@@ -68,6 +70,7 @@ function io(overrides: Partial<StartIo> = {}): { readonly io: StartIo; readonly 
       logger: pino({ level: 'silent' }),
       defaultWebRoot: webRoot, defaultExportDirectory: exportDirectory,
       openStore: memoryAppStore,
+      openAuditStore: () => createMemoryAuditStore(),
       tasks: [],
       ...overrides,
     },
@@ -530,36 +533,36 @@ describe('the enterprise extension at start', () => {
         if (result.exitCode === 0) await result.app.close();
       });
 
-      it('writes the events of the extension\'s own routes to its sink with a key alone, and the gate\'s audit stays the Community one', async () => {
-        const events: string[] = [];
-        const mounted = { sink: { record: async (event: { readonly action: string }) => void events.push(event.action) }, close: async () => undefined };
+      it('writes the events of the extension\'s own routes to the built-in audit store with a key alone, and the read audit of the gate is that store, never the queue', async () => {
+        const store = createMemoryAuditStore();
+        const mounted = { sink: { record: async () => undefined }, close: async () => undefined };
         const probe: ExtensionRoute = { method: 'GET', url: '/v1/probe-audit', permission: 'principal', responseSchema: z.unknown(), handler: async (request) => (await request.audit.record({ actorId: request.principalId, actorRole: request.principalRole, action: 'probe.event', result: 'success', traceId: request.traceId }), 'ok') };
         const rig = withCalls({ ...extensionWith(probe), createAuditSink: () => mounted });
-        const result = await start(KEY_ONLY, rig.io);
+        const result = await start(KEY_ONLY, { ...rig.io, openAuditStore: () => store });
         expect(result.exitCode).toBe(0);
         if (result.exitCode !== 0) return;
         expect((await result.app.inject({ url: '/v1/probe-audit' })).statusCode).toBe(200);
-        await vi.waitFor(() => expect(events).toEqual(['probe.event']));
-        expect(rig.seams[0]?.audit).not.toBe(mounted.sink);
+        await vi.waitFor(() => expect(store.events.map((event) => event.action)).toEqual(['probe.event']));
+        expect(rig.seams[0]?.audit).not.toBe(store.sink);
         await result.app.close();
       });
 
-      it('queues the events of the extension\'s own routes: the route is answered before a held sink is released, and refuses a bad audit setting at start-up', async () => {
+      it('queues the events of the extension\'s own routes: the route is answered before a held store is released, and refuses a bad audit setting at start-up', async () => {
         let release: () => void = () => undefined;
         const held = new Promise<void>((resolve) => {
           release = resolve;
         });
-        const events: string[] = [];
-        const mounted = { sink: { record: async (event: { readonly action: string }) => (await held, void events.push(event.action)) }, close: async () => undefined };
+        const store = createMemoryAuditStore();
+        const slow = { ...store, sink: { record: async (event: AuditEvent) => (await held, store.sink.record(event)) } };
         const probe: ExtensionRoute = { method: 'GET', url: '/v1/probe-audit', permission: 'principal', responseSchema: z.unknown(), handler: async (request) => (await request.audit.record({ actorId: request.principalId, actorRole: request.principalRole, action: 'probe.event', result: 'success', traceId: request.traceId }), 'ok') };
-        const rig = withCalls({ ...extensionWith(probe), createAuditSink: () => mounted });
-        const result = await start(KEY_ONLY, rig.io);
+        const rig = withCalls({ ...extensionWith(probe) });
+        const result = await start(KEY_ONLY, { ...rig.io, openAuditStore: () => slow });
         expect(result.exitCode).toBe(0);
         if (result.exitCode !== 0) return;
         expect((await result.app.inject({ url: '/v1/probe-audit' })).statusCode).toBe(200);
-        expect(events).toEqual([]);
+        expect(store.events).toEqual([]);
         release();
-        await vi.waitFor(() => expect(events).toEqual(['probe.event']));
+        await vi.waitFor(() => expect(store.events.map((event) => event.action)).toEqual(['probe.event']));
         await result.app.close();
         const refused = withCalls();
         const refusal = await start({ ...KEY_ONLY, NEBURYX_AUDIT_QUEUE_SIZE: '0' }, refused.io);
@@ -606,7 +609,7 @@ describe('the enterprise extension at start', () => {
           let queue: { enqueue(job: { ids: Record<string, string>; write(): Promise<void> }): void } | undefined;
           const mounted = { sink: { record: async () => undefined }, close: async () => undefined };
           const rig = withCalls({ createAuditSink: () => mounted, attachRecordQueue: (attached) => void (queue = attached) });
-          const result = await start({ ...KEY_ONLY, NEBURYX_AUDIT_SINKS: 'stdout', NEBURYX_AUDIT_RETRY_LIMIT: '0' }, rig.io);
+          const result = await start({ ...KEY_ONLY, NEBURYX_AUDIT_SINKS: 'postgres,stdout', NEBURYX_AUDIT_RETRY_LIMIT: '0' }, rig.io);
           expect(result.exitCode).toBe(0);
           if (result.exitCode !== 0) return;
           queue?.enqueue({ ids: { runId: 'r-1' }, write: async () => Promise.reject(new Error('CANARY-RUN-TEXT')) });
@@ -905,7 +908,7 @@ describe('the source gate at start-up', () => {
       const store = memoryAppStore();
       return { ...store, close: () => (order.push('store closed'), store.close()) };
     };
-    return { opened, openSourceGate, openStore };
+    return { opened, openSourceGate, openStore, openAuditStore: () => createMemoryAuditStore() };
   }
 
   it('builds the gate once from the mapping, the environment and the Community seams, and closes it before the store when the app closes', async () => {

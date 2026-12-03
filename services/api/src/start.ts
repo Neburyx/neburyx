@@ -2,11 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { accessSync, constants, existsSync, statSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ConfigureSourceBudgets, MountedAuditSink, ProfileExtension, RecordJob } from '@neburyx/contracts';
+import type { AuditSinkContext, ConfigureSourceBudgets, MountedAuditSink, ProfileExtension, RecordJob } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import type { AuditQueue } from './audit/queue.js';
 import { combinedCounts, stopQueues, wireAudit } from './audit/wiring.js';
+import { createAuditStore, StoreProbeError, type AuditStore } from './audit/store-sink.js';
 import { createEventQueue, type EventQueue } from './audit/queue.js';
 import { PATTERN_AUDIT_ACTIONS, type PatternEvent } from './patterns/pattern-events.js';
 import { AUDIT_STOP_LIMIT_MS, auditSettingsOf } from './audit/settings.js';
@@ -65,6 +66,8 @@ export interface StartIo {
   readonly pingIntervalMs?: number;
   readonly startupProblem?: (results: readonly StartupResult[]) => string | undefined;
   readonly openSourceGate?: (options: SourceGateOptions) => SourceGate;
+  /** Makes the built-in audit store, the writer of the events of reads and of privileged actions; the shipped one unless a test names its own. */
+  readonly openAuditStore?: (context: AuditSinkContext) => AuditStore;
   readonly openStore?: (url: string, onConnectionError: () => void, migrationsDirectory: string, previewMigrationsDirectory?: string) => AppStore;
   readonly migrationsDirectory?: string;
   readonly tasks?: readonly Task[];
@@ -280,7 +283,9 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
   let pingSchedule: PingSchedule | undefined;
   let firstContact: FirstContact | undefined;
   let mountedAudit: MountedAuditSink | undefined;
+  let auditStore: AuditStore | undefined;
   let auditQueue: AuditQueue | undefined;
+  let copyQueue: AuditQueue | undefined;
   let historyQueue: EventQueue<PatternEvent> | undefined;
   let recordQueue: EventQueue<RecordJob> | undefined;
   let devReloader: DevReloader | undefined;
@@ -310,8 +315,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const referenceKeys = deriveReferenceKeys(await store.referenceKey());
     // one set of seams for the process: the gate's read slots are the app's
     const community = communitySeams(aiShare === undefined ? {} : { aiShare });
-    // the preview's sink writes with the application's own login and the limits of the application's pool
-    mountedAudit = extension?.createAuditSink?.({
+    // the audit store writes with the application's own login and the limits of the application's pool
+    const auditContext: AuditSinkContext = {
       databaseUrl: config.databaseUrl,
       poolSize: POOL_SIZE,
       connectionTimeoutMs: config.connectTimeoutMs,
@@ -321,10 +326,19 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       queryTimeoutMs: Math.min(STORE_QUERY_TIMEOUT_MS, config.auditWriteTimeoutMs),
       newId: uuidv7,
       onConnectionError: () => io.logger.warn({ event: 'database.connection_error' }, 'database connection error'),
-    });
-    const audit = wireAudit({ sinkNames: config.auditSinks, mounted: mountedAudit, storeInUse: decision.state === 'on', settings: auditSettingsOf(config), logger: io.logger });
+    };
+    auditStore = (io.openAuditStore ?? createAuditStore)(auditContext);
+    // a read is refused when its event cannot be stored, so a process that cannot store one does not start
+    try {
+      await auditStore.probe();
+    } catch (error) {
+      throw new StartupStop(`the audit store cannot take a write${error instanceof StoreProbeError ? ` (${error.cause_})` : ''}: the database must hold the audit_events table (run neburyx migrate) and the application login must be allowed to insert into it`);
+    }
+    // the extension's own stores are made with the same login; it writes no event of its own through this sink
+    mountedAudit = extension?.createAuditSink?.(auditContext);
+    const audit = wireAudit({ sinkNames: config.auditSinks, store: auditStore, settings: auditSettingsOf(config), logger: io.logger });
     auditQueue = audit.queue;
-    if (auditQueue !== undefined) extension?.attachAudit?.(auditQueue.sink);
+    extension?.attachAudit?.(audit.queue.sink);
     // the history of the patterns is written in every edition, through a queue of its own
     historyQueue = createEventQueue<PatternEvent>({
       sinks: [{ name: 'pattern-history', sink: { record: (event) => openedStore.insertPatternEvent(event, config.auditWriteTimeoutMs) } }],
@@ -341,8 +355,9 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     });
     recordQueue = records;
     extension?.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
-    const queues = [auditQueue, historyQueue, recordQueue].flatMap((queue) => (queue === undefined ? [] : [queue.counts]));
-    const seams = { ...community, ...(audit.audit === undefined ? {} : { audit: audit.audit }), privilegedAudit: audit.privilegedAudit };
+    const queues = [auditQueue, audit.copyQueue, historyQueue, recordQueue].flatMap((queue) => (queue === undefined ? [] : [queue.counts]));
+    const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit };
+    copyQueue = audit.copyQueue;
     sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, logger: io.logger, cursors, referenceKeys, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
     const initialGate = sourceGate;
     // in dev mode the mapping and the gate can be replaced by a reload, so what the app, the checks and the ping hold is a live mapping and a switchable gate; otherwise it is the model and the gate made here
@@ -377,7 +392,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       seams,
       extension,
       previewOn: extension !== undefined,
-      ...(auditQueue === undefined ? {} : { extensionAudit: auditQueue.sink }),
+      extensionAudit: audit.queue.sink,
       patternHistory: historyQueue.sink,
       auditCounts: () => combinedCounts(queues),
       edition: decision.state === 'on' ? 'enterprise' : 'community',
@@ -401,8 +416,9 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       },
       closeSources: async () => {
         await gate.close();
-        await stopQueues([auditQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
+        await stopQueues([auditQueue, copyQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
         await mountedAudit?.close();
+        await auditStore?.close();
       },
     });
     await app.listen({ host: config.host, port: io.portOverride ?? config.port });
@@ -457,8 +473,9 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     else {
       await jobs?.stop();
       await sourceGate?.close();
-      await stopQueues([auditQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
+      await stopQueues([auditQueue, copyQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
       await mountedAudit?.close();
+      await auditStore?.close();
       await store?.close();
     }
     return { exitCode: 1 };

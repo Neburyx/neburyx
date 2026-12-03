@@ -34,7 +34,7 @@ export function auditSettingsOf(config: { readonly auditQueueSize: number; reado
 export const AUDIT_SINK_NAMES = ['postgres', 'stdout'] as const;
 export type AuditSinkName = (typeof AUDIT_SINK_NAMES)[number];
 
-/** The sinks named by `NEBURYX_AUDIT_SINKS`, a comma separated list; absent or empty is the built-in store. `undefined` for a name that is not a sink, a repeated name or an empty entry. */
+/** The sinks named by `NEBURYX_AUDIT_SINKS`, a comma separated list; absent or empty is the built-in store. `undefined` for a name that is not a sink, a repeated name, an empty entry or a list without `postgres`: the built-in store takes every event of a read, and `stdout` is only an extra copy of it. */
 export function parseAuditSinks(value: string | undefined): readonly AuditSinkName[] | undefined {
   if (value === undefined || value.trim() === '') return ['postgres'];
   const names: AuditSinkName[] = [];
@@ -43,5 +43,5 @@ export function parseAuditSinks(value: string | undefined): readonly AuditSinkNa
     if (name === undefined || names.includes(name)) return undefined;
     names.push(name);
   }
-  return names;
+  return names.includes('postgres') ? names : undefined;
 }

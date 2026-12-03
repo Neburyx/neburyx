@@ -210,11 +210,11 @@ describe('the audit sinks setting', () => {
   it('is the built-in store by default and takes a list of known sinks', () => {
     expect(parseConfig({ ...database }, defaults).auditSinks).toEqual(['postgres']);
     expect(parseConfig({ ...database, NEBURYX_AUDIT_SINKS: '' }, defaults).auditSinks).toEqual(['postgres']);
-    expect(parseConfig({ ...database, NEBURYX_AUDIT_SINKS: 'stdout' }, defaults).auditSinks).toEqual(['stdout']);
+    expect(parseConfig({ ...database, NEBURYX_AUDIT_SINKS: 'postgres' }, defaults).auditSinks).toEqual(['postgres']);
     expect(parseConfig({ ...database, NEBURYX_AUDIT_SINKS: 'postgres, stdout' }, defaults).auditSinks).toEqual(['postgres', 'stdout']);
   });
 
-  it.each(['file', 'Stdout', 'postgres,postgres', 'stdout,', ',', 'syslog,stdout'])('refuses %j naming only the key', (value) => {
+  it.each(['file', 'Stdout', 'postgres,postgres', 'stdout,', ',', 'syslog,stdout', 'stdout'])('refuses %j naming only the key', (value) => {
     const failure = (): unknown => parseConfig({ ...database, NEBURYX_AUDIT_SINKS: value }, defaults);
     expect(failure).toThrow('invalid configuration: NEBURYX_AUDIT_SINKS');
     expect(failure).not.toThrow(`: ${value}`);

@@ -8,6 +8,7 @@ import { memoryAppStore } from '../testing/app-store.js';
 import { baseSource, fileOf, REFUSED_MARKER, REFUSED_YAML, type Json } from '../testing/mapping.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { makeExportDirectory } from '../testing/export-directory.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 
 const webRoot = makeWebRoot();
 const exportDirectory = makeExportDirectory();
@@ -25,7 +26,7 @@ function run(): { readonly io: StartIo; readonly errors: string[]; readonly open
   return {
     errors,
     openStore,
-    io: { stderr: { write: (text) => errors.push(text) }, logger: pino({ level: 'silent' }), defaultWebRoot: webRoot, defaultExportDirectory: exportDirectory, openStore, tasks: [], portOverride: 0 },
+    io: { stderr: { write: (text) => errors.push(text) }, logger: pino({ level: 'silent' }), defaultWebRoot: webRoot, defaultExportDirectory: exportDirectory, openStore, openAuditStore: () => createMemoryAuditStore(), tasks: [], portOverride: 0 },
   };
 }
 

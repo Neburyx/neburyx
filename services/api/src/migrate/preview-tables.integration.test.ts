@@ -104,7 +104,7 @@ describe('the audit_events table of the preview', () => {
     }
   });
 
-  it('gives the application role nothing, and grants nothing silently, when the default rights were removed before the preview migration', async () => {
+  it('keeps the application role\'s rights on the table the core migration made, and gives it nothing on a preview table made after the default rights were removed', async () => {
     const database = await postgres.newDatabase();
     expect((await runInProcess(environment(database), SHIPPED)).code).toBe(0);
     const owner = new pg.Client({ connectionString: database.ownerUrl });
@@ -115,8 +115,10 @@ describe('the audit_events table of the preview', () => {
       await owner.end();
     }
     expect((await runInProcess(previewOn(database), SHIPPED, { extensionLoader: loader })).code).toBe(0);
-    expect(await attempt(database.appUrl, INSERT_AUDIT, AUDIT_ROW())).toMatch(/permission denied/);
-    expect(await attempt(database.appUrl, 'SELECT * FROM audit_events')).toMatch(/permission denied/);
+    // the audit table was made by the core migration, before the rights were removed, so the login can still write the events of reads
+    expect(await attempt(database.appUrl, INSERT_AUDIT, AUDIT_ROW())).toBe('allowed');
+    expect(await attempt(database.appUrl, 'SELECT * FROM audit_events')).toBe('allowed');
+    expect(await attempt(database.appUrl, 'SELECT * FROM ask_runs')).toMatch(/permission denied/);
   });
 });
 
@@ -452,11 +454,11 @@ describe('the tool names stored with an assistant call', () => {
 });
 
 describe('a start of the Community product', () => {
-  it('creates neither table, and loads no preview migration', async () => {
+  it('creates the audit table of the product and none of the preview tables, and loads no preview migration', async () => {
     const database = await postgres.newDatabase();
     const result = await runInProcess(environment(database), SHIPPED);
     expect(result.code).toBe(0);
     const found = await rows(database.ownerUrl, `SELECT to_regclass('public.audit_events') IS NOT NULL AS audit, to_regclass('public.ask_runs') IS NOT NULL AS runs, to_regclass('public.summary_runs') IS NOT NULL AS summaries, to_regclass('public.assistant_runs') IS NOT NULL AS assistant`);
-    expect(found).toEqual([{ audit: false, runs: false, summaries: false, assistant: false }]);
+    expect(found).toEqual([{ audit: true, runs: false, summaries: false, assistant: false }]);
   });
 });

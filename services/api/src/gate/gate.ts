@@ -3,7 +3,7 @@ import { makeToken } from '../reference/token.js';
 import { mapPositionReferences } from './cursor/references.js';
 import { AdapterError } from '../sources/errors.js';
 import type { AuditDetail } from '@neburyx/contracts';
-import type { AuditEvent, ReadRole } from '../seams/seams.js';
+import { readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
 import { auditResultFor, FALLBACK_AUDIT_ACTION } from './audit.js';
 import { authorizeRequest } from './authorize.js';
 import { acquireLease, executeRead, releaseWhenClosed, type ExecuteResult, type SharedLease } from './execute.js';
@@ -195,7 +195,16 @@ async function recordAudit(deps: GateDeps, request: GateRequest, progress: Progr
     traceId: request.traceId,
     ...detailOf(progress, failure),
   };
-  await deps.seams.audit.record(event);
+  try {
+    await readAuditOf(deps.seams).record(event);
+  } catch {
+    deps.observer?.stage('audit', 'failed');
+    // fixed fields only: the sink's error can hold the row
+    deps.logger.warn({ event: 'gate.audit_failed', action: progress.action, traceId: request.traceId }, 'the event of a read could not be stored');
+    // a read that succeeded is refused, so no data leaves without its stored event; a read that already failed keeps its own error, since nothing is returned either way
+    if (failure === undefined) throw new AppError('AUDIT_UNAVAILABLE');
+    return;
+  }
   deps.observer?.stage('audit', 'ok');
 }
 
@@ -238,15 +247,17 @@ async function runManyGate(deps: GateDeps, requests: readonly GateRequest[]): Pr
   const [first] = requests;
   if (first === undefined) return [];
   const progress: Progress = { stage: 'resolve', action: FALLBACK_AUDIT_ACTION };
+  let pages: readonly GatePage[];
   try {
-    const pages = await runManyStages(deps, requests, progress);
-    await recordAudit(deps, first, progress, undefined);
-    return pages;
+    pages = await runManyStages(deps, requests, progress);
   } catch (error) {
     const failure = asAppError(deps, error, progress.stage);
     await recordAudit(deps, first, progress, failure);
     throw failure;
   }
+  // outside the catch above, so a refused append is never followed by a second one, and the pages are held until the event is stored
+  await recordAudit(deps, first, progress, undefined);
+  return pages;
 }
 
 /** The request of the file-query template for a run: the intent and the values as its parameters, and the source's `max_page` as its limit. */

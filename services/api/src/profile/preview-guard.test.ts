@@ -16,6 +16,7 @@ import { memoryAppStore } from '../testing/app-store.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { makeExportDirectory } from '../testing/export-directory.js';
 import { makeWebRoot } from '../testing/web-root.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 
 const webRoot = makeWebRoot();
 const exportDirectory = makeExportDirectory();
@@ -86,6 +87,7 @@ describe('a Community start', () => {
       defaultWebRoot: webRoot,
       defaultExportDirectory: exportDirectory,
       openStore: memoryAppStore,
+    openAuditStore: () => createMemoryAuditStore(),
       tasks: [],
       portOverride: 0,
       extensionLoader: { load: async () => probeOf([]) },

@@ -9,6 +9,7 @@ const CONSTRUCTION_ALLOWED: ReadonlySet<string> = new Set([
   'services/api/src/audit/queue.ts',
   'services/api/src/audit/wiring.ts',
   'services/api/src/audit/stdout-sink.ts',
+  'services/api/src/audit/store-sink.ts',
   'services/api/src/start.ts',
   'ee/ask/src/index.ts',
   'ee/audit/src/sink.ts',
@@ -16,9 +17,16 @@ const CONSTRUCTION_ALLOWED: ReadonlySet<string> = new Set([
 ]);
 
 
-const CONSTRUCTION = /\b(createAuditSink|createStdoutSink|createAuditQueue|createEventQueue)\s*\(/g;
+const CONSTRUCTION = /\b(createAuditSink|createAuditStore|createStdoutSink|createAuditQueue|createEventQueue)\s*\(/g;
 /** Any use of the sink the store mounted, called or only named (an alias would hide the call): the wiring hands it to the queue and to the privileged member, and nothing else holds it. */
 const MOUNTED_SINK = /\bmounted\w*\??\.sink\b/g;
+
+/** Where the member of the seams that holds the event of a read is named: the seams, the wiring that builds it, the start-up module that hands it on and the gate that records through it. */
+const READ_AUDIT_ALLOWED: ReadonlySet<string> = new Set(['services/api/src/seams/seams.ts', 'services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'services/api/src/gate/gate.ts']);
+const READ_AUDIT_NAME = /\breadAudit\w*\b/g;
+const WIRING_PATH = 'services/api/src/audit/wiring.ts';
+const GATE_PATH = 'services/api/src/gate/gate.ts';
+const START_PATH = 'services/api/src/start.ts';
 
 const DOTTED = String.raw`([a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+)`;
 const ACTION_LITERALS: readonly RegExp[] = [
@@ -117,6 +125,25 @@ export function checkAuditRouting(files: readonly SourceFile[], inventoryText: s
     }
   }
 
+  for (const file of product) {
+    if (READ_AUDIT_ALLOWED.has(file.path)) continue;
+    for (const match of file.text.matchAll(READ_AUDIT_NAME)) report(file.path, lineOf(file.text, match.index ?? 0), match[0], 'the event of a read of a source is recorded by the gate through the member built by the wiring: nothing else names it, so no other handle can take its place');
+  }
+  const wiring = product.find((file) => file.path === WIRING_PATH);
+  if (wiring !== undefined) {
+    const from = wiring.text.search(/\n\s*readAudit:/);
+    const to = wiring.text.indexOf('privilegedAudit:', from);
+    const body = from < 0 ? '' : wiring.text.slice(from, to < 0 ? undefined : to);
+    if (from < 0 || !/store\.sink\.record\(/.test(body)) report(WIRING_PATH, 1, 'readAudit', 'the member for the event of a read writes to the built-in store and awaits it');
+    else if (/queue\.sink|communityAudit/.test(body)) report(WIRING_PATH, lineOf(wiring.text, from), 'readAudit', 'the member for the event of a read is never the queue and never the Community default that keeps nothing');
+  }
+  const gate = product.find((file) => file.path === GATE_PATH);
+  if (gate !== undefined) {
+    for (const match of gate.text.matchAll(/seams\.audit\b/g)) report(GATE_PATH, lineOf(gate.text, match.index ?? 0), 'seams.audit', 'the gate records the event of a read through `readAuditOf(seams)`, never through the queued member');
+    if (!/readAuditOf\(/.test(gate.text)) report(GATE_PATH, 1, 'readAuditOf', 'the gate records the event of a read through `readAuditOf(seams)`');
+  }
+  const start = product.find((file) => file.path === START_PATH);
+  if (start !== undefined && !/readAudit:\s*audit\.readAudit/.test(start.text)) report(START_PATH, 1, 'readAudit', 'the application\'s seams carry the read member that the wiring built, so no read is answered with the event of a test seam or the queue');
   const inventory = readInventory(inventoryText);
   const byAction = new Map<string, InventoryRow[]>();
   for (const row of inventory) byAction.set(row.action, [...(byAction.get(row.action) ?? []), row]);
