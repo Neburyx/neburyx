@@ -2,7 +2,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
-import { FAILURE_CODES, type ModelRequest } from '../provider.js';
+import { FAILURE_CODES, type ModelRequest } from '../reply-contract.js';
 import { DEFAULT_FIXTURE_MODEL, MissingFixtureReplyError, createFixtureProvider, replyKey, type FixtureReplies } from './fixture.js';
 
 const SIGNAL = new AbortController().signal;

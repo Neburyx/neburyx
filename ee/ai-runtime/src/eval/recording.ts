@@ -1,4 +1,4 @@
-import type { ModelAnswer, ModelProvider, ModelRequest } from '../provider.js';
+import type { ModelAnswer, ModelProvider, ModelRequest } from '../reply-contract.js';
 import type { ReplayAnswer } from './replay.js';
 
 /** Thrown by the provider of a recording run when a call would pass the budget. It is never made. */

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { ModelAnswer, ModelProvider } from '../provider.js';
+import type { ModelAnswer, ModelProvider } from '../reply-contract.js';
 import { CONFORMANCE_CASES, CONFORMANCE_SCENARIOS, type ConformanceRig, type ConformanceScenario } from './conformance.js';
 import { createFixtureProvider, replyKey, type FixtureReply } from './fixture.js';
 

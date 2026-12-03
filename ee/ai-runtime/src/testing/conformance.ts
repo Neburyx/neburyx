@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type TokenUsage } from '../provider.js';
+import { promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type TokenUsage } from '../reply-contract.js';
 
 export const CONFORMANCE_SCENARIOS = [
   'ok-known-usage',

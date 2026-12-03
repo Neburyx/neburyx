@@ -1,4 +1,4 @@
-import { promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest } from '../provider.js';
+import { promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest } from '../reply-contract.js';
 
 /** What a recording holds for one question: the reply text, a refusal of the model, or the code of a failed call. */
 export type ReplayAnswer = { readonly reply: string } | { readonly declined: true } | { readonly failure: FailureCode };

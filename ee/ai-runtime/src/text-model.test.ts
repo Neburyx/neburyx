@@ -1,7 +1,8 @@
 import { json, message, startLocalStub, type LocalStub } from '@neburyx-kit/llm-providers/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ProviderConfiguration } from './provider-configuration.js';
-import { createTextModel, productAnswerOf, productProviderOf } from './text-model.js';
+import { createTextModel } from './text-model.js';
+import { productAnswerOf, productProviderOf } from './reply-contract.js';
 
 const KEY = ['synthetic', 'credential', '1234567890'].join('-');
 const REQUEST = { promptId: 'test.prompt', version: 1, instructions: 'Summarise the view in two sentences.', values: 'a synthetic view of two people' };

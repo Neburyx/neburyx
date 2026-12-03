@@ -1,4 +1,4 @@
-import { promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './provider.js';
+import { promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './reply-contract.js';
 import type { ProviderFailure } from './anthropic.js';
 
 export class LocalProviderSettingError extends Error {

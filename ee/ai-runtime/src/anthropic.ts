@@ -1,7 +1,7 @@
 import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from '@anthropic-ai/sdk';
 import type { ProviderConfiguration } from './provider-configuration.js';
 import { readProviderKey } from './provider-key.js';
-import { promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './provider.js';
+import { promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './reply-contract.js';
 
 /** The address of the service. A test points the provider at a stub instead; the environment's own base address is never used. */
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';

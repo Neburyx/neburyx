@@ -1,9 +1,8 @@
 import './tracing-guard-load.js';
 import { createAnthropicModel, type ProviderFailure } from '@neburyx-kit/llm-providers';
-import { promptRecordOf, type ModelAnswer as LibraryAnswer, type ModelRequest as LibraryRequest, type TextModel, type TokenUsage as LibraryUsage } from '@neburyx-kit/llm-runtime';
+import { promptRecordOf, type ModelAnswer as LibraryAnswer, type ModelRequest as LibraryRequest, type TextModel } from '@neburyx-kit/llm-runtime';
 import type { ProviderConfiguration } from './provider-configuration.js';
 import { readProviderKey } from './provider-key.js';
-import type { ModelAnswer, ModelProvider, ModelRequest, TokenUsage } from './provider.js';
 
 /** The address of the service. A test points the model at a stub instead; the environment's own base address is never used. */
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
@@ -44,43 +43,4 @@ export function createTextModel(options: TextModelOptions): TextModel {
 function withoutKey(report: (failure: ProviderFailure) => void, key: string | undefined): (failure: ProviderFailure) => void {
   if (key === undefined) return report;
   return (failure) => report(failure.errorType?.includes(key) === true ? { ...failure, errorType: 'unrecognized' } : failure);
-}
-
-/** The usage of the model runtime in the product's shape: `kind` where the library says `state`. */
-export function productUsageOf(usage: LibraryUsage): TokenUsage {
-  if (usage.state === 'unknown') return { kind: 'unknown' };
-  return {
-    kind: 'known',
-    inputTokens: usage.inputTokens,
-    outputTokens: usage.outputTokens,
-    ...(usage.cacheReadTokens === undefined ? {} : { cacheReadTokens: usage.cacheReadTokens }),
-    ...(usage.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: usage.cacheWriteTokens }),
-  };
-}
-
-/** The answer of the model runtime in the shape the product's callers read: the usage says `kind`, where the library says `state`. */
-export function productAnswerOf(answer: LibraryAnswer): ModelAnswer {
-  switch (answer.status) {
-    case 'ok':
-      return { status: 'ok', text: answer.text, usage: productUsageOf(answer.usage), model: answer.model, prompt: answer.prompt };
-    case 'refused':
-      return { status: 'refused', usage: productUsageOf(answer.usage), prompt: answer.prompt, ...(answer.received === undefined ? {} : { received: answer.received }) };
-    case 'failed':
-      return {
-        status: 'failed',
-        code: answer.code,
-        ...(answer.usage === undefined ? {} : { usage: productUsageOf(answer.usage) }),
-        prompt: answer.prompt,
-        ...(answer.received === undefined ? {} : { received: answer.received }),
-      };
-    default: {
-      const unreachable: never = answer;
-      return unreachable;
-    }
-  }
-}
-
-/** A text model as the provider the product's callers take: the same call, the answer in the product's shape. */
-export function productProviderOf(model: TextModel): ModelProvider {
-  return { complete: async (request: ModelRequest, signal: AbortSignal) => productAnswerOf(await model.complete(request, signal)) };
 }

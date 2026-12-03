@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAnthropicProvider } from './anthropic.js';
 import { createAuditedModelCall, type AuditedCallContext } from './audited.js';
 import { configureProvider, type ProviderConfiguration } from './provider-configuration.js';
-import type { ModelRequest } from './provider.js';
+import type { ModelRequest } from './reply-contract.js';
 import { CONFORMANCE_CASES, type ConformanceScenario } from './testing/conformance.js';
 
 const KEY = 'conformance-key-1234567890';

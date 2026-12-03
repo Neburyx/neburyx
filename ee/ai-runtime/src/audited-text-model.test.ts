@@ -8,7 +8,7 @@ import { createProductAuditAdapter } from './audit-adapter.js';
 import { AuditUnavailableError, createAuditedModelCall, type AuditedCallContext } from './audited.js';
 import { createAuditedTextModel } from './audited-text-model.js';
 import type { ProviderConfiguration } from './provider-configuration.js';
-import type { ModelAnswer } from './provider.js';
+import type { ModelAnswer } from './reply-contract.js';
 import { createTextModel } from './text-model.js';
 
 const KEY = ['synthetic', 'credential', '9999'].join('-');

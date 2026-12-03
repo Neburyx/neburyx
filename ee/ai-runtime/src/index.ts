@@ -7,7 +7,7 @@ export { AuditUnavailableError, createAuditedModelCall, createCallRecorder, type
 export { AuditDetailRefusedError, createProductAuditAdapter, isAuditUnavailable, productEventOf, type ProductAuditAdapter, type ProductAuditScope, type ProductCallAudit } from './audit-adapter.js';
 export { createFailureReporter } from './failure-line.js';
 export { DEFAULT_ASK_MODEL, configureProvider, given, integerChoice, type Env, type ProviderConfiguration } from './provider-configuration.js';
-export { FAILURE_CODES, promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './provider.js';
+export { FAILURE_CODES, promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './reply-contract.js';
 export { parseKeyText } from './key-file.js';
 export { gateClientOf, type GateClient } from './gate-client.js';
 export { GateReaderError, createGateReader, type GateAnswer, type GateOperation, type GateRead, type GateReaderErrorCode, type GateReaderOptions, type OperationBound, type Projected } from './gate-reader.js';
@@ -17,6 +17,7 @@ export { removalNoteOf } from './removed-sentences.js';
 export { JUDGE_MODULE, REMOVAL_REASONS, VERDICT, decimalKey, descriptionHoldsVerdict, judgeSentences, parseJudged, temporalKey, type CheckedText, type EntityEnd, type RankedProperty, type JudgeInput, type Judged, type RejectedSentence, type RemovalReason } from './reply-checks.js';
 export { DEFAULT_OFFLOAD_THRESHOLD_MS, createCheckRunner, createInlineCheckRunner, type CheckModule, type CheckOutcome, type CheckRunner, type CheckRunnerOptions, type HeavyCheck } from './check-runner.js';
 export { AI_FEATURES, featureSwitches, type AiFeature, type AiFeatureSwitches } from './feature-switches.js';
-export { createTextModel, productAnswerOf, productProviderOf, productUsageOf, type TextModelOptions } from './text-model.js';
+export { createTextModel, type TextModelOptions } from './text-model.js';
+export { libraryAnswerOf, libraryModelOf, libraryUsageOf, productAnswerOf, productProviderOf, productUsageOf } from './reply-contract.js';
 export { createAuditedTextModel, type AuditedTextModelOptions } from './audited-text-model.js';
 export { TRACING_OPT_IN_VARIABLE, applyTracingSetting, clearTracingVariables, readTracingOptIn, resetTracingGuardForTest, tracingNotice, type TracingOutcome } from './tracing-guard.js';

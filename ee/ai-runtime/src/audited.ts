@@ -1,6 +1,6 @@
 import { ERROR_TABLE, isTokenCount, parseAiAuditDetail, tokenCount, type AiAuditDetail, type AuditEvent, type AuditResult, type AuditSink, type ErrorCode } from '@neburyx/contracts';
 import type { ProviderConfiguration } from './provider-configuration.js';
-import { promptRecordOf, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './provider.js';
+import { promptRecordOf, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './reply-contract.js';
 
 /** Who asked and where it belongs: a model request carries none of it. */
 export interface AuditedCallContext {

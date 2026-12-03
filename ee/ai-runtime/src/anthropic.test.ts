@@ -8,7 +8,7 @@ import { AI_DEFAULTS } from '@neburyx/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAnthropicProvider, type ProviderFailure } from './anthropic.js';
 import { configureProvider, type ProviderConfiguration } from './provider-configuration.js';
-import type { ModelAnswer, ModelRequest } from './provider.js';
+import type { ModelAnswer, ModelRequest } from './reply-contract.js';
 
 const KEY = 'test-key-1234567890';
 const REQUEST: ModelRequest = { promptId: 'test.prompt', version: 1, instructions: 'Summarise the view in two sentences.', values: 'a synthetic view of two people' };

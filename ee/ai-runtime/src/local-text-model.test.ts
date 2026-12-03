@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LocalProviderSettingError, createLocalProvider, type LocalProviderOptions } from './local.js';
 import { createLocalTextModel } from './local-text-model.js';
-import { productAnswerOf } from './text-model.js';
-import type { ModelRequest } from './provider.js';
+import { productAnswerOf } from './reply-contract.js';
+import type { ModelRequest } from './reply-contract.js';
 import { completion, json, startLocalStub, type LocalReply, type LocalStub } from './testing/local-stub.js';
 
 let stub: LocalStub;

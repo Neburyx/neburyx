@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { AuditEvent, AuditSink } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditUnavailableError, createAuditedModelCall, type AuditedCallContext } from './audited.js';
-import { promptRecordOf, type ModelProvider, type ModelRequest, type TokenUsage } from './provider.js';
+import { promptRecordOf, type ModelProvider, type ModelRequest, type TokenUsage } from './reply-contract.js';
 import { CONFORMANCE_CASES, type ConformanceRig } from './testing/conformance.js';
 import { createFixtureProvider, replyKey, type FixtureReply } from './testing/fixture.js';
 

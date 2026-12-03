@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LocalProviderSettingError, createLocalProvider, type LocalProviderOptions } from './local.js';
-import type { ModelRequest } from './provider.js';
+import type { ModelRequest } from './reply-contract.js';
 import { completion, json, startLocalStub, type LocalStub } from './testing/local-stub.js';
 
 let stub: LocalStub;

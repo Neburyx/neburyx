@@ -1,8 +1,6 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { FAILURE_CODES, promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type TokenUsage } from './provider.js';
+import { FAILURE_CODES as LIBRARY_FAILURE_CODES, promptRecordOf as libraryPromptRecordOf, type ModelAnswer as LibraryAnswer } from '@neburyx-kit/llm-runtime';
+import { FAILURE_CODES, libraryAnswerOf, libraryUsageOf, productAnswerOf, productUsageOf, promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type TokenUsage } from './reply-contract.js';
 
 const PROMPT: ModelAnswer['prompt'] = { id: 'test.prompt', version: 1, sha256: 'a'.repeat(64) };
 
@@ -125,42 +123,55 @@ describe('the provider', () => {
   });
 });
 
-describe('the sources of the package', () => {
-  const sourceFolder = fileURLToPath(new URL('.', import.meta.url));
-  const filesUnder = (folder: string): string[] =>
-    readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(join(folder, entry.name)) : entry.name.endsWith('.ts') && !entry.name.includes('.test.') ? [join(folder, entry.name)] : []));
-  const productionFiles = filesUnder(sourceFolder).map((path) => relative(sourceFolder, path));
-  const SDK_FILE = 'anthropic.ts';
-  const LOCAL_FILE = 'local.ts';
-  const STUB_FILE = join('testing', 'local-stub.ts');
-  const FORBIDDEN = [/@anthropic-ai\//, /node:http/, /node:https/, /node:net\b/, /node:tls/, /\bundici\b/, /\bfetch\(/];
+describe('the contract shared with the model runtime', () => {
+  const REQUESTS: readonly ModelRequest[] = [
+    { promptId: 'p', version: 0, values: 'v' },
+    { promptId: 'p', version: 1, instructions: '', values: 'v' },
+    { promptId: 'p.q', version: 3, instructions: 'Zażółć gęślą jaźń ‹x› 😀', values: 'v' },
+    { promptId: 'long', version: 2, instructions: 'x'.repeat(20_000), values: 'v' },
+  ];
 
-  it('includes the testing folder in what is scanned', () => {
-    expect(productionFiles).toContain(join('testing', 'fixture.ts'));
+  it('is the one definition: the code list and the prompt record are the runtime\'s, equal in value and order to the list the product has always had', () => {
+    expect(FAILURE_CODES).toBe(LIBRARY_FAILURE_CODES);
+    expect([...FAILURE_CODES]).toEqual(['timeout', 'unreachable', 'rejected', 'rate-limited', 'provider-error', 'bad-reply', 'truncated']);
+    expect(promptRecordOf).toBe(libraryPromptRecordOf);
   });
 
-  it.each(productionFiles.filter((file) => file !== SDK_FILE && file !== LOCAL_FILE && file !== STUB_FILE))('%s imports no provider SDK and no network module', (file) => {
-    const text = readFileSync(join(sourceFolder, file), 'utf8');
-    for (const pattern of FORBIDDEN) expect(text, `${file} matches ${pattern}`).not.toMatch(pattern);
+  it.each(REQUESTS)('records the prompt of a request of the table as the SHA-256 of its instructions: %#', (request) => {
+    const record = promptRecordOf(request);
+    expect(record).toEqual({ id: request.promptId, version: request.version, sha256: record.sha256 });
+    expect(record.sha256).toMatch(/^[0-9a-f]{64}$/);
+    // a different instruction text gives a different record
+    expect(promptRecordOf({ ...request, instructions: `${request.instructions ?? ''}!` }).sha256).not.toBe(record.sha256);
   });
 
-  it('lets only the provider file import the client library, and no other network module', () => {
-    const text = readFileSync(join(sourceFolder, SDK_FILE), 'utf8');
-    for (const pattern of FORBIDDEN.slice(1)) expect(text, `${SDK_FILE} matches ${pattern}`).not.toMatch(pattern);
-    expect([...text.matchAll(/from '(@anthropic-ai\/[^']+)'/g)].map((match) => match[1])).toEqual(['@anthropic-ai/sdk']);
+  const PROMPT = { id: 'p', version: 1, sha256: 'b'.repeat(64) };
+  const ANSWERS: readonly ModelAnswer[] = [
+    { status: 'ok', text: 't', usage: { kind: 'known', inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 3 }, model: 'm', prompt: PROMPT },
+    { status: 'ok', text: 't', usage: { kind: 'known', inputTokens: 1, outputTokens: 2 }, model: 'm', prompt: PROMPT },
+    { status: 'ok', text: 't', usage: { kind: 'unknown' }, model: 'm', prompt: PROMPT },
+    { status: 'refused', usage: { kind: 'unknown' }, prompt: PROMPT, received: 'declined text' },
+    { status: 'refused', usage: { kind: 'known', inputTokens: 4, outputTokens: 0 }, prompt: PROMPT },
+    { status: 'failed', code: 'truncated', usage: { kind: 'known', inputTokens: 5, outputTokens: 6, cacheReadTokens: 7 }, prompt: PROMPT, received: 'cut' },
+    { status: 'failed', code: 'timeout', prompt: PROMPT },
+    { status: 'failed', code: 'rejected', usage: { kind: 'unknown' }, prompt: PROMPT },
+  ];
+
+  it.each(ANSWERS)('converts an answer to the runtime\'s shape and back with every member kept: %#', (answer) => {
+    const library: LibraryAnswer = libraryAnswerOf(answer);
+    expect(productAnswerOf(library)).toStrictEqual(answer);
   });
 
-  it('lets only the local provider file call the platform fetch, with no client library and no network module', () => {
-    const text = readFileSync(join(sourceFolder, LOCAL_FILE), 'utf8');
-    for (const pattern of FORBIDDEN.filter((candidate) => !candidate.source.includes('fetch'))) expect(text, `${LOCAL_FILE} matches ${pattern}`).not.toMatch(pattern);
-    expect(text).toMatch(/\bfetch\(/);
+  it('says state where the product says kind, keeps a stated zero and leaves an unstated cache count absent', () => {
+    expect(libraryUsageOf({ kind: 'known', inputTokens: 1, outputTokens: 2, cacheReadTokens: 0 })).toStrictEqual({ state: 'known', inputTokens: 1, outputTokens: 2, cacheReadTokens: 0 });
+    expect(libraryUsageOf({ kind: 'unknown' })).toStrictEqual({ state: 'unknown' });
+    expect(productUsageOf({ state: 'known', inputTokens: 1, outputTokens: 2 })).toStrictEqual({ kind: 'known', inputTokens: 1, outputTokens: 2 });
+    expect(productUsageOf({ state: 'unknown' })).toStrictEqual({ kind: 'unknown' });
   });
 
-  it('lists no network package and only one pinned client library as a dependency', () => {
-    const manifest = readFileSync(join(sourceFolder, '..', 'package.json'), 'utf8');
-    for (const pattern of [/undici/, /"openai"/, /langchain/i]) expect(manifest).not.toMatch(pattern);
-    const { dependencies } = JSON.parse(manifest) as { dependencies: Record<string, string> };
-    expect(Object.keys(dependencies).filter((name) => name.startsWith('@anthropic-ai/'))).toEqual(['@anthropic-ai/sdk']);
-    expect(dependencies['@anthropic-ai/sdk']).toMatch(/^\d+\.\d+\.\d+$/);
+  it('keeps an absent failed usage absent and a failed answer without received without the member', () => {
+    const absent = libraryAnswerOf({ status: 'failed', code: 'timeout', prompt: PROMPT });
+    expect('usage' in absent).toBe(false);
+    expect('received' in absent).toBe(false);
   });
 });

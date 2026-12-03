@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { AuditUnavailableError as LibraryAuditUnavailableError, createAuditedModelCall as createLibraryAuditedModelCall, type TextModel } from '@neburyx-kit/llm-runtime';
 import { isAuditUnavailable, type ProductAuditAdapter } from './audit-adapter.js';
 import { AuditUnavailableError, type AuditedCallContext, type AuditedModelCall } from './audited.js';
-import { productAnswerOf } from './text-model.js';
+import { productAnswerOf } from './reply-contract.js';
 
 export interface AuditedTextModelOptions {
   readonly model: TextModel;
