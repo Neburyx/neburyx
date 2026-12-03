@@ -1,5 +1,5 @@
 import { AI_DEFAULTS } from '@neburyx/contracts';
-import { LocalProviderSettingError, createAnthropicProvider, createLocalProvider } from '@neburyx/ee-ai-runtime';
+import { LocalProviderSettingError, createLocalTextModel, createTextModel, productProviderOf } from '@neburyx/ee-ai-runtime';
 import { DEFAULT_ASK_MODEL } from '@neburyx/ee-ai-runtime';
 import { configureAsk } from '../configure.js';
 import type { ModelProvider, ProviderConfiguration } from '@neburyx/ee-ai-runtime';
@@ -81,11 +81,11 @@ async function askConfigurationFor(env: Env, folder: string) {
 
 /** The provider of a run: the local provider for a local run (no key is read or sent; the limits are those of the configuration, as for an Anthropic run), else the Anthropic provider. A local run with a grammar tries each schema once before the first call of the set. */
 async function providerOf(configuration: ProviderConfiguration, used: Env, local: LocalRun | undefined, kind: EvalKind, intents: readonly string[]): Promise<{ readonly provider: ModelProvider; readonly label: ProviderLabel }> {
-  if (local === undefined) return { provider: createAnthropicProvider({ configuration, env: used }), label: ANTHROPIC_LABEL };
+  if (local === undefined) return { provider: productProviderOf(createTextModel({ configuration, env: used })), label: ANTHROPIC_LABEL };
   const schemas: Readonly<Record<string, JsonSchema>> = local.grammar ? schemasOf(kind, intents) : {};
   let provider: ModelProvider;
   try {
-    provider = createLocalProvider({ baseUrl: local.baseUrl, model: configuration.model, limits: { timeoutMs: configuration.limits.timeoutMs, maxTokens: configuration.limits.maxTokens }, ...(local.thinking === undefined ? {} : { thinking: local.thinking }), schemas });
+    provider = productProviderOf(createLocalTextModel({ baseUrl: local.baseUrl, model: configuration.model, limits: { timeoutMs: configuration.limits.timeoutMs, maxTokens: configuration.limits.maxTokens }, ...(local.thinking === undefined ? {} : { thinking: local.thinking }), schemas }));
   } catch (error) {
     if (error instanceof LocalProviderSettingError) throw new LiveProviderError(`${LOCAL_URL}: ${error.message}`);
     throw error;

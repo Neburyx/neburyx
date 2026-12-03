@@ -1,9 +1,11 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { LocalProviderSettingError, createLocalProvider, type LocalProviderOptions } from './local.js';
-import type { ModelRequest } from './reply-contract.js';
+import { LocalProviderSettingError, createLocalTextModel, type LocalProviderOptions } from './local-text-model.js';
+import { productProviderOf, type ModelProvider, type ModelRequest } from './reply-contract.js';
 import { completion, json, startLocalStub, type LocalStub } from './testing/local-stub.js';
+
+const createLocalProvider = (options: LocalProviderOptions): ModelProvider => productProviderOf(createLocalTextModel(options));
 
 let stub: LocalStub;
 beforeAll(async () => {

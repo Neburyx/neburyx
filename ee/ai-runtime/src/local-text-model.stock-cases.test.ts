@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, it } from 'vitest';
-import { createLocalProvider } from './local.js';
+import { createLocalTextModel } from './local-text-model.js';
+import { productProviderOf } from './reply-contract.js';
 import { CONFORMANCE_CASES, type ConformanceScenario } from './testing/conformance.js';
 import { completion, json, startLocalStub, type LocalReply, type LocalStub } from './testing/local-stub.js';
 
@@ -29,7 +30,7 @@ describe('the conformance suite on the local provider, over a stub server', () =
   describe.each(CONFORMANCE_CASES)('$name', (conformanceCase) => {
     it('passes', async () => {
       await conformanceCase.run({
-        provider: createLocalProvider({ baseUrl: stub.baseUrl, model: 'local-model', limits: { timeoutMs: 1000, maxTokens: 512 } }),
+        provider: productProviderOf(createLocalTextModel({ baseUrl: stub.baseUrl, model: 'local-model', limits: { timeoutMs: 1000, maxTokens: 512 } })),
         arrange: (scenario) => {
           stub.reply = SCENARIOS[scenario];
         },

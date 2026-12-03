@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { LocalProviderSettingError, createLocalProvider, type LocalProviderOptions } from './local.js';
-import { createLocalTextModel } from './local-text-model.js';
+import { LocalProviderSettingError, createLocalTextModel, type LocalProviderOptions } from './local-text-model.js';
 import { productAnswerOf } from './reply-contract.js';
 import type { ModelRequest } from './reply-contract.js';
 import { completion, json, startLocalStub, type LocalReply, type LocalStub } from './testing/local-stub.js';
@@ -25,12 +24,12 @@ interface Outcome {
   readonly reported: unknown[];
 }
 
-async function run(kind: 'old' | 'new', reply: LocalReply, extra: Partial<LocalProviderOptions> = {}, request: ModelRequest = REQUEST): Promise<Outcome> {
+async function run(reply: LocalReply, extra: Partial<LocalProviderOptions> = {}, request: ModelRequest = REQUEST): Promise<Outcome> {
   stub.reply = reply;
   const bodies = stub.bodies.length;
   const reported: unknown[] = [];
   const given = options({ ...extra, onFailure: (failure) => reported.push(failure) });
-  const answer = kind === 'old' ? await createLocalProvider(given).complete(request, signal()) : productAnswerOf(await createLocalTextModel(given).complete(request, signal()));
+  const answer = productAnswerOf(await createLocalTextModel(given).complete(request, signal()));
   const sent = stub.bodies.length > bodies;
   return { answer, body: sent ? JSON.parse(stub.bodies[stub.bodies.length - 1] ?? '{}') : undefined, headers: sent ? (stub.headers[stub.headers.length - 1] ?? {}) : {}, reported };
 }
@@ -49,40 +48,22 @@ const REPLIES: ReadonlyArray<readonly [string, LocalReply]> = [
   ['dropped connection', (response) => response.destroy()],
 ];
 
-describe('the local text model against the local provider it replaces', () => {
-  it.each(REPLIES)('sends the same request and reaches the same answer and report for: %s', async (_name, reply) => {
-    const old = await run('old', reply);
-    const next = await run('new', reply);
-    expect(next.body).toEqual(old.body);
+describe('the local text model', () => {
+  it.each(REPLIES)('sends no key and keeps the reasoning out of the answer for: %s', async (_name, reply) => {
+    const next = await run(reply);
     expect(next.headers['authorization']).toBeUndefined();
     expect(next.headers['x-api-key']).toBeUndefined();
-    expect(next.answer).toEqual(old.answer);
-    expect(next.reported).toEqual(old.reported);
     expect(JSON.stringify(next.answer)).not.toContain('SECRET-REASONING');
   });
 
-  it('sends the same request for thinking off, a schema, and a request with no instructions', async () => {
-    for (const [extra, request] of [
-      [{ thinking: 'off' as const }, REQUEST],
-      [{ schemas: { 'test.prompt': schema } }, REQUEST],
-      [{ schemas: { 'test.prompt': schema } }, { ...REQUEST, promptId: 'other.prompt' }],
-      [{}, { promptId: 'p', version: 1, values: 'ONLY-VALUES' }],
-    ] as const) {
-      const old = await run('old', json(200, completion()), extra, request);
-      const next = await run('new', json(200, completion()), extra, request);
-      expect(next.body).toEqual(old.body);
-      expect(next.answer).toEqual(old.answer);
-    }
-  });
-
-  it('ends a stalled body, a stalled call and an aborted call as a timeout, as before', async () => {
+  it('ends a stalled body, a stalled call and an aborted call as a timeout, ', async () => {
     const stalled: LocalReply = (response) => {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.write('{"choices":');
     };
     const short = { limits: { timeoutMs: 150, maxTokens: 10 } };
-    expect((await run('new', stalled, short)).answer).toMatchObject({ status: 'failed', code: 'timeout' });
-    expect((await run('new', () => undefined, short)).answer).toMatchObject({ status: 'failed', code: 'timeout' });
+    expect((await run(stalled, short)).answer).toMatchObject({ status: 'failed', code: 'timeout' });
+    expect((await run(() => undefined, short)).answer).toMatchObject({ status: 'failed', code: 'timeout' });
     stub.reply = () => undefined;
     const controller = new AbortController();
     const pending = createLocalTextModel(options({ limits: { timeoutMs: 30000, maxTokens: 10 } })).complete(REQUEST, controller.signal);
@@ -92,7 +73,7 @@ describe('the local text model against the local provider it replaces', () => {
 
   it('does not follow a redirect and reports why, without the target', async () => {
     const reported: unknown[] = [];
-    const answer = await run('new', (response) => {
+    const answer = await run((response) => {
       response.writeHead(307, { location: 'http://127.0.0.1:9/elsewhere?secret=1' });
       response.end();
     }).then((outcome) => outcome.answer);
@@ -106,7 +87,7 @@ describe('the local text model against the local provider it replaces', () => {
   });
 
   it('writes no text of the request or the reply to a report', async () => {
-    const { reported } = await run('new', json(200, { unexpected: 'REPLY-TEXT' }));
+    const { reported } = await run(json(200, { unexpected: 'REPLY-TEXT' }));
     expect(JSON.stringify(reported)).not.toMatch(/REPLY-TEXT|THE-VALUES|FIXED-INSTRUCTIONS/);
   });
 });

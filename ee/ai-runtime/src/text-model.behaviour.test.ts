@@ -6,9 +6,12 @@ import { join } from 'node:path';
 import { INVALID_SPAN_CONTEXT, trace } from '@opentelemetry/api';
 import { AI_DEFAULTS } from '@neburyx/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createAnthropicProvider, type ProviderFailure } from './anthropic.js';
+import type { ProviderFailure } from '@neburyx-kit/llm-providers';
+import { createTextModel, type TextModelOptions } from './text-model.js';
 import { configureProvider, type ProviderConfiguration } from './provider-configuration.js';
-import type { ModelAnswer, ModelRequest } from './reply-contract.js';
+import { productProviderOf, type ModelAnswer, type ModelProvider, type ModelRequest } from './reply-contract.js';
+
+const createAnthropicProvider = (options: TextModelOptions): ModelProvider => productProviderOf(createTextModel(options));
 
 const KEY = 'test-key-1234567890';
 const REQUEST: ModelRequest = { promptId: 'test.prompt', version: 1, instructions: 'Summarise the view in two sentences.', values: 'a synthetic view of two people' };

@@ -31,7 +31,15 @@ export function createTextModel(options: TextModelOptions): TextModel {
   return {
     async complete(request: LibraryRequest, signal: AbortSignal): Promise<LibraryAnswer> {
       const key = await readProviderKey(configuration, options.env);
-      if (key === undefined) return { status: 'failed', code: 'rejected', usage: { state: 'unknown' }, prompt: promptRecordOf(request) };
+      if (key === undefined) {
+        // the report holds the code only, as for any failure before a reply: whatever the callback does or throws, the answer is unchanged
+        try {
+          options.onFailure?.({ code: 'rejected' });
+        } catch {
+          // a report that cannot be made never changes the answer
+        }
+        return { status: 'failed', code: 'rejected', usage: { state: 'unknown' }, prompt: promptRecordOf(request) };
+      }
       const answer = await build(key).complete(request, signal);
       // a reply that names the model with the credential is recorded under the configured model instead
       return answer.status === 'ok' && answer.model.includes(key) ? { ...answer, model: configuration.model } : answer;

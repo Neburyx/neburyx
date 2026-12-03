@@ -3,10 +3,10 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import type { AuditEvent, AuditSink } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createAnthropicProvider } from './anthropic.js';
 import { createAuditedModelCall, type AuditedCallContext } from './audited.js';
 import { configureProvider, type ProviderConfiguration } from './provider-configuration.js';
-import type { ModelRequest } from './reply-contract.js';
+import { productProviderOf, type ModelRequest } from './reply-contract.js';
+import { createTextModel } from './text-model.js';
 import { CONFORMANCE_CASES, type ConformanceScenario } from './testing/conformance.js';
 
 const KEY = 'conformance-key-1234567890';
@@ -85,7 +85,7 @@ describe('the conformance suite on the Anthropic provider, over a stub server', 
       const configuration = await configurationWith();
       bodies = [];
       await conformanceCase.run({
-        provider: createAnthropicProvider({ configuration, env: { NEBURYX_ASK_API_KEY: KEY }, baseUrl }),
+        provider: productProviderOf(createTextModel({ configuration, env: { NEBURYX_ASK_API_KEY: KEY }, baseUrl })),
         arrange: (scenario) => {
           next = SCENARIOS[scenario];
         },
@@ -104,7 +104,7 @@ function recordingSink(): { readonly sink: AuditSink; readonly events: AuditEven
 
 async function audited(configuration: ProviderConfiguration) {
   const recorded = recordingSink();
-  const call = createAuditedModelCall({ provider: createAnthropicProvider({ configuration, env: { NEBURYX_ASK_API_KEY: KEY }, baseUrl }), configuration, sink: recorded.sink });
+  const call = createAuditedModelCall({ provider: productProviderOf(createTextModel({ configuration, env: { NEBURYX_ASK_API_KEY: KEY }, baseUrl })), configuration, sink: recorded.sink });
   return { call, ...recorded };
 }
 

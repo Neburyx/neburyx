@@ -161,28 +161,15 @@ describe('the sources of the package', () => {
     expect(productionFiles).toContain(join('testing', 'fixture.ts'));
   });
 
-  it.each(productionFiles.filter((file) => file !== SDK_FILE && file !== LOCAL_FILE && file !== STUB_FILE))('%s imports no provider SDK and no network module', (file) => {
+  it.each(productionFiles.filter((file) => file !== STUB_FILE))('%s imports no provider SDK and no network module', (file) => {
     const text = readFileSync(join(sourceFolder, file), 'utf8');
     for (const pattern of FORBIDDEN) expect(text, `${file} matches ${pattern}`).not.toMatch(pattern);
   });
 
-  it('lets only the provider file import the client library, and no other network module', () => {
-    const text = readFileSync(join(sourceFolder, SDK_FILE), 'utf8');
-    for (const pattern of FORBIDDEN.slice(1)) expect(text, `${SDK_FILE} matches ${pattern}`).not.toMatch(pattern);
-    expect([...text.matchAll(/from '(@anthropic-ai\/[^']+)'/g)].map((match) => match[1])).toEqual(['@anthropic-ai/sdk']);
-  });
-
-  it('lets only the local provider file call the platform fetch, with no client library and no network module', () => {
-    const text = readFileSync(join(sourceFolder, LOCAL_FILE), 'utf8');
-    for (const pattern of FORBIDDEN.filter((candidate) => !candidate.source.includes('fetch'))) expect(text, `${LOCAL_FILE} matches ${pattern}`).not.toMatch(pattern);
-    expect(text).toMatch(/\bfetch\(/);
-  });
-
-  it('lists no network package and only one pinned client library as a dependency', () => {
+  it('lists no network package and no client library of a provider: the libraries it depends on make the calls', () => {
     const manifest = readFileSync(join(sourceFolder, '..', 'package.json'), 'utf8');
-    for (const pattern of [/undici/, /"openai"/, /langchain/i]) expect(manifest).not.toMatch(pattern);
+    for (const pattern of [/undici/, /"openai"/, /langchain/i, /@anthropic-ai\//]) expect(manifest).not.toMatch(pattern);
     const { dependencies } = JSON.parse(manifest) as { dependencies: Record<string, string> };
-    expect(Object.keys(dependencies).filter((name) => name.startsWith('@anthropic-ai/'))).toEqual(['@anthropic-ai/sdk']);
-    expect(dependencies['@anthropic-ai/sdk']).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(Object.keys(dependencies).filter((name) => name.startsWith('@neburyx-kit/')).sort()).toEqual(['@neburyx-kit/contracts', '@neburyx-kit/llm-providers', '@neburyx-kit/llm-runtime']);
   });
 });

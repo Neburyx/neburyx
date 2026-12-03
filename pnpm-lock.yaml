@@ -252,9 +252,6 @@ importers:
 
   ee/ai-runtime:
     dependencies:
-      '@anthropic-ai/sdk':
-        specifier: 1.8.0
-        version: 1.8.0(zod@4.6.7)
       '@neburyx-kit/contracts':
         specifier: file:../../vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz
         version: file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)

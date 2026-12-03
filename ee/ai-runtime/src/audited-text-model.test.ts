@@ -3,12 +3,11 @@ import type { AuditEvent, AuditSink } from '@neburyx/contracts';
 import { json, message, startLocalStub, type LocalStub, type StubReply } from '@neburyx-kit/llm-providers/testing';
 import { promptRecordOf, type ModelAnswer as LibraryAnswer, type TextModel } from '@neburyx-kit/llm-runtime';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createAnthropicProvider } from './anthropic.js';
 import { createProductAuditAdapter } from './audit-adapter.js';
 import { AuditUnavailableError, createAuditedModelCall, type AuditedCallContext } from './audited.js';
 import { createAuditedTextModel } from './audited-text-model.js';
 import type { ProviderConfiguration } from './provider-configuration.js';
-import type { ModelAnswer } from './reply-contract.js';
+import { productProviderOf, type ModelAnswer } from './reply-contract.js';
 import { createTextModel } from './text-model.js';
 
 const KEY = ['synthetic', 'credential', '9999'].join('-');
@@ -48,7 +47,7 @@ function pair(configuration: ProviderConfiguration, overrides: { sink?: AuditSin
   const old = memory();
   const adapter = createProductAuditAdapter({ sink: overrides.sink ?? fresh.sink });
   const modern = createAuditedTextModel({ model: createTextModel({ configuration, env: ENV, baseUrl: stub.baseUrl }), modelRef: configuration.model, adapter });
-  const previous = createAuditedModelCall({ provider: createAnthropicProvider({ configuration, env: ENV, baseUrl: stub.baseUrl }), configuration, sink: old.sink });
+  const previous = createAuditedModelCall({ provider: productProviderOf(createTextModel({ configuration, env: ENV, baseUrl: stub.baseUrl })), configuration, sink: old.sink });
   return { modern, previous, fresh, old };
 }
 

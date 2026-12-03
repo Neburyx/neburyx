@@ -1,5 +1,5 @@
 import type { ExtensionLogger } from '@neburyx/contracts';
-import type { ProviderFailure } from './anthropic.js';
+import type { ProviderFailure } from '@neburyx-kit/llm-providers';
 
 const PROVIDER_FAILURE_EVENT = 'ai.provider_failure';
 

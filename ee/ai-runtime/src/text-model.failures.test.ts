@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { json, message, startLocalStub, startPlainStub, type LocalStub, type StubReply, type StubServer } from '@neburyx-kit/llm-providers/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createAnthropicProvider, type ProviderFailure } from './anthropic.js';
+import type { ProviderFailure } from '@neburyx-kit/llm-providers';
 import type { ProviderConfiguration } from './provider-configuration.js';
 import { createTextModel } from './text-model.js';
 
@@ -52,19 +52,15 @@ const CASES: Readonly<Record<string, Case>> = {
   'a refusal': { reply: json(200, message({ stop_reason: 'refusal', content: [] })), status: 'refused' },
 };
 
-describe('each failure answers the code the old provider gave for the same reply', () => {
+describe('each failure answers the code of the reply, as the provider has always done', () => {
   it.each(Object.entries(CASES))('%s', async (_name, expected) => {
     stub.reply = expected.reply;
     const settings = configuration(400);
-    const oldFailures: ProviderFailure[] = [];
     const newFailures: ProviderFailure[] = [];
-    const old = await createAnthropicProvider({ configuration: settings, env: ENV, baseUrl: stub.baseUrl, onFailure: (failure) => void oldFailures.push(failure) }).complete(REQUEST, SIGNAL);
     const answer = await createTextModel({ configuration: settings, env: ENV, baseUrl: stub.baseUrl, onFailure: (failure) => void newFailures.push(failure) }).complete(REQUEST, SIGNAL);
     expect(answer.status).toBe(expected.status);
     if (expected.code !== undefined) expect(answer).toMatchObject({ code: expected.code });
-    expect(answer.status).toBe(old.status);
-    expect(answer.prompt).toEqual(old.prompt);
-    expect(newFailures).toEqual(oldFailures);
+    expect(answer.prompt).toEqual({ id: 'test.prompt', version: 1, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(newFailures.length).toBe(expected.status === 'failed' ? 1 : 0);
     for (const failure of newFailures) expect(Object.keys(failure).every((key) => ['code', 'status', 'errorType'].includes(key))).toBe(true);
   });
@@ -87,13 +83,10 @@ describe('the attempts and the one deadline', () => {
   it.each([
     [0, 1],
     [2, 3],
-  ])('with %i repeats sends exactly %i attempts for a repeatable retryable reply, as the old provider does', async (retries, attempts) => {
+  ])('with %i repeats sends exactly %i attempts for a repeatable retryable reply, as the provider has always done', async (retries, attempts) => {
     stub.reply = retryNow(500);
     const answer = await createTextModel({ configuration: configuration(20_000, retries), env: ENV, baseUrl: stub.baseUrl }).complete(REQUEST, SIGNAL);
     expect(answer).toMatchObject({ status: 'failed', code: 'provider-error' });
-    expect(stub.bodies).toHaveLength(attempts);
-    stub.bodies.length = 0;
-    await createAnthropicProvider({ configuration: configuration(20_000, retries), env: ENV, baseUrl: stub.baseUrl }).complete(REQUEST, SIGNAL);
     expect(stub.bodies).toHaveLength(attempts);
   });
 
@@ -109,7 +102,7 @@ describe('the attempts and the one deadline', () => {
     expect(Date.now() - started).toBeLessThan(3000);
   });
 
-  it('ends a call whose caller aborts it as a timeout, as the old provider does', async () => {
+  it('ends a call whose caller aborts it as a timeout, as the provider has always done', async () => {
     stub.reply = (response) => void held.push(response);
     const abort = new AbortController();
     const pending = createTextModel({ configuration: configuration(20_000), env: ENV, baseUrl: stub.baseUrl }).complete(REQUEST, abort.signal);
