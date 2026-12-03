@@ -310,6 +310,19 @@ describe('a call whose audit cannot be written', () => {
   });
 });
 
+describe('the identities the product makes, which the audit event carries', () => {
+  it.each([
+    ['a user id as the store makes it (a version 7 UUID), a trace as the API makes it, and the actions of Ask and the assistant', { actorId: '0192f000-1234-7abc-8def-0123456789ab', traceId: 'tr-4f0c2d2e-5b1a-4c6e-9a77-0d1e2f3a4b5c', action: 'assistant.overview' }],
+    ['the system actor', { actorId: '00000000-0000-4000-8000-000000000000', traceId: 'tr-4f0c2d2e-5b1a-4c6e-9a77-0d1e2f3a4b5c', action: 'ask.classify' }],
+    ['an evaluation actor', { actorId: 'summary-eval', traceId: 'summary-eval', action: 'ai.case-summary' }],
+  ])('records the call for %s', async (_name, over) => {
+    const { audited, events } = rig();
+    await audited.call(REQUEST, { ...CONTEXT, ...over }, SIGNAL);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ actorId: over.actorId, traceId: over.traceId, action: over.action });
+  });
+});
+
 describe('an identity the audit event cannot carry', () => {
   it.each([
     ['an action with spaces', { action: 'AI case summary' }],

@@ -147,6 +147,7 @@ describe('an identity the audit event cannot carry', () => {
   it.each([
     ['an action with spaces', { action: 'AI case summary' }],
     ['a trace with a space', { traceId: 'trace 1' }],
+    ['an actor with a space', { actorId: 'person 1' }],
   ])('refuses a call with %s before any request is sent, and stores no event', async (_name, over) => {
     stub.reply = json(200, message());
     const recorded = memory();
