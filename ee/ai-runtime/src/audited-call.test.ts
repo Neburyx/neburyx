@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { AuditEvent, AuditSink } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { AuditUnavailableError, createAuditedModelCall, type AuditedCallContext } from './audited.js';
+import { AuditUnavailableError, type AuditedCallContext } from './audited-contract.js';
+import { createAuditedModelCall } from './audited-text-model.js';
 import { promptRecordOf, type ModelProvider, type ModelRequest, type TokenUsage } from './reply-contract.js';
 import { CONFORMANCE_CASES, type ConformanceRig } from './testing/conformance.js';
 import { createFixtureProvider, replyKey, type FixtureReply } from './testing/fixture.js';
@@ -212,9 +213,10 @@ describe('a refused, failed or thrown call', () => {
       expect(await eventFor(usage)).toMatchObject({ result: 'failed', detail: { ai: { tokensIn: 'unknown', tokensOut: 'unknown' } } });
     });
 
-    it('records unknown for a count that is not a whole non-negative number, and keeps the other', async () => {
-      expect(await eventFor({ kind: 'known', inputTokens: -1, outputTokens: 2 })).toMatchObject({ detail: { ai: { tokensIn: 'unknown', tokensOut: 2 } } });
-      expect(await eventFor({ kind: 'known', inputTokens: 3, outputTokens: 1.5 })).toMatchObject({ detail: { ai: { tokensIn: 3, tokensOut: 'unknown' } } });
+    it('records unknown for all four counts when one primary count is not a whole non-negative number (the model runtime reads a usage with an invalid count as not stated)', async () => {
+      const all = { tokensIn: 'unknown', tokensOut: 'unknown', cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' };
+      expect(await eventFor({ kind: 'known', inputTokens: -1, outputTokens: 2 })).toMatchObject({ detail: { ai: all } });
+      expect(await eventFor({ kind: 'known', inputTokens: 3, outputTokens: 1.5 })).toMatchObject({ detail: { ai: all } });
     });
   });
 

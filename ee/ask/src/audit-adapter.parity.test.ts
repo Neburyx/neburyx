@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createAuditedModelCall as createLegacyCall, createProductAuditAdapter, isAuditUnavailable, promptRecordOf as legacyPromptRecordOf, type AuditedCallContext, type ModelAnswer as LegacyAnswer, type ModelProvider, type ProductAuditScope } from '@neburyx/ee-ai-runtime';
+import { createProductAuditAdapter, isAuditUnavailable, type AuditedCallContext, type ProductAuditScope } from '@neburyx/ee-ai-runtime';
 import { createAuditSink, type AuditPool } from '@neburyx/ee-audit';
 import type { AuditSinkContext } from '@neburyx/contracts';
 import { createAuditedModelCall as createLibraryCall, promptRecordOf as libraryPromptRecordOf, type ModelAnswer as LibraryAnswer, type TextModel } from '@neburyx-kit/llm-runtime';
@@ -23,48 +23,43 @@ function recordingStore(failure?: Error) {
 
 const SHA = createHash('sha256').update(REQUEST.instructions, 'utf8').digest('hex');
 
+const UNKNOWN_COUNTS = { tokensIn: 'unknown', tokensOut: 'unknown', cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' };
+
 interface Scenario {
   readonly name: string;
-  readonly legacy: (prompt: LegacyAnswer['prompt']) => LegacyAnswer | Error;
+  /** The row the ai detail holds: the model, the result and the counts the contract states for the scenario. */
+  readonly row: { readonly result: string; readonly modelRef: string; readonly counts: Record<string, unknown> };
   readonly library: (prompt: LibraryAnswer['prompt']) => LibraryAnswer | Error;
 }
 
 const SCENARIOS: readonly [Scenario, ...Scenario[]] = [
   {
     name: 'an answered call with cache counts',
-    legacy: (prompt) => ({ status: 'ok', text: 'ANSWER-MARKER a plan', usage: { kind: 'known', inputTokens: 12, outputTokens: 34, cacheReadTokens: 5, cacheWriteTokens: 0 }, model: 'answering-model', prompt }),
+    row: { result: 'success', modelRef: 'answering-model', counts: { tokensIn: 12, tokensOut: 34, cacheReadTokens: 5, cacheWriteTokens: 0 } },
     library: (prompt) => ({ status: 'ok', text: 'ANSWER-MARKER a plan', usage: { state: 'known', inputTokens: 12, outputTokens: 34, cacheReadTokens: 5, cacheWriteTokens: 0 }, model: 'answering-model', prompt }),
   },
   {
     name: 'an answered call with no cache counts',
-    legacy: (prompt) => ({ status: 'ok', text: 'a plan', usage: { kind: 'known', inputTokens: 1, outputTokens: 2 }, model: 'answering-model', prompt }),
+    row: { result: 'success', modelRef: 'answering-model', counts: { tokensIn: 1, tokensOut: 2, cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' } },
     library: (prompt) => ({ status: 'ok', text: 'a plan', usage: { state: 'known', inputTokens: 1, outputTokens: 2 }, model: 'answering-model', prompt }),
   },
   {
     name: 'a refusal',
-    legacy: (prompt) => ({ status: 'refused', usage: { kind: 'known', inputTokens: 7, outputTokens: 8 }, prompt }),
+    row: { result: 'refused', modelRef: MODEL, counts: { tokensIn: 7, tokensOut: 8, cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' } },
     library: (prompt) => ({ status: 'refused', usage: { state: 'known', inputTokens: 7, outputTokens: 8 }, prompt }),
   },
   {
     name: 'a failed answer with a known usage',
-    legacy: (prompt) => ({ status: 'failed', code: 'rate-limited', usage: { kind: 'known', inputTokens: 3, outputTokens: 0 }, prompt }),
+    row: { result: 'failed', modelRef: MODEL, counts: { tokensIn: 3, tokensOut: 0, cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' } },
     library: (prompt) => ({ status: 'failed', code: 'rate-limited', usage: { state: 'known', inputTokens: 3, outputTokens: 0 }, prompt }),
   },
   {
     name: 'a failed answer with no usage',
-    legacy: (prompt) => ({ status: 'failed', code: 'timeout', prompt }),
+    row: { result: 'failed', modelRef: MODEL, counts: UNKNOWN_COUNTS },
     library: (prompt) => ({ status: 'failed', code: 'timeout', prompt }),
   },
-  { name: 'a model that throws', legacy: () => new Error('provider down MESSAGE-MARKER'), library: () => new Error('provider down MESSAGE-MARKER') },
+  { name: 'a model that throws', row: { result: 'failed', modelRef: MODEL, counts: UNKNOWN_COUNTS }, library: () => new Error('provider down MESSAGE-MARKER') },
 ];
-
-async function throughLegacy(scenario: Scenario) {
-  const store = recordingStore();
-  const provider: ModelProvider = { complete: (request) => { const answer = scenario.legacy(legacyPromptRecordOf(request)); return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer); } };
-  const audited = createLegacyCall({ provider, configuration: { model: MODEL }, sink: store.mounted.sink });
-  const outcome = await audited.call(REQUEST, CONTEXT, SIGNAL).then((answer) => ({ answer }), (error: unknown) => ({ error }));
-  return { inserts: store.inserts, outcome };
-}
 
 async function throughLibrary(scenario: Scenario, options: { failure?: Error; scope?: ProductAuditScope } = {}) {
   const store = recordingStore(options.failure);
@@ -79,12 +74,16 @@ async function throughLibrary(scenario: Scenario, options: { failure?: Error; sc
 afterEach(() => vi.restoreAllMocks());
 
 describe('a model call recorded through the library wrapper and the adapter', () => {
-  it.each(SCENARIOS)('inserts the same row values as the legacy recorder for $name', async (scenario) => {
-    const legacy = await throughLegacy(scenario);
+  it.each(SCENARIOS)('inserts the row values the contract states for $name', async (scenario) => {
     const library = await throughLibrary(scenario);
     expect(library.inserts).toHaveLength(1);
-    expect(library.inserts).toEqual(legacy.inserts);
-    expect('error' in library.outcome).toBe('error' in legacy.outcome);
+    const [, actorId, role, action, result, sourceId, investigationId, , , traceId, detail] = library.inserts[0] ?? [];
+    expect([actorId, role, action, result, sourceId, investigationId, traceId]).toEqual([CONTEXT.actorId, 'investigator', 'test.call', scenario.row.result, 'source-1', 'inv-1', 'tr-1']);
+    expect(JSON.parse(String(detail))).toEqual({
+      ai: { modelRef: scenario.row.modelRef, promptId: 'test.prompt', promptVersion: '4', promptSha256: SHA, runId: RUN_ID, patternCatalog: CATALOG, ...scenario.row.counts },
+    });
+    // a call that throws is rethrown, every other call returns its answer
+    expect('error' in library.outcome).toBe(scenario.name === 'a model that throws');
   });
 
   it('inserts the actor, role, action, result, source, investigation, trace and an ai detail with exactly the expected members, and null resource columns', async () => {
@@ -96,7 +95,7 @@ describe('a model call recorded through the library wrapper and the adapter', ()
     });
   });
 
-  it('adds the pattern catalog of the scope to the ai detail, as the legacy recorder does', async () => {
+  it('adds the pattern catalog of the scope to the ai detail', async () => {
     const { inserts } = await throughLibrary(SCENARIOS[0]);
     expect(JSON.parse(String(inserts[0]?.[10]))).toMatchObject({ ai: { patternCatalog: CATALOG } });
   });

@@ -4,7 +4,7 @@ import type { AuditEvent as NeutralAuditEvent, ModelCallRecord } from '@neburyx-
 import { AuditUnavailableError as LibraryAuditUnavailableError } from '@neburyx-kit/llm-runtime';
 import { describe, expect, it } from 'vitest';
 import { AuditDetailRefusedError, createProductAuditAdapter, isAuditUnavailable, productEventOf, type ProductAuditScope } from './audit-adapter.js';
-import { AuditUnavailableError } from './audited.js';
+import { AuditUnavailableError } from './audited-contract.js';
 
 const SHA = 'a'.repeat(64);
 const RUN_ID = '01939999-0000-7000-8000-0000000000cc';

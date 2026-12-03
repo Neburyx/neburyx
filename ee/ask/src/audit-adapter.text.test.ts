@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { AuditUnavailableError as LegacyAuditUnavailableError, createProductAuditAdapter, isAuditUnavailable, type ProductAuditScope } from '@neburyx/ee-ai-runtime';
+import { AuditUnavailableError as ProductAuditUnavailableError, createProductAuditAdapter, isAuditUnavailable, type ProductAuditScope } from '@neburyx/ee-ai-runtime';
 import type { AuditEvent, AuditSink } from '@neburyx/contracts';
 import { AuditUnavailableError, createAuditedModelCall, promptRecordOf, type ModelRequest, type TextModel, type TokenUsage } from '@neburyx-kit/llm-runtime';
 import { CONFORMANCE_CASES, createFixtureModel, replyKey, type ConformanceRig, type FixtureReply } from '@neburyx-kit/llm-runtime/testing';
@@ -273,7 +273,7 @@ describe('an answer or a call the audit cannot hold', () => {
     } catch (error) {
       outcome = error;
     }
-    expect(outcome).toBeInstanceOf(LegacyAuditUnavailableError);
+    expect(outcome).toBeInstanceOf(ProductAuditUnavailableError);
     expect(fixture.calls).toEqual([]);
     expect(events).toEqual([]);
   });

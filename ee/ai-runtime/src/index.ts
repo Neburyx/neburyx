@@ -2,7 +2,8 @@ import './tracing-guard-load.js';
 export type { ProviderFailure } from '@neburyx-kit/llm-providers';
 export { readProviderKey } from './provider-key.js';
 export { LocalProviderSettingError, createLocalTextModel, type LocalProviderOptions, type LocalTextModelOptions } from './local-text-model.js';
-export { AuditUnavailableError, createAuditedModelCall, createCallRecorder, type AuditedCallContext, type AuditedModelCall, type CallOutcome, type CallRecorder } from './audited.js';
+export { AuditUnavailableError, type AuditedCallContext, type AuditedModelCall } from './audited-contract.js';
+export { createCallRecorder, type CallOutcome, type CallRecorder } from './call-recorder.js';
 export { AuditDetailRefusedError, createProductAuditAdapter, isAuditUnavailable, productEventOf, type ProductAuditAdapter, type ProductAuditScope, type ProductCallAudit } from './audit-adapter.js';
 export { createFailureReporter } from './failure-line.js';
 export { DEFAULT_ASK_MODEL, configureProvider, given, integerChoice, type Env, type ProviderConfiguration } from './provider-configuration.js';
@@ -18,5 +19,5 @@ export { DEFAULT_OFFLOAD_THRESHOLD_MS, createCheckRunner, createInlineCheckRunne
 export { AI_FEATURES, featureSwitches, type AiFeature, type AiFeatureSwitches } from './feature-switches.js';
 export { createTextModel, type TextModelOptions } from './text-model.js';
 export { libraryAnswerOf, libraryModelOf, libraryUsageOf, productAnswerOf, productProviderOf, productUsageOf } from './reply-contract.js';
-export { createAuditedTextModel, type AuditedTextModelOptions } from './audited-text-model.js';
+export { createAuditedModelCall, createAuditedTextModel, type AuditedTextModelOptions } from './audited-text-model.js';
 export { TRACING_OPT_IN_VARIABLE, applyTracingSetting, clearTracingVariables, readTracingOptIn, resetTracingGuardForTest, tracingNotice, type TracingOutcome } from './tracing-guard.js';

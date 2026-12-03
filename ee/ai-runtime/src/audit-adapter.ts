@@ -1,6 +1,6 @@
 import { aiAuditDetailSchema, isTokenCount, parseAiAuditDetail, tokenCount, type AiAuditDetail, type AuditEvent, type AuditResult, type AuditSink } from '@neburyx/contracts';
 import type { AuditEvent as NeutralAuditEvent, AuditSink as NeutralAuditSink } from '@neburyx-kit/contracts';
-import { AuditUnavailableError } from './audited.js';
+import { AuditUnavailableError } from './audited-contract.js';
 
 export interface ProductAuditScope {
   readonly actorRole: AuditEvent['actorRole'];

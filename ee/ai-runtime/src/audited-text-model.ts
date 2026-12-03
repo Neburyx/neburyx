@@ -1,9 +1,9 @@
 import './tracing-guard-load.js';
 import { randomUUID } from 'node:crypto';
 import { AuditUnavailableError as LibraryAuditUnavailableError, createAuditedModelCall as createLibraryAuditedModelCall, type TextModel } from '@neburyx-kit/llm-runtime';
-import { isAuditUnavailable, type ProductAuditAdapter } from './audit-adapter.js';
-import { AuditUnavailableError, type AuditedCallContext, type AuditedModelCall } from './audited.js';
-import { productAnswerOf } from './reply-contract.js';
+import { createProductAuditAdapter, isAuditUnavailable, type ProductAuditAdapter } from './audit-adapter.js';
+import { AuditUnavailableError, type AuditedCallContext, type AuditedModelCall, type AuditedModelOptions } from './audited-contract.js';
+import { libraryModelOf, productAnswerOf } from './reply-contract.js';
 
 export interface AuditedTextModelOptions {
   readonly model: TextModel;
@@ -57,4 +57,12 @@ export function createAuditedTextModel(options: AuditedTextModelOptions): Audite
   }
 
   return { modelRef: options.modelRef, call, asProvider: (context) => ({ complete: (request, signal) => call(request, context, signal) }) };
+}
+
+/**
+ * The audited call over a provider of the product and its audit sink: the model runtime's call over the product's audit adapter, for the callers that hold a provider, the configuration it was made from and the sink.
+ * The provider's answer is carried to the runtime and back with its members kept.
+ */
+export function createAuditedModelCall(options: AuditedModelOptions): AuditedModelCall {
+  return createAuditedTextModel({ model: libraryModelOf(options.provider), modelRef: options.configuration.model, adapter: createProductAuditAdapter({ sink: options.sink }) });
 }

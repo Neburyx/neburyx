@@ -120,7 +120,7 @@ describe('a replaced file in the extension and in the audited call', () => {
     };
     const events: unknown[] = [];
     const call = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async (event) => void events.push(event) } });
-    await call.call({ promptId: 'case-summary', version: 1, instructions: instructions?.text ?? '', values: 'v' }, { action: 'AI case summary', actorId: 'a', actorRole: 'investigator', traceId: 't' }, new AbortController().signal);
+    await call.call({ promptId: 'case-summary', version: 1, instructions: instructions?.text ?? '', values: 'v' }, { action: 'ai.case-summary', actorId: 'a', actorRole: 'investigator', traceId: 't' }, new AbortController().signal);
     return { received, recorded: JSON.stringify(events), held: instructions?.sha256 };
   }
 

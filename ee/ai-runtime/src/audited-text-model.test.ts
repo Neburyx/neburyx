@@ -4,10 +4,10 @@ import { json, message, startLocalStub, type LocalStub, type StubReply } from '@
 import { promptRecordOf, type ModelAnswer as LibraryAnswer, type TextModel } from '@neburyx-kit/llm-runtime';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createProductAuditAdapter } from './audit-adapter.js';
-import { AuditUnavailableError, createAuditedModelCall, type AuditedCallContext } from './audited.js';
+import { AuditUnavailableError, type AuditedCallContext } from './audited-contract.js';
 import { createAuditedTextModel } from './audited-text-model.js';
 import type { ProviderConfiguration } from './provider-configuration.js';
-import { productProviderOf, type ModelAnswer } from './reply-contract.js';
+import type { ModelAnswer } from './reply-contract.js';
 import { createTextModel } from './text-model.js';
 
 const KEY = ['synthetic', 'credential', '9999'].join('-');
@@ -41,38 +41,38 @@ const memory = (write: (event: AuditEvent) => Promise<void> = async () => undefi
   return { events, sink };
 };
 
-/** The new audited text call and the old one, over the same stub, each with its own memory sink. */
+/** The audited text call over the Anthropic text model and the stub, with its own memory sink. */
 function pair(configuration: ProviderConfiguration, overrides: { sink?: AuditSink } = {}) {
   const fresh = memory();
-  const old = memory();
   const adapter = createProductAuditAdapter({ sink: overrides.sink ?? fresh.sink });
   const modern = createAuditedTextModel({ model: createTextModel({ configuration, env: ENV, baseUrl: stub.baseUrl }), modelRef: configuration.model, adapter });
-  const previous = createAuditedModelCall({ provider: productProviderOf(createTextModel({ configuration, env: ENV, baseUrl: stub.baseUrl })), configuration, sink: old.sink });
-  return { modern, previous, fresh, old };
+  return { modern, fresh };
 }
 
-describe('one product event for each call, equal to the one the old audited call stores', () => {
-  const CASES: readonly [string, StubReply][] = [
-    ['a success', json(200, message({ usage: { input_tokens: 12, output_tokens: 34, cache_read_input_tokens: 5 } }))],
-    ['a success with no usage', json(200, message({ usage: undefined }))],
-    ['a refusal', json(200, message({ stop_reason: 'refusal', content: [] }))],
-    ['a 500', error(500, 'api_error')],
-    ['a 401', error(401, 'authentication_error')],
-    ['a 429', error(429, 'rate_limit_error')],
-    ['a bad reply', json(200, { unexpected: true })],
-    ['a reply cut at the token limit', json(200, message({ stop_reason: 'max_tokens' }))],
-    ['a call that times out', (response) => void held.push(response)],
+describe('one product event for each call, with the values the contract holds', () => {
+  const ZERO = { tokensIn: 'unknown', tokensOut: 'unknown' } as const;
+  const CASES: readonly [string, StubReply, { readonly status: string; readonly result: string; readonly counts: Record<string, unknown> }][] = [
+    ['a success', json(200, message({ usage: { input_tokens: 12, output_tokens: 34, cache_read_input_tokens: 5 } })), { status: 'ok', result: 'success', counts: { tokensIn: 12, tokensOut: 34, cacheReadTokens: 5 } }],
+    ['a success with no usage', json(200, message({ usage: undefined })), { status: 'ok', result: 'success', counts: ZERO }],
+    ['a refusal', json(200, message({ stop_reason: 'refusal', content: [] })), { status: 'refused', result: 'refused', counts: {} }],
+    ['a 500', error(500, 'api_error'), { status: 'failed', result: 'failed', counts: ZERO }],
+    ['a 401', error(401, 'authentication_error'), { status: 'failed', result: 'failed', counts: ZERO }],
+    ['a 429', error(429, 'rate_limit_error'), { status: 'failed', result: 'failed', counts: ZERO }],
+    ['a bad reply', json(200, { unexpected: true }), { status: 'failed', result: 'failed', counts: ZERO }],
+    ['a reply cut at the token limit', json(200, message({ stop_reason: 'max_tokens' })), { status: 'failed', result: 'failed', counts: {} }],
+    ['a call that times out', (response) => void held.push(response), { status: 'failed', result: 'failed', counts: ZERO }],
   ];
 
-  it.each(CASES)('for %s', async (_name, reply) => {
+  it.each(CASES)('for %s', async (_name, reply, expected) => {
     stub.reply = reply;
-    const { modern, previous, fresh, old } = pair(settings());
-    const signal = new AbortController().signal;
-    const answer = await modern.call(REQUEST, CONTEXT, signal);
-    const earlier = await previous.call(REQUEST, CONTEXT, signal);
-    expect(answer).toEqual(earlier);
+    const { modern, fresh } = pair(settings());
+    const answer = await modern.call(REQUEST, CONTEXT, new AbortController().signal);
+    expect(answer.status).toBe(expected.status);
     expect(fresh.events).toHaveLength(1);
-    expect(fresh.events).toEqual(old.events);
+    expect(fresh.events[0]).toMatchObject({ actorId: 'actor-1', actorRole: 'investigator', action: 'test.call', result: expected.result, sourceId: 'source-1', investigationId: 'inv-1', traceId: 'trace-1' });
+    expect(fresh.events[0]?.detail?.ai).toMatchObject({ promptId: 'test.prompt', promptVersion: '3', ...expected.counts });
+    // the text path stores no failure detail: the failure code of the product is never part of an event
+    expect(fresh.events[0]?.detail?.ai).not.toHaveProperty('failure');
   });
 
   it('for a call that retries: one event for the logical call', async () => {
@@ -80,12 +80,11 @@ describe('one product event for each call, equal to the one the old audited call
       response.writeHead(500, { 'content-type': 'application/json', 'retry-after-ms': '1' });
       response.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'again' } }));
     };
-    const { modern, previous, fresh, old } = pair(settings(20_000, 2));
+    const { modern, fresh } = pair(settings(20_000, 2));
     await modern.call(REQUEST, CONTEXT, new AbortController().signal);
     expect(stub.bodies).toHaveLength(3);
-    await previous.call(REQUEST, CONTEXT, new AbortController().signal);
     expect(fresh.events).toHaveLength(1);
-    expect(fresh.events).toEqual(old.events);
+    expect(fresh.events[0]).toMatchObject({ result: 'failed' });
   });
 
   it('records the action, role, scope, model and prompt of the call as the contract holds them', async () => {
@@ -122,7 +121,7 @@ describe('the answer callback and the sink', () => {
     expect(JSON.stringify(seen)).not.toContain('"state"');
   });
 
-  it('returns the answer when the sink rejects, as the old call does', async () => {
+  it('returns the answer when the sink rejects', async () => {
     stub.reply = json(200, message());
     const { sink } = memory(() => Promise.reject(new Error('the store is down')));
     const { modern } = pair(settings(), { sink });
@@ -131,7 +130,7 @@ describe('the answer callback and the sink', () => {
 });
 
 describe('a call that cannot be recorded', () => {
-  it('throws the RangeError of the old call, before any request or event, for a prompt id or a version the event cannot hold', async () => {
+  it('throws a RangeError, before any request or event, for a prompt id or a version the event cannot hold', async () => {
     stub.reply = json(200, message());
     const { modern, fresh } = pair(settings());
     await expect(modern.call({ ...REQUEST, promptId: 'a prompt id with spaces' }, CONTEXT, new AbortController().signal)).rejects.toThrow(new RangeError('the prompt id or version cannot be recorded in the audit'));
@@ -180,29 +179,26 @@ describe('a call that fails or is cancelled', () => {
     expect(JSON.stringify(events)).not.toContain('SENTINEL-ERROR-TEXT');
   });
 
-  it('stores for a model that throws after an abort the event the old call stores, and rethrows the original error', async () => {
+  it('stores one failed event for a model that throws after an abort, and rethrows the original error', async () => {
     const abort = new AbortController();
     const original = new Error('aborted by the caller');
     const throwing = { complete: async () => (abort.abort(), Promise.reject(original)) };
     const modern = memory();
-    const previous = memory();
     const call = createAuditedTextModel({ model: throwing, modelRef: 'configured-model', adapter: createProductAuditAdapter({ sink: modern.sink }) });
-    const earlier = createAuditedModelCall({ provider: throwing, configuration: { model: 'configured-model' }, sink: previous.sink });
     await expect(call.call(REQUEST, CONTEXT, abort.signal)).rejects.toBe(original);
-    await expect(earlier.call(REQUEST, CONTEXT, new AbortController().signal)).rejects.toBe(original);
-    expect(modern.events).toEqual(previous.events);
+    expect(modern.events).toHaveLength(1);
+    expect(modern.events[0]).toMatchObject({ result: 'failed' });
+    expect(modern.events[0]?.detail?.ai).toMatchObject({ modelRef: 'configured-model', tokensIn: 'unknown', tokensOut: 'unknown' });
   });
 
-  it('stores for an Anthropic call that the caller aborts, which answers failed with the code timeout, the event the old call stores', async () => {
+  it('stores for an Anthropic call that the caller aborts, which answers failed with the code timeout, one failed event', async () => {
     stub.reply = (response) => void held.push(response);
-    const { modern, previous, fresh, old } = pair(settings(20_000));
+    const { modern, fresh } = pair(settings(20_000));
     const abort = new AbortController();
     setTimeout(() => abort.abort(), 100);
     expect(await modern.call(REQUEST, CONTEXT, abort.signal)).toMatchObject({ status: 'failed', code: 'timeout' });
-    const second = new AbortController();
-    setTimeout(() => second.abort(), 100);
-    await previous.call(REQUEST, CONTEXT, second.signal);
-    expect(fresh.events).toEqual(old.events);
+    expect(fresh.events).toHaveLength(1);
+    expect(fresh.events[0]).toMatchObject({ result: 'failed' });
   });
 });
 
