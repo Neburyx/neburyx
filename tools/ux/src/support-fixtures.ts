@@ -1,4 +1,4 @@
-import { sourceProfileSchema, type DegreePreview, type GraphEdge, type GraphNode, type GraphProperty, type SourceProfile } from '@neburyx/contracts';
+import { COVERAGE_SCOPE, sourceProfileSchema, type Count, type CoverageEntity, type CoverageResponse, type DegreePreview, type DerivedNeighborsResponse, type GraphEdge, type GraphNode, type GraphProperty, type SourceProfile } from '@neburyx/contracts';
 
 /**
  * The named states the table checks start from, made from the served profile so that every name comes from the pack: T1 every property kind with empty, personal, decimal and very
@@ -257,4 +257,37 @@ function withPersonalAmount(profile: SourceProfile, type: string | undefined): S
     ...profile,
     entityTypes: profile.entityTypes.map((entry) => (entry.type === type ? { ...entry, properties: [...entry.properties, key], pii: [...entry.pii, key], filterKinds: { ...entry.filterKinds, [key]: 'number' }, propertyDisplay: { ...entry.propertyDisplay, [key]: { label, unit } } } : entry)),
   };
+}
+
+/**
+ * What the source answers a rule-derived neighbor run of one entity with while a fixture holds: one result for each rule of the profile that starts at the entity's type, with
+ * the fixture's derived relationships of that rule at the entity, the entities at their ends and an exact count, as a run that read every other end does.
+ */
+export function derivedNeighborsOf(fixture: Fixture, ref: { readonly sourceId: string; readonly entityType: string; readonly stableId: string }): DerivedNeighborsResponse {
+  const same = (one: { readonly entityType: string; readonly stableId: string }, other: { readonly entityType: string; readonly stableId: string }): boolean => one.entityType === other.entityType && one.stableId === other.stableId;
+  const results = fixture.profile.derivedRules
+    .filter((rule) => rule.from === ref.entityType)
+    .map((rule) => {
+      const edges = fixture.edges.filter((edge) => edge.semantics === 'derived' && edge.derivation?.ruleId === rule.id && (same(edge.from, ref) || same(edge.to, ref)));
+      const nodes = fixture.nodes.filter((node) => edges.some((edge) => same(edge.from, node.ref) || same(edge.to, node.ref)));
+      return { ruleId: rule.id, ruleVersion: rule.ruleVersion, count: { value: edges.length, quality: 'exact' as const, scope: 'derived:neighbors' }, nodes: [...nodes], edges: [...edges], warnings: [] };
+    });
+  return { ref, results };
+}
+
+/**
+ * What the source answers a coverage call with while a fixture holds, summed as the service sums it: an entity counts only when a preview of it was served (the service reads its
+ * degree cache, which a preview fills), and its remainder is that preview's total less what is loaded. Only one entity with anything left is exact; an entity not previewed
+ * leaves the sum unknown, with the largest exact remainder as a floor.
+ */
+export function coverageOf(fixture: Fixture, entities: readonly CoverageEntity[], previewed: (ref: { readonly entityType: string; readonly stableId: string }) => boolean): CoverageResponse {
+  const unknown: Count = { quality: 'unknown', scope: COVERAGE_SCOPE };
+  const parts = entities.map((entity) => ({ entity, total: previewed(entity.ref) ? previewOf(fixture, entity.ref).total.value : undefined }));
+  const uncounted = parts.filter((part) => part.total === undefined).length;
+  const remainders = parts.flatMap(({ entity, total }) => (total === undefined || entity.loadedQuality === 'unknown' ? [] : [{ value: Math.max(0, total - entity.loadedRelationships), clamped: entity.loadedRelationships > total, exact: entity.loadedQuality === 'exact' }]));
+  const floor = Math.max(0, ...remainders.filter((remainder) => !remainder.clamped && remainder.exact).map((remainder) => remainder.value));
+  if (remainders.length < parts.length) return { notRetrieved: floor > 0 ? { value: floor, quality: 'lowerBound', scope: COVERAGE_SCOPE } : unknown, uncounted };
+  const sum = remainders.reduce((total, remainder) => total + remainder.value, 0);
+  const weakened = remainders.filter((remainder) => remainder.value > 0).length > 1 || remainders.some((remainder) => remainder.clamped || !remainder.exact);
+  return { notRetrieved: { value: sum, quality: weakened ? 'estimated' : 'exact', scope: COVERAGE_SCOPE }, uncounted };
 }

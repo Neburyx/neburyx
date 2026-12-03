@@ -6,9 +6,9 @@ import { createPatterns } from './support-patterns.ts';
 import { previewPattern, runPattern } from './support-pattern-runs.ts';
 import { createSavedPatterns } from './support-saved-patterns.ts';
 import { createServed, type Served } from './support-served.ts';
-import { isFixtureName, makeFixture, previewOf, type Fixture, type FixtureName } from './support-fixtures.ts';
+import { coverageOf, derivedNeighborsOf, isFixtureName, makeFixture, previewOf, type Fixture, type FixtureName } from './support-fixtures.ts';
 import { tableFileOf } from './support-table-export.ts';
-import { degreePreviewRequestSchema, exportRequestSchema, sourceProfileSchema, IDEMPOTENCY_KEY_PATTERN, deleteViewRequestSchema, restoreInvestigationRequestSchema, DEFAULT_INVESTIGATION_LIST_LIMIT, DEFAULT_VIEW_PAGE, MAX_INVESTIGATION_LIST_LIMIT, MAX_VIEW_PAGE, viewListQuerySchema, parseEdgeRefSegment, renameRequestSchema, renameViewRequestSchema, saveViewRequestSchema, statusChangeRequestSchema, investigationListCountsSchema, nodeSchema, investigationListQuerySchema, type Investigation, type LastTest, openInvestigationRequestSchema, SEARCH_GROUP_CAP, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, type SourceSummary, sourceSummaryFieldsSchema, sourceSummarySchema, type SourceTestReport, type EdgeReadRef, valueOfPathSegment } from '@neburyx/contracts';
+import { coverageRequestSchema, degreePreviewRequestSchema, derivedNeighborsRequestSchema, exportRequestSchema, sourceProfileSchema, IDEMPOTENCY_KEY_PATTERN, deleteViewRequestSchema, restoreInvestigationRequestSchema, DEFAULT_INVESTIGATION_LIST_LIMIT, DEFAULT_VIEW_PAGE, MAX_INVESTIGATION_LIST_LIMIT, MAX_VIEW_PAGE, viewListQuerySchema, parseEdgeRefSegment, renameRequestSchema, renameViewRequestSchema, saveViewRequestSchema, statusChangeRequestSchema, investigationListCountsSchema, nodeSchema, investigationListQuerySchema, type Investigation, type LastTest, openInvestigationRequestSchema, SEARCH_GROUP_CAP, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, type SourceSummary, sourceSummaryFieldsSchema, sourceSummarySchema, type SourceTestReport, type EdgeReadRef, valueOfPathSegment } from '@neburyx/contracts';
 
 interface SupportProfile {
   readonly sourceId: string;
@@ -326,9 +326,20 @@ function countsOf(stored: StoredInvestigation): { nodeCount: number; edgeCount: 
 /** The named fixture each source answers from, set by `POST /__support/fixture` and put back by `POST /__support/reset`: while one holds, its entities and relationships are read from it and, for T6, its profile is served. */
 function createFixtureState() {
   const active = new Map<string, { readonly name: FixtureName; readonly maskedByPolicy: boolean; readonly personalAmount: boolean }>();
+  // the previews served while the fixture holds, by source, mask and entity: the service's coverage counts only an entity whose preview is in its degree cache
+  const previewed = new Set<string>();
+  const previewKey = (sourceId: string, mask: boolean, ref: { readonly entityType: string; readonly stableId: string }): string => JSON.stringify([sourceId, mask, ref.entityType, ref.stableId]);
   return {
-    set: (sourceId: string, name: FixtureName, maskedByPolicy: boolean, personalAmount: boolean): void => void active.set(sourceId, { name, maskedByPolicy, personalAmount }),
-    clear: (): void => active.clear(),
+    set: (sourceId: string, name: FixtureName, maskedByPolicy: boolean, personalAmount: boolean): void => {
+      active.set(sourceId, { name, maskedByPolicy, personalAmount });
+      previewed.clear();
+    },
+    clear: (): void => {
+      active.clear();
+      previewed.clear();
+    },
+    markPreviewed: (sourceId: string, mask: boolean, ref: { readonly entityType: string; readonly stableId: string }): void => void previewed.add(previewKey(sourceId, mask, ref)),
+    wasPreviewed: (sourceId: string, mask: boolean, ref: { readonly entityType: string; readonly stableId: string }): boolean => previewed.has(previewKey(sourceId, mask, ref)),
     /** The fixture a source answers from now, made under the mask asked for. */
     of: (sourceId: string, profile: unknown, mask: boolean): Fixture | undefined => {
       const held = active.get(sourceId);
@@ -1089,8 +1100,27 @@ export function createSupportServer(options: SupportServerOptions): Server {
         const asked = degreePreviewRequestSchema.safeParse(await bodyOf(request));
         const fixture = asked.success ? fixtures.of(asked.data.sourceId, profilesOf(options).find((profile) => profile.sourceId === asked.data.sourceId), asked.data.mask === true) : undefined;
         // only a fixture answers a preview; without one the path stays unknown, as before
-        if (asked.success && fixture !== undefined) return json(response, 200, previewOf(fixture, asked.data.ref));
+        if (asked.success && fixture !== undefined) {
+          fixtures.markPreviewed(asked.data.sourceId, asked.data.mask === true, asked.data.ref);
+          return json(response, 200, previewOf(fixture, asked.data.ref));
+        }
         return api(path, options, response, fixtures);
+      }
+      if (request.method === 'POST' && path === '/v1/graph/coverage') {
+        const asked = coverageRequestSchema.safeParse(await bodyOf(request));
+        const fixture = asked.success ? fixtures.of(asked.data.sourceId, profilesOf(options).find((profile) => profile.sourceId === asked.data.sourceId), asked.data.mask === true) : undefined;
+        if (asked.success && fixture !== undefined) {
+          const { sourceId, mask } = asked.data;
+          return json(response, 200, coverageOf(fixture, asked.data.entities, (ref) => fixtures.wasPreviewed(sourceId, mask === true, ref)));
+        }
+        // only a fixture answers coverage and a rule-derived run; without one the method stays unknown, as before
+        return json(response, 405, { error: { code: 'METHOD_NOT_ALLOWED' } });
+      }
+      if (request.method === 'POST' && path === '/v1/graph/derived-neighbors') {
+        const asked = derivedNeighborsRequestSchema.safeParse(await bodyOf(request));
+        const fixture = asked.success ? fixtures.of(asked.data.sourceId, profilesOf(options).find((profile) => profile.sourceId === asked.data.sourceId), asked.data.mask === true) : undefined;
+        if (asked.success && fixture !== undefined) return json(response, 200, derivedNeighborsOf(fixture, { sourceId: asked.data.sourceId, ...asked.data.ref }));
+        return json(response, 405, { error: { code: 'METHOD_NOT_ALLOWED' } });
       }
       const exporting = /^\/v1\/investigations\/([^/]+)\/exports$/.exec(path);
       if (request.method === 'POST' && exporting?.[1] !== undefined) return investigations.createExport(decodeURIComponent(exporting[1]), typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined, await bodyOf(request), response);

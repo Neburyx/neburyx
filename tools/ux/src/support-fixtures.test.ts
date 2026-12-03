@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { degreePreviewSchema, investigationResponseSchema, readRefsResponseSchema, sourceProfileSchema, sourcesResponseSchema, type GraphEdge } from '@neburyx/contracts';
+import { coverageResponseSchema, degreePreviewSchema, derivedNeighborsResponseSchema, investigationResponseSchema, readRefsResponseSchema, sourceProfileSchema, sourcesResponseSchema, type GraphEdge } from '@neburyx/contracts';
 import { INSURANCE_SOURCE, serveOptions, type ServeMode } from './serve-options.ts';
 import { FIXTURE_NAMES, makeFixture, PERSONAL_AMOUNT, WINDOW_EDGE, WINDOW_END } from './support-fixtures.ts';
 import { createSupportServer } from './support-server.ts';
@@ -152,6 +152,46 @@ describe.each([
     const read = readRefsResponseSchema.parse(await (await post(base, '/v1/graph/read-refs', askAgain(sourceId, t5.edges, t5.loadedNodes))).json());
     expect(read.edges.map((edge) => JSON.stringify(edge.ref))).not.toContain(JSON.stringify(held.ref));
     await post(base, '/__support/reset', {});
+  });
+
+  it('answers a rule-derived neighbor run from the fixture: one result per rule from the entity\'s type, with its derived relationships there and an exact count', async () => {
+    const base = await start(mode);
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    const t4 = makeFixture('T4', sourceId, profile, false);
+    const derived = t4.edges.find((edge) => edge.semantics === 'derived');
+    if (derived === undefined) throw new Error('NO_DERIVED_RELATIONSHIP');
+    await post(base, '/__support/fixture', { name: 'T4', sourceId });
+    const ref = { entityType: derived.from.entityType, stableId: derived.from.stableId };
+    const answer = derivedNeighborsResponseSchema.parse(await (await post(base, '/v1/graph/derived-neighbors', { sourceId, ref })).json());
+    expect(answer.ref).toEqual({ sourceId, ...ref });
+    expect(answer.results.map((result) => result.ruleId)).toEqual(profile.derivedRules.filter((rule) => rule.from === ref.entityType).map((rule) => rule.id));
+    const own = answer.results.find((result) => result.ruleId === derived.derivation?.ruleId);
+    expect(own?.count).toEqual({ value: 1, quality: 'exact', scope: 'derived:neighbors' });
+    expect(own?.edges.map((edge) => JSON.stringify(edge.ref))).toEqual([JSON.stringify(derived.ref)]);
+    expect(own?.nodes.map((node) => JSON.stringify(node.ref)).sort()).toEqual([JSON.stringify(derived.from), JSON.stringify(derived.to)].sort());
+    await post(base, '/__support/reset', {});
+    expect((await post(base, '/v1/graph/derived-neighbors', { sourceId, ref })).status).toBe(405);
+  });
+
+  it('answers coverage from the previews it served: unknown before a preview, then the total less what is loaded, and unknown again after a reset', async () => {
+    const base = await start(mode);
+    const profile = sourceProfileSchema.parse(await (await fetch(`${base}/v1/sources/${sourceId}/profile`)).json());
+    const t5 = makeFixture('T5', sourceId, profile, false);
+    const [held] = t5.unloadedEdges;
+    if (held === undefined) throw new Error('NO_UNLOADED_RELATIONSHIP');
+    const ref = { entityType: held.from.entityType, stableId: held.from.stableId };
+    const loadedThere = t5.edges.filter((edge) => JSON.stringify(edge.from) === JSON.stringify(held.from) || JSON.stringify(edge.to) === JSON.stringify(held.from)).length;
+    const ask = { sourceId, entities: [{ ref: { sourceId, ...ref }, loadedRelationships: loadedThere, loadedQuality: 'exact' }] };
+    const coverage = async () => coverageResponseSchema.parse(await (await post(base, '/v1/graph/coverage', ask)).json());
+    await post(base, '/__support/fixture', { name: 'T5', sourceId });
+    expect(await coverage()).toEqual({ notRetrieved: { quality: 'unknown', scope: 'not yet retrieved' }, uncounted: 1 });
+    await post(base, '/v1/graph/preview-expansion', { sourceId, ref });
+    expect(await coverage()).toEqual({ notRetrieved: { value: 1, quality: 'exact', scope: 'not yet retrieved' }, uncounted: 0 });
+    expect(coverageResponseSchema.parse(await (await post(base, '/v1/graph/coverage', { ...ask, mask: true })).json()).uncounted).toBe(1);
+    await post(base, '/__support/fixture', { name: 'T5', sourceId });
+    expect((await coverage()).uncounted).toBe(1);
+    await post(base, '/__support/reset', {});
+    expect((await post(base, '/v1/graph/coverage', ask)).status).toBe(405);
   });
 
   it('answers exports normally again after a reset, a refusal mode set before it included', async () => {
