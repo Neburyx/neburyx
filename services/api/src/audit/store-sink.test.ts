@@ -155,18 +155,18 @@ describe('the deadline and the bound of the writes', () => {
     expect(await refused).toBeInstanceOf(StoreSinkError);
   });
 
-  it('keeps the writes in flight and waiting at twice the pool, refuses the next at once as saturated, and takes writes again when one ends', async () => {
+  it('keeps the writes in flight and waiting at sixteen times the pool, refuses the next at once as saturated, and takes writes again when one ends', async () => {
     const writes = held();
     const { store } = rig({ query: writes.query });
-    const taken = Array.from({ length: 8 }, () => store.sink.record(EVENT).catch(() => undefined));
-    expect(store.counters().outstanding).toBe(8);
+    const taken = Array.from({ length: 64 }, () => store.sink.record(EVENT).catch(() => undefined));
+    expect(store.counters().outstanding).toBe(64);
     await expect(store.sink.record(EVENT)).rejects.toMatchObject({ code: 'AUDIT_WRITE_FAILED' });
-    expect(store.counters()).toMatchObject({ saturated: 1, refused: 1, outstanding: 8 });
+    expect(store.counters()).toMatchObject({ saturated: 1, refused: 1, outstanding: 64 });
     writes.pending[0]?.resolve();
     await taken[0];
-    expect(store.counters()).toMatchObject({ outstanding: 7, written: 1 });
+    expect(store.counters()).toMatchObject({ outstanding: 63, written: 1 });
     const again = store.sink.record(EVENT).catch(() => undefined);
-    expect(store.counters().outstanding).toBe(8);
+    expect(store.counters().outstanding).toBe(64);
     for (const pending of writes.pending) pending.resolve();
     await Promise.all([...taken, again]);
   });

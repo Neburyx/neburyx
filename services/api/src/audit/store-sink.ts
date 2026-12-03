@@ -108,8 +108,8 @@ function probeFailureOf(error: unknown): StoreProbeFailure {
   return /timeout|timed out/i.test(message) ? 'timeout' : 'unreachable';
 }
 
-/** The writes in flight and waiting for a connection are bounded at twice the pool: the pool's own and an equal wait queue. */
-const WAIT_QUEUE_FACTOR = 2;
+/** The writes in flight and waiting for a connection are bounded at sixteen times the pool (80 on the default pool of 5): a source lets 32 reads run at once and each read awaits its own event, so a lower bound would refuse reads the product admits; the write deadline bounds the wait itself. */
+const WAIT_QUEUE_FACTOR = 16;
 
 /**
  * Records audit events in `audit_events` through the application's own database login, or through the transaction a caller hands it so the event commits with the caller's change; it reads no source and logs nothing.

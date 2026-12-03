@@ -1,0 +1,50 @@
+{
+  "sourceDelay0ms": {
+    "concurrency": 32,
+    "requests": 2000,
+    "poolSize": 5,
+    "queued": {
+      "p50Ms": 1.61,
+      "p95Ms": 3.57,
+      "p99Ms": 7.36,
+      "requestsPerSecond": 15890
+    },
+    "durable": {
+      "p50Ms": 176.54,
+      "p95Ms": 213.04,
+      "p99Ms": 232.8,
+      "requestsPerSecond": 183
+    },
+    "p95Ratio": 59.68,
+    "throughputLoss": 0.99,
+    "criteria": {
+      "p95RatioLimit": 2,
+      "throughputLossLimit": 0.2
+    },
+    "groupCommitConsidered": true
+  },
+  "sourceDelay5ms": {
+    "concurrency": 32,
+    "requests": 2000,
+    "poolSize": 5,
+    "queued": {
+      "p50Ms": 22.72,
+      "p95Ms": 24.29,
+      "p99Ms": 24.91,
+      "requestsPerSecond": 1411
+    },
+    "durable": {
+      "p50Ms": 183.99,
+      "p95Ms": 217.68,
+      "p99Ms": 236.5,
+      "requestsPerSecond": 175
+    },
+    "p95Ratio": 8.96,
+    "throughputLoss": 0.88,
+    "criteria": {
+      "p95RatioLimit": 2,
+      "throughputLossLimit": 0.2
+    },
+    "groupCommitConsidered": true
+  }
+}

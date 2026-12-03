@@ -25,3 +25,7 @@ What it measures, how a position and a sample are defined, and what the figures 
 ## AI runtime
 
 `ai-runtime.md` and `ai-runtime.json` record the workload and the margin of the test that a manual expand stays within a margin of its time alone while AI requests are running, and the figure at which a reply check leaves the main thread. `pnpm --filter @neburyx/concurrency-suite calibrate` writes them again; see `ai-runtime.md`.
+
+## Durable audit of a read
+
+`audit-durable-read.md` and `audit-durable-read.json` record the latency and throughput of reads at 32 at once when the audit event is stored before the answer, against the earlier queued path, and the verdict on the criteria for grouping the writes. Not part of CI.
