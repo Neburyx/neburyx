@@ -28,6 +28,8 @@ interface Options {
   readonly mapping?: ReturnType<typeof sharedMappingOf>;
   readonly policyVersion?: (sourceId: string) => string;
   readonly authorize?: () => boolean;
+  /** The durable store refuses the event of a replay while this answers true. */
+  readonly replayRefused?: () => boolean;
   readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome>;
   readonly now?: () => Date;
   readonly hide?: string;
@@ -47,10 +49,11 @@ async function started(options: Options = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), answer));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'> = {
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
     policy: options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'no' }) },
     coordinator: defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
+    readAudit: { record: (event) => (options.replayRefused?.() === true && event.action === 'request.replay' ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) },
   };
   const parts = testSourceGate(mapping, { executor, seams, ...(options.hide === undefined ? {} : { redact: hidingRedact(options.hide, redactItems) }) });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
@@ -216,6 +219,24 @@ describe('an idempotent run', () => {
     expect(second.headers['idempotent-replay']).toBe('true');
     expect(second.json()).toEqual(first.json());
     expect(runs(executor)).toHaveLength(1);
+    await app.close();
+  });
+
+  it('hands the stored answer out again only after the event of the delivery is stored, and answers the same key once the store takes it', async () => {
+    let down = false;
+    const { app, executor, events } = await started({ rows: [sharedRow({ match: 'O-1' })], replayRefused: () => down });
+    const first = await post(app, SHARED_PRESET.id, preset());
+    down = true;
+    const refused = await post(app, SHARED_PRESET.id, preset());
+    expect({ status: refused.statusCode, code: codeOf(refused) }).toEqual({ status: 503, code: 'AUDIT_UNAVAILABLE' });
+    expect(refused.headers['idempotent-replay']).toBeUndefined();
+    expect(refused.body).not.toContain('O-1');
+    down = false;
+    const again = await post(app, SHARED_PRESET.id, preset());
+    expect(again.headers['idempotent-replay']).toBe('true');
+    expect(again.json()).toEqual(first.json());
+    expect(runs(executor)).toHaveLength(1);
+    expect(events.filter((event) => event.action === 'request.replay').map((event) => event.resourceType)).toEqual(['template.run']);
     await app.close();
   });
 

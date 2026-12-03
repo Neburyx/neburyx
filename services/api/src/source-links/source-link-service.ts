@@ -1,5 +1,6 @@
 import type { SourceLinkRef } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
+import { recordDelivery } from '../audit/delivery.js';
 import { AppError, RequestCancelled } from '../errors.js';
 import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
@@ -71,7 +72,12 @@ export function createSourceLinkService(deps: Deps): SourceLinkService {
   async function recordFailure(request: SourceLinkRequest, error: unknown, sourceId: string, detail: AuditEvent['detail']): Promise<void> {
     const result = resultOf(error);
     if (result === undefined) return;
-    await deps.audit.record(event(request, result, sourceId, detail));
+    // a refusal keeps its own answer: the loss of its event is logged, never the answer
+    try {
+      await deps.audit.record(event(request, result, sourceId, detail));
+    } catch {
+      deps.logger.warn({ event: 'source_link.audit_failed', traceId: request.traceId }, 'the event of a refused source link could not be stored');
+    }
   }
 
   async function entityAddress(request: SourceLinkRequest, ref: Extract<SourceLinkRef, { form: 'entity' }>['ref']): Promise<string> {
@@ -112,7 +118,8 @@ export function createSourceLinkService(deps: Deps): SourceLinkService {
         await recordFailure(request, error, sourceId, detail);
         throw error;
       }
-      await deps.audit.record(event(request, 'success', sourceId, detail));
+      // the address leaves only with a stored event: a click that cannot be recorded is refused, and no redirect is sent
+      await recordDelivery(deps.audit, event(request, 'success', sourceId, detail), deps.logger);
       return address;
     },
   };

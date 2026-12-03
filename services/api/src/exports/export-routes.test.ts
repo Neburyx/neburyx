@@ -322,7 +322,7 @@ describe('the same key with a mask', () => {
   const formats = ['json', 'csv', 'png'] as const;
   const asked = (format: string, mask?: boolean) => ({ kind: 'view', format, entities: [el('widget', 'W-1')], ...(mask === undefined ? {} : { mask }) });
 
-  it.each(formats)('returns the first %s answer again and reads, stores and audits nothing more', async (format) => {
+  it.each(formats)('returns the first %s answer again and reads and stores nothing more, with the event of the delivery as the one thing it audits', async (format) => {
     const rig = await startExportRig();
     const investigation = await rig.open();
     const key = rig.newKey();
@@ -334,7 +334,7 @@ describe('the same key with a mask', () => {
     expect(second.json()).toEqual(first.json());
     expect(second.headers['idempotent-replay']).toBe('true');
     expect(rig.executor.calls.length).toBe(reads);
-    expect(rig.events.length).toBe(events);
+    expect(rig.events.slice(events).map((event) => [event.action, event.resourceType])).toEqual([['request.replay', 'export.create']]);
     expect(rows(rig)).toHaveLength(format === 'png' ? 0 : 1);
     await rig.stop();
   });

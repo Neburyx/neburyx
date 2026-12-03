@@ -22,7 +22,7 @@ const REACHED = { product: 'Neo4j Kernel', version: '5.26.32', edition: 'communi
 const CHECK: VerdictCheck = { sourceId: 'alpha', checkedAt: '2026-11-02T10:00:00.000Z', server: REACHED, mappingChecks: { status: 'pass', findings: [] }, degreeChecks: { status: 'not-run', foundOn: null, types: [], warnings: [] } };
 const body = (mask = false) => ({ sourceId: 'alpha', ref: { entityType: 'person', stableId: 'P-1' }, mask });
 
-async function started(options: { readonly deny?: () => boolean; readonly onRead?: (record: ReturnType<typeof createUsabilityRecord>) => void } = {}) {
+async function started(options: { readonly storeDown?: () => boolean; readonly deny?: () => boolean; readonly onRead?: (record: ReturnType<typeof createUsabilityRecord>) => void } = {}) {
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has no source');
   const record = createUsabilityRecord();
@@ -30,10 +30,11 @@ async function started(options: { readonly deny?: () => boolean; readonly onRead
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   let admissions = 0;
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'> = {
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
     policy: { authorizeSource: (request) => (options.deny?.() === true ? Promise.resolve({ allowed: false, reason: 'no' }) : defaults.policy.authorizeSource(request)) },
     coordinator: { acquireRead: (request) => ((admissions += 1), defaults.coordinator.acquireRead(request)) },
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
+    readAudit: { record: (event) => (options.storeDown?.() === true ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) },
   };
   const executor = new TestExecutor(
     withOnlineIndexes(source, (): Promise<ExecuteOutcome> => {
@@ -105,6 +106,22 @@ describe('the degree preview cache in the endpoint', () => {
     await post(app, body(true));
     await post(app, body(false));
     expect(reads()).toBe(2);
+    await app.close();
+  });
+
+  it('refuses a cached answer, and returns no figures, when the event of the hit cannot be stored, and serves it again once the store takes it', async () => {
+    let down = false;
+    const { app, reads, previews } = await started({ storeDown: () => down });
+    expect((await post(app, body())).statusCode).toBe(200);
+    down = true;
+    const refused = await post(app, body());
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().error.code).toBe('AUDIT_UNAVAILABLE');
+    expect(refused.body).not.toContain('total');
+    down = false;
+    expect((await post(app, body())).statusCode).toBe(200);
+    expect(reads()).toBe(1);
+    expect(previews()).toHaveLength(2);
     await app.close();
   });
 

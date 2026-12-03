@@ -3,6 +3,7 @@ import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AskClassi
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { AppError, errorResponse, errorStatus } from '../errors.js';
+import { replayDelivery } from '../audit/delivery.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
@@ -17,6 +18,8 @@ interface ExtensionIdempotency {
   readonly policy: PolicyProvider;
   readonly policyVersion: (sourceId: string) => string;
   readonly stillReadable: (sourceId: string) => Promise<boolean>;
+  /** Where the event of a stored answer handed out again goes: the durable sink of reads. */
+  readonly replayAudit: AuditSink;
 }
 
 export interface ExtensionMount {
@@ -214,6 +217,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               key,
               fingerprint: fingerprintOf({ method: route.method, path: path ?? '', query, body: request.body }),
               stillReadable: async () => (await idempotency.stillReadable(sourceId)) && (recheck === undefined || (await recheck(build()))),
+              onReplay: replayDelivery({ sink: idempotency.replayAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId }),
             },
             async () => {
               const made = await produce();

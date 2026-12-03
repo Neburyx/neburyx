@@ -1,4 +1,5 @@
 import type { CoverageEntity, CoverageResponse } from '@neburyx/contracts';
+import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import { degreePreviewBoundedTemplate } from '../gate/templates/degree-preview.js';
 import type { SourceAccess } from '../investigations/source-access.js';
@@ -54,5 +55,5 @@ export function createCoverageService(deps: CoverageDeps): CoverageService {
 }
 
 async function recordRead(deps: CoverageDeps, call: CoverageCall): Promise<void> {
-  await deps.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: degreePreviewBoundedTemplate.auditAction, result: 'success', sourceId: call.sourceId, traceId: call.traceId });
+  await recordDelivery(deps.audit, { actorId: call.principal.id, actorRole: call.principal.role, action: degreePreviewBoundedTemplate.auditAction, result: 'success', sourceId: call.sourceId, traceId: call.traceId }, deps.logger);
 }

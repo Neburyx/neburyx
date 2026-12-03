@@ -34,11 +34,11 @@ interface Deps {
 
 /**
  * Runs `work` once per person and key: a repeat with the same request returns the first answer, another request or a call still running is `CONFLICT`, and a repeat after the person's access to the
- * source was revoked is `ACCESS_DENIED` and after the policy changed `CONFLICT`. A first call that ended in a server error is forgotten, so a retry runs again.
+ * source was revoked is `ACCESS_DENIED` and after the policy changed `CONFLICT`. A replay hands the stored answer out only after `onReplay` has resolved: the event of the delivery. A first call that ended in a server error is forgotten, so a retry runs again.
  */
 export async function runOnce(
   deps: Deps,
-  call: { readonly principal: Principal; readonly sourceId: string; readonly stillReadable: () => Promise<boolean>; readonly key: string; readonly fingerprint: string },
+  call: { readonly principal: Principal; readonly sourceId: string; readonly stillReadable: () => Promise<boolean>; readonly key: string; readonly fingerprint: string; readonly onReplay?: () => Promise<void> },
   work: () => Promise<Answer>,
   describeFailure: (error: unknown) => { readonly statusCode: number; readonly body: unknown } | undefined,
 ): Promise<Answer> {
@@ -49,6 +49,8 @@ export async function runOnce(
     const decision = await deps.policy.authorizeSource({ principal: call.principal, sourceId: call.sourceId });
     if (!decision.allowed || !(await call.stillReadable())) throw new AppError('ACCESS_DENIED');
     if (started.policyVersion !== policyVersion) throw new AppError('CONFLICT');
+    // a stored answer that holds data of a read (a refusal holds none) leaves only with an event of its own that the store has taken, and a refusal leaves the record in place, so the same key is answered once the store takes events again
+    if (started.statusCode < 400) await call.onReplay?.();
     return { statusCode: started.statusCode, body: started.response, replayed: true };
   }
   try {

@@ -1,4 +1,5 @@
 import type { Count, DegreeByType, DegreePreview } from '@neburyx/contracts';
+import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { entityLoadTemplate } from '../gate/templates/entity-load.js';
@@ -133,5 +134,5 @@ async function readThroughGate(gate: Gate, request: DegreePreviewRequest, templa
 
 /** A hit records the action its miss would have: the degree read's, or the entity read's for an entity type with no mapped relationship. */
 async function recordHit(cache: NonNullable<Parameters<typeof createDegreePreviewService>[0]['cache']>, request: DegreePreviewRequest, action: string): Promise<void> {
-  await cache.audit.record({ actorId: request.principal.id, actorRole: request.principal.role, action, result: 'success', sourceId: request.sourceId, traceId: request.traceId });
+  await recordDelivery(cache.audit, { actorId: request.principal.id, actorRole: request.principal.role, action, result: 'success', sourceId: request.sourceId, traceId: request.traceId }, cache.logger);
 }

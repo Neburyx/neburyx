@@ -203,6 +203,27 @@ describe('an idempotent pattern run', () => {
     await slow.app.close();
   });
 
+  it('hands the stored answer out again only after the event of the delivery is stored, refuses it while the store is down, and answers the same key once the store takes events', async () => {
+    let down = false;
+    const stored: { action: string; resourceType?: string }[] = [];
+    const { app, executor } = await started({ rows: [oneStepRow('W-1', 'W-2')], readAudit: { record: (event) => (down && event.action === 'request.replay' ? Promise.reject(new Error('down')) : (stored.push({ action: event.action, ...(event.resourceType === undefined ? {} : { resourceType: event.resourceType }) }), Promise.resolve())) } });
+    expect((await post(app, request())).statusCode).toBe(200);
+    const reads = executor.calls.length;
+    down = true;
+    const refused = await post(app, request());
+    expect(refused.statusCode).toBe(503);
+    expect(codeOf(refused)).toBe('AUDIT_UNAVAILABLE');
+    expect(refused.headers['idempotent-replay']).toBeUndefined();
+    expect(refused.body).not.toMatch(/W-1|W-2/);
+    down = false;
+    const again = await post(app, request());
+    expect(again.statusCode).toBe(200);
+    expect(again.headers['idempotent-replay']).toBe('true');
+    expect(stored.filter((event) => event.action === 'request.replay')).toEqual([{ action: 'request.replay', resourceType: 'pattern.run' }]);
+    expect(executor.calls).toHaveLength(reads);
+    await app.close();
+  });
+
   it('stores a refusal and answers it again with the replay header, without a second read', async () => {
     const { app, executor } = await started({ mapping: patternMappingOf({ max_hops: 1 }) });
     const body = request({ definition: { anchorType: 'maker', steps: [step(), step()] } });

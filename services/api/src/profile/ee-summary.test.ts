@@ -143,6 +143,29 @@ describe('POST /v1/summary and its Idempotency-Key', () => {
     await rig.rig.stop();
   });
 
+  it('hands the stored draft out again only after its delivery event is stored: a replay is refused while the store is down and answered, as a replay, once it takes events', async () => {
+    const calls: CaseSummaryInput[] = [];
+    let down = false;
+    const rig = await appOf({ summarizer: stubSummarizer(undefined, calls), failAudit: (action) => down && action === 'request.replay' });
+    const key = freshKey();
+    const first = await post(rig, rig.body, key);
+    expect(first.statusCode).toBe(200);
+    down = true;
+    const refused = await post(rig, rig.body, key);
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().error.code).toBe('AUDIT_UNAVAILABLE');
+    expect(refused.headers['idempotent-replay']).toBeUndefined();
+    expect(refused.body).not.toContain('Two accounts');
+    down = false;
+    const again = await post(rig, rig.body, key);
+    expect(again.statusCode).toBe(200);
+    expect(again.headers['idempotent-replay']).toBe('true');
+    expect(again.json()).toEqual(first.json());
+    expect(calls).toHaveLength(1);
+    expect(rig.events.filter((event) => event.action === 'request.replay').map((event) => event.resourceType)).toEqual(['/v1/summary']);
+    await rig.rig.stop();
+  });
+
   it('answers CONFLICT to a second call with the key while the first is still running', async () => {
     const calls: CaseSummaryInput[] = [];
     let release: () => void = () => undefined;

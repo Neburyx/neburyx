@@ -1,4 +1,5 @@
 import { AGGREGATE_MEMBERS_SCOPE, DERIVED_NEIGHBOR_CAP, MAX_READ_REFS, NO_STABLE_ID, type AggregateEdgeRef, type DerivedEdgeRef, type EdgeRef, type ElementRef, type GraphEdge, type GraphNode, type ReadRefsRequest, type ReadRefsResponse, type StoredEdgeRef } from '@neburyx/contracts';
+import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import { isAggregateSample, isAggregateSummary } from '../gate/normalize/aggregate.js';
@@ -197,6 +198,6 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
 }
 
 async function recordRead(deps: ReadRefsDeps, call: ReadRefsCall, [nodes, edges, missing]: readonly [number, number, number]): Promise<void> {
-  await deps.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: READ_REFS_AUDIT_ACTION, result: 'success', sourceId: call.request.sourceId, traceId: call.traceId, detail: { counts: { nodes, edges, missing } } });
+  await recordDelivery(deps.audit, { actorId: call.principal.id, actorRole: call.principal.role, action: READ_REFS_AUDIT_ACTION, result: 'success', sourceId: call.request.sourceId, traceId: call.traceId, detail: { counts: { nodes, edges, missing } } }, deps.logger);
 }
 

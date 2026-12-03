@@ -48,6 +48,8 @@ interface Options {
   readonly mapping?: typeof mapping;
   readonly hideNode?: string;
   readonly hideEdge?: string;
+  /** The durable store refuses the event of this action. */
+  readonly refuseAction?: string;
   readonly between?: (parts: { readonly gate: Gate; readonly indexes: IndexReader }) => { readonly gate: Gate };
 }
 
@@ -58,10 +60,11 @@ async function started(options: Options = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), async (call) => (await options.answer?.(call)) ?? { status: 'rows', rows: [] }));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'> = {
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
     policy: options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy,
     coordinator: defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
+    readAudit: { record: (event) => (options.refuseAction === event.action ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) },
   };
   const redact = options.hideNode !== undefined ? hidingRedact(options.hideNode, redactItems) : options.hideEdge !== undefined ? hidingEdgeRedact(options.hideEdge, redactItems) : undefined;
   const parts = testSourceGate(chosen, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS, ...(redact === undefined ? {} : { redact }) });
@@ -235,6 +238,17 @@ describe('POST /v1/graph/read-refs: entities', () => {
     expect(refused.statusCode).toBe(429);
     expect(refused.json()).toMatchObject({ error: { code: 'RATE_LIMITED' } });
     await app.close();
+  });
+
+  it('refuses the whole answer, with no entity in it, when the event of its own cannot be stored, and when the event of the gate read cannot', async () => {
+    for (const refuseAction of ['graph.read_refs', 'entity.load']) {
+      const { app } = await started({ refuseAction, answer: answerWidgets(['W-1']) });
+      const response = await post(app, { sourceId: 'demo', entities: [el('widget', 'W-1')] });
+      expect(response.statusCode).toBe(503);
+      expect(response.json().error.code).toBe('AUDIT_UNAVAILABLE');
+      expect(response.body).not.toContain('W-1');
+      await app.close();
+    }
   });
 
   it('records one audit event of its own with counts only, never a value or an ID', async () => {

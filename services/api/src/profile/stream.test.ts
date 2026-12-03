@@ -147,6 +147,24 @@ describe('a streamed response of an extension route', () => {
     await crash.close();
   });
 
+  it('ends a stream whose read could not be audited with the error line AUDIT_UNAVAILABLE, with no answer line after it, and answers it as a 503 before the first event', async () => {
+    const after = await started(route(async (request) => {
+      request.emit?.('step', { n: 1 });
+      throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+    }));
+    const lines = linesOf((await post(after)).payload);
+    expect(lines.map((line) => line['event'])).toEqual(['step', 'error']);
+    expect(lines[1]).toMatchObject({ event: 'error', code: 'AUDIT_UNAVAILABLE', retryable: true });
+    await after.close();
+    const before = await started(route(async () => {
+      throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+    }));
+    const refused = await post(before);
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    await before.close();
+  });
+
   it('sends an answer that does not fit its schema as the error line, never as an answer', async () => {
     const app = await started(route(async (request) => {
       request.emit?.('step', { n: 1 });

@@ -10,7 +10,6 @@ import { deriveReferenceKeys } from '../reference/keys.js';
 import { createSourceAccess } from '../investigations/source-access.js';
 import { createSourceLinkService } from './source-link-service.js';
 import { makeToken } from '../reference/token.js';
-import { queuedAudit } from '../testing/queued-audit.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent } from '../seams/seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
@@ -55,12 +54,12 @@ async function started(answer: Answer, options: { readonly auditFails?: boolean 
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   const sink = { record: (event: AuditEvent) => (options.auditFails === true && event.action === 'source.link' && event.result === 'success' ? Promise.reject(new Error('sink down')) : Promise.resolve(void events.push(event))) };
-  const queued = queuedAudit(sink);
-  const audit = queued.audit;
-  const parts = testSourceGate(mapping, { executor, referenceKeys: keys, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit } });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, referenceKeys: keys, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit } });
+  const audit = sink;
+  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit, readAudit: sink };
+  const parts = testSourceGate(mapping, { executor, referenceKeys: keys, seams });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, referenceKeys: keys, seams });
   const linkEvents = () => events.filter((event) => event.action === 'source.link');
-  return { app, executor, events, linkEvents, counts: queued.counts };
+  return { app, executor, events, linkEvents };
 }
 
 const entityUrl = (entityType: string, stableId: string, query = '') => `/v1/source-links/${encodeURIComponent(sourceLinkSegmentOf({ form: 'entity', ref: { sourceId: 'demo', entityType, stableId } }))}${query}`;
@@ -208,12 +207,12 @@ describe('GET /v1/source-links/{ref} for an entity', () => {
     await app.close();
   });
 
-  it('still redirects when the success event cannot be written: the event is queued, and its failure is counted', async () => {
-    const { app, counts } = await started(widgetAnswer, { auditFails: true });
+  it('refuses with AUDIT_UNAVAILABLE, and sends no Location header, when the success event cannot be stored', async () => {
+    const { app } = await started(widgetAnswer, { auditFails: true });
     const response = await get(app, entityUrl('widget', 'W-1'));
-    expect(response.statusCode).toBe(302);
-    expect(response.headers['location']).toBeDefined();
-    await vi.waitFor(() => expect(counts().failed).toBe(1));
+    expect(response.statusCode).toBe(503);
+    expect(response.headers['location']).toBeUndefined();
+    expect(response.json().error.code).toBe('AUDIT_UNAVAILABLE');
     await app.close();
   });
 

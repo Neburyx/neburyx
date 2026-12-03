@@ -18,6 +18,7 @@ import { canonicalLookup, canonicalOpen } from './reference/resolve.js';
 import { createCoverageService } from './graph/coverage-service.js';
 import { createReadRefsService } from './graph/read-refs-service.js';
 import { createExportService } from './exports/export-service.js';
+import { replayDelivery } from './audit/delivery.js';
 import { fingerprintOf, IDEMPOTENT_REPLAY_HEADER, idempotencyKeyOf, runOnce } from './exports/idempotency.js';
 import { DEFAULT_SHOWN_LIMITS, createShownReader } from './exports/shown-reader.js';
 import type { ExportFileStore } from './exports/store.js';
@@ -67,7 +68,7 @@ import { createAskRunnerFactory } from './ask/ask-runner.js';
 import { createSigner, deriveSigningKey } from './ask/signing-key.js';
 import { COMMUNITY_POLICY_VERSION } from './investigations/draft.js';
 import { mountExtensionRoutes, type ExtensionMount } from './profile/mount.js';
-import { privilegedAuditOf, type AuditSink, type Seams } from './seams/seams.js';
+import { privilegedAuditOf, readAuditOf, type AuditSink, type Seams } from './seams/seams.js';
 import type { RegisteredRoute } from './permissions.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
 import type { SourceTester } from './source-test/tester.js';
@@ -428,6 +429,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         policy: (options.seams ?? communitySeams()).policy,
         policyVersion: options.policyVersion ?? (() => 'none'),
         stillReadable: (sourceId) => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)),
+        replayAudit: readAuditOf(options.seams ?? communitySeams()),
       },
       signText: createSigner(options.signingKey ?? deriveSigningKey(fallbackKeyMaterial)),
       askRunnerFor: (context) => askRunners.current?.(context),
@@ -501,7 +503,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return edgeDetailSchema.parse(detail);
     });
 
-    const sourceLinks = createSourceLinkService({ mapping, access, entities, edges, audit: (options.seams ?? communitySeams()).audit, references: referenceKeys, logger: options.logger });
+    const sourceLinks = createSourceLinkService({ mapping, access, entities, edges, audit: readAuditOf(options.seams ?? communitySeams()), references: referenceKeys, logger: options.logger });
     app.get('/v1/source-links/:ref', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request, reply) => {
       const path = sourceLinkPathSchema.safeParse(request.params);
       const query = sourceLinkQuerySchema.safeParse(request.query);
@@ -548,7 +550,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
 
     const degreeCache = options.degreeVerdicts === undefined ? undefined : { store: createDegreeCache(options.degreeCache) };
-    const auditSink = (options.seams ?? communitySeams()).audit;
+    const auditSink = readAuditOf(options.seams ?? communitySeams());
     const degrees = createDegreePreviewService({ gate: options.gate, mapping, access, entities, verdicts: options.degreeVerdicts ?? NO_DEGREE_VERDICTS, ...(degreeCache === undefined ? {} : { cache: { ...degreeCache, audit: auditSink, logger: options.logger } }) });
     app.post('/v1/graph/preview-expansion', { config: { permission: 'principal' } }, async (request) => {
       const body = degreePreviewRequestSchema.safeParse(request.body);
@@ -597,7 +599,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = body.data.sourceId;
       const answer = await runOnce(
         { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
-        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)) },
+        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await templateRuns.run({ traceId: request.id, principal, sourceId, id: params.data.id, params: body.data.params, mask: body.data.mask === true, continue: body.data.continue === true, signal: signalOf(request) });
           return { statusCode: 200, body: templateRunResponseSchema.parse(made), replayed: false };
@@ -618,7 +620,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = body.data.sourceId;
       const answer = await runOnce(
         { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
-        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)) },
+        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await patternRuns.run({ traceId: request.id, principal, sourceId, definition: body.data.definition, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
           return { statusCode: 200, body: patternRunResponseSchema.parse(made), replayed: false };
@@ -697,7 +699,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         if (stored === undefined) throw new AppError('NOT_FOUND');
         const answer = await runOnce(
           { store: options.store, policy: seams.policy, policyVersion },
-          { principal, sourceId: stored.investigation.sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: async () => (await options.store.readInvestigation(params.data.id, principal.id)) !== undefined },
+          { principal, sourceId: stored.investigation.sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: async () => (await options.store.readInvestigation(params.data.id, principal.id)) !== undefined, onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }) },
           async () => {
             const made = await exportService.create({ traceId: request.id, principal, investigationId: params.data.id, request: body.data, signal: signalOf(request) });
             return { statusCode: 201, body: createExportResponseSchema.parse(made), replayed: false };
@@ -824,7 +826,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
 
     const patternHistory: PatternHistory = options.patternHistory ?? { record: (event) => options.store.insertPatternEvent(event).catch(() => undefined) };
-    const savedPatterns = createSavedPatternService({ store: options.store, mapping, access, references: storedReferences, audit: auditSink, history: patternHistory, cursors: listCursors });
+    const savedPatterns = createSavedPatternService({ store: options.store, mapping, access, references: storedReferences, audit: (options.seams ?? communitySeams()).audit, history: patternHistory, cursors: listCursors });
     app.get('/v1/patterns', { config: { permission: 'principal' } }, async (request) => {
       const query = patternListQuerySchema.safeParse(request.query);
       if (!query.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
@@ -874,7 +876,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = pattern.sourceId;
       const answer = await runOnce(
         { store: options.store, policy: runSeams.policy, policyVersion: runPolicyVersion },
-        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }) },
+        { principal, sourceId, key, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: request.body }), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await savedRuns.run({ traceId: request.id, principal, pattern, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
           return { statusCode: 200, body: savedPatternRunResponseSchema.parse(made), replayed: false };
