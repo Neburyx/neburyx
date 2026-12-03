@@ -13,8 +13,8 @@ type NotRead = Extract<ReadResult, { status: 'partial' }>['notRead'];
 export type OperationBound =
   /** One reference and no page. */
   | { readonly kind: 'single' }
-  /** A page the operation takes as the parameter `parameter`: at most `max`, `fallback` when the request gives none. */
-  | { readonly kind: 'page-limit'; readonly parameter: string; readonly max: number; readonly fallback: number }
+  /** A page the operation takes as the parameter `parameter`: at most `max`, `fallback` when the request gives none. A template that takes no limit of its own is read at the cap the gate gives it, `fixedCap`: the read is refused when that cap exceeds the checked limit. */
+  | { readonly kind: 'page-limit'; readonly parameter: string; readonly max: number; readonly fallback: number; readonly fixedCap?: number }
   /** An element read: at most `max` references of a kind. */
   | { readonly kind: 'refs'; readonly max: number }
   /** A file query: its page is the source's `max_page`, which the gate fixes; a request cannot change it. */
@@ -115,7 +115,7 @@ function matchesBound(bound: OperationBound, read: GateRead): boolean {
 
 function checkBoundShape(name: string, bound: OperationBound): void {
   const whole = (value: number): boolean => Number.isSafeInteger(value) && value >= 1;
-  const sound = bound.kind === 'single' || (bound.kind === 'page-limit' && bound.parameter !== '' && whole(bound.max) && whole(bound.fallback) && bound.fallback <= bound.max) || (bound.kind === 'refs' && whole(bound.max) && bound.max <= MAX_READ_REFS) || (bound.kind === 'file-query' && whole(bound.maxPage));
+  const sound = bound.kind === 'single' || (bound.kind === 'page-limit' && bound.parameter !== '' && whole(bound.max) && whole(bound.fallback) && bound.fallback <= bound.max && (bound.fixedCap === undefined || (whole(bound.fixedCap) && bound.fixedCap <= bound.max))) || (bound.kind === 'refs' && whole(bound.max) && bound.max <= MAX_READ_REFS) || (bound.kind === 'file-query' && whole(bound.maxPage));
   if (!sound) throw new GateReaderError('invalid-bound', name);
 }
 
@@ -139,6 +139,7 @@ function knownOutcomeOf(result: AskRunResult): { readonly stop?: 'page' | 'timeo
   if (result.templateId === 'file-query' && isFileQueryAnswer(answer)) return { ...(answer.notices.some((notice) => notice.code === 'readBounded') ? { stop: 'page' as const } : {}), data: { count: answer.count, notices: answer.notices } };
   if (result.templateId === 'expand' && isRecord(answer) && Array.isArray(answer.pages) && answer.pages.some((page) => isRecord(page) && page.hasMore === true)) return { stop: 'page' };
   if (result.templateId === 'shortest-paths' && isRecord(answer) && answer.partial === true) return { stop: 'timeout' };
+  if (result.templateId === 'shortest-paths' && isRecord(answer) && answer.capReached === true) return { stop: 'page' };
   return {};
 }
 
@@ -212,13 +213,13 @@ export function createGateReader(options: GateReaderOptions): Reader {
     return [read.refs.entities, read.refs.edges, read.refs.aggregates, read.refs.derived].every((list) => list.length <= limit);
   };
 
-  /** The limit the runner will consume is the one `bind` put in the input, not the one that was checked: it must not exceed the checked one. Absent, the gate's own page bound applies. */
+  /** The limit the runner will consume is the one `bind` put in the input, not the one that was checked: it must be present and not exceed the checked one; a template with no limit of its own is read at the operation's `fixedCap`, which must not exceed it either. */
   const runLimitWithinBound = (operation: GateOperation, read: GateRead, parameters: Record<string, unknown>): boolean => {
     const { bound } = operation;
     if (bound.kind !== 'page-limit' || read.kind !== 'run' || !('templateId' in read.input)) return true;
     const dispatched = (read.input.params as Record<string, unknown> | undefined)?.limit;
-    if (dispatched === undefined) return true;
     const checked = parameters[bound.parameter];
+    if (dispatched === undefined) return bound.fixedCap !== undefined && typeof checked === 'number' && bound.fixedCap <= checked;
     return typeof dispatched === 'number' && typeof checked === 'number' && Number.isSafeInteger(dispatched) && dispatched >= 1 && dispatched <= checked;
   };
 

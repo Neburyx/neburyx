@@ -101,7 +101,7 @@ export const operations = (over: Partial<Record<'entity' | 'expand' | 'linked' |
   },
   { descriptor: { name: 'by_name', version: '1.0.0', parameters: closed({ name: { type: 'string' } }, ['name']) }, bound: { kind: 'file-query', maxPage: 100 }, bind: (p) => ({ kind: 'run', input: { fileQuery: { intent: 'by-name', values: { name: String(p.name) } } } }), project, ...over.file },
   { descriptor: { name: 'elements', version: '1.0.0', parameters: closed({ ids: { type: 'array', items: { type: 'string' } } }, ['ids']) }, bound: { kind: 'refs', max: 3 }, bind: (p) => ({ kind: 'elements', refs: { ...EMPTY_REFS, entities: (p.ids as string[]).map((id) => ({ sourceId: SOURCE, entityType: 'Item', stableId: id })) } }), project, ...over.refs },
-  { descriptor: { name: 'search', version: '1.0.0', parameters: closed({ value: { type: 'string' }, limit: { type: 'integer' } }, ['value']) }, bound: { kind: 'page-limit', parameter: 'limit', max: 50, fallback: 25 }, bind: (p) => ({ kind: 'run', input: { templateId: 'search', params: { entityTypes: ['Item'], text: p.value } } }), project, ...over.search },
+  { descriptor: { name: 'search', version: '1.0.0', parameters: closed({ value: { type: 'string' }, limit: { type: 'integer' } }, ['value']) }, bound: { kind: 'page-limit', parameter: 'limit', max: 50, fallback: 25, fixedCap: 25 }, bind: (p) => ({ kind: 'run', input: { templateId: 'search', params: { entityTypes: ['Item'], text: p.value } } }), project, ...over.search },
 ];
 
 export const optionsOf = (gate: GateClient, over: Partial<GateReaderOptions> = {}): GateReaderOptions => ({ gate, binding: { sourceId: SOURCE, mask: false }, operations: operations(), ...over });

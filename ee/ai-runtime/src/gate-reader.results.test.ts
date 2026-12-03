@@ -127,6 +127,15 @@ describe('what the gate answers to a run', () => {
     expect(await createGateReader(optionsOf(lost.gate)).read(elements, never)).toEqual({ status: 'failed', code: 'source-unavailable' });
   });
 
+  it('answers a path search that stopped at its cap as partial on the page, with no continuation and no help from the projection', async () => {
+    const paths = askRunResultSchema.parse({ templateId: 'shortest-paths', result: { status: 'ok', paths: [], nodes: [], edges: [], capReached: true, partial: false, elapsedMs: 5, warnings: [] } });
+    const { gate } = recordingGate({ run: (): AskRun => ({ status: 'ok', result: paths }) });
+    const result = await createGateReader(optionsOf(gate)).read({ operation: 'expand', parameters: { ref } }, never);
+    parsed(result);
+    expect(result).toMatchObject({ status: 'partial', notRead: [{ code: 'page' }] });
+    expect(result).not.toHaveProperty('continuation');
+  });
+
   it('carries a search of paths that ran out of time as a stop on the timeout', async () => {
     const paths = askRunResultSchema.parse({ templateId: 'shortest-paths', result: { status: 'ok', paths: [], nodes: [], edges: [], capReached: false, partial: true, retained: 1, requested: 5, elapsedMs: 5, warnings: [] } });
     const { gate } = recordingGate({ run: (): AskRun => ({ status: 'ok', result: paths }) });

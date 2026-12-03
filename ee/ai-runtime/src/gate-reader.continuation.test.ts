@@ -22,7 +22,7 @@ describe('continuing a heavy run', () => {
     ['no verifier at all', {}, continuing],
     ['an operation that cannot resume, whatever the host verifies', { continuation: { verify: () => true } }, { operation: 'entity', parameters: { ref }, continuation: 'token-1' }],
     ['a paged template the runner does not continue', { continuation: { verify: () => true } }, { operation: 'expand', parameters: { ref }, continuation: 'token-1' }],
-    ['an operation declared resumable whose bound read is not a heavy-capable template', { continuation: { verify: () => true }, operations: operations({ linked: { bind: () => ({ kind: 'run' as const, input: { templateId: 'expand' as const, params: {} } }) } }) }, continuing],
+    ['an operation declared resumable whose bound read is not a heavy-capable template', { continuation: { verify: () => true }, operations: operations({ linked: { bind: () => ({ kind: 'run' as const, input: { templateId: 'expand' as const, params: { limit: 25 } as never } }) } }) }, continuing],
     ['a file query, which the runner never continues', { continuation: { verify: () => true } }, { operation: 'by_name', parameters: { name: 'a' }, continuation: 'token-1' }],
   ];
 
