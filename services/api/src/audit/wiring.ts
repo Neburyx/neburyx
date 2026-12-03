@@ -40,7 +40,7 @@ export interface AuditWiring {
 export function wireAudit(input: AuditWiringInput): AuditWiring {
   const stdout = input.sinkNames.includes('stdout');
   const stdoutSink = stdout ? (input.stdout ?? createStdoutSink()) : undefined;
-  const queue = createAuditQueue({ sinks: [{ name: 'postgres', sink: input.store.sink }, ...(stdoutSink === undefined ? [] : [{ name: 'stdout', sink: stdoutSink }])], settings: input.settings, logger: input.logger });
+  const queue = createAuditQueue({ sinks: [{ name: 'postgres', sink: input.store.ordinary }, ...(stdoutSink === undefined ? [] : [{ name: 'stdout', sink: stdoutSink }])], settings: input.settings, logger: input.logger });
   const copyQueue = stdoutSink === undefined ? undefined : createAuditQueue({ sinks: [{ name: 'stdout', sink: stdoutSink }], settings: input.settings, logger: input.logger });
   return {
     queue,

@@ -4,15 +4,16 @@ export interface StdoutSinkOptions {
   /** Writes text to standard output and calls back with the failure, if any. */
   readonly write?: (text: string, done: (error?: Error | null) => void) => void;
   readonly clock?: () => Date;
+  /** Where the lines go when `write` is not given: standard output. */
+  readonly stream?: NodeJS.WritableStream;
 }
-
-const DEFAULT_WRITE: NonNullable<StdoutSinkOptions['write']> = (text, done) => {
-  process.stdout.write(text, done);
-};
 
 /** One line of JSON for each event, for a log shipper or a SIEM: the fields of the event and the time it was written, and nothing else. A detail outside the known shapes is refused, as the store refuses it. */
 export function createStdoutSink(options: StdoutSinkOptions = {}): AuditSink {
-  const write = options.write ?? DEFAULT_WRITE;
+  const stream = options.stream ?? process.stdout;
+  // a log shipper that closes its pipe is a failed copy, counted by the queue, and never an error that stops the process
+  if (options.write === undefined) stream.on('error', () => undefined);
+  const write = options.write ?? ((text: string, done: (error?: Error | null) => void) => void stream.write(text, done));
   const clock = options.clock ?? (() => new Date());
   return {
     record(event: AuditEvent) {

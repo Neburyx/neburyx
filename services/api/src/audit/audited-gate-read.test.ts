@@ -79,7 +79,7 @@ describe('a read through the gate with its audit event required', () => {
     await app.close();
   });
 
-  it('refuses the read when the event of the index read that guards it cannot be stored, and never reads on without it', async () => {
+  it('refuses the read, with no data, when the event of the index read that guards it cannot be stored: the data read may have run, since its event is stored with the index read\'s, but nothing of it is released', async () => {
     const reads: string[] = [];
     const [source] = mapping.sources;
     if (source === undefined) throw new Error('the mapping has no source');
@@ -90,7 +90,7 @@ describe('a read through the gate with its audit event required', () => {
     const response = await read(app);
     expect(response.statusCode).toBe(503);
     expect(response.json().error.code).toBe('AUDIT_UNAVAILABLE');
-    expect(reads).not.toContain('entity-load-many');
+    expect(response.body).not.toMatch(/W-1|"nodes"/);
     await app.close();
   });
 

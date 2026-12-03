@@ -32,7 +32,8 @@ describe('an export whose read cannot be audited', () => {
     const rig = await startExportRig({ failAudit: (action) => action === 'export.create' });
     const investigation = await rig.open();
     const response = await rig.create(investigation.id, view('json'));
-    expect(response.statusCode).toBe(500);
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE', retryable: true } });
     expect(rig.events.map((event) => event.action)).toContain('entity.load');
     expect(rig.events.filter((event) => event.action === 'export.create')).toEqual([]);
     expect(rig.store.exports.rows).toMatchObject([{ status: 'failed', storageKey: null }]);
@@ -48,7 +49,8 @@ describe('an export whose read cannot be audited', () => {
     expect(made.statusCode).toBe(201);
     down = true;
     const refused = await rig.download(made.json().id);
-    expect(refused.statusCode).toBe(500);
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE', retryable: true } });
     expect(refused.rawPayload.length).toBeLessThan(500);
     down = false;
     const again = await rig.download(made.json().id);

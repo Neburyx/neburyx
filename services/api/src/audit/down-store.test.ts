@@ -126,7 +126,7 @@ describe('a privileged action with the store down', () => {
     const rig = await startExportRig({ failAudit: (action) => action === 'export.create' });
     const investigation = await rig.open();
     const refused = await rig.create(investigation.id, { kind: 'view', format: 'json', entities: [], edges: [], aggregates: [], derived: [] });
-    expect(refused.statusCode).toBe(500);
+    expect(refused.statusCode).toBe(503);
     expect(rig.store.exports.rows.filter((row) => row.status === 'ready')).toEqual([]);
     expect(await rig.files.list()).toEqual([]);
     await rig.stop();

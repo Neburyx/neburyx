@@ -159,7 +159,7 @@ export function createExportService(deps: Deps): ExportService {
       await deps.audit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: call.action, result: 'success', sourceId: call.sourceId, traceId: call.traceId, detail: { export: call.detail } }, transaction === undefined ? undefined : { transaction });
     } catch {
       deps.logger.warn({ event: 'export.audit_failed', action: call.action }, 'export audit write failed');
-      throw new AppError('INTERNAL_ERROR');
+      throw new AppError('AUDIT_UNAVAILABLE');
     }
   }
 
@@ -196,10 +196,7 @@ export function createExportService(deps: Deps): ExportService {
       const written = await deps.files.write(id, file.bytes);
       storageKey = written.storageKey;
       await deps.store.completeExport(id, { filename: file.filename, storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: file.masked, maskedFieldCount: file.maskedFields }, (transaction) =>
-        record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction).catch((error: unknown) => {
-          // a table export says the record could not be kept, so its menu can say so; the view export keeps its own answer
-          throw file.kind === 'table-csv' ? new AppError('AUDIT_UNAVAILABLE') : error;
-        }),
+        record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction),
       );
     } catch (error) {
       await discard(id, storageKey, 'EXPORT_FAILED');

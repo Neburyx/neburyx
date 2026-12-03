@@ -6,7 +6,7 @@
 export type PersistedPayloadDisposition = 'exempt' | 'delivery-event';
 
 export interface PersistedPayload {
-  readonly id: 'sources.stored-check';
+  readonly id: 'sources.stored-check' | 'investigations.snapshot' | 'investigations.list' | 'investigations.restore' | 'exports.metadata';
   readonly route: string;
   /** What of the source the answer holds, as a person would name it. */
   readonly fields: readonly string[];
@@ -15,6 +15,11 @@ export interface PersistedPayload {
 
 export const PERSISTED_PAYLOADS: readonly PersistedPayload[] = [
   { id: 'sources.stored-check', route: 'GET /v1/sources', fields: ['server version', 'privilege verdict', 'degree warnings'], disposition: 'exempt' },
+  // an investigation keeps references to elements and counts of what was loaded, never a property value: what the person may see of the elements is read again through the gate when the draft is opened
+  { id: 'investigations.snapshot', route: 'GET /v1/investigations/{id}', fields: ['references of the stored elements', 'counts of the entities and relationships loaded'], disposition: 'exempt' },
+  { id: 'investigations.list', route: 'GET /v1/investigations', fields: ['counts of the entities and relationships loaded'], disposition: 'exempt' },
+  { id: 'investigations.restore', route: 'POST /v1/investigations/{id}/restore', fields: ['references of the stored elements', 'counts of the entities and relationships loaded'], disposition: 'exempt' },
+  { id: 'exports.metadata', route: 'GET /v1/exports/{id}', fields: ['file name', 'size', 'counts of the entities and relationships it holds', 'masked field count'], disposition: 'exempt' },
 ];
 
 export function dispositionOf(list: readonly PersistedPayload[], id: PersistedPayload['id']): PersistedPayloadDisposition {

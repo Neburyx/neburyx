@@ -56,8 +56,14 @@ describe('GET /v1/sources, the stored check as a persisted payload', () => {
     return response;
   };
 
-  it('is exempt as listed: the stored figures are answered whatever the store of events does, and the list holds only that entry', async () => {
-    expect(PERSISTED_PAYLOADS.map((entry) => [entry.id, entry.disposition])).toEqual([['sources.stored-check', 'exempt']]);
+  it('is exempt as listed: the stored figures are answered whatever the store of events does, and the list holds it with the other stored answers, all proposed as exempt', async () => {
+    expect(PERSISTED_PAYLOADS.map((entry) => [entry.id, entry.disposition])).toEqual([
+      ['sources.stored-check', 'exempt'],
+      ['investigations.snapshot', 'exempt'],
+      ['investigations.list', 'exempt'],
+      ['investigations.restore', 'exempt'],
+      ['exports.metadata', 'exempt'],
+    ]);
     const response = await listing(PERSISTED_PAYLOADS);
     expect(response.statusCode).toBe(200);
     expect(itemsOf(response)[0]?.lastTest?.server).toEqual({ product: 'Neo4j Kernel', version: '5.26.32' });

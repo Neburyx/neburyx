@@ -51,15 +51,17 @@ afterAll(async () => {
   if (folder !== undefined && folder !== '') writeMeasureRecord(folder, 'audit-durable-read-measure.json', figures);
 });
 
-async function appOver(mode: 'queued' | 'durable', delayMs: number) {
+type Mode = 'queued' | 'alone' | 'grouped';
+
+async function appOver(mode: Mode, delayMs: number) {
   const database = await postgres.newDatabase();
   const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }, SHIPPED);
   expect(migrated.code).toBe(0);
-  const store = createAuditStore({ databaseUrl: database.appUrl, poolSize: POOL_SIZE, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined });
+  const store = createAuditStore({ databaseUrl: database.appUrl, poolSize: POOL_SIZE, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined, ...(mode === 'grouped' ? {} : { batchWaitMs: 0, batchMaxRows: 1 }) });
   stores.push(store);
   await store.probe();
-  const queue = createAuditQueue({ sinks: [{ name: 'postgres', sink: store.sink }], settings: { queueSize: 100_000, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 5000 }, logger: { warn: () => undefined } });
-  const readAudit: AuditSink = mode === 'durable' ? store.sink : queue.sink;
+  const queue = createAuditQueue({ sinks: [{ name: 'postgres', sink: store.ordinary }], settings: { queueSize: 100_000, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 5000 }, logger: { warn: () => undefined } });
+  const readAudit: AuditSink = mode === 'queued' ? queue.sink : store.sink;
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has no source');
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), async () => {
@@ -97,7 +99,7 @@ const round = (value: number): number => Math.round(value * 100) / 100;
 describe('what it costs a read to wait for the stored row of its event', () => {
   it.each(SOURCE_DELAYS_MS)('reports the latency and the throughput of %s ms reads at %s concurrent reads, queued against awaited, and the verdict on the criteria set beforehand', async (delayMs) => {
     const result: Record<string, unknown> = {};
-    for (const mode of ['queued', 'durable'] as const) {
+    for (const mode of ['queued', 'alone', 'grouped'] as const) {
       const { app, queue, database } = await appOver(mode, delayMs);
       await run(app, WARM_UP);
       const measured = await run(app, REQUESTS);
@@ -113,9 +115,11 @@ describe('what it costs a read to wait for the stored row of its event', () => {
       await app.close();
     }
     const queued = result['queued'] as ReturnType<typeof summary>;
-    const durable = result['durable'] as ReturnType<typeof summary>;
+    const alone = result['alone'] as ReturnType<typeof summary>;
+    const durable = result['grouped'] as ReturnType<typeof summary>;
     const p95Ratio = round(durable.p95Ms / queued.p95Ms);
     const throughputLoss = round(1 - durable.requestsPerSecond / queued.requestsPerSecond);
-    figures[`sourceDelay${String(delayMs)}ms`] = { concurrency: CONCURRENCY, requests: REQUESTS, poolSize: POOL_SIZE, ...result, p95Ratio, throughputLoss, criteria: { p95RatioLimit: P95_RATIO_LIMIT, throughputLossLimit: THROUGHPUT_LOSS_LIMIT }, groupCommitConsidered: p95Ratio > P95_RATIO_LIMIT || throughputLoss > THROUGHPUT_LOSS_LIMIT };
+    const pairedMedianIncreaseMs = round(durable.p50Ms - queued.p50Ms);
+    figures[`sourceDelay${String(delayMs)}ms`] = { concurrency: CONCURRENCY, requests: REQUESTS, poolSize: POOL_SIZE, ...result, p95Ratio, throughputLoss, pairedMedianIncreaseMs, groupingGain: { requestsPerSecond: round(durable.requestsPerSecond / alone.requestsPerSecond), p95: round(alone.p95Ms / durable.p95Ms) }, criteria: { p95RatioLimit: P95_RATIO_LIMIT, throughputLossLimit: THROUGHPUT_LOSS_LIMIT }, groupCommitConsidered: p95Ratio > P95_RATIO_LIMIT || throughputLoss > THROUGHPUT_LOSS_LIMIT };
   }, 300_000);
 });

@@ -244,8 +244,8 @@ describe('GET /v1/exports/{id}/download', () => {
     const rig = await startExportRig({ failAudit: (action) => action === 'export.download' });
     const { record } = await ready(rig);
     const response = await rig.download(record.id);
-    expect(response.statusCode).toBe(500);
-    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     await rig.stop();
   });
 

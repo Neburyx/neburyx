@@ -45,15 +45,42 @@ function held() {
 describe('the grouped write', () => {
   afterEach(() => vi.useRealTimers());
 
+  it('writes an ordinary event alone, outside the group and the figures of the reads, so its failure cannot refuse a read', async () => {
+    const writes = held();
+    const { store, calls } = rig({ query: writes.query, batch: { waitMs: 5, maxRows: 64 } });
+    const read = store.sink.record(EVENT).catch((error: unknown) => error);
+    const ordinary = store.ordinary.record(EVENT).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls.map((call) => call.text.includes('unnest'))).toEqual([false, true]);
+    writes.pending[0]?.reject(driverError('23514'));
+    writes.pending[1]?.resolve();
+    expect(await ordinary).toBeInstanceOf(StoreSinkError);
+    expect(await read).toBeUndefined();
+    expect(store.counters()).toMatchObject({ written: 1, refused: 0, outstanding: 0 });
+  });
+
+  it('refuses the reads that wait for their group when the admission is closed, sends nothing of them, and still takes ordinary events until it closes', async () => {
+    const { store, calls } = rig({ batch: { waitMs: 50, maxRows: 64 } });
+    const read = store.sink.record(EVENT).catch((error: unknown) => error);
+    store.closeAdmission();
+    expect(await read).toBeInstanceOf(StoreSinkError);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(calls).toEqual([]);
+    await store.ordinary.record(EVENT);
+    expect(calls).toHaveLength(1);
+  });
+
   it('writes the events of concurrent reads as one statement and releases each only when it has committed', async () => {
     const writes = held();
     const { store, calls } = rig({ query: writes.query, batch: { waitMs: 5, maxRows: 64 } });
     const released: number[] = [];
     const reads = [1, 2, 3].map((n) => store.sink.record({ ...EVENT, traceId: `tr-${String(n)}` }).then(() => released.push(n)));
     await vi.waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]?.text.match(/\(\$\d+,/g)).toHaveLength(3);
-    expect(calls[0]?.values).toHaveLength(33);
-    expect(calls[0]?.values?.filter((value) => typeof value === 'string' && value.startsWith('tr-'))).toEqual(['tr-1', 'tr-2', 'tr-3']);
+    // one fixed statement with an array for each column, whatever the size of the group
+    expect(calls[0]?.text).toContain('unnest(');
+    expect(calls[0]?.values).toHaveLength(11);
+    expect(calls[0]?.values?.every((column) => Array.isArray(column) && column.length === 3)).toBe(true);
+    expect((calls[0]?.values as readonly unknown[][] | undefined)?.[9]).toEqual(['tr-1', 'tr-2', 'tr-3']);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(released).toEqual([]);
     writes.pending[0]?.resolve();
@@ -75,7 +102,8 @@ describe('the grouped write', () => {
   it('sends a full group at once and the rest in the next', async () => {
     const { store, calls } = rig({ batch: { waitMs: 50, maxRows: 2 } });
     await Promise.all([1, 2, 3, 4, 5].map(() => store.sink.record(EVENT)));
-    expect(calls.map((call) => (call.values?.length ?? 0) / 11)).toEqual([2, 2, 1]);
+    expect(calls.map((call) => (call.values?.[0] as unknown[] | undefined)?.length)).toEqual([2, 2, 1]);
+    expect(new Set(calls.map((call) => call.text)).size).toBe(1);
   });
 
   it('does not write the event of a read whose caller has gone, and sends the rest', async () => {
@@ -87,7 +115,7 @@ describe('the grouped write', () => {
     expect(await gone).toBeInstanceOf(StoreSinkError);
     await stays;
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.values).toHaveLength(11);
+    expect((calls[0]?.values?.[0] as unknown[] | undefined)?.length).toBe(1);
     expect(store.counters()).toMatchObject({ written: 1, refused: 1, unknownCommit: 0 });
   });
 
@@ -116,7 +144,7 @@ describe('the audit store', () => {
     await store.sink.record(EVENT);
     expect(configs).toMatchObject([{ max: 4, connectionTimeoutMillis: 100, statement_timeout: 200, query_timeout: 300 }]);
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.values).toEqual(['id-1', EVENT.actorId, 'investigator', 'entity.load', 'success', 'demo', null, null, null, 'tr-1', null]);
+    expect(calls[0]?.values).toEqual([['id-1'], [EVENT.actorId], ['investigator'], ['entity.load'], ['success'], ['demo'], [null], [null], [null], ['tr-1'], [null]]);
   });
 
   it('writes through the transaction a caller hands it, and not through its own pool', async () => {
@@ -151,8 +179,21 @@ describe('the start-up probe', () => {
   it('inserts a row in a transaction and rolls it back, so nothing stays, and gives the connection back whole', async () => {
     const { store, calls, released } = rig();
     await store.probe();
-    expect(calls.map((call) => [call.via, call.text.split(/\s+/)[0]])).toEqual([['client', 'BEGIN'], ['client', 'INSERT'], ['client', 'ROLLBACK']]);
+    expect(calls.map((call) => [call.via, call.text.split(/\s+/)[0]])).toEqual([['client', 'BEGIN'], ['client', 'SHOW'], ['client', 'INSERT'], ['client', 'ROLLBACK']]);
     expect(released).toEqual([false]);
+  });
+
+  it('fails for a database that acknowledges a commit before its log is flushed, because an answered read could lose its event', async () => {
+    const { store, released } = rig({ query: (text) => (text === 'SHOW synchronous_commit' ? Promise.resolve({ rows: [{ synchronous_commit: 'off' }] }) : Promise.resolve()) });
+    const failure = await store.probe().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(StoreProbeError);
+    expect((failure as StoreProbeError).cause_).toBe('commit-not-durable');
+    expect(released).toEqual([true]);
+  });
+
+  it('takes a database whose commits wait for the log', async () => {
+    const { store } = rig({ query: (text) => (text === 'SHOW synchronous_commit' ? Promise.resolve({ rows: [{ synchronous_commit: 'on' }] }) : Promise.resolve()) });
+    await expect(store.probe()).resolves.toBeUndefined();
   });
 
   it.each([
@@ -208,9 +249,33 @@ describe('the deadline and the bound of the writes', () => {
     const refused = store.sink.record(EVENT).catch(() => undefined);
     await vi.advanceTimersByTimeAsync(300);
     await refused;
-    writes.pending[0]?.reject(new Error('gone'));
+    writes.pending[0]?.reject(driverError('57P01'));
     await vi.advanceTimersByTimeAsync(0);
     expect(store.counters()).toMatchObject({ unknownCommit: 0, lateAcknowledged: 0, outstanding: 0 });
+  });
+
+  it('keeps the outcome of a write unknown when it fails late for a reason the database did not report, such as a dropped connection', async () => {
+    vi.useFakeTimers();
+    const writes = held();
+    const { store } = rig({ query: writes.query });
+    const refused = store.sink.record(EVENT).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(300);
+    await refused;
+    writes.pending[0]?.reject(Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.counters()).toMatchObject({ unknownCommit: 1, outstanding: 0 });
+  });
+
+  it('does not send a group whose members have all run out of time, and keeps the writer for the ones that have not', async () => {
+    vi.useFakeTimers();
+    const { store, calls } = rig({ batch: { waitMs: 60, maxRows: 64 } });
+    const early = store.sink.record(EVENT).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(40);
+    const late = store.sink.record(EVENT);
+    await vi.advanceTimersByTimeAsync(40);
+    await late;
+    expect(await early).toBeUndefined();
+    expect(calls).toHaveLength(1);
   });
 
   it('counts the wait for a connection inside the deadline: a write that is queued behind the pool for the whole of it is refused at the deadline', async () => {

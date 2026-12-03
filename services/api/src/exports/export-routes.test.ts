@@ -143,12 +143,12 @@ describe('POST /v1/investigations/{id}/exports', () => {
     await rig.stop();
   });
 
-  it('answers INTERNAL_ERROR, deletes the file and fails the row when the audit sink rejects', async () => {
+  it('answers AUDIT_UNAVAILABLE, deletes the file and fails the row when the audit sink rejects', async () => {
     const rig = await startExportRig({ failAudit: (action) => action === 'export.create' });
     const investigation = await rig.open();
     const response = await rig.create(investigation.id, two);
-    expect(response.statusCode).toBe(500);
-    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect(rows(rig)).toMatchObject([{ status: 'failed', storageKey: null }]);
     expect(await rig.files.list()).toEqual([]);
     await rig.stop();

@@ -134,13 +134,13 @@ export function checkAuditRouting(files: readonly SourceFile[], inventoryText: s
     const from = wiring.text.search(/\n\s*readAudit:/);
     const to = wiring.text.indexOf('privilegedAudit:', from);
     const body = from < 0 ? '' : wiring.text.slice(from, to < 0 ? undefined : to);
-    if (from < 0 || !/store\.sink\.record\(/.test(body)) report(WIRING_PATH, 1, 'readAudit', 'the member for the event of a read writes to the built-in store and awaits it');
+    if (from < 0 || !/\bawait\s+[\w.]*store\.sink\.record\(/.test(body)) report(WIRING_PATH, 1, 'readAudit', 'the member for the event of a read writes to the built-in store and awaits it: a write that is not awaited would release the read before its event is stored');
     else if (/queue\.sink|communityAudit/.test(body)) report(WIRING_PATH, lineOf(wiring.text, from), 'readAudit', 'the member for the event of a read is never the queue and never the Community default that keeps nothing');
   }
   const gate = product.find((file) => file.path === GATE_PATH);
   if (gate !== undefined) {
     for (const match of gate.text.matchAll(/seams\.audit\b/g)) report(GATE_PATH, lineOf(gate.text, match.index ?? 0), 'seams.audit', 'the gate records the event of a read through `readAuditOf(seams)`, never through the queued member');
-    if (!/readAuditOf\(/.test(gate.text)) report(GATE_PATH, 1, 'readAuditOf', 'the gate records the event of a read through `readAuditOf(seams)`');
+    if (!/\bawait\s+readAuditOf\(/.test(gate.text)) report(GATE_PATH, 1, 'readAuditOf', 'the gate awaits the event of a read, recorded through `readAuditOf(seams)`: a write that is not awaited would release the read before its event is stored');
   }
   const start = product.find((file) => file.path === START_PATH);
   if (start !== undefined && !/readAudit:\s*audit\.readAudit/.test(start.text)) report(START_PATH, 1, 'readAudit', 'the application\'s seams carry the read member that the wiring built, so no read is answered with the event of a test seam or the queue');

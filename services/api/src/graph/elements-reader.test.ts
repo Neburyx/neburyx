@@ -86,6 +86,14 @@ describe('the reader of the elements of a source', () => {
     expect(calls).toMatchObject([{ sourceId: 'demo', mask: true, entities: refs.entities }]);
   });
 
+  it('passes the refusal for an event that could not be stored on as it is, so no node reaches the caller that asked for the elements of a view or of a source', async () => {
+    const failing = reader(() => Promise.reject(new AppError('AUDIT_UNAVAILABLE')));
+    const view = createElementsReader({ shownReader: failing, investigations: investigations(), access: access(), principal, traceId: 't', signal: new AbortController().signal });
+    await expect(view(scope, refs)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    const bySource = build(failing, []);
+    await expect(bySource({ sourceId: 'demo', mask: true }, refs)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+  });
+
   it('gives back what the shown reader gave: the references that did not resolve and the flag that something was left out, as the reader of a view does', async () => {
     const read = build(reader(async () => ({ ...none, omitted: true, unresolved: true, unresolvedCount: 2 })));
     expect(await read(source, refs)).toMatchObject({ unresolved: 2, omitted: true });

@@ -28,6 +28,9 @@ export function createMemoryAuditStore(): MemoryAuditStore {
         return Promise.resolve();
       },
     },
+    get ordinary() {
+      return store.sink;
+    },
     counts: () => ({ written: store.events.length, failed: store.refused, dropped: 0, queued: 0 }),
     counters: () => ({ written: store.events.length, refused: store.refused, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0, batches: 0 }),
     closeAdmission: () => undefined,

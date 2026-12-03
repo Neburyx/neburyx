@@ -81,6 +81,15 @@ describe('the event of a read of a source', () => {
     expect(check([{ path: 'services/api/src/audit/wiring.ts', text: wiring }, GATE_FILE, START_FILE])).toMatchObject([{ file: 'services/api/src/audit/wiring.ts', specifier: 'readAudit' }]);
   });
 
+  it.each(['void input.store.sink.record(event, options);', 'input.store.sink.record(event, options).catch(() => undefined);', 'return;'])('is reported when the member for a read does not await the store: %s', (statement) => {
+    const wiring = `export function wireAudit() {\n  return {\n    readAudit: { async record(event, options) { ${statement} } },\n    privilegedAudit: input.store.sink,\n  };\n}`;
+    expect(check([{ path: 'services/api/src/audit/wiring.ts', text: wiring }, GATE_FILE, START_FILE])).toMatchObject([{ file: 'services/api/src/audit/wiring.ts', specifier: 'readAudit' }]);
+  });
+
+  it('is reported when the gate does not await the event of a read', () => {
+    expect(check([WIRING_FILE, { path: 'services/api/src/gate/gate.ts', text: 'void readAuditOf(deps.seams).record(event);' }, START_FILE])).toMatchObject([{ file: 'services/api/src/gate/gate.ts', specifier: 'readAuditOf' }]);
+  });
+
   it('is reported when the gate records through the queued member of the seams, or does not use the read member', () => {
     expect(check([WIRING_FILE, { path: 'services/api/src/gate/gate.ts', text: 'await deps.seams.audit.record(event);' }, START_FILE])).toMatchObject([{ file: 'services/api/src/gate/gate.ts', specifier: 'readAuditOf' }, { file: 'services/api/src/gate/gate.ts', specifier: 'seams.audit' }]);
   });

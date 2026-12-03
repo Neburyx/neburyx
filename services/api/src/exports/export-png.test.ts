@@ -146,12 +146,12 @@ describe('POST /v1/investigations/{id}/exports with format png', () => {
     await rig.stop();
   });
 
-  it('answers INTERNAL_ERROR with no header when the audit sink rejects', async () => {
+  it('answers AUDIT_UNAVAILABLE with no header when the audit sink rejects', async () => {
     const rig = await startExportRig({ failAudit: (action) => action === 'export.create' });
     const investigation = await rig.open();
     const response = await rig.create(investigation.id, view('png'));
-    expect(response.statusCode).toBe(500);
-    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect(response.json()).not.toHaveProperty('header');
     await rig.stop();
   });

@@ -1,3 +1,4 @@
+import { PassThrough } from 'node:stream';
 import type { AuditEvent } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createStdoutSink } from './stdout-sink.js';
@@ -41,5 +42,14 @@ describe('the stdout sink', () => {
     const failure = createStdoutSink({ write: out.write, clock: CLOCK }).record(event('a', { resourceRef: 'CANARY' }));
     await expect(failure).rejects.toThrow('the audit line could not be written');
     await expect(failure).rejects.not.toThrow('CANARY');
+  });
+});
+
+describe('a stream that fails', () => {
+  it('fails the copy with the fixed message and does not raise an error event that nothing listens to', async () => {
+    const stream = new PassThrough();
+    const sink = createStdoutSink({ stream });
+    stream.destroy();
+    await expect(sink.record(event('entity.load'))).rejects.toThrow('the audit line could not be written');
   });
 });

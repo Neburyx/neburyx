@@ -553,7 +553,8 @@ describe('the enterprise extension at start', () => {
           release = resolve;
         });
         const store = createMemoryAuditStore();
-        const slow = { ...store, sink: { record: async (event: AuditEvent) => (await held, store.sink.record(event)) } };
+        const slowSink = { record: async (event: AuditEvent) => (await held, store.sink.record(event)) };
+        const slow = { ...store, sink: slowSink, ordinary: slowSink };
         const probe: ExtensionRoute = { method: 'GET', url: '/v1/probe-audit', permission: 'principal', responseSchema: z.unknown(), handler: async (request) => (await request.audit.record({ actorId: request.principalId, actorRole: request.principalRole, action: 'probe.event', result: 'success', traceId: request.traceId }), 'ok') };
         const rig = withCalls({ ...extensionWith(probe) });
         const result = await start(KEY_ONLY, { ...rig.io, openAuditStore: () => slow });

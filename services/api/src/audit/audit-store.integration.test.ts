@@ -16,7 +16,7 @@ import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fix
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { AuditSinkContext } from '@neburyx/contracts';
+import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
 import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
@@ -196,6 +196,25 @@ function holdingStore(database: TestDatabase, queryTimeoutMs: number, batch: { r
     },
   };
 }
+
+describe('a grouped write over the real audit store', () => {
+  it('stores no row of a group when the database rejects one of its rows, and refuses every member of it', async () => {
+    const database = await postgres.newDatabase();
+    await migrated(environment(database), SHIPPED);
+    const context: AuditSinkContext = { databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 2000, statementTimeoutMs: 2000, queryTimeoutMs: 4000, newId: uuidv7, onConnectionError: () => undefined, batchWaitMs: 100, batchMaxRows: 64 };
+    const store = createAuditStore(context);
+    stores.push(store);
+    const event = (result: string): AuditEvent => ({ actorId: '0190c1a0-0000-7000-8000-000000000001', actorRole: 'investigator', action: 'entity.load', result: result as AuditEvent['result'], sourceId: 'demo', traceId: `tr-${result}` });
+    const outcomes = await Promise.all(['success', 'success', 'not-a-result', 'success'].map((result) => store.sink.record(event(result)).then(() => 'stored', (error: unknown) => (error as { code?: string }).code)));
+    expect(outcomes).toEqual(['AUDIT_WRITE_FAILED', 'AUDIT_WRITE_FAILED', 'AUDIT_WRITE_FAILED', 'AUDIT_WRITE_FAILED']);
+    expect(store.counters()).toMatchObject({ batches: 1, written: 0, refused: 4, outstanding: 0 });
+    expect(await rows(database.ownerUrl, `SELECT 1 FROM audit_events WHERE action = 'entity.load'`)).toEqual([]);
+    // the same four, with a valid row only, are stored by one statement
+    await Promise.all(['success', 'denied'].map((result) => store.sink.record(event(result))));
+    expect((await rows(database.ownerUrl, `SELECT result FROM audit_events WHERE action = 'entity.load' ORDER BY result`)).map((row) => row['result'])).toEqual(['denied', 'success']);
+    expect(store.counters().batches).toBe(2);
+  });
+});
 
 describe('a read of an entity answered over the real audit store', () => {
   async function appOver(store: AuditStore) {

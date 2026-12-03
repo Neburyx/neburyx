@@ -3,7 +3,6 @@ import pg from 'pg';
 
 const INSERT = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`;
-const COLUMN_COUNT = 11;
 const SYSTEM_ACTOR = 'system';
 const PROBE_TRACE = 'audit-store-probe';
 /** The probe's row is rolled back and never stored, so it is not an event of the inventory. */
@@ -14,15 +13,25 @@ export type StoreSinkErrorCode = 'AUDIT_DETAIL_REFUSED' | 'AUDIT_WRITE_FAILED';
 /** What a refused or failed write says: a fixed code and message, never the event, the driver's text or a value. */
 export class StoreSinkError extends Error {
   readonly code: StoreSinkErrorCode;
+  /** Whether the write may have been committed although the writer saw it fail: a connection that dropped, a deadline. A failure the database reported is definite. */
+  readonly commitUnknown: boolean;
 
-  constructor(code: StoreSinkErrorCode) {
+  constructor(code: StoreSinkErrorCode, commitUnknown = false) {
     super(code === 'AUDIT_DETAIL_REFUSED' ? 'the audit event detail is not one of the known shapes' : 'the audit event could not be written');
     this.code = code;
+    this.commitUnknown = commitUnknown;
   }
 }
 
+/** A failure the database reported carries a five-character SQLSTATE: the statement did not commit. Any other failure (a dropped connection, a timeout) leaves the outcome unknown. */
+function commitUnknownOf(error: unknown): boolean {
+  if (error instanceof StoreSinkError) return error.commitUnknown;
+  const code: unknown = typeof error === 'object' && error !== null ? Object.getOwnPropertyDescriptor(error, 'code')?.value : undefined;
+  return !(typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code));
+}
+
 /** Why the start-up probe could not write: a fixed cause, never the driver's text. */
-export type StoreProbeFailure = 'missing-table' | 'no-insert-right' | 'unreachable' | 'timeout';
+export type StoreProbeFailure = 'missing-table' | 'no-insert-right' | 'unreachable' | 'timeout' | 'commit-not-durable';
 
 export class StoreProbeError extends Error {
   readonly cause_: StoreProbeFailure;
@@ -75,6 +84,8 @@ interface StoreCounters {
 /** The built-in audit store: the writer of every event that must be stored before a read is answered, and of the privileged actions. */
 export interface AuditStore {
   readonly sink: AuditSink;
+  /** Where the ordinary events go (through their queue): one insert for each event, never in a group with the events of reads, not counted in the figures below, and open until the store closes. */
+  readonly ordinary: AuditSink;
   /** The figures `GET /readyz` adds to its audit counts: rows written, writes refused, writes outstanding. */
   counts(): AuditCounts;
   counters(): StoreCounters;
@@ -116,11 +127,9 @@ const WAIT_QUEUE_FACTOR = 16;
 const DEFAULT_BATCH_WAIT_MS = 2;
 const DEFAULT_BATCH_MAX_ROWS = 64;
 
-/** One statement that inserts every row: a statement ends in one commit, so the rows of a group are stored together or not at all. */
-function groupedInsert(rows: number): string {
-  const tuples = Array.from({ length: rows }, (_, row) => `(${Array.from({ length: COLUMN_COUNT }, (_, column) => `$${String(row * COLUMN_COUNT + column + 1)}${column === COLUMN_COUNT - 1 ? '::jsonb' : ''}`).join(', ')})`);
-  return `${INSERT.slice(0, INSERT.indexOf('\n'))}\n  VALUES ${tuples.join(', ')}`;
-}
+/** One fixed statement that inserts every row of a group, one array for each column: a statement ends in one commit, so the rows of a group are stored together or not at all. */
+const GROUPED_INSERT = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail)
+  SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::uuid[], $8::text[], $9::text[], $10::text[], $11::jsonb[])`;
 
 /**
  * Records audit events in `audit_events` through the application's own database login, or through the transaction a caller hands it so the event commits with the caller's change; it reads no source and logs nothing.
@@ -139,17 +148,21 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
   const deadlineMs = context.queryTimeoutMs;
   const bound = Math.max(1, context.poolSize) * WAIT_QUEUE_FACTOR;
   const counted = { written: 0, refused: 0, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0, batches: 0 };
-  const batchWaitMs = Math.max(0, context.batchWaitMs ?? DEFAULT_BATCH_WAIT_MS);
+  // a wait of a quarter of the deadline at most, so a read always has time left for the statement
+  const batchWaitMs = Math.min(Math.max(0, context.batchWaitMs ?? DEFAULT_BATCH_WAIT_MS), Math.floor(deadlineMs / 4));
   const batchMaxRows = Math.max(1, context.batchMaxRows ?? DEFAULT_BATCH_MAX_ROWS);
   interface Member {
     readonly values: readonly unknown[];
     readonly signal: AbortSignal | undefined;
+    /** When the read's own deadline ends: a member that is still held then is not written. */
+    readonly expiresAt: number;
     readonly stored: () => void;
-    readonly failed: () => void;
+    readonly failed: (commitUnknown: boolean) => void;
   }
   const held: Member[] = [];
   let flushTimer: NodeJS.Timeout | undefined;
   let admitting = true;
+  let ordinaryAdmitting = true;
   let closing: Promise<void> | undefined;
 
   const refuse = (): never => {
@@ -163,25 +176,31 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     flushTimer = undefined;
     const group = held.splice(0, batchMaxRows);
     if (held.length > 0) flushTimer = setTimeout(flush, batchWaitMs);
+    const now = Date.now();
     const members = group.filter((member) => {
-      if (member.signal?.aborted !== true) return true;
-      member.failed();
+      if (member.signal?.aborted !== true && member.expiresAt > now) return true;
+      // nothing of it was sent
+      member.failed(false);
       return false;
     });
     if (members.length === 0) return;
     counted.batches += 1;
     // the driver's error can hold the failing rows, so no member sees it
-    const write = (async () => pool.query(groupedInsert(members.length), members.flatMap((member) => member.values)))();
+    const columns = Array.from({ length: 11 }, (_, column) => members.map((member) => member.values[column] ?? null));
+    const write = (async () => pool.query(GROUPED_INSERT, columns))();
     void write.then(
       () => members.forEach((member) => member.stored()),
-      () => members.forEach((member) => member.failed()),
+      (error: unknown) => {
+        const unknown = commitUnknownOf(error);
+        members.forEach((member) => member.failed(unknown));
+      },
     );
   }
 
   /** Holds the event for the group that the next flush sends; a full group goes at once. */
   function hold(values: readonly unknown[], signal: AbortSignal | undefined): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      held.push({ values, signal, stored: resolve, failed: () => reject(new StoreSinkError('AUDIT_WRITE_FAILED')) });
+      held.push({ values, signal, expiresAt: Date.now() + deadlineMs, stored: resolve, failed: (commitUnknown) => reject(new StoreSinkError('AUDIT_WRITE_FAILED', commitUnknown)) });
       if (held.length >= batchMaxRows) flush();
       else flushTimer ??= setTimeout(flush, batchWaitMs);
     });
@@ -220,9 +239,10 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
           }
           end(false);
         },
-        () => {
+        (error: unknown) => {
           if (over) {
-            counted.unknownCommit -= 1;
+            // a failure the database reported settles the question; a dropped connection does not
+            if (!commitUnknownOf(error)) counted.unknownCommit -= 1;
             return;
           }
           end(true);
@@ -231,15 +251,18 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     });
   }
 
+  /** The detail of an event as the text the database takes, refused when it is not one of the known shapes. */
+  function detailOf(event: AuditEvent): string | null {
+    if (event.detail === undefined) return null;
+    const parsed = auditDetailSchema.safeParse(event.detail);
+    if (!parsed.success) throw new StoreSinkError('AUDIT_DETAIL_REFUSED');
+    return JSON.stringify(parsed.data);
+  }
+
   return {
     sink: {
       async record(event, options) {
-        let detail: string | null = null;
-        if (event.detail !== undefined) {
-          const parsed = auditDetailSchema.safeParse(event.detail);
-          if (!parsed.success) throw new StoreSinkError('AUDIT_DETAIL_REFUSED');
-          detail = JSON.stringify(parsed.data);
-        }
+        const detail = detailOf(event);
         if (!admitting || options?.signal?.aborted === true) return refuse();
         const inTransaction = options?.transaction !== undefined;
         // a write in the caller's transaction takes no connection of the pool, so the bound does not count it
@@ -248,9 +271,9 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
           return refuse();
         }
         if (!inTransaction) counted.outstanding += 1;
-        // the driver's error can hold the failing row, so only a fixed code leaves the sink
         const values = valuesOf(event, context, detail);
         const transaction = options?.transaction;
+        // the driver's error can hold the failing row, so only a fixed code leaves the sink
         const write = transaction === undefined ? hold(values, options?.signal) : (async () => transaction.query(INSERT, values))();
         void write.then(
           () => {
@@ -269,10 +292,27 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         counted.written += 1;
       },
     },
+    ordinary: {
+      async record(event, options) {
+        const detail = detailOf(event);
+        if (!ordinaryAdmitting || options?.signal?.aborted === true) throw new StoreSinkError('AUDIT_WRITE_FAILED');
+        const values = valuesOf(event, context, detail);
+        const write = (async () => (options?.transaction ?? pool).query(INSERT, values))();
+        try {
+          await waitFor(write, options?.signal);
+        } catch {
+          throw new StoreSinkError('AUDIT_WRITE_FAILED');
+        }
+      },
+    },
     counts: () => ({ written: counted.written, failed: counted.refused, dropped: 0, queued: counted.outstanding }),
     counters: () => ({ ...counted }),
     closeAdmission: () => {
       admitting = false;
+      // the reads that wait for their group are refused now: nothing is sent after the cut-off
+      for (const member of held.splice(0)) member.failed(false);
+      if (flushTimer !== undefined) clearTimeout(flushTimer);
+      flushTimer = undefined;
     },
     async probe() {
       let client: ProbeClient;
@@ -284,10 +324,13 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
       let broken = false;
       try {
         await client.query('BEGIN');
+        // a database that acknowledges a commit before its log is on disk could lose an event after the read was answered
+        const setting = (await client.query('SHOW synchronous_commit')) as { readonly rows?: readonly Record<string, unknown>[] } | undefined;
+        if (setting?.rows?.[0]?.['synchronous_commit'] === 'off') throw new StoreProbeError('commit-not-durable');
         await client.query(INSERT, valuesOf({ actorId: SYSTEM_ACTOR, actorRole: SYSTEM_ACTOR, action: PROBE_NAME, result: 'success', traceId: PROBE_TRACE }, context, null));
       } catch (error) {
         broken = true;
-        throw new StoreProbeError(probeFailureOf(error));
+        throw error instanceof StoreProbeError ? error : new StoreProbeError(probeFailureOf(error));
       } finally {
         await client.query('ROLLBACK').catch(() => {
           broken = true;
@@ -297,6 +340,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     },
     close: (limitMs) => {
       admitting = false;
+      ordinaryAdmitting = false;
       // events already held are sent now, not after the pool has ended
       while (held.length > 0) flush();
       closing ??= (async () => {

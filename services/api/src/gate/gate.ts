@@ -23,6 +23,8 @@ interface Progress {
   detail?: FileQueryAuditDetail;
   /** Set when the read timed out and the page holds the rows it had streamed: the event's result is then `partial`. */
   partial?: boolean;
+  /** The events of the index reads this read made for itself, started and not awaited: their rows commit while the data read runs, and the read is released only when they and its own event are stored. */
+  deferred?: Promise<void>[];
 }
 
 async function inStage<T>(deps: GateDeps, progress: Progress, stage: GateStage, work: () => T | Promise<T>): Promise<T> {
@@ -56,13 +58,13 @@ function resolveContext(deps: GateDeps, request: GateRequest, system: boolean, r
 }
 
 /** Finds out, before the data read, that the indexes a template needs are online: from the snapshot the caller gave or from one fresh read of the schema; a refusal that names why when one is not. */
-async function guardIndexes(deps: GateDeps, request: GateRequest, context: GateContext, template: Template, params: Params): Promise<void> {
+async function guardIndexes(deps: GateDeps, request: GateRequest, context: GateContext, template: Template, params: Params, progress: Progress): Promise<void> {
   const needs = template.indexNeeds?.(params, context.allowlist) ?? [];
   if (needs.length === 0) return;
   if (request.indexes === 'unverified') return;
   if (request.indexes !== undefined && 'failure' in request.indexes) throw request.indexes.failure;
   const given = request.indexes !== undefined && request.indexes.sourceId === request.sourceId ? request.indexes : undefined;
-  const snapshot = given ?? (await readIndexSnapshot((read) => runGate(deps, { ...read, principal: SYSTEM_PRINCIPAL }, true, 'index'), { traceId: request.traceId, sourceId: request.sourceId, ...(request.signal === undefined ? {} : { signal: request.signal }) }));
+  const snapshot = given ?? (await readIndexSnapshot((read) => runGate(deps, { ...read, principal: SYSTEM_PRINCIPAL }, true, 'index', (progress.deferred ??= [])), { traceId: request.traceId, sourceId: request.sourceId, ...(request.signal === undefined ? {} : { signal: request.signal }) }));
   if (snapshot === 'unverified') return;
   const gap = worstGapOf(needs.flatMap((need): IndexGap[] => {
     const found = gapOf(snapshot, need, context.allowlist);
@@ -109,7 +111,7 @@ async function runStages(deps: GateDeps, request: GateRequest, system: boolean, 
   const result = await inStage(deps, progress, 'execute', async (): Promise<ExecuteResult> => {
     if (template.readsNothing?.(params, context.allowlist) === true) return { rows: [], hasMore: false };
     if (context.signal?.aborted === true) throw new RequestCancelled();
-    if (!system) await guardIndexes(deps, request, context, template, params);
+    if (!system) await guardIndexes(deps, request, context, template, params, progress);
     return refuseCut(deps, template, await executeRead({ coordinator: deps.seams.coordinator, executor: deps.executor, clock: deps.clock, logger: deps.logger }, context, template, rendered, request.limit));
   });
   return finishPage(deps, progress, request, context, validated, result);
@@ -142,13 +144,13 @@ async function runManyStages(deps: GateDeps, requests: readonly GateRequest[], p
     let indexes = first.indexes;
     for (const entry of reads) {
       if (indexes === undefined && (entry.template.indexNeeds?.(entry.params, context.allowlist) ?? []).length > 0) {
-        indexes = await readIndexSnapshot((read) => runGate(deps, { ...read, principal: SYSTEM_PRINCIPAL }, true, 'index'), { traceId: first.traceId, sourceId: first.sourceId, ...(first.signal === undefined ? {} : { signal: first.signal }) });
+        indexes = await readIndexSnapshot((read) => runGate(deps, { ...read, principal: SYSTEM_PRINCIPAL }, true, 'index', (progress.deferred ??= [])), { traceId: first.traceId, sourceId: first.sourceId, ...(first.signal === undefined ? {} : { signal: first.signal }) });
       }
     }
     if (reads.length === 0) return validated.map(() => ({ rows: [], hasMore: false }));
     for (const [index, entry] of validated.entries()) {
       const request = requests[index];
-      if (request !== undefined && reads.includes(entry)) await guardIndexes(deps, { ...request, ...(indexes === undefined ? {} : { indexes }) }, context, entry.template, entry.params);
+      if (request !== undefined && reads.includes(entry)) await guardIndexes(deps, { ...request, ...(indexes === undefined ? {} : { indexes }) }, context, entry.template, entry.params, progress);
     }
     const shared: SharedLease = { lease: await acquireLease(executeDeps, context), closings: [] };
     try {
@@ -196,7 +198,8 @@ async function recordAudit(deps: GateDeps, request: GateRequest, progress: Progr
     ...detailOf(progress, failure),
   };
   try {
-    await readAuditOf(deps.seams).record(event);
+    // a caller that has gone is not waited for: the event is not written for an answer nobody takes
+    await readAuditOf(deps.seams).record(event, request.signal === undefined ? undefined : { signal: request.signal });
   } catch {
     deps.observer?.stage('audit', 'failed');
     // fixed fields only: the sink's error can hold the row
@@ -225,17 +228,25 @@ async function attempt(deps: GateDeps, request: GateRequest, system: boolean, ro
   }
 }
 
-async function runGate(deps: GateDeps, request: GateRequest, system: boolean, role: ReadRole): Promise<GatePage> {
+/** `deferred`, for the index read a data read makes for itself: the event of a successful read is started and put in the list, and the data read awaits it with its own event. */
+async function runGate(deps: GateDeps, request: GateRequest, system: boolean, role: ReadRole, deferred?: Promise<void>[]): Promise<GatePage> {
   const progress: Progress = { stage: 'resolve', action: FALLBACK_AUDIT_ACTION };
   const outcome = await attempt(deps, request, system, role, progress);
   // decided from the catalog entry of the requested template, so it holds whatever stage the run fails in
   const audited = !(system && deps.catalog.find(request.templateId)?.auditSystemRuns === false);
   switch (outcome.status) {
     case 'page':
-      if (audited) await recordAudit(deps, request, progress, undefined);
+      if (deferred !== undefined) {
+        const started = audited ? recordAudit(deps, request, progress, undefined) : Promise.resolve();
+        // nothing awaits it yet: a refusal is handled by the data read that does
+        started.catch(() => undefined);
+        deferred.push(started);
+      } else await Promise.all([audited ? recordAudit(deps, request, progress, undefined) : undefined, ...(progress.deferred ?? [])]);
       return outcome.page;
     case 'failure':
       if (audited) await recordAudit(deps, request, progress, outcome.failure);
+      // the events of the index reads are still waited for, and the failure of the read is the answer whatever they say
+      await Promise.allSettled(progress.deferred ?? []);
       throw outcome.failure;
     default:
       return exhaustive(outcome);
@@ -253,10 +264,11 @@ async function runManyGate(deps: GateDeps, requests: readonly GateRequest[]): Pr
   } catch (error) {
     const failure = asAppError(deps, error, progress.stage);
     await recordAudit(deps, first, progress, failure);
+    await Promise.allSettled(progress.deferred ?? []);
     throw failure;
   }
-  // outside the catch above, so a refused append is never followed by a second one, and the pages are held until the event is stored
-  await recordAudit(deps, first, progress, undefined);
+  // outside the catch above, so a refused append is never followed by a second one, and the pages are held until the events are stored
+  await Promise.all([recordAudit(deps, first, progress, undefined), ...(progress.deferred ?? [])]);
   return pages;
 }
 
