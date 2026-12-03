@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { Logger, parseCronItems, run, type TaskList } from 'graphile-worker';
 import type { AddressCache } from '../db/lookup.js';
-import { createPool } from '../db/pool.js';
+import { createPool, tolerateDoubleRelease } from '../db/pool.js';
 import { cronItemsOf, type Task } from './tasks.js';
 
 const RUNNER_POOL_SIZE = 4;
@@ -31,6 +31,8 @@ export async function startJobRunner(
     ...(options.addresses === undefined ? {} : { addresses: options.addresses }),
     ...(options.connectionTimeoutMs === undefined ? {} : { connectionTimeoutMs: options.connectionTimeoutMs }),
   });
+  // graphile-worker releases its listening connection twice when it dies during shutdown, which pg-pool turns into an unhandled rejection
+  tolerateDoubleRelease(pool);
   const taskList: TaskList = Object.fromEntries(tasks.map((task) => [task.name, (payload: unknown) => task.run(payload)]));
   try {
     const runner = await run({

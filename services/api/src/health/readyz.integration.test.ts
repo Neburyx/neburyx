@@ -44,10 +44,11 @@ interface Running {
   readonly stop: () => Promise<void>;
 }
 
+// no job runner: these tests cut and mute the connection to Postgres, which the probe is the subject of, and a runner stopping on a connection that is cut has its own tests
 async function running(options: { readonly database?: TestDatabase; readonly migrations?: string; readonly env?: Readonly<Record<string, string>>; readonly extra?: Partial<StartIo> } = {}): Promise<Running> {
   const database = options.database ?? (await migrated());
   const forwarder = await forwardTo(database.appUrl);
-  const { result } = await startApi({ DATABASE_URL: forwarder.url, ...options.env }, options.migrations, options.extra);
+  const { result } = await startApi({ DATABASE_URL: forwarder.url, ...options.env }, options.migrations, { tasks: [], ...options.extra });
   if (result.exitCode !== 0) throw new Error('the API did not start');
   const upstream = new URL(database.appUrl);
   const via = new URL(forwarder.url);
