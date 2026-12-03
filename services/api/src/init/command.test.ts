@@ -29,7 +29,7 @@ afterEach(() => {
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
-async function run(args: readonly string[], behaviour: FakeBehaviour = SCHEMA_BEHAVIOUR, env: Record<string, string | undefined> = ENV) {
+async function run(args: readonly string[], behaviour: FakeBehaviour = SCHEMA_BEHAVIOUR, env: Record<string, string | undefined> = ENV, seen: { seams?: SourceGateOptions['seams'] } = {}) {
   const fake = fakeDrivers(behaviour);
   const out: string[] = [];
   const err: string[] = [];
@@ -39,6 +39,7 @@ async function run(args: readonly string[], behaviour: FakeBehaviour = SCHEMA_BE
     stderr: { write: (text) => err.push(text) },
     logger: { warn: (fields, message) => logs.push(JSON.stringify({ fields, message })) },
     openSourceGate: (options: SourceGateOptions): SourceGate => {
+      seen.seams = options.seams;
       const executor = createNeo4jExecutor({ sources: options.mapping.sources, env: options.env, logger: options.logger, createDriver: fake.factory });
       const parts = assembleGate({ mapping: options.mapping, seams: options.seams, executor, logger: options.logger });
       return { gate: parts.gate, system: parts.system, indexes: parts.indexes, catalog: parts.catalog, close: () => executor.close() };
@@ -59,6 +60,14 @@ describe('the arguments of init', () => {
 });
 
 describe('neburyx init', () => {
+  it('is the named bootstrap exception: its schema read is made with the seams that keep no event, so it needs no audit store and no database', async () => {
+    const seen: { seams?: SourceGateOptions['seams'] } = {};
+    const { code } = await run(BASE, SCHEMA_BEHAVIOUR, ENV, seen);
+    expect(code).toBe(0);
+    expect(seen.seams?.readAudit).toBeUndefined();
+    await expect(seen.seams?.audit.record({ actorId: 'u', actorRole: 'investigator', action: 'source.schema_indexes', result: 'success', traceId: 't' })).resolves.toBeUndefined();
+  });
+
   it('prints the draft, says how many places to fill in, and exits 0', async () => {
     const { code, stdout, stderr } = await run(BASE);
     expect(code).toBe(0);

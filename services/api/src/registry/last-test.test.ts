@@ -2,11 +2,13 @@ import { rmSync } from 'node:fs';
 import { sourcesResponseSchema, type SourceTestReport } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
+import { PERSISTED_PAYLOADS } from '../audit/persisted-payloads.js';
 import { createLogger } from '../logger.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { reportFromFailure, reportFromServer } from '../source-test/report.js';
 import { memoryStoreWith, type MemoryAppStore } from '../testing/app-store.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
+import { communitySeams } from '../seams/community-seams.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { identityHashOf } from './identity-hash.js';
 import type { CapabilitiesItem } from '../gate/templates/capabilities.js';
@@ -39,6 +41,40 @@ async function listWith(store: MemoryAppStore) {
   await app.close();
   return { response, logs };
 }
+
+describe('GET /v1/sources, the stored check as a persisted payload', () => {
+  const stored = async () => {
+    const store = await freshStore();
+    await store.recordSourceCheck(checkOf(reportFromServer(alpha, SERVER, false, at(1))));
+    return store;
+  };
+  const down = { record: () => Promise.reject(new Error('the store is down')) };
+  const listing = async (persistedPayloads: typeof PERSISTED_PAYLOADS, readAudit = down) => {
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: await stored(), mapping, persistedPayloads, seams: { ...communitySeams(), readAudit } });
+    const response = await app.inject({ method: 'GET', url: '/v1/sources' });
+    await app.close();
+    return response;
+  };
+
+  it('is exempt as listed: the stored figures are answered whatever the store of events does, and the list holds only that entry', async () => {
+    expect(PERSISTED_PAYLOADS.map((entry) => [entry.id, entry.disposition])).toEqual([['sources.stored-check', 'exempt']]);
+    const response = await listing(PERSISTED_PAYLOADS);
+    expect(response.statusCode).toBe(200);
+    expect(itemsOf(response)[0]?.lastTest?.server).toEqual({ product: 'Neo4j Kernel', version: '5.26.32' });
+  });
+
+  it('is refused with AUDIT_UNAVAILABLE, and holds no figure, when the one entry of the list is flipped to a delivery event and the store refuses it; and is answered once the store takes the event', async () => {
+    const flipped = PERSISTED_PAYLOADS.map((entry) => ({ ...entry, disposition: 'delivery-event' as const }));
+    const refused = await listing(flipped);
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().error.code).toBe('AUDIT_UNAVAILABLE');
+    expect(refused.body).not.toContain('5.26.32');
+    const taken: string[] = [];
+    const accepted = await listing(flipped, { record: (event: { action: string }) => (taken.push(event.action), Promise.resolve()) } as unknown as typeof down);
+    expect(accepted.statusCode).toBe(200);
+    expect(taken).toEqual(['source.list']);
+  });
+});
 
 const itemsOf = (response: Awaited<ReturnType<typeof listWith>>['response']) => sourcesResponseSchema.parse(response.json()).items;
 

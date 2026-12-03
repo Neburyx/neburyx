@@ -55,6 +55,17 @@ describe('POST /v1/sources/{id}/test', () => {
     await app.close();
   });
 
+  it('answers AUDIT_UNAVAILABLE, with no report and no stored check, when the event of a read of the test cannot be stored', async () => {
+    const parts = fakeSourceTester(mapping, serverExecutor(), memoryAppStore(), { record: () => Promise.reject(new Error('the store is down')) });
+    const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store: parts.store, mapping, sourceTester: parts.tester });
+    const response = await app.inject({ method: 'POST', url: '/v1/sources/alpha/test' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json().error.code).toBe('AUDIT_UNAVAILABLE');
+    expect(response.body).not.toContain('5.26.32');
+    expect(parts.store.checks).toEqual([]);
+    await app.close();
+  });
+
   it('answers NOT_FOUND for an id the mapping does not hold, with no read', async () => {
     const { app, executor } = await appWith();
     const response = await app.inject({ method: 'POST', url: '/v1/sources/absent/test' });

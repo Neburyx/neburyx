@@ -57,6 +57,8 @@ export async function runInitCommand(args: readonly string[], env: Readonly<Reco
     return FAILURE;
   }
 
+  // the one named exception to the rule that a source is read only when the event of the read is stored: init runs before the database, its migrations or the application login exist (it drafts the very mapping the application needs
+  // to start), so its schema read keeps no event, as the Community seams keep none. It reads names and counts, never an entity; docs/audit-events.md names it.
   const open = io.openSourceGate ?? createSourceGate;
   const sourceGate = open({ mapping: bareMapping(connection), env, seams: communitySeams(), logger: io.logger ?? NEVER_LOG });
   let read;

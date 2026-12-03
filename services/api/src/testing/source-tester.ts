@@ -1,3 +1,5 @@
+import type { AuditSink } from '@neburyx/contracts';
+import { communitySeams } from '../seams/community-seams.js';
 import type { MappingModel } from '../mapping/model.js';
 import { createSourceTester, type SourceTester } from '../source-test/tester.js';
 import { memoryAppStore, type MemoryAppStore } from './app-store.js';
@@ -45,7 +47,9 @@ export function fakeSourceTester(
   mapping: MappingModel,
   executor = serverExecutor(),
   store: MemoryAppStore = memoryAppStore(),
+  readAudit?: AuditSink,
 ) {
-  const parts = testSourceGate(mapping, { executor });
+  const defaults = communitySeams();
+  const parts = testSourceGate(mapping, { executor, ...(readAudit === undefined ? {} : { seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit } }) });
   return { tester: createSourceTester({ gate: parts.gate, mapping, store, clock: () => Date.UTC(2026, 10, 2, 10, 0, 0) }) satisfies SourceTester, store, ...parts };
 }

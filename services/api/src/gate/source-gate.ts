@@ -10,7 +10,7 @@ import type { Clock, Gate, GateLogger, GateObserver, IndexReader, SystemRunner, 
 export interface SourceGateOptions {
   readonly mapping: MappingModel;
   readonly env: Readonly<Record<string, string | undefined>>;
-  readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'>;
+  readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'>;
   readonly logger: GateLogger;
   readonly clock?: Clock;
   readonly observer?: GateObserver;

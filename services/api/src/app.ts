@@ -18,7 +18,8 @@ import { canonicalLookup, canonicalOpen } from './reference/resolve.js';
 import { createCoverageService } from './graph/coverage-service.js';
 import { createReadRefsService } from './graph/read-refs-service.js';
 import { createExportService } from './exports/export-service.js';
-import { replayDelivery } from './audit/delivery.js';
+import { recordDelivery, replayDelivery } from './audit/delivery.js';
+import { dispositionOf, PERSISTED_PAYLOADS, type PersistedPayload } from './audit/persisted-payloads.js';
 import { fingerprintOf, IDEMPOTENT_REPLAY_HEADER, idempotencyKeyOf, runOnce } from './exports/idempotency.js';
 import { DEFAULT_SHOWN_LIMITS, createShownReader } from './exports/shown-reader.js';
 import type { ExportFileStore } from './exports/store.js';
@@ -79,6 +80,8 @@ export interface AppOptions {
   readonly store: AppStore;
   readonly jobs?: JobRunner | undefined;
   readonly seams?: Seams | undefined;
+  /** Which answers of stored results need an event of their own; absent, the list in `audit/persisted-payloads.ts`. */
+  readonly persistedPayloads?: readonly PersistedPayload[] | undefined;
   /** Whether the routes of the extension answer, which they are told; absent, they are told they are off. */
   readonly previewOn?: boolean | undefined;
   /** Where the events of the pattern history are handed to be written; absent, the store writes each at once and an event it cannot write is dropped. */
@@ -455,6 +458,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const rows = await options.store.listSources();
     const checked = mapping.sources.map((source) => ({ id: source.id, identityHash: identityHashOf(source), configHash: source.configHash }));
     const latest = await options.store.latestChecksFor(checked, (sourceId) => options.logger.warn({ event: 'source.check_unreadable', sourceId }, 'a stored check could not be read'));
+    // the figures of a stored check were read, and audited, when the check ran; the list says whether handing them out again needs an event of its own
+    if (latest.length > 0 && dispositionOf(options.persistedPayloads ?? PERSISTED_PAYLOADS, 'sources.stored-check') === 'delivery-event') {
+      const identity = await options.store.current();
+      await recordDelivery(readAuditOf(options.seams ?? communitySeams()), { actorId: identity.principal.id, actorRole: identity.principal.role, action: 'source.list', result: 'success', traceId: request.id }, options.logger);
+    }
     return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys), nextCursor: null });
   });
 

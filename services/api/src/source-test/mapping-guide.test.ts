@@ -8,6 +8,7 @@ import type { IndexEntry } from '../gate/templates/schema-indexes.js';
 import type { SourceGateOptions } from '../gate/source-gate.js';
 import { createNeo4jExecutor } from '../sources/executor.js';
 import { communitySeams } from '../seams/community-seams.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { fakeProbeDriver } from '../testing/fake-probe-driver.js';
 import { fakeDrivers, neo4jError, type FakeBehaviour } from '../testing/fake-source-driver.js';
@@ -47,6 +48,7 @@ async function run(args: readonly string[], behaviour: FakeBehaviour = { rows: [
     stderr: { write: (text) => (err += text) },
     clock: () => Date.UTC(2026, 10, 2, 10, 0, 0),
     openStore: () => store,
+    openAuditStore: () => createMemoryAuditStore(),
     openSourceGate: (options: SourceGateOptions) => {
       const executor = createNeo4jExecutor({ sources: options.mapping.sources, env: options.env, logger: options.logger, createDriver: fake.factory });
       const defaults = communitySeams();

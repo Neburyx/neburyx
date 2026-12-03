@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { assembleGate } from '../gate/assemble.js';
 import type { SourceGateOptions } from '../gate/source-gate.js';
 import { createNeo4jExecutor } from '../sources/executor.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Seams } from '../seams/seams.js';
 import { memoryAppStore, memoryStoreWith, type MemoryAppStore } from '../testing/app-store.js';
@@ -40,27 +41,49 @@ interface Run {
   readonly err: string;
   readonly store: MemoryAppStore;
   readonly fake: ReturnType<typeof fakeDrivers>;
+  readonly audit: ReturnType<typeof createMemoryAuditStore>;
 }
 
 async function run(args: readonly string[], environment: Record<string, string | undefined>, behaviour: FakeBehaviour = { rows: [SERVER_ROW] }, overrides: Partial<TestSourceIo> = {}, seams: Partial<Seams> = {}, store: MemoryAppStore = memoryAppStore()): Promise<Run> {
   let out = '';
   let err = '';
+  const audit = createMemoryAuditStore();
   const fake = fakeDrivers(behaviour);
   const code = await runTestSourceCommand(args, environment, {
     stdout: { write: (text) => (out += text) },
     stderr: { write: (text) => (err += text) },
     clock: () => Date.UTC(2026, 10, 2, 10, 0, 0),
     openStore: () => store,
+    openAuditStore: () => audit,
     openSourceGate: (options: SourceGateOptions) => {
-      const executor = createNeo4jExecutor({ sources: options.mapping.sources, env: options.env, logger: options.logger, createDriver: fake.factory });
+      // the gate of the command is given the durable sink of the store the command opened
       const defaults = communitySeams();
-      const parts = assembleGate({ mapping: options.mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, ...seams }, executor, logger: options.logger });
+      const executor = createNeo4jExecutor({ sources: options.mapping.sources, env: options.env, logger: options.logger, createDriver: fake.factory });
+      const parts = assembleGate({ mapping: options.mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: options.seams.readAudit ?? defaults.audit, ...seams }, executor, logger: options.logger });
       return { ...parts, close: () => executor.close() };
     },
     ...overrides,
   });
-  return { code, out, err, store, fake };
+  return { code, out, err, store, fake, audit };
 }
+
+describe('the audit of the reads of the command', () => {
+  it('stores an event for each read of the source in the audit store of the database it was given', async () => {
+    const result = await run(['--name', 'alpha'], env(), { rows: [SERVER_ROW] });
+    expect(result.audit.events.length).toBeGreaterThan(0);
+    expect(result.audit.events.map((event) => event.action)).toContain('source.capabilities');
+  });
+
+  it('stops with exit 1 and a clear line, and reads nothing from the source, when the store cannot take a write', async () => {
+    const down = createMemoryAuditStore();
+    down.failProbe = true;
+    const result = await run(['--name', 'alpha'], env(), { rows: [SERVER_ROW] }, { openAuditStore: () => down });
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('the audit store cannot take a write');
+    expect(result.fake.drivers).toEqual([]);
+    expect(result.out).toBe('');
+  });
+});
 
 describe('a usage error', () => {
   it.each([[[]], [['--name']], [['--write-probe']], [['--name', 'alpha', 'extra']]])('prints the usage on stderr and exits 2 for %j', async (args) => {

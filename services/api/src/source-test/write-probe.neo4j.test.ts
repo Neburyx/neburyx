@@ -18,6 +18,7 @@ import { runWriteProbe } from '../sources/write-probe.js';
 import { createStartupChecker } from './startup.js';
 import { createSourceTester } from './tester.js';
 import { envFor, NEO4J_ENV_PASSWORD, NEO4J_ENV_USER, runAdmin, runAll, sourceFor, startNeo4j, transactionIsListed, waitUntilNotListed, type RunningNeo4j } from '../testing/neo4j-server.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 import { runTestSourceCommand } from './command.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'write-probe-neo4j-'));
@@ -57,6 +58,7 @@ async function command(server: RunningNeo4j, args: readonly string[], login: Log
     stdout: { write: (text) => (out += text) },
     stderr: { write: (text) => (err += text) },
     openStore: () => store,
+    openAuditStore: () => createMemoryAuditStore(),
   });
   return { code, out, err, store };
 }

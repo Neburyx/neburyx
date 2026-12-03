@@ -1,10 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import type { SourceTestReport } from '@neburyx/contracts';
+import type { AuditSinkContext } from '@neburyx/contracts';
 import { createAppStore, type AppStore } from '../app-store.js';
+import { createAuditStore, StoreProbeError, type AuditStore } from '../audit/store-sink.js';
 import { TEST_SOURCE_USAGE, parseTestSourceArgs } from '../commands.js';
 import { ConfigError, parseCommandConfig } from '../config.js';
 import { databaseMessage } from '../database-errors.js';
 import { AppError } from '../errors.js';
+import { uuidv7 } from '../identity/uuid.js';
 import { createSourceGate, type SourceGate, type SourceGateOptions } from '../gate/source-gate.js';
 import type { Clock, GateLogger } from '../gate/types.js';
 import { MappingError } from '../mapping/diagnostics.js';
@@ -28,10 +31,16 @@ export interface TestSourceIo {
   readonly clock?: Clock;
   readonly migrationsDirectory?: string;
   readonly openStore?: (url: string, directory: string) => CommandStore;
+  /** Opens the store of the events of the reads this command makes; the tests give a stand-in. */
+  readonly openAuditStore?: (context: AuditSinkContext) => AuditStore;
   readonly openSourceGate?: (options: SourceGateOptions) => SourceGate;
   /** Opens the driver of the write probe; the tests give a fake. */
   readonly openProbeDriver?: ProbeDriverFactory;
 }
+
+/** The limits of the one writer of this command: it makes a few reads in a row, so a small pool and the limits of the application's own store. */
+const AUDIT_POOL_SIZE = 2;
+const AUDIT_TIMEOUT_MS = 5000;
 
 const NEVER_LOG: GateLogger = { warn: () => undefined };
 
@@ -172,8 +181,16 @@ export async function runTestSourceCommand(args: readonly string[], env: Readonl
   const directory = io.migrationsDirectory ?? SHIPPED_MIGRATIONS;
   const store = (io.openStore ?? ((url, migrations) => createAppStore(url, () => undefined, { migrationsDirectory: migrations })))(config.databaseUrl, directory);
   let sourceGate: SourceGate | undefined;
+  let auditStore: AuditStore | undefined;
   try {
-    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams: communitySeams(), logger, ...(io.clock === undefined ? {} : { clock: io.clock }) });
+    // the reads of this command are audited as the application's are: a source is not read when its event cannot be stored
+    auditStore = (io.openAuditStore ?? createAuditStore)({ databaseUrl: config.databaseUrl, poolSize: AUDIT_POOL_SIZE, connectionTimeoutMs: AUDIT_TIMEOUT_MS, statementTimeoutMs: AUDIT_TIMEOUT_MS, queryTimeoutMs: AUDIT_TIMEOUT_MS, newId: uuidv7, onConnectionError: () => undefined });
+    try {
+      await auditStore.probe();
+    } catch (error) {
+      throw new CommandFailure(`the audit store cannot take a write${error instanceof StoreProbeError ? ` (${error.cause_})` : ''}: the database must hold the audit_events table (run neburyx migrate) and the login must be allowed to insert into it\n`);
+    }
+    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams: { ...communitySeams(), audit: auditStore.sink, readAudit: auditStore.sink }, logger, ...(io.clock === undefined ? {} : { clock: io.clock }) });
     const identity = await store.current().catch((error: unknown) => {
       throw new CommandFailure(databaseMessage(error) ?? IDENTITY_MESSAGE);
     });
@@ -193,6 +210,7 @@ export async function runTestSourceCommand(args: readonly string[], env: Readonl
     return FAILURE;
   } finally {
     await sourceGate?.close();
+    await auditStore?.close();
     await store.close();
   }
 }
