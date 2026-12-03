@@ -164,10 +164,12 @@ describe('prebuild reach', () => {
     const known = new Set(['@neburyx/api', '@neburyx/contracts']);
     expect(unknownFilterNames({ a: 'pnpm --filter "@neburyx/api^..." --filter "@neburyx/old..." build && pnpm --filter @neburyx/gone test', b: 'pnpm --filter "*^..." build' }, known)).toEqual(['a: @neburyx/old', 'a: @neburyx/gone']);
     expect(unknownFilterNames({ a: 'pnpm --filter "@neburyx/api..." build' }, known)).toEqual([]);
+    expect(unknownFilterNames({ a: 'pnpm --filter "!@neburyx/api" --filter "!@neburyx/gone" test' }, known)).toEqual(['a: @neburyx/gone']);
   });
 
   it('names only workspace packages in every filter of every root script', () => {
-    const known = new Set(workspacePackageDirs().map((dir) => readPackageJson(dir).name));
+    // the root package too: a script that runs the others leaves it out with `!neburyx`
+    const known = new Set([repoRoot, ...workspacePackageDirs()].map((dir) => readPackageJson(dir).name));
     expect(unknownFilterNames(readRootScripts(), known)).toEqual([]);
   });
 

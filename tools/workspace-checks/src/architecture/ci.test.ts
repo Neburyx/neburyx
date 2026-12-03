@@ -6,16 +6,18 @@ import { z } from 'zod';
 import { repoRoot } from '../workspace.js';
 
 const scripts = z.object({ scripts: z.record(z.string(), z.string()) });
-const workflow = z.object({ jobs: z.record(z.string(), z.object({ steps: z.array(z.object({ run: z.string().optional() })) })) });
+const workflow = z.object({ jobs: z.record(z.string(), z.object({ strategy: z.object({ matrix: z.record(z.string(), z.array(z.string())) }).optional(), steps: z.array(z.object({ run: z.string().optional() })) })) });
 
 function scriptsOf(...path: string[]): Record<string, string> {
   return scripts.parse(JSON.parse(readFileSync(join(repoRoot, ...path, 'package.json'), 'utf8'))).scripts;
 }
 
 describe('the workspace checks in CI', () => {
-  it('are run by the unit job, which ends with the root test script', () => {
+  it('are run by the unit job, in its rest group: the last step runs the root script of the group, and that script leaves out only the web client and the API', () => {
     const ci = workflow.parse(parse(readFileSync(join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8')));
-    expect(ci.jobs['unit']?.steps.at(-1)?.run).toBe('pnpm test');
+    expect(ci.jobs['unit']?.steps.at(-1)?.run).toBe('pnpm test:unit:${{ matrix.group }}');
+    expect(ci.jobs['unit']?.strategy?.matrix?.['group']).toContain('rest');
+    expect(scriptsOf()['test:unit:rest']).toContain('--filter "!@neburyx/web" --filter "!@neburyx/api" --filter "!neburyx"');
   });
 
   it('are reached by the root test script, which runs every workspace package', () => {

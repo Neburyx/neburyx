@@ -15,6 +15,7 @@ const exactVersion = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const workspaceFileSchema = z.object({ packages: z.array(z.string()), engineStrict: z.boolean().optional() });
 const packageJsonSchema = z.object({
   name: z.string(),
+  scripts: z.record(z.string(), z.string()).optional(),
   dependencies: z.record(z.string(), z.string()).optional(),
   devDependencies: z.record(z.string(), z.string()).optional(),
   peerDependencies: z.record(z.string(), z.string()).optional(),
@@ -124,11 +125,11 @@ export function unbuiltRunTargets(scripts: Scripts): readonly string[] {
   });
 }
 
-/** One wrong name among several filters only shrinks the build; `--fail-if-no-match` fails only when every filter matches nothing. */
+/** A `!` in front of a name leaves that package out; the name must still exist. One wrong name among several filters only shrinks the build; `--fail-if-no-match` fails only when every filter matches nothing. */
 export function unknownFilterNames(scripts: Scripts, known: ReadonlySet<string>): readonly string[] {
   return filteredSteps(scripts).flatMap(({ script, filters }) =>
     filters
-      .map((selector) => selector.replace(/\^?\.\.\./g, ''))
+      .map((selector) => selector.replace(/^!/, '').replace(/\^?\.\.\./g, ''))
       .filter((name) => name !== '*' && name !== '' && !known.has(name))
       .map((name) => `${script}: ${name}`),
   );

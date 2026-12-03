@@ -1,6 +1,6 @@
 # Architecture checks
 
-Several checks run with the unit tests (`pnpm test`, and so in CI) and fail the build when code breaks a structural rule.
+Several checks run with the unit tests (`pnpm test`, and in CI the `unit` job, which runs the same tests as three jobs, `pnpm test:unit:web`, `pnpm test:unit:api` and `pnpm test:unit:rest`, so each has the cores of its runner) and fail the build when code breaks a structural rule.
 The first lives in `tools/workspace-checks/src/architecture/` and reports the file, line and import that breaks the
 rule. The second, [no domain words in code](#no-domain-words-in-code), lives in `tools/workspace-checks/src/domain-words/`
 and reports the file, line and word. The [web client rules](#the-web-client) are a third group, in the same folder as the first. A fourth, [test containers](#test-containers), reports a container started without the retry helper. A fifth, [pattern events](#pattern-events), reports a statement that changes or removes one. A sixth, [audit routing](#audit-routing), reports an audit event or sink that is not accounted for. A seventh, [the assistant sends no traces](#the-assistant-sends-no-traces), reports a way around the guard on the tracing variables.

@@ -46,8 +46,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
 
+  # The unit tests run in three jobs, one package at a time in each, so a vitest run has the cores of its runner to itself.
+  # One job that ran every package at once put about twenty vitest runs on four cores and made every test several times
+  # slower than it is alone, past the 5 s limit of the tests that were near it (runs 47001460408 and 47025828532).
+  # `web` and `api` are the two packages that hold three quarters of the CPU time of the tests; `rest` is all the others.
   unit:
     runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ['web', 'api', 'rest']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
@@ -55,7 +63,7 @@ jobs:
           node-version-file: .nvmrc
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - run: pnpm test:unit:${{ matrix.group }}
 
   build:
     runs-on: ubuntu-26.04

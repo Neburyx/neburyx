@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { repoRoot } from './workspace.js';
+import { readPackageJson, repoRoot, workspacePackageDirs } from './workspace.js';
 
 const stepSchema = z.object({
   id: z.string().optional(),
@@ -73,7 +73,6 @@ describe('CI workflow', () => {
     ['lint', 'lint', []],
     ['unused-code', 'knip', []],
     ['typecheck', 'typecheck', []],
-    ['unit', 'test', []],
     ['build', 'build', []],
     ['contract', 'test:contract', []],
     ['integration', 'test:integration', [PRINT_DOCKER_VERSIONS]],
@@ -89,6 +88,29 @@ describe('CI workflow', () => {
     ]);
     expect(steps.find((step) => step.uses?.startsWith('actions/setup-node'))?.with).toEqual({ 'node-version-file': '.nvmrc' });
     expect(script === 'knip' || Object.keys(rootScripts).includes(script)).toBe(true);
+  });
+
+  it('runs the unit tests in a job per group of packages, each ending with the root script of its group', () => {
+    const job = workflow.jobs['unit'];
+    expect(job?.strategy?.['fail-fast']).toBe(false);
+    expect(job?.strategy?.matrix).toEqual({ group: ['web', 'api', 'rest'] });
+    expect(job?.steps.map((step) => step.uses?.split('@')[0] ?? step.run)).toEqual(['actions/checkout', 'actions/setup-node', 'corepack enable', 'pnpm install --frozen-lockfile', 'pnpm test:unit:${{ matrix.group }}']);
+    expect(job?.steps.find((step) => step.uses?.startsWith('actions/setup-node'))?.with).toEqual({ 'node-version-file': '.nvmrc' });
+  });
+
+  it('gives the groups of the unit job every package that has tests, once, and runs one package at a time in each', () => {
+    const packages = workspacePackageDirs().map((dir) => readPackageJson(dir)).filter((pkg) => pkg.scripts?.['test'] !== undefined);
+    const names = packages.map((pkg) => pkg.name);
+    const selected = (group: string): string[] => {
+      const script = rootScripts[`test:unit:${group}`] ?? '';
+      expect(script).toMatch(/^pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match /);
+      const filters = [...script.matchAll(/--filter "?([^" ]+)"?/g)].map((match) => match[1] ?? '');
+      const left = filters.filter((filter) => filter.startsWith('!')).map((filter) => filter.slice(1));
+      const taken = filters.filter((filter) => !filter.startsWith('!'));
+      return taken.length > 0 ? taken : names.filter((name) => !left.includes(name));
+    };
+    const all = ['web', 'api', 'rest'].flatMap(selected);
+    expect([...all].sort()).toEqual([...names].sort());
   });
 
   it('defines exactly these jobs, and none of them runs the Neo4j tests: those run against the developer\'s Neo4j server', () => {
