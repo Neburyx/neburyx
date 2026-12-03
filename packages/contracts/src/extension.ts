@@ -225,6 +225,11 @@ export interface ProfileExtension {
   readonly attachLogger?: (logger: ExtensionLogger) => void;
   /** Hands the extension the audit sink of the application's queue, built after the store's sink: the events of the extension's own writers (its model calls, its summary) go through it and never wait for the store. Absent, they go to the mounted sink. */
   readonly attachAudit?: (sink: AuditSink) => void;
+  /**
+   * Hands the extension the durable audit writer of the application, before it serves a request: `record(event, options?)` resolves only once the row is committed in the built-in store (with `options.transaction`, in the caller's transaction, which then commits it), and rejects when the row cannot be stored, within `NEBURYX_AUDIT_WRITE_TIMEOUT_MS`.
+   * An extension that would return data for a read it made records that read's event here first and, on a rejection, answers `new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' })`, returning nothing of the read. The writer is the application's own: the extension never closes it and never builds a second one.
+   */
+  readonly attachDurableAudit?: (writer: AuditSink) => void;
   /** Hands the extension the queue its stored run records are written through: a record is queued and written after the call that made it has gone on, so no call waits for its record. Absent, the extension writes its records itself. */
   readonly attachRecordQueue?: (queue: RecordQueue) => void;
   /** The classifier of the extension, once it can classify (the model is configured, the audit sink is mounted and the folder is loaded); a classifier given to the application through its seams wins over it, and the Community default is used when there is none. */

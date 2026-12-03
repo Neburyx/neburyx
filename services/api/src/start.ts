@@ -339,6 +339,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const audit = wireAudit({ sinkNames: config.auditSinks, store: auditStore, settings: auditSettingsOf(config), logger: io.logger });
     auditQueue = audit.queue;
     extension?.attachAudit?.(audit.queue.sink);
+    extension?.attachDurableAudit?.(audit.readAudit);
     // the history of the patterns is written in every edition, through a queue of its own
     historyQueue = createEventQueue<PatternEvent>({
       sinks: [{ name: 'pattern-history', sink: { record: (event) => openedStore.insertPatternEvent(event, config.auditWriteTimeoutMs) } }],

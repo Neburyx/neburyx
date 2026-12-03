@@ -602,6 +602,25 @@ describe('the enterprise extension at start', () => {
         await result.app.close();
       });
 
+      it('hands the extension the durable audit writer: a record resolves only once the store has the row, and rejects when the store refuses it, and the queued sink is another object', async () => {
+        let durable: { record(event: AuditEvent): Promise<void> } | undefined;
+        let queued: unknown;
+        const store = createMemoryAuditStore();
+        const rig = withCalls({ attachAudit: (sink) => void (queued = sink), attachDurableAudit: (writer) => void (durable = writer) });
+        const result = await start(KEY_ONLY, { ...rig.io, openAuditStore: () => store });
+        expect(result.exitCode).toBe(0);
+        if (result.exitCode !== 0) return;
+        expect(durable).toBeDefined();
+        expect(durable).not.toBe(queued);
+        const event: AuditEvent = { actorId: 'u', actorRole: 'investigator', action: 'ext.read', result: 'success', traceId: 't-1' };
+        await durable?.record(event);
+        expect(store.events.map((stored) => stored.action)).toEqual(['ext.read']);
+        store.failWrites = true;
+        await expect(durable?.record({ ...event, traceId: 't-2' })).rejects.toThrow();
+        expect(store.events).toHaveLength(1);
+        await result.app.close();
+      });
+
       it('keeps the stored run records off stdout when stdout is a sink: they go to their own store through their own queue, and neither their text nor their failure text reaches stdout or a log line', async () => {
         const written: string[] = [];
         const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((text: string, done?: (error?: Error | null) => void) => (written.push(String(text)), done?.(null), true)) as never);
