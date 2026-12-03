@@ -1,14 +1,20 @@
-import { judgeSentences, removalNoteOf, type CheckedText } from '@neburyx-kit/grounded-answers';
+import { judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
 import type { Count, GraphEdge, GraphNode, SummaryReading } from '@neburyx/contracts';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { removeAskFolders } from '../testing/ask-folder.js';
+import { answerTurn } from '../testing/answer-turn.js';
+import { V, VIEW_BODY, nodeOf } from '../testing/assistant-rig.js';
+import { removedLine } from '../testing/removal-words.js';
 import { assembleText, type AssembledText } from './assemble.js';
 import { CheckedTextRefused, checkedTextOf } from './judge.js';
+
+afterAll(removeAskFolders);
 
 type Property = GraphNode['properties'][number];
 const ref = (stableId: string) => ({ sourceId: 'demo', entityType: 'widget', stableId });
 const node = (stableId: string, title: string, properties: Property[]): GraphNode => ({ ref: ref(stableId), display: { title, type: 'widget' }, properties, qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
 const reading = (nodes: GraphNode[], edges: GraphEdge[] = []): SummaryReading => ({ nodes, edges, unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 });
-const prop = (key: string, value: unknown, dataClass: string, masked = false): Property => ({ key, value, dataClass, masked }) as Property;
+const prop = (key: string, value: unknown, dataClass: Property['dataClass'], masked = false): Property => ({ key, value, dataClass, masked });
 const edgeOf = (form: 'aggregate' | 'derived' | 'stored', from: GraphNode, to: GraphNode, count?: Count, properties: Property[] = []): GraphEdge => ({
   ref: form === 'aggregate' ? { sourceId: 'demo', aggregate: { type: 'USES', from: from.ref, to: to.ref } } : form === 'derived' ? { sourceId: 'demo', derived: { ruleId: 'shared-address', from: from.ref, to: to.ref } } : { sourceId: 'demo', type: 'USES', from: 'widget', to: 'widget', stableId: 'E-1' },
   ...(count === undefined ? {} : { memberCount: count }),
@@ -29,7 +35,8 @@ function referenceOf(assembled: AssembledText, instructions?: string): CheckedTe
   const names = (key: string): string[] => {
     const held = assembled.keys.get(key);
     const match = written.exec(assembled.lines.get(key) ?? '');
-    const title = held?.title ?? (match?.[1] === undefined ? undefined : (JSON.parse(match[1]) as string));
+    const quoted: unknown = match?.[1] === undefined ? undefined : JSON.parse(match[1]);
+    const title = held?.title ?? (typeof quoted === 'string' ? quoted : undefined);
     const id = held?.kind === 'entity' && match?.[2] === JSON.stringify(held.ref.stableId) ? [held.ref.stableId] : [];
     return [...new Set([...(title === undefined ? [] : [title]), ...id])];
   };
@@ -130,14 +137,12 @@ describe('the check input built by the library from the assembled text', () => {
 });
 
 describe('a masked value in the check input', () => {
-  it('is the mask, never the value: a ranking over it is removed, and the real value is in no field of the input or in the note the model is given', () => {
+  it('is the mask: a ranking over it is removed, and the input holds the mask where the value would be', () => {
     const masked = assembleText(reading([node('W-7', 'Gus Ho', [prop('amountDue', '***', 'number', true)]), node('W-8', 'Hal Ito', [prop('amountDue', 5, 'number')])]));
     const built = checkedTextOf(masked);
-    expect(JSON.stringify([...(built.rankedValues ?? [])])).not.toContain('REAL-9999');
     const judged = judgeSentences([{ text: 'Hal Ito has the lowest amountDue of the two.', cites: ['n1', 'n2'] }], built);
     expect(judged.kept).toEqual([]);
     expect(judged.rejected).toEqual([{ text: 'Hal Ito has the lowest amountDue of the two.', reason: 'comparison' }]);
-    expect(removalNoteOf(judged.rejected)).not.toContain('REAL-9999');
     expect(built.elementValues?.get('n1')).toEqual([{ key: '(title)', text: 'Gus Ho', masked: false }, { key: 'amountDue', text: '***', masked: true }]);
   });
 });
@@ -166,18 +171,22 @@ describe('a mapped property that is named like the title key', () => {
   });
 });
 
+const thrownBy = (run: () => unknown): unknown => {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+};
+
 describe('evidence the library refuses', () => {
   it('refuses two values for one key of an element, with the problem, the key and the place and no value', () => {
     const twice = assembleText(reading([node('W-6', 'Fay Li', [prop('tier', 'gold-SENTINEL', 'text'), prop('tier', 'silver', 'text')])]));
-    let thrown: unknown;
-    try {
-      checkedTextOf(twice);
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeInstanceOf(CheckedTextRefused);
-    expect((thrown as CheckedTextRefused).failure).toEqual({ kind: 'adapter', problem: 'duplicate-property', key: 'n1', path: 'elements.0.values.1' });
-    expect((thrown as CheckedTextRefused).message).not.toContain('SENTINEL');
+    const thrown = thrownBy(() => checkedTextOf(twice));
+    if (!(thrown instanceof CheckedTextRefused)) throw new Error('the evidence was not refused');
+    expect(thrown.failure).toEqual({ kind: 'adapter', problem: 'duplicate-property', key: 'n1', path: 'elements.0.values.1' });
+    expect(thrown.message).not.toContain('SENTINEL');
   });
 
   it('refuses what the contracts refuse, with their codes and paths', async () => {
@@ -188,5 +197,41 @@ describe('evidence the library refuses', () => {
     expect(() => refused(whole)).toThrow('unlisted-element (reads.0.record.listed.0)');
     vi.doUnmock('@neburyx-kit/grounded-answers');
     vi.resetModules();
+  });
+});
+
+describe('a masked value in a turn of the Assistant', () => {
+  const REAL = { amount: 7421, other: 5319, tier: 'Quill-7731' };
+  const MASK = '***';
+  const nodesFor = (mask: boolean) => [
+    { ...nodeOf('A-1'), properties: [prop('amountDue', mask ? MASK : REAL.amount, 'number', mask), prop('tier', mask ? MASK : REAL.tier, 'text', mask)] },
+    { ...nodeOf('A-2'), properties: [prop('amountDue', mask ? MASK : REAL.other, 'number', mask), prop('tier', mask ? MASK : REAL.tier, 'text', mask)] },
+  ];
+  const title = (id: string): string => `${V.title} ${id}`;
+  const claim = (text: string) => [{ kind: 'sentences', sentences: [{ text, cites: ['n1', 'n2'] }] }];
+  const listed = [{ kind: 'sentences', sentences: [{ text: `${title('A-1')} is in view.`, cites: ['n1'] }] }];
+  const turn = (mask: boolean, answers: readonly (readonly unknown[])[]) => answerTurn({ answers, rig: { readNodes: (_refs, masked) => nodesFor(masked) }, body: { ...VIEW_BODY, mask } });
+  const REAL_VALUES = [String(REAL.amount), String(REAL.other), REAL.tier];
+
+  it.each([
+    ['a ranking', `${title('A-1')} has the largest amountDue.`],
+    ['a statement of sameness', `${title('A-1')} and ${title('A-2')} have the same tier.`],
+  ])('removes %s over masked values, and no pre-mask value is in the evidence sent, the feedback or the answer', async (_what, text) => {
+    const { given, checked, model } = await turn(true, [claim(text), listed]);
+    expect(checked[0]).toContain(removedLine(text, 'comparison'));
+    expect(given).toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ text: `${title('A-1')} is in view.` }] }] });
+    const everything = JSON.stringify([model.calls.map((call) => call.messages.map((message) => message.content)), checked, given]);
+    expect(everything).toContain(MASK);
+    for (const value of REAL_VALUES) expect(everything).not.toContain(value);
+  });
+
+  it.each([
+    ['a ranking', `${title('A-1')} has the largest amountDue, ${REAL.amount}.`],
+    ['a statement of sameness', `${title('A-1')} and ${title('A-2')} have the same tier.`],
+  ])('keeps %s over the same values when they are not masked, so that the masking alone removes it', async (_what, text) => {
+    const { given, checked, model } = await turn(false, [claim(text)]);
+    expect(given).toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ text }] }] });
+    expect(checked).toEqual([]);
+    expect(JSON.stringify(model.calls.map((call) => call.messages.map((message) => message.content)))).toContain(String(REAL.amount));
   });
 });

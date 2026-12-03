@@ -1,8 +1,14 @@
 import { pluralOf } from '@neburyx/contracts';
 import { createCheckRunner, removalNoteOf } from '@neburyx-kit/grounded-answers';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
+import { removeAskFolders } from '../testing/ask-folder.js';
+import { answerTurn, type AnswerTurnOptions } from '../testing/answer-turn.js';
+import { V, nodeOf, okResult } from '../testing/assistant-rig.js';
+import { removedLine } from '../testing/removal-words.js';
 import { judgeCheck } from '../case-summary/judge.js';
 import { exactSetCount, judgeTableRows, labelWordsOf, labelsHold, parseTable, rowSentenceOf } from './table.js';
+
+afterAll(removeAskFolders);
 
 const VIEW_TEXT = [
   'Entities:',
@@ -88,7 +94,7 @@ describe('the rows of a table judged against the count of the cited elements', (
     unknownCountKeys: new Set<string>(),
     elementTypes: new Map([['n1', 'entity figure'], ['n2', 'entity figure']]),
   };
-  const judge = (row: { text: string; cites: string[] }, columns?: string[], drop = false) => judgeTableRows({ rows: [row], columns, checks: createCheckRunner({ thresholdMs: 60000 }), judge: judgeCheck, text, timeoutMs: 5000, signal: new AbortController().signal, drop: () => drop });
+  const judge = (row: { text: string; cites: string[] }) => judgeTableRows({ rows: [row], columns: undefined, checks: createCheckRunner({ thresholdMs: 60000 }), judge: judgeCheck, text, timeoutMs: 5000, signal: new AbortController().signal, drop: () => false });
 
   it('removes a row whose cell holds a number no cited line holds, though it equals the number of cited elements', async () => {
     const judged = await judge({ text: '2 figures', cites: ['n1', 'n2'] });
@@ -100,19 +106,80 @@ describe('the rows of a table judged against the count of the cited elements', (
     expect(judged).toMatchObject({ removed: 0, positions: [0] });
   });
 
-  it.each([
-    ['a number no cited line holds', { text: '2 figures', cites: ['n1', 'n2'] }, undefined, false, 'cell'],
-    ['a key written in a cell', { text: 'Figure A (n1)', cites: ['n1'] }, undefined, false, 'key'],
-    ['a citation the answer may not rest on', { text: 'Figure A', cites: ['n1'] }, undefined, true, 'row'],
-    ['a column label no word of the text sent backs', { text: 'Figure A', cites: ['n1'] }, ['Suspicion level'], false, 'label'],
-  ] as const)('gives one reason for the row removed for %s', async (_cause, row, columns, drop, reason) => {
-    const judged = await judge({ text: row.text, cites: [...row.cites] }, columns === undefined ? undefined : [...columns], drop);
-    expect(judged).toMatchObject({ kept: [], removed: 1, rejected: [{ text: row.text, reason }] });
-    if ('rejected' in judged) {
-      expect(judged.rejected).toHaveLength(judged.removed);
-      if (reason === 'cell') expect(removalNoteOf(judged.rejected)).toContain('in a table');
-      if (reason === 'row') expect(removalNoteOf(judged.rejected)).toContain('a row may not rest on');
-    }
+  it('removes a row that writes a key in a cell, with the reason key', async () => {
+    const judged = await judge({ text: 'Figure A (n1)', cites: ['n1'] });
+    expect(judged).toMatchObject({ kept: [], removed: 1, rejected: [{ text: 'Figure A (n1)', reason: 'key' }] });
+  });
+});
+
+describe('a table checked in a turn of the Assistant', () => {
+  const nodes = [nodeOf('A-1'), nodeOf('A-2')];
+  const title = (id: string): string => `${V.title} ${id}`;
+  const supported = { cells: [title('A-1')], cites: ['n1'] };
+  const table = (columns: string[], ...rows: { cells: string[]; cites: string[] }[]) => [{ kind: 'table', columns, rows }];
+  const TABLE_ROUTE = '{"route":"view","form":"table"}';
+  const turn = (answers: readonly (readonly unknown[])[], over: Omit<AnswerTurnOptions, 'answers' | 'route'> = {}) => answerTurn({ ...over, answers, route: TABLE_ROUTE, rig: { viewNodes: nodes, ...over.rig } });
+  const shownRows = (given: unknown): unknown => (given as { blocks: { table: { rows: { cells: string[] }[] } }[] }).blocks[0]?.table.rows.map((row) => row.cells[0]);
+
+  it('removes the row whose cell holds a number its line does not hold, keeps the supported row, and tells the model why', async () => {
+    const unsupported = { cells: [`${title('A-2')} 7311`], cites: ['n2'] };
+    const { given, checked } = await turn([table(['Element'], supported, unsupported)]);
+    expect(shownRows(given)).toEqual([title('A-1')]);
+    expect(given).toMatchObject({ blocks: [{ table: { droppedRows: 1 } }] });
+    expect(checked[0]).toContain(removedLine(`${title('A-2')} 7311`, 'cell'));
+    expect(checked[0]).not.toContain(removedLine(title('A-1'), 'cell'));
+  });
+
+  it('keeps both rows when no cell holds a number its line does not hold', async () => {
+    const { given, checked } = await turn([table(['Element'], supported, { cells: [`${title('A-2')}`], cites: ['n2'] })]);
+    expect(shownRows(given)).toEqual([title('A-1'), title('A-2')]);
+    expect(checked.join('\n')).not.toContain('Removed:');
+  });
+
+  const meaning: Pick<AnswerTurnOptions, 'request'> = { request: { typeDescriptions: () => ({ entityTypes: [{ type: V.anchor, label: V.title, displayName: V.title, description: 'A synthetic unit that holds parts.' }], relationshipTypes: [] }) } };
+  const noted: Pick<AnswerTurnOptions, 'request'> = {
+    request: {
+      aiNotes: {
+        read: () => {
+          const ref = nodes[0]?.ref;
+          if (ref === undefined) throw new Error('the fixture holds no element');
+          const cites = [{ key: 'n1', kind: 'entity' as const, ref }];
+          return Promise.resolve({ entries: [{ tokenId: 'tok-1', generatedBy: 'person-1', modelRef: 'configured-model', promptId: 'case-summary', promptVersion: '1', generatedAt: '2026-11-15T10:00:00.000Z', wordListVersion: 2, label: 'AI-drafted', sentences: [{ text: `‹${V.anchor}#1› is listed.`, placeholders: [{ name: `‹${V.anchor}#1›`, descriptor: { kind: 'entity' as const, ref } }], cites }], inputRefs: cites }], version: 1, save: { state: 'unsaved' as const, savedAt: null } });
+        },
+        append: () => Promise.reject(new Error('not used')),
+        canWrite: () => Promise.resolve(),
+      },
+    },
+  };
+  const rests = [
+    ['a line of a read', 's1', { steps: [{ name: 'view', args: {} }, { name: 'byId', args: { id: 'A-1' } }], rig: { run: () => ({ status: 'ok' as const, result: okResult() }) } }],
+    ['a meaning of a type', 'm1', meaning],
+    ['a sentence of the notes', 'a1', { steps: [{ name: 'view', args: {} }, { name: 'ai-notes', args: {} }], ...noted }],
+  ] as const;
+
+  it.each(rests)('removes the row that rests on %s, which is no element, keeps the row that rests on an element, and tells the model why', async (_what, key, over) => {
+    const resting = { cells: [title('A-2')], cites: [key] };
+    const { given, checked } = await turn([table(['Element'], supported, resting)], over);
+    expect(shownRows(given)).toEqual([title('A-1')]);
+    expect(given).toMatchObject({ blocks: [{ table: { droppedRows: 1 } }] });
+    expect((given as { citations: { key: string }[] }).citations.map((citation) => citation.key)).not.toContain(key);
+    expect(checked[0]).toContain(removedLine(title('A-2'), 'row'));
+    expect(checked[0]).not.toContain(removedLine(title('A-1'), 'row'));
+  });
+
+  it('keeps a row that rests on an element beside the line of a read it cites', async () => {
+    const { given, checked } = await turn([table(['Element'], { cells: [title('A-1')], cites: ['n1'] })], rests[0][2]);
+    expect(shownRows(given)).toEqual([title('A-1')]);
+    expect(checked.join('\n')).not.toContain('Removed:');
+  });
+
+  it('removes every row of a table whose column label no word of the text sent backs, names the label, and shows the table once the label is corrected', async () => {
+    const rows = [{ cells: [title('A-1'), ''], cites: ['n1'] }, { cells: [title('A-2'), ''], cites: ['n2'] }];
+    const { given, checked } = await turn([table(['Element', 'Connected'], ...rows), table(['Element', 'Type'], ...rows)]);
+    expect(checked[0]).toContain('A column label was refused: "Connected".');
+    for (const row of rows) expect(checked[0]).toContain(removedLine(row.cells[0] ?? '', 'label'));
+    expect(given).toMatchObject({ status: 'answered', blocks: [{ table: { columns: ['Element', 'Type'] } }] });
+    expect(shownRows(given)).toEqual([title('A-1'), title('A-2')]);
   });
 });
 

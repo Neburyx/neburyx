@@ -15,12 +15,11 @@ const types: Record<string, TypeDescriptions> = {
 };
 
 describe('the warning for a description the assistant will not use', () => {
-  it('names the source, the kind of type and the type and the rule, once for each such description', () => {
-    const warnings = withheldDescriptionWarnings(types);
-    expect(warnings.map((warning) => warning.event)).toEqual(['assistant.description_withheld', 'assistant.description_withheld']);
-    expect(warnings[0]?.message).toContain('source "demo": the description of the entity type "gadget"');
-    expect(warnings[1]?.message).toContain('the relationship type "LINKS"');
-    expect(warnings[0]?.message).toContain("verdict list");
+  it('names the source, the kind of type, the type and the rule, once for each such description, and says what to do', () => {
+    expect(withheldDescriptionWarnings(types)).toEqual([
+      { event: 'assistant.description_withheld', message: `source "demo": the description of the entity type "gadget" holds a word of the assistant's verdict list, so the assistant does not use it and answers a question about the type as if it had no description; reword the description` },
+      { event: 'assistant.description_withheld', message: `source "demo": the description of the relationship type "LINKS" holds a word of the assistant's verdict list, so the assistant does not use it and answers a question about the type as if it had no description; reword the description` },
+    ]);
   });
 
   it('holds no text of any description, whether it is withheld or not', () => {

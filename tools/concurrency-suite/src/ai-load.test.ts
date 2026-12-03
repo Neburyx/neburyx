@@ -3,15 +3,17 @@ import { performance } from 'node:perf_hooks';
 import type { CaseSummarizer } from '@neburyx/contracts';
 import { DEFAULT_OFFLOAD_THRESHOLD_MS, judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
 import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore } from '@neburyx/ee-ask';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_AI_SLOT_SHARE } from '../../../services/api/src/seams/ai-share.js';
 import { makeAskFolder, removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
+import { stopWorkerWatches, tickingClock, watchWorkers } from '../../../ee/ask/src/testing/worker-runner.js';
 import { startModelStub, type ModelStub } from '../../ask-safety-suite/src/stub.js';
 import { timeManualExpand } from './ai-load.js';
 import { RECORD_PATH, percentile, readRecord, statisticsOf, type AiRuntimeRecord, type Statistics } from './ai-load.record.js';
-import type { RigOptions } from './rig.js';
+import { finishAll, startRig, type RigOptions } from './rig.js';
 
 afterAll(removeAskFolders);
+afterEach(stopWorkerWatches);
 
 /** Set by `pnpm --filter @neburyx/concurrency-suite calibrate`; without it the calibration below runs short and writes nothing, so a run of the tests never rewrites the record. */
 const CALIBRATING = process.env['NBX_AI_CALIBRATE'] !== undefined;
@@ -50,20 +52,30 @@ async function aiLoadOptions(): Promise<RigOptions> {
   return { extension, caseSummarizer: SUMMARIZER, askClassifier: { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'nodeById', entities: { id: 'H-1' } }) } };
 }
 
-/** The model of the assistant as a load sees it: the router sends every turn to the intent, the agent asks for a second read once and is then done, and its answer cites the first read. */
-let lastBody = '';
-function assistantModelReply(body: string): string {
-  const offered = ((JSON.parse(body) as { tools?: { name: string }[] }).tools ?? []).map((entry) => entry.name);
-  if (offered.length === 0) return JSON.stringify({ route: 'ask', intent: 'nodeById', entities: { id: 'H-1' } });
-  const answer = JSON.stringify({ sentences: [{ text: 'A node is listed.', cites: ['r1'] }] });
-  if (offered.length === 1 && offered[0] === 'answer') return answer;
-  const reads = body.split('"tool_result"').length - 1;
-  if (reads < 2) return JSON.stringify({ tool: 'nodeById', values: { id: 'H-2' } });
-  // the stand-in asks for this reply twice in a request that ends the reading: first the end of it, then the answer
-  const asked = lastBody === body;
-  lastBody = asked ? '' : body;
-  return asked ? answer : '{"done":true}';
+function toolNamesOf(body: string): string[] {
+  const parsed: unknown = JSON.parse(body);
+  if (typeof parsed !== 'object' || parsed === null || !('tools' in parsed) || !Array.isArray(parsed.tools)) return [];
+  return parsed.tools.flatMap((entry: unknown) => (typeof entry === 'object' && entry !== null && 'name' in entry && typeof entry.name === 'string' ? [entry.name] : []));
 }
+
+/** The model of the assistant as a load sees it: the router sends every turn to the intent, the agent asks for the reads it is given in turn and is then done, and its answer cites the first read. */
+function readingModel(readsWanted: number): (body: string) => string {
+  let lastBody = '';
+  return (body) => {
+    const offered = toolNamesOf(body);
+    if (offered.length === 0) return JSON.stringify({ route: 'ask', intent: 'nodeById', entities: { id: 'H-1' } });
+    const answer = JSON.stringify({ sentences: [{ text: 'A node is listed.', cites: ['r1'] }] });
+    if (offered.length === 1 && offered[0] === 'answer') return answer;
+    const reads = body.split('"tool_result"').length - 1;
+    if (reads < readsWanted) return JSON.stringify({ tool: 'nodeById', values: { id: `H-${reads + 1}` } });
+    // the stand-in asks for this reply twice in a request that ends the reading: first the end of it, then the answer
+    const asked = lastBody === body;
+    lastBody = asked ? '' : body;
+    return asked ? answer : '{"done":true}';
+  };
+}
+
+const assistantModelReply = readingModel(2);
 
 /** The same extension with the assistant on, its model a stand-in on the loopback address: a turn makes its two reads through the gate as AI reads, beside the Ask and summary reads. */
 async function assistantLoadOptions(model: ModelStub, checks: 'inline' | 'packaged' = 'inline'): Promise<RigOptions> {
@@ -169,6 +181,39 @@ describe.skipIf(CALIBRATING)('a manual expand beside AI requests', () => {
   });
 });
 
+describe.skipIf(CALIBRATING)('the check runner the extension makes for itself, under real assistant turns', () => {
+  const TURNS = 3;
+
+  it('runs the check of the first turn in place and sends the checks of the later turns to the installed worker script and judge module, each of which answers and ends, while every turn is answered with its citation', async () => {
+    const model = await startModelStub(readingModel(1));
+    const watch = watchWorkers();
+    const stopClock = tickingClock(DEFAULT_OFFLOAD_THRESHOLD_MS * 2);
+    const rig = await startRig({ ...(await assistantLoadOptions(model, 'packaged')), summary: true });
+    try {
+      const answers: Awaited<ReturnType<typeof rig.http>>[] = [];
+      const startedWorkers: number[] = [];
+      for (let turn = 0; turn < TURNS; turn += 1) {
+        const pending = rig.http(undefined, 'assistant');
+        await finishAll(rig, [pending]);
+        answers.push(await pending);
+        startedWorkers.push(watch.observed.length);
+      }
+      expect(startedWorkers[0]).toBe(0);
+      expect(startedWorkers.at(-1)).toBeGreaterThan(0);
+      await Promise.all(watch.observed.flatMap((worker) => [worker.online, worker.answered, worker.exited]));
+      for (const answer of answers) {
+        expect(answer.status).toBe(200);
+        expect(answer.body).toMatchObject({ status: 'answered', citations: [{ key: 'r1' }] });
+      }
+    } finally {
+      stopClock();
+      watch.stop();
+      await rig.close();
+      await model.close();
+    }
+  });
+});
+
 describe.skipIf(CALIBRATING)('a manual expand beside real assistant turns', () => {
   const KINDS = ['ask', 'summary', 'assistant'] as const;
 
@@ -196,7 +241,6 @@ describe.skipIf(CALIBRATING)('a manual expand beside real assistant turns', () =
     expect(within(record, withAi, alone)).toBe(true);
   });
 
-  // new with the move of the answer check to the library: the extension is not given the inline runner, so it makes the library's own, which sends a slow check to its worker thread
   it('stays within the recorded margin with the extension making its own check runner, the packaged one, instead of the inline runner a test injects', { timeout: LOADED_RUN_TIMEOUT_MS }, async () => {
     const { record, alone, withAi, steps } = await measured(readRecord().share, 'packaged');
     expect(steps).toBeGreaterThan(0);
