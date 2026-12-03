@@ -43,4 +43,22 @@ describe('the event of the index read a data read makes for itself', () => {
     expect(response.body).not.toContain('W-001');
     await app.close();
   });
+
+  it('keeps the error of a data read that failed, and handles the refusal of the index event that comes after it', async () => {
+    const readAudit = { record: (event: AuditEvent) => (event.action === INDEX_ACTION ? new Promise<void>((_, reject) => setTimeout(() => reject(new Error('down')), 30)) : Promise.resolve()) };
+    const { app } = await startSearchApp({ rows: [widget(1)], respond: () => Promise.resolve({ status: 'unavailable' as const, reason: 'unreachable' as const }), readAudit });
+    const response = await app.inject({ method: 'GET', url: URL });
+    // the answer of the failed read, not the loss of an event
+    expect(response.json().error.code).not.toBe('AUDIT_UNAVAILABLE');
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await app.close();
+  });
+
+  it('refuses the read when the index read failed and the loss of its failed event is the only fault', async () => {
+    const readAudit = { record: (event: AuditEvent) => (event.action === INDEX_ACTION ? Promise.reject(new Error('down')) : Promise.resolve()) };
+    const { app } = await startSearchApp({ rows: [widget(1)], readAudit, ownSchema: true, respond: (call) => Promise.resolve(call.templateId === 'schema-indexes' ? { status: 'unavailable' as const, reason: 'unreachable' as const } : { status: 'rows' as const, rows: [] }) });
+    const response = await app.inject({ method: 'GET', url: URL });
+    expect(response.statusCode).not.toBe(200);
+    await app.close();
+  });
 });

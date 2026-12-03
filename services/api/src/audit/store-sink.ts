@@ -27,7 +27,8 @@ export class StoreSinkError extends Error {
 function commitUnknownOf(error: unknown): boolean {
   if (error instanceof StoreSinkError) return error.commitUnknown;
   const code: unknown = typeof error === 'object' && error !== null ? Object.getOwnPropertyDescriptor(error, 'code')?.value : undefined;
-  return !(typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code));
+  // a system error code such as EPIPE has five characters too, but it is not a report of the database
+  return !(typeof code === 'string' && /^(?!E[A-Z]{4}$)[0-9A-Z]{5}$/.test(code));
 }
 
 /** Why the start-up probe could not write: a fixed cause, never the driver's text. */
@@ -143,6 +144,8 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     connectionTimeoutMillis: context.connectionTimeoutMs,
     statement_timeout: context.statementTimeoutMs,
     query_timeout: context.queryTimeoutMs,
+    // every connection of the pool waits for the log before it acknowledges a commit, whatever the login's default says
+    options: '-c synchronous_commit=on',
   });
   pool.on('error', context.onConnectionError);
   const deadlineMs = context.queryTimeoutMs;
@@ -160,6 +163,8 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     readonly failed: (commitUnknown: boolean) => void;
   }
   const held: Member[] = [];
+  /** The members of the statements sent and not yet answered. */
+  const submitted = new Set<Member>();
   let flushTimer: NodeJS.Timeout | undefined;
   let admitting = true;
   let ordinaryAdmitting = true;
@@ -187,12 +192,13 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     counted.batches += 1;
     // the driver's error can hold the failing rows, so no member sees it
     const columns = Array.from({ length: 11 }, (_, column) => members.map((member) => member.values[column] ?? null));
+    for (const member of members) submitted.add(member);
     const write = (async () => pool.query(GROUPED_INSERT, columns))();
     void write.then(
-      () => members.forEach((member) => member.stored()),
+      () => members.forEach((member) => (submitted.delete(member), member.stored())),
       (error: unknown) => {
         const unknown = commitUnknownOf(error);
-        members.forEach((member) => member.failed(unknown));
+        members.forEach((member) => (submitted.delete(member), member.failed(unknown)));
       },
     );
   }
@@ -207,7 +213,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
   }
 
   /** Waits for the write, the deadline or the caller's signal, whichever comes first; a write that ends after the caller stopped waiting is counted, never lost. */
-  function waitFor(write: Promise<unknown>, signal: AbortSignal | undefined): Promise<void> {
+  function waitFor(write: Promise<unknown>, signal: AbortSignal | undefined, counting = true): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       let over = false;
       const end = (error: boolean): void => {
@@ -220,21 +226,25 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
       };
       const timer = setTimeout(() => {
         if (over) return;
-        counted.timedOut += 1;
-        counted.unknownCommit += 1;
+        if (counting) {
+          counted.timedOut += 1;
+          counted.unknownCommit += 1;
+        }
         end(true);
       }, deadlineMs);
       const onAbort = (): void => {
         if (over) return;
-        counted.unknownCommit += 1;
+        if (counting) counted.unknownCommit += 1;
         end(true);
       };
       signal?.addEventListener('abort', onAbort, { once: true });
       write.then(
         () => {
           if (over) {
-            counted.lateAcknowledged += 1;
-            counted.unknownCommit -= 1;
+            if (counting) {
+              counted.lateAcknowledged += 1;
+              counted.unknownCommit -= 1;
+            }
             return;
           }
           end(false);
@@ -242,7 +252,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         (error: unknown) => {
           if (over) {
             // a failure the database reported settles the question; a dropped connection does not
-            if (!commitUnknownOf(error)) counted.unknownCommit -= 1;
+            if (counting && !commitUnknownOf(error)) counted.unknownCommit -= 1;
             return;
           }
           end(true);
@@ -299,7 +309,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         const values = valuesOf(event, context, detail);
         const write = (async () => (options?.transaction ?? pool).query(INSERT, values))();
         try {
-          await waitFor(write, options?.signal);
+          await waitFor(write, options?.signal, false);
         } catch {
           throw new StoreSinkError('AUDIT_WRITE_FAILED');
         }
@@ -311,6 +321,11 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
       admitting = false;
       // the reads that wait for their group are refused now: nothing is sent after the cut-off
       for (const member of held.splice(0)) member.failed(false);
+      // a statement already sent may commit, but its readers are not answered after the cut-off
+      for (const member of [...submitted]) {
+        submitted.delete(member);
+        member.failed(true);
+      }
       if (flushTimer !== undefined) clearTimeout(flushTimer);
       flushTimer = undefined;
     },

@@ -45,6 +45,32 @@ function held() {
 describe('the grouped write', () => {
   afterEach(() => vi.useRealTimers());
 
+  it('asks every connection of its pool to wait for the log before a commit is acknowledged', () => {
+    const { configs } = rig();
+    expect(configs).toMatchObject([{ options: '-c synchronous_commit=on' }]);
+  });
+
+  it('does not take a system error that has five characters for a report of the database: the outcome of the write stays unknown', async () => {
+    vi.useFakeTimers();
+    const writes = held();
+    const { store } = rig({ query: writes.query });
+    const refused = store.sink.record(EVENT).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(300);
+    await refused;
+    writes.pending[0]?.reject(Object.assign(new Error('write failed'), { code: 'EPIPE' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.counters()).toMatchObject({ unknownCommit: 1 });
+  });
+
+  it('leaves the figures of the reads alone when an ordinary event times out', async () => {
+    vi.useFakeTimers();
+    const { store } = rig({ query: () => new Promise<void>(() => undefined) });
+    const refused = store.ordinary.record(EVENT).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await refused).toBeInstanceOf(StoreSinkError);
+    expect(store.counters()).toMatchObject({ timedOut: 0, unknownCommit: 0, written: 0, refused: 0 });
+  });
+
   it('writes an ordinary event alone, outside the group and the figures of the reads, so its failure cannot refuse a read', async () => {
     const writes = held();
     const { store, calls } = rig({ query: writes.query, batch: { waitMs: 5, maxRows: 64 } });
@@ -330,15 +356,15 @@ describe('the deadline and the bound of the writes', () => {
     expect(await refused).toBeInstanceOf(StoreSinkError);
   });
 
-  it('refuses every write once the admission is closed, and answers the writes already in flight as they end', async () => {
+  it('refuses every write once the admission is closed, the reads of a statement already sent included: the statement may commit, but nothing is answered after the cut-off', async () => {
     const writes = held();
     const { store } = rig({ query: writes.query });
     const inFlight = store.sink.record(EVENT);
     store.closeAdmission();
     await expect(store.sink.record(EVENT)).rejects.toMatchObject({ code: 'AUDIT_WRITE_FAILED' });
+    await expect(inFlight).rejects.toMatchObject({ code: 'AUDIT_WRITE_FAILED' });
     writes.pending[0]?.resolve();
-    await expect(inFlight).resolves.toBeUndefined();
-    expect(store.counters()).toMatchObject({ written: 1, refused: 1 });
+    await vi.waitFor(() => expect(store.counters()).toMatchObject({ written: 0, refused: 2, outstanding: 0 }));
   });
 
   it('ends the pool within the limit it is given when a write in flight never ends', async () => {

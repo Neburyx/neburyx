@@ -187,7 +187,8 @@ function detailOf(progress: Progress, failure: AppError | RequestCancelled | und
   return { detail: { ...progress.detail, ...(said === undefined ? {} : { reason: said }) } };
 }
 
-async function recordAudit(deps: GateDeps, request: GateRequest, progress: Progress, failure: AppError | RequestCancelled | undefined): Promise<void> {
+/** `strict`: the loss of the event is an error even for a read that failed, for the event of an index read whose answer a data read goes on with. */
+async function recordAudit(deps: GateDeps, request: GateRequest, progress: Progress, failure: AppError | RequestCancelled | undefined, strict = false): Promise<void> {
   const event: AuditEvent = {
     actorId: request.principal.id,
     actorRole: request.principal.role,
@@ -198,14 +199,14 @@ async function recordAudit(deps: GateDeps, request: GateRequest, progress: Progr
     ...detailOf(progress, failure),
   };
   try {
-    // a caller that has gone is not waited for: the event is not written for an answer nobody takes
-    await readAuditOf(deps.seams).record(event, request.signal === undefined ? undefined : { signal: request.signal });
+    // a caller that has gone is not waited for, and no answer is written for it; the event of a read that failed is still written, the cancellation included
+    await readAuditOf(deps.seams).record(event, failure !== undefined || request.signal === undefined ? undefined : { signal: request.signal });
   } catch {
     deps.observer?.stage('audit', 'failed');
     // fixed fields only: the sink's error can hold the row
     deps.logger.warn({ event: 'gate.audit_failed', action: progress.action, traceId: request.traceId }, 'the event of a read could not be stored');
     // a read that succeeded is refused, so no data leaves without its stored event; a read that already failed keeps its own error, since nothing is returned either way
-    if (failure === undefined) throw new AppError('AUDIT_UNAVAILABLE');
+    if (failure === undefined || strict) throw new AppError('AUDIT_UNAVAILABLE');
     return;
   }
   deps.observer?.stage('audit', 'ok');
@@ -244,6 +245,13 @@ async function runGate(deps: GateDeps, request: GateRequest, system: boolean, ro
       } else await Promise.all([audited ? recordAudit(deps, request, progress, undefined) : undefined, ...(progress.deferred ?? [])]);
       return outcome.page;
     case 'failure':
+      if (deferred !== undefined) {
+        // the data read that asked for the index read goes on, or not, with its answer: the loss of this event is its to refuse
+        const started = audited ? recordAudit(deps, request, progress, outcome.failure, true) : Promise.resolve();
+        started.catch(() => undefined);
+        deferred.push(started);
+        throw outcome.failure;
+      }
       if (audited) await recordAudit(deps, request, progress, outcome.failure);
       // the events of the index reads are still waited for, and the failure of the read is the answer whatever they say
       await Promise.allSettled(progress.deferred ?? []);

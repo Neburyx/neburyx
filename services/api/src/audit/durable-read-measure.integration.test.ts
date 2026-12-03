@@ -110,6 +110,9 @@ describe('what it costs a read to wait for the stored row of its event', () => {
       // every event of every read is a row, whichever way it was written
       const [stored] = await rows(database.ownerUrl, "SELECT count(*)::int AS n FROM audit_events WHERE action = 'entity.load'");
       expect(Number(stored?.['n'])).toBe(WARM_UP + REQUESTS);
+      // and the event of the index read each of them made for itself
+      const [indexRows] = await rows(database.ownerUrl, "SELECT count(*)::int AS n FROM audit_events WHERE action = 'source.schema_indexes'");
+      expect(Number(indexRows?.['n'])).toBe(WARM_UP + REQUESTS);
       figures[`${mode}Queue${String(delayMs)}ms`] = queue.counts();
       result[mode] = summary(measured.latencies, measured.seconds);
       await app.close();

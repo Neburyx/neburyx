@@ -9,7 +9,7 @@ A source read through the gate is answered only after its audit event is stored 
 ## Workload
 
 - 32 reads at once through the real gate and API, 2,000 timed requests after 200 warm-up requests, per case.
-- A scripted source that answers after 0 ms and after 5 ms. A read stores two events: the one of the check of the source's indexes (started at once, and stored while the data read runs) and `entity.load`. The read is released when both are stored, so it waits for one commit.
+- A scripted source that answers after 0 ms and after 5 ms. A read stores two events: the one of the check of the source's indexes (started at once, and stored while the data read runs) and `entity.load`. The read is released when both are stored. The two writes overlap and, when they arrive within the grouping window (2 ms), share one statement and one commit.
 - A request budget of 8 reads at once per person, 32 per source (the product's own limits).
 - The audit store pool is the default of 5 connections, on a PostgreSQL server reached over the network. Its commit round trip dominates the durable figures, and it varies from one run to the next.
 - The run checks that every event of every case is stored.

@@ -13,6 +13,18 @@ async function auditOf(answer: ExecuteOutcome, coordinator?: Coordinator, signal
   return events;
 }
 
+describe('the event of a cancelled read, over a writer that refuses a caller that has gone', () => {
+  it('is still written: the event of a read that failed carries no signal', async () => {
+    const stored: AuditEvent[] = [];
+    const controller = new AbortController();
+    const readAudit = { record: (event: AuditEvent, options?: { readonly signal?: AbortSignal }) => (options?.signal?.aborted === true ? Promise.reject(new Error('the caller has gone')) : (stored.push(event), Promise.resolve())) };
+    const parts = harness({ executor: new TestExecutor(() => Promise.resolve({ status: 'cancelled' as const })), seams: { audit: { record: () => Promise.resolve() }, readAudit } });
+    controller.abort();
+    await parts.gate.run(gateRequest({ signal: controller.signal })).catch(() => undefined);
+    expect(stored).toMatchObject([{ result: 'failed', detail: { reason: 'cancelled' } }]);
+  });
+});
+
 describe('the audit event of a read that ends in a timeout', () => {
   it('is failed, with the reason timeout', async () => {
     const [event, ...rest] = await auditOf({ status: 'timeout' });
