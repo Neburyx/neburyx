@@ -12,8 +12,8 @@ packages:
 overrides:
   '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz
   '@neburyx-kit/llm-runtime': file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz
-  '@neburyx-kit/llm-providers': file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz
-  '@neburyx-kit/grounded-answers': file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz
+  '@neburyx-kit/llm-providers': file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.1.tgz
+  '@neburyx-kit/grounded-answers': file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz
   '@neburyx-kit/agent-kit': file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz
   '@neburyx-kit/evals': file:vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz
   '@neburyx-kit/graph-analysis': file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.0.tgz

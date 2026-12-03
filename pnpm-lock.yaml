@@ -165,8 +165,8 @@ settings:
 overrides:
   '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz
   '@neburyx-kit/llm-runtime': file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz
-  '@neburyx-kit/llm-providers': file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz
-  '@neburyx-kit/grounded-answers': file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz
+  '@neburyx-kit/llm-providers': file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.1.tgz
+  '@neburyx-kit/grounded-answers': file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz
   '@neburyx-kit/agent-kit': file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz
   '@neburyx-kit/evals': file:vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz
   '@neburyx-kit/graph-analysis': file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.0.tgz
@@ -690,11 +690,11 @@ importers:
         specifier: file:../../vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz
         version: file:vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz(ajv@8.20.0)
       '@neburyx-kit/grounded-answers':
-        specifier: file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz
-        version: file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz(ajv@8.20.0)
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz(ajv@8.20.0)
       '@neburyx-kit/llm-providers':
-        specifier: file:../../vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz
-        version: file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(undici@8.12.3)(zod@4.6.7)
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.1.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.1.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(undici@8.12.3)(zod@4.6.7)
       '@neburyx-kit/llm-runtime':
         specifier: file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz
         version: file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))
@@ -1175,13 +1175,13 @@ packages:
     resolution: {integrity: sha512-APiVAo+wzBzPwLlwjckyspGEPcS7FfjwM6Rj/SEWAgXbOveQZ6n8OKX1bSx4riyXSgUB0kDXJKLBbXILM/lUBQ==, tarball: file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.0.tgz}
     version: 0.1.0
 
-  '@neburyx-kit/grounded-answers@file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz':
-    resolution: {integrity: sha512-Z8MTuj+/2m89p2eMef/6Ua2odpSN2C8plpeQol0WrESdvkYDS6ojLzC7VNs8q7DyscuZGhGrEXBIRZOIri2AxA==, tarball: file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz}
-    version: 0.1.0
+  '@neburyx-kit/grounded-answers@file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz':
+    resolution: {integrity: sha512-cV6thtCbTJvEDBPFlH0Z7RJnUiygz09p+Ku5kfureMRsDihu3Qr404qNuM6Q0BoU23qZnnwFa/jAGZDUlFWlZg==, tarball: file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz}
+    version: 0.1.1
 
-  '@neburyx-kit/llm-providers@file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz':
-    resolution: {integrity: sha512-H69c+5u5Us6RI00bIgvl4kNfjCnzwZ6DO+db2VxNqcJzo0ipZIRwliwnFtyGz84JKjQzdSbJtf/KwTx6UZPJNQ==, tarball: file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz}
-    version: 0.1.0
+  '@neburyx-kit/llm-providers@file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.1.tgz':
+    resolution: {integrity: sha512-/wz5+PHr1GuvpTb0qIoEeKI1HfgocNKLzg0uxMAqeOcuy8F0uGBKWdIErXI1GbQ8TRJdKwDaMv7mvm6ObQYAWw==, tarball: file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.1.tgz}
+    version: 0.1.1
 
   '@neburyx-kit/llm-runtime@file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz':
     resolution: {integrity: sha512-+h0pVpxcglJK07HHFpHCryq78QnybC+MlWcSSB/vZtutzqEb00XpJxD13JQdnccWq32v8YyCwKih+ntix/Jylw==, tarball: file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz}
@@ -3855,13 +3855,13 @@ snapshots:
     transitivePeerDependencies:
       - ajv
 
-  '@neburyx-kit/grounded-answers@file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.0.tgz(ajv@8.20.0)':
+  '@neburyx-kit/grounded-answers@file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.1.1.tgz(ajv@8.20.0)':
     dependencies:
       '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.1.0.tgz(ajv@8.20.0)
     transitivePeerDependencies:
       - ajv
 
-  '@neburyx-kit/llm-providers@file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.0.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(undici@8.12.3)(zod@4.6.7)':
+  '@neburyx-kit/llm-providers@file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.1.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(undici@8.12.3)(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 1.8.0(zod@4.6.7)
       '@langchain/anthropic': 1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))

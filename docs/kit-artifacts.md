@@ -66,7 +66,7 @@ Run it by hand, with the lockfile part, as `pnpm check:kit-artifacts`.
    the release.
 2. Replace the files in `vendor/neburyx-kit/` and update `checksums.txt`.
 3. Update the `overrides` in `pnpm-workspace.yaml` and the dependencies in
-   `tools/kit-artifacts/package.json`. The tests read the file names from `checksums.txt`, so they need no edit.
+   `tools/kit-artifacts/package.json`. The test of the vendored files reads the names, versions and SHA-256s from `checksums.txt`. The failure cases in `tools/kit-artifacts/src/verify.test.ts` use `contracts`, `evals` and `screening` at their current versions, so they need an edit only when one of those three moves.
 4. Run `pnpm install` to refresh the lockfile.
 5. Update `THIRD-PARTY-NOTICES.md` for any new or changed package.
 6. Update the `via` lines of `tools/kit-artifacts/licence-exceptions.txt` for every path the licence check reports as new or gone, in the same reviewed change. Each line records a whole path, so an upgrade of a package on it changes the line; a new package or version still needs approval.

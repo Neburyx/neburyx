@@ -19,7 +19,14 @@ describe('the vendored artifacts of this checkout', () => {
     const result = verifyArtifacts(repoRoot);
     expect(result.problems).toEqual([]);
     expect(result.lines).toHaveLength(8);
-    expect(result.lines.every((line) => /^@neburyx-kit\/[a-z-]+@0\.1\.0 [0-9a-f]{64}$/.test(line))).toBe(true);
+    const listed = readFileSync(vendor(repoRoot, 'checksums.txt'), 'utf8')
+      .split('\n')
+      .filter((line) => /^[0-9a-f]{64} /.test(line))
+      .map((line) => {
+        const [sha, , nameAndVersion] = line.split(/ {2}/);
+        return `${nameAndVersion} ${sha}`;
+      });
+    expect([...result.lines].sort()).toEqual(listed.sort());
     expect(PACKAGES).toHaveLength(8);
     expect(DIRECT).toHaveLength(6);
   });
