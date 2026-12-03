@@ -173,3 +173,23 @@ describe('the sources of the package', () => {
     expect(Object.keys(dependencies).filter((name) => name.startsWith('@neburyx-kit/')).sort()).toEqual(['@neburyx-kit/contracts', '@neburyx-kit/llm-providers', '@neburyx-kit/llm-runtime']);
   });
 });
+
+describe('the model runtime and providers that moved to the kit libraries', () => {
+  const GONE = [
+    'ai-runtime/src/provider.ts',
+    'ai-runtime/src/anthropic.ts',
+    'ai-runtime/src/local.ts',
+    'ai-runtime/src/audited.ts',
+    'ai-runtime/src/call-recorder.ts',
+    'ai-runtime/src/eval/recording.ts',
+    'ai-runtime/src/eval/replay.ts',
+    'ai-runtime/src/testing/conformance.ts',
+    'assistant-agent/src/chat-model.ts',
+    'assistant-agent/src/audited-model.ts',
+  ];
+
+  it('are no longer files of ee/: the libraries hold them', () => {
+    const root = join(packageFolder, '..');
+    expect(GONE.filter((path) => existsSync(join(root, path)))).toEqual([]);
+  });
+});
