@@ -1,5 +1,4 @@
 import { searchResultSchema } from '@neburyx/contracts';
-import { queuedAudit } from '../testing/queued-audit.js';
 import { describe, expect, it } from 'vitest';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Seams } from '../seams/seams.js';
@@ -101,17 +100,17 @@ describe('a search that fails', () => {
     }
   });
 
-  it('records a request the gate refuses as refused, and answers it as before when the audit write fails', async () => {
+  it('records a request the gate refuses as refused, and refuses a search whose event the store does not take', async () => {
     const parts = await startSearchApp();
     const refused = gateRequest({ sourceId: 'demo', templateId: 'entity-search', limit: 25, params: { text: TEXT, targets: [{ entityType: 'widget', property: 'status' }] } });
     await expect(parts.gate.run(refused)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     expect(parts.events).toEqual([expect.objectContaining({ action: 'entity.search', result: 'refused' })]);
     await parts.app.close();
-    const failing: Seams['audit'] = queuedAudit({ record: () => Promise.reject(new Error('the audit store is down')) }).audit;
-    const still = await startSearchApp({ audit: failing });
+    const failing: Seams['audit'] = { record: () => Promise.reject(new Error('the audit store is down')) };
+    const still = await startSearchApp({ readAudit: failing });
     const response = await postSearch(still.app, { sourceId: 'demo', text: 'W-001' });
-    expect(response.statusCode).toBe(200);
-    expect(searchResultSchema.parse(response.json()).exact).toHaveLength(1);
+    expect(response.statusCode).toBe(503);
+    expect(response.json().error.code).toBe('AUDIT_UNAVAILABLE');
     await still.app.close();
     expect(communitySeams().audit).toBeDefined();
   });

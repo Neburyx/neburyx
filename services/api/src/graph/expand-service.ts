@@ -168,6 +168,8 @@ export function createExpandService(deps: { readonly gate: Gate; readonly mappin
         } catch (error) {
           // a cancel is not an AppError and ends the request; a refusal or a failure of the count read leaves the page as it is, told in a warning
           if (!(error instanceof AppError)) throw error;
+          // a count read whose event could not be stored is no ordinary count failure: the page already read is refused with it
+          if (error.code === 'AUDIT_UNAVAILABLE') throw error;
           countWarnings.push(request.filters === undefined ? `The relationships to ${plan.neighborType} in the window could not be counted.` : `The relationships to ${plan.neighborType} that match the filters could not be counted.`);
         }
       }

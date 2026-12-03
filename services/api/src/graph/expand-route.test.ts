@@ -51,6 +51,8 @@ interface Options {
   readonly mapping?: typeof mapping;
   readonly schema?: 'building' | 'refused';
   /** The coordinator refuses every read after this many have been granted (the index read and the page are two). */
+  /** The durable audit store refuses every event after this many have been stored. */
+  readonly storeEventsUpTo?: number;
   readonly refuseAfter?: { readonly granted: number; readonly admission: ReadAdmission };
 }
 
@@ -77,7 +79,8 @@ async function started(options: Options = {}) {
   const events: AuditEvent[] = [];
   const lease = { held: 0, max: 0, acquired: 0 };
   const defaults = communitySeams();
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'> = {
+  let stored = 0;
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
     policy: options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy,
     coordinator: {
       acquireRead: async (request) => {
@@ -91,6 +94,7 @@ async function started(options: Options = {}) {
       },
     } as Seams['coordinator'],
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
+    readAudit: { record: (event) => (options.storeEventsUpTo !== undefined && stored >= options.storeEventsUpTo ? Promise.reject(new Error('the store is down')) : (stored += 1, events.push(event), Promise.resolve())) },
   };
   const parts = testSourceGate(used, { executor, seams });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: used, gate: parts.gate, seams, ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
@@ -414,6 +418,20 @@ describe('POST /v1/graph/expand', () => {
       expect(answer.pages[0]).toMatchObject({ returned: 2, hasMore: true, matchingTotal: { quality: 'unknown' } });
       expect(answer.pages[0]?.matchingTotal).not.toHaveProperty('value');
       expect(answer.warnings.join(' ')).toContain('could not be counted');
+      await app.close();
+    });
+
+    it('refuses the whole answer, with no page, when the event of the count read cannot be stored', async () => {
+      const counted = answering({ status: 'rows', rows: [{ total: 5 }] });
+      const baseline = await started({ answer: counted });
+      expect((await post(baseline.app, request({ limit: 2, filters: band }))).statusCode).toBe(200);
+      const total = baseline.events.length;
+      await baseline.app.close();
+      const { app } = await started({ answer: counted, storeEventsUpTo: total - 1 });
+      const response = await post(app, request({ limit: 2, filters: band }));
+      expect(response.statusCode).toBe(503);
+      expect(response.json().error.code).toBe('AUDIT_UNAVAILABLE');
+      expect(response.body).not.toContain('l0');
       await app.close();
     });
 

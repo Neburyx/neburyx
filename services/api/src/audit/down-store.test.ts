@@ -22,51 +22,78 @@ function deferred() {
   return { promise, release };
 }
 
-async function started(sink: AuditSink, size = SETTINGS.queueSize) {
+const accepting: AuditSink = { record: () => Promise.resolve() };
+
+/** `sink` is behind the queue (what an Ask question and the other queued events use); `durable` is the store a read waits for. */
+async function started(sink: AuditSink, size = SETTINGS.queueSize, durable: AuditSink = accepting) {
   const lines: Record<string, unknown>[] = [];
   const queue = createAuditQueue({ sinks: [{ name: 'postgres', sink }], settings: { ...SETTINGS, queueSize: size }, logger: { warn: (fields) => void lines.push(fields) } });
   const extension = createEnterpriseExtension();
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS) }, { sourceIds: ['demo'] });
   expect(configured?.ok).toBe(true);
   const classifier: AskClassifier = { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'widgetById', entities: { id: 'W-001' } }) };
-  const seams = { ...communitySeams(), audit: queue.sink, askClassifier: classifier };
-  const rig = await startSearchApp({ rows: [widget(1)], audit: queue.sink, appOptions: { extension, previewOn: true, seams, auditCounts: queue.counts } });
+  const seams = { ...communitySeams(), audit: queue.sink, readAudit: durable, askClassifier: classifier };
+  const rig = await startSearchApp({ rows: [widget(1)], audit: queue.sink, readAudit: durable, appOptions: { extension, previewOn: true, seams, auditCounts: queue.counts } });
   return { ...rig, queue, lines };
 }
 
 const read = (app: Awaited<ReturnType<typeof startSearchApp>>['app']) => app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-001' });
 
 describe('an audit store that does not answer', () => {
-  it('holds no read and no Ask question back: each is answered before the store is released, and its events are written after', async () => {
+  it('holds a read back until the durable store has taken its event, and then answers it whole', async () => {
+    const held = deferred();
+    const written: string[] = [];
+    const { app } = await started({ record: () => Promise.resolve() }, SETTINGS.queueSize, { record: async (event: AuditEvent) => (await held.promise, void written.push(event.action)) });
+    let answered = false;
+    const pending = read(app).then((response) => ((answered = true), response));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(answered).toBe(false);
+    expect(written).toEqual([]);
+    held.release();
+    const response = await pending;
+    expect(response.statusCode).toBe(200);
+    expect(written).toContain('entity.load');
+    await app.close();
+  });
+
+  it('refuses a read with AUDIT_UNAVAILABLE, and returns no data, when the durable store fails the write; /readyz keeps its status', async () => {
+    const { app } = await started({ record: () => Promise.resolve() }, SETTINGS.queueSize, { record: () => Promise.reject(new Error('the audit store is down')) });
+    const response = await read(app);
+    expect(response.statusCode).toBe(503);
+    expect(response.json().error.code).toBe('AUDIT_UNAVAILABLE');
+    expect(response.body).not.toContain('W-001');
+    expect((await app.inject({ method: 'GET', url: '/readyz' })).statusCode).toBe(200);
+    await app.close();
+  });
+
+  it('holds no queued event of an Ask question back: it is answered before the queue is released, and its event is written after', async () => {
     const held = deferred();
     const written: string[] = [];
     const { app, queue } = await started({ record: async (event: AuditEvent) => (await held.promise, void written.push(event.action)) });
-    expect((await read(app)).statusCode).toBe(200);
     const asked = await post(app, '/v1/ask', { sourceId: 'demo', question: 'Show widget W-001' });
     expect(asked.statusCode).toBe(200);
     expect(asked.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } });
     expect(written).toEqual([]);
-    expect((await readyz(app)).queued).toBeGreaterThan(1);
+    expect((await readyz(app)).queued).toBeGreaterThan(0);
     held.release();
     await vi.waitFor(() => expect(queue.counts()).toMatchObject({ queued: 0, failed: 0, dropped: 0 }));
-    expect(written).toEqual(expect.arrayContaining(['entity.load', 'ask.question']));
+    expect(written).toContain('ask.question');
     await app.close();
   });
 
-  it('with a full queue still answers, drops the events it cannot take, counts them in /readyz and logs no text of the requests', async () => {
+  it('with a full queue still answers an Ask question, drops the queued events it cannot take, counts them in /readyz and logs no text of the requests', async () => {
     const { app, lines } = await started({ record: () => new Promise<void>(() => undefined) }, 1);
-    for (let index = 0; index < 5; index += 1) expect((await read(app)).statusCode).toBe(200);
-    expect((await post(app, '/v1/ask', { sourceId: 'demo', question: 'SENTINEL-QUESTION-TEXT' })).statusCode).toBe(200);
+    for (const text of ['SENTINEL-ONE', 'SENTINEL-TWO', 'SENTINEL-THREE']) expect((await post(app, '/v1/ask', { sourceId: 'demo', question: text })).statusCode).toBe(200);
     expect(await readyz(app)).toMatchObject({ queued: 1 });
-    expect((await readyz(app)).dropped).toBeGreaterThan(3);
+    expect((await readyz(app)).dropped).toBeGreaterThan(1);
     expect(lines.length).toBeGreaterThan(0);
     expect(JSON.stringify(lines)).not.toMatch(/SENTINEL|W-001/);
     await app.close();
   });
 
-  it('with a store that fails every write still answers, and /readyz counts the failures without changing its status', async () => {
+  it('with a queue that fails every write still answers an Ask question, and /readyz counts the failures without changing its status', async () => {
     const { app } = await started({ record: () => Promise.reject(new Error('the audit store is down')) });
-    expect((await read(app)).statusCode).toBe(200);
+    expect((await post(app, '/v1/ask', { sourceId: 'demo', question: 'Show widget W-001' })).statusCode).toBe(200);
     await vi.waitFor(async () => expect((await readyz(app)).failed).toBeGreaterThan(0));
     expect((await app.inject({ method: 'GET', url: '/readyz' })).statusCode).toBe(200);
     await app.close();
@@ -95,7 +122,7 @@ describe('a stub caller that stands for the assistant', () => {
 });
 
 describe('a privileged action with the store down', () => {
-  it('is refused and leaves no published export, while a read through the queue is unaffected', async () => {
+  it('is refused and leaves no published export', async () => {
     const rig = await startExportRig({ failAudit: (action) => action === 'export.create' });
     const investigation = await rig.open();
     const refused = await rig.create(investigation.id, { kind: 'view', format: 'json', entities: [], edges: [], aggregates: [], derived: [] });

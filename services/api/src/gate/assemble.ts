@@ -16,7 +16,7 @@ import type { Budgets, Clock, Gate, GateLogger, IndexReader, GateObserver, Item,
 
 export interface AssembleOptions {
   readonly mapping: MappingModel;
-  readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'>;
+  readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'>;
   readonly executor: ReadExecutor;
   readonly logger: GateLogger;
   readonly clock?: Clock;

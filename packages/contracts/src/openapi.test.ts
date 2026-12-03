@@ -238,6 +238,13 @@ describe('buildOpenApiDocument', () => {
     });
   });
 
+  it('lists AUDIT_UNAVAILABLE on the 503 of every operation that reads a source, so a client knows a read can be refused for want of its record', () => {
+    const paths = buildOpenApiDocument().paths as Record<string, Record<string, { responses?: Record<string, { description?: string }> }>>;
+    const reading = Object.entries(paths).flatMap(([path, methods]) => Object.entries(methods).filter(([, operation]) => /SOURCE_UNAVAILABLE|source is (not available|busy)/.test(operation.responses?.['503']?.description ?? '')).map(([method, operation]) => ({ route: `${method.toUpperCase()} ${path}`, text: operation.responses?.['503']?.description ?? '' })));
+    expect(reading.length).toBeGreaterThan(10);
+    expect(reading.filter((operation) => !operation.text.includes('AUDIT_UNAVAILABLE')).map((operation) => operation.route)).toEqual([]);
+  });
+
   it('describes the pattern run route: the idempotency key in the header, the two answers by status, and the refusals it can give', () => {
     const document = buildOpenApiDocument();
     const route = (document.paths as Record<string, { post: { parameters: { name: string; in: string; required: boolean }[]; responses: Record<string, unknown> } }>)['/v1/patterns/run']?.post;

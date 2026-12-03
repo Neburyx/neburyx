@@ -58,6 +58,8 @@ export interface SearchAppOptions {
   readonly policy?: Seams['policy'];
   readonly coordinator?: Seams['coordinator'];
   readonly audit?: Seams['audit'];
+  /** Where the event of a read goes; absent, the `audit` member, as in a seam with no queue. */
+  readonly readAudit?: Seams['readAudit'];
   readonly redact?: AssembleOptions['redact'];
   readonly catalog?: AssembleOptions['catalog'];
   readonly fileQueries?: AssembleOptions['fileQueries'];
@@ -79,7 +81,7 @@ export async function startSearchApp(options: SearchAppOptions = {}) {
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   const lines: string[] = [];
-  const seams = { policy: options.policy ?? defaults.policy, coordinator: options.coordinator ?? defaults.coordinator, audit: options.audit ?? { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) } };
+  const seams = { policy: options.policy ?? defaults.policy, coordinator: options.coordinator ?? defaults.coordinator, audit: options.audit ?? { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) }, ...(options.readAudit === undefined ? {} : { readAudit: options.readAudit }) };
   const parts = testSourceGate(mapping, {
     executor,
     seams,
