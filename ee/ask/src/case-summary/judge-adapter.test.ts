@@ -1,4 +1,4 @@
-import { judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
+import { judgeSentences, removalNoteOf, type CheckedText } from '@neburyx-kit/grounded-answers';
 import type { Count, GraphEdge, GraphNode, SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { assembleText, type AssembledText } from './assemble.js';
@@ -109,6 +109,19 @@ describe('the check input built by the library from the assembled text', () => {
     expect(built.rankedValues?.get('n1')).toEqual([{ key: 'amountDue', dataClass: 'number' }, { key: 'opened', dataClass: 'date' }]);
     expect(built.elementValues?.get('n1')).toContainEqual({ key: 'amountDue', text: '1,5', masked: false });
     expect(judgeSentences([{ text: 'Dee Wu has the highest amountDue of the two.', cites: ['n1', 'n2'] }], built).kept).toEqual([]);
+  });
+});
+
+describe('a masked value in the check input', () => {
+  it('is the mask, never the value: a ranking over it is removed, and the real value is in no field of the input or in the note the model is given', () => {
+    const masked = assembleText(reading([node('W-7', 'Gus Ho', [prop('amountDue', '***', 'number', true)]), node('W-8', 'Hal Ito', [prop('amountDue', 5, 'number')])]));
+    const built = checkedTextOf(masked);
+    expect(JSON.stringify([...(built.rankedValues ?? [])])).not.toContain('REAL-9999');
+    const judged = judgeSentences([{ text: 'Hal Ito has the lowest amountDue of the two.', cites: ['n1', 'n2'] }], built);
+    expect(judged.kept).toEqual([]);
+    expect(judged.rejected).toEqual([{ text: 'Hal Ito has the lowest amountDue of the two.', reason: 'comparison' }]);
+    expect(removalNoteOf(judged.rejected)).not.toContain('REAL-9999');
+    expect(built.elementValues?.get('n1')).toEqual([{ key: '(title)', text: 'Gus Ho', masked: false }, { key: 'amountDue', text: '***', masked: true }]);
   });
 });
 

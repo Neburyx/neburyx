@@ -8,7 +8,7 @@ import { ASSISTANT_TABLE_ROWS_MAX, tableTitle } from '@neburyx/contracts';
 import { noteOfTable, unitsOfTable } from './blocks.js';
 import { exactSetCount, judgeTableRows, rowsPhrase, subjectPluralOf, subjectTypeOf, TABLE_NOTE, tableFactsOf, typeOfKey, withEndsCited } from './table.js';
 import { draftSummary, type DraftedOrAlternative } from '../case-summary/draft.js';
-import { checkedTextOf, judgeCheck } from '../case-summary/judge.js';
+import { CheckedTextRefused, checkedTextOf, judgeCheck } from '../case-summary/judge.js';
 import { MAX_SUMMARY_SENTENCES } from '../case-summary/instructions.js';
 import { rejudge, type KeptSentence } from '../case-summary/rejudge.js';
 import { canonicalText } from '../questions/canonical.js';
@@ -227,7 +227,14 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     progress.read = reading.nodes.length + reading.edges.length;
     // an overview of connections has nothing to cite when no relationship is in view: no call is made for it
     if (options.prompt?.connectionsOnly === true && reading.edges.length === 0) return outcome({ status: 'unsupported' });
-    const judgedSummary = input.summary === undefined ? undefined : rejudge(input.summary.payload, reading);
+    let judgedSummary: ReturnType<typeof rejudge> | undefined;
+    try {
+      judgedSummary = input.summary === undefined ? undefined : rejudge(input.summary.payload, reading);
+    } catch (error) {
+      // evidence the library refuses leaves no sentence and no word of its cause
+      if (error instanceof CheckedTextRefused) return outcome({ status: 'failed', kind: 'service' });
+      throw error;
+    }
     const kept = (judgedSummary?.kept ?? []).slice(0, MAX_SUMMARY_SENTENCES);
     if (input.summary !== undefined) counts = { kept: kept.length, dropped: input.summary.payload.sentences.length - kept.length };
     if (input.summary !== undefined && kept.length === 0) return outcome({ status: 'summary-invalid' });
@@ -242,7 +249,14 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     if (allowed < 1) return outcome({ status: 'stopped', because: 'calls' });
     notePropertyValuesSent(assembled.carriesPropertyValues);
     const typeLines = typeLinesOf(input.typeDescriptions, assembled, input.message, input.askedTypes, input.contextTypes);
-    const checkedText = withTypeLines(checkedTextOf(assembled), typeLines);
+    let checkedText: ReturnType<typeof withTypeLines>;
+    try {
+      checkedText = withTypeLines(checkedTextOf(assembled), typeLines);
+    } catch (error) {
+      // evidence the library refuses is answered as any failure of the check is: unavailable, with no sentence and no word of its cause
+      if (error instanceof CheckedTextRefused) return outcome({ status: 'failed', kind: 'service' });
+      throw error;
+    }
     input.onAnswering?.();
     const cited = new Set<number>();
     // the names of the last reply that named types without a description, for the answer when it is the one accepted
