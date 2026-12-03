@@ -11,6 +11,11 @@ describe('an assistant turn that sends no trace', () => {
     expect(sent).toEqual([]);
   });
 
+  it('makes none when the variables are set after the start, with the setting off', async () => {
+    await turnWith(OPERATOR, false, 'after');
+    expect(sent).toEqual([]);
+  });
+
   it('makes none when the setting is on but the operator has set no variables', async () => {
     await turnWith({}, true);
     expect(sent).toEqual([]);

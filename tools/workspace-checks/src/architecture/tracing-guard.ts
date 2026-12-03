@@ -9,8 +9,7 @@ export const TRACING_GUARD_SCAN_ROOTS: readonly string[] = ['ee', 'services', 'p
 const PACKAGE = 'ee/assistant-agent/src';
 const LOADER = `${PACKAGE}/tracing-guard-load`;
 const GUARD = `${PACKAGE}/tracing-guard`;
-const LOADER_CALL = 'guardTracingEnvironment';
-const TURN_CALL = 'clearTracingVariables';
+const GUARD_CALL = 'clearTracingVariables';
 const TURN_FILES = [`${PACKAGE}/agent-run.ts`, `${PACKAGE}/chat-model.ts`];
 const STACK = /^(?:(?:langchain|deepagents|langsmith)(?:\/|$)|@langchain\/)/u;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
@@ -87,9 +86,9 @@ export function checkTracingGuard(files: readonly SourceFile[]): Violation[] {
 
   const loader = production.find((file) => file.path.replace(/\.[cm]?[jt]sx?$/u, '') === LOADER);
   const loaderAst = loader === undefined ? undefined : parsed.get(loader.path);
-  if (loader === undefined || loaderAst === undefined) fail(`${LOADER}.ts`, 1, LOADER_CALL, 'the module that clears the tracing variables before the stack is loaded is missing');
+  if (loader === undefined || loaderAst === undefined) fail(`${LOADER}.ts`, 1, GUARD_CALL, 'the module that clears the tracing variables before the stack is loaded is missing');
   else {
-    if (!callsOf(loaderAst, guardBindings(loaderAst, loader.path), LOADER_CALL, true)) fail(loader.path, 1, LOADER_CALL, `the loader must import ${LOADER_CALL} from the guard and call it at the top of the module`);
+    if (!callsOf(loaderAst, guardBindings(loaderAst, loader.path), GUARD_CALL, true)) fail(loader.path, 1, GUARD_CALL, `the loader must import ${GUARD_CALL} from the guard and call it at the top of the module`);
     for (const load of loadsOf(loaderAst)) {
       const resolved = resolveRelative(loader.path, load.specifier);
       if (resolved === undefined || !isFileModule(resolved, GUARD)) fail(loader.path, load.line, load.specifier, 'the loader loads only the guard, so that nothing of the stack runs before it');
@@ -113,8 +112,8 @@ export function checkTracingGuard(files: readonly SourceFile[]): Violation[] {
     if (stack !== undefined && !(staticLoads[0] !== undefined && isLoader(file.path, staticLoads[0].specifier))) {
       fail(file.path, stack.line, stack.specifier, 'loads the tracing stack, so its first import must be the loader of the guard, which clears the tracing variables');
     }
-    if (TURN_FILES.includes(file.path) && !callsOf(ast, guardBindings(ast, file.path), TURN_CALL, false)) fail(file.path, 1, TURN_CALL, `must import ${TURN_CALL} from the guard and call it when a turn or a model is started`);
+    if (TURN_FILES.includes(file.path) && !callsOf(ast, guardBindings(ast, file.path), GUARD_CALL, false)) fail(file.path, 1, GUARD_CALL, `must import ${GUARD_CALL} from the guard and call it when a turn or a model is started`);
   }
-  for (const path of TURN_FILES) if (!production.some((file) => file.path === path)) fail(path, 1, TURN_CALL, 'the file that starts a turn or a model is missing, so the check cannot hold');
+  for (const path of TURN_FILES) if (!production.some((file) => file.path === path)) fail(path, 1, GUARD_CALL, 'the file that starts a turn or a model is missing, so the check cannot hold');
   return violations;
 }

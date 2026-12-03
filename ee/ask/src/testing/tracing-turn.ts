@@ -59,10 +59,11 @@ export function recordRequests(): void {
   });
 }
 
-/** Sets the variables as an operator's environment would hold them, then runs a real turn through the route on a scripted model. */
-export async function turnWith(variables: Readonly<Record<string, string>>, optIn: boolean): Promise<void> {
-  Object.assign(process.env, variables);
+/** Sets the variables as an operator's environment would hold them (before the setting is applied at start, or after it), then runs a real turn through the route on a scripted model. */
+export async function turnWith(variables: Readonly<Record<string, string>>, optIn: boolean, when: 'before' | 'after' = 'before'): Promise<void> {
+  if (when === 'before') Object.assign(process.env, variables);
   applyTracingSetting(optIn);
+  if (when === 'after') Object.assign(process.env, variables);
   const model = fakeModel()
     .respondWithTools([{ name: 'view', args: {} }])
     .respond(new AIMessage({ content: '', tool_calls: [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-1 is in view.', cites: ['n1'] }] }] }, id: 'call-answer' }] }));

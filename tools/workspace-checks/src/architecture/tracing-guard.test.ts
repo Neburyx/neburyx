@@ -7,7 +7,7 @@ import { formatViolations } from './violations.js';
 
 const SRC = 'ee/assistant-agent/src';
 const file = (name: string, text: string): SourceFile => ({ path: `${SRC}/${name}`, text });
-const LOADER = file('tracing-guard-load.ts', "import { guardTracingEnvironment } from './tracing-guard.js';\nguardTracingEnvironment();");
+const LOADER = file('tracing-guard-load.ts', "import { clearTracingVariables } from './tracing-guard.js';\nclearTracingVariables();");
 const TURN = "import './tracing-guard-load.js';\nimport { clearTracingVariables } from './tracing-guard.js';\nimport { tool } from 'langchain';\nexport const run = () => clearTracingVariables();";
 const CLEAN: readonly SourceFile[] = [LOADER, file('agent-run.ts', TURN), file('chat-model.ts', TURN), file('types.ts', "import type { BaseChatModel } from '@langchain/core/language_models/chat_models';\nexport type { Runnable } from '@langchain/core/runnables';")];
 const without = (name: string): SourceFile[] => CLEAN.filter((candidate) => candidate.path !== `${SRC}/${name}`);
@@ -23,15 +23,15 @@ describe('the guard that keeps the assistant from tracing', () => {
   });
 
   it.each([
-    ['a call that is only a comment', "import { guardTracingEnvironment } from './tracing-guard.js';\n// guardTracingEnvironment();"],
-    ['a call of a function of the same name that is not the guard\'s', "import { other } from './tracing-guard.js';\nconst guardTracingEnvironment = () => undefined;\nguardTracingEnvironment();"],
-    ['a call inside a function that is never run', "import { guardTracingEnvironment } from './tracing-guard.js';\nexport const later = () => guardTracingEnvironment();"],
+    ['a call that is only a comment', "import { clearTracingVariables } from './tracing-guard.js';\n// clearTracingVariables();"],
+    ['a call of a function of the same name that is not the guard\'s', "import { other } from './tracing-guard.js';\nconst clearTracingVariables = () => undefined;\nclearTracingVariables();"],
+    ['a call inside a function that is never run', "import { clearTracingVariables } from './tracing-guard.js';\nexport const later = () => clearTracingVariables();"],
   ])('fails when the loader has %s', (_name, text) => {
-    expect(reasons([file('tracing-guard-load.ts', text), ...CLEAN.slice(1)])).toEqual([expect.stringContaining('must import guardTracingEnvironment')]);
+    expect(reasons([file('tracing-guard-load.ts', text), ...CLEAN.slice(1)])).toEqual([expect.stringContaining('must import clearTracingVariables')]);
   });
 
   it('fails when the loader loads the stack before the guard runs, or anything but the guard', () => {
-    const text = "import { tool } from 'langchain';\nimport { guardTracingEnvironment } from './tracing-guard.js';\nguardTracingEnvironment();";
+    const text = "import { tool } from 'langchain';\nimport { clearTracingVariables } from './tracing-guard.js';\nclearTracingVariables();";
     expect(reasons([file('tracing-guard-load.ts', text), ...CLEAN.slice(1)])).toEqual([expect.stringContaining('loads only the guard')]);
   });
 

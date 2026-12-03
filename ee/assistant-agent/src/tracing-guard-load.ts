@@ -1,3 +1,3 @@
-import { guardTracingEnvironment } from './tracing-guard.js';
+import { clearTracingVariables } from './tracing-guard.js';
 
-guardTracingEnvironment();
+clearTracingVariables();

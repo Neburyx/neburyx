@@ -91,15 +91,35 @@ describe('the package loaded in a fresh process whose environment turns tracing 
     import { spawnSync } from 'node:child_process';
     const before = ${names};
     await import(${JSON.stringify(entry)});
-    process.env.LANGSMITH_TRACING = 'true';
-    const child = spawnSync(process.execPath, ['-e', 'console.log(JSON.stringify(${names}))'], { env: process.env, encoding: 'utf8' }).stdout.trim();
-    console.log(JSON.stringify({ before, after: ${names}, read: process.env.LANGSMITH_API_KEY ?? null, set: process.env.LANGSMITH_TRACING ?? null, inCopy: Object.keys({ ...process.env }).filter((name) => /^(LANGSMITH|LANGCHAIN)_/i.test(name)), child }));
+    const child = spawnSync(process.execPath, ['-e', 'console.log(JSON.stringify(${names}))'], { encoding: 'utf8' }).stdout.trim();
+    console.log(JSON.stringify({ before, after: ${names}, read: process.env.LANGSMITH_API_KEY ?? null, inCopy: Object.keys({ ...process.env }).filter((name) => /^(LANGSMITH|LANGCHAIN)_/i.test(name)), child }));
   `;
 
-  it('has none of the variables as soon as the package is imported, and a variable set later is not kept, shown or handed to a child process', () => {
+  it('has none of the variables as soon as the package is imported, in the process, a copy of its environment and a child process', () => {
     const run = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { env: { PATH: process.env['PATH'] ?? '', ...OPERATOR_VARIABLES }, encoding: 'utf8' });
     expect(run.stderr).toBe('');
     const seen: unknown = JSON.parse(run.stdout);
-    expect(seen).toEqual({ before: expect.arrayContaining(['LANGSMITH_API_KEY', 'LANGCHAIN_TRACING_V2']), after: [], read: null, set: null, inCopy: [], child: '[]' });
+    expect(seen).toEqual({ before: expect.arrayContaining(['LANGSMITH_API_KEY', 'LANGCHAIN_TRACING_V2']), after: [], read: null, inCopy: [], child: '[]' });
   });
+
+  it('changes nothing for any other variable: read, write, delete, enumerate, spread, assign and what a child process inherits are as without the guard', () => {
+    const other = `
+      import { spawnSync } from 'node:child_process';
+      const snapshot = () => ({ keys: Object.keys(process.env).sort(), entries: Object.entries(process.env).sort(), spread: Object.keys({ ...process.env }).sort(), inOperator: 'KEEP_ME' in process.env, own: Object.hasOwn(process.env, 'KEEP_ME'), read: process.env.KEEP_ME });
+      const raw = snapshot();
+      await import(${JSON.stringify(entry)});
+      const guarded = snapshot();
+      process.env.NEW_ONE = '1';
+      Object.assign(process.env, { NEW_TWO: '2' });
+      process.env.KEEP_ME = 'changed';
+      delete process.env.NEW_TWO;
+      const child = JSON.parse(spawnSync(process.execPath, ['-e', 'console.log(JSON.stringify(process.env))'], { encoding: 'utf8' }).stdout);
+      const inherited = JSON.parse(spawnSync(process.execPath, ['-e', 'console.log(JSON.stringify(process.env))'], { env: { ...process.env, EXTRA: 'x' }, encoding: 'utf8' }).stdout);
+      console.log(JSON.stringify({ same: JSON.stringify(raw.keys.filter((name) => !/^(LANGSMITH|LANGCHAIN)_/i.test(name))) === JSON.stringify(guarded.keys), sameEntries: JSON.stringify(raw.entries.filter(([name]) => !/^(LANGSMITH|LANGCHAIN)_/i.test(name))) === JSON.stringify(guarded.entries), spread: guarded.spread.includes('KEEP_ME') && guarded.spread.length === guarded.keys.length, inOperator: guarded.inOperator, own: guarded.own, read: guarded.read, written: process.env.NEW_ONE, assigned: process.env.NEW_TWO ?? null, changed: process.env.KEEP_ME, child: { KEEP_ME: child.KEEP_ME, NEW_ONE: child.NEW_ONE, NEW_TWO: child.NEW_TWO ?? null, PATH: child.PATH !== undefined, tracing: Object.keys(child).filter((name) => /^(LANGSMITH|LANGCHAIN)_/i.test(name)) }, inherited: { EXTRA: inherited.EXTRA, KEEP_ME: inherited.KEEP_ME } }));
+    `;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', other], { env: { PATH: process.env['PATH'] ?? '', KEEP_ME: 'kept', OTHER_ONE: 'o', ...OPERATOR_VARIABLES }, encoding: 'utf8' });
+    expect(run.stderr).toBe('');
+    expect(JSON.parse(run.stdout)).toEqual({ same: true, sameEntries: true, spread: true, inOperator: true, own: true, read: 'kept', written: '1', assigned: null, changed: 'changed', child: { KEEP_ME: 'changed', NEW_ONE: '1', NEW_TWO: null, PATH: true, tracing: [] }, inherited: { EXTRA: 'x', KEEP_ME: 'changed' } });
+  });
+
 });

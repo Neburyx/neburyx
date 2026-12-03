@@ -14,38 +14,21 @@ type MutableEnv = Record<string, string | undefined>;
 
 const seen = new Map<string, string>();
 const active = new Map<string, string>();
-let filtered = false;
 
 export const isTracingVariable = (name: string): boolean => TRACING_PREFIX.test(name);
 
+/**
+ * Makes the environment hold no tracing variable but the ones an opt-in passes on (restored to their values if something changed them), and keeps what was removed for the notice and the opt-in. Only tracing names are touched.
+ * Runs at load, before the stack, and again when a turn or a model starts, which catches a variable set after the load.
+ */
 export function clearTracingVariables(env: MutableEnv = process.env): void {
+  const isProcess = env === process.env;
   for (const name of Object.keys(env).filter(isTracingVariable)) {
+    if (isProcess && active.get(name) === env[name]) continue;
     seen.set(name, env[name] ?? '');
     delete env[name];
   }
-}
-
-const tracingKey = (key: string | symbol): key is string => typeof key === 'string' && isTracingVariable(key);
-
-/**
- * Clears the variables and replaces `process.env` with a view that shows a tracing variable only when the opt-in has passed it on: a variable set later (by a tool, a library) is not stored, and a child process never inherits one.
- * Runs once, before the stack is loaded.
- */
-export function guardTracingEnvironment(): void {
-  clearTracingVariables();
-  if (filtered) return;
-  filtered = true;
-  process.env = new Proxy(process.env, {
-    get: (target, key, receiver) => (tracingKey(key) ? active.get(key) : Reflect.get(target, key, receiver)),
-    has: (target, key) => (tracingKey(key) ? active.has(key) : Reflect.has(target, key)),
-    set: (target, key, value, receiver) => {
-      if (!tracingKey(key)) return Reflect.set(target, key, value, receiver);
-      seen.set(key, String(value));
-      return true;
-    },
-    ownKeys: (target) => Reflect.ownKeys(target).filter((key) => !tracingKey(key)),
-    getOwnPropertyDescriptor: (target, key) => (tracingKey(key) ? undefined : Reflect.getOwnPropertyDescriptor(target, key)),
-  });
+  if (isProcess) for (const [name, value] of active) env[name] = value;
 }
 
 export interface TracingOutcome {
@@ -60,8 +43,8 @@ export interface TracingOutcome {
 
 /** Sets what the stack may see: nothing, or with the opt-in the operator's supported variables when the required ones are all there. */
 export function applyTracingSetting(optIn: boolean): TracingOutcome {
-  clearTracingVariables();
   active.clear();
+  clearTracingVariables();
   const found = [...seen.keys()].sort();
   const outcome = (state: TracingOutcome['state'], ignored: readonly string[] = [], missing: readonly string[] = []): TracingOutcome => ({ state, found, ignored, missing });
   if (!optIn) return outcome('off');
@@ -71,6 +54,7 @@ export function applyTracingSetting(optIn: boolean): TracingOutcome {
     const value = seen.get(name);
     if (value !== undefined) active.set(name, value);
   }
+  clearTracingVariables();
   return outcome('on', found.filter((name) => !active.has(name)));
 }
 
@@ -92,6 +76,7 @@ export function tracingNotice(outcome: TracingOutcome): string | undefined {
 }
 
 export function resetTracingGuardForTest(): void {
-  seen.clear();
   active.clear();
+  clearTracingVariables();
+  seen.clear();
 }
