@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { appendFileSync, rmSync } from 'node:fs';
-import type { CaseSummarizer, ProfileExtension } from '@neburyx/contracts';
+import type { AuditSink, CaseSummarizer, ProfileExtension } from '@neburyx/contracts';
 import { createCopyToNotesRoute, createReadAiNotesRoute, createSummaryRoute, guardAiRouteGroup } from '@neburyx/ee-ask';
 import { afterAll, expect } from 'vitest';
 import { buildApp } from '../app.js';
@@ -17,6 +17,8 @@ import { baseSource, fileOf } from './mapping.js';
 import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import { searchModelOf, withOnlineIndexes, type StoredNode } from './search-fixtures.js';
 import { makeWebRoot } from './web-root.js';
+
+const STORED_EVENTS: AuditSink = { record: async () => undefined };
 
 /** The summarizer of the fuzz rig: it drafts one fixed sentence, so a summary request exercises the re-read of its elements through the gate. */
 const FUZZ_SUMMARIZER: CaseSummarizer = {
@@ -280,7 +282,7 @@ export async function startFuzzRig(options: FuzzRigOptions = {}) {
   const cursors = createCursorCodec({ key: TEST_CURSOR_KEY, clock: clock.now });
   const parts = assembleGate({ mapping: FUZZ_MAPPING, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS, policyVersion: () => policy.version });
   const webRoot = makeWebRoot();
-  const summaryExtension: ProfileExtension = { name: 'summary', routeGroups: [guardAiRouteGroup({ routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => FUZZ_TOKEN_KEYS }), createReadAiNotesRoute({ maxRefs: () => 300 })] })] };
+  const summaryExtension: ProfileExtension = { name: 'summary', routeGroups: [guardAiRouteGroup({ routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => FUZZ_TOKEN_KEYS, durable: () => STORED_EVENTS }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED_EVENTS })] })] };
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: FUZZ_MAPPING, extension: summaryExtension, previewOn: true, seams: { ...defaults, ...seams, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()) });
   const tally = { answers: new Map<string, number>(), statements: 0, distinct: new Set<string>() };
   const fold = (): void => {

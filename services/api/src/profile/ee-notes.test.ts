@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { aiNotesResponseSchema, copyToNotesResponseSchema, type CaseSummarizer, type ProfileExtension } from '@neburyx/contracts';
+import { aiNotesResponseSchema, copyToNotesResponseSchema, type AuditSink, type CaseSummarizer, type ProfileExtension } from '@neburyx/contracts';
 import { createCopyToNotesRoute, createReadAiNotesRoute, sealToken } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
@@ -7,8 +7,9 @@ import { el, exportWebRoot, startExportRig } from '../testing/export-rig.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
+const STORED: AuditSink = { record: async () => undefined };
 const keys = { current: { kid: 'abcd1234', bytes: Buffer.alloc(32, 9) } };
-const extension: ProfileExtension = { name: 'notes', routeGroups: [{ routes: [createCopyToNotesRoute({ tokenKeys: () => keys }), createReadAiNotesRoute({ maxRefs: () => 300 })] }] };
+const extension: ProfileExtension = { name: 'notes', routeGroups: [{ routes: [createCopyToNotesRoute({ tokenKeys: () => keys, durable: () => STORED }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED })] }] };
 const summarizer: CaseSummarizer = { maxElements: 300, availability: () => ({ available: true }), summarize: async () => ({ status: 'timeLimit', calls: 1 }) };
 const OTHER_PERSON = '0192f000-0000-7000-8000-0000000000bb';
 const W1 = el('widget', 'W-1');

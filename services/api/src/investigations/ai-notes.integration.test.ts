@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AI_NOTES_MAX_ENTRIES, openInvestigationResponseSchema, type CaseSummarizer, type ProfileExtension } from '@neburyx/contracts';
+import { AI_NOTES_MAX_ENTRIES, openInvestigationResponseSchema, type AuditSink, type CaseSummarizer, type ProfileExtension } from '@neburyx/contracts';
 import { createCopyToNotesRoute, createReadAiNotesRoute, sealToken } from '@neburyx/ee-ask';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -22,6 +22,8 @@ import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/
 import { testSourceGate } from '../testing/source-gate.js';
 import { webRoot } from '../testing/start-api.js';
 import { contentHashOf, initialDraftDocuments } from './draft.js';
+
+const STORED_EVENTS: AuditSink = { record: async () => undefined };
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }, { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId' }], relationships: [{ type: 'LINKS', from: 'widget', to: 'gizmo' }] })), 'neburyx.yaml');
@@ -161,7 +163,7 @@ describe('the AI notes of a draft against Postgres', () => {
 
 describe('the AI notes routes against Postgres, for two people', () => {
   const keys = { current: { kid: 'abcd1234', bytes: Buffer.alloc(32, 9) } };
-  const extension: ProfileExtension = { name: 'notes', routeGroups: [{ routes: [createCopyToNotesRoute({ tokenKeys: () => keys }), createReadAiNotesRoute({ maxRefs: () => 300 })] }] };
+  const extension: ProfileExtension = { name: 'notes', routeGroups: [{ routes: [createCopyToNotesRoute({ tokenKeys: () => keys, durable: () => STORED_EVENTS }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED_EVENTS })] }] };
   const summarizer: CaseSummarizer = { maxElements: 300, availability: () => ({ available: true }), summarize: async () => ({ status: 'timeLimit', calls: 1 }) };
   const W1 = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
 

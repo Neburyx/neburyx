@@ -1,4 +1,5 @@
-import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type AuditSink, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { storeCopyAttempt } from './notes-delivery.js';
 import { NOTES_WORD_LIST_VERSION } from './notes-words.js';
 import { auditInvestigationOf } from './summarizer.js';
 import { openToken } from './token.js';
@@ -26,9 +27,9 @@ function normalised(error: unknown): unknown {
 
 /**
  * Copies the storable sentences of a draft into the AI notes of the view: the token is the only carrier of the draft, and the copy uses only the forms sealed in it at generation, never converting or checking a
- * sentence again. A token that is expired, altered, another person's, for another investigation, from another policy version or word list version, or an investigation the caller may not write, is `ACCESS_DENIED`.
+ * sentence again. Every call that has opened its token first stores a detail-free attempt event on the durable writer, even one with nothing to append; with none attached, or when it cannot be stored, the copy is refused with `AUDIT_UNAVAILABLE` before anything is written. A token that is expired, altered, another person's, for another investigation, from another policy version or word list version, or an investigation the caller may not write, is `ACCESS_DENIED`.
  */
-export function createCopyToNotesRoute(options: { readonly tokenKeys: () => TokenKeys | undefined }): ExtensionRoute {
+export function createCopyToNotesRoute(options: { readonly tokenKeys: () => TokenKeys | undefined; readonly durable: () => AuditSink | undefined }): ExtensionRoute {
   return {
     method: 'POST',
     url: COPY_URL,
@@ -48,6 +49,7 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
       const { payload } = opened;
       const kept = payload.templates.flatMap((template, index) => (template.storable ? [{ template, index }] : []));
       const notCopied = payload.templates.length - kept.length;
+      await storeCopyAttempt(options.durable, request, investigation);
       let answer: CopyToNotesResponse;
       try {
         if (kept.length === 0) {
@@ -74,7 +76,7 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
       } catch (error) {
         throw normalised(error);
       }
-      // the notes are stored: the event is queued by the application, which counts and logs a failure of it, and the copy is answered
+      // the notes are stored and the attempt is on the durable writer: the outcome event is queued by the application, which counts and logs a failure of it, and the copy is answered
       await request.audit
         .record({
           actorId: request.principalId,

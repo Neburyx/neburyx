@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ExtensionRefusal, storedAiNotesEntrySchema, type AiNotesCapability, type AuditEvent, type CopyToNotesResponse, type ExtensionRequest } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { ExtensionRefusal, copyToNotesResponseSchema, storedAiNotesEntrySchema, type AiNotesCapability, type AuditEvent, type AuditSink, type CopyToNotesResponse, type ExtensionRequest } from '@neburyx/contracts';
+import { describe, expect, it, vi } from 'vitest';
 import { createCopyToNotesRoute } from './copy-route.js';
+import { COPY_REPLY_FIELDS } from './notes-classification.js';
 import type { NotesTemplate } from './notes-convert.js';
 import { sealToken, TOKEN_LIFETIME_MS, type SealInput } from './token.js';
 import type { TokenKeys } from './token-keys.js';
@@ -42,16 +43,24 @@ function input(over: Partial<SealInput> = {}): SealInput {
 interface Rig {
   readonly appended: Parameters<AiNotesCapability['append']>[0][];
   readonly events: AuditEvent[];
+  /** The events the durable writer was handed, whether it stored them or not. */
+  readonly attempts: AuditEvent[];
+  /** What happened, in order: the attempt, the append and the queued outcome event. */
+  readonly order: string[];
+  readonly route: ReturnType<typeof createCopyToNotesRoute>;
   request(token: string, over?: Partial<ExtensionRequest>, version?: number): ExtensionRequest;
 }
 
-function rig(options: { readonly stored?: Set<string>; readonly failAppend?: unknown; readonly failAudit?: boolean; readonly failCanWrite?: unknown } = {}): Rig {
+function rig(options: { readonly stored?: Set<string>; readonly failAppend?: unknown; readonly failAudit?: boolean; readonly failCanWrite?: unknown; readonly writer?: 'stores' | 'rejects' | 'held' | 'none' } = {}): Rig {
   const appended: Parameters<AiNotesCapability['append']>[0][] = [];
   const events: AuditEvent[] = [];
+  const attempts: AuditEvent[] = [];
+  const order: string[] = [];
   const stored = options.stored ?? new Set<string>();
   let version = 1;
   const aiNotes: AiNotesCapability = {
     async append(call) {
+      order.push('append');
       if (options.failAppend !== undefined) throw options.failAppend;
       if (stored.has(call.entry.tokenId)) return { outcome: 'already-stored', version, save: SAVE };
       appended.push(call);
@@ -66,15 +75,26 @@ function rig(options: { readonly stored?: Set<string>; readonly failAppend?: unk
       return { entries: [], version, save: SAVE };
     },
   };
+  const durable: AuditSink = {
+    record: async (event) => {
+      attempts.push(event);
+      if (options.writer === 'rejects') throw new Error('down');
+      if (options.writer === 'held') return new Promise<void>(() => undefined);
+      order.push('attempt');
+    },
+  };
   return {
     appended,
     events,
+    attempts,
+    order,
+    route: createCopyToNotesRoute({ tokenKeys: () => KEYS, durable: () => (options.writer === 'none' ? undefined : durable) }),
     request: (token, over = {}, bodyVersion = 1) => ({
       principalId: ME,
       principalRole: 'investigator',
       previewOn: true,
       traceId: 'tr-1',
-      audit: { record: async (event) => (options.failAudit === true ? Promise.reject(new Error('down')) : void events.push(event)) },
+      audit: { record: async (event) => (options.failAudit === true ? Promise.reject(new Error('down')) : void (events.push(event), order.push('queued'))) },
       body: { summaryToken: token, version: bodyVersion },
       askClassifier: { availability: () => ({ available: false, reason: 'x' }), classify: async () => ({ status: 'failed' }) } as never,
       caseSummarizer: { maxElements: 300, availability: () => ({ available: true }), summarize: async () => ({ status: 'timeLimit', calls: 1 }) },
@@ -87,8 +107,10 @@ function rig(options: { readonly stored?: Set<string>; readonly failAppend?: unk
   };
 }
 
-const route = createCopyToNotesRoute({ tokenKeys: () => KEYS });
+const STORED: AuditSink = { record: async () => undefined };
+const route = createCopyToNotesRoute({ tokenKeys: () => KEYS, durable: () => STORED });
 const call = (request: ExtensionRequest): Promise<unknown> => route.handler(request);
+const callOn = (h: Rig, request: ExtensionRequest): Promise<unknown> => h.route.handler(request);
 const sealed = (over: Partial<SealInput> = {}, at = Date.now()): string => sealToken(KEYS, input(over), at);
 
 describe('copy to notes', () => {
@@ -189,6 +211,88 @@ describe('copy to notes', () => {
     const h = rig();
     sealed();
     expect(h.appended).toEqual([]);
+  });
+});
+
+describe('the attempt event of a copy', () => {
+  it.each([['rejects'], ['none']] as const)('refuses the copy with AUDIT_UNAVAILABLE and writes nothing when the durable writer %s', async (writer) => {
+    const h = rig({ writer });
+    await expect(callOn(h, h.request(sealed()))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(h.order).toEqual([]);
+    expect(h.appended).toEqual([]);
+    expect(h.events).toEqual([]);
+  });
+
+  it('leaves the draft and its version unchanged when the writer is down: a read back shows the same version and no entry', async () => {
+    const h = rig({ writer: 'rejects' });
+    const token = sealed();
+    await expect(callOn(h, h.request(token))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    const { aiNotes } = h.request(token);
+    expect(await aiNotes?.read(INVESTIGATION)).toEqual({ entries: [], version: 1, save: SAVE });
+  });
+
+  it('refuses a copy with nothing to append the same way, because every call writes its attempt first', async () => {
+    const h = rig({ writer: 'rejects' });
+    await expect(callOn(h, h.request(sealed({ templates: [refused(), refused()] })))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    const again = rig({ writer: 'rejects' });
+    const token = sealed();
+    await call(again.request(token));
+    await expect(callOn(again, again.request(token))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+  });
+
+  it('releases no reply while the acknowledgement of the attempt is held, and appends nothing', async () => {
+    const h = rig({ writer: 'held' });
+    const settled = vi.fn();
+    void callOn(h, h.request(sealed())).then(settled, settled);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(h.attempts).toHaveLength(1);
+    expect(settled).not.toHaveBeenCalled();
+    expect(h.appended).toEqual([]);
+    expect(h.order).toEqual([]);
+  });
+
+  it('writes the attempt before the append and the queued outcome after it, on a detail-free event with no count', async () => {
+    const h = rig();
+    await callOn(h, h.request(sealed()));
+    expect(h.order).toEqual(['attempt', 'append', 'queued']);
+    expect(h.attempts).toEqual([{ actorId: ME, actorRole: 'investigator', action: 'ai.case-summary.copy_attempted', result: 'success', sourceId: 'demo', investigationId: INVESTIGATION, traceId: 'tr-1' }]);
+    expect(h.attempts[0]).not.toHaveProperty('detail');
+    expect(h.events.map((event) => event.action)).toEqual(['ai.case-summary.copied']);
+  });
+
+  it('writes the attempt for a copy with nothing to append and for a second copy of the same token', async () => {
+    const h = rig();
+    await callOn(h, h.request(sealed({ templates: [refused(), refused()] })));
+    const token = sealed();
+    await callOn(h, h.request(token));
+    await callOn(h, h.request(token));
+    expect(h.attempts.map((event) => event.action)).toEqual(['ai.case-summary.copy_attempted', 'ai.case-summary.copy_attempted', 'ai.case-summary.copy_attempted']);
+  });
+
+  it('leaves the attempt row only when the append fails after it, with the failure the route gave before and no outcome event', async () => {
+    const failure = Object.assign(new Error('CONFLICTED_VIEW_VERSION'), { code: 'CONFLICTED_VIEW_VERSION' });
+    const h = rig({ failAppend: failure });
+    await expect(callOn(h, h.request(sealed()))).rejects.toBe(failure);
+    expect(h.order).toEqual(['attempt', 'append']);
+    expect(h.attempts).toHaveLength(1);
+    expect(h.events).toEqual([]);
+    expect(h.appended).toEqual([]);
+  });
+
+  it('refuses a token that does not open before any attempt is written', async () => {
+    const h = rig();
+    await expect(callOn(h, h.request('nonsense'))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(h.attempts).toEqual([]);
+  });
+
+  it('classifies the reply: it holds exactly the listed fields, and no sentence, citation or model name', async () => {
+    expect(Object.keys(copyToNotesResponseSchema.shape)).toEqual([...COPY_REPLY_FIELDS]);
+    const h = rig();
+    const answer = await callOn(h, h.request(sealed()));
+    expect(Object.keys(answer as object).sort()).toEqual([...COPY_REPLY_FIELDS].sort());
+    expect(JSON.stringify(answer)).not.toMatch(/linked to the same|claude-sonnet|cites/);
+    const nothing = await callOn(h, h.request(sealed({ templates: [refused(), refused()] })));
+    expect(Object.keys(nothing as object).sort()).toEqual([...COPY_REPLY_FIELDS].sort());
   });
 });
 

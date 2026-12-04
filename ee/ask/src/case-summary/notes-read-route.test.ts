@@ -1,5 +1,5 @@
-import { AI_NOTES_MAX_ENTRIES, AI_NOTES_MAX_SENTENCES, aiNotesResponseSchema, ExtensionRefusal, type AiNotesCapability, type ElementRefs, type ElementsScope, type ExtensionRequest, type GraphNode, type SummaryReading } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { AI_NOTES_MAX_ENTRIES, AI_NOTES_MAX_SENTENCES, aiNotesResponseSchema, ExtensionRefusal, type AiNotesCapability, type AuditSink, type ElementRefs, type ElementsScope, type ExtensionRequest, type GraphNode, type SummaryReading } from '@neburyx/contracts';
+import { describe, expect, it, vi } from 'vitest';
 import { createReadAiNotesRoute } from './notes-read-route.js';
 
 const ref = (entityType: string, stableId: string) => ({ sourceId: 'demo', entityType, stableId });
@@ -45,8 +45,39 @@ function rig(entries: Record<string, unknown>[], seen: { scope?: ElementsScope; 
   };
 }
 
-const route = (maxRefs = 300) => createReadAiNotesRoute({ maxRefs: () => maxRefs });
+const STORED: AuditSink = { record: async () => undefined };
+const route = (maxRefs = 300, durable: () => AuditSink | undefined = () => STORED) => createReadAiNotesRoute({ maxRefs: () => maxRefs, durable });
 const call = async (request: ExtensionRequest, maxRefs = 300) => aiNotesResponseSchema.parse(await route(maxRefs).handler(request));
+
+describe('the event of a read of the stored AI notes', () => {
+  it.each([['rejects'], ['none']] as const)('refuses with AUDIT_UNAVAILABLE and returns no sentence when the durable writer %s', async (kind) => {
+    const writer: AuditSink = { record: async () => Promise.reject(new Error('down')) };
+    await expect(route(300, () => (kind === 'none' ? undefined : writer)).handler(rig([stored('tok-1')]))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+  });
+
+  it('refuses an empty read too, because every delivery writes its event', async () => {
+    await expect(route(300, () => undefined).handler(rig([]))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+  });
+
+  it('releases nothing while the acknowledgement is held, and the notes once it is given', async () => {
+    let acknowledge: () => void = () => undefined;
+    const events: unknown[] = [];
+    const held: AuditSink = { record: (event) => (events.push(event), new Promise<void>((resolve) => { acknowledge = resolve; })) };
+    const settled = vi.fn();
+    const pending = route(300, () => held).handler(rig([stored('tok-1')])).then((answer) => (settled(), answer));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(events).toHaveLength(1);
+    expect(settled).not.toHaveBeenCalled();
+    acknowledge();
+    expect(aiNotesResponseSchema.parse(await pending).entries[0]?.sentences[0]?.text).toBe('Ana Silva is linked to Bo Chen.');
+  });
+
+  it('writes one detail-free event with the investigation and the source, and no text', async () => {
+    const events: Record<string, unknown>[] = [];
+    await route(300, () => ({ record: async (event) => void events.push({ ...event }) })).handler(rig([stored('tok-1')]));
+    expect(events).toEqual([{ actorId: 'person-2', actorRole: 'viewer', action: 'ai.notes.read', result: 'success', sourceId: 'demo', investigationId: '0192f000-0000-7000-8000-0000000000c1', traceId: 'tr-1' }]);
+  });
+});
 
 describe('reading the stored AI notes', () => {
   it('rebuilds each entry for the viewer in one batch of the references of all entries', async () => {
