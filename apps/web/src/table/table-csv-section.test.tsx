@@ -49,6 +49,7 @@ const settle = async (): Promise<void> => act(async () => undefined);
 
 let state: ClientState;
 beforeEach(() => {
+  vi.setSystemTime(Date.parse('2026-11-27T10:15:00Z'));
   state = shownState('open');
   act(() => {
     state.presentation.setTableOpen(true);
