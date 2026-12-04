@@ -716,6 +716,14 @@ describe('the unreferenced hits of a group', () => {
     expect(searchResultSchema.safeParse({ ...result, exactUnreferenced: [] }).success).toBe(false);
   });
 
+  it('may carry the label of a cut title, and parse without it as before', () => {
+    expect(searchResultSchema.safeParse({ ...result, exactUnreferenced: [hit], counts: { exact: counted(2, 'search:exact') } }).success).toBe(true);
+    expect(searchResultSchema.safeParse({ ...result, exactUnreferenced: [{ ...hit, titleTruncated: { limit: 32 } }], counts: { exact: counted(2, 'search:exact') } }).success).toBe(true);
+    for (const titleTruncated of [{ limit: 0 }, {}, { limit: 32, title: 'whole' }]) {
+      expect(searchResultSchema.safeParse({ ...result, exactUnreferenced: [{ ...hit, titleTruncated }], counts: { exact: counted(2, 'search:exact') } }).success, JSON.stringify(titleTruncated)).toBe(false);
+    }
+  });
+
   it('are none in a group whose read failed, nor in a failed page', () => {
     const failedRelated = { ...result, related: { ...result.related, unreferenced: [hit], count: { quality: 'unknown', scope: 'search:related' } }, failures: [{ group: 'related', code: 'QUERY_TIMEOUT' }] };
     expect(searchResultSchema.safeParse(failedRelated).success).toBe(false);

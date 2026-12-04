@@ -2,6 +2,7 @@ import type { GraphEdge, GraphNode, UnreferencedHit } from '@neburyx/contracts';
 import { mergeNode, nodeKey } from './dedupe.js';
 import { isPlainRelationship, normalizeEdges, type NodeOutcome, type PlainRelationship, type RelationshipEvidence } from './edge.js';
 import { noDrops, warningsOf, type Dropped } from './drops.js';
+import type { Item } from '../types.js';
 import type { NormalizeContext } from './model.js';
 import { isPlainNode, normalizeNodeAs, type PlainNode } from './node.js';
 
@@ -19,6 +20,11 @@ export interface Normalized {
   readonly edges: GraphEdge[];
   readonly dropped: Dropped;
   readonly warnings: string[];
+}
+
+/** Whether an item of a page is a normalized result (it has nodes and edges), which the redact, style and bound stages work on; any other item passes them as it is. */
+export function isNormalizedItem(item: Item): item is Item & Normalized {
+  return Array.isArray(item['nodes']) && Array.isArray(item['edges']);
 }
 
 interface PlainPath {

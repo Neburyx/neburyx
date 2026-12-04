@@ -271,6 +271,8 @@ export interface Budgets {
   readonly queueWaitMs: number;
   /** The source's circuit breaker rule. */
   readonly breaker: BreakerLimits;
+  /** The source's `max_value_bytes`: the most bytes one property value or title may take in a result; a longer one is cut or left out, and labelled. */
+  readonly maxValueBytes: number;
 }
 
 export interface GateRequest {

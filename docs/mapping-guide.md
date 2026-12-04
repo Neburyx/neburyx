@@ -127,7 +127,7 @@ Everything else about Ask (the provider, the model, the key, the limits, prompt 
 | `auth` | yes | The environment variables that hold the login |
 | `synthetic` | no | `true` marks a graph made of synthetic data and shows the *Synthetic data* badge |
 | `demo_case` | no | The entity and case reference the product opens first; only on a synthetic source. See [the demo case](../domain-packs/README.md#the-demo-case) |
-| `budgets` | no | Limits that may only be lowered, see [the budgets](#the-budgets) |
+| `budgets` | no | Limits, each up to its ceiling, see [the budgets](#the-budgets) |
 | `vocabulary` | no | What this domain calls the case reference |
 | `entities` | yes | The entity types, at least one |
 | `relationships` | no | The relationship types between entity types |
@@ -397,6 +397,8 @@ A rule that cannot be used stops the mapping from loading, naming the path of wh
 
 A mapping may only lower a product limit, never raise it; the keys the table below gives "no ceiling" are not capped, `ranked_read_max_neighbors` among them, because a source sets that one from what its own graph measures (a higher value reads more before a ranking is refused, and the read budgets still bound each read). `default_page` is 10 to 50 and not above `max_page`; when `max_page` is below 25 and `default_page` is omitted, the default page is `max_page`.
 
+`max_value_bytes` is 4096 bytes unless the mapping sets it, and may be set up to 65536: the default covers the measured size of nearly every mapped value with a margin, and the ceiling keeps the most one read can return bounded. Its minimum is the size of the full mask, so a masked value always fits. A text value over the bound is cut to the longest start that fits, at a character boundary (a character drawn from several code points, such as a flag or an accented letter written in two parts, may be split); any other value over the bound (a number, a date or time, a point, a list or a map) is left out, since part of it would read as another value. Either way the property carries `truncated` with the limit that applied, and a title over the bound is cut the same way and labelled on its `display`. A masked value is never cut: the mask is made from the whole value, and a mask longer than the bound is shown as the full mask.
+
 <!-- budgets -->
 | Key | Minimum | Ceiling | Default | What it limits |
 |---|---|---|---|---|
@@ -414,6 +416,7 @@ A mapping may only lower a product limit, never raise it; the keys the table bel
 | `ranked_read_max_neighbors` | 1 | no ceiling | 100000 | The most relationships a ranking of a node's neighbors may have to match before it is read: a ranking over a node whose relationships of the types it reads are above this is refused before the read, with an offer of a narrower read. The default is derived from the measurements in [benchmarks/ranked-read.md](benchmarks/ranked-read.md); a source on a slower server sets it lower |
 | `heavy_op_threshold` | 1 | no ceiling | 500 | The number of relationships above which a node counts as heavy: its count stops there and is reported as a lower bound, and an expansion estimated above it is warned about before it is sent (the warning never refuses) |
 | `requests_per_minute` | 1 | no ceiling | 120 | Requests one person may make on the source in any 60 seconds, see [concurrency](concurrency.md) |
+| `max_value_bytes` | 18 | 65536 | 4096 | The most bytes one property value or title may take in a result, counted as UTF-8 for text and as compact JSON for any other value |
 
 ## Defaults
 

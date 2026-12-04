@@ -11,6 +11,7 @@ import { gapOf, readIndexSnapshot, worstGapOf, type IndexGap } from './index-gua
 import { exhaustive } from './exhaustive.js';
 import type { GateDeps } from './deps.js';
 import { styledItems } from './style-rules.js';
+import { boundItems } from './bound.js';
 import { SYSTEM_PRINCIPAL } from './system-principal.js';
 import { FILE_QUERY_ID, fileQueryAuditDetail, type FileQueryAuditDetail } from './file-query.js';
 import type { FileQueryRequest, Gate, GateContext, IndexReader, GatePage, GateRequest, GateStage, Params, SystemRunner, Template } from './types.js';
@@ -23,6 +24,8 @@ interface Progress {
   detail?: FileQueryAuditDetail;
   /** Set when the read timed out and the page holds the rows it had streamed: the event's result is then `partial`. */
   partial?: boolean;
+  /** The values and titles the bound step cut or left out, over the pages this read returned; absent when it cut none. */
+  valuesCut?: number;
   /** The events of the index reads this read made for itself, started and not awaited: their rows commit while the data read runs, and the read is released only when they and its own event are stored. */
   deferred?: Promise<void>[];
 }
@@ -88,13 +91,17 @@ async function finishPage(deps: GateDeps, progress: Progress, request: GateReque
     template.normalize(result.rows, result.plan, { sourceId: context.sourceId, hasMore: result.hasMore, model: context.model, limit: request.limit, countCap: context.budgets.countCap, params, references: deps.references }),
   );
   return inStage(deps, progress, 'redact', () => {
-    const redacted = styledItems(deps.redact(items, context), context);
-    const held = template.heldOf === undefined ? undefined : validated.held + template.heldOf(redacted);
+    const styled = styledItems(deps.redact(items, context), context);
+    // after the masks and the style rules, which are decided on whole values, and before the cursor, so a cut value feeds neither
+    const bounded = boundItems(styled, context.budgets.maxValueBytes);
+    const held = template.heldOf === undefined ? undefined : validated.held + template.heldOf(bounded.items);
     // the page after this one, when there is one: the template says where it starts and the gate signs it for this request, with the hits held so far when the template counts them
     const position = template.paged && result.hasMore ? template.nextPosition?.(result.rows, request.limit) : undefined;
     const signed = position === undefined ? undefined : { ...mapPositionReferences(template, position, context, (entityType, stableId) => makeToken(deps.references, { sourceId: context.sourceId, entityType }, stableId)), ...(held === undefined ? {} : { [HELD_FIELD]: held }) };
     if (result.timedOut === true) progress.partial = true;
-    return { items: redacted, hasMore: result.hasMore, ...(result.timedOut === true ? { partial: true as const } : {}), ...(signed === undefined ? {} : { nextCursor: deps.cursors.mint(binding, signed) }), ...(held === undefined ? {} : { held }) };
+    const page = { items: bounded.items, hasMore: result.hasMore, ...(result.timedOut === true ? { partial: true as const } : {}), ...(signed === undefined ? {} : { nextCursor: deps.cursors.mint(binding, signed) }), ...(held === undefined ? {} : { held }) };
+    if (bounded.cut > 0) progress.valuesCut = (progress.valuesCut ?? 0) + bounded.cut;
+    return page;
   });
 }
 

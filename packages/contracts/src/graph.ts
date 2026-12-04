@@ -19,18 +19,22 @@ export const elementRefSchema = z.strictObject({ sourceId: z.string().min(1), en
 /** What a property value is: the kind of its type; for a `pii` field that is masked, the class the mapping gives it (`name`, `email`, `phone`, `date` or `text`). */
 export const DATA_CLASSES = ['text', 'number', 'boolean', 'date', 'dateTime', 'localDateTime', 'time', 'localTime', 'duration', 'point', 'list', 'other', 'unknown', 'name', 'email', 'phone'] as const;
 
+/** Says that a value or title was longer than the source's `max_value_bytes` (its `limit`): a text is cut to the longest start that fits, any other value is left out. */
+export const truncationSchema = z.strictObject({ limit: z.number().int().positive() });
+
 export const propertySchema = z.strictObject({
   key: z.string().min(1),
   value: z.unknown().optional(),
   dataClass: z.enum(DATA_CLASSES),
   masked: z.boolean(),
   maskedBy: z.enum(['policy', 'request']).optional(),
+  truncated: truncationSchema.optional(),
 });
 
 export const nodeSchema = z.strictObject({
   ref: elementRefSchema,
   /** `styleRules` lists the ids of the style rules the node matches, in mapping order; absent when none matches or the type has no rule. */
-  display: z.strictObject({ title: z.string(), type: z.string().min(1), styleRules: z.array(z.string().min(1)).optional() }),
+  display: z.strictObject({ title: z.string(), type: z.string().min(1), styleRules: z.array(z.string().min(1)).optional(), truncated: truncationSchema.optional() }),
   properties: z.array(propertySchema),
   qualityFlags: z.array(z.string()),
   provenanceRefs: z.array(z.string()),

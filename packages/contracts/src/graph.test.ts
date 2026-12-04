@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countSchema, edgeSchema, elementRefSchema, nodeSchema } from './graph.js';
+import { countSchema, edgeSchema, elementRefSchema, nodeSchema, propertySchema } from './graph.js';
 
 const node = {
   ref: { sourceId: 'alpha', entityType: 'gadget', stableId: 'g-1' },
@@ -119,5 +119,34 @@ describe('the style rule ids of a node', () => {
     expect(withDisplay({ styleRules: [''] })).toBe(false);
     expect(withDisplay({ styleRules: [1] })).toBe(false);
     expect(withDisplay({ badges: ['x'] })).toBe(false);
+  });
+});
+
+describe('the truncation label of a property and of a title', () => {
+  const textProperty = { key: 'note', value: 'cut', dataClass: 'text', masked: false };
+
+  it.each([
+    ['a limit of zero', { limit: 0 }],
+    ['a negative limit', { limit: -1 }],
+    ['a fractional limit', { limit: 1.5 }],
+    ['no limit', {}],
+    ['a field it does not have', { limit: 32, value: 'whole' }],
+  ])('refuses %s', (_name, truncated) => {
+    expect(propertySchema.safeParse({ ...textProperty, truncated }).success).toBe(false);
+    expect(nodeSchema.safeParse({ ...node, display: { ...node.display, truncated } }).success).toBe(false);
+  });
+
+  it('parses a property and a node of the earlier shape, with no label', () => {
+    expect(propertySchema.safeParse(textProperty).success).toBe(true);
+    expect(nodeSchema.safeParse(node).success).toBe(true);
+  });
+
+  it('parses a cut text, a value left out and a cut title, each with the limit that applied', () => {
+    expect(propertySchema.safeParse({ ...textProperty, truncated: { limit: 32 } }).success).toBe(true);
+    expect(propertySchema.safeParse({ key: 'tags', dataClass: 'list', masked: false, truncated: { limit: 32 } }).success).toBe(true);
+    expect(nodeSchema.safeParse({ ...node, display: { ...node.display, truncated: { limit: 32 } } }).success).toBe(true);
+    const end = { sourceId: 'alpha', entityType: 'gadget', stableId: 'a' };
+    const edge = { ref: { sourceId: 'alpha', type: 'MADE_BY', from: 'gadget', to: 'gadget', stableId: 'r-1' }, from: end, to: end, type: 'MADE_BY', direction: 'from-to', semantics: 'stored', properties: [{ ...textProperty, truncated: { limit: 32 } }], evidenceRefs: [], qualityFlags: [] };
+    expect(edgeSchema.safeParse(edge).success).toBe(true);
   });
 });

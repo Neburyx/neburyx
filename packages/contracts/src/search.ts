@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { aggregateSchema, countSchema, elementRefSchema, nodeSchema, propertySchema, storedEdgeRefSchema } from './graph.js';
+import { aggregateSchema, countSchema, elementRefSchema, nodeSchema, propertySchema, storedEdgeRefSchema, truncationSchema } from './graph.js';
 
 /** A stable ID can be one character, so an exact search takes one; the minimum of 2 belongs to type-ahead. */
 export const MIN_SEARCH_TEXT_LENGTH = 1;
@@ -134,6 +134,7 @@ export const unreferencedHitSchema = z.strictObject({
   title: z.string(),
   properties: z.array(propertySchema),
   reason: z.literal('no-stable-id'),
+  titleTruncated: truncationSchema.optional(),
 });
 
 /** The unreferenced hits of a group's page, in the order they were read; present only when there is one. The group's `dropped['no-stable-id']` is their number. */

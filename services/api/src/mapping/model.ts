@@ -182,6 +182,8 @@ export interface BudgetsModel {
   /** The most relationships a ranking may have to match before it is read; above it the ranking is refused. Only when the mapping sets it; `RANKED_READ_MAX_NEIGHBORS` otherwise. */
   readonly rankedReadMaxNeighbors?: number;
   readonly requestsPerMinute: number;
+  /** The most UTF-8 bytes one source value may take in a response; absent when the mapping sets none, so the hash of a mapping without it is what it was, and the gate takes `VALUE_BYTES_DEFAULT`. */
+  readonly maxValueBytes?: number;
 }
 
 interface DemoCaseModel {

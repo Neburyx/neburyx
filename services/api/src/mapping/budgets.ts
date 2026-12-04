@@ -1,8 +1,17 @@
 import { z } from 'zod';
+import { FULL_MASK } from '../gate/redact/mask.js';
 import type { BudgetsModel } from './model.js';
 
 /** The default of `ranked_read_max_neighbors`. It is not in the resolved budgets when the mapping does not set it, so a mapping that never names it keeps the configuration hash it had. */
 export const RANKED_READ_MAX_NEIGHBORS = 100_000;
+
+// PLACEHOLDER-UNTIL-MEASURED
+export const VALUE_BYTES_DEFAULT = 4096;
+// PLACEHOLDER-UNTIL-MEASURED
+export const VALUE_BYTES_CEILING = 65_536;
+
+/** The smallest `max_value_bytes`: the full mask always fits, so a masked value is never cut. */
+export const VALUE_BYTES_MINIMUM = Buffer.byteLength(FULL_MASK, 'utf8');
 
 export const BUDGET_DEFAULTS: BudgetsModel = {
   timeoutMs: 5000,
@@ -18,6 +27,7 @@ export const BUDGET_DEFAULTS: BudgetsModel = {
   breakerCooldownMs: 30_000,
   heavyOpThreshold: 500,
   requestsPerMinute: 120,
+  maxValueBytes: VALUE_BYTES_DEFAULT,
 };
 
 const MIN_DEFAULT_PAGE = 10;
@@ -32,6 +42,7 @@ const CEILINGS = {
   queueWaitMs: 5000,
   breakerFailures: 100,
   breakerTimeMs: 600_000,
+  valueBytes: VALUE_BYTES_CEILING,
 } as const;
 
 /** The most hops the budget `max_hops` may name. */
@@ -59,6 +70,7 @@ export const budgetsSchema = z.strictObject({
   heavy_op_threshold: z.number().int().min(1).optional(),
   ranked_read_max_neighbors: z.number().int().min(1).optional(),
   requests_per_minute: z.number().int().min(1).optional(),
+  max_value_bytes: bounded(VALUE_BYTES_MINIMUM, CEILINGS.valueBytes).optional(),
 });
 
 export type RawBudgets = z.infer<typeof budgetsSchema>;
@@ -79,5 +91,6 @@ export function resolveBudgets(raw: RawBudgets | undefined): BudgetsModel {
     heavyOpThreshold: raw?.heavy_op_threshold ?? BUDGET_DEFAULTS.heavyOpThreshold,
     requestsPerMinute: raw?.requests_per_minute ?? BUDGET_DEFAULTS.requestsPerMinute,
     ...(raw?.ranked_read_max_neighbors === undefined ? {} : { rankedReadMaxNeighbors: raw.ranked_read_max_neighbors }),
+    ...(raw?.max_value_bytes === undefined ? {} : { maxValueBytes: raw.max_value_bytes }),
   };
 }

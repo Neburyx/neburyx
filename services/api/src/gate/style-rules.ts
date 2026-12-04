@@ -1,6 +1,6 @@
 import { compareStyleValue, type GraphNode, type GraphProperty } from '@neburyx/contracts';
 import type { StyleRuleModel } from '../mapping/model.js';
-import type { Normalized } from './normalize/index.js';
+import { isNormalizedItem } from './normalize/index.js';
 import type { GateContext, Item } from './types.js';
 
 /** Whether a property's value matches a rule's condition; a value of another data class, one that cannot be read and one that is masked never match, and nothing is coerced. */
@@ -37,10 +37,6 @@ export function styleRulesOf(node: GraphNode, rules: readonly StyleRuleModel[]):
   return rules.filter((rule) => matches(rule, node.properties.find((property) => property.key === rule.when.property))).map((rule) => rule.id);
 }
 
-function isNormalized(item: Item): item is Item & Normalized {
-  return Array.isArray(item['nodes']) && Array.isArray(item['edges']);
-}
-
 function styled(node: GraphNode, context: GateContext): GraphNode {
   const rules = context.model.entitiesByType.get(node.ref.entityType)?.styleRules;
   if (rules === undefined) return node;
@@ -53,5 +49,5 @@ function styled(node: GraphNode, context: GateContext): GraphNode {
  * It runs in the gate, not inside the redact stage, because that stage can be replaced. It reads nothing and adds no statement; an item that is not a normalized result passes through.
  */
 export function styledItems(items: readonly Item[], context: GateContext): readonly Item[] {
-  return items.map((item) => (isNormalized(item) ? { ...item, nodes: item.nodes.map((node) => styled(node, context)) } : item));
+  return items.map((item) => (isNormalizedItem(item) ? { ...item, nodes: item.nodes.map((node) => styled(node, context)) } : item));
 }

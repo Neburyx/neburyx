@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { start, type StartIo } from '../start.js';
+import { VALUE_BYTES_CEILING } from './budgets.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { baseSource, fileOf, REFUSED_MARKER, REFUSED_YAML, type Json } from '../testing/mapping.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -108,6 +109,7 @@ const mistakes: readonly [string, Json, string][] = [
   ['an unmapped derived entry', baseSource({ derived: [{ id: 'r', from: 'node_a', to: 'node_a', via: ['LINKS', 'missing', 'LINKS'], rule_version: 1 }] }), 'sources[0].derived[0].via[1]'],
   ['a bad preset', baseSource({ patterns: [{ id: 'p', name: 'P', template: 'shared-attribute', bind: { anchor: 'node_a' } }] }), 'sources[0].patterns[0].bind'],
   ['a budget above its ceiling', baseSource({ budgets: { max_page: 500 } }), 'sources[0].budgets.max_page'],
+  ['a value byte bound above its ceiling', baseSource({ budgets: { max_value_bytes: VALUE_BYTES_CEILING + 1 } }), 'sources[0].budgets.max_value_bytes'],
   ['a uri with user-info', baseSource({ uri: 'neo4j://reader:pw@host.example.test' }), 'sources[0].uri'],
   ['a link with the wrong scheme', baseSource({ entities: [{ type: 'node_a', label: 'A', stable_id: 'id', link: 'http://records.example.test/{id}' }], relationships: undefined }), 'sources[0].entities[0].link'],
   ['a link with a host placeholder', baseSource({ entities: [{ type: 'node_a', label: 'A', stable_id: 'id', link: 'https://{id}.example.test/x' }], relationships: undefined }), 'sources[0].entities[0].link'],

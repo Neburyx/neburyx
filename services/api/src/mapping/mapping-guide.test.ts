@@ -4,7 +4,7 @@ import { MAX_FILTER_VALUES, MAX_STYLE_LABEL, PII_CLASSES, STYLE_EFFECT_KINDS, ST
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { DOCS_FOLDER, GUIDE_PATH, guideBlocks, guideTable, guideText, unticked } from '../testing/guide.js';
-import { BUDGET_DEFAULTS, budgetsSchema, RANKED_READ_MAX_NEIGHBORS } from './budgets.js';
+import { BUDGET_DEFAULTS, budgetsSchema, RANKED_READ_MAX_NEIGHBORS, VALUE_BYTES_CEILING, VALUE_BYTES_DEFAULT, VALUE_BYTES_MINIMUM } from './budgets.js';
 import { MappingError } from './diagnostics.js';
 import { parseMapping } from './load.js';
 import { RETENTION_DEFAULTS, retentionSchema } from './retention.js';
@@ -165,6 +165,7 @@ describe('the budgets table', () => {
     heavy_op_threshold: 'heavyOpThreshold',
     ranked_read_max_neighbors: 'rankedReadMaxNeighbors',
     requests_per_minute: 'requestsPerMinute',
+    max_value_bytes: 'maxValueBytes',
   };
   const accepts = (key: string, value: number): boolean => budgetsSchema.safeParse({ [key]: value }).success;
   const rows = guideTable('budgets');
@@ -187,6 +188,23 @@ describe('the budgets table', () => {
     const name = CAMEL[key];
     expect(name).toBeDefined();
     expect(Number(row[3])).toBe(name === undefined ? Number.NaN : name === 'rankedReadMaxNeighbors' ? RANKED_READ_MAX_NEIGHBORS : BUDGET_DEFAULTS[name]);
+  });
+
+  it('gives the value byte bound the minimum, ceiling and default the code holds, the default below the ceiling', () => {
+    const row = rows.find((candidate) => unticked(candidate[0] ?? '') === 'max_value_bytes');
+    expect(row?.slice(1, 4).map(Number)).toEqual([VALUE_BYTES_MINIMUM, VALUE_BYTES_CEILING, VALUE_BYTES_DEFAULT]);
+    expect(VALUE_BYTES_DEFAULT).toBeLessThan(VALUE_BYTES_CEILING);
+  });
+
+  it('says a mapping may set a value up to the ceiling, and where the default and the ceiling of the value byte bound come from', () => {
+    const text = guideText();
+    const section = text.slice(text.indexOf('### The budgets'), text.indexOf('<!-- budgets -->'));
+    expect(section).toContain('A mapping may set a value up to the ceiling, never above it.');
+    expect(text).not.toContain('may only lower');
+    expect(text).not.toContain('may only be lowered');
+    const sentence = section.split('\n').find((line) => line.startsWith('`max_value_bytes`')) ?? '';
+    expect(sentence).toContain(`is ${VALUE_BYTES_DEFAULT} bytes unless the mapping sets it, and may be set up to ${VALUE_BYTES_CEILING}: the default covers`);
+    expect(sentence).toContain('Its minimum is the size of the full mask');
   });
 });
 

@@ -1,5 +1,5 @@
 import type { GraphNode, GraphProperty, PiiClass, UnreferencedHit } from '@neburyx/contracts';
-import type { Normalized } from '../normalize/index.js';
+import { isNormalizedItem, type Normalized } from '../normalize/index.js';
 import type { EntityNormalizer } from '../normalize/model.js';
 import { PLACEHOLDER, placeholderText } from '../normalize/node.js';
 import type { GateContext, Item } from '../types.js';
@@ -7,11 +7,6 @@ import { canonicalJson } from '../cursor/binding.js';
 import { FULL_MASK, maskValue } from './mask.js';
 
 export { maskValue } from './mask.js';
-
-/** A normalized result, as a data template returns it: nodes and edges. */
-function isNormalized(item: Item): item is Item & Normalized {
-  return Array.isArray(item['nodes']) && Array.isArray(item['edges']);
-}
 
 /**
  * The title of a node when it is built from a `pii` field: the title template filled with the mask of each such field and the plain value of the others. A title that is
@@ -105,5 +100,5 @@ export function redactResult(visible: Normalized, context: GateContext): Normali
  * An item that is not a normalized result passes through.
  */
 export function redactItems(items: readonly Item[], context: GateContext): readonly Item[] {
-  return items.map((item) => (isNormalized(item) ? { ...redactResult(item, context) } : item));
+  return items.map((item) => (isNormalizedItem(item) ? { ...redactResult(item, context) } : item));
 }
