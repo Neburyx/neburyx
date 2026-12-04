@@ -172,6 +172,7 @@ export function expandTool(options: { readonly sourceId: string; readonly names:
     spec: expandToolSpec({ recordCoverage: options.record }),
     operation: expandOperation(options.names, { pageSize: options.pageSize }),
     wrap: (implementation: ToolImplementation): ToolImplementation => withExpandChecks(implementation, options.sourceId),
+    reads: EXPAND_GATE_READS,
     counts: ((args) => ({ relationshipTypesUsed: Array.isArray(args.relationshipTypes) && args.relationshipTypes.length > 0 ? args.relationshipTypes.length : options.names.relationshipTypes.length })) satisfies NonNullable<HostTool['counts']>,
   };
 }

@@ -134,6 +134,7 @@ export function searchEntitiesTool(options: { readonly types: readonly AskSearch
     spec: searchEntitiesSpec({ searchable: properties, recordCoverage: options.record, pageSize: options.pageSize, maxPages: options.maxPages }),
     operation: searchEntitiesOperation(options.types),
     wrap: withValueBound,
+    reads: SEARCH_GATE_READS,
     counts: ((args) => ({ valueLength: typeof args.value === 'string' ? [...args.value].length : 0 })) satisfies NonNullable<HostTool['counts']>,
   };
 }

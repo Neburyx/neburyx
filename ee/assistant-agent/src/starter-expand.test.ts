@@ -102,7 +102,7 @@ function rig(pack: Pack, world: World, over: { script?: RigScript; reads?: numbe
   const coverage = createExpandCoverageStore(() => ({ record: async () => undefined }));
   const tool = expandTool({ sourceId: SOURCE, names: namesOf(pack), record: coverage.record, pageSize: over.pageSize ?? world.pageSize });
   if (tool === undefined) throw new Error('the pack names nothing to expand');
-  const made = hostRig(script, { operations: [tool.operation], bindings: { expand: { operation: 'expand_neighbours' } }, ceilings: { steps: 10, reads: over.reads ?? 12, pages: over.maxPages ?? 1, concurrentReads: 1, references: 100, hops: 4 } }, 'ok', { spec: tool.spec, wrap: tool.wrap, counts: tool.counts, operation: 'expand_neighbours' });
+  const made = hostRig(script, { operations: [tool.operation], bindings: { expand: { operation: 'expand_neighbours' } }, ceilings: { steps: 10, reads: over.reads ?? 12, pages: over.maxPages ?? 1, concurrentReads: 1, references: 100, hops: 4 } }, 'ok', { spec: tool.spec, wrap: tool.wrap, counts: tool.counts, reads: tool.reads, operation: 'expand_neighbours' });
   return { ...made, tool, log };
 }
 

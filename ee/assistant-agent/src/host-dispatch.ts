@@ -37,6 +37,8 @@ export interface HostTool {
   readonly implementation: ToolImplementation;
   readonly kind: 'read' | 'analysis' | 'screening';
   readonly operation?: string;
+  /** The units of the turn's `reads` budget one call is charged (the declared maximum of gate reads of its operation); one when absent. A call that would pass a per-run ceiling with all of them is refused before dispatch. */
+  readonly reads?: number;
   readonly clamps?: readonly Clamp[];
   readonly lists?: readonly { readonly listId: string; readonly sha256: string }[];
   /** Counts the step's event records beside the hashed arguments, by name (a count of the references, never a value). */
@@ -390,7 +392,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     if (run.steps !== undefined && usage.steps + steps >= run.steps) return 'run-steps';
     if (run.rows !== undefined && usage.rows + rows >= run.rows) return 'run-rows';
     if (readsGate(tool)) {
-      if (run.reads !== undefined && usage.reads + readsSpent >= run.reads) return 'run-reads';
+      if (run.reads !== undefined && usage.reads + readsSpent + (tool.reads ?? 1) > run.reads) return 'run-reads';
       if (reading >= ceilings.concurrentReads) return 'concurrent-reads';
     }
     return undefined;

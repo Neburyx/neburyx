@@ -90,7 +90,7 @@ async function rig(pack: Pack, world: World, over: { mask?: boolean; script?: Ri
   const paging = over.paging ?? { pageSize: Math.min(25, world.pageSize), maxPages: 1 };
   const tool = searchEntitiesTool({ types, record: coverage.record, ...paging });
   if (tool === undefined) throw new Error('the pack lists no searchable property');
-  const made = hostRig(script, { operations: [tool.operation], bindings: { search_entities: { operation: 'search_entities' } }, ceilings: { steps: 4, reads: over.reads ?? 12, pages: paging.maxPages, concurrentReads: 1, references: 100, hops: 4 } }, over.writer ?? 'ok', { spec: tool.spec, wrap: tool.wrap, counts: tool.counts, operation: 'search_entities' });
+  const made = hostRig(script, { operations: [tool.operation], bindings: { search_entities: { operation: 'search_entities' } }, ceilings: { steps: 4, reads: over.reads ?? 12, pages: paging.maxPages, concurrentReads: 1, references: 100, hops: 4 } }, over.writer ?? 'ok', { spec: tool.spec, wrap: tool.wrap, counts: tool.counts, reads: tool.reads, operation: 'search_entities' });
   return { ...made, tool, types, seen, coverage };
 }
 
