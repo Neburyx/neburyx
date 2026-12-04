@@ -1,4 +1,4 @@
-import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type HeavyCheck, type HostDescription, type HostElement, type HostEvidence, type HostRead, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
+import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type HeavyCheck, type HostDescription, type HostApplicationRead, type HostElement, type HostEvidence, type HostRead, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
 import { SENSITIVE_TITLE_KEY, type EdgeRef, type SummarySentence } from '@neburyx/contracts';
 import type { AssembledText } from './assemble.js';
 import { judgeSentences } from './checks.js';
@@ -90,23 +90,27 @@ export function evidenceOf(assembled: AssembledText, instructions?: string, desc
       ...(assembled.rankedValues === undefined ? {} : { properties: properties.ranked }),
     };
   });
-  const reads = [...(assembled.statedRemainders ?? [])].map(([key, remainder], position): HostRead => {
+  const stated = assembled.statedRemainders ?? new Map();
+  const listedOf = (key: string, path: (at: number) => string): HostApplicationRead['listed'][number][] =>
+    (assembled.readElements?.get(key) ?? []).map((element, at) => {
+      const held = assembled.keys.get(element);
+      // an element the text does not hold cannot be listed: the refusal is the library's own for it
+      if (held === undefined) throw new CheckedTextRefused({ kind: 'adapter', problem: 'unresolved-reference', key, path: path(at) });
+      return held.kind === 'entity' ? held.ref : evidenceRefOf(held.ref);
+    });
+  const reads = [...stated].map(([key, remainder], position): HostRead => {
     const line = assembled.lines.get(key) ?? '';
     const phrases = remainder.phrases === undefined ? {} : { phrases: remainder.phrases };
     // a coverage line (`c1`) lists no element
     if (COVERAGE_LINE.test(key)) return { record: { kind: 'coverage', key, coverage: remainder.coverage }, line, ...phrases };
-    const listed = (assembled.readElements?.get(key) ?? []).map((element, at) => {
-      const held = assembled.keys.get(element);
-      // an element the text does not hold cannot be listed: the refusal is the library's own for it
-      if (held === undefined) throw new CheckedTextRefused({ kind: 'adapter', problem: 'unresolved-reference', key, path: `reads.${position}.record.listed.${at}` });
-      return held.kind === 'entity' ? held.ref : evidenceRefOf(held.ref);
-    });
-    return { record: { kind: 'read', key, listed, coverage: remainder.coverage }, line, ...phrases };
+    return { record: { kind: 'read', key, listed: listedOf(key, (at) => `reads.${position}.record.listed.${at}`), coverage: remainder.coverage }, line, ...phrases };
   });
+  const applicationReads = (assembled.readLineKeys ?? []).filter((key) => !stated.has(key)).map((key, position): HostApplicationRead => ({ key, line: assembled.lines.get(key) ?? '', listed: listedOf(key, (at) => `applicationReads.${position}.listed.${at}`) }));
   return {
     text: assembled.text,
     elements,
     ...(reads.length === 0 ? {} : { reads }),
+    ...(applicationReads.length === 0 ? {} : { applicationReads }),
     ...(assembled.counts === undefined || assembled.counts.length === 0 ? {} : { counts: assembled.counts }),
     ...(assembled.typology === undefined || assembled.typology.length === 0 ? {} : { typology: assembled.typology }),
     ...(descriptions.length === 0 ? {} : { descriptions }),
@@ -116,49 +120,28 @@ export function evidenceOf(assembled: AssembledText, instructions?: string, desc
 
 /**
  * What the checks read of the text, without the references each key stands for, which a worker thread would have to copy; with the instructions, the words the model was told to use. Built by the library from the elements of the
- * text; its evidence is refused by throwing `CheckedTextRefused`. The lines, the count labels and the reads of the text, which a view or a tool answer assembles beyond its elements, are the text's own and are passed on as the text holds them.
+ * text; its evidence is refused by throwing `CheckedTextRefused`.
  */
 export function checkedTextOf(assembled: AssembledText, instructions?: string, descriptions: readonly HostDescription[] = []): CheckedText {
   const built = checkedTextOfLibrary(evidenceOf(assembled, instructions, descriptions));
   if (!built.ok) throw new CheckedTextRefused(built.failure);
   const { value } = built;
-  const legacy = legacyReadFields(assembled, value.keys);
   return {
     text: value.text,
-    keys: new Map([...value.keys, ...legacy.keys]),
-    lines: new Map([...value.lines, ...legacy.lines]),
-    inexactCounts: [...withLegacyViewPhrase(value.inexactCounts, assembled), ...legacy.inexactCounts],
-    unknownCountKeys: new Set([...value.unknownCountKeys, ...legacy.unknownCountKeys]),
-    readKeys: new Set([...(value.readKeys ?? []), ...legacy.readKeys]),
+    keys: value.keys,
+    lines: value.lines,
+    inexactCounts: withLegacyViewPhrase(value.inexactCounts, assembled),
+    unknownCountKeys: value.unknownCountKeys,
+    readKeys: new Set(value.readKeys ?? []),
     ...(value.descriptionKeys === undefined ? {} : { descriptionKeys: value.descriptionKeys }),
     ...(value.elementTypes === undefined ? {} : { elementTypes: value.elementTypes }),
     ...(value.knownWords === undefined ? {} : { knownWords: value.knownWords }),
     ...(value.elementNames === undefined ? {} : { elementNames: value.elementNames }),
     ...(assembled.propertyKeys === undefined || value.propertyKeys === undefined ? {} : { propertyKeys: value.propertyKeys }),
-    readElements: new Map([...(value.readElements ?? []), ...legacy.readElements]),
+    readElements: new Map(value.readElements ?? []),
     ...(value.elementEnds === undefined ? {} : { elementEnds: value.elementEnds }),
     ...(value.rankedValues === undefined ? {} : { rankedValues: value.rankedValues }),
     ...(assembled.sentValues === undefined || value.elementValues === undefined ? {} : { elementValues: value.elementValues }),
-  };
-}
-
-/**
- * What the library does not hold, which is the lines of the reads whose remainder the product does not state as typed evidence (a typology read's own line, the notes of a person or of a summary, a read that found nothing, one that states no remainder, one that is a file query or a degree preview,
- * and a count that is not exact with nothing left to retrieve): their keys, lines, listed elements, unknown-count keys and the phrases of their counts, taken from the assembly, for exactly those keys and for no other.
- */
-export function legacyReadFields(assembled: AssembledText, held: ReadonlyMap<string, unknown>): { readonly keys: Map<string, true>; readonly lines: Map<string, string>; readonly readKeys: string[]; readonly readElements: Map<string, readonly string[]>; readonly unknownCountKeys: string[]; readonly inexactCounts: { readonly phrase: string; readonly value: string }[] } {
-  const untyped = (assembled.readLineKeys ?? []).filter((key) => !held.has(key));
-  const counts = untyped.flatMap((key) => {
-    const count = assembled.readCounts?.get(key);
-    return count === undefined ? [] : [[key, count] as const];
-  });
-  return {
-    keys: new Map(untyped.map((key) => [key, true] as const)),
-    lines: new Map(untyped.map((key) => [key, assembled.lines.get(key) ?? ''] as const)),
-    readKeys: untyped,
-    readElements: new Map(untyped.flatMap((key) => (assembled.readElements?.has(key) === true ? [[key, assembled.readElements.get(key) ?? []] as const] : []))),
-    unknownCountKeys: counts.filter(([, count]) => count === 'unknown').map(([key]) => key),
-    inexactCounts: counts.flatMap(([, count]) => (count === 'unknown' ? [] : [count])),
   };
 }
 

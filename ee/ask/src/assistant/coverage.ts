@@ -79,7 +79,8 @@ export function inexactCountOf(run: AskRunResult): { readonly phrase: string; re
 /**
  * The remainder a read of matches states, as typed evidence: the matches it shows (exact, scope `page`) and the matches not yet retrieved, with the quality of the count of the read and, for a figure that is not exact, the phrase its line writes.
  * The unit is matches, which is the unit of the line. `uncounted` is 0 where the one count the result states is of the whole result, so that it covers every match the read loaded (a weaker quality of the count is carried by the label of the remainder, never hidden); it is the matches shown where the count is not known, because no loaded match has a counted remainder.
- * Nothing for a read that states no remainder, and nothing for a count that is not exact whose remainder is nil: its line writes no phrase, so it stays as the assembly holds it.
+ * A count that is not exact whose remainder is nil is stated as that: no figure is left to write, so its line writes no phrase and the read says so (`notRetrievedOmitted`), and the count keeps its quality, never an exact zero.
+ * Nothing for a read that states no remainder.
  */
 export function remainderOf(run: AskRunResult): TypedRemainder | undefined {
   const matches = matchesOf(run);
@@ -89,7 +90,7 @@ export function remainderOf(run: AskRunResult): TypedRemainder | undefined {
   if (count.quality === 'unknown' || count.value === undefined) return { coverage: { scope: 'page', retrieved, notRetrieved: { quality: 'unknown', scope: 'not-retrieved' }, uncounted: shown } };
   const rest = Math.max(count.value - shown, 0);
   if (count.quality === 'exact') return { coverage: { scope: 'page', retrieved, notRetrieved: { quality: 'exact', value: rest, scope: 'not-retrieved' }, uncounted: 0 } };
-  if (rest === 0) return undefined;
+  if (rest === 0) return { coverage: { scope: 'page', retrieved, notRetrieved: { quality: count.quality, value: 0, scope: 'not-retrieved' }, uncounted: 0 }, phrases: { notRetrievedOmitted: true } };
   return { coverage: { scope: 'page', retrieved, notRetrieved: { quality: count.quality, value: rest, scope: 'not-retrieved' }, uncounted: 0 }, phrases: { notRetrieved: phraseOf(count.quality, rest) } };
 }
 

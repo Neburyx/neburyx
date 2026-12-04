@@ -6,7 +6,7 @@ import { descriptionsOf, typeLinesOf } from '../assistant/type-lines.js';
 import { degreeResult, derivedRuleResult, expandResult, fileQueryResult, heavyResult, okResult, unknownCountResult } from '../testing/assistant-rig.js';
 import { assembleText, type AssembledText } from './assemble.js';
 import { viewCoverageOf } from './coverage.js';
-import { checkedTextOf, legacyReadFields } from './judge.js';
+import { checkedTextOf, evidenceOf } from './judge.js';
 
 const ref = (stableId: string) => ({ sourceId: 'demo', entityType: 'widget', stableId });
 const node = (stableId: string, title: string): GraphNode => ({ ref: ref(stableId), display: { title, type: 'widget' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
@@ -57,8 +57,8 @@ const READS: readonly ReadDone[] = [
   { tool: 'notes', written: { sentences: [{ text: 'A note of the person.', citations: [] }], notRead: 0 } },
   { tool: 'partial', result: withCount(okResult(), { quality: 'lowerBound', value: 1, scope: 'test' }) },
 ];
-// the reads that state no remainder, and the one that states a count that is not exact with nothing left to retrieve
-const UNTYPED = ['s5', 's6', 's7', 's8', 's9', 's10', 's11', 's12'];
+// the reads that state no remainder: the application's own reads
+const APPLICATION = ['s5', 's6', 's7', 's8', 's9', 's10', 's11'];
 
 const view = assembleText(reading);
 const offered = {
@@ -112,31 +112,46 @@ describe('the checker input, as the check reads it, for every kind of line the p
   });
 });
 
-describe('the reads the library does not hold, taken from the assembly for exactly their keys', () => {
-  it('are the reads that state no remainder and the zero-remainder inexact read, and no other key', () => {
-    const typed = new Map(Object.entries({ s1: 1, s2: 1, s3: 1, s4: 1, c1: 1, t1: 1 }));
-    const legacy = legacyReadFields(built.assembled, typed);
-    expect([...legacy.keys.keys()]).toEqual(UNTYPED);
-    expect([...legacy.lines.keys()]).toEqual(UNTYPED);
-    expect(legacy.readKeys).toEqual(UNTYPED);
-    expect([...legacy.readElements.keys()]).toEqual(UNTYPED);
-    expect(legacy.unknownCountKeys).toEqual(['s6']);
-    // the phrase and figure of a file query cut at 25 rows, which the library cannot bind to a line it does not type
-    expect(legacy.inexactCounts).toEqual([{ phrase: '≥ 25', value: '25' }]);
+describe('every read is held by the library, as a typed read or as an application read', () => {
+  const evidence = evidenceOf(built.assembled, undefined, descriptionsOf(typeLines));
+
+  it('types the reads that state a remainder and the coverage line, and states the others as application reads with no coverage', () => {
+    expect((evidence.reads ?? []).map((read) => read.record.key)).toEqual(['c1', 's1', 's2', 's3', 's4', 's12']);
+    expect((evidence.applicationReads ?? []).map((read) => read.key)).toEqual(APPLICATION);
+    for (const read of evidence.applicationReads ?? []) expect(Object.keys(read).sort()).toEqual(['key', 'line', 'listed']);
   });
 
-  it('fails on any other key: a key the library holds is never taken, whatever the assembly says of it', () => {
-    const decoyed: AssembledText = { ...built.assembled, readCounts: new Map([...(built.assembled.readCounts ?? []), ['s1', 'unknown'], ['s2', { phrase: '≥ 99', value: '99' }]]) };
-    const legacy = legacyReadFields(decoyed, new Map(['s1', 's2', 's3', 's4', 'c1', 't1'].map((key) => [key, 1])));
-    expect(legacy.unknownCountKeys).toEqual(['s6']);
-    expect(legacy.inexactCounts).toEqual([{ phrase: '≥ 25', value: '25' }]);
-    expect([...legacy.keys.keys()]).not.toContain('s1');
-  });
-
-  it('the typed reads are exactly the ones of the library, so the library holds all the others of the input', () => {
-    expect([...(built.assembled.statedRemainders ?? []).keys()].sort()).toEqual(['c1', 's1', 's2', 's3', 's4']);
-    expect(input.readKeys).toEqual(new Set(['c1', 's1', 's2', 's3', 's4', ...UNTYPED, 't1']));
+  it('keeps the key of every line in the library result, and the checked input holds no field the library result has beyond what the check reads', () => {
+    expect(input.readKeys).toEqual(new Set(['c1', 's1', 's2', 's3', 's4', ...APPLICATION, 's12', 't1']));
     expect('remainders' in input).toBe(false);
+    expect('omittedRemainders' in input).toBe(false);
+  });
+
+  it("gives a file query's count to its line as the run states it: a lower bound with its phrase, an unknown one with no phrase, and an exact one nothing", () => {
+    const counts = evidence.counts ?? [];
+    const own = (key: string) => counts.filter((count) => count.key === key);
+    expect(own('s5')).toEqual([{ key: 's5', label: { quality: 'lowerBound', value: 25, scope: 'rows' }, phrase: '≥ 25' }]);
+    expect(own('s6')).toEqual([{ key: 's6', label: { quality: 'unknown', scope: 'rows' } }]);
+    expect(input.unknownCountKeys.has('s6')).toBe(true);
+    expect(input.inexactCounts.map((item) => item.phrase)).toContain('≥ 25');
+    for (const key of ['s7', 's8', 's9', 's10', 's11']) expect(own(key)).toEqual([]);
+  });
+
+  it('states a read whose remainder is nil and whose count is not exact as an omitted remainder that keeps its quality, with no phrase and no exact zero', () => {
+    const read = (evidence.reads ?? []).find((item) => item.record.key === 's12');
+    expect(read?.phrases).toEqual({ notRetrievedOmitted: true });
+    expect(read?.record.coverage.notRetrieved).toEqual({ quality: 'lowerBound', value: 0, scope: 'not-retrieved' });
+    expect(input.unknownCountKeys.has('s12')).toBe(false);
+    expect(input.inexactCounts.every((item) => item.value !== '0')).toBe(true);
+  });
+
+  it('refuses an application read that lists an element the text does not hold, and an omission on a read that is not nil', () => {
+    const missing = { ...built.assembled, readElements: new Map([...(built.assembled.readElements ?? []), ['s9', ['r999']]]) };
+    expect(() => checkedTextOf(missing, undefined, descriptionsOf(typeLines))).toThrow(/unresolved-reference \(s9, applicationReads\.\d+\.listed\.0\)/);
+    const read = built.assembled.statedRemainders?.get('s1');
+    if (read === undefined) throw new Error('fixture');
+    const wrong = { ...built.assembled, statedRemainders: new Map([...(built.assembled.statedRemainders ?? []), ['s1', { ...read, phrases: { ...read.phrases, notRetrievedOmitted: true as const } }]]) };
+    expect(() => checkedTextOf(wrong, undefined, descriptionsOf(typeLines))).toThrow(/unexpected-omission \(s1, reads\.\d+\.phrases\.notRetrievedOmitted\)/);
   });
 });
 

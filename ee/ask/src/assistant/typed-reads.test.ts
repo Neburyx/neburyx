@@ -73,10 +73,14 @@ describe('the remainder of a read of matches: by kind, from the one count the re
     it('is not given a 0 uncounted when the count is not known: no shown match has a counted remainder', () => {
       expect(remainderOf(make({ quality: 'unknown', scope: 'test' }))?.coverage).toEqual({ scope: 'page', retrieved: { quality: 'exact', value: 1, scope: 'page' }, notRetrieved: { quality: 'unknown', scope: 'not-retrieved' }, uncounted: 1 });
     });
-    it('stays on the existing path when the count is not exact and nothing is left to retrieve', () => {
-      expect(remainderOf(make({ quality: 'lowerBound', value: 1, scope: 'test' }))).toBeUndefined();
-      expect(remainderOf(make({ quality: 'estimated', value: 1, scope: 'test' }))).toBeUndefined();
-      expect(readOfAssembled(make({ quality: 'lowerBound', value: 1, scope: 'test' }))).toBeUndefined();
+    it('states an omitted remainder when the count is not exact and nothing is left to retrieve: the quality is kept, no exact zero, no phrase', () => {
+      for (const quality of ['lowerBound', 'estimated'] as const) {
+        const held = remainderOf(make({ quality, value: 1, scope: 'test' }));
+        expect(held?.coverage.notRetrieved).toEqual({ quality, value: 0, scope: 'not-retrieved' });
+        expect(held?.coverage.uncounted).toBe(0);
+        expect(held?.phrases).toEqual({ notRetrievedOmitted: true });
+      }
+      expect(readOf(assembledOf(make({ quality: 'lowerBound', value: 1, scope: 'test' }))).phrases?.notRetrieved).toBeUndefined();
     });
     it('never goes below zero when the count is less than what is shown', () => {
       expect(remainderOf(make(exact(0)))?.coverage.notRetrieved).toEqual({ quality: 'exact', value: 0, scope: 'not-retrieved' });
@@ -87,8 +91,9 @@ describe('the remainder of a read of matches: by kind, from the one count the re
     expect(remainderOf(expandResult())).toEqual({ coverage: { scope: 'page', retrieved: { quality: 'exact', value: 2, scope: 'page' }, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' }, uncounted: 0 } });
   });
 
-  it('an expansion with a page that has more keeps its lower bound with no remainder: it stays on the existing path', () => {
-    expect(remainderOf(expandPartial())).toBeUndefined();
+  it('an expansion with a page that has more keeps its lower bound with no remainder: the remainder is omitted, never an exact zero', () => {
+    expect(remainderOf(expandPartial())?.coverage.notRetrieved).toEqual({ quality: 'lowerBound', value: 0, scope: 'not-retrieved' });
+    expect(remainderOf(expandPartial())?.phrases).toEqual({ notRetrievedOmitted: true });
   });
 
   it('a derived rule run: the ends of every rule, each counted by its own rule; an anchor listed by a rule is no match', () => {

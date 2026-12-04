@@ -128,7 +128,7 @@ describe('typology lines as typed evidence', () => {
   it('are accepted by the library, which keeps them as lines that are no element', () => {
     const result = libraryCheckedTextOf(evidenceOf(built));
     if (!result.ok) throw new Error('refused');
-    expect([...result.value.readKeys ?? []]).toEqual(['t1', 't2']);
+    expect([...result.value.readKeys ?? []]).toEqual(['s1', 't1', 't2']);
     expect(result.value.lines.get('t2')).toBe(built.lines.get('t2'));
   });
 
