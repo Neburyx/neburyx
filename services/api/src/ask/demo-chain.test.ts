@@ -39,6 +39,7 @@ async function started(pack: DemoPack, options: { readonly folder?: string; read
   const mapping = parseMapping(packMappingText(pack.pack as Pack), 'neburyx.yaml');
   // the events of the gate and of the extension's own routes, in one list
   const audit = options.audited === undefined ? undefined : { record: (event: AuditEvent) => Promise.resolve(void options.audited?.push(event)) };
+  extension.attachDurableAudit?.(audit ?? { record: () => Promise.resolve() });
   const seams = { ...communitySeams(), ...(audit === undefined ? {} : { audit }), askClassifier: scriptedClassifier(pack, options.overrides) };
   const rig = await startSearchApp({ mapping, respond: noRows, fileQueries: fileQueryDepsOf(() => extension.askFolder?.()), ...(audit === undefined ? {} : { audit }), appOptions: { extension, previewOn: true, seams } });
   return { ...rig, extension };

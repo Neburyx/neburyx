@@ -59,6 +59,7 @@ async function started(options: Options = {}) {
   const asked: AuditEvent[] = [];
   const classified = { calls: 0 };
   const audit = { record: (event: AuditEvent) => Promise.resolve(void asked.push(event)) };
+  extension.attachDurableAudit?.(audit);
   const seams = { ...communitySeams(), audit, askClassifier: classifier(options.entities ?? { first: 'A-1', second: 'Z-1' }, classified) };
   const rig = await startSearchApp({ mapping, respond, audit, appOptions: { extension, previewOn: true, seams } });
   return { ...rig, events: asked, classified };

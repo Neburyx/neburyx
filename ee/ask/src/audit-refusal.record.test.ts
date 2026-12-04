@@ -138,7 +138,7 @@ describe('an Ask question refused for its model-call record', () => {
     const { route, request } = await askRoute(k, true, () => Promise.reject(new AuditUnavailableError()));
     await expect(route.handler(request)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(k.lines[0]?.fields).not.toHaveProperty('tokensIn');
-    expect(k.lines[0]?.fields).not.toHaveProperty('eventId');
+    expect(Object.keys(k.lines[0]?.fields ?? {}).filter((key) => key.startsWith('event') && key.endsWith('Id'))).toEqual([]);
   });
 });
 
