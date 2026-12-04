@@ -162,22 +162,27 @@ export async function runToolStep(requested: ToolRequest, scope: StepScope, opti
   const steps = stepsOf(scope.request);
   if (tool.kind === 'view') {
     steps.readingView();
+    await steps.settled();
     return readView(scope);
   }
   if (tool.kind === 'ai-notes') {
     steps.reading(tool.name, undefined, undefined, tool.kind);
+    await steps.settled();
     return readNotes(scope);
   }
   if (tool.kind === 'ai-summary') {
     steps.reading(tool.name, undefined, undefined, tool.kind);
+    await steps.settled();
     return readSummary(scope, options);
   }
   if (tool.kind === 'typology') {
     steps.reading(tool.name, undefined, undefined, tool.kind);
+    await steps.settled();
     noteStep();
     return { status: 'typology', lines: scope.options.typology?.(scope.sourceId) ?? [] };
   }
   steps.reading(tool.name, tool.kind === 'intent' ? tool.label : undefined, values, tool.kind);
+  await steps.settled();
   const common = { request: scope.request, capabilities: scope.capabilities, options: scope.options, sourceId: scope.sourceId, mask: scope.mask, continuing: options.continuing === true, action: scope.action, ...(scope.investigationId === undefined ? {} : { investigationId: scope.investigationId }) };
   if (tool.kind === 'pattern') {
     const entities = { pattern: tool.name, ...values };

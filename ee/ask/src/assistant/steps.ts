@@ -1,7 +1,26 @@
-import type { AssistantRead, AssistantReadKind, ExtensionRequest } from '@neburyx/contracts';
+import { ExtensionRefusal, type AssistantRead, type AssistantReadKind, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import { subjectOf } from './reads.js';
+import { isBookkeepingStep } from './step-classification.js';
+import { storeThreadDelivery } from './thread-delivery.js';
 
-/** Tells the client of a streamed turn which step is about to run. Every method does nothing for a request that is not streamed, and nothing here can fail a turn. */
+export const STEP_PART_ACTION = 'assistant.turn.part';
+
+interface StepDelivery {
+  readonly durable: () => AuditSink | undefined;
+  readonly scope: { readonly id: string; readonly sourceId: string };
+}
+
+const deliveries = new WeakMap<ExtensionRequest, StepDelivery>();
+
+/** Names the writer and the investigation the delivery events of a request's streamed parts are stored on; a request with none cannot deliver a data-bearing part. */
+export function bindStepDelivery(request: ExtensionRequest, delivery: StepDelivery): void {
+  deliveries.set(request, delivery);
+}
+
+/**
+ * Tells the client of a streamed turn which step is about to run. Every method does nothing for a request that is not streamed. A part is sent in order, and a data-bearing one (see `STEP_PART_CLASS`) only after its own event is stored on the durable writer;
+ * when that fails the part and every later one are withheld and `settled` throws the refusal, so the turn ends with it.
+ */
 export interface StepEmitter {
   routing(): void;
   readingView(): void;
@@ -10,6 +29,8 @@ export interface StepEmitter {
   /** A read that has finished, as the answer will list it. */
   readDone(read: AssistantRead): void;
   answering(): void;
+  /** Resolves when every part told so far has been sent or withheld; throws `AUDIT_UNAVAILABLE` when a part was withheld because its event could not be stored. */
+  settled(): Promise<void>;
 }
 
 const emitters = new WeakMap<ExtensionRequest, StepEmitter>();
@@ -21,14 +42,29 @@ export function shareSteps(from: ExtensionRequest, to: ExtensionRequest): void {
 
 function create(request: ExtensionRequest): StepEmitter {
   let n = 0;
+  let failed = false;
+  let tail: Promise<void> = Promise.resolve();
   const send = (phase: 'routing' | 'reading-view' | 'reading' | 'read-done' | 'answering', rest: Record<string, unknown> = {}): void => {
     if (request.emit === undefined) return;
     n += 1;
-    try {
-      request.emit('step', { n, phase, ...rest });
-    } catch {
-      // an event is progress, never part of the answer: a failure to send one changes nothing
-    }
+    const members = { n, phase, ...rest };
+    tail = tail.then(async () => {
+      if (failed) return;
+      if (!isBookkeepingStep(members)) {
+        const delivery = deliveries.get(request);
+        try {
+          await storeThreadDelivery(delivery?.durable ?? (() => undefined), request, STEP_PART_ACTION, delivery?.scope);
+        } catch {
+          failed = true;
+          return;
+        }
+      }
+      try {
+        request.emit?.('step', members);
+      } catch {
+        // an event is progress, never part of the answer: a failure to send one changes nothing
+      }
+    });
   };
   return {
     routing: () => send('routing'),
@@ -39,6 +75,10 @@ function create(request: ExtensionRequest): StepEmitter {
     },
     readDone: (read) => send('read-done', { read }),
     answering: () => send('answering'),
+    settled: async () => {
+      await tail;
+      if (failed) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+    },
   };
 }
 

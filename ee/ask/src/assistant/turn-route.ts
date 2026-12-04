@@ -36,7 +36,7 @@ import { gateClientOf, type FailureCode } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import type { RefusalRecorder } from '../audit-refusal.js';
 import { meaningAnswerOf } from './meaning.js';
-import { stepsOf } from './steps.js';
+import { bindStepDelivery, stepsOf } from './steps.js';
 import { selectedKeysOf } from './selection.js';
 import { buildPatternCatalog } from '../patterns/index.js';
 import { coverageOf } from './coverage.js';
@@ -249,6 +249,7 @@ async function runAndAnswer(run: Execution, followUps?: (answer: AskAnswer) => r
   const intent = run.options.folder()?.intent(run.sourceId, run.intent);
   const kind = run.intent === ASK_SAVED_PATTERN_INTENT ? 'pattern' : 'intent';
   stepsOf(run.request).reading(run.intent, intent?.label, run.entities, kind);
+  await stepsOf(run.request).settled();
   try {
     const answer = await execute(run);
     const turn = answeredAsk(answer);
@@ -522,174 +523,182 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     responseSchema: assistantTurnAnswerSchema,
     stream: { events: { step: assistantStepMembersSchema }, maxMs: ASSISTANT_STREAM_MAX_MS },
     handler: withTurnAudit({ logger: options.logger, durable: options.durable, ...(options.refusals === undefined ? {} : { refusals: options.refusals }), ...(options.runs === undefined ? {} : { runs: options.runs }), ...(options.runSettings === undefined ? {} : { settings: options.runSettings }), ...(options.threads === undefined ? {} : { threads: options.threads }), ...(options.records === undefined ? {} : { records: options.records }), ...(options.now === undefined ? {} : { now: options.now }) }, async (request: ExtensionRequest): Promise<AssistantTurnAnswer> => {
-      const { sourceReadable, investigationReadable, patterns, readElements, typeDescriptions: describe } = gateClientOf(request);
-      const router = options.router();
-      if (sourceReadable === undefined || investigationReadable === undefined || router === undefined) throw unsupported();
-      const startedAt = (options.now ?? Date.now)();
-      const total = options.totalTimeoutMs?.();
-      const deadline = total === undefined ? new AbortController().signal : (options.turnDeadline ?? AbortSignal.timeout)(total);
-      const body = assistantTurnRequestSchema.parse(request.body);
-      await sourceReadable(body.sourceId);
-      await investigationReadable(body.investigationId, body.sourceId);
-      const typeDescriptions = describe?.(body.sourceId);
-      if ('choice' in body) {
-        await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-choice', 1, body.choice.intent]), maskOn: body.mask === true });
-        return choiceTurn(request, body, readElements, AbortSignal.any([request.signal, deadline]), deadline);
-      }
-      if ('confirmation' in body) {
-        await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-confirmation', 1, body.message]), question: body.message, maskOn: body.mask === true });
-        return confirmationTurn(request, body, AbortSignal.any([request.signal, deadline]));
-      }
-      if ('continue' in body) {
-        await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-continue', 1, body.continue.intent]), maskOn: body.mask === true });
-        return continueTurn(request, body, body.continue);
-      }
-      const { message } = body;
-      const words = countWords(message);
-      if (words === 0) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'empty-message' });
-      await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-question', 1, message]), question: message, maskOn: body.mask === true });
-      await dropWaiting(request, body);
-      const limit = options.maxMessageWords();
-      if (limit === undefined) throw unsupported();
-      if (words > limit) return { status: 'too-long', words, limit };
-      // the keys are the client's: they are read back into references before any model sees the message
-      if (options.viewAnswer?.() !== undefined && !readViewKeys(body.viewElementKeys, body.sourceId).ok) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'view-keys' });
-      let summary: SummaryAttachment | undefined;
-      if (body.summaryToken !== undefined) {
-        // opened before anything is read or sent: a token that does not open ends the turn here, whatever the cause
-        summary = openAttachment(options.summaryKeys?.(), body.summaryToken, { sourceId: body.sourceId, investigationId: body.investigationId, actorId: request.principalId, policyVersion: request.policyVersion?.(body.sourceId) ?? 'none', now: (options.now ?? Date.now)() });
-        if (summary === undefined) return summaryInvalid();
-      }
-      const listing = patterns === undefined ? undefined : await patterns(body.sourceId);
-      const built = listing === undefined ? undefined : buildPatternCatalog(listing);
-      let context: TurnContext | undefined;
-      try {
-        stepsOf(request).routing();
-        context = await contextOf(body, readElements, AbortSignal.any([request.signal, deadline]));
-      } catch (error) {
-        if (request.signal.aborted) throw new Error('the request was cancelled');
-        const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
-        if (unavailable === undefined) throw error;
-        return unavailable;
-      }
-      // the elements in view get keys of the same table as the thread's context, so that "this account" can be named; a key resolves only to a reference of the view or the thread
-      const viewRead = readViewKeys(body.viewElementKeys, body.sourceId);
-      // the elements the analyst has selected on the canvas that are in the view: a hint, marked on their lines for the router
-      const selectedKeys = viewRead.ok ? selectedKeysOf(body.viewElementKeys, 'selectionKeys' in body ? body.selectionKeys : undefined) : [];
-      const selectedRead = selectedKeys.length === 0 ? undefined : readViewKeys(selectedKeys, body.sourceId);
-      noteTurn({ selectedElements: selectedKeys.length });
-      const routed = withView(context, viewRead.ok ? viewRead.refs : { entities: [], edges: [], aggregates: [], derived: [] }, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined);
-      let outcome: RouterOutcome;
-      try {
-        outcome = await router({ sourceId: body.sourceId, investigationId: body.investigationId, message, viewElementKeys: body.viewElementKeys, ...(routed.viewText === undefined ? {} : { viewText: routed.viewText }), actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(context === undefined && summary === undefined ? {} : { context: [context?.text, summary === undefined ? undefined : ATTACHED_SUMMARY_LINE].filter((part) => part !== undefined).join('\n\n') }), accepts: (reply) => reply.route !== 'clarify' || candidatesOfReply(reply, routed, options.folder(), body.sourceId) !== undefined, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, AbortSignal.any([request.signal, deadline]));
-      } catch (error) {
-        // the model returned a prompt other than the one sent, so nothing of the call is kept
-        if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
-        throw error;
-      }
-      switch (outcome.status) {
-        case 'too-large':
-          return { status: 'too-large', sentence: ASSISTANT_TOO_LARGE_SENTENCE };
-        case 'failed':
-          return { status: 'unavailable', kind: kindOf(outcome.code), readStarted: false };
-        case 'unplaced':
-          return (await agentAnswer(request, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
-        case 'routed': {
-          const { reply } = outcome;
-          if (reply.route === 'refuse' && reply.cause === 'unplaced') {
-            // a message the router could not place goes to the agent, as one the router never answered does; only the agent's own end is the refusal
-            return (await agentAnswer(request, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
-          }
-          if (reply.route === 'refuse') return reply.cause === 'verdict' ? verdictRefusal({ overview: options.overview?.(), request, body, readElements, deadline, startedAt, callsUsed: outcome.calls }) : refused(reply.cause);
-          if (reply.route === 'meaning') {
-            // the names are matched by the server, which writes the answer; a name that matches no type is a question for the view
-            // the same roles may ask as for the view route, whichever way the question is routed
-            if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
-            const meant = meaningAnswerOf(reply.types, request.typeDescriptions?.(body.sourceId));
-            if (meant !== undefined) {
-              noteTurn({ route: 'view' });
-              return meant;
-            }
-          }
-          if (reply.route === 'clarify') {
-            const found = candidatesOfReply(reply, routed, options.folder(), body.sourceId);
-            if (found !== undefined) {
-              const unfit = await writtenValuesRefusal(request, body, reply.intent, reply.entities, AbortSignal.any([request.signal, deadline]), deadline);
-              if (unfit !== undefined) return unfit;
-            }
-            let candidates: readonly Candidate[] | undefined;
-            try {
-              candidates = found === undefined ? undefined : await titledFromView(found, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
-            } catch (error) {
-              if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
-              if (request.signal.aborted) throw new Error('the request was cancelled');
-              const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
-              if (unavailable === undefined) throw error;
-              return unavailable;
-            }
-            return candidates === undefined || candidates.length === 0 ? refused('unplaced') : clarificationAnswer(candidates, choicesOf(request, body, reply.intent, reply.role, othersOfClarify(reply, routed), Object.keys(reply.elements ?? {})));
-          }
-          if (reply.route === 'view' || reply.route === 'meaning') {
-            noteTurn({ route: 'view' });
-            // the names the router said the message also asks the meaning of: the answer gets the fixed sentence for those without a description
-            const askedTypes = reply.types;
-            // the form the router chose for the answer: a table only when its reply says so, never read from the message
-            const form = reply.route === 'view' ? reply.form : undefined;
-            // the entity types of the elements the router context lists: they are in play for a follow-up, so that their descriptions reach the call
-            const contextTypes = context === undefined ? undefined : [...new Set([...context.keys.values()].map((ref) => ref.entityType))];
-            const answerView = options.viewAnswer?.();
-            if (readElements === undefined || (answerView === undefined && options.agentTurn?.() === undefined)) return { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
-            if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
-            // an attached summary is read beside the view by the view answer, which holds the rules for it; the agent is not given it
-            const agented = summary !== undefined ? undefined : await agentAnswer(request, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing }, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }) });
-            if (agented !== undefined) return agented;
-            if (answerView === undefined) return { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
-            const progress: ViewProgress = { calls: 0, read: 0, readStarted: false };
-            try {
-              const capabilities = capabilitiesOf(request);
-              const scope = { request, capabilities, options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask: body.mask === true, investigationId: body.investigationId, viewElementKeys: body.viewElementKeys, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }), ...(contextTypes === undefined ? {} : { contextTypes }), ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
-              stepsOf(request).readingView();
-              const viewed = await answerView({ onAnswering: () => stepsOf(request).answering(), sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, message, viewElementKeys: body.viewElementKeys, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, readElements, signal: request.signal, deadline, callsUsed: outcome.calls, startedAt, progress, ...(summary === undefined ? {} : { summary }), ...(selectedKeys.length === 0 ? {} : { selection: selectedKeys }), ...(context === undefined ? {} : { context: context.text }), ...(typeDescriptions === undefined ? {} : { typeDescriptions }), ...(askedTypes === undefined ? {} : { askedTypes }), ...(form === undefined ? {} : { form }), ...(contextTypes === undefined ? {} : { contextTypes }) });
-              if (viewed.summary !== undefined) noteTurn({ summary: viewed.summary });
-              return viewTurn(viewed);
-            } catch (error) {
-              if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
-              // the gate's own refusal of the read, with no partial answer; every other refusal goes on as the gate gave it
-              const unavailable = unavailableOf(error);
-              if (unavailable === undefined) throw error;
-              return unavailable;
-            }
-          }
-          const capabilities = capabilitiesOf(request);
-          if (options.folder()?.source(body.sourceId) === undefined) {
-            await bookkeepEvent(runOptions, request, ASK_ACTION, body.sourceId, { kind: 'template', outcome: 'refused', cause: 'no-ask-for-source' });
-            return answeredAsk(refusal('no-ask-for-source'));
-          }
-          const intentOfReply = options.folder()?.intent(body.sourceId, reply.intent);
-          const resolved = entitiesOfReply(reply, routed, (role) => (intentOfReply === undefined ? undefined : roleEntityType(intentOfReply, role)));
-          if (resolved.unheld !== undefined) {
-            // a clarification is offered only for values that fit: the written ones are looked up first (a run that goes on is looked up where it is bound)
-            const unfit = await writtenValuesRefusal(request, body, reply.intent, reply.entities, AbortSignal.any([request.signal, deadline]), deadline);
-            if (unfit !== undefined) return unfit;
-            try {
-              return await clarifyUnheld(request, reply, resolved.unheld, resolved.entities, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
-            } catch (error) {
-              if (request.signal.aborted) throw new Error('the request was cancelled');
-              const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
-              if (unavailable === undefined) throw error;
-              return unavailable;
-            }
-          }
-          const agentedAsk = await agentAnswer(request, body, { route: 'ask', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } });
-          if (agentedAsk !== undefined) return agentedAsk;
-          const execution: Execution = { request, capabilities, options: runOptions, sourceId: body.sourceId, mask: body.mask === true, intent: reply.intent, entities: resolved.entities, keyedRoles: Object.keys(reply.elements ?? {}), continuing: false, action: ASK_ACTION, investigationId: body.investigationId, ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
-          return runAndAnswer(execution, followUpsFor(request, body));
-        }
-        default: {
-          const unreachable: never = outcome;
-          return unreachable;
-        }
-      }
+      const answer = await turnAnswer(request);
+      // a part withheld because its event could not be stored ends the turn, whatever answer it reached
+      await stepsOf(request).settled();
+      return answer;
     }),
   };
+
+  async function turnAnswer(request: ExtensionRequest): Promise<AssistantTurnAnswer> {
+    const { sourceReadable, investigationReadable, patterns, readElements, typeDescriptions: describe } = gateClientOf(request);
+    const router = options.router();
+    if (sourceReadable === undefined || investigationReadable === undefined || router === undefined) throw unsupported();
+    const startedAt = (options.now ?? Date.now)();
+    const total = options.totalTimeoutMs?.();
+    const deadline = total === undefined ? new AbortController().signal : (options.turnDeadline ?? AbortSignal.timeout)(total);
+    const body = assistantTurnRequestSchema.parse(request.body);
+    bindStepDelivery(request, { durable: options.durable, scope: { id: body.investigationId, sourceId: body.sourceId } });
+    await sourceReadable(body.sourceId);
+    await investigationReadable(body.investigationId, body.sourceId);
+    const typeDescriptions = describe?.(body.sourceId);
+    if ('choice' in body) {
+      await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-choice', 1, body.choice.intent]), maskOn: body.mask === true });
+      return choiceTurn(request, body, readElements, AbortSignal.any([request.signal, deadline]), deadline);
+    }
+    if ('confirmation' in body) {
+      await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-confirmation', 1, body.message]), question: body.message, maskOn: body.mask === true });
+      return confirmationTurn(request, body, AbortSignal.any([request.signal, deadline]));
+    }
+    if ('continue' in body) {
+      await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-continue', 1, body.continue.intent]), maskOn: body.mask === true });
+      return continueTurn(request, body, body.continue);
+    }
+    const { message } = body;
+    const words = countWords(message);
+    if (words === 0) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'empty-message' });
+    await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-question', 1, message]), question: message, maskOn: body.mask === true });
+    await dropWaiting(request, body);
+    const limit = options.maxMessageWords();
+    if (limit === undefined) throw unsupported();
+    if (words > limit) return { status: 'too-long', words, limit };
+    // the keys are the client's: they are read back into references before any model sees the message
+    if (options.viewAnswer?.() !== undefined && !readViewKeys(body.viewElementKeys, body.sourceId).ok) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'view-keys' });
+    let summary: SummaryAttachment | undefined;
+    if (body.summaryToken !== undefined) {
+      // opened before anything is read or sent: a token that does not open ends the turn here, whatever the cause
+      summary = openAttachment(options.summaryKeys?.(), body.summaryToken, { sourceId: body.sourceId, investigationId: body.investigationId, actorId: request.principalId, policyVersion: request.policyVersion?.(body.sourceId) ?? 'none', now: (options.now ?? Date.now)() });
+      if (summary === undefined) return summaryInvalid();
+    }
+    const listing = patterns === undefined ? undefined : await patterns(body.sourceId);
+    const built = listing === undefined ? undefined : buildPatternCatalog(listing);
+    let context: TurnContext | undefined;
+    try {
+      stepsOf(request).routing();
+      context = await contextOf(body, readElements, AbortSignal.any([request.signal, deadline]));
+    } catch (error) {
+      if (request.signal.aborted) throw new Error('the request was cancelled');
+      const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
+      if (unavailable === undefined) throw error;
+      return unavailable;
+    }
+    // the elements in view get keys of the same table as the thread's context, so that "this account" can be named; a key resolves only to a reference of the view or the thread
+    const viewRead = readViewKeys(body.viewElementKeys, body.sourceId);
+    // the elements the analyst has selected on the canvas that are in the view: a hint, marked on their lines for the router
+    const selectedKeys = viewRead.ok ? selectedKeysOf(body.viewElementKeys, 'selectionKeys' in body ? body.selectionKeys : undefined) : [];
+    const selectedRead = selectedKeys.length === 0 ? undefined : readViewKeys(selectedKeys, body.sourceId);
+    noteTurn({ selectedElements: selectedKeys.length });
+    const routed = withView(context, viewRead.ok ? viewRead.refs : { entities: [], edges: [], aggregates: [], derived: [] }, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined);
+    let outcome: RouterOutcome;
+    try {
+      outcome = await router({ sourceId: body.sourceId, investigationId: body.investigationId, message, viewElementKeys: body.viewElementKeys, ...(routed.viewText === undefined ? {} : { viewText: routed.viewText }), actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(context === undefined && summary === undefined ? {} : { context: [context?.text, summary === undefined ? undefined : ATTACHED_SUMMARY_LINE].filter((part) => part !== undefined).join('\n\n') }), accepts: (reply) => reply.route !== 'clarify' || candidatesOfReply(reply, routed, options.folder(), body.sourceId) !== undefined, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, AbortSignal.any([request.signal, deadline]));
+    } catch (error) {
+      // the model returned a prompt other than the one sent, so nothing of the call is kept
+      if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
+      throw error;
+    }
+    switch (outcome.status) {
+      case 'too-large':
+        return { status: 'too-large', sentence: ASSISTANT_TOO_LARGE_SENTENCE };
+      case 'failed':
+        return { status: 'unavailable', kind: kindOf(outcome.code), readStarted: false };
+      case 'unplaced':
+        return (await agentAnswer(request, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
+      case 'routed': {
+        const { reply } = outcome;
+        if (reply.route === 'refuse' && reply.cause === 'unplaced') {
+          // a message the router could not place goes to the agent, as one the router never answered does; only the agent's own end is the refusal
+          return (await agentAnswer(request, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
+        }
+        if (reply.route === 'refuse') return reply.cause === 'verdict' ? verdictRefusal({ overview: options.overview?.(), request, body, readElements, deadline, startedAt, callsUsed: outcome.calls }) : refused(reply.cause);
+        if (reply.route === 'meaning') {
+          // the names are matched by the server, which writes the answer; a name that matches no type is a question for the view
+          // the same roles may ask as for the view route, whichever way the question is routed
+          if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+          const meant = meaningAnswerOf(reply.types, request.typeDescriptions?.(body.sourceId));
+          if (meant !== undefined) {
+            noteTurn({ route: 'view' });
+            return meant;
+          }
+        }
+        if (reply.route === 'clarify') {
+          const found = candidatesOfReply(reply, routed, options.folder(), body.sourceId);
+          if (found !== undefined) {
+            const unfit = await writtenValuesRefusal(request, body, reply.intent, reply.entities, AbortSignal.any([request.signal, deadline]), deadline);
+            if (unfit !== undefined) return unfit;
+          }
+          let candidates: readonly Candidate[] | undefined;
+          try {
+            candidates = found === undefined ? undefined : await titledFromView(found, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
+          } catch (error) {
+            if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
+            if (request.signal.aborted) throw new Error('the request was cancelled');
+            const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
+            if (unavailable === undefined) throw error;
+            return unavailable;
+          }
+          return candidates === undefined || candidates.length === 0 ? refused('unplaced') : clarificationAnswer(candidates, choicesOf(request, body, reply.intent, reply.role, othersOfClarify(reply, routed), Object.keys(reply.elements ?? {})));
+        }
+        if (reply.route === 'view' || reply.route === 'meaning') {
+          noteTurn({ route: 'view' });
+          // the names the router said the message also asks the meaning of: the answer gets the fixed sentence for those without a description
+          const askedTypes = reply.types;
+          // the form the router chose for the answer: a table only when its reply says so, never read from the message
+          const form = reply.route === 'view' ? reply.form : undefined;
+          // the entity types of the elements the router context lists: they are in play for a follow-up, so that their descriptions reach the call
+          const contextTypes = context === undefined ? undefined : [...new Set([...context.keys.values()].map((ref) => ref.entityType))];
+          const answerView = options.viewAnswer?.();
+          if (readElements === undefined || (answerView === undefined && options.agentTurn?.() === undefined)) return { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
+          if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+          // an attached summary is read beside the view by the view answer, which holds the rules for it; the agent is not given it
+          const agented = summary !== undefined ? undefined : await agentAnswer(request, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing }, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }) });
+          if (agented !== undefined) return agented;
+          if (answerView === undefined) return { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
+          const progress: ViewProgress = { calls: 0, read: 0, readStarted: false };
+          try {
+            const capabilities = capabilitiesOf(request);
+            const scope = { request, capabilities, options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask: body.mask === true, investigationId: body.investigationId, viewElementKeys: body.viewElementKeys, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }), ...(contextTypes === undefined ? {} : { contextTypes }), ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
+            stepsOf(request).readingView();
+            const viewed = await answerView({ onAnswering: () => stepsOf(request).answering(), sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, message, viewElementKeys: body.viewElementKeys, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, readElements, signal: request.signal, deadline, callsUsed: outcome.calls, startedAt, progress, ...(summary === undefined ? {} : { summary }), ...(selectedKeys.length === 0 ? {} : { selection: selectedKeys }), ...(context === undefined ? {} : { context: context.text }), ...(typeDescriptions === undefined ? {} : { typeDescriptions }), ...(askedTypes === undefined ? {} : { askedTypes }), ...(form === undefined ? {} : { form }), ...(contextTypes === undefined ? {} : { contextTypes }) });
+            if (viewed.summary !== undefined) noteTurn({ summary: viewed.summary });
+            return viewTurn(viewed);
+          } catch (error) {
+            if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
+            // the gate's own refusal of the read, with no partial answer; every other refusal goes on as the gate gave it
+            const unavailable = unavailableOf(error);
+            if (unavailable === undefined) throw error;
+            return unavailable;
+          }
+        }
+        const capabilities = capabilitiesOf(request);
+        if (options.folder()?.source(body.sourceId) === undefined) {
+          await bookkeepEvent(runOptions, request, ASK_ACTION, body.sourceId, { kind: 'template', outcome: 'refused', cause: 'no-ask-for-source' });
+          return answeredAsk(refusal('no-ask-for-source'));
+        }
+        const intentOfReply = options.folder()?.intent(body.sourceId, reply.intent);
+        const resolved = entitiesOfReply(reply, routed, (role) => (intentOfReply === undefined ? undefined : roleEntityType(intentOfReply, role)));
+        if (resolved.unheld !== undefined) {
+          // a clarification is offered only for values that fit: the written ones are looked up first (a run that goes on is looked up where it is bound)
+          const unfit = await writtenValuesRefusal(request, body, reply.intent, reply.entities, AbortSignal.any([request.signal, deadline]), deadline);
+          if (unfit !== undefined) return unfit;
+          try {
+            return await clarifyUnheld(request, reply, resolved.unheld, resolved.entities, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
+          } catch (error) {
+            if (request.signal.aborted) throw new Error('the request was cancelled');
+            const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
+            if (unavailable === undefined) throw error;
+            return unavailable;
+          }
+        }
+        const agentedAsk = await agentAnswer(request, body, { route: 'ask', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } });
+        if (agentedAsk !== undefined) return agentedAsk;
+        const execution: Execution = { request, capabilities, options: runOptions, sourceId: body.sourceId, mask: body.mask === true, intent: reply.intent, entities: resolved.entities, keyedRoles: Object.keys(reply.elements ?? {}), continuing: false, action: ASK_ACTION, investigationId: body.investigationId, ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
+        return runAndAnswer(execution, followUpsFor(request, body));
+      }
+      default: {
+        const unreachable: never = outcome;
+        return unreachable;
+      }
+    }
+  }
 }
