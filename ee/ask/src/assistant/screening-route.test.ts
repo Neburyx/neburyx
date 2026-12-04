@@ -131,7 +131,7 @@ describe('the route that reads a screening', () => {
     expect(shown.lists).toEqual([{ listId: 'list-one', version: 'v3', provenance: { source: 'An invented list' }, sha256: 'c'.repeat(64), loadedAt: '2026-12-01T00:00:00.000Z', entryCount: { quality: 'exact', value: 2, scope: 'entries in the list' } }]);
     expect(shown.elements.map((item) => [item.state, item.skipReason, item.matchedCount])).toEqual([['screened', undefined, 1], ['screened', undefined, 0], ['skipped', 'no-roles', 0], ['not-reached', undefined, 0]]);
     expect(shown.elements[0]?.matches).toEqual([{ listId: 'list-one', version: 'v3', provenance: { source: 'An invented list' }, entryId: 'e-a', term: { kind: 'name' }, score: 0.93, reasons: [{ code: 'exact-name' }], explanation: 'The terms agree.' }]);
-    expect(shown.coverage).toMatchObject({ screened: { quality: 'lowerBound', value: 2 }, matched: { value: 1 }, skipped: { value: 1 }, skippedByReason: { 'no-roles': { value: 1 } }, notReached: { value: 1 }, matches: { value: 1 }, matchCap: 10, complete: false });
+    expect(shown.coverage).toMatchObject({ screened: { quality: 'exact', value: 2 }, matched: { value: 1 }, skipped: { value: 1 }, skippedByReason: { 'no-roles': { value: 1 } }, notReached: { value: 1 }, matches: { value: 1 }, matchCap: 10, complete: false });
     expect(JSON.stringify(shown)).not.toContain('"property"');
   });
 
@@ -184,6 +184,33 @@ describe('the route that reads a screening', () => {
     const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(everyone())));
     expect(shown.coverage.matches).toEqual({ quality: 'lowerBound', value: 14, scope: 'matches' });
     expect(shown.coverage.matchesNotShown).toEqual({ quality: 'lowerBound', value: 13, scope: 'matches' });
+  });
+});
+
+describe('the cap of matches a viewer sees', () => {
+  const capped = (cap: number) => runOf([element('a', { matches: [match('e1'), match('e2'), match('e3')], matchedCount: 3 }), element('b', { matches: [match('e4'), match('e5'), match('e6')], matchedCount: 3 })], { matchCap: cap });
+
+  it('is applied over the elements the viewer can still read: a match of an element they cannot read takes no room from one they can', async () => {
+    const { ask, screeningId } = setup(capped(3));
+    const unreadable = (_scope: ElementsScope, refs: ElementRefs) => Promise.resolve(reading(refs.entities.map((entity) => nodeOf(entity.stableId, entity.stableId === 'a' ? ['label'] : []))));
+    const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(unreadable)));
+    expect(shown.elements.map((item) => [item.state, item.matches.length, item.matchedCount])).toEqual([['skipped', 0, 0], ['screened', 3, 3]]);
+    expect(shown.coverage).toMatchObject({ matches: { value: 3 }, matchesNotShown: { value: 0 } });
+  });
+
+  it('is still reached when both elements are readable, with the matches that were left out counted', async () => {
+    const { ask, screeningId } = setup(capped(3));
+    const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(everyone())));
+    expect(shown.elements.map((item) => [item.matches.length, item.matchedCount])).toEqual([[3, 3], [0, 3]]);
+    expect(shown.coverage).toMatchObject({ matches: { value: 6 }, matchesNotShown: { value: 3 }, matchCap: 3 });
+  });
+});
+
+describe('the list where a run stopped', () => {
+  it('is carried to the investigator with the lower bound', async () => {
+    const { ask, screeningId } = setup(runOf([element('a')], { complete: false, stoppedIn: 'list-one' }));
+    const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(everyone())));
+    expect(shown.coverage).toMatchObject({ complete: false, stoppedIn: 'list-one' });
   });
 });
 

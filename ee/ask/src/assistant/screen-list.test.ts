@@ -269,7 +269,7 @@ describe('the bounds of one screening', () => {
     const [run] = rigged.recorded;
     expect(run?.elements.map((element) => element.state)).toEqual(['screened', 'screened', 'not-reached']);
     expect(run?.elements[2]).toMatchObject({ matches: [], matchedCount: 0 });
-    expect(run?.coverage).toMatchObject({ complete: false, notReached: { quality: 'exact', value: 1 }, comparisons: { spent: 2, budget: 2 }, screened: { quality: 'lowerBound', value: 2 } });
+    expect(run?.coverage).toMatchObject({ complete: false, notReached: { quality: 'exact', value: 1 }, comparisons: { spent: 2, budget: 2 }, screened: { quality: 'exact', value: 2 } });
   });
 
   it('carries the lower-bound label and the list where a call was stopped, and screens that element in part at most', async () => {
@@ -284,9 +284,49 @@ describe('the bounds of one screening', () => {
     const rigged = rig({ nodes: [elementNamed('a1', LISTED_NAME), elementNamed('a2', LISTED_NAME), elementNamed('a3', 'Other Person')], watchlists: capability({ entries: MANY }), matchCap: 4 });
     await rigged.dispatch.dispatch(call({ elements: ['a1', 'a2', 'a3'].map((id) => key('alpha', id)) }), control());
     const [run] = rigged.recorded;
-    expect(run?.elements.map((element) => [element.key.slice(-4, -2), element.matches.length, element.matchedCount])).toEqual([['a1', 3, 3], ['a2', 1, 3], ['a3', 0, 0]]);
+    expect(run?.elements.map((element) => [element.key.slice(-4, -2), element.matches.length, element.matchedCount])).toEqual([['a1', 3, 3], ['a2', 3, 3], ['a3', 0, 0]]);
     expect(run?.coverage).toMatchObject({ matchCap: 4, matches: { quality: 'exact', value: 6 }, matchesNotShown: { quality: 'exact', value: 2 }, matched: { value: 2 } });
     expect(run?.elements[1]?.state).toBe('screened');
+  });
+
+  it('compares each value of a property that holds a list, so that a name among several is never left out', async () => {
+    const aliases = { key: 'nm', dataClass: 'list' as const, masked: false, value: ['Other Person', LISTED_NAME] } as unknown as ReturnType<typeof prop>;
+    const rigged = rig({ nodes: [alpha('a1', [aliases, prop('tg', 'plain-value')])] });
+    await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1')] }), control());
+    const [run] = rigged.recorded;
+    expect(run?.elements[0]).toMatchObject({ state: 'screened', matchedCount: 1 });
+  });
+
+  it('counts a value of a list that is neither text nor a number as not compared, never as compared', async () => {
+    const odd = { key: 'nm', dataClass: 'list' as const, masked: false, value: [{ nested: true }] } as unknown as ReturnType<typeof prop>;
+    const rigged = rig({ nodes: [alpha('a1', [odd, prop('tg', 'plain-value')])] });
+    await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1')] }), control());
+    const [run] = rigged.recorded;
+    expect(run?.elements[0]).toMatchObject({ state: 'partly-screened', notCompared: [{ reason: 'empty-or-too-long', count: 1 }] });
+  });
+
+  it.each([
+    ['names', { names: [], identifiers: [{ property: 'tg', kind: 'serialtag' }] }, 'names-not-mapped'],
+    ['identifiers', { names: ['nm'], identifiers: [] }, 'identifiers-not-mapped'],
+  ])('screens an element in part, and says why, when no %s are mapped for its type', async (_what, declared, reason) => {
+    const rigged = rig({ nodes: [alpha('a1', [prop('nm', LISTED_NAME), prop('tg', 'plain-value')])], roles: new Map<string, ScreeningRoles>([['alpha', declared]]) });
+    await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1')] }), control());
+    const [run] = rigged.recorded;
+    expect(run?.elements[0]).toMatchObject({ state: 'partly-screened', notCompared: [{ reason, count: 1 }] });
+    expect(run?.coverage).toMatchObject({ partlyScreened: { value: 1 }, screened: { value: 0 } });
+  });
+
+  it('keeps the matches a call found before the budget stopped it, as a lower bound, and never reports the element as having none', async () => {
+    const stopped: WatchlistsCapability = {
+      ...capability(),
+      screen: () => ({ ok: true, value: { matches: [{ listId: 'list-one', version: 'v3', provenance: { source: 'An invented list' }, entryId: 'e1', term: { kind: 'name', index: 0 }, matcher: { id: 'exact', version: '1.0.0' }, score: 1, reasons: [{ code: 'exact' }], explanation: 'same value after normalization' }], matched: { quality: 'lowerBound', value: 1, scope: 'input' }, scanned: 1, complete: false, stoppedIn: 'list-one' } }),
+    };
+    const rigged = rig({ nodes: [elementNamed('a1', LISTED_NAME)], watchlists: stopped });
+    await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1')] }), control());
+    const [run] = rigged.recorded;
+    expect(run?.elements[0]).toMatchObject({ state: 'partly-screened', matchedCount: 1, notCompared: [{ reason: 'budget-spent', count: 1 }] });
+    expect(run?.elements[0]?.matches).toHaveLength(1);
+    expect(run?.coverage).toMatchObject({ complete: false, matched: { quality: 'lowerBound', value: 1 }, matches: { quality: 'lowerBound', value: 1 }, stoppedIn: 'list-one' });
   });
 
   it('counts, for the investigator only, the lists used with their exact entry counts and the elements by state and by reason', async () => {

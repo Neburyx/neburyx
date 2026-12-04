@@ -6245,7 +6245,9 @@
                           "empty-or-too-long",
                           "past-the-first-ten",
                           "no-list-for-kind",
-                          "budget-spent"
+                          "budget-spent",
+                          "names-not-mapped",
+                          "identifiers-not-mapped"
                         ]
                       },
                       "count": {
@@ -6629,6 +6631,10 @@
               },
               "complete": {
                 "type": "boolean"
+              },
+              "stoppedIn": {
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [

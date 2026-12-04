@@ -13,7 +13,7 @@ const MAX_TERM_LENGTH = 256;
 /** Why an element was not screened at all. `unavailable` is one reason for an element that is gone, denied or unreadable: telling them apart would make a masked element an oracle. */
 type SkipReason = 'unavailable' | 'masked' | 'no-roles' | 'nothing-to-compare' | 'no-list-for-kind';
 /** What was not compared of an element that was screened in part. */
-type NotComparedReason = 'masked' | 'empty-or-too-long' | 'past-the-first-ten' | 'no-list-for-kind' | 'budget-spent';
+type NotComparedReason = 'masked' | 'empty-or-too-long' | 'past-the-first-ten' | 'no-list-for-kind' | 'budget-spent' | 'names-not-mapped' | 'identifiers-not-mapped';
 
 interface ElementMatch extends Omit<WatchlistMatch, 'term'> {
   /** The term that matched, by the mapped property it came from and its kind; never its value. */
@@ -124,13 +124,22 @@ function planOf(node: GraphNode, roles: ScreeningRoles | undefined, kinds: Reado
   const take = (into: Term[], term: Omit<Term, 'value'>, property: GraphNode['properties'][number] | undefined): void => {
     if (property === undefined) return;
     if (property.masked) return void bump(counts, 'masked');
-    const value = textOf(property.value);
-    if (value === undefined) return;
-    if (value.trim() === '' || value.length > MAX_TERM_LENGTH) return void bump(counts, 'empty-or-too-long');
-    if (term.kind === 'identifier' && !kinds.has(term.identifierKind ?? '')) return void bump(counts, 'no-list-for-kind');
-    if (into.length >= MAX_TERMS_PER_KIND) return void bump(counts, 'past-the-first-ten');
-    into.push({ ...term, value });
+    // a property that holds several values (a list) offers each of them, in the order the gate returned them, so that the cap of ten of a kind applies to them as to any other
+    for (const item of Array.isArray(property.value) ? property.value : [property.value]) {
+      if (item === undefined || item === null) continue;
+      const value = textOf(item);
+      if (value === undefined) {
+        bump(counts, 'empty-or-too-long');
+        continue;
+      }
+      if (value.trim() === '' || value.length > MAX_TERM_LENGTH) bump(counts, 'empty-or-too-long');
+      else if (term.kind === 'identifier' && !kinds.has(term.identifierKind ?? '')) bump(counts, 'no-list-for-kind');
+      else if (into.length >= MAX_TERMS_PER_KIND) bump(counts, 'past-the-first-ten');
+      else into.push({ ...term, value });
+    }
   };
+  if (roles.names.length === 0) bump(counts, 'names-not-mapped');
+  if (roles.identifiers.length === 0) bump(counts, 'identifiers-not-mapped');
   for (const key of roles.names) take(names, { kind: 'name', property: key }, byKey.get(key));
   for (const identifier of roles.identifiers) take(identifiers, { kind: 'identifier', property: identifier.property, identifierKind: identifier.kind }, byKey.get(identifier.property));
   return { terms: [...names, ...identifiers], counts, mapped: true };
@@ -173,13 +182,12 @@ function screenElement(key: string, node: GraphNode, plan: Plan, options: Screen
     spend.left -= outcome.value.scanned;
     spend.spent += outcome.value.scanned;
     foundCount += outcome.value.matched.value;
+    // the matches of a call the budget stopped are kept: they are found, and the figures that count them are labelled a lower bound
     if (!outcome.value.complete) {
       spend.stoppedIn = outcome.value.stoppedIn ?? '';
       spend.matchesLowerBound = true;
       bump(counts, 'budget-spent');
-      continue;
-    }
-    compared += 1;
+    } else compared += 1;
     for (const match of outcome.value.matches) {
       const { term: _term, ...rest } = match;
       found.push({ ...rest, term: { kind: term.kind, property: term.property, ...(term.identifierKind === undefined ? {} : { identifierKind: term.identifierKind }) } });
@@ -188,7 +196,7 @@ function screenElement(key: string, node: GraphNode, plan: Plan, options: Screen
   const notCompared = [...counts].map(([reason, count]) => ({ reason, count }));
   const entityType = node.ref.entityType;
   found.sort(matchSort);
-  if (compared === 0) {
+  if (compared === 0 && found.length === 0) {
     const budget = (counts.get('budget-spent') ?? 0) > 0;
     return { element: { key, entityType, state: budget ? 'not-reached' : 'skipped', ...(budget ? {} : { skipReason: skipReasonOf(plan, counts) }), notCompared: budget ? notCompared : [], matches: [], matchedCount: 0 }, found: [], foundCount: 0 };
   }
@@ -216,18 +224,22 @@ function elementOf(key: string, resolved: ResolvedReference | undefined, options
 
 const label = (value: number, scope: string, lowerBound = false): Label => ({ quality: lowerBound ? 'lowerBound' : 'exact', value, scope });
 
+/** The matches shown of a screening: up to `cap` in all, in the order of the elements. Applied to the elements a viewer can read, so that what an element they cannot read had never takes room from one they can. */
+export function capMatches<T extends { readonly matches: readonly unknown[] }>(elements: readonly T[], cap: number): T[] {
+  let room = cap;
+  return elements.map((element) => {
+    const matches = element.matches.slice(0, Math.max(0, room));
+    room -= matches.length;
+    return { ...element, matches };
+  });
+}
+
 /** The elements in the order they were screened, with the matches kept up to the run's cap in that order: an element whose matches were dropped is still a possible match, with how many were not shown. */
 function finish(screened: readonly Screened[], options: ScreenListOptions, spend: Spend, complete: boolean): { readonly elements: ScreenedElement[]; readonly coverage: ScreeningCoverage } {
-  let room = options.matchCap;
-  let kept = 0;
-  let totalFound = 0;
-  const elements = screened.map(({ element, found, foundCount }) => {
-    const keep = found.slice(0, Math.max(0, room));
-    room -= keep.length;
-    kept += keep.length;
-    totalFound += foundCount;
-    return { ...element, matches: keep };
-  });
+  // each element keeps up to the cap, so that the run's cap can be applied again over the elements a viewer can still read
+  const elements = screened.map(({ element, found }) => ({ ...element, matches: found.slice(0, options.matchCap) }));
+  const totalFound = elements.reduce((sum, element) => sum + element.matchedCount, 0);
+  const kept = capMatches(elements, options.matchCap).reduce((sum, element) => sum + element.matches.length, 0);
   const count = (state: ScreenedElement['state']): number => elements.filter((element) => element.state === state).length;
   const reasons = new Map<SkipReason, number>();
   for (const element of elements) if (element.skipReason !== undefined) reasons.set(element.skipReason, (reasons.get(element.skipReason) ?? 0) + 1);
@@ -235,8 +247,8 @@ function finish(screened: readonly Screened[], options: ScreenListOptions, spend
   return {
     elements,
     coverage: {
-      screened: label(count('screened'), 'elements', !complete),
-      partlyScreened: label(count('partly-screened'), 'elements', !complete),
+      screened: label(count('screened'), 'elements'),
+      partlyScreened: label(count('partly-screened'), 'elements'),
       matched: label(elements.filter((element) => element.matchedCount > 0).length, 'elements', !exact),
       skipped: label(count('skipped'), 'elements'),
       skippedByReason: Object.fromEntries([...reasons].map(([reason, value]) => [reason, label(value, 'elements')])),

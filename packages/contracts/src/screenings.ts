@@ -5,7 +5,7 @@ import { watchlistSummarySchema } from './watchlists.js';
 export const SCREENING_SKIP_REASONS = ['unavailable', 'masked', 'no-roles', 'nothing-to-compare', 'no-list-for-kind'] as const;
 
 /** What was not compared of an element that was screened in part. */
-export const SCREENING_NOT_COMPARED_REASONS = ['masked', 'empty-or-too-long', 'past-the-first-ten', 'no-list-for-kind', 'budget-spent'] as const;
+export const SCREENING_NOT_COMPARED_REASONS = ['masked', 'empty-or-too-long', 'past-the-first-ten', 'no-list-for-kind', 'budget-spent', 'names-not-mapped', 'identifiers-not-mapped'] as const;
 
 export const SCREENING_ELEMENT_STATES = ['screened', 'partly-screened', 'skipped', 'not-reached'] as const;
 
@@ -58,6 +58,8 @@ export const screeningCoverageSchema = z.strictObject({
   comparisons: z.strictObject({ spent: z.number().int().nonnegative(), budget: z.number().int().nonnegative() }),
   /** False when the comparisons budget or the time of the turn stopped the run. */
   complete: z.boolean(),
+  /** The list being scanned when the comparisons budget stopped the run. */
+  stoppedIn: z.string().min(1).optional(),
 });
 
 /** `GET /v1/investigations/:id/screenings/:screeningId`: one screening as the person who ran it may read it now, with every element checked again against their access and mask. */

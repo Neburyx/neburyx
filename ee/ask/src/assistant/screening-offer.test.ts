@@ -140,6 +140,11 @@ describe('a turn in which the model screens elements', () => {
 
 describe('the line the server writes when screening ran in the turn', () => {
   const script = (model: ReturnType<typeof fakeModel>) => model.respondWithTools([view]).respondWithTools([screen]).respondWithTools([answer]).respond(new AIMessage('Done.'));
+  const modelsOf = { current: undefined as ReturnType<typeof fakeModel> | undefined };
+  const capturing = (model: ReturnType<typeof fakeModel>) => {
+    modelsOf.current = script(model);
+    return modelsOf.current;
+  };
 
   it('adds no line and no ID when the event of the step cannot be stored: the turn ends with the refusal and the ID is dropped', async () => {
     const { store, calls } = watched();
@@ -159,10 +164,14 @@ describe('the line the server writes when screening ran in the turn', () => {
 
   it('adds the fixed line and the ID of the stored screening after its event is stored, and the model is never told either', async () => {
     const { store } = watched();
-    const { outcome, run } = await turn(script, { screening: screenings(store) });
+    const { outcome } = await turn(capturing, { screening: screenings(store) });
     expect(outcome).toMatchObject({ value: { status: 'answered', screening: { line: SCREENING_LINE } } });
     const id = (outcome as { value: { screening: { screeningId: string } } }).value.screening.screeningId;
     expect(store.find(id, { userId: 'p-1', investigationId: 'inv-1', sourceId: SOURCE })).toBeDefined();
-    expect(JSON.stringify(run?.assembled ?? [])).not.toContain(SCREENING_LINE);
+    // every message of every model call of the turn: system prompt, context, and the result of each tool
+    const everySent = JSON.stringify((modelsOf.current?.calls ?? []).flatMap((call) => call.messages.map((message) => message.content)));
+    expect(everySent.length).toBeGreaterThan(0);
+    // the opaque ID is the one thing of a screening the model reads, in the result of its own step (DX3); the line, the lists and every value are never sent
+    for (const hidden of [SCREENING_LINE, 'An invented list', 'list-one', 'The terms agree.', 'c'.repeat(64)]) expect(everySent).not.toContain(hidden);
   });
 });

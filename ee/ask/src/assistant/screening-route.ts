@@ -1,6 +1,6 @@
 import { ExtensionRefusal, MAX_READ_REFS, readViewKeys, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema, type ElementRefs, type ExtensionRequest, type ExtensionRoute, type GraphNode, type ScreeningResponse, type ScreeningRoles } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
-import type { ScreeningRun } from './screen-list.js';
+import { capMatches, type ScreeningRun } from './screen-list.js';
 import type { ScreeningStore } from './screening-store.js';
 
 const SCREENING_URL = '/v1/investigations/:id/screenings/:screeningId';
@@ -22,7 +22,7 @@ const readableNow = (node: GraphNode | undefined, roles: ScreeningRoles | undefi
 
 const gone = (element: Element, reason: 'unavailable' | 'masked'): Element => ({ key: element.key, ...(element.entityType === undefined ? {} : { entityType: element.entityType }), state: 'skipped', skipReason: reason, notCompared: [], matches: [], matchedCount: 0 });
 
-const label = (value: number, scope: string, lowerBound: boolean): ScreenedLabel => ({ quality: lowerBound ? 'lowerBound' : 'exact', value, scope });
+const label = (value: number, scope: string, lowerBound = false): ScreenedLabel => ({ quality: lowerBound ? 'lowerBound' : 'exact', value, scope });
 
 /** An element is read again only when what the response says of it is a finding: screened, in part or whole. A skipped or not reached element says nothing of the element's values. */
 const needsReading = (element: Element): boolean => element.state === 'screened' || element.state === 'partly-screened';
@@ -70,8 +70,8 @@ function coverageOf(stored: ScreeningRun['coverage'], elements: readonly Element
   const complete = stored.complete;
   const matchesBound = stored.matches.quality === 'lowerBound';
   return {
-    screened: label(count('screened'), 'elements', !complete),
-    partlyScreened: label(count('partly-screened'), 'elements', !complete),
+    screened: label(count('screened'), 'elements'),
+    partlyScreened: label(count('partly-screened'), 'elements'),
     matched: label(elements.filter((element) => element.matchedCount > 0).length, 'elements', matchesBound),
     skipped: label(count('skipped'), 'elements', false),
     skippedByReason: Object.fromEntries([...reasons].map(([reason, value]) => [reason, label(value, 'elements', false)])),
@@ -81,6 +81,7 @@ function coverageOf(stored: ScreeningRun['coverage'], elements: readonly Element
     matchesNotShown: label(Math.max(0, total - shown), 'matches', matchesBound),
     comparisons: stored.comparisons,
     complete,
+    ...(stored.stoppedIn === undefined ? {} : { stoppedIn: stored.stoppedIn }),
   };
 }
 
@@ -120,7 +121,8 @@ export function createScreeningRoute(options: ScreeningRouteOptions): ExtensionR
       const run = store.find(screeningId, { userId: request.principalId, investigationId: investigation.id, sourceId: investigation.sourceId });
       if (run === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const mask = screeningQuerySchema.parse(request.query ?? {}).mask === 'true';
-      const elements = await recheck(request, { investigationId: investigation.id, sourceId: investigation.sourceId, mask }, run.elements);
+      // the run's cap is applied here, over the elements still readable: a match of an element this viewer can no longer see takes no room from one they can
+      const elements = capMatches(await recheck(request, { investigationId: investigation.id, sourceId: investigation.sourceId, mask }, run.elements), run.coverage.matchCap);
       return {
         screeningId,
         lists: run.lists.map((list) => ({ listId: list.listId, version: list.version, provenance: list.provenance, sha256: list.sha256, loadedAt: list.loadedAt, entryCount: list.entryCount })),
