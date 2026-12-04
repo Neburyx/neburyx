@@ -62,7 +62,7 @@ export interface SentValue {
 
 /** What a line writes after a text the gate cut to its byte limit, and for a value it left out. The model is told in its instructions that the first means the text is only the start, and the second that no value is shown. */
 export const cutMark = (limit: number): string => `(cut at ${limit} bytes)`;
-export const leftOutMark = (limit: number): string => `(left out: longer than ${limit} bytes)`;
+const leftOutMark = (limit: number): string => `(left out: longer than ${limit} bytes)`;
 
 /** The word a sentence uses to say that a value it states is cut. */
 export const SAYS_CUT = /\b(?:cut|truncated)\b/iu;
