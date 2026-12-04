@@ -153,10 +153,10 @@ describe('the audited chat model', () => {
     expect(sent).toBe(0);
   });
 
-  it('does not discard the answer when the sink fails to write', async () => {
+  it('discards the answer and refuses when the sink fails to write', async () => {
     const sink = { record: () => Promise.reject(new Error('store down')) } as unknown as AuditSink;
     const model = auditChatModel(new FakeListChatModel({ responses: ['hello'] }), hookWith(sink));
-    await expect(model.invoke([new HumanMessage('q')])).resolves.toBeDefined();
+    await expect(model.invoke([new HumanMessage('q')])).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
   });
 });
 

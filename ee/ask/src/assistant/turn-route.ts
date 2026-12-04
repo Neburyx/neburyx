@@ -31,7 +31,8 @@ import {
   type RecordQueue,
 } from '@neburyx/contracts';
 import { withTemplateTools } from './tool-templates.js';
-import { AuditUnavailableError, gateClientOf, type FailureCode } from '@neburyx/ee-ai-runtime';
+import { gateClientOf, type FailureCode } from '@neburyx/ee-ai-runtime';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { meaningAnswerOf } from './meaning.js';
 import { stepsOf } from './steps.js';
 import { selectedKeysOf } from './selection.js';
@@ -310,7 +311,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const refusal = await checkIntentValues({ sourceId: body.sourceId, mask: body.mask === true, signal, intent, written, descriptions: typeDescriptions?.(body.sourceId), readSource: readSourceElements });
       return refusal === undefined ? undefined : answeredAsk(refusal);
     } catch (error) {
-      if (error instanceof AuditUnavailableError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+      if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
       if (request.signal.aborted) throw new Error('the request was cancelled');
       const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
       if (unavailable === undefined) throw error;
@@ -444,7 +445,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       }
       return turn ?? undefined;
     } catch (error) {
-      if (error instanceof AuditUnavailableError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+      if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
       if (request.signal.aborted) throw new Error('the request was cancelled');
       const unavailable = unavailableOf(error) ?? (run.deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
       if (unavailable === undefined) throw error;
@@ -496,7 +497,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       if (looped === undefined) return { status: 'unavailable', kind: 'service', readStarted: true };
       return (await loopAnswer(looped, route, waitingOf(request, body, body.message, startedAt, plan.form), true)) ?? { status: 'unavailable', kind: 'service', readStarted: true };
     } catch (error) {
-      if (error instanceof AuditUnavailableError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+      if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
       if (request.signal.aborted) throw new Error('the request was cancelled');
       const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
       if (unavailable === undefined) throw error;
@@ -574,7 +575,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
         outcome = await router({ sourceId: body.sourceId, investigationId: body.investigationId, message, viewElementKeys: body.viewElementKeys, ...(routed.viewText === undefined ? {} : { viewText: routed.viewText }), actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(context === undefined && summary === undefined ? {} : { context: [context?.text, summary === undefined ? undefined : ATTACHED_SUMMARY_LINE].filter((part) => part !== undefined).join('\n\n') }), accepts: (reply) => reply.route !== 'clarify' || candidatesOfReply(reply, routed, options.folder(), body.sourceId) !== undefined, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, AbortSignal.any([request.signal, deadline]));
       } catch (error) {
         // the model returned a prompt other than the one sent, so nothing of the call is kept
-        if (error instanceof AuditUnavailableError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+        if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
         throw error;
       }
       switch (outcome.status) {
@@ -611,7 +612,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
             try {
               candidates = found === undefined ? undefined : await titledFromView(found, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
             } catch (error) {
-              if (error instanceof AuditUnavailableError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+              if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
               if (request.signal.aborted) throw new Error('the request was cancelled');
               const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
               if (unavailable === undefined) throw error;
@@ -643,7 +644,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
               if (viewed.summary !== undefined) noteTurn({ summary: viewed.summary });
               return viewTurn(viewed);
             } catch (error) {
-              if (error instanceof AuditUnavailableError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+              if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
               // the gate's own refusal of the read, with no partial answer; every other refusal goes on as the gate gave it
               const unavailable = unavailableOf(error);
               if (unavailable === undefined) throw error;

@@ -157,7 +157,9 @@ export const inlineChecks = (): CheckRunner => createInlineCheckRunner();
 
 export interface RigOptions {
   readonly reply?: FixtureReplies[string];
-  readonly sink?: 'fails';
+  readonly sink?: 'fails' | 'times-out';
+  /** The sink stores this many model-call events, then fails every later one; events that are not model calls are stored. */
+  readonly sinkFailsAfter?: number;
   readonly readable?: 'source' | 'investigation' | 'both';
   readonly maxInputTokens?: number;
   readonly maxMessageWords?: number;
@@ -264,7 +266,19 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const elementReads: Rig['elementReads'] = [];
   const sourceReads: Rig['sourceReads'] = [];
   const clock = { now: NOW };
-  const sink: AuditSink = { record: (event) => (options.sink === 'fails' ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) };
+  let modelEvents = 0;
+  const sink: AuditSink = {
+    record: (event) => {
+      if (options.sink === 'fails') return Promise.reject(new Error('down'));
+      if (options.sink === 'times-out') return new Promise<void>((_resolve, reject) => setTimeout(() => reject(new Error('timed out')), 20));
+      if (options.sinkFailsAfter !== undefined && event.detail !== undefined && 'ai' in event.detail) {
+        if (modelEvents >= options.sinkFailsAfter) return Promise.reject(new Error('down'));
+        modelEvents += 1;
+      }
+      events.push(event);
+      return Promise.resolve();
+    },
+  };
   const viaAdapter: AuditEvent[] = [];
   const adapter = createProductAuditAdapter({ sink: { record: (event) => (viaAdapter.push(event), sink.record(event)) } });
   const fixture = createFixtureProvider({ replies: { [replyKey(ROUTER_PROMPT_ID, ROUTER_PROMPT_VERSION)]: options.reply ?? ok('{"route":"view"}'), ...(options.view === undefined ? {} : { [replyKey(VIEW_PROMPT_ID, VIEW_PROMPT_VERSION)]: options.view }), ...(options.overview === undefined ? {} : { [replyKey(OVERVIEW_PROMPT_ID, OVERVIEW_PROMPT_VERSION)]: options.overview }) } });

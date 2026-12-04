@@ -176,9 +176,9 @@ describe('the audited chat model through the library wrapper and the adapter', (
     expect(events).toEqual([]);
   });
 
-  it('does not discard the answer when the sink fails to write', async () => {
+  it('discards the answer and refuses when the sink fails to write', async () => {
     const { hook } = rig(new Error('store down'));
-    await expect(auditChatModel(new FakeListChatModel({ responses: ['hello'] }), hook()).invoke([new HumanMessage('q')])).resolves.toBeDefined();
+    await expect(auditChatModel(new FakeListChatModel({ responses: ['hello'] }), hook()).invoke([new HumanMessage('q')])).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
   });
 
   it('makes one forCall for each call, and a failure given to the hook of one call is not stored on the event of another', async () => {

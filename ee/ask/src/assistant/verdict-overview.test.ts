@@ -185,9 +185,8 @@ describe('a verdict refusal with no overview to show', () => {
     expect(overviewCalls(t)).toHaveLength(0);
   });
 
-  it('still shows the overview, unblocked, when the sink of audit events is failing', async () => {
-    const { answer } = await turn({ sink: 'fails' });
-    expect(overviewOf(answer).sentences).toHaveLength(1);
+  it('refuses the turn with AUDIT_UNAVAILABLE, and shows no overview, when the sink of audit events is failing', async () => {
+    await expect(turn({ sink: 'fails' })).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
   });
 
   it('is the plain refusal when no overview is configured, with the router call only', async () => {

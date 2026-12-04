@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ExtensionLogger, ExtensionRequest } from '@neburyx/contracts';
 import type { ModelAnswer, TokenUsage } from '@neburyx/ee-ai-runtime';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 import type { AssistantSettings } from './settings.js';
 import { AssistantRunGuardError, type AssistantRunStore } from './run-store.js';
 
@@ -49,7 +50,7 @@ type CallStatus = 'answered' | 'refused' | 'failed' | 'cancelled';
 function endOf(answer: ModelAnswer | undefined, error: unknown, aborted: boolean, notARoute: boolean): { readonly status: CallStatus; readonly failureKind?: string } {
   if (aborted) return { status: 'cancelled' };
   if (notARoute) return { status: 'failed', failureKind: 'not-a-route' };
-  if (error !== undefined) return { status: 'failed', failureKind: answer === undefined ? 'unreachable' : 'audit-unavailable' };
+  if (error !== undefined) return { status: 'failed', failureKind: answer === undefined && !isAuditUnavailableError(error) ? 'unreachable' : 'audit-unavailable' };
   if (answer === undefined) return { status: 'failed', failureKind: 'unreachable' };
   if (answer.status === 'ok') return { status: 'answered' };
   if (answer.status === 'refused') return { status: 'refused' };

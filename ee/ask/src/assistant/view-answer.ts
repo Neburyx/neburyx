@@ -1,6 +1,7 @@
 import { ASSISTANT_VIEW_KEYS_MAX, readViewKeys, type AssistantFailureKind, type ElementRefs, type AssistantTurnAnswer, type ExtensionRequest, type SummaryReading, type TypeDescriptions } from '@neburyx/contracts';
 import { type CheckedText, type CheckRunner, type Judged } from '@neburyx-kit/grounded-answers';
-import { AuditUnavailableError, type AuditedModelCall, type FailureCode, type GateClient } from '@neburyx/ee-ai-runtime';
+import { type AuditedModelCall, type FailureCode, type GateClient } from '@neburyx/ee-ai-runtime';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { prepareSummary } from '../case-summary/prepare.js';
 import type { AssembledText } from '../case-summary/assemble.js';
 import { citationsOf, retrievalLine, summaryLine } from '../case-summary/coverage.js';
@@ -357,7 +358,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
         },
       });
     } catch (error) {
-      if (error instanceof AuditUnavailableError) throw error;
+      if (isAuditUnavailableError(error)) throw error;
       // the provider may throw when the deadline aborts it; that is the deadline, not a failure of the service
       const stopped = ended();
       // any other throw, a check that could not run included, leaves no unchecked answer and no word of its cause

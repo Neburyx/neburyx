@@ -1,5 +1,6 @@
 import { ASK_SAVED_PATTERN_INTENT, ExtensionRefusal, SUMMARY_DEFAULTS, readViewKeys, type AskAnswer, type SummaryReading } from '@neburyx/contracts';
-import { AuditUnavailableError, gateClientOf } from '@neburyx/ee-ai-runtime';
+import { gateClientOf } from '@neburyx/ee-ai-runtime';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { SummaryHandled } from '../case-summary/summarizer.js';
 import { canonicalText } from '../questions/canonical.js';
 import { endTitle, nodeTitle } from '../summary/title.js';
@@ -105,7 +106,7 @@ async function readSummary(scope: StepScope, options: StepOptions): Promise<Step
   try {
     outcome = await summarizer.summarize({ actorId: scope.request.principalId, actorRole: role, traceId: scope.request.traceId, policyVersion: scope.request.policyVersion?.(scope.sourceId) ?? 'none', request: { investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, entities: [...entities], edges: [...edges], aggregates: [...aggregates], derived: [...derived] }, reading, maxCalls: budget, ...(options.deadline === undefined ? {} : { deadline: options.deadline }) }, scope.request.signal);
   } catch (error) {
-    if (error instanceof AuditUnavailableError) throw error;
+    if (isAuditUnavailableError(error)) throw error;
     if (error instanceof SummaryHandled) {
       noteSummaryCalls(error.calls);
       if (error.calls > 0) notePropertyValuesSent(assembleText(reading).carriesPropertyValues);

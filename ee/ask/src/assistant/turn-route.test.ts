@@ -138,10 +138,10 @@ describe('an assistant turn: replies that are not a route, and failures', () => 
     expect(fixture.calls).toHaveLength(0);
   });
 
-  it('answers as if the store were up when the audit sink fails, and holds no text in the event it tried to write', async () => {
+  it('refuses with AUDIT_UNAVAILABLE when the audit sink fails, and holds no text in the event it tried to write', async () => {
     const down = await rig({ sink: 'fails', reply: ok('{"route":"refuse","cause":"verdict"}') });
     const up = await rig({ reply: ok('{"route":"refuse","cause":"verdict"}') });
-    expect(await answerOf(down.route.handler(down.request()))).toEqual(await answerOf(up.route.handler(up.request())));
+    await expect(answerOf(down.route.handler(down.request()))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(JSON.stringify(up.events)).not.toMatch(/SENTINEL-MESSAGE|SENTINEL-CLASSIFICATION|SENTINEL-PROMPT/);
   });
 

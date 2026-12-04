@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, ASSISTANT_POINTERS, RELATIONSHIP_COUNT_LABEL, type AskAnswer, type AssistantLimit, type AssistantPointer, type AssistantRead, type SummaryReading, type SummarySentence } from '@neburyx/contracts';
 import { ACCEPTED_TEXT, AuditedModelFailure, createCheckedAnswer, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type AnswerCheck, type ChatCallHook } from '@neburyx/ee-assistant-agent';
 import { removalNoteOf, type CheckRunner, type RejectedSentence } from '@neburyx-kit/grounded-answers';
-import { AuditUnavailableError, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
+import { type AuditedCallContext } from '@neburyx/ee-ai-runtime';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { assembleText, estimateTokens, type AssembledText } from '../case-summary/assemble.js';
 import { judgeCheck, plainSentences } from '../case-summary/judge.js';
 import { OFFERED_LABEL_WORDS, judgeTableRows, refusedLabelNote, rowSentenceOf, withEndsCited } from './table.js';
@@ -494,7 +495,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       // an answer is marked with the call limit only when the limit cut the reading short; one given on the last call with no read wanted is not
       else if (ran.reserveRefused) limited ??= 'calls';
     } catch (error) {
-      if (error instanceof AuditUnavailableError || (error instanceof Error && 'code' in error && error.code === 'AUDIT_UNAVAILABLE')) throw error;
+      if (isAuditUnavailableError(error) || (error instanceof Error && 'code' in error && error.code === 'AUDIT_UNAVAILABLE')) throw error;
       else if (scope.request.signal.aborted) throw new Error('the request was cancelled');
       else if (input.deadline.aborted) return { kind: 'limit', limit: 'time', reads: entries };
       // a model call that fails after an answer stands (the one that only acknowledges it) never takes the answer away

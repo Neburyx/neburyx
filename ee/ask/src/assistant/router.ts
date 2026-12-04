@@ -1,5 +1,6 @@
 import { ASK_SAVED_PATTERN_NOTE, type AskFolder, type AssistantRouterReply } from '@neburyx/contracts';
-import { AuditUnavailableError, type AuditedModelCall, type FailureCode, type ModelAnswer } from '@neburyx/ee-ai-runtime';
+import { type AuditedModelCall, type FailureCode, type ModelAnswer } from '@neburyx/ee-ai-runtime';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { estimateTokens } from '../case-summary/assemble.js';
 import { noteModelAnswer, startModelCall } from './turn-audit.js';
 import { buildAssistantInstructions, type AssistantInstructions } from './instructions.js';
@@ -99,7 +100,7 @@ async function routeOnce(options: RouterOptions, instructions: AssistantInstruct
   } catch (error) {
     record.end({ error, aborted: signal.aborted });
     // an event that cannot be built withholds the answer; any other failure of the call is the service's
-    if (error instanceof AuditUnavailableError) throw error;
+    if (isAuditUnavailableError(error)) throw error;
     return { status: 'failed', code: 'unreachable' };
   }
   noteModelAnswer({ ...(answer.status === 'ok' ? { model: answer.model } : {}), ...(answer.usage === undefined ? {} : { usage: answer.usage }) });

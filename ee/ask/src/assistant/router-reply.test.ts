@@ -125,7 +125,6 @@ describe('a turn whose router writes its reasoning before the route', () => {
   });
 
   it.each([
-    ['fails the audit after the reply arrived', (request: ModelRequest): ModelAnswer => ({ status: 'ok', text: ACCEPTED, usage: { kind: 'unknown' }, model: 'm', prompt: { ...promptRecordOf(request), id: 'another' } })],
     ['is refused with the reply', (request: ModelRequest): ModelAnswer => ({ status: 'refused', usage: { kind: 'unknown' }, prompt: promptRecordOf(request), received: ACCEPTED })],
     ['is cut off with the reply', (request: ModelRequest): ModelAnswer => ({ status: 'failed', code: 'truncated', usage: { kind: 'unknown' }, prompt: promptRecordOf(request), received: ACCEPTED })],
   ])('keeps the route alone when the call %s', async (_name, answerOf) => {
@@ -133,6 +132,15 @@ describe('a turn whose router writes its reasoning before the route', () => {
     Object.assign(t.r.fixture, { complete: async (request: ModelRequest) => answerOf(request) });
     const result = await t.answer();
     expect(t.recorded()[0]).toMatchObject({ replyText: ROUTE });
+    expect(t.everything(result)).not.toContain('SENTINEL-REASONING');
+  });
+
+  it('refuses the turn with AUDIT_UNAVAILABLE and keeps no reply when the call fails the audit after the reply arrived', async () => {
+    const t = await turn(ACCEPTED);
+    Object.assign(t.r.fixture, { complete: async (request: ModelRequest): Promise<ModelAnswer> => ({ status: 'ok', text: ACCEPTED, usage: { kind: 'unknown' }, model: 'm', prompt: { ...promptRecordOf(request), id: 'another' } }) });
+    const result = await t.answer();
+    expect(result).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(t.recorded()[0]).not.toHaveProperty('replyText');
     expect(t.everything(result)).not.toContain('SENTINEL-REASONING');
   });
 });

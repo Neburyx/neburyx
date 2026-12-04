@@ -181,7 +181,7 @@ describe('the records of the other ends of a turn', () => {
     expect(refused.store.runs[0]?.callEnds[0]).toMatchObject({ status: 'refused' });
   });
 
-  it('ends a call that throws as failed (unreachable), and one whose reply fails the audit after it arrived as failed (audit-unavailable) holding the reply, with the response of a turn that records nothing', async () => {
+  it('ends a call that throws as failed (unreachable), and one whose reply fails the audit after it arrived as failed (audit-unavailable) holding no reply, with the response of a turn that records nothing', async () => {
     const thrown = await turnRig();
     Object.assign(thrown.r.fixture, { complete: async () => Promise.reject(new Error('the connection broke')) });
     const withoutStore = await rig();
@@ -200,7 +200,8 @@ describe('the records of the other ends of a turn', () => {
     expect(recorded).toBeInstanceOf(ExtensionRefusal);
     expect((recorded as ExtensionRefusal).code).toBe((plain as ExtensionRefusal).code);
     expect(mismatched.store.runs[0]).toMatchObject({ outcome: 'failed' });
-    expect(mismatched.store.runs[0]?.callEnds[0]).toMatchObject({ status: 'failed', failureKind: 'audit-unavailable', replyText: 'OTHER-REPLY' });
+    expect(mismatched.store.runs[0]?.callEnds[0]).toMatchObject({ status: 'failed', failureKind: 'audit-unavailable' });
+    expect(mismatched.store.runs[0]?.callEnds[0]).not.toHaveProperty('replyText');
   });
 
   it('ends a pending call, and the run, as cancelled when the request is aborted', async () => {
