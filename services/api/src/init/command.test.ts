@@ -64,7 +64,9 @@ describe('neburyx init', () => {
     const seen: { seams?: SourceGateOptions['seams'] } = {};
     const { code } = await run(BASE, SCHEMA_BEHAVIOUR, ENV, seen);
     expect(code).toBe(0);
-    expect(seen.seams?.readAudit).toBeUndefined();
+    // the named writer of the exception: the one that keeps no event
+    expect(seen.seams?.readAudit).toBe(seen.seams?.audit);
+    await expect(seen.seams?.readAudit.record({ actorId: 'u', actorRole: 'investigator', action: 'source.schema_indexes', result: 'success', traceId: 't' })).resolves.toBeUndefined();
     await expect(seen.seams?.audit.record({ actorId: 'u', actorRole: 'investigator', action: 'source.schema_indexes', result: 'success', traceId: 't' })).resolves.toBeUndefined();
   });
 

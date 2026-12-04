@@ -70,7 +70,7 @@ describe('reading the schema of a source for a draft', () => {
     const defaults = communitySeams();
     const parts = testSourceGate(bareMapping(CONNECTION), {
       executor,
-      seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => { events.push(event); return Promise.resolve(); } } },
+      seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => { events.push(event); return Promise.resolve(); } }, readAudit: { record: (event) => { events.push(event); return Promise.resolve(); } } },
       observer: { stage: (stage, outcome) => void stages.push(`${stage}:${outcome}`) },
     });
     await readSchema(parts.system, CONNECTION.sourceId, 'tr-init');

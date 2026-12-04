@@ -81,7 +81,8 @@ export async function startSearchApp(options: SearchAppOptions = {}) {
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   const lines: string[] = [];
-  const seams = { policy: options.policy ?? defaults.policy, coordinator: options.coordinator ?? defaults.coordinator, audit: options.audit ?? { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) }, ...(options.readAudit === undefined ? {} : { readAudit: options.readAudit }) };
+  const audit = options.audit ?? { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) };
+  const seams = { policy: options.policy ?? defaults.policy, coordinator: options.coordinator ?? defaults.coordinator, audit, readAudit: options.readAudit ?? audit };
   const parts = testSourceGate(mapping, {
     executor,
     seams,

@@ -28,7 +28,7 @@ function rig(answer: (call: ExecuteCall) => ExecuteOutcome, mapping = mappingWit
   if (source === undefined) throw new Error('the mapping has no source');
   const executor = new TestExecutor(withOnlineIndexes(source, (call) => Promise.resolve(answer(call))));
   const defaults = communitySeams();
-  const seams = { policy: defaults.policy, audit: defaults.audit, coordinator: busy ? { acquireRead: () => Promise.resolve({ status: 'busy' as const }) } : defaults.coordinator };
+  const seams = { policy: defaults.policy, audit: defaults.audit, readAudit: defaults.readAudit, coordinator: busy ? { acquireRead: () => Promise.resolve({ status: 'busy' as const }) } : defaults.coordinator };
   const parts = testSourceGate(mapping, { executor, seams });
   const read = (params: unknown = PARAMS) => parts.gate.run(gateRequest({ sourceId: 'demo', templateId, params, limit: 1, indexes: { sourceId: source.id, entries: onlineIndexesOf(source).map((row) => ({ ...row })) } }));
   return { read, executor, source };

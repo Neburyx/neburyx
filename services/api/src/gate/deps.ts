@@ -7,7 +7,7 @@ import type { FileQueryDeps } from './file-query.js';
 import type { Budgets, Clock, GateContext, GateLogger, GateObserver, Item, SourceAllowlist, TemplateCatalog } from './types.js';
 
 export interface GateDeps {
-  readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'>;
+  readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'>;
   readonly catalog: TemplateCatalog;
   readonly executor: ReadExecutor;
   readonly budgetsFor: (sourceId: string) => Budgets;

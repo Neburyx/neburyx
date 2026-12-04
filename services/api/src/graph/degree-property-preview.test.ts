@@ -45,7 +45,7 @@ async function previewOf(row: Record<string, unknown>, degree: unknown = widgetD
   if (source === undefined) throw new Error('the mapping has no source');
   const captured: Captured = { logs: [], events: [] };
   const defaults = communitySeams();
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'> = { policy: deny ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => (captured.events.push(event), Promise.resolve()) } };
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = { policy: deny ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => (captured.events.push(event), Promise.resolve()) }, readAudit: { record: (event) => (captured.events.push(event), Promise.resolve()) } };
   const executor = new TestExecutor(withOnlineIndexes(source, (): Promise<ExecuteOutcome> => Promise.resolve({ status: 'rows', rows: [row] })));
   const parts = testSourceGate(mapping, { executor, seams });
   const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => captured.logs.push(String(line)) }), store: memoryAppStore(), mapping, gate: parts.gate, seams });

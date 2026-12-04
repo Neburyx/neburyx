@@ -62,10 +62,11 @@ async function started(options: Options = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(options.indexes?.(online) ?? online), answer));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'> = {
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
     policy: options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy,
     coordinator: defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
+    readAudit: { record: (event) => (events.push(event), Promise.resolve()) },
   };
   const parts = testSourceGate(mapping, { executor, seams });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams });
@@ -234,7 +235,7 @@ describe('POST /v1/graph/preview-expansion', () => {
     if (source === undefined) throw new Error('no source');
     const executor = new TestExecutor(withOnlineIndexes(source, () => Promise.resolve(rowOf(1, 1, 1))));
     const defaults = communitySeams();
-    const seams = { policy: defaults.policy, audit: defaults.audit, coordinator: { acquireRead: () => Promise.resolve({ status: 'busy' as const }) } };
+    const seams = { policy: defaults.policy, audit: defaults.audit, readAudit: defaults.readAudit, coordinator: { acquireRead: () => Promise.resolve({ status: 'busy' as const }) } };
     const parts = testSourceGate(mapping, { executor, seams });
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams });
     const response = await post(app, widget);

@@ -9,7 +9,7 @@ export function testSourceGate(mapping: MappingModel, overrides: Partial<Omit<As
   const defaults = communitySeams();
   const parts = assembleGate({
     mapping,
-    seams: overrides.seams ?? { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit },
+    seams: overrides.seams ?? { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit },
     executor,
     logger: overrides.logger ?? { warn: (fields, message) => void logs.push({ fields, message }) },
     clock: overrides.clock ?? (() => 1_000_000),

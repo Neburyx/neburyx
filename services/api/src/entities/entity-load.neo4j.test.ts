@@ -235,7 +235,7 @@ function sharedLabelGate(target: PackServer) {
   const defaults = communitySeams();
   const { gate } = assembleGate({
     mapping,
-    seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit },
+    seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit },
     executor,
     logger: { warn: () => undefined },
     catalog: createTemplateCatalog({ templates: [entityLoadTemplate, schemaIndexesTemplate, degreePreviewBoundedTemplate] }),

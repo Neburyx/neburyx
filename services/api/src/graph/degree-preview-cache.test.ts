@@ -87,7 +87,7 @@ describe('the degree preview cache in the endpoint', () => {
     );
     const events: AuditEvent[] = [];
     const defaults = communitySeams();
-    const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'> = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => (events.push(event), Promise.resolve()) } };
+    const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event) => (events.push(event), Promise.resolve()) } };
     const parts = testSourceGate(loneMapping, { executor, seams });
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: loneMapping, gate: parts.gate, seams, degreeVerdicts: record });
     const request = { sourceId: 'alpha', ref: { entityType: 'order_line', stableId: 'L-1' } };

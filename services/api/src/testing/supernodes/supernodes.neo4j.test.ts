@@ -153,7 +153,7 @@ const LEAVES = 'MATCH (h:BenchHub {hubId: $hub}) UNWIND range(1, $count) AS i CR
 const extraGates: SourceGate[] = [];
 function gateWith(overrides: Record<string, unknown>): SourceGate {
   const defaults = communitySeams();
-  const parts = createSourceGate({ mapping: { sources: [sourceFor(rig.server, overrides)] }, env: envFor(rig.server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  const parts = createSourceGate({ mapping: { sources: [sourceFor(rig.server, overrides)] }, env: envFor(rig.server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
   extraGates.push(parts);
   return parts;
 }

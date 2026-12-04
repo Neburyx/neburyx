@@ -48,7 +48,7 @@ const step = (stableId: string) => ({ entityType: 'step', stableId });
 async function runAt(timeoutMs: number): Promise<{ answer: string; ms: number; warmedUp: string }> {
   const defaults = communitySeams();
   const mapping = { sources: [sourceFor(server, { entities, relationships, budgets: { timeout_ms: timeoutMs } })] };
-  const parts = createSourceGate({ mapping, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  const parts = createSourceGate({ mapping, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
   opened.push(parts);
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate });
   const ask = (to: string, maxHops: number) => app.inject({ method: 'POST', url: '/v1/graph/paths', payload: { sourceId: 'graph', from: step('start'), to: step(to), relTypes: ['NEXT'], maxHops, limit: 25, continue: true } });

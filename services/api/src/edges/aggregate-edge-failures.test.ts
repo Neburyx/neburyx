@@ -28,7 +28,7 @@ function rig(answer: (call: ExecuteCall) => ExecuteOutcome, wrap?: (inner: Coord
   const breaker = withBreaker(createReadSlots(), { clock: clock.now });
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), (call) => Promise.resolve(answer(call))));
   const defaults = communitySeams();
-  const parts = testSourceGate(mapping, { executor, clock: clock.now, seams: { policy: defaults.policy, audit: defaults.audit, coordinator: wrap === undefined ? breaker : wrap(breaker) } });
+  const parts = testSourceGate(mapping, { executor, clock: clock.now, seams: { policy: defaults.policy, audit: defaults.audit, readAudit: defaults.readAudit, coordinator: wrap === undefined ? breaker : wrap(breaker) } });
   const reader = createEdgeReader({ gate: parts.gate, mapping, access: communityAccess(mapping) });
   const read = () => reader.read({ traceId: 'tr-aggregate', principal: LOCAL_PRINCIPAL, ref: REF, mask: false });
   return { read, executor, clock };

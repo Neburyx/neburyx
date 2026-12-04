@@ -45,7 +45,7 @@ beforeAll(async () => {
   for (const id of ['one1', 'one2', 'one3', 'one4']) await runAdmin(server, link('one0', id));
   await runAdmin(server, 'CALL db.awaitIndexes(300)');
   const defaults = communitySeams();
-  const open = (budgets: Record<string, number>): SourceGate => createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships, budgets })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  const open = (budgets: Record<string, number>): SourceGate => createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships, budgets })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
   parts = open({});
   small = open(SMALL_CAP);
   mappings = { parts: { sources: [sourceFor(server, { entities, relationships })] }, small: { sources: [sourceFor(server, { entities, relationships, budgets: SMALL_CAP })] } };

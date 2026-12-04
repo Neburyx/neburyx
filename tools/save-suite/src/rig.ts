@@ -292,7 +292,7 @@ async function build(options: BuildOptions): Promise<Running> {
       const calls: ExecuteCall[] = [];
       executor = { calls, execute: (call) => (calls.push(call), inner.execute(call)) };
       const defaults = communitySeams();
-      gate = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger: { warn: () => undefined } }).gate;
+      gate = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger: { warn: () => undefined } }).gate;
     }
     executors.push(executor);
     // the application closes the store it is given; a restart opens the next application over the same store, so the suite closes it itself

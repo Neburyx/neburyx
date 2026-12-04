@@ -33,7 +33,7 @@ function rig(behaviour: Parameters<typeof fakeDrivers>[0]) {
   const logger = { warn: (fields: object) => void logs.push(fields) };
   const executor = createNeo4jExecutor({ sources: mapping.sources, env: ENV, logger, createDriver: fake.factory });
   const recording = auditing();
-  const { gate } = assembleGate({ mapping, seams: { ...communitySeams(), audit: recording.seams.audit }, executor, logger, catalog: createTemplateCatalog({ templates: [read] }) });
+  const { gate } = assembleGate({ mapping, seams: { ...communitySeams(), audit: recording.seams.audit, readAudit: recording.seams.readAudit }, executor, logger, catalog: createTemplateCatalog({ templates: [read] }) });
   return { gate, logs, events: recording.events, executor };
 }
 

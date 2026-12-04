@@ -78,7 +78,7 @@ beforeAll(async () => {
     logger: { warn: (fields: object) => void logged.push({ ...fields }) },
   });
   const catalog = createTemplateCatalog({ templates: Object.entries(STATEMENTS).map(([id, cypher]) => templateOf(id, cypher)) });
-  system = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger: { warn: () => undefined }, catalog }).system;
+  system = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger: { warn: () => undefined }, catalog }).system;
 }, 900_000);
 
 afterAll(async () => {

@@ -63,7 +63,7 @@ async function listening() {
   const held = heldExecutor();
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) } };
+  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) } };
   const parts = testSourceGate(mapping, { executor: held.executor, seams });
   const lines: string[] = [];
   const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void lines.push(line) }), store: memoryAppStore(), mapping, gate: parts.gate, seams });

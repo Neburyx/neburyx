@@ -35,7 +35,7 @@ function rig(behaviour: FakeBehaviour, env: Record<string, string | undefined> =
   const logger = { warn: (fields: object, message: string) => void logs.push({ fields: { ...fields }, message }) };
   const executor = createNeo4jExecutor({ sources: mapping.sources, env, logger, createDriver: fake.factory });
   const defaults = communitySeams();
-  const parts = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, ...seams }, executor, logger });
+  const parts = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit, ...seams }, executor, logger });
   const tester = createSourceTester({ gate: parts.gate, mapping, store: memoryAppStore(), clock: () => Date.UTC(2026, 10, 2, 10, 0, 0) });
   return { tester, fake, logs, executor, gate: parts.gate };
 }

@@ -25,7 +25,7 @@ export function mappingOf(...sources: Json[]): MappingModel {
   return parseMapping(fileOf(...sources), 'neburyx.yaml');
 }
 
-export function auditing(): { readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'>; readonly events: AuditEvent[]; readonly asked: number[] } {
+export function auditing(): { readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'>; readonly events: AuditEvent[]; readonly asked: number[] } {
   const events: AuditEvent[] = [];
   const asked: number[] = [];
   const defaults = communitySeams();
@@ -36,6 +36,7 @@ export function auditing(): { readonly seams: Pick<Seams, 'policy' | 'coordinato
       policy: { authorizeSource: (request) => (asked.push(1), defaults.policy.authorizeSource(request)) },
       coordinator: defaults.coordinator,
       audit: { record: (event) => (events.push(event), Promise.resolve()) },
+    readAudit: { record: (event) => (events.push(event), Promise.resolve()) },
     },
   };
 }

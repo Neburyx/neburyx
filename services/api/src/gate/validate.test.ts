@@ -16,7 +16,7 @@ describe('a ref from another source', () => {
     const events: AuditEvent[] = [];
     let asked = 0;
     const policy: PolicyProvider = { authorizeSource: () => (asked++, Promise.resolve({ allowed: true })) };
-    const { gate, executor } = harness({ seams: { policy, audit: { record: (event) => Promise.resolve(void events.push(event)) } } });
+    const { gate, executor } = harness({ seams: { policy, audit: { record: (event) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event) => Promise.resolve(void events.push(event)) } } });
     const request = gateRequest({ params: { key: 'k1', ref: { sourceId: SOURCE_B, entityType: 'item', stableId: '1' } } });
     expect(await failureOf(gate.run(request))).toMatchObject({ code: 'SOURCE_MISMATCH' });
     expect(asked).toBe(0);

@@ -32,7 +32,7 @@ async function started(stopRules: 0 | 1 | 2) {
   if (only === undefined) throw new Error('no source');
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(only)), (call): Promise<ExecuteOutcome> => Promise.resolve({ status: 'rows', rows: call.templateId === 'pattern-count' ? [{ matches: 1, bounded: false, stopListed: false, supernodes: 0 }] : [noMatchRow(SENTINEL_ANCHOR)] })));
   const defaults = communitySeams();
-  const parts = testSourceGate(full, { executor, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit } });
+  const parts = testSourceGate(full, { executor, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit } });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: full, gate: parts.gate, seams: defaults, catalog: parts.catalog, limiter: { admit: () => undefined, inspect: () => new Map(), close: () => undefined } });
   return { app, executor };
 }

@@ -38,7 +38,7 @@ const DOC = { kind: 'evidence' as const, relationshipType: 'MADE_FROM', from: 'w
 function rig(count = 3) {
   const audit: AuditEvent[] = [];
   const executor = new TestExecutor((call) => Promise.resolve(facetRowOf(call, count)));
-  const parts = harness({ catalog, executor, modelFor: () => model, allowlistFor: () => allowlist, seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) } } });
+  const parts = harness({ catalog, executor, modelFor: () => model, allowlistFor: () => allowlist, seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) }, readAudit: { record: (event) => Promise.resolve(void audit.push(event)) } } });
   return { ...parts, audit, executor };
 }
 

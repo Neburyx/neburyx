@@ -69,7 +69,7 @@ async function started(refused: readonly string[] = ['secret'], options: { reado
       return refused.includes(sourceId) ? { allowed: false, reason: 'not permitted' } : { allowed: true };
     },
   };
-  const seams: Seams = { ...communitySeams(), policy, audit: { record: async (event) => void events.push(event) } };
+  const seams: Seams = { ...communitySeams(), policy, audit: { record: async (event) => void events.push(event) }, readAudit: { record: async (event) => void events.push(event) } };
   const store = options.store ?? memoryAppStore();
   const executor = new TestExecutor(withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), () => Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1' })))));
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { executor, seams }).gate });

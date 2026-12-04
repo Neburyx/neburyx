@@ -45,7 +45,7 @@ beforeAll(async () => {
   await runAdmin(server, "MATCH (h:XHub {hubId: 'big'}) UNWIND range(1, 10000) AS i MATCH (l:XLeaf {leafId: 'b' + toString(i)}) CREATE (h)-[:NOTED {seenAt: datetime('2026-02-01T00:00:00Z')}]->(l)");
   await runAdmin(server, 'CALL db.awaitIndexes(300)');
   const defaults = communitySeams();
-  parts = createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  parts = createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
 }, 900_000);
 
 afterAll(async () => {

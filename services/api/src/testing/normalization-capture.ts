@@ -145,7 +145,7 @@ export async function startPackServers(): Promise<PackServer[]> {
     };
     const { gate, system } = assembleGate({
       mapping: gateMapping,
-      seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit },
+      seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit },
       executor: recording,
       logger: { warn: () => undefined },
       catalog: createTemplateCatalog({ templates: [...CAPTURE_TEMPLATES, entityLoadTemplate, expandNeighborsTemplate, relatedContextTemplate, schemaIndexesTemplate] }),

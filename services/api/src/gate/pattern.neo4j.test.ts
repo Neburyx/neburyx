@@ -55,7 +55,7 @@ beforeAll(async () => {
   await runAdmin(server, "MATCH (m:PMaker {makerId: 'pgd'}) UNWIND ['x', 'y'] AS tag CREATE (m)-[:HAS {hasId: 'h' + tag}]->(:PDup {dupId: 'same'})");
   await runAdmin(server, 'CALL db.awaitIndexes(300)');
   const defaults = communitySeams();
-  const open = (budgets: Record<string, number>): SourceGate => createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships, derived, budgets })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  const open = (budgets: Record<string, number>): SourceGate => createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships, derived, budgets })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
   parts = open({});
   small = open(SMALL_CAP);
 }, 300_000);

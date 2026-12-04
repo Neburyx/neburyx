@@ -56,7 +56,7 @@ beforeAll(async () => {
   for (const to of ['hp1', 'hp2', 'hp3', 'hp4']) for (const twice of [1, 2]) await runAdmin(server, `MATCH (x:FMaker {makerId: 'hp'}), (y:FMaker {makerId: '${to}'}) CREATE (x)-[:LINKS {linkId: 'hp-${to}-${twice}', lane: '${to === 'hp1' ? 'web' : 'mail'}', seenAt: datetime('2026-01-10T00:00:00Z')}]->(y)`);
   await runAdmin(server, 'CALL db.awaitIndexes(300)');
   const defaults = communitySeams();
-  const open = (budgets: Record<string, number>): SourceGate => createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships, derived: [], budgets })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  const open = (budgets: Record<string, number>): SourceGate => createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships, derived: [], budgets })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
   parts = open({});
   small = open(SMALL_CAP);
 }, 300_000);

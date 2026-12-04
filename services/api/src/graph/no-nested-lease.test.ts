@@ -77,7 +77,7 @@ describe('with one user slot and one source slot and the real slots', () => {
     const defaults = communitySeams();
     const requests: ReadAccessRequest[] = [];
     const coordinator = { acquireRead: (request: ReadAccessRequest) => (requests.push(request), defaults.coordinator.acquireRead(request)) };
-    const seams = { policy: defaults.policy, coordinator, audit: defaults.audit };
+    const seams = { policy: defaults.policy, coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
     const parts = testSourceGate(mapping, { executor, seams });
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, indexes: parts.indexes });
     const entity = await app.inject({ method: 'GET', url: '/v1/entities/demo/hub/H-1' });

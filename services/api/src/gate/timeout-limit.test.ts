@@ -52,7 +52,7 @@ describe('the limit a QUERY_TIMEOUT names, with a fake executor', () => {
     const { gate, executor } = harness({
       clock: clock.now,
       budgetsFor: () => budgets,
-      seams: { coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) } },
+      seams: { coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event) => Promise.resolve(void events.push(event)) } },
     });
     expect(await limitOf(gate.run(gateRequest()))).toBe(REQUEST_MS);
     expect(executor.calls).toEqual([]);
@@ -101,7 +101,7 @@ describe('the limit a QUERY_TIMEOUT names, with the real executor over a fake so
   const gateOver = (behaviour: Parameters<typeof rig>[0], coordinator: Coordinator) => {
     const { executor } = rig(behaviour, mapping.sources);
     const seams = communitySeams();
-    return assembleGate({ mapping, seams: { policy: seams.policy, coordinator, audit: seams.audit }, executor, logger: { warn: () => undefined }, clock: () => Date.now(), catalog: testCatalog() }).gate;
+    return assembleGate({ mapping, seams: { policy: seams.policy, coordinator, audit: seams.audit, readAudit: seams.readAudit }, executor, logger: { warn: () => undefined }, clock: () => Date.now(), catalog: testCatalog() }).gate;
   };
   const request = () => gateRequest({ sourceId: 'alpha' });
 
@@ -157,7 +157,7 @@ describe('an abort and a timeout in a fixed order, with the real executor over a
     };
     const { gate } = assembleGate({
       mapping,
-      seams: { policy: seams.policy, coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) } },
+      seams: { policy: seams.policy, coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event) => Promise.resolve(void events.push(event)) } },
       executor,
       logger: { warn: () => undefined },
       clock: () => Date.now(),

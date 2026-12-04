@@ -55,7 +55,7 @@ async function started() {
   };
   const executor = new TestExecutor(withOnlineIndexes(source ?? (() => { throw new Error('no source'); })(), answer));
   const defaults = communitySeams();
-  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) } };
+  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) } };
   const parts = testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS });
   const store = memoryAppStore();
   await store.syncSources(mapping.sources);

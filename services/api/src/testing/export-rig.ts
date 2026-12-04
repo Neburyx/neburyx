@@ -174,7 +174,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     audit: options.auditMember ?? (options.directAudit === true ? stored : queued.audit),
     privilegedAudit: stored,
     // a test that builds its own audit member keeps the reads on it too
-    ...(options.auditMember === undefined ? { readAudit: stored } : {}),
+    readAudit: options.auditMember ?? stored,
   };
   const forbidExport = (items: readonly Record<string, unknown>[], context: Parameters<typeof redactItems>[1]) =>
     redactItems(

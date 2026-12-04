@@ -70,3 +70,12 @@ describe('the Community Ask classifier', () => {
     expect(await communityAskClassifier.classify({ sourceId: 'demo', question: 'anything', actorId: 'a', actorRole: 'investigator', traceId: 't' }, new AbortController().signal)).toEqual({ ok: false, cause: 'unavailable' });
   });
 });
+
+describe('the seams of a gate', () => {
+  it('require the durable writer of reads: a seam without one does not type-check, so no read can fall back to a queued sink', () => {
+    const { policy, coordinator, audit } = communitySeams();
+    // @ts-expect-error readAudit is required
+    const missing: import('./seams.js').Seams = { policy, coordinator, audit };
+    expect(missing.readAudit).toBeUndefined();
+  });
+});

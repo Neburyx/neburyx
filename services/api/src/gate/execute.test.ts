@@ -42,7 +42,7 @@ describe('a request whose deadline has passed before execute', () => {
     };
     const { gate, executor } = harness({
       clock: clock.now,
-      seams: { coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) } },
+      seams: { coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event) => Promise.resolve(void events.push(event)) } },
     });
     await expect(gate.run(gateRequest())).rejects.toMatchObject({ code: 'QUERY_TIMEOUT' });
     expect(executor.calls).toEqual([]);

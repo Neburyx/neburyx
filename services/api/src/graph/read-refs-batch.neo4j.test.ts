@@ -71,7 +71,7 @@ beforeAll(async () => {
   const defaults = communitySeams();
   const executor = createNeo4jExecutor({ sources: mapping.sources, env: envFor(server), logger: { warn: () => undefined } });
   const recording: Neo4jExecutor = { ...executor, execute: (call) => (statements.push(call.templateId), executor.execute(call)) };
-  const assembled = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor: recording, logger: { warn: () => undefined }, referenceKeys: TEST_REFERENCE_KEYS });
+  const assembled = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor: recording, logger: { warn: () => undefined }, referenceKeys: TEST_REFERENCE_KEYS });
   rig = { gate: assembled.gate, close: () => executor.close() };
 }, 600_000);
 

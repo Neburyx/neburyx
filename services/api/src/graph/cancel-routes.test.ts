@@ -93,7 +93,7 @@ async function listening(extension: ProfileExtension = SUMMARY_EXTENSION) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), respond));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) } };
+  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) } };
   const parts = testSourceGate(mapping, { executor, seams });
   const lines: string[] = [];
   const app = await buildApp({ webRoot, logger: createLogger({ write: (line: string) => void lines.push(line) }), store: memoryAppStore(), mapping, gate: parts.gate, seams: { ...seams, caseSummarizer: SUMMARIZER }, extension, previewOn: true });

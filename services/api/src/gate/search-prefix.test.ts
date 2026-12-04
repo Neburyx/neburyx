@@ -54,7 +54,7 @@ function rig(overrides: Parameters<typeof harness>[0] = {}) {
     executor,
     modelFor: () => model,
     allowlistFor: () => allowlist,
-    seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) } },
+    seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) }, readAudit: { record: (event) => Promise.resolve(void audit.push(event)) } },
     ...overrides,
   });
   return { ...parts, audit };

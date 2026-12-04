@@ -198,7 +198,7 @@ describe('the ping of a source whose start-up check was refused, over the real e
     const fake = fakeDrivers({ beginError: neo4jError('Neo.ClientError.Security.AuthenticationRateLimit') });
     const executor = createNeo4jExecutor({ sources: mapping.sources, env: { DEMO_USER: 'u', DEMO_PASSWORD: 'p' }, logger: { warn: () => undefined }, createDriver: fake.factory });
     const defaults = communitySeams();
-    const parts = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger: { warn: () => undefined } });
+    const parts = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger: { warn: () => undefined } });
     const results = await createStartupChecker({ system: parts.system, mapping, store: memoryAppStore(), logger: { info: () => undefined, warn: () => undefined } }).run();
     expect(results[0]).toMatchObject({ outcome: 'fail', answered: false });
     fake.behaviour = { rows: [SERVER_ROW] };
@@ -212,7 +212,7 @@ describe('the ping of a source whose start-up check was refused, over the real e
     const fake = fakeDrivers({ beginError: neo4jError('Neo.ClientError.Security.AuthenticationRateLimit') });
     const executor = createNeo4jExecutor({ sources: mapping.sources, env: { DEMO_USER: 'u', DEMO_PASSWORD: 'p' }, logger: { warn: () => undefined }, createDriver: fake.factory });
     const defaults = communitySeams();
-    const parts = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger: { warn: () => undefined } });
+    const parts = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger: { warn: () => undefined } });
     const ping = createScheduledPing({ system: parts.system, mapping, cache: createReachabilityCache(['alpha']) });
     for (let tick = 0; tick < 3; tick += 1) expect((await ping.run())[0]).toMatchObject({ skipped: false, current: 'unreachable', failure: 'authentication' });
     fake.behaviour = { rows: [SERVER_ROW] };

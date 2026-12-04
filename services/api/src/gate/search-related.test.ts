@@ -31,7 +31,7 @@ const ONLINE = { sourceId: source.id, entries: onlineIndexesOf(source).map((row)
 function rig() {
   const audit: AuditEvent[] = [];
   const executor = new TestExecutor(() => Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1', batchRef: 'BT-1' }, '4:s:1'))));
-  const parts = harness({ catalog, executor, modelFor: () => model, allowlistFor: () => allowlist, seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) } } });
+  const parts = harness({ catalog, executor, modelFor: () => model, allowlistFor: () => allowlist, seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) }, readAudit: { record: (event) => Promise.resolve(void audit.push(event)) } } });
   return { ...parts, audit };
 }
 

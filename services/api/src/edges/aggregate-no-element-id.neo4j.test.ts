@@ -31,7 +31,7 @@ beforeAll(async () => {
   await runAdmin(server, "MATCH (w:AWidget {widgetId: 'W-1'}), (g:AGadget {gadgetId: 'GD-1'}) UNWIND range(1, 30) AS i CREATE (w)-[:PAID {seenAt: datetime('2026-01-01T00:00:00Z') + duration({minutes: i}), remark: 'r' + toString(i), recordId: 'REC-' + toString(i)}]->(g)");
   await runAdmin(server, 'CALL db.awaitIndexes(120)');
   const defaults = communitySeams();
-  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit };
+  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
   const mapping = { sources: [sourceFor(server, { entities, relationships })] };
   parts = createSourceGate({ mapping, env: envFor(server), seams, logger: { warn: () => undefined } });
   app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams });

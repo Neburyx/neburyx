@@ -35,13 +35,19 @@ const mapping = parseMapping(
 
 const ACCOUNT = plainNode(['Widget'], { widgetId: 'AC-1', status: 'open', ownerName: 'Ana Silva' });
 
-function recordingSeams(): { readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'>; readonly events: AuditEvent[] } {
+function recordingSeams(): { readonly seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'>; readonly events: AuditEvent[] } {
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   return { events, seams: {
       policy: defaults.policy,
       coordinator: defaults.coordinator,
       audit: {
+        record: (event) => {
+          events.push(event);
+          return Promise.resolve();
+        },
+      },
+    readAudit: {
         record: (event) => {
           events.push(event);
           return Promise.resolve();

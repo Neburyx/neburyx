@@ -60,6 +60,12 @@ async function started(options: Options = {}) {
           return Promise.resolve();
         },
       },
+    readAudit: {
+        record: (event) => {
+          events.push(event);
+          return Promise.resolve();
+        },
+      },
     },
   });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate });

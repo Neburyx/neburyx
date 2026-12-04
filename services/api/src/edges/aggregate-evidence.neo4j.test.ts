@@ -37,7 +37,7 @@ beforeAll(async () => {
   await runAdmin(server, "MATCH (w:Widget {widgetId: 'W-1'}), (g:Gadget {gadgetId: 'GD-1'}) CREATE (w)-[:PARTLY {linkId: 'L-1', n: 1}]->(g), (w)-[:PARTLY {n: 2, seenAt: datetime('2026-03-01T00:00:00Z')}]->(g), (w)-[:PARTLY {linkId: '', n: 3, seenAt: datetime('2026-02-01T00:00:00Z')}]->(g)");
   await runAdmin(server, 'CALL db.awaitIndexes(120)');
   const defaults = communitySeams();
-  parts = createSourceGate({ mapping: { sources: [source()] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  parts = createSourceGate({ mapping: { sources: [source()] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
 }, 900_000);
 
 afterAll(async () => {

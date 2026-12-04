@@ -37,7 +37,7 @@ async function started(busyAt?: number) {
   const executor = new TestExecutor(withOnlineIndexes(source, () => Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1' })))));
   const counted = counting(busyAt);
   const defaults = communitySeams();
-  const seams = { policy: defaults.policy, coordinator: counted.coordinator, audit: defaults.audit };
+  const seams = { policy: defaults.policy, coordinator: counted.coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
   const parts = testSourceGate(mapping, { executor, seams });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams });
   return { app, executor, admissions: counted.admissions };

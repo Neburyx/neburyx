@@ -161,7 +161,7 @@ describe('serve while a ping is stuck', () => {
       openSourceGate: (gateOptions: SourceGateOptions): SourceGate => {
         const executor = createNeo4jExecutor({ sources: gateOptions.mapping.sources, env: { DEMO_USER: 'u', DEMO_PASSWORD: 'p' }, logger: gateOptions.logger, createDriver: fake.factory });
         const defaults = communitySeams();
-        const parts = assembleGate({ mapping: gateOptions.mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger: gateOptions.logger });
+        const parts = assembleGate({ mapping: gateOptions.mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger: gateOptions.logger });
         return { ...parts, close: () => executor.close() };
       },
     };

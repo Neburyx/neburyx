@@ -25,7 +25,7 @@ function rig() {
     catalog: testCatalog([searching, unrelated]),
     modelFor: () => model,
     executor: new TestExecutor((call) => Promise.resolve(rowsOf(call.rowLimit - 1))),
-    seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) } },
+    seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) }, readAudit: { record: (event) => Promise.resolve(void audit.push(event)) } },
   });
   return { ...parts, audit };
 }

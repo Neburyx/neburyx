@@ -56,8 +56,9 @@ beforeAll(async () => {
   extension.createAuditSink?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
   const mapping = { sources: [sourceFor(server, { entities, relationships })] };
   const defaults = communitySeams();
-  const seams = { ...defaults, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) } };
-  gate = createSourceGate({ mapping, env: envFor(server, writer), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: seams.audit }, logger: { warn: () => undefined }, fileQueries: fileQueryDepsOf(() => handFolder(WRITES), () => []) });
+  const sink = { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) };
+  const seams = { ...defaults, audit: sink, readAudit: sink };
+  gate = createSourceGate({ mapping, env: envFor(server, writer), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: seams.audit, readAudit: seams.readAudit }, logger: { warn: () => undefined }, fileQueries: fileQueryDepsOf(() => handFolder(WRITES), () => []) });
   app = await buildApp({ webRoot: makeWebRoot(), logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, seams, gate: gate.gate, indexes: gate.indexes, extension, previewOn: true });
 }, 300_000);
 

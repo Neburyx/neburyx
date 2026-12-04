@@ -137,7 +137,7 @@ export function harness(options: HarnessOptions = {}): Harness {
   const logs: { fields: object; message: string }[] = [];
   const defaults = communitySeams();
   const { gate, system, indexes } = createGates({
-    seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, ...options.seams },
+    seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: options.seams?.readAudit ?? options.seams?.audit ?? defaults.readAudit, ...options.seams },
     catalog: options.catalog ?? testCatalog(),
     executor,
     budgetsFor: options.budgetsFor ?? (() => DEFAULT_BUDGETS),

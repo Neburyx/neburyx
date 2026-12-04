@@ -34,7 +34,7 @@ beforeAll(async () => {
   await runAdmin(server, "MATCH (a:LMaker {makerId: 'f5'}), (k:LMaker) WHERE k.makerId STARTS WITH 'k' AND size(k.makerId) <= 3 CREATE (a)-[:LINKS {linkId: 'kk' + k.makerId}]->(k)");
   await runAdmin(server, 'CALL db.awaitIndexes(300)');
   const defaults = communitySeams();
-  const open = (budgets: Record<string, number>): SourceGate => createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships, budgets })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  const open = (budgets: Record<string, number>): SourceGate => createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships, budgets })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
   parts = open({});
   small = open(SMALL_CAP);
 }, 300_000);

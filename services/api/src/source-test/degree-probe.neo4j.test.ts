@@ -58,7 +58,7 @@ beforeAll(async () => {
   executor = createNeo4jExecutor({ sources: mapping.sources, env: envFor(server), logger: { warn: () => undefined } });
   const defaults = communitySeams();
   const catalog = createTemplateCatalog({ templates: [...Object.values(shapes), ...[DEGREE_PROBE_ID].flatMap((id) => defaultCatalog().find(id) ?? [])] });
-  system = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger: { warn: () => undefined }, catalog }).system;
+  system = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger: { warn: () => undefined }, catalog }).system;
 }, 300_000);
 
 afterAll(async () => {

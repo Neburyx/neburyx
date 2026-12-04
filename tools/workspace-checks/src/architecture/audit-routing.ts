@@ -21,8 +21,8 @@ const CONSTRUCTION = /\b(createAuditSink|createAuditStore|createStdoutSink|creat
 /** Any use of the sink the store mounted, called or only named (an alias would hide the call): the wiring hands it to the queue and to the privileged member, and nothing else holds it. */
 const MOUNTED_SINK = /\bmounted\w*\??\.sink\b/g;
 
-/** Where the member of the seams that holds the event of a read is named: the seams, the wiring that builds it, the start-up module that hands it on, the gate that records through it, the assembly of the gate, the application that gives it to the services that record a delivery, and the command that tests a source. */
-const READ_AUDIT_ALLOWED: ReadonlySet<string> = new Set(['services/api/src/seams/seams.ts', 'services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'services/api/src/gate/gate.ts', 'services/api/src/gate/assemble.ts', 'services/api/src/gate/source-gate.ts', 'services/api/src/app.ts', 'services/api/src/source-test/command.ts']);
+/** Where the member of the seams that holds the event of a read is named: the seams, the wiring that builds it, the start-up module that hands it on, the gate that records through it, the assembly of the gate, the application that gives it to the services that record a delivery, the command that tests a source, the dependencies of the gate that require it, the Community seams that name the writer that keeps nothing, and the `init` command, the named exception that reads before a store exists. */
+const READ_AUDIT_ALLOWED: ReadonlySet<string> = new Set(['services/api/src/seams/seams.ts', 'services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'services/api/src/gate/gate.ts', 'services/api/src/gate/assemble.ts', 'services/api/src/gate/source-gate.ts', 'services/api/src/app.ts', 'services/api/src/source-test/command.ts', 'services/api/src/gate/deps.ts', 'services/api/src/seams/community-seams.ts', 'services/api/src/init/command.ts']);
 const READ_AUDIT_NAME = /\breadAudit\w*\b/g;
 const WIRING_PATH = 'services/api/src/audit/wiring.ts';
 const GATE_PATH = 'services/api/src/gate/gate.ts';

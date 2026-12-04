@@ -26,7 +26,7 @@ function rig(options: { readonly now?: () => Date; readonly mapping?: ReturnType
   const answer = (call: ExecuteCall): ExecuteOutcome => (call.templateId === 'pattern-count' ? (options.count ?? { status: 'rows', rows: [] }) : call.templateId === 'pattern' ? { status: 'rows', rows: options.rows ?? [] } : { status: 'rows', rows: [] });
   const executor = new TestExecutor(withOnlineIndexes(source, (call) => Promise.resolve(answer(call))));
   const defaults = communitySeams();
-  const gateSeams = options.denyGate === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) }, coordinator: defaults.coordinator, audit: defaults.audit } : undefined;
+  const gateSeams = options.denyGate === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) }, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit } : undefined;
   const parts = testSourceGate(mapping, { executor, ...(gateSeams === undefined ? {} : { seams: gateSeams }) });
   const seams = options.deny === true ? { ...defaults, policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) } } : defaults;
   const real = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });

@@ -7,7 +7,7 @@ async function auditOf(answer: ExecuteOutcome, coordinator?: Coordinator, signal
   const events: AuditEvent[] = [];
   const parts = harness({
     executor: new TestExecutor(() => Promise.resolve(answer)),
-    seams: { audit: { record: (event) => (events.push(event), Promise.resolve()) }, ...(coordinator === undefined ? {} : { coordinator }) },
+    seams: { audit: { record: (event) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event) => (events.push(event), Promise.resolve()) }, ...(coordinator === undefined ? {} : { coordinator }) },
   });
   await parts.gate.run(gateRequest(signal === undefined ? {} : { signal })).catch(() => undefined);
   return events;

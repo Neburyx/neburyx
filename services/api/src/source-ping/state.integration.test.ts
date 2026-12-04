@@ -160,7 +160,7 @@ describe('a source that was never tested, or tested against another connection',
       openSourceGate: (options: SourceGateOptions) => {
         const executor = createNeo4jExecutor({ sources: options.mapping.sources, env: options.env, logger: options.logger, createDriver: fake.factory });
         const defaults = communitySeams();
-        const parts = assembleGate({ mapping: options.mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger: options.logger });
+        const parts = assembleGate({ mapping: options.mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger: options.logger });
         return { ...parts, close: () => executor.close() };
       },
     });

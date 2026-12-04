@@ -48,7 +48,7 @@ beforeAll(async () => {
   await runAdmin(server, "MATCH (x:XTool {toolId: 'lt1'}), (y:XTool {toolId: 'lt2'}) UNWIND range(1, 2000) AS i CREATE (x)-[:LINKED]->(y)");
   await runAdmin(server, 'CALL db.awaitIndexes(300)');
   const defaults = communitySeams();
-  parts = createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships, derived })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  parts = createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships, derived })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
 }, 300_000);
 
 afterAll(async () => {

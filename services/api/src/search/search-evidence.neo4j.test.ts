@@ -40,7 +40,7 @@ const sourceOf = (relationships: readonly object[], overrides: Record<string, un
 
 function rigFor(source: SourceModel, seamsOverride: Partial<Pick<Seams, 'policy'>> = {}): Rig {
   const defaults = communitySeams();
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'> = { policy: seamsOverride.policy ?? defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) } };
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = { policy: seamsOverride.policy ?? defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event) => Promise.resolve(void events.push(event)) } };
   const executor = createNeo4jExecutor({ sources: [source], env: envFor(server), logger: { warn: () => undefined } });
   const recording: Neo4jExecutor = { ...executor, execute: (call) => (statements.push({ templateId: call.templateId, cypher: call.cypher }), executor.execute(call)) };
   const assembled = assembleGate({ mapping: { sources: [source] }, seams, executor: recording, logger: { warn: () => undefined } });

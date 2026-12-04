@@ -50,10 +50,11 @@ const smallSource = () => sourceOf(SMALL_ENTITIES, { budgets: { max_page: SMALL_
 
 function rigFor(source: SourceModel): Rig {
   const defaults = communitySeams();
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'> = {
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
     policy: defaults.policy,
     coordinator: { acquireRead: async (request) => (reads += 1, defaults.coordinator.acquireRead(request)) },
     audit: { record: (event) => Promise.resolve(void events.push(event)) },
+    readAudit: { record: (event) => Promise.resolve(void events.push(event)) },
   };
   const executor = createNeo4jExecutor({ sources: [source], env: envFor(server), logger: { warn: () => undefined } });
   const recording: Neo4jExecutor = { ...executor, execute: (call) => (statements.push({ templateId: call.templateId, cypher: call.cypher }), executor.execute(call)) };
@@ -93,7 +94,7 @@ beforeAll(async () => {
   const defaults = communitySeams();
   profiling = {
     executor,
-    system: assembleGate({ mapping: { sources: [sourceOf(ENTITIES)] }, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger: { warn: () => undefined }, catalog: createTemplateCatalog({ templates: [profiled, searchExactTemplate] }) }).system,
+    system: assembleGate({ mapping: { sources: [sourceOf(ENTITIES)] }, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger: { warn: () => undefined }, catalog: createTemplateCatalog({ templates: [profiled, searchExactTemplate] }) }).system,
   };
 }, 600_000);
 

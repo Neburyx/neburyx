@@ -44,7 +44,7 @@ const gateFor = (login: Login, check?: Parameters<typeof fileQueryDepsOf>[1]): S
   return createSourceGate({
     mapping: { sources: [sourceFor(server, { entities, relationships })] },
     env: envFor(server, login),
-    seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit },
+    seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit },
     logger: { warn: () => undefined },
     fileQueries: fileQueryDepsOf(() => folder, check),
   });
@@ -163,7 +163,7 @@ describe('the mask on a real server', () => {
     masking = createSourceGate({
       mapping: { sources: [sourceFor(server, { entities: marked, relationships })] },
       env: envFor(server, server.reader),
-      seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit },
+      seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit },
       logger: { warn: () => undefined },
       fileQueries: fileQueryDepsOf(() => ({ ...folder, intent: (_sourceId, name) => intents.find((candidate) => candidate.name === name) })),
     });

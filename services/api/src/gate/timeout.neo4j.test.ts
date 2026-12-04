@@ -54,7 +54,7 @@ beforeAll(async () => {
       return { status: 'granted', lease };
     },
   };
-  ({ gate } = assembleGate({ mapping, seams: { policy: seams.policy, coordinator, audit: seams.audit }, executor, logger: { warn: () => undefined }, catalog }));
+  ({ gate } = assembleGate({ mapping, seams: { policy: seams.policy, coordinator, audit: seams.audit, readAudit: seams.readAudit }, executor, logger: { warn: () => undefined }, catalog }));
   figures.read = await timeWarmRead(() => gate.run(gateRequest({ sourceId: 'alpha', templateId: 'quick-read', params: {}, limit: 1 })));
   const lag = await serverLag(server.admin, () => timeOvershoot(BUDGET_MS, () => gate.run(gateRequest({ sourceId: 'alpha', templateId: 'slow-read', params: {}, limit: 1 }))));
   figures.lagMs = lag.lagMs;

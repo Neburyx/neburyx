@@ -67,7 +67,7 @@ describe('what the gate shows when a cursor fails', () => {
       catalog: testCatalog([paged, badPosition]),
       cursors: createCursorCodec({ key: KEY, clock: () => 1_000_000 }),
       executor: new TestExecutor((call) => Promise.resolve(rowsOf(call.rowLimit))),
-      seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) } },
+      seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) }, readAudit: { record: (event) => Promise.resolve(void audit.push(event)) } },
     });
     return { ...parts, audit };
   }

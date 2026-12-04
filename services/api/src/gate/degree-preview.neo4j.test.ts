@@ -52,7 +52,7 @@ beforeAll(async () => {
   await runAdmin(server, 'CALL db.awaitIndexes(300)');
   const mapping = { sources: [source()] };
   const defaults = communitySeams();
-  parts = createSourceGate({ mapping, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  parts = createSourceGate({ mapping, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
 }, 900_000);
 
 afterAll(async () => {

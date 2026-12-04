@@ -34,7 +34,7 @@ const REF = { type: 'MADE_FROM', from: 'widget', to: 'gadget', stableId: 'L-1' }
 function rig(rows: readonly Record<string, unknown>[] = [link({ linkId: 'L-1', recordId: 'R-1' })]) {
   const audit: AuditEvent[] = [];
   const executor = new TestExecutor(() => Promise.resolve({ status: 'rows' as const, rows: [...rows] }));
-  const parts = harness({ catalog, executor, modelFor: () => model, allowlistFor: () => allowlist, seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) } } });
+  const parts = harness({ catalog, executor, modelFor: () => model, allowlistFor: () => allowlist, seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) }, readAudit: { record: (event) => Promise.resolve(void audit.push(event)) } } });
   return { ...parts, audit, executor };
 }
 

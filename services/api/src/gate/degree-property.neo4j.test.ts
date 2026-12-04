@@ -66,7 +66,7 @@ beforeAll(async () => {
   for (const [kind, value] of bad) await hub(`bad-${kind}`, CAP + 1, `linkDegree: ${value}, linkDegreeAt: date('2026-01-02')`);
   await runAdmin(server, 'CALL db.awaitIndexes(300)');
   const defaults = communitySeams();
-  parts = createSourceGate({ mapping: mapping(), env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  parts = createSourceGate({ mapping: mapping(), env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
 }, 300_000);
 
 afterAll(async () => {

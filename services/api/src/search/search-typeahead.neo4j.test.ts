@@ -40,7 +40,7 @@ const sourceWith = (id: string, budgets: Record<string, number> = {}): SourceMod
 
 function assembleOver(model: SourceModel): { readonly gate: Gate; readonly indexes: IndexReader; readonly executor: Neo4jExecutor } {
   const defaults = communitySeams();
-  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) } };
+  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) } };
   const executor = createNeo4jExecutor({ sources: [model], env: envFor(server), logger: { warn: () => undefined } });
   const recording: Neo4jExecutor = { ...executor, execute: (call) => (statements.push(call.cypher), executor.execute(call)) };
   const assembled = assembleGate({ mapping: { sources: [model] }, seams, executor: recording, logger: { warn: () => undefined } });

@@ -30,7 +30,7 @@ beforeAll(async () => {
     const gate = createSourceGate({
       mapping: { sources: [target.source] },
       env,
-      seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) } },
+      seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event) => Promise.resolve(void events.push(event)) } },
       logger: { warn: () => undefined },
     });
     return { target, gate, events };

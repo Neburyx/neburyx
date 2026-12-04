@@ -47,8 +47,8 @@ function rig(options: Options = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), answer));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const seams = { ...defaults, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) } } : {}) };
-  const parts = testSourceGate(mapping, { executor, seams: { policy: seams.policy, coordinator: defaults.coordinator, audit: seams.audit } });
+  const seams = { ...defaults, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) } } : {}) };
+  const parts = testSourceGate(mapping, { executor, seams: { policy: seams.policy, coordinator: defaults.coordinator, audit: seams.audit, readAudit: seams.readAudit } });
   const real = createSourceAccess({ mapping, seams, logger: { warn: () => undefined } });
   const counted = { requests: 0 };
   const access: SourceAccess = {

@@ -53,7 +53,7 @@ async function gateWith(hide?: (redact: Redact) => Redact) {
   const executor = createNeo4jExecutor({ sources: [sourceFor(server, { entities, relationships, derived })], env: envFor(server), logger: { warn: () => undefined } });
   closers.push(() => executor.close());
   const mapping = { sources: [sourceFor(server, { entities, relationships, derived })] };
-  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit };
+  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
   const { gate } = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, redact: hide === undefined ? redactItems : hide(redactItems) });
   const webRoot = makeWebRoot();
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate, seams });

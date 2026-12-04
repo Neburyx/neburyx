@@ -53,7 +53,7 @@ export async function startFacetsRig(options: FacetsRigOptions) {
         return answer === undefined ? real.execute(call) : Promise.resolve(answer);
       },
     };
-    const assembled = assembleGate({ mapping: { sources: [source] }, seams: { policy: defaults.policy, coordinator, audit: defaults.audit }, executor: recording, logger: { warn: () => undefined } });
+    const assembled = assembleGate({ mapping: { sources: [source] }, seams: { policy: defaults.policy, coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor: recording, logger: { warn: () => undefined } });
     const service = createSearchService({ gate: assembled.gate, indexes: assembled.indexes, mapping: { sources: [source] }, access: communityAccess({ sources: [source] }) });
     return {
       server,

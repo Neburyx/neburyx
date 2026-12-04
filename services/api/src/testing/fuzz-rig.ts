@@ -276,7 +276,7 @@ export async function startFuzzRig(options: FuzzRigOptions = {}) {
   const policy = { version: 'p1' };
   const executor = new TestExecutor(withOnlineIndexes(source, options.respond ?? respond));
   const defaults = communitySeams();
-  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit };
+  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
   const cursors = createCursorCodec({ key: TEST_CURSOR_KEY, clock: clock.now });
   const parts = assembleGate({ mapping: FUZZ_MAPPING, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS, policyVersion: () => policy.version });
   const webRoot = makeWebRoot();

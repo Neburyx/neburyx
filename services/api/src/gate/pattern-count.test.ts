@@ -80,7 +80,7 @@ describe('the count of a pattern run at the gate', () => {
     const [source] = mapping.sources;
     if (source === undefined) throw new Error('the mapping has no source');
     const executor = new TestExecutor(withOnlineIndexes(source, () => Promise.resolve({ status: 'rows', rows: [COUNT_ROW] })));
-    const parts = testSourceGate(mapping, { executor, seams: { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) }, coordinator: defaults.coordinator, audit: defaults.audit } });
+    const parts = testSourceGate(mapping, { executor, seams: { policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) }, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit } });
     const read = parts.gate.run(gateRequest({ sourceId: 'demo', templateId: PATTERN_COUNT_ID, params: patternParams([step()]), limit: 1, indexes: { sourceId: source.id, entries: onlineIndexesOf(source) } }));
     expect(await codeOf(read)).toBe('ACCESS_DENIED');
     expect(countCalls(executor)).toHaveLength(0);
@@ -93,7 +93,7 @@ describe('the count of a pattern run at the gate', () => {
     const [source] = mapping.sources;
     if (source === undefined) throw new Error('the mapping has no source');
     const executor = new TestExecutor(withOnlineIndexes(source, () => Promise.resolve({ status: 'rows', rows: [COUNT_ROW] })));
-    const parts = testSourceGate(mapping, { executor, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => (events.push(event), Promise.resolve()) } } });
+    const parts = testSourceGate(mapping, { executor, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event) => (events.push(event), Promise.resolve()) } } });
     await parts.gate.run(gateRequest({ sourceId: 'demo', templateId: PATTERN_COUNT_ID, params: patternParams([step()]), limit: 1, indexes: { sourceId: source.id, entries: onlineIndexesOf(source) } }));
     expect(events.map((event) => event.action)).toContain('pattern.count');
   });

@@ -53,7 +53,7 @@ beforeAll(async () => {
   await runAdmin(server, 'CALL db.awaitIndexes(120)');
   const mapping = { sources: [sourceFor(server, { id: 'demo', entities: FUZZ_ENTITIES, relationships: FUZZ_RELATIONSHIPS })] };
   const defaults = communitySeams();
-  parts = createSourceGate({ mapping, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined }, referenceKeys: TEST_REFERENCE_KEYS });
+  parts = createSourceGate({ mapping, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined }, referenceKeys: TEST_REFERENCE_KEYS });
   const neverRefuses = { admit: () => undefined, inspect: () => new Map(), close: () => undefined };
   app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, seams: defaults, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses });
 }, 600_000);

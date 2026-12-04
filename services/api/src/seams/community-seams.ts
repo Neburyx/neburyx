@@ -26,6 +26,7 @@ export function communitySeams(options: { readonly aiShare?: number } = {}): Sea
   return {
     policy: communityPolicy,
     audit: communityAudit,
+    readAudit: communityAudit,
     coordinator: withBreaker(createReadSlots(options.aiShare === undefined ? {} : { aiShare: options.aiShare })),
     askClassifier: communityAskClassifier,
     caseSummarizer: communityCaseSummarizer,

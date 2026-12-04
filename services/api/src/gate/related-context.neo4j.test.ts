@@ -40,7 +40,7 @@ beforeAll(async () => {
   await runAdmin(server, `MATCH (a:XPiece {pieceId: 'bigA'}) UNWIND range(1, ${BIG}) AS i CREATE (:XMaker {makerId: 'p' + toString(i)})-[:OWNS]->(a)`);
   await runAdmin(server, 'CALL db.awaitIndexes(300)');
   const defaults = communitySeams();
-  parts = createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  parts = createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
 }, 900_000);
 
 afterAll(async () => {

@@ -32,7 +32,7 @@ function rig(indexes: () => ExecuteOutcome | Promise<ExecuteOutcome>) {
     executor: answering,
     modelFor: () => normalizeModelOf(source),
     allowlistFor: () => allowlistFromMapping(source),
-    seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) } },
+    seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) }, readAudit: { record: (event) => Promise.resolve(void audit.push(event)) } },
   });
   return { ...parts, executor: answering, audit };
 }

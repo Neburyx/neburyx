@@ -175,7 +175,7 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
   const roles: string[] = [];
   const recording: Coordinator = { acquireRead: (request: ReadAccessRequest): Promise<ReadAdmission> => (roles.push(request.role), breaker.acquireRead(request)) };
   const coordinator = options.wrap === undefined ? recording : options.wrap(recording);
-  const seams: Seams = { policy: communityPolicy, audit: communityAudit, coordinator };
+  const seams: Seams = { policy: communityPolicy, audit: communityAudit, readAudit: communityAudit, coordinator };
   const limiter = createRequestLimiter({ clock: () => clock.now, startSweep: () => () => undefined });
 
   const held: HeldRead[] = [];

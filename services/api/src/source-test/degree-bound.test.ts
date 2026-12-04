@@ -19,7 +19,7 @@ function rig(degree: { hang?: boolean }) {
   const logger = { warn: () => undefined };
   const executor = createNeo4jExecutor({ sources: mapping.sources, env: ENV, logger, createDriver: fake.factory });
   const defaults = communitySeams();
-  const parts = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger });
+  const parts = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger });
   const tester = createSourceTester({ gate: parts.gate, mapping, store: memoryAppStore() });
   return { fake, tester, executor };
 }

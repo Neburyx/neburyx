@@ -35,7 +35,7 @@ const batch = (...ids: string[]) => ({ ...TYPE, refs: ids.map((stableId) => ({ s
 function rig(rows: readonly Record<string, unknown>[]) {
   const audit: AuditEvent[] = [];
   const executor = new TestExecutor(() => Promise.resolve({ status: 'rows' as const, rows: [...rows] }));
-  const parts = harness({ catalog, executor, modelFor: () => model, allowlistFor: () => allowlist, seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) } } });
+  const parts = harness({ catalog, executor, modelFor: () => model, allowlistFor: () => allowlist, seams: { audit: { record: (event) => Promise.resolve(void audit.push(event)) }, readAudit: { record: (event) => Promise.resolve(void audit.push(event)) } } });
   return { ...parts, audit, executor };
 }
 

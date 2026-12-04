@@ -191,7 +191,7 @@ describe('the old Ask routes of plans', () => {
     ['the enterprise profile with the preview off', false],
   ])('answer 404 for every call, with nothing audited and no route registered, in %s', async (_name, previewOn) => {
     const events: AuditEvent[] = [];
-    const seams: Seams = { ...communitySeams(), audit: { record: async (event) => void events.push(event) } };
+    const seams: Seams = { ...communitySeams(), audit: { record: async (event) => void events.push(event) }, readAudit: { record: async (event) => void events.push(event) } };
     const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store: memoryAppStore(), seams, ...(previewOn === undefined ? {} : { extension: createEnterpriseExtension(), previewOn }) });
     for (const [url, payload] of CALLS) expect((await app.inject({ method: 'POST', url, payload })).statusCode, url).toBe(404);
     // only the two routes of a question exist, and only with the enterprise code and the preview switched on

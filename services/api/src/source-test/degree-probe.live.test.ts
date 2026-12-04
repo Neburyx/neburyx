@@ -58,7 +58,7 @@ describe.skipIf(!live)('the degree probe against an Enterprise server', () => {
       const logger = { warn: () => undefined };
       const executor = createNeo4jExecutor({ sources: mapping.sources, env: { NBX_EE_U: user, NBX_EE_P: password }, logger });
       const defaults = communitySeams();
-      const { system: runner } = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger });
+      const { system: runner } = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger });
       runners.push({ runner, close: () => executor.close() });
       return runner;
     };

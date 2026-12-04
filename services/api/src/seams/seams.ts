@@ -80,8 +80,8 @@ export interface Seams {
   readonly audit: AuditSink;
   /** Where an event of a privileged action goes: written directly and awaited, so the caller sees a failure. Absent, the `audit` member is used, which is right only for a seam that has no queue. */
   readonly privilegedAudit?: AuditSink;
-  /** Where the event of a read of a source goes: awaited, and a failure refuses the read, so no data leaves without its stored event. The application's wiring always sets it, to the built-in store; absent (a test's seam), the `audit` member is used. */
-  readonly readAudit?: AuditSink;
+  /** Where the event of a read of a source goes: awaited, and a failure refuses the read, so no data leaves without its stored event. It is required: a seam without a durable writer is a type error, never a quiet queued path. The application's wiring sets it to the built-in store; a test or the `init` command names its writer. */
+  readonly readAudit: AuditSink;
   readonly coordinator: Coordinator;
   /** Where Ask classifies a question; absent, the application uses the Community default, which says Ask is unavailable. */
   readonly askClassifier?: AskClassifier;
@@ -89,8 +89,8 @@ export interface Seams {
   readonly caseSummarizer?: CaseSummarizer;
 }
 
-export function readAuditOf(seams: Pick<Seams, 'audit' | 'readAudit'>): AuditSink {
-  return seams.readAudit ?? seams.audit;
+export function readAuditOf(seams: Pick<Seams, 'readAudit'>): AuditSink {
+  return seams.readAudit;
 }
 
 export function privilegedAuditOf(seams: Pick<Seams, 'audit' | 'privilegedAudit'>): AuditSink {

@@ -40,7 +40,7 @@ describe('a coordinator that refuses', () => {
   ] as const)('answering %s gives %s, executes nothing and audits failed', async (status, code) => {
     const events: AuditEvent[] = [];
     const coordinator = recordingCoordinator(() => ({ status }));
-    const { gate, executor } = harness({ seams: { coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) } } });
+    const { gate, executor } = harness({ seams: { coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event) => Promise.resolve(void events.push(event)) } } });
     await expect(gate.run(gateRequest())).rejects.toMatchObject({ code });
     expect(executor.calls).toEqual([]);
     expect(events.map((event) => event.result)).toEqual(['failed']);

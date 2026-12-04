@@ -57,7 +57,7 @@ export async function startRig(options: RigOptions = {}): Promise<Rig> {
     await buildSupernodes(server, options.sizes);
     const defaults = communitySeams();
     const { codec, positionOf } = recordingCodec();
-    const parts = createSourceGate({ cursors: codec, mapping: { sources: [sourceFor(server, { entities: options.searchable === true ? ENTITIES.map((entity) => (entity.type === 'hub' ? { ...entity, search: ['hubId'] } : entity)) : ENTITIES, relationships: RELATIONSHIPS })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+    const parts = createSourceGate({ cursors: codec, mapping: { sources: [sourceFor(server, { entities: options.searchable === true ? ENTITIES.map((entity) => (entity.type === 'hub' ? { ...entity, search: ['hubId'] } : entity)) : ENTITIES, relationships: RELATIONSHIPS })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
     return { server, parts, edition, positionOf };
   } catch (error) {
     await server.stop().catch(() => undefined);

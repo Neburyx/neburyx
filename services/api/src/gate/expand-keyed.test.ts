@@ -43,7 +43,7 @@ function rig() {
     }),
   );
   const defaults = communitySeams();
-  const parts = testSourceGate(mapping, { executor, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => (events.push(event), Promise.resolve()) } }, logger: { warn: (fields) => void logs.push(fields) } });
+  const parts = testSourceGate(mapping, { executor, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event) => (events.push(event), Promise.resolve()) } }, logger: { warn: (fields) => void logs.push(fields) } });
   const read = (extra: Record<string, unknown>, more: Record<string, unknown> = {}) =>
     parts.gate.run(gateRequest({ sourceId: 'demo', templateId: EXPAND_NEIGHBORS_ID, params: { entityType: 'thing', stableId: 'T-1', neighborType: 'phone', direction: 'out', sort: 'observed', ...extra }, limit: 1, indexes: { sourceId: 'demo', entries: onlineIndexesOf(source).map((row) => ({ ...row })) } as never, ...more }));
   return { read, executor, events, logs };

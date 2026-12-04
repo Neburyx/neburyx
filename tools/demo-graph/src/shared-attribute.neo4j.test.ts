@@ -50,7 +50,7 @@ beforeAll(async () => {
   const rows = await query(server, `MATCH (a:\`${accountLabel}\`)-[:USES_DEVICE]->(d:\`${deviceLabel}\` {\`${deviceId}\`: 'DV-000000'}) RETURN a.\`${accountId}\` AS id LIMIT 1`);
   accountOnStopList = String(rows[0]?.['id'] ?? '');
   const defaults = communitySeams();
-  parts = createSourceGate({ mapping: model, env: { [ENV_USER]: server.user, [ENV_PASSWORD]: server.password }, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  parts = createSourceGate({ mapping: model, env: { [ENV_USER]: server.user, [ENV_PASSWORD]: server.password }, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
   app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: model, gate: parts.gate, seams: communitySeams() });
   await app.ready();
 }, 900_000);

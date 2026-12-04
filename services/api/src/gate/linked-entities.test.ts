@@ -113,7 +113,7 @@ describe('a source that times out or a run that is cancelled', () => {
     if (source === undefined) throw new Error('the mapping has no source');
     const events: { action: string; result: string }[] = [];
     const executor = new TestExecutor(withOnlineIndexes(source, () => Promise.resolve<ExecuteOutcome>({ status: 'timeout' })));
-    const seams = { ...communitySeams(), audit: { record: (event: { action: string; result: string }) => (events.push(event), Promise.resolve()) } };
+    const seams = { ...communitySeams(), audit: { record: (event: { action: string; result: string }) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event: { action: string; result: string }) => (events.push(event), Promise.resolve()) } };
     const parts = testSourceGate(mapping, { executor, seams });
     const failure = await failureOf(parts.gate.run(gateRequest({ sourceId: 'demo', templateId: LINKED_ENTITIES_ID, params, limit: 5, indexes: { sourceId: source.id, entries: onlineIndexesOf(source).map((row) => ({ ...row })) } })));
     expect(failure).toMatchObject({ code: 'QUERY_TIMEOUT' });

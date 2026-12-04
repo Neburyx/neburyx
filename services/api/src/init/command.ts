@@ -5,7 +5,7 @@ import { AppError } from '../errors.js';
 import { createSourceGate, type SourceGate, type SourceGateOptions } from '../gate/source-gate.js';
 import type { GateLogger } from '../gate/types.js';
 import { sourceConnectionSchema } from '../mapping/schema.js';
-import { communitySeams } from '../seams/community-seams.js';
+import { communityAudit, communitySeams } from '../seams/community-seams.js';
 import { bareMapping, DEFAULT_CONNECT_WAIT_MS, MAX_CONNECT_WAIT_MS, MIN_CONNECT_WAIT_MS } from './bare-source.js';
 import { draftMapping } from './draft.js';
 import { readSchema } from './schema-read.js';
@@ -60,7 +60,7 @@ export async function runInitCommand(args: readonly string[], env: Readonly<Reco
   // the one named exception to the rule that a source is read only when the event of the read is stored: init runs before the database, its migrations or the application login exist (it drafts the very mapping the application needs
   // to start), so its schema read keeps no event, as the Community seams keep none. It reads names and counts, never an entity; docs/audit-events.md names it.
   const open = io.openSourceGate ?? createSourceGate;
-  const sourceGate = open({ mapping: bareMapping(connection), env, seams: communitySeams(), logger: io.logger ?? NEVER_LOG });
+  const sourceGate = open({ mapping: bareMapping(connection), env, seams: { ...communitySeams(), readAudit: communityAudit }, logger: io.logger ?? NEVER_LOG });
   let read;
   try {
     read = await readSchema(sourceGate.system, connection.sourceId, `init-${randomUUID()}`);

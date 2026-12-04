@@ -99,5 +99,5 @@ describe('GET /readyz', () => {
 });
 
 function testSourceGateSeams() {
-  return { policy: { authorizeSource: () => Promise.resolve({ allowed: true as const }) }, audit: { record: () => Promise.resolve() } };
+  return { policy: { authorizeSource: () => Promise.resolve({ allowed: true as const }) }, audit: { record: () => Promise.resolve() }, readAudit: { record: () => Promise.resolve() } };
 }

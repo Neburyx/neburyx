@@ -16,7 +16,7 @@ const catalog = testCatalog([hoppingTemplate]);
 
 function run(hops: unknown, maxHops = DEFAULT_BUDGETS.maxHops) {
   const events: AuditEvent[] = [];
-  const { gate, executor } = harness({ catalog, budgetsFor: () => ({ ...DEFAULT_BUDGETS, maxHops }), seams: { audit: { record: (event) => Promise.resolve(void events.push(event)) } } });
+  const { gate, executor } = harness({ catalog, budgetsFor: () => ({ ...DEFAULT_BUDGETS, maxHops }), seams: { audit: { record: (event) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event) => Promise.resolve(void events.push(event)) } } });
   const outcome = gate.run(gateRequest({ templateId: 'hopping', params: { key: 'k1', hops } })).then(
     () => undefined,
     (error: unknown) => error,

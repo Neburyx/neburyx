@@ -44,7 +44,7 @@ async function askWithTimeout(name: string, timeoutMs: number, to: { entityType:
   const defaults = communitySeams();
   const logged: { event: unknown; serverCode: unknown }[] = [];
   const mapping = { sources: [sourceFor(rig.server, { entities: ENTITIES, relationships: RELATIONSHIPS, budgets: { timeout_ms: timeoutMs } })] };
-  const parts = createSourceGate({ mapping, env: envFor(rig.server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: (fields: unknown) => void (typeof fields === 'object' && fields !== null && logged.push({ event: 'event' in fields ? fields.event : undefined, serverCode: 'serverCode' in fields ? fields.serverCode : undefined })) } });
+  const parts = createSourceGate({ mapping, env: envFor(rig.server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: (fields: unknown) => void (typeof fields === 'object' && fields !== null && logged.push({ event: 'event' in fields ? fields.event : undefined, serverCode: 'serverCode' in fields ? fields.serverCode : undefined })) } });
   opened.push(parts);
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate });
   try {

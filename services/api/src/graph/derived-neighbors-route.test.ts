@@ -48,10 +48,11 @@ async function started(options: Options = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), answer));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit'> = {
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
     policy: options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy,
     coordinator: options.busy === true ? { acquireRead: () => Promise.resolve({ status: 'busy' as const }) } : defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
+    readAudit: { record: (event) => (events.push(event), Promise.resolve()) },
   };
   const parts = testSourceGate(mapping, { executor, seams, ...(options.hideStableId === undefined ? {} : { redact: hidingRedact(options.hideStableId, redactItems) }) });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: (options.between?.(parts) ?? parts).gate, seams });

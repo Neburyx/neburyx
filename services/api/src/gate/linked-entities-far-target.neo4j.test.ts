@@ -37,7 +37,7 @@ beforeAll(async () => {
   for (const [tool, shop] of [['t1', 's1'], ['t1', 's1'], ['t2', 's2'], ['t3', 's2']] as const) await q(`MATCH (t:FTool {toolId: '${tool}'}), (s:FShop {shopId: '${shop}'}) CREATE (t)-[:STOCKS]->(s), (t)-[:UNDER]->(s)`);
   await runAdmin(server, 'CALL db.awaitIndexes(300)');
   const defaults = communitySeams();
-  parts = createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  parts = createSourceGate({ mapping: { sources: [sourceFor(server, { entities, relationships })] }, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
 }, 300_000);
 
 afterAll(async () => {

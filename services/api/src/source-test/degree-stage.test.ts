@@ -36,7 +36,7 @@ function rig(options: { readonly degree?: (call: ExecuteCall) => ExecuteOutcome;
   const defaults = communitySeams();
   let admitted = 0;
   const coordinator = options.busyAfter === undefined ? defaults.coordinator : { acquireRead: (read: Parameters<typeof defaults.coordinator.acquireRead>[0]) => (++admitted > (options.busyAfter ?? 0) ? Promise.resolve({ status: 'busy' as const }) : defaults.coordinator.acquireRead(read)) };
-  const parts = testSourceGate(mapping, { executor, seams: { policy: recording.seams.policy, audit: recording.seams.audit, coordinator } });
+  const parts = testSourceGate(mapping, { executor, seams: { policy: recording.seams.policy, audit: recording.seams.audit, readAudit: recording.seams.readAudit, coordinator } });
   const store = memoryAppStore();
   const logger = { warn: (fields: object, message: string) => void logs.push({ fields: { ...fields }, message }) };
   const tester = createSourceTester({ gate: parts.gate, mapping, store, logger, clock: options.clock ?? (() => NOW), ...(options.probe === undefined ? {} : { probe: options.probe }) });

@@ -25,7 +25,7 @@ async function started(extension: ProfileExtension, options: { readonly previewO
   const lines: string[] = [];
   const events: AuditEvent[] = [];
   const community = communitySeams();
-  const seams: Seams = { ...community, audit: { record: options.record ?? (async (event) => void events.push(event)) } };
+  const seams: Seams = { ...community, audit: { record: options.record ?? (async (event) => void events.push(event)) }, readAudit: { record: options.record ?? (async (event) => void events.push(event)) } };
   const app = await buildApp({
     webRoot,
     logger: createLogger({ write: (line) => void lines.push(line) }),

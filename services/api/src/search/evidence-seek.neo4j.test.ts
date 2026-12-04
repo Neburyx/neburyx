@@ -61,7 +61,7 @@ beforeAll(async () => {
   const defaults = communitySeams();
   const executor = createNeo4jExecutor({ sources: [source()], env: envFor(server), logger: { warn: () => undefined } });
   const recording: Neo4jExecutor = { ...executor, execute: (call) => (statements.push({ templateId: call.templateId, cypher: call.cypher }), executor.execute(call)) };
-  const assembled = assembleGate({ mapping: { sources: [source()] }, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor: recording, logger: { warn: () => undefined } });
+  const assembled = assembleGate({ mapping: { sources: [source()] }, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor: recording, logger: { warn: () => undefined } });
   rig = { gate: assembled.gate, indexes: assembled.indexes, close: () => executor.close() };
   const profiled: TemplateDefinition = {
     ...searchEvidenceTemplate,
@@ -74,7 +74,7 @@ beforeAll(async () => {
   const profilingExecutor = createNeo4jExecutor({ sources: [source()], env: envFor(server), logger: { warn: () => undefined } });
   profiling = {
     executor: profilingExecutor,
-    system: assembleGate({ mapping: { sources: [source()] }, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor: profilingExecutor, logger: { warn: () => undefined }, catalog: createTemplateCatalog({ templates: [profiled, searchExactTemplate] }) }).system,
+    system: assembleGate({ mapping: { sources: [source()] }, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor: profilingExecutor, logger: { warn: () => undefined }, catalog: createTemplateCatalog({ templates: [profiled, searchExactTemplate] }) }).system,
   };
 }, 600_000);
 

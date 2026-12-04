@@ -51,7 +51,7 @@ async function started(options: Options = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(options.indexes?.(online) ?? online), (call) => Promise.resolve(typeof answer === 'function' ? answer(call) : answer)));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const parts = testSourceGate(mapping, { executor, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) } } });
+  const parts = testSourceGate(mapping, { executor, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event) => Promise.resolve(void events.push(event)) } } });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate });
   const edgeCalls = () => executor.calls.filter((call) => call.templateId === 'edge-load');
   return { app, executor, events, edgeCalls };

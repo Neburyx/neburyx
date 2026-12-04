@@ -62,7 +62,7 @@ beforeAll(async () => {
   await runAdmin(server, 'CALL db.awaitIndexes(120)');
   const mapping = { sources: [source()] };
   const defaults = communitySeams();
-  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) } };
+  const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) }, readAudit: { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) } };
   const executor = createNeo4jExecutor({ sources: mapping.sources, env: envFor(server), logger: { warn: () => undefined } });
   const recording: Neo4jExecutor = { ...executor, execute: (call) => (statements.push(call.cypher), executor.execute(call)) };
   const assembled = assembleGate({ mapping, seams, executor: recording, logger: { warn: () => undefined } });

@@ -34,7 +34,7 @@ function probeOf(calls: string[]): ProfileExtension {
 async function appOf(options: { readonly previewOn: boolean; readonly source: Record<string, unknown> }) {
   const calls: string[] = [];
   const events: AuditEvent[] = [];
-  const seams: Seams = { ...communitySeams(), audit: { record: async (event) => void events.push(event) } };
+  const seams: Seams = { ...communitySeams(), audit: { record: async (event) => void events.push(event) }, readAudit: { record: async (event) => void events.push(event) } };
   const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store: memoryAppStore(), seams, mapping: mappingOf(options.source), extension: probeOf(calls), previewOn: options.previewOn });
   return { app, calls, events };
 }
@@ -103,7 +103,7 @@ describe('a Community start', () => {
 
   it('records no audit event of any kind for a call to an AI path, since no extension is loaded', async () => {
     const events: AuditEvent[] = [];
-    const seams: Seams = { ...communitySeams(), audit: { record: async (event) => void events.push(event) } };
+    const seams: Seams = { ...communitySeams(), audit: { record: async (event) => void events.push(event) }, readAudit: { record: async (event) => void events.push(event) } };
     const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store: memoryAppStore(), seams, mapping: mappingOf({ id: 'real-source' }) });
     expect((await app.inject({ url: PROBE_URL })).statusCode).toBe(404);
     expect((await app.inject({ url: '/v1/ai/status' })).json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false } });

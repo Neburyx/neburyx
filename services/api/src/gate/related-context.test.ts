@@ -47,7 +47,7 @@ function rig(answer: (call: ExecuteCall) => ExecuteOutcome = () => ({ status: 'r
   const events: AuditEvent[] = [];
   const executor = new TestExecutor(withOnlineIndexes(source, (call) => Promise.resolve(answer(call))));
   const defaults = communitySeams();
-  const parts = testSourceGate(mapping, { executor, referenceKeys: keys, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => (events.push(event), Promise.resolve()) } } });
+  const parts = testSourceGate(mapping, { executor, referenceKeys: keys, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event) => (events.push(event), Promise.resolve()) } } });
   const read = (params: Record<string, unknown> = { hits: HITS, exact: EXACT }, limit = 25) =>
     parts.gate.run(gateRequest({ sourceId: 'demo', templateId: RELATED_CONTEXT_ID, params, limit, indexes: { sourceId: 'demo', entries: entries.map((row) => ({ ...row })) } as never }));
   return { ...parts, read, executor, events };

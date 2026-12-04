@@ -36,7 +36,7 @@ beforeAll(async () => {
   await runAdmin(server, 'CALL db.awaitIndexes(120)');
   const mapping = { sources: [source()] };
   const defaults = communitySeams();
-  parts = createSourceGate({ mapping, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, logger: { warn: () => undefined } });
+  parts = createSourceGate({ mapping, env: envFor(server), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
 }, 600_000);
 
 afterAll(async () => {
@@ -105,7 +105,7 @@ describe(`the statement of the entity read, profiled through the gate on ${NEO4J
     const mapping = { sources: [source()] };
     const defaults = communitySeams();
     const executor = createNeo4jExecutor({ sources: mapping.sources, env: envFor(server), logger: { warn: () => undefined } });
-    const { system } = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit }, executor, logger: { warn: () => undefined }, catalog: createTemplateCatalog({ templates: [profiledEntityLoad] }) });
+    const { system } = assembleGate({ mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, executor, logger: { warn: () => undefined }, catalog: createTemplateCatalog({ templates: [profiledEntityLoad] }) });
     profiling = { system, executor };
   });
 
