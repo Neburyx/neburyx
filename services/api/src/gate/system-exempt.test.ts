@@ -78,6 +78,10 @@ describe('a read through the system runner', () => {
     expect(JSON.stringify(page.items)).not.toContain('truncated');
   });
 
+  it('refuses a template that is not a system template, so nothing of it is returned uncut', async () => {
+    await expect(rig('user').system.run({ traceId: 't', sourceId: SOURCE_A, templateId: 'test-read', params: { key: 'k' }, limit: 5 })).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+  });
+
   it('while the same item read for a person is cut and labelled', async () => {
     const page = await rig('user').gate.run(gateRequest({ sourceId: SOURCE_A, templateId: 'test-read', params: { key: 'k' }, limit: 5 }));
     expect(JSON.stringify(page.items)).toContain(`"truncated":{"limit":${BOUND}}`);
