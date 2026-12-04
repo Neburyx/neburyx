@@ -62,4 +62,13 @@ describe('the tools the Assistant offers a model', () => {
     expect(check(sent)).toEqual([]);
     expect(check(sent.map((names) => [...names, 'expand_starter']))).toHaveLength(sent.length);
   });
+
+  it('fail the check naming each starter read tool of agent mode that is sent to the Assistant, which is offered its product tools and none of them', async () => {
+    const { run, sent } = await turnOf((model) => model.respond(new AIMessage('Done.')));
+    const check = (lists: string[][]) => toolListFailures({ allowed: ALLOWED_TOOL_NAMES, knownRemoved: KNOWN_REMOVED_FRAMEWORK_TOOLS, assembled: run.assembled, sent: lists, requireAllOnFirst: true });
+    for (const starter of ['get_elements', 'search_entities']) {
+      expect(ALLOWED_TOOL_NAMES).not.toContain(starter);
+      expect(check(sent.map((names) => [...names, starter]))).toEqual(sent.map((_, index) => `request ${index + 1}: the model was sent "${starter}", which is extra: it is not on the allowlist`));
+    }
+  });
 });
