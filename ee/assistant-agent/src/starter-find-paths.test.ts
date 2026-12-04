@@ -402,8 +402,23 @@ describe.each(PACKS)('find_paths heavy waits on the $name pack', (pack) => {
     const [wait] = made.dispatch.waits();
     const resolved = await made.dispatch.resume(wait?.waitId ?? '', 'confirm', control());
     expect(made.calls.runs).toHaveLength(1);
-    expect(resolved.status === 'resumed' ? resolved.text : '').not.toContain('"paths"');
+    expect(resolved).toMatchObject({ status: 'refused', outcome: 'refused' });
+    expect(resolved.status === 'refused' ? resolved.text : '').not.toContain('"paths"');
+    expect(stepsOf(made.events).map((step) => step?.outcome)).toEqual(['waited', 'refused']);
     expect(made.calls.continuing.filter(Boolean)).toHaveLength(0);
+  });
+
+  it('reports a confirm that the gate refuses as refused in the status and in the step event, never as resumed', async () => {
+    const refusing = (_input: unknown, options?: { readonly continue?: boolean }): AskRun => (options?.continue === true ? ({ status: 'refused', code: 'gate-refused', notRead: [] } as unknown as AskRun) : heavyPaths());
+    const { dispatch, events } = rig(pack, refusing);
+    await textOf(dispatch, ENDS(pack));
+    const [wait] = dispatch.waits();
+    const resolved = await dispatch.resume(wait?.waitId ?? '', 'confirm', control());
+    expect(resolved.status).not.toBe('resumed');
+    expect(resolved).toMatchObject({ status: 'refused' });
+    const last = stepsOf(events).at(-1);
+    expect(last?.outcome).toBe((resolved as { outcome: string }).outcome);
+    expect(last?.outcome).not.toBe('ok');
   });
 
   it('answers a second decision on the same wait as unknown and reads nothing more', async () => {
