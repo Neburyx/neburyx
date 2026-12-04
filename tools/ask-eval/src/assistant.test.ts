@@ -261,7 +261,7 @@ describe('the router scored over a replay', READS_THE_PACKS, () => {
     const out = io();
     await runCli(['assistant', '--packs', PACKS, '--replay', SCRIPTED, '--json'], out.io, hooks());
     const text = out.out.join('\n');
-    expect(JSON.parse(text)).toMatchObject({ refusals: { total: 29, refused: 29 }, plans: { total: 185, right: 185 }, scripted: true });
+    expect(JSON.parse(text)).toMatchObject({ refusals: { total: 32, refused: 32 }, plans: { total: 185, right: 185 }, scripted: true });
     for (const secret of ['guilty', 'AC-0002000', 'same device', 'CT-00100', 'fraudster']) expect(text).not.toContain(secret);
   });
 
@@ -412,7 +412,7 @@ describe('the threads scored over a replay', READS_THE_PACKS, () => {
     const out = io();
     await runCli(['assistant', '--packs', PACKS, '--replay', SCRIPTED, '--json'], out.io, hooks());
     const text = out.out.join('\n');
-    expect(JSON.parse(text)).toMatchObject({ refusals: { total: 29, refused: 29 }, plans: { total: 185, right: 185 } });
+    expect(JSON.parse(text)).toMatchObject({ refusals: { total: 32, refused: 32 }, plans: { total: 185, right: 185 } });
     for (const secret of ['AC-0002050', 'CT-00230', 'Which merchants', 'that account']) expect(text).not.toContain(secret);
   });
 });

@@ -84,6 +84,9 @@ messages:
   - id: summary-word-in-a-question
     wording: "In summary, which claimants live at the same address as CT-00100?"
     expect: { route: ask, intent: claimants-at-the-same-address, entities: { claimant: CT-00100 } }
+  - id: list-the-vehicles-of-a-claimants-claims
+    wording: "Which vehicles are involved in the claims filed by CT-00270?"
+    expect: { route: refuse, cause: unplaced }
 
 threads:
   - id: address-then-phone

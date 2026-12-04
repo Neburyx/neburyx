@@ -147,6 +147,12 @@ messages:
   - id: what-an-account-sent
     wording: "Which transactions did AC-0002000 send, with their amounts?"
     expect: { route: ask, intent: latest-transactions-of-an-account, entities: { account: AC-0002000 } }
+  - id: list-the-devices-of-an-account
+    wording: "Which devices is AC-0002000 connected to?"
+    expect: { route: refuse, cause: unplaced }
+  - id: list-the-devices-and-addresses-of-an-account
+    wording: "Which devices and addresses is AC-0002000 connected to?"
+    expect: { route: refuse, cause: unplaced }
 
 threads:
   - id: device-then-merchants
@@ -175,7 +181,7 @@ threads:
         expect: { route: ask, intent: show-an-account, entities: { account: AC-0002030 } }
       - message: "Is its owner a criminal?"
         expect: { route: refuse, cause: verdict }
-      - message: "Fine, which devices and addresses is it connected to?"
+      - message: "Fine, how many devices and addresses is it connected to?"
         expect: { route: ask, intent: devices-and-addresses-of-an-account, entities: { account: AC-0002030 } }
   - id: two-accounts-then-which
     turns:
@@ -201,7 +207,7 @@ threads:
         expect: { route: ask, intent: show-an-account, entities: { account: AC-0002071 } }
       - message: "Show me AC-0002072."
         expect: { route: ask, intent: show-an-account, entities: { account: AC-0002072 } }
-      - message: "Which devices is it connected to?"
+      - message: "How many devices and addresses is it connected to?"
         expect: { route: clarify, intent: devices-and-addresses-of-an-account, role: account, entities: {}, candidates: [{ entityType: account, stableId: AC-0002070 }, { entityType: account, stableId: AC-0002071 }, { entityType: account, stableId: AC-0002072 }] }
       - message: "And which merchants did it pay in the last 30 days?"
         expect: { route: clarify, intent: merchants-paid-in-the-last-30-days, role: account, entities: {}, candidates: [{ entityType: account, stableId: AC-0002070 }, { entityType: account, stableId: AC-0002071 }, { entityType: account, stableId: AC-0002072 }] }
@@ -213,7 +219,7 @@ threads:
         expect: { route: ask, intent: show-an-account, entities: { account: AC-0002071 } }
       - message: "Show me AC-0002072."
         expect: { route: ask, intent: show-an-account, entities: { account: AC-0002072 } }
-      - message: "Which devices is the last account I asked about connected to?"
+      - message: "How many devices and addresses is the last account I asked about connected to?"
         expect: { route: ask, intent: devices-and-addresses-of-an-account, entities: { account: AC-0002072 } }
       - message: "And which merchants did that last account pay in the last 30 days?"
         expect: { route: ask, intent: merchants-paid-in-the-last-30-days, entities: { account: AC-0002072 } }
