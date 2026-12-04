@@ -1,8 +1,9 @@
-import type { GraphEdge, GraphNode, GraphProperty } from '@neburyx/contracts';
+import type { GraphEdge, GraphNode } from '@neburyx/contracts';
 import { createAlgorithmRegistry, createAnalysisRunner, sharedIdentifiers, type CooperativeAlgorithm } from '@neburyx-kit/graph-analysis';
 import { describe, expect, it, vi } from 'vitest';
 import { buildProjection } from './build.js';
 import type { ProjectionRoles } from './roles.js';
+import type { SourceProperty } from './values.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -14,8 +15,8 @@ const SHAPES = [
 const SOURCE = 'src';
 const LIMITS = { maxElements: 1000, maxEdges: 1000 };
 const READ = { scope: 'input' as const, notRetrieved: { quality: 'exact' as const, value: 0, scope: 'not-retrieved' }, uncounted: 0 };
-const prop = (key: string, value: unknown, masked = false, dataClass: GraphProperty['dataClass'] = 'text'): GraphProperty => ({ key, value, dataClass, masked });
-const node = (entityType: string, stableId: string, properties: GraphProperty[] = []): GraphNode => ({
+const prop = (key: string, value: unknown, masked = false, dataClass: SourceProperty['dataClass'] = 'text'): SourceProperty => ({ key, value, dataClass, masked });
+const node = (entityType: string, stableId: string, properties: SourceProperty[] = []) => ({
   ref: { sourceId: SOURCE, entityType, stableId },
   display: { title: stableId, type: entityType },
   properties,
@@ -71,6 +72,28 @@ describe.each(SHAPES)('the projection through the real runner, $name', (s) => {
     const result = await sharedRun(project([p1, p2, m1, m2, u1, u2], [link(p1, m1, 'E1'), link(p2, m2, 'E2'), link(p1, u1, 'E3'), link(p2, u2, 'E4')]));
     expect(result.findings.filter((finding) => JSON.stringify(finding.payload).includes('"basis":"value"'))).toEqual([]);
     expect(result.skipped.map((entry) => [entry.code, entry.count])).toEqual(expect.arrayContaining([['masked-value', { quality: 'exact', value: 2, scope: 'input' }], ['unavailable-value', { quality: 'exact', value: 2, scope: 'input' }]]));
+  });
+
+  it('keeps the label of a cut text through the projection, never uses it as an identifier value, and counts it', async () => {
+    const cut = (id: string, text: string) => node(s.ident, id, [{ ...prop(s.number, text), truncated: { limit: 6 } }]);
+    const c1 = cut('C1', '555-01');
+    const c2 = cut('C2', '555-01');
+    const whole = node(s.ident, 'W', [prop(s.number, '555-01')]);
+    const projection = project([p1, p2, c1, c2, whole], [link(p1, c1, 'E1'), link(p2, c2, 'E2'), link(p1, whole, 'E3')]);
+    const carried = projection.nodes.filter((n) => n.ref.stableId.startsWith('C')).map((n) => n.values[0]);
+    expect(carried).toEqual([
+      { key: 'identifier_value:class:phone', state: 'present', dataClass: 'text', text: '555-01', truncated: { limit: 6 } },
+      { key: 'identifier_value:class:phone', state: 'present', dataClass: 'text', text: '555-01', truncated: { limit: 6 } },
+    ]);
+    const result = await sharedRun(projection);
+    expect(result.findings.filter((finding) => JSON.stringify(finding.payload).includes('"basis":"value"'))).toEqual([]);
+    expect(result.skipped).toContainEqual({ code: 'unavailable-value', count: { quality: 'exact', value: 2, scope: 'input' } });
+  });
+
+  it('states a cut value that is not text, or that is longer than its limit, as unavailable (with the label when it is over the limit), never as a value', () => {
+    const n = node(s.party, 'X', [{ ...prop('count', 5, false, 'number'), truncated: { limit: 3 } }, { ...prop('note', 'longer than three'), truncated: { limit: 3 } }]);
+    const { nodes } = project([n], []);
+    expect(nodes[0]?.values).toEqual([{ key: 'count', state: 'unavailable' }, { key: 'note', state: 'unavailable', truncated: { limit: 3 } }]);
   });
 
   it('leaves out and counts the aggregates for an algorithm that needs member data, and refuses when only aggregates are left', async () => {

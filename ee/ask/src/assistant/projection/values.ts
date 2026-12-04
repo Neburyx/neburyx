@@ -1,6 +1,14 @@
 import { AMOUNT_PATTERN, UNIT_PATTERN, isValidInstant, propertyValueSchema, type PropertyValue } from '@neburyx-kit/contracts';
 import type { GraphProperty } from '@neburyx/contracts';
 
+/** A property as the gate returns it, with the label a read gives a text it cut to a limit (the limit in UTF-8 bytes). The gate cuts none today; the projection keeps the label when a read gives one, so a cut text is never taken for the whole. */
+export type SourceProperty = GraphProperty & { readonly truncated?: { readonly limit: number } };
+
+/** A gate element whose properties may carry the label. */
+export type WithCut<T extends { readonly properties: readonly GraphProperty[] }> = Omit<T, 'properties'> & { readonly properties: readonly SourceProperty[] };
+
+const utf8 = new TextEncoder();
+
 const textOf = (value: unknown): string | undefined => {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
@@ -15,7 +23,7 @@ const TEXT_CARRYING_CLASSES: readonly string[] = ['time', 'localTime', 'duration
  * A property value as the library states it. A masked value keeps its key and carries nothing. A value that its own class cannot take (a number not in canonical form, a date that names no day, a class with no counterpart) is
  * `unavailable`, never guessed and never re-read as another class: it carries nothing, so it is never equal to anything.
  */
-export function valueOf(property: GraphProperty): PropertyValue {
+export function valueOf(property: SourceProperty): PropertyValue {
   if (property.masked) return { key: property.key, state: 'masked' };
   const unavailable: PropertyValue = { key: property.key, state: 'unavailable' };
   if (property.value === undefined || property.value === null) return unavailable;
@@ -24,7 +32,9 @@ export function valueOf(property: GraphProperty): PropertyValue {
   if (dataClass === 'text' && typeof property.value !== 'string') return unavailable;
   const text = textOf(property.value);
   if (text === undefined) return unavailable;
-  const parsed = propertyValueSchema.safeParse({ key: property.key, state: 'present', dataClass, text });
+  const { truncated } = property;
+  if (truncated !== undefined && utf8.encode(text).length > truncated.limit) return { key: property.key, state: 'unavailable', truncated };
+  const parsed = propertyValueSchema.safeParse({ key: property.key, state: 'present', dataClass, text, ...(truncated === undefined ? {} : { truncated }) });
   if (!parsed.success) return unavailable;
   const value = parsed.data;
   if ((value.state === 'present' && (value.dataClass === 'date' || value.dataClass === 'dateTime' || value.dataClass === 'localDateTime')) && !isValidInstantOrDate(value)) return unavailable;

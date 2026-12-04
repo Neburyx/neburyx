@@ -1,7 +1,7 @@
 import { INSTANT_PATTERN, compareDateTimes, parseProjection, isValidInstant, type CountLabel, type Coverage, type IncompleteLink, type Projection, type ProjectionEdge, type ProjectionNode, type PropertyValue } from '@neburyx-kit/contracts';
 import type { GraphEdge, GraphNode, StoredEdgeRef } from '@neburyx/contracts';
 import { EDGE_ROLE, NODE_ROLES, identifierValueKey, type IntermediaryRole, type ProjectionRoles, type UnitRole, type ValueRelationshipRole } from './roles.js';
-import { amountOf, instantOf, rekey, valueOf } from './values.js';
+import { amountOf, instantOf, rekey, valueOf, type WithCut } from './values.js';
 
 interface KeyCount {
   readonly key: string;
@@ -37,8 +37,8 @@ export interface BoundRequest {
 }
 
 export interface ProjectionInput {
-  readonly nodes: readonly GraphNode[];
-  readonly edges: readonly GraphEdge[];
+  readonly nodes: readonly WithCut<GraphNode>[];
+  readonly edges: readonly WithCut<GraphEdge>[];
   readonly roles: ProjectionRoles;
   /** What the reads the data came from say of their reach: the scope of the coverage, what the loaded entities have beyond what was retrieved (as the reads counted it, with its label) and how many loaded entities that could not be counted for. */
   readonly read: { readonly scope: Coverage['scope']; readonly notRetrieved: CountLabel; readonly uncounted: number };
@@ -96,7 +96,7 @@ function coverageOf(read: ProjectionInput['read'], edges: readonly ProjectionEdg
 const lowerBound = (value: number): CountLabel => ({ quality: 'lowerBound', value, scope: 'input' });
 
 /** Which leg of a returned intermediary a stored edge is: a first leg runs into it and a second runs out of it. */
-function legRoleOf(edge: GraphEdge, intermediaries: ReadonlyMap<string, { readonly role: IntermediaryRole }>): { readonly intermediary: string; readonly which: 'first' | 'second' } | undefined {
+function legRoleOf(edge: WithCut<GraphEdge>, intermediaries: ReadonlyMap<string, { readonly role: IntermediaryRole }>): { readonly intermediary: string; readonly which: 'first' | 'second' } | undefined {
   const into = intermediaries.get(refKey(edge.to));
   if (into !== undefined && edge.type === into.role.firstLeg) return { intermediary: refKey(edge.to), which: 'first' };
   const out = intermediaries.get(refKey(edge.from));
@@ -136,7 +136,7 @@ const textOfPresent = (value: PropertyValue | undefined): string | undefined => 
 
 /** A stored relationship that is a leg of an intermediary. */
 interface Leg {
-  readonly edge: GraphEdge;
+  readonly edge: WithCut<GraphEdge>;
   readonly ref: StoredEdgeRef;
 }
 
@@ -177,7 +177,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
   const keyTypes = new Map<string, { scope: 'class' | 'type'; types: Set<string> }>();
   const nodes = new Map<string, ProjectionNode>();
   const intermediaryByType = new Map((roles.intermediaries ?? []).map((role) => [role.entityType, role]));
-  const intermediaryNodes = new Map<string, { node: GraphNode; role: IntermediaryRole }>();
+  const intermediaryNodes = new Map<string, { node: WithCut<GraphNode>; role: IntermediaryRole }>();
   for (const node of input.nodes) {
     if (node.ref.sourceId !== bound.sourceId) {
       otherSource += 1;
