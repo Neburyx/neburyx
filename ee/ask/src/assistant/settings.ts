@@ -10,6 +10,8 @@ export const ASSISTANT_VARIABLES = {
   maxRows: 'NEBURYX_ASSISTANT_MAX_ROWS',
   maxPages: 'NEBURYX_ASSISTANT_MAX_PAGES',
   maxReferences: 'NEBURYX_ASSISTANT_MAX_REFERENCES',
+  screeningComparisons: 'NEBURYX_ASSISTANT_SCREENING_COMPARISONS',
+  screeningMatches: 'NEBURYX_ASSISTANT_SCREENING_MATCHES',
   concurrentReads: 'NEBURYX_ASSISTANT_CONCURRENT_READS',
   contextTurns: 'NEBURYX_ASSISTANT_CONTEXT_TURNS',
   contextText: 'NEBURYX_ASSISTANT_CONTEXT_TEXT',
@@ -31,6 +33,10 @@ export const DEFAULTS = {
   maxSteps: 4,
   maxPages: 5,
   maxReferences: MAX_READ_REFS,
+  /** The screening library's own default of one run's matcher calls, spent across the elements of one screening. */
+  screeningComparisons: 1_000_000,
+  /** The matches one screening keeps: the frame's cap of 10 (the library's own limit of one call is 1 to 100). */
+  screeningMatches: 10,
   concurrentReads: 1,
   contextTurns: 3,
   maxMessageWords: 1000,
@@ -47,6 +53,8 @@ export const RANGES = {
   maxSteps: { min: 1, max: 8 },
   maxPages: { min: 1, max: 20 },
   maxReferences: { min: 1, max: MAX_READ_REFS },
+  screeningComparisons: { min: 1, max: 50_000_000 },
+  screeningMatches: { min: 1, max: 100 },
   concurrentReads: { min: 1, max: 2 },
   contextTurns: { min: 1, max: 6 },
   maxMessageWords: { min: 1, max: 3000 },
@@ -68,6 +76,10 @@ export interface AssistantSettings {
   readonly maxPages: number;
   /** Element references one tool call may name: the product's limit of a read by references by default, never above it. */
   readonly maxReferences: number;
+  /** Matcher calls one screening may make across its elements; the elements it does not reach are reported as not reached. */
+  readonly screeningComparisons: number;
+  /** Matches one screening keeps, in the order the elements were screened; the others are counted and not shown. */
+  readonly screeningMatches: number;
   /** Reads of a turn that may run at once: one (sequential) by default, never above the gate's two slots of a person. */
   readonly concurrentReads: number;
   /** Rows read a turn, lowered by the operator; absent, the bound is the source's own `max_page` times the steps. */
@@ -123,6 +135,8 @@ export function readAssistantSettings(env: Env): AssistantSettingsRead {
   const maxSteps = wholeNumber(env, ASSISTANT_VARIABLES.maxSteps, RANGES.maxSteps, DEFAULTS.maxSteps, problems);
   const maxPages = wholeNumber(env, ASSISTANT_VARIABLES.maxPages, RANGES.maxPages, DEFAULTS.maxPages, problems);
   const maxReferences = wholeNumber(env, ASSISTANT_VARIABLES.maxReferences, RANGES.maxReferences, DEFAULTS.maxReferences, problems);
+  const screeningComparisons = wholeNumber(env, ASSISTANT_VARIABLES.screeningComparisons, RANGES.screeningComparisons, DEFAULTS.screeningComparisons, problems);
+  const screeningMatches = wholeNumber(env, ASSISTANT_VARIABLES.screeningMatches, RANGES.screeningMatches, DEFAULTS.screeningMatches, problems);
   const concurrentReads = wholeNumber(env, ASSISTANT_VARIABLES.concurrentReads, RANGES.concurrentReads, DEFAULTS.concurrentReads, problems);
   const contextTurns = wholeNumber(env, ASSISTANT_VARIABLES.contextTurns, RANGES.contextTurns, DEFAULTS.contextTurns, problems);
   const contextText = switchOf(env, ASSISTANT_VARIABLES.contextText, true, problems);
@@ -138,7 +152,7 @@ export function readAssistantSettings(env: Env): AssistantSettingsRead {
   if (rows !== undefined && maxRows === undefined) problems.push(`${ASSISTANT_VARIABLES.maxRows} must be a positive whole number`);
   if (timeoutMs > totalTimeoutMs) problems.push(`${ASSISTANT_VARIABLES.timeoutMs} must not be above ${ASSISTANT_VARIABLES.totalTimeoutMs}`);
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, settings: Object.freeze({ model, timeoutMs, totalTimeoutMs, maxCalls, maxSteps, maxPages, maxReferences, concurrentReads, ...(maxRows === undefined ? {} : { maxRows }), contextTurns, contextText, maxMessageWords, maxInputTokens, maxOutputTokens, runRetentionDays, threadRetention: 'close' as const, threadReadTurns }) };
+  return { ok: true, settings: Object.freeze({ model, timeoutMs, totalTimeoutMs, maxCalls, maxSteps, maxPages, maxReferences, screeningComparisons, screeningMatches, concurrentReads, ...(maxRows === undefined ? {} : { maxRows }), contextTurns, contextText, maxMessageWords, maxInputTokens, maxOutputTokens, runRetentionDays, threadRetention: 'close' as const, threadReadTurns }) };
 }
 
 /** The rows a turn may read from a source: the source's own page limit times the steps, or less when the operator set a lower figure. */

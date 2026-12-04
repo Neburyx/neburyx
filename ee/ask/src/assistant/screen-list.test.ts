@@ -16,23 +16,38 @@ const ENTRY_VALUES = [LISTED_NAME, LISTED_ID, 'Brevik Tallow'];
 
 const info = (listId: string, kinds: readonly string[]): WatchlistInfo => ({ listId, version: 'v3', provenance: { source: 'An invented list' }, sha256: 'c'.repeat(64), entryCount: { quality: 'exact', value: 2, scope: 'entries in the list' }, loadedAt: '2026-12-01T00:00:00.000Z', identifierKinds: kinds });
 
-/** A stand-in for the application's capability: exact, case-insensitive matches on the invented entries; a term with no letter or digit is refused as the library refuses it. */
-function capability(over: { readonly lists?: readonly WatchlistInfo[] } = {}): WatchlistsCapability & { readonly seen: string[] } {
+interface FakeEntry {
+  readonly entryId: string;
+  readonly values: readonly string[];
+}
+const ONE_ENTRY: readonly FakeEntry[] = [{ entryId: 'e1', values: ENTRY_VALUES }];
+
+/** A stand-in for the application's capability: exact, case-insensitive matches on the invented entries, one comparison per entry for each term; a term with no letter or digit is refused as the library refuses it; the limit and the budget are enforced as the library enforces them. */
+function capability(over: { readonly lists?: readonly WatchlistInfo[]; readonly entries?: readonly FakeEntry[] } = {}): WatchlistsCapability & { readonly seen: string[]; readonly calls: { limit?: number; maxComparisons?: number }[] } {
   const seen: string[] = [];
+  const calls: { limit?: number; maxComparisons?: number }[] = [];
   const lists = over.lists ?? [info('list-one', ['serialtag'])];
+  const entries = over.entries ?? ONE_ENTRY;
   return {
     seen,
+    calls,
     lists: () => lists,
     screen: (request) => {
       const terms = [...(request.names ?? []), ...(request.identifiers ?? []).map((identifier) => identifier.value)];
       if (terms.some((term) => !/[a-z0-9]/i.test(term))) return { ok: false, code: 'empty-term' };
+      calls.push({ ...(request.limit === undefined ? {} : { limit: request.limit }), ...(request.maxComparisons === undefined ? {} : { maxComparisons: request.maxComparisons }) });
+      const budget = request.maxComparisons ?? 1_000_000;
+      const needed = terms.length * entries.length;
+      if (needed > budget) return { ok: true, value: { matches: [], matched: { quality: 'lowerBound', value: 0, scope: 'input' }, scanned: budget, complete: false, stoppedIn: 'list-one' } };
       seen.push(...terms);
       const matches: WatchlistMatch[] = terms.flatMap((term, index) =>
-        ENTRY_VALUES.some((value) => value.toLowerCase() === term.toLowerCase())
-          ? [{ listId: 'list-one', version: 'v3', provenance: { source: 'An invented list' }, entryId: 'e1', term: request.names === undefined ? { kind: 'identifier' as const, index, identifierKind: 'serialtag' } : { kind: 'name' as const, index }, matcher: { id: 'exact', version: '1.0.0' }, score: 1, reasons: [{ code: 'exact' }], explanation: 'same value after normalization' }]
-          : [],
+        entries.flatMap((entry) =>
+          entry.values.some((value) => value.toLowerCase() === term.toLowerCase())
+            ? [{ listId: 'list-one', version: 'v3', provenance: { source: 'An invented list' }, entryId: entry.entryId, term: request.names === undefined ? { kind: 'identifier' as const, index, identifierKind: 'serialtag' } : { kind: 'name' as const, index }, matcher: { id: 'exact', version: '1.0.0' }, score: 1, reasons: [{ code: 'exact' }], explanation: 'same value after normalization' }]
+            : [],
+        ),
       );
-      return { ok: true, value: { matches, matched: { quality: 'exact', value: matches.length, scope: 'input' }, scanned: terms.length, complete: true } };
+      return { ok: true, value: { matches: matches.slice(0, request.limit ?? 20), matched: { quality: 'exact', value: matches.length, scope: 'input' }, scanned: needed, complete: true } };
     },
   };
 }
@@ -49,6 +64,9 @@ interface Setup {
   readonly roles?: ReadonlyMap<string, ScreeningRoles>;
   readonly watchlists?: WatchlistsCapability;
   readonly mask?: boolean;
+  readonly comparisons?: number;
+  readonly matchCap?: number;
+  readonly signal?: AbortSignal;
 }
 
 const ROLES_A = new Map<string, ScreeningRoles>([['alpha', { names: ['nm'], identifiers: [{ property: 'tg', kind: 'serialtag' }] }]]);
@@ -82,7 +100,7 @@ function rig(setup: Setup) {
     limits: LIMITS,
     newId: () => 'id-1',
   });
-  dispatch.addTool(screenListTool({ watchlists, roles: setup.roles ?? ROLES_A, record: (run) => (recorded.push(run), `scr-${recorded.length}`), signal: request.signal }));
+  dispatch.addTool(screenListTool({ watchlists, roles: setup.roles ?? ROLES_A, record: (run) => (recorded.push(run), `scr-${recorded.length}`), signal: setup.signal ?? request.signal, comparisons: setup.comparisons ?? 1_000_000, matchCap: setup.matchCap ?? 10 }));
   return { dispatch, events, reads, recorded, watchlists };
 }
 
@@ -100,7 +118,7 @@ describe('the arguments of the tool are element references only', () => {
   });
 
   it('is of the screening kind and uses no starter factory', async () => {
-    const tool = screenListTool({ watchlists: capability(), roles: ROLES_A, record: () => 'x', signal: new AbortController().signal });
+    const tool = screenListTool({ watchlists: capability(), roles: ROLES_A, record: () => 'x', signal: new AbortController().signal, comparisons: 1_000_000, matchCap: 10 });
     expect(tool.kind).toBe('screening');
     expect(tool.lists).toEqual([{ listId: 'list-one', sha256: 'c'.repeat(64) }]);
     expect(checkToolPolicy(policyToolOf(SCREEN_LIST_TOOL, tool), { operations: [], ceilings: CEILINGS })).toMatchObject({ ok: true, kind: 'screening', failures: [] });
@@ -222,5 +240,96 @@ describe('the same suite on a second data model', () => {
     await dispatch.dispatch(call({ elements: [key('beta', 'b1')] }), control());
     expect(recorded[0]?.elements[0]).toMatchObject({ entityType: 'beta', state: 'screened' });
     expect(recorded[0]?.elements[0]?.matches.map((match) => match.term)).toEqual([{ kind: 'identifier', property: 'code', identifierKind: 'serialtag' }]);
+  });
+});
+
+const MANY: readonly FakeEntry[] = [
+  { entryId: 'e1', values: [LISTED_NAME] },
+  { entryId: 'e2', values: [LISTED_NAME] },
+  { entryId: 'e3', values: [LISTED_NAME] },
+];
+const elementNamed = (id: string, value: string) => alpha(id, [prop('nm', value)]);
+
+describe('the bounds of one screening', () => {
+  it('gives each call the matches cap as its limit and what is left of the comparisons budget, and nothing the model chose', async () => {
+    const rigged = rig({ nodes: [elementNamed('a1', LISTED_NAME), elementNamed('a2', 'Other Person')], comparisons: 10, matchCap: 4 });
+    await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1'), key('alpha', 'a2')] }), control());
+    expect((rigged.watchlists as ReturnType<typeof capability>).calls).toEqual([{ limit: 4, maxComparisons: 10 }, { limit: 4, maxComparisons: 9 }]);
+  });
+
+  it('reports the elements a spent budget did not reach as not reached, never as no match, and the step as not completed', async () => {
+    const nodes = [elementNamed('a1', LISTED_NAME), elementNamed('a2', 'Other Person'), elementNamed('a3', 'Third Person')];
+    const rigged = rig({ nodes, comparisons: 2 });
+    const text = await rigged.dispatch.dispatch(call({ elements: nodes.map((node) => key('alpha', node.ref.stableId)) }), control());
+    expect(JSON.parse(text.split('\n')[0] ?? '')).toMatchObject({ status: 'partial', omitted: [{ code: 'not-completed' }] });
+    const [run] = rigged.recorded;
+    expect(run?.elements.map((element) => element.state)).toEqual(['screened', 'screened', 'not-reached']);
+    expect(run?.elements[2]).toMatchObject({ matches: [], matchedCount: 0 });
+    expect(run?.coverage).toMatchObject({ complete: false, notReached: { quality: 'exact', value: 1 }, comparisons: { spent: 2, budget: 2 }, screened: { quality: 'lowerBound', value: 2 } });
+  });
+
+  it('carries the lower-bound label and the list where a call was stopped, and screens that element in part at most', async () => {
+    const rigged = rig({ nodes: [elementNamed('a1', LISTED_NAME), elementNamed('a2', 'Other Person')], watchlists: capability({ entries: MANY.slice(0, 2) }), comparisons: 3 });
+    await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1'), key('alpha', 'a2')] }), control());
+    const [run] = rigged.recorded;
+    expect(run?.elements.map((element) => element.state)).toEqual(['screened', 'not-reached']);
+    expect(run?.coverage).toMatchObject({ complete: false, stoppedIn: 'list-one', matches: { quality: 'lowerBound' } });
+  });
+
+  it('keeps matches up to the cap in the order the elements were screened, and an element whose matches were dropped is still a possible match with how many were not shown', async () => {
+    const rigged = rig({ nodes: [elementNamed('a1', LISTED_NAME), elementNamed('a2', LISTED_NAME), elementNamed('a3', 'Other Person')], watchlists: capability({ entries: MANY }), matchCap: 4 });
+    await rigged.dispatch.dispatch(call({ elements: ['a1', 'a2', 'a3'].map((id) => key('alpha', id)) }), control());
+    const [run] = rigged.recorded;
+    expect(run?.elements.map((element) => [element.key.slice(-4, -2), element.matches.length, element.matchedCount])).toEqual([['a1', 3, 3], ['a2', 1, 3], ['a3', 0, 0]]);
+    expect(run?.coverage).toMatchObject({ matchCap: 4, matches: { quality: 'exact', value: 6 }, matchesNotShown: { quality: 'exact', value: 2 }, matched: { value: 2 } });
+    expect(run?.elements[1]?.state).toBe('screened');
+  });
+
+  it('counts, for the investigator only, the lists used with their exact entry counts and the elements by state and by reason', async () => {
+    const nodes = [elementNamed('a1', LISTED_NAME), elementNamed('a2', 'Other Person'), alpha('a3', [prop('nm', undefined, true)])];
+    const rigged = rig({ nodes, mask: true });
+    await rigged.dispatch.dispatch(call({ elements: ['a1', 'a2', 'a3', 'a4'].map((id) => key('alpha', id)) }), control());
+    const [run] = rigged.recorded;
+    expect(run?.lists).toEqual([{ listId: 'list-one', version: 'v3', provenance: { source: 'An invented list' }, sha256: 'c'.repeat(64), loadedAt: '2026-12-01T00:00:00.000Z', entryCount: { quality: 'exact', value: 2, scope: 'entries in the list' } }]);
+    expect(run?.coverage).toMatchObject({
+      screened: { quality: 'exact', value: 2 },
+      partlyScreened: { value: 0 },
+      matched: { value: 1 },
+      skipped: { value: 2 },
+      skippedByReason: { masked: { value: 1 }, unavailable: { value: 1 } },
+      notReached: { value: 0 },
+      complete: true,
+    });
+  });
+
+  it('puts nothing of a screening in what the model reads, whatever the elements and the lists hold', async () => {
+    const nodes = [elementNamed('a1', LISTED_NAME), alpha('a2', [prop('nm', undefined, true)]), nodeOf('gamma', 'g1', [prop('nm', LISTED_NAME)])];
+    const rigged = rig({ nodes, watchlists: capability({ entries: MANY }), matchCap: 1, comparisons: 5 });
+    const text = await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1'), key('alpha', 'a2'), key('gamma', 'g1'), key('alpha', 'gone')] }), control());
+    for (const hidden of [...ENTRY_VALUES, LISTED_NAME, 'list-one', 'v3', 'same value', 'e1', 'e2', 'Not resolved', 'skipped', 'masked', 'unavailable', 'matched', 'count', 'not-reached']) expect(text.toLowerCase()).not.toContain(hidden.toLowerCase());
+  });
+});
+
+describe('a turn that is cancelled or times out during a screening', () => {
+  it('screens no further element after the signal aborts, and releases no result', async () => {
+    const controller = new AbortController();
+    const inner = capability();
+    const stopping: WatchlistsCapability = { lists: inner.lists, screen: (request) => (controller.abort(), inner.screen(request)) };
+    const nodes = [elementNamed('a1', LISTED_NAME), elementNamed('a2', 'Other Person')];
+    const rigged = rig({ nodes, watchlists: stopping, signal: controller.signal });
+    const text = await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1'), key('alpha', 'a2')] }), control());
+    expect(JSON.parse(text)).toEqual({ status: 'failed', code: 'stopped' });
+    expect(inner.seen).toEqual([LISTED_NAME]);
+    expect(rigged.recorded).toHaveLength(0);
+  });
+
+  it('starts none when the signal is aborted before the first element', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const rigged = rig({ nodes: [elementNamed('a1', LISTED_NAME)], signal: controller.signal });
+    const text = await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1')] }), control());
+    expect(JSON.parse(text.split('\n')[0] ?? '')).toMatchObject({ status: 'failed' });
+    expect((rigged.watchlists as ReturnType<typeof capability>).seen).toEqual([]);
+    expect(rigged.recorded).toHaveLength(0);
   });
 });

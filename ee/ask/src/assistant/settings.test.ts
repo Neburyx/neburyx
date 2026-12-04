@@ -17,7 +17,7 @@ describe('the default of the input limit', () => {
 
 describe('the assistant settings by environment', () => {
   it('have the default of each setting when none is given', () => {
-    expect(settingsOf()).toEqual({ model: 'claude-sonnet-5-5', timeoutMs: 60_000, totalTimeoutMs: 180_000, maxCalls: 7, maxSteps: 4, maxPages: 5, maxReferences: 100, concurrentReads: 1, contextTurns: 3, contextText: true, maxMessageWords: 1000, maxInputTokens: 45_000, maxOutputTokens: 4000, runRetentionDays: 30, threadRetention: 'close', threadReadTurns: 100 });
+    expect(settingsOf()).toEqual({ model: 'claude-sonnet-5-5', timeoutMs: 60_000, totalTimeoutMs: 180_000, maxCalls: 7, maxSteps: 4, maxPages: 5, maxReferences: 100, screeningComparisons: 1_000_000, screeningMatches: 10, concurrentReads: 1, contextTurns: 3, contextText: true, maxMessageWords: 1000, maxInputTokens: 45_000, maxOutputTokens: 4000, runRetentionDays: 30, threadRetention: 'close', threadReadTurns: 100 });
   });
 
   it('take a value of every setting, and treat an empty value as not given', () => {
@@ -36,7 +36,7 @@ describe('the assistant settings by environment', () => {
       [ASSISTANT_VARIABLES.runRetentionDays]: '7',
       [ASSISTANT_VARIABLES.threadReadTurns]: '20',
     });
-    expect(settings).toEqual({ model: 'claude-haiku-5-5', timeoutMs: 30_000, totalTimeoutMs: 90_000, maxCalls: 3, maxSteps: 2, maxPages: 5, maxReferences: 100, concurrentReads: 1, maxRows: 40, contextTurns: 5, contextText: true, maxMessageWords: 500, maxInputTokens: 10_000, maxOutputTokens: 2000, runRetentionDays: 7, threadRetention: 'close', threadReadTurns: 20 });
+    expect(settings).toEqual({ model: 'claude-haiku-5-5', timeoutMs: 30_000, totalTimeoutMs: 90_000, maxCalls: 3, maxSteps: 2, maxPages: 5, maxReferences: 100, screeningComparisons: 1_000_000, screeningMatches: 10, concurrentReads: 1, maxRows: 40, contextTurns: 5, contextText: true, maxMessageWords: 500, maxInputTokens: 10_000, maxOutputTokens: 2000, runRetentionDays: 7, threadRetention: 'close', threadReadTurns: 20 });
     expect(settingsOf({ [ASSISTANT_VARIABLES.maxCalls]: '' }).maxCalls).toBe(7);
   });
 
@@ -143,5 +143,26 @@ describe('how many turns of a thread one read gives', () => {
     expect(result.ok).toBe(false);
     expect(JSON.stringify(result)).toContain(ASSISTANT_VARIABLES.threadReadTurns);
     expect(JSON.stringify(result)).not.toContain(`"${value}"`);
+  });
+});
+
+describe('the screening bounds', () => {
+  it('default to the library\'s one-run budget and the frame\'s cap of ten matches, and are enforced in code, not by a prompt', () => {
+    expect(DEFAULTS.screeningComparisons).toBe(1_000_000);
+    expect(DEFAULTS.screeningMatches).toBe(10);
+    expect(RANGES.screeningComparisons).toEqual({ min: 1, max: 50_000_000 });
+    expect(RANGES.screeningMatches).toEqual({ min: 1, max: 100 });
+  });
+
+  it('take a value inside the range and refuse one outside it, naming the variable and never the value', () => {
+    expect(settingsOf({ [ASSISTANT_VARIABLES.screeningComparisons]: '5000', [ASSISTANT_VARIABLES.screeningMatches]: '25' })).toMatchObject({ screeningComparisons: 5000, screeningMatches: 25 });
+    for (const [variable, value] of [[ASSISTANT_VARIABLES.screeningComparisons, '0'], [ASSISTANT_VARIABLES.screeningComparisons, '50000001'], [ASSISTANT_VARIABLES.screeningMatches, '101'], [ASSISTANT_VARIABLES.screeningMatches, 'ten']] as const) {
+      const result = read({ [variable]: value });
+      expect(result.ok).toBe(false);
+      const text = result.ok ? '' : result.problems.join(' ');
+      expect(text).toContain(variable);
+      expect(text.replace(variable, '')).not.toContain(`'${value}'`);
+      expect(text).toMatch(/^NEBURYX_ASSISTANT_SCREENING_[A-Z]+ must be a whole number from \d+ to \d+$/);
+    }
   });
 });
