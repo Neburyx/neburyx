@@ -48,10 +48,10 @@ const world = (pack: Pack, masked: readonly string[] = []) => (refs: ElementRefs
   );
 };
 
-function rig(pack: Pack, script: Parameters<typeof hostRig>[0] = {}, writer: 'ok' | 'rejects' | 'none' = 'ok') {
+function rig(pack: Pack, script: Parameters<typeof hostRig>[0] = {}, writer: 'ok' | 'rejects' | 'none' = 'ok', bypassSourceCheck = false) {
   const store = createEvidenceStore(() => (writer === 'none' ? undefined : { record: async () => undefined }));
   const starter = getElementsTool({ sourceId: SOURCE, record: store.record });
-  const made = hostRig({ reading: world(pack), ...script }, { operations: [getElementsOperation()] }, writer, starter);
+  const made = hostRig({ reading: world(pack), ...script }, { operations: [getElementsOperation()] }, writer, bypassSourceCheck ? { spec: starter.spec, counts: starter.counts } : starter);
   return { ...made, store, starter };
 }
 
@@ -122,6 +122,16 @@ describe.each(PACKS)('get_elements on the $name pack', (pack) => {
     expect(out.omitted).toEqual([{ code: 'other-source', count: { quality: 'exact', value: 4, scope: 'input' } }]);
     expect(out.output.nodes.map((node: { ref: { stableId: string } }) => node.ref.stableId)).toEqual(['a-1']);
     expect(calls.readElements[0]?.refs).toEqual({ entities: [ref(pack, 'a-1')], edges: [], aggregates: [], derived: [] });
+  });
+
+  it('never reaches a read with a reference of another source: the wrapper strips it, and the reader still refuses it when the wrapper is bypassed', async () => {
+    const wrapped = rig(pack);
+    await result(wrapped.dispatch, { entities: [ref(pack, 'a-1'), ref(pack, 'o-1', 'src-other')], relationships: [] });
+    expect(JSON.stringify(wrapped.calls.readElements)).not.toContain('src-other');
+    const bypassed = rig(pack, {}, 'ok', true);
+    const out = await result(bypassed.dispatch, { entities: [ref(pack, 'a-1'), ref(pack, 'o-1', 'src-other')], relationships: [] });
+    expect(out).toEqual({ status: 'refused', code: 'scope-override' });
+    expect(bypassed.calls.readElements).toHaveLength(0);
   });
 
   it('reads nothing when every reference is of another source and says so', async () => {
