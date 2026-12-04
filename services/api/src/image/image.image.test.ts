@@ -412,4 +412,20 @@ describe('what the packaged product holds', () => {
     const entrypoint = await docker(['run', '--rm', '--network', 'none', '--entrypoint', 'cat', TAG, '/app/entrypoint.mjs']);
     expect(entrypoint.stdout).toBe(readFileSync(join(repository, 'deploy/docker/entrypoint.mjs'), 'utf8'));
   });
+
+  it('fails the smoke with a refused run and no value when the worker script is deleted in a container, and leaves the image whole', async () => {
+    const name = `neburyx-worker-control-${randomBytes(4).toString('hex')}`;
+    const worker = 'ls /app/ee/ask/node_modules/.pnpm/@neburyx-kit+grounded-answers*/node_modules/@neburyx-kit/grounded-answers/dist/check-worker.js';
+    containers.push(name);
+    await dockerOk(['run', '-d', '--name', name, '--network', 'none', '-v', `${SMOKE}:/smoke/library-smoke.mjs:ro`, '--entrypoint', 'sleep', TAG, '600']);
+    await dockerOk(['exec', '--user', 'root', name, 'sh', '-c', `rm -f $(${worker})`]);
+    expect((await docker(['exec', name, 'sh', '-c', worker])).code).not.toBe(0);
+    const result = await docker(['exec', '--user', 'node', name, 'node', '--experimental-import-meta-resolve', '/smoke/library-smoke.mjs']);
+    expect(result.code).not.toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('the second run was refused: worker-failed, with no value');
+    await dockerOk(['rm', '-f', name]);
+    expect((await dockerOk(['ps', '-a', '--filter', `name=${name}`, '--format', '{{.Names}}']))).toBe('');
+    expect((await docker(['run', '--rm', '--network', 'none', '--entrypoint', 'sh', TAG, '-c', worker])).code).toBe(0);
+  });
 });
