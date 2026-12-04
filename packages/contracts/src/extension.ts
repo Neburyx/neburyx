@@ -89,7 +89,26 @@ export interface ExtensionRequest {
   readonly screeningRoles?: (sourceId: string) => ReadonlyMap<string, ScreeningRoles>;
   /** The operator's approved lists, for screening; the matching runs in the application and its signal is the request's. Absent, nothing can be screened. */
   readonly watchlists?: WatchlistsCapability;
+  /** The analysis roles the mapping declares for a source, read from the live mapping: names of types and properties only, never a value. Empty lists when the mapping declares none; absent, no analysis is offered. */
+  readonly analysisRoles?: (sourceId: string) => AnalysisRoles;
 }
+
+
+/** How a unit is given: a fixed text, or the property that holds it. */
+export type AnalysisUnitRole = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'property'; readonly property: string };
+
+/** The roles the mapping gives a source for analysis. Type and property names come from the mapping; nothing here names a domain. `hasTime` says that the mapping gives the link a time (a time property of its own, or for a relationship its observed-at property). */
+export interface AnalysisRoles {
+  /** The entity types that carry the actor role (the parties of a link). */
+  readonly actors: readonly string[];
+  /** The entity types that carry the identifier role, with the property that holds the value and the mapping's class for it when the mapping names them. */
+  readonly identifiers: readonly { readonly entityType: string; readonly valueProperty?: string; readonly valueClass?: string }[];
+  /** The relationship types the mapping gives a value property. */
+  readonly relationships: readonly { readonly type: string; readonly valueProperty: string; readonly timeProperty?: string; readonly unit?: AnalysisUnitRole; readonly hasTime: boolean }[];
+  /** The entity types that stand for a link between two others. */
+  readonly intermediaries: readonly { readonly entityType: string; readonly firstLeg: string; readonly secondLeg: string; readonly valueProperty?: string; readonly timeProperty?: string; readonly unit?: AnalysisUnitRole; readonly hasTime: boolean }[];
+}
+
 
 /** What the mapping says an entity type carries for screening: the property keys of its names and the property keys of its identifiers, each with its kind. */
 export interface ScreeningRoles {

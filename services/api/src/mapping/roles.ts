@@ -1,4 +1,4 @@
-import type { PiiClass } from '@neburyx/contracts';
+import type { AnalysisRoles, PiiClass } from '@neburyx/contracts';
 import type { EntityModel, EntityScreening, IntermediaryModel, RelationshipModel, SourceModel } from './model.js';
 
 /** The entity types the mapping declares as identifiers; empty when it declares none, never a default. */
@@ -37,3 +37,38 @@ export const identifierValueRoles = (source: Pick<SourceModel, 'entities'>): rea
 /** The properties each entity type carries a name or an identifier in, for screening, keyed by entity type; a type with no `screening` block is absent, and a source with none gives an empty map, never a default or a guess. */
 export const screeningRolesOf = (source: Pick<SourceModel, 'entities'> | undefined): ReadonlyMap<string, EntityScreening> =>
   new Map((source?.entities ?? []).flatMap((entity): [string, EntityScreening][] => (entity.screening === undefined ? [] : [[entity.type, entity.screening]])));
+
+/** The analysis roles of a source in the shape the extension seam carries them (`AnalysisRoles`): from the accessors above, empty lists when the mapping declares none, never a default. */
+export function analysisRolesOf(source: SourceModel | undefined): AnalysisRoles {
+  if (source === undefined) return { actors: [], identifiers: [], relationships: [], intermediaries: [] };
+  const valueByType = new Map(identifierValueRoles(source).map((role) => [role.entityType, role] as const));
+  return {
+    actors: actorEntityTypes(source).map((entity) => entity.type),
+    identifiers: identifierEntityTypes(source).map((entity) => {
+      const value = valueByType.get(entity.type);
+      return { entityType: entity.type, ...(value === undefined ? {} : { valueProperty: value.property, ...(value.piiClass === undefined ? {} : { valueClass: value.piiClass }) }) };
+    }),
+    relationships: valueRelationships(source).flatMap((relationship) => {
+      const analysis = relationship.analysis;
+      if (analysis?.valueProperty === undefined) return [];
+      return [
+        {
+          type: relationship.type,
+          valueProperty: analysis.valueProperty,
+          ...(analysis.timeProperty === undefined ? {} : { timeProperty: analysis.timeProperty }),
+          ...(analysis.unit === undefined ? {} : { unit: analysis.unit }),
+          hasTime: analysis.timeProperty !== undefined || relationship.observedAt !== undefined,
+        },
+      ];
+    }),
+    intermediaries: intermediaryRoles(source).map((role) => ({
+      entityType: role.entityType,
+      firstLeg: role.firstLeg,
+      secondLeg: role.secondLeg,
+      ...(role.valueProperty === undefined ? {} : { valueProperty: role.valueProperty }),
+      ...(role.timeProperty === undefined ? {} : { timeProperty: role.timeProperty }),
+      ...(role.unit === undefined ? {} : { unit: role.unit }),
+      hasTime: role.timeProperty !== undefined,
+    })),
+  };
+}

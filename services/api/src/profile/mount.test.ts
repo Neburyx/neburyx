@@ -67,6 +67,14 @@ describe('what the mount gives an extension handler', () => {
     await app.close();
   });
 
+  it('gives the handler the analysis roles of a source from the live mapping, and empty lists for a source the mapping does not hold', async () => {
+    let seen: ExtensionRequest | undefined;
+    const { app } = await started(extensionOf(async (request) => ((seen = request), 'ok')));
+    await app.inject({ url: URL_OF_ROUTE });
+    expect(seen?.analysisRoles?.('no-such-source')).toEqual({ actors: [], identifiers: [], relationships: [], intermediaries: [] });
+    await app.close();
+  });
+
   it('tells the handler the switch is off when the app is told it is off, and when it is told nothing', async () => {
     for (const options of [{ previewOn: false }, {}]) {
       const seen: boolean[] = [];
