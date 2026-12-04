@@ -3,7 +3,7 @@ import { applyTracingSetting as mirrorTracingSetting, runAgent as runLibraryAgen
 import type { ZodObject, ZodRawShape } from 'zod';
 import { clearTracingVariables, isTracingVariable } from './tracing-guard.js';
 
-export { DEFAULT_TOOL_NAMES, SUPERSEDED_TEXT, ACCEPTED_TEXT, createCheckedAnswer, type AgentControl, type AgentRun, type AnswerCheck, type ToolRequest } from '@neburyx-kit/agent-kit';
+export { DEFAULT_TOOL_NAMES, SUPERSEDED_TEXT, ACCEPTED_TEXT, createCheckedAnswer, type AgentControl, type AgentRun, type AnswerCheck } from '@neburyx-kit/agent-kit';
 
 export interface AgentTool {
   readonly name: string;
