@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHeavyResult, ASK_TEMPLATE_PARAMS, ASK_TEMPLATE_IDS, askRunResultSchema, askSummarySchema, storedSavedPatternParamsSchema, ASK_SUMMARY_MAX_CITATIONS, ASK_SUMMARY_MAX_SENTENCES, ASK_SUMMARY_MAX_SENTENCE_LENGTH } from './ask.js';
+import { askResumeInputSchema, askResumeResultSchema, isHeavyResult, ASK_TEMPLATE_PARAMS, ASK_TEMPLATE_IDS, askRunResultSchema, askSummarySchema, storedSavedPatternParamsSchema, ASK_SUMMARY_MAX_CITATIONS, ASK_SUMMARY_MAX_SENTENCES, ASK_SUMMARY_MAX_SENTENCE_LENGTH } from './ask.js';
 
 describe('the result of a run', () => {
   it('has a variant for each template of the catalog, one for a file query and one for a saved pattern, and no other', () => {
@@ -121,5 +121,31 @@ describe('the summary of a run answer', () => {
     expect(askSummarySchema.safeParse({ ...atLimit, sentences: [...atLimit.sentences, { text: 'x', cites: ['n1'] }] }).success).toBe(false);
     expect(askSummarySchema.safeParse({ ...atLimit, sentences: [{ text: 'x'.repeat(ASK_SUMMARY_MAX_SENTENCE_LENGTH + 1), cites: keys }] }).success).toBe(false);
     expect(askSummarySchema.safeParse({ ...atLimit, citations: [...atLimit.citations, citation('n41')] }).success).toBe(false);
+  });
+});
+
+describe('the resume of a verified cursor', () => {
+  const ref = { entityType: 'node_a', stableId: 'a-1' };
+  const expand = { templateId: 'expand', params: { ref, neighborTypes: ['node_b'], direction: 'both', limit: 10 }, resume: { cursor: 'c-1' } };
+  const search = { templateId: 'search', params: { text: 'widget', entityTypes: ['node_a'] }, resume: { group: 'exact', cursor: 'c-1' } };
+
+  it('takes an expansion of one neighbor type and a search group, each with a cursor, and nothing else', () => {
+    expect(askResumeInputSchema.safeParse(expand).success).toBe(true);
+    expect(askResumeInputSchema.safeParse(search).success).toBe(true);
+    expect(askResumeInputSchema.safeParse({ ...expand, params: { ...expand.params, neighborTypes: ['node_b', 'node_c'] } }).success).toBe(false);
+    expect(askResumeInputSchema.safeParse({ ...expand, resume: { cursor: '' } }).success).toBe(false);
+    expect(askResumeInputSchema.safeParse({ templateId: 'entity', params: { ref }, resume: { cursor: 'c-1' } }).success).toBe(false);
+  });
+
+  it('refuses a field that could carry query text, at the top level and inside the resume', () => {
+    expect(askResumeInputSchema.safeParse({ ...expand, query: 'MATCH (n) RETURN n' }).success).toBe(false);
+    expect(askResumeInputSchema.safeParse({ ...expand, resume: { cursor: 'c-1', query: 'x' } }).success).toBe(false);
+    expect(askResumeInputSchema.safeParse({ ...search, resume: { group: 'cypher', cursor: 'c-1' } }).success).toBe(false);
+  });
+
+  it('types the resumed result apart from a run result, which gains no variant', () => {
+    expect(askResumeResultSchema.options.map((option) => option.shape.templateId.value)).toEqual(['expand', 'search-more']);
+    expect(askRunResultSchema.options.map((option) => option.shape.templateId.value)).not.toContain('search-more');
+    expect(askRunResultSchema.options).toHaveLength(ASK_TEMPLATE_IDS.length + 2);
   });
 });

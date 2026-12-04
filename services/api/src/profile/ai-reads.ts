@@ -5,7 +5,8 @@ import { asAiReads } from '../seams/read-origin.js';
 export function markAskRunner(runnerFor: (scope: AskRunScope) => AskRunner): (scope: AskRunScope) => AskRunner {
   return (scope) => {
     const runner = runnerFor(scope);
-    return { run: (asked, options) => asAiReads(() => runner.run(asked, options)) };
+    const { resume } = runner;
+    return { run: (asked, options) => asAiReads(() => runner.run(asked, options)), ...(resume === undefined ? {} : { resume: (asked) => asAiReads(() => resume(asked)) }) };
   };
 }
 

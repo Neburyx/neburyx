@@ -1,5 +1,5 @@
 import { createEnterpriseExtension } from '@neburyx/ee-ask';
-import type { AskClassification, AskClassifier, AskRunner, ElementRefs, SourceElementsScope, SummaryReading } from '@neburyx/contracts';
+import type { AskClassification, AskClassifier, AskResumeInput, AskRunner, ElementRefs, SourceElementsScope, SummaryReading } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { communitySeams } from '../seams/community-seams.js';
 import { currentReadOrigin } from '../seams/read-origin.js';
@@ -55,6 +55,17 @@ describe('the capabilities that mark AI reads', () => {
     await read({ investigationId: 'i', sourceId: 'demo', mask: false }, { entities: [], edges: [], aggregates: [], derived: [] } satisfies ElementRefs);
     expect(seen).toEqual(['ai', 'ai']);
     expect(currentReadOrigin()).toBe('manual');
+  });
+
+  it('runs a resume as an AI read when the runner has one, and gives none when it has none', async () => {
+    const seen: string[] = [];
+    const resumed: AskResumeInput = { templateId: 'search', params: { text: 'x', entityTypes: ['node_a'] }, resume: { group: 'exact', cursor: 'c' } };
+    const runner = markAskRunner(() => ({ run: async () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }), resume: async () => (seen.push(currentReadOrigin()), { status: 'refused', refusal: { code: 'CURSOR_INVALIDATED' } }) } satisfies AskRunner));
+    await runner({ sourceId: 'demo', mask: false }).resume?.(resumed);
+    expect(seen).toEqual(['ai']);
+    expect(currentReadOrigin()).toBe('manual');
+    const without = markAskRunner(() => ({ run: async () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) } satisfies AskRunner));
+    expect(without({ sourceId: 'demo', mask: false }).resume).toBeUndefined();
   });
 
   it('runs the read of the elements of a source, which has no investigation, as an AI read too', async () => {

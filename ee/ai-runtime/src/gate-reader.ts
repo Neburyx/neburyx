@@ -1,5 +1,5 @@
 import { createOperationRegistry, parseCountLabel, parseReadResult, type OperationDescriptor, type OperationRegistry, type Reader, type ReadRequest, type ReadResult } from '@neburyx-kit/contracts';
-import { MAX_READ_REFS, SAVED_PATTERN_TEMPLATE_ID, SEARCH_GROUP_CAP, isHeavyResult, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
+import { MAX_READ_REFS, SAVED_PATTERN_TEMPLATE_ID, SEARCH_GROUP_CAP, isHeavyResult, type AskResumeInput, type AskResumeRun, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
 import type { GateClient } from './gate-client.js';
 import { outcomeOfGateCode, thrownGateCodeOf, thrownIndexReasonOf } from './gate-reader-codes.js';
 
@@ -20,8 +20,8 @@ export type OperationBound =
   /** A file query: its page is the source's `max_page`, which the gate fixes; a request cannot change it. */
   | { readonly kind: 'file-query'; readonly maxPage: number };
 
-/** What one admitted read asks of the gate: a run, or an element read by references. */
-export type GateRead = { readonly kind: 'run'; readonly input: AskRunInput } | { readonly kind: 'elements'; readonly refs: ElementRefs; /** What `bind` keeps for `project` of the same call (the host's own account of what it asked); the adapter reads none of it. */ readonly carry?: unknown };
+/** What one admitted read asks of the gate: a run, the resume of a verified cursor, or an element read by references. */
+export type GateRead = { readonly kind: 'run'; readonly input: AskRunInput } | { readonly kind: 'resume'; readonly input: AskResumeInput } | { readonly kind: 'elements'; readonly refs: ElementRefs; /** What `bind` keeps for `project` of the same call (the host's own account of what it asked); the adapter reads none of it. */ readonly carry?: unknown };
 
 /** What the gate answered, before the host projection. */
 export type GateAnswer = { readonly kind: 'run'; readonly result: AskRunResult } | { readonly kind: 'elements'; readonly reading: SummaryReading; readonly carry?: unknown };
@@ -105,11 +105,14 @@ function hasOpenObject(node: Json): boolean {
 const SINGLE_TEMPLATES: ReadonlySet<string> = new Set(['entity', 'degree-preview', 'derived-edge-support']);
 /** The templates whose heavy run the runner continues on `continue`. */
 const RESUMABLE_TEMPLATES: ReadonlySet<string> = new Set(['shared-attribute', 'linked-entities', 'shortest-paths', SAVED_PATTERN_TEMPLATE_ID]);
+/** The code of a resumed page that was read but has no projection yet. */
+export const RESUME_NOT_PROJECTED = 'resume-not-projected';
 const MAX_DEADLINE_MS = 2 ** 31 - 1;
 
 /** Whether what `bind` produced is the kind of read the operation declared its bound for. */
 function matchesBound(bound: OperationBound, read: GateRead): boolean {
   if (bound.kind === 'refs') return read.kind === 'elements';
+  if (read.kind === 'resume') return bound.kind === 'page-limit';
   if (read.kind !== 'run') return false;
   const isFileQuery = 'fileQuery' in read.input;
   if (bound.kind === 'file-query') return isFileQuery;
@@ -220,7 +223,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
   /** The limit the runner will consume is the one `bind` put in the input, not the one that was checked: it must be present and not exceed the checked one. The one template with no limit, search, is read at the product's group cap, which must not exceed the checked limit. */
   const runLimitWithinBound = (operation: GateOperation, read: GateRead, parameters: Record<string, unknown>): boolean => {
     const { bound } = operation;
-    if (bound.kind !== 'page-limit' || read.kind !== 'run' || !('templateId' in read.input)) return true;
+    if (bound.kind !== 'page-limit' || read.kind === 'elements' || !('templateId' in read.input)) return true;
     const dispatched = (read.input.params as Record<string, unknown> | undefined)?.limit;
     const checked = parameters[bound.parameter];
     if (dispatched === undefined) return read.input.templateId === 'search' && typeof checked === 'number' && SEARCH_GROUP_CAP <= checked;
@@ -235,6 +238,17 @@ export function createGateReader(options: GateReaderOptions): Reader {
         const answered = await raceAbort(runner({ sourceId: binding.sourceId, mask: binding.mask }).run(read.input, continuing ? { continue: true } : undefined), signal);
         if (signal.aborted) throw signal.reason;
         return resultOfRun(operation, answered);
+      };
+    }
+    if (read.kind === 'resume') {
+      const { runner } = gate;
+      if (runner === undefined) return undefined;
+      return async () => {
+        const { resume } = runner({ sourceId: binding.sourceId, mask: binding.mask });
+        if (resume === undefined) return refused('unavailable');
+        const answered = await raceAbort(resume(read.input), signal);
+        if (signal.aborted) throw signal.reason;
+        return resultOfResume(answered);
       };
     }
     const { investigationId } = binding;
@@ -267,6 +281,12 @@ export function createGateReader(options: GateReaderOptions): Reader {
     const stop = known.stop ?? projected.stop;
     if (stop !== undefined) return finish({ status: 'partial', elements: [...projected.elements], coverage, notRead: [{ code: stop }], ...data });
     return finish({ status: 'ok', elements: [...projected.elements], coverage, ...data });
+  };
+
+  /** A resumed page is refused by the gate as any read is; a page that was read is not projected yet (the operations of the library project first pages only), so it fails closed with a fixed code and nothing of it is handed back. */
+  const resultOfResume = (run: AskResumeRun): ReadResult => {
+    if (run.status === 'refused') return outcomeResult(outcomeOfGateCode(run.refusal.code, 'reason' in run.refusal ? run.refusal.reason : undefined));
+    return failed(RESUME_NOT_PROJECTED);
   };
 
   const resultOfElements = (operation: GateOperation, reading: SummaryReading, carry: unknown): ReadResult => {

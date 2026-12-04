@@ -1,4 +1,4 @@
-import { ASK_TEMPLATE_PARAMS, FILE_QUERY_RESULT_ID, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskRun, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
+import { askResumeInputSchema, ASK_TEMPLATE_PARAMS, FILE_QUERY_RESULT_ID, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskResumeInput, type AskResumeResult, type AskResumeRun, type AskRun, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
 import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { AppError, detailsOf, errorResponse } from '../errors.js';
@@ -21,7 +21,8 @@ export interface AskRunnerServices {
   readonly expansions: Pick<ExpandService, 'expand'>;
   readonly derivedNeighbors: Pick<DerivedNeighborsService, 'derive'>;
   readonly edges: Pick<EdgeReader, 'read'>;
-  readonly searching: Pick<SearchService, 'search'>;
+  /** `more` is the next page of a search group, which a resumed read uses; a set of services without it cannot resume a search. */
+  readonly searching: Pick<SearchService, 'search'> & Partial<Pick<SearchService, 'more'>>;
   readonly paths: Pick<PathsService, 'find'>;
   readonly savedRuns: Pick<SavedPatternRunService, 'find' | 'run'>;
   /** The file queries of the operator's Ask folder, through the gate. */
@@ -72,7 +73,33 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
         return { status: 'refused', refusal };
       }
     },
+    async resume(asked): Promise<AskResumeRun> {
+      const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(context.signal === undefined ? {} : { signal: context.signal }) };
+      const parsed = askResumeInputSchema.safeParse(asked);
+      if (!parsed.success) return { status: 'refused', refusal: invalidRun };
+      try {
+        return { status: 'ok', result: await resumeOf(services, base, parsed.data) };
+      } catch (error) {
+        const refusal = refusalOfError(error);
+        if (refusal === undefined) throw error;
+        return { status: 'refused', refusal };
+      }
+    },
   });
+}
+
+/** The next page of one read: the service of the manual route is asked for it with the cursor the core issued, which the gate verifies against the caller, the source, the mask, the operation and the parameters before anything is read. */
+async function resumeOf(services: AskRunnerServices, base: Base, asked: AskResumeInput): Promise<AskResumeResult> {
+  if (asked.templateId === 'expand') {
+    const { ref, relTypes, neighborTypes, direction, window, limit } = asked.params;
+    const [neighborType] = neighborTypes;
+    if (neighborType === undefined) throw new AppError('INVALID_REQUEST');
+    const result = await services.expansions.expand({ ...base, ...ref, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }), cursors: { [neighborType]: asked.resume.cursor } });
+    return { templateId: 'expand', result };
+  }
+  if (services.searching.more === undefined) throw new AppError('INTERNAL_ERROR');
+  const result = await services.searching.more({ ...base, text: asked.params.text, entityTypes: asked.params.entityTypes, group: asked.resume.group, cursor: asked.resume.cursor });
+  return { templateId: 'search-more', result };
 }
 
 interface Base {

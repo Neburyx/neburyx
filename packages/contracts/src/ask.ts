@@ -4,7 +4,7 @@ import { edgeRefSchema, elementRefSchema, nodeSchema } from './graph.js';
 import { codePoints } from './investigations.js';
 import { referenceTextSchema } from './entities.js';
 import { EXPAND_DIRECTIONS, EXPAND_SORTS } from './expand.js';
-import { searchResultSchema, searchTextSchema } from './search.js';
+import { SEARCH_PAGED_GROUPS, searchMoreResultSchema, searchResultSchema, searchTextSchema } from './search.js';
 import { degreePreviewSchema } from './degree-preview.js';
 import { patternRunResponseSchema } from './pattern-run.js';
 import { derivedNeighborsResponseSchema } from './derived-neighbors.js';
@@ -74,6 +74,30 @@ export const askRunResultSchema = z.union([
   z.strictObject({ templateId: z.literal(SAVED_PATTERN_TEMPLATE_ID), result: z.union([patternRunResponseSchema, templateRunResponseSchema]) }),
 ]);
 
+/**
+ * What an extension gives to read the next page of an expansion or of one group of a search: the input of the first page and the cursor that page returned, and nothing else. The cursor is the string the core issued (the
+ * cursor of the expansion's one neighbor type, or of the search group); the core's cursor binding verifies it, so it is no query text and no way to widen the read. An expansion names exactly one neighbor type; a search
+ * group is a paged one, and the references of the `related` group's context are not taken.
+ */
+export const askResumeInputSchema = z.discriminatedUnion('templateId', [
+  z.strictObject({
+    templateId: z.literal('expand'),
+    params: ASK_TEMPLATE_PARAMS.expand.refine((params) => params.neighborTypes.length === 1, { message: 'a resumed expansion names exactly one neighbor type' }),
+    resume: z.strictObject({ cursor: z.string().min(1) }),
+  }),
+  z.strictObject({
+    templateId: z.literal('search'),
+    params: ASK_TEMPLATE_PARAMS.search,
+    resume: z.strictObject({ group: z.enum(SEARCH_PAGED_GROUPS), cursor: z.string().min(1) }),
+  }),
+]);
+
+/** What a resumed read answers: the next page of the expansion, whole, or the next page of the search group. The result of a first page is `askRunResultSchema`, which this does not change. */
+export const askResumeResultSchema = z.union([
+  z.strictObject({ templateId: z.literal('expand'), result: expandResponseSchema }),
+  z.strictObject({ templateId: z.literal('search-more'), result: searchMoreResultSchema }),
+]);
+
 /** Whether a result is the stop of a run that would read more than the source allows without being asked again: the run was given back, so the answer carries the token to continue it. */
 export function isHeavyResult(run: AskRunResult): boolean {
   return (run.templateId === 'shared-attribute' || run.templateId === 'linked-entities' || run.templateId === 'shortest-paths' || run.templateId === SAVED_PATTERN_TEMPLATE_ID) && run.result.status === 'heavy';
@@ -122,6 +146,8 @@ export const askSummarySchema = z
   });
 
 export type AskRunResult = z.infer<typeof askRunResultSchema>;
+export type AskResumeInput = z.infer<typeof askResumeInputSchema>;
+export type AskResumeResult = z.infer<typeof askResumeResultSchema>;
 export type AskSummary = z.infer<typeof askSummarySchema>;
 export type AskSummaryCitation = z.infer<typeof askSummaryCitationSchema>;
 

@@ -6,7 +6,7 @@ import type { ReadRefsRequest } from './read-refs.js';
 import type { AiNotesCapability } from './ai-notes.js';
 import type { ChatInvestigation } from './investigations.js';
 import type { CaseSummarizer, SummaryReading } from './summary.js';
-import type { ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskRunResult } from './ask.js';
+import type { ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
 import { SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
 
@@ -126,9 +126,18 @@ export type AskRunInput =
   | { readonly templateId: (typeof ASK_TEMPLATE_IDS)[number] | typeof SAVED_PATTERN_TEMPLATE_ID; readonly params: unknown }
   | { readonly fileQuery: { readonly intent: string; readonly values: Readonly<Record<string, string>> } };
 
+/** What a resumed read came to: the next page, or the refusal of the gate with the code and details the manual route gives, never a partial result. */
+export type AskResumeRun = { readonly status: 'ok'; readonly result: AskResumeResult } | { readonly status: 'refused'; readonly refusal: ExtensionRefusalFields };
+
 export interface AskRunner {
   /** Runs a template with the parameters of the input, or a file query of the Ask folder with its values, as the service of the manual route would; `continue` is set only by a verified token and lets a heavy run read its bounded page. */
   run(asked: AskRunInput, options?: { readonly continue?: boolean }): Promise<AskRun>;
+  /**
+   * Reads the next page of an expansion or of a group of a search with the cursor the core issued for the page before it, as the manual route's next page does: the core's cursor binding verifies it (source, caller,
+   * policy version, operation, mask and parameters), a cursor that does not verify is refused with nothing read, and the page is bounded and audited as a first page is. It takes the input and the cursor and nothing
+   * else, so no query text can be sent. Absent when the edition does not provide it.
+   */
+  readonly resume?: (asked: AskResumeInput) => Promise<AskResumeRun>;
 }
 
 export type ExtensionRouteMethod = 'GET' | 'POST';
