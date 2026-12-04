@@ -53,6 +53,12 @@ describe.each(PACKS)('the counts the server writes for the model, with the names
     expect(line).not.toContain('connected elements');
   });
 
+  it('never writes a by-kind count as a figure of distinct connected things: it is relationship ends, by kind', () => {
+    const line = assembleResults([{ tool: 'degree-preview', result: degree(10) }], undefined, names).assembled.lines.get('s1') ?? '';
+    expect(line).toMatch(/relationship ends/u);
+    for (const word of ['things', 'connected entities', 'distinct', 'unique']) expect(line).not.toContain(word);
+  });
+
   it('writes the view line over the assembled text of the view as the answer paths do', () => {
     const view = assembleText(reading());
     const lines = assembleResults([], view, names, viewCoverageOf(reading(), names)).assembled.lines;
