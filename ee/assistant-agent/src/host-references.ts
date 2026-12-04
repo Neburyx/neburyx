@@ -1,14 +1,16 @@
-import { MAX_READ_REFS, readViewKeys, type ElementRefs, type ExtensionRequest, type SummaryReading } from '@neburyx/contracts';
+import { MAX_READ_REFS, readViewKeys, type ElementRefs, type ExtensionRequest, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 
 const GATE_CODE = /^[A-Z][A-Z_]{2,40}$/;
 const REFERENCE_NOT_RESOLVED = 'This reference is not resolved: it names no element you can read in this investigation.';
 
-interface ResolvedReference {
+export interface ResolvedReference {
   readonly key: string;
   readonly kind: 'entity' | 'relationship';
   /** A masked element is resolved by reference only: none of its values is carried. */
   readonly masked: boolean;
+  /** The entity as the gate read it for this request, masked as the request's mask says; only for an entity, and only for the tool that is handed the resolved keys. */
+  readonly node?: GraphNode;
 }
 
 /** Why a reference was not resolved, in the gate's own words when it gave any; a reference that does not exist, is outside the investigation or may not be read all read the same. */
@@ -99,7 +101,7 @@ export async function resolveReferences(options: ReferenceOptions): Promise<Reso
       const edges = new Set(reading.edges.map((edge) => canonical(edge.ref)));
       for (const entry of slice) {
         const node = nodes.get(entry.identity);
-        if (node !== undefined) resolved.push({ key: entry.key, kind: 'entity', masked: isMasked(node) });
+        if (node !== undefined) resolved.push({ key: entry.key, kind: 'entity', masked: isMasked(node), node });
         else if (edges.has(entry.identity)) resolved.push({ key: entry.key, kind: 'relationship', masked: false });
         else notResolved += 1;
       }

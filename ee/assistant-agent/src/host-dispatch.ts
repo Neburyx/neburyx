@@ -6,7 +6,7 @@ import { parseToolResult, type Reader, type ToolResult } from '@neburyx-kit/cont
 import { ExtensionRefusal, assistantStepAuditDetailSchema, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import { createGateReader, gateClientOf, type GateOperation } from '@neburyx/ee-ai-runtime';
 import { checkCeilings, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
-import { resolveReferences } from './host-references.js';
+import { resolveReferences, type ResolvedReference } from './host-references.js';
 
 export const STEP_ACTION = 'assistant.turn.step';
 export const UNKNOWN_TOOL_TEXT = 'This tool is not available now.';
@@ -47,8 +47,8 @@ export interface HostTool {
   readonly wait?: (args: Readonly<Record<string, unknown>>, result: ToolResult) => Readonly<Record<string, unknown>> | undefined;
   /** The parameters the tool sends for its arguments, to bind a wait's continuation to exactly what was probed. */
   readonly parametersOf?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
-  /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. */
-  readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number };
+  /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. `silent` keeps the notes of what did not resolve out of the text the model reads: a tool whose results the model may not count sets it. */
+  readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number; readonly silent?: boolean };
 }
 
 export interface HostDispatchOptions {
@@ -74,10 +74,17 @@ export interface HostDispatchOptions {
   readonly continuation?: Parameters<typeof createGateReader>[0]['continuation'];
 }
 
+/** What the host resolved of the references a tool named, for the tool of this step only: the keys it was asked about and what the gate returned for each that resolved. */
+export interface StepReferences {
+  readonly requested: readonly string[];
+  readonly resolved: readonly ResolvedReference[];
+}
+
 interface Step {
   reads: number;
   /** Set while the host itself resumes a wait: the library's continuation is the host's, never a model's. */
   resume?: boolean;
+  references?: StepReferences;
 }
 
 /** Whether the step now running was started by the host's resume of a wait, so a tool may take the continuation it was given. A model's own continuation never runs in such a step. */
@@ -105,6 +112,9 @@ interface HeldWait {
 
 export type WaitDecision = 'confirm' | 'skip' | 'cancel';
 export type WaitResolution = { readonly status: 'resumed' | 'refused'; readonly outcome: AssistantStepOutcome; readonly text: string; readonly stepId: string } | { readonly status: 'skipped' | 'cancelled' | 'unknown-wait' };
+
+/** The references of the step that is running, as the host resolved them; undefined outside a step and for a tool that names none. */
+export const stepReferences = (): StepReferences | undefined => stepStore.getStore()?.references;
 
 /** The hashed arguments and the counts a tool adds by name; a count never repeats the name of an argument. */
 const parametersWithCounts = (parameters: NonNullable<AssistantStepAuditDetail['parameters']>, counts: Readonly<Record<string, number>>): NonNullable<AssistantStepAuditDetail['parameters']> => [
@@ -437,9 +447,10 @@ export function createHostDispatch(options: HostDispatchOptions) {
           if (resolution === undefined || resolution.status === 'refused') return REFERENCES_REFUSED_TEXT;
           if (resolution.resolved.length === 0) return REFERENCES_NOT_RESOLVED_TEXT;
           args[references.argument] = resolution.resolved.map((entry) => entry.key);
-          if (resolution.notResolved > 0) unresolved.push(`Not resolved: ${resolution.notResolved} of the references named no element you can read here.`);
-          for (const note of resolution.notes) if (note.code === 'gate') unresolved.push(`The reference reads ended early: ${note.gate}.`);
-          if (resolution.status === 'partial' && resolution.notRetrieved !== undefined) {
+          step.references = { requested: [...new Set(keys.filter((key): key is string => typeof key === 'string'))], resolved: resolution.resolved };
+          if (resolution.notResolved > 0 && references.silent !== true) unresolved.push(`Not resolved: ${resolution.notResolved} of the references named no element you can read here.`);
+          if (references.silent !== true) for (const note of resolution.notes) if (note.code === 'gate') unresolved.push(`The reference reads ended early: ${note.gate}.`);
+          if (references.silent !== true && resolution.status === 'partial' && resolution.notRetrieved !== undefined) {
             const { quality } = resolution.notRetrieved;
             unresolved.push(`The reference reads are partial: what was not retrieved is ${quality}${'value' in resolution.notRetrieved ? ` (${resolution.notRetrieved.value})` : ''}, never none.`);
           }
