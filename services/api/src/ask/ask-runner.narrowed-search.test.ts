@@ -4,7 +4,7 @@ import { SEARCH_EVIDENCE_ID } from '../gate/templates/search-evidence.js';
 import { SEARCH_EXACT_ID } from '../gate/templates/search-exact.js';
 import { SEARCH_RELATED_ID } from '../gate/templates/search-related.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
-import { NEEDLE, PACK_A, PACK_B, T_OTHER, T_PROPERTY, T_REFERENCE, mappingOf, narrowingRig, type NarrowingNames } from '../testing/narrowing-rig.js';
+import { NEEDLE, PACK_A, PACK_B, T_OTHER, T_PROPERTY, T_REFERENCE, mappingOf, narrowingApp, narrowingRig, type NarrowingNames } from '../testing/narrowing-rig.js';
 import { postSearch, startSearchApp } from '../testing/search-app.js';
 
 const inputOf = (names: NarrowingNames, narrow: AskNarrowedSearchInput['narrow'], entityTypes: string[] = [names.type, names.otherType]): AskNarrowedSearchInput => ({ params: { entityTypes, text: NEEDLE }, narrow });
@@ -198,6 +198,32 @@ describe.each([['the first pack', PACK_A], ['a second pack with other names', PA
     };
     expect(holds(route.facets, 'related')).toBeGreaterThan(0);
     expect(holds(narrowedFull.result.facets, 'related')).toBe(0);
+  });
+
+  it.each(['exact', 'related', 'evidence'] as const)('gives the groups it did not read the counts and labels the service gives for a group that was not read, when narrowed to %s', async (group) => {
+    const rigged = narrowingRig(names);
+    const run = answered(await rigged.runnerOf().searchNarrowed(inputOf(names, { group })));
+    const direct = await narrowingRig(names).searching.search({ traceId: 't', principal: LOCAL_PRINCIPAL, sourceId: 'demo', mask: false, text: NEEDLE, entityTypes: [names.type, names.otherType], matchModes: [group] });
+    expect(run.result.counts).toEqual(direct.counts);
+    expect(run.result.related.count).toEqual(direct.related.count);
+    expect(run.result.evidence.count).toEqual(direct.evidence.count);
+    const unread = (['exact', 'related', 'evidence'] as const).filter((other) => other !== group);
+    for (const other of unread) {
+      const count = other === 'exact' ? run.result.counts.exact : other === 'related' ? run.result.related.count : run.result.evidence.count;
+      expect(count, `${other} count`).toMatchObject({ value: 0, quality: 'exact' });
+      expect(count.scope, `${other} scope`).toContain(other);
+    }
+  });
+
+  it('keeps every facet for a search the route itself receives with matchModes, posted as the web client posts it', async () => {
+    const { app } = await narrowingApp(names);
+    const response = await postSearch(app, { sourceId: 'demo', text: NEEDLE, entityTypes: [names.type, names.otherType], matchModes: ['exact'] });
+    expect(response.statusCode).toBe(200);
+    const body = response.json<SearchResult>();
+    const related = body.facets?.searchable === true ? body.facets.matchMode.find((entry) => entry.mode === 'related')?.count : undefined;
+    expect(related !== undefined && 'value' in related ? related.value : 0).toBeGreaterThan(0);
+    expect(body.related.searchable).toBe(false);
+    await app.close();
   });
 
   it('refuses a group that is not one of the three, with nothing read', async () => {

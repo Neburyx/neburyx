@@ -8,6 +8,7 @@ import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, Principal, Seams } from '../seams/seams.js';
 import { createSearchService } from '../search/search-service.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from './gate.js';
+import { startSearchApp } from './search-app.js';
 import { baseSource, fileOf } from './mapping.js';
 import { onlineIndexesOf, schemaAnswer, searchModelOf, withSchema, type StoredNode } from './search-fixtures.js';
 
@@ -100,4 +101,9 @@ export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: n
     dataStatements: () => executor.calls.filter((call) => call.templateId !== 'schema-indexes'),
     templatesRun: () => executor.calls.map((call) => call.templateId),
   };
+}
+
+/** The application with the search route over the same mapping and entities as the rig, for the cases that post to the route as the web client does. */
+export function narrowingApp(names: NarrowingNames): ReturnType<typeof startSearchApp> {
+  return startSearchApp({ mapping: mappingOf(names), respond: searchModelOf(nodesOf(names, 0)) });
 }
