@@ -10,6 +10,7 @@ export interface EgressSpy {
 
 export const egressSpy: EgressSpy = { before: undefined, library: 'real', product: 'real' };
 
+// the wrappers only forward to the module's own functions, whose types they take as unknown, so the casts below restore the call shape and nothing else
 type Clear = (...args: unknown[]) => void;
 
 /**

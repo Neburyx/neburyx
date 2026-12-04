@@ -43,6 +43,9 @@ interface FixtureOptions {
   readonly replace?: { file: string; from: string; to: string };
   readonly mark?: { file: string; name: string; how: string };
   readonly noGroupScript?: boolean;
+  readonly restScript?: string;
+  readonly jobExtra?: string;
+  readonly matrixExtra?: string;
 }
 
 /** A small tree with the shape of the workspace: the CI unit job, the root scripts, one package at `ee/ask` that holds the four egress files. */
@@ -51,8 +54,8 @@ function fixture(options: FixtureOptions = {}): string {
   made.push(root);
   const groups = options.groups ?? ['web', 'api', 'rest'];
   write(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - ee/*\n');
-  write(join(root, 'package.json'), JSON.stringify({ name: 'neburyx', scripts: options.noGroupScript === true ? {} : GROUP_SCRIPTS }));
-  write(join(root, '.github', 'workflows', 'ci.yml'), `jobs:\n  unit:\n    strategy:\n      matrix:\n        group: [${groups.join(', ')}]\n    steps:\n      - run: ${options.unitStep ?? 'pnpm test:unit:${{ matrix.group }}'}\n`);
+  write(join(root, 'package.json'), JSON.stringify({ name: 'neburyx', scripts: options.noGroupScript === true ? {} : { ...GROUP_SCRIPTS, ...(options.restScript === undefined ? {} : { 'test:unit:rest': options.restScript }) } }));
+  write(join(root, '.github', 'workflows', 'ci.yml'), `jobs:\n  unit:\n${options.jobExtra ?? ''}    strategy:\n      matrix:\n        group: [${groups.join(', ')}]\n${options.matrixExtra ?? ''}    steps:\n      - run: ${options.unitStep ?? 'pnpm test:unit:${{ matrix.group }}'}\n`);
   const pkg = join(root, 'ee', 'ask');
   write(join(pkg, 'package.json'), JSON.stringify({ name: EGRESS_PACKAGE, scripts: { test: options.testScript ?? TEST_SCRIPT } }));
   if (options.config !== undefined) write(join(pkg, 'vitest.config.mjs'), options.config);
@@ -95,7 +98,7 @@ describe('the egress suites as a checked CI group', () => {
       writeFileSync(path, readFileSync(path, 'utf8').replace('  it(', '  xit('));
     }
     const problems = egressProblems(root);
-    expect(problems.some((problem) => problem.startsWith(`${EGRESS_FOLDER}/${FIRST}: line `) && problem.includes('skipped or todo'))).toBe(true);
+    expect(problems.some((problem) => problem.startsWith(`${EGRESS_FOLDER}/${FIRST}: line `) && problem.includes('skipped, todo'))).toBe(true);
   });
 
   it('fails and names the file when a group is skipped', () => {
@@ -133,6 +136,45 @@ describe('the egress suites as a checked CI group', () => {
   it('fails and names the file when the test command narrows the files it runs to others', () => {
     const problems = egressProblems(fixture({ testScript: 'vitest run src/assistant/other.test.ts' }));
     expect(problems.filter((problem) => problem.includes('no command of the package'))).toHaveLength(4);
+  });
+
+  it.each([
+    ['a negative filter', 'pnpm --filter "!@neburyx/web" --filter "!@neburyx/ee-ask" test'],
+    ['a positive and a negative filter of the package', 'pnpm --filter @neburyx/ee-ask --filter \'!@neburyx/ee-ask\' test'],
+    ['a positive filter of another package', 'pnpm --filter=@neburyx/web test'],
+  ])('fails and names the package when group rest leaves it out with %s', (_name, script) => {
+    expect(egressProblems(fixture({ restScript: script })).some((problem) => problem.startsWith(`${EGRESS_PACKAGE}: no group`))).toBe(true);
+  });
+
+  it.each([
+    ['the job has a condition', { jobExtra: "    if: github.event_name == 'push'\n" }],
+    ['the matrix excludes the group', { matrixExtra: '        exclude:\n          - group: rest\n' }],
+  ])('fails and names the package when %s', (_name, extra) => {
+    expect(egressProblems(fixture(extra)).some((problem) => problem.startsWith(`${EGRESS_PACKAGE}: no group`))).toBe(true);
+  });
+
+  it('fails and names the file when its vitest config excludes it', () => {
+    const problems = egressProblems(fixture({ config: "export default { test: { exclude: ['**/tracing-egress.unguarded.test.ts'] } };\n" }));
+    expect(problems).toEqual([`${EGRESS_FOLDER}/tracing-egress.unguarded.test.ts: no command of the package's test script lists a case of the file`]);
+  });
+
+  it.each([
+    ['it.only', (text: string) => text.replace('  it(', '  it.only(')],
+    ['a skipped each', (text: string) => text.replace('  it(', "  it.each([1]).skip(")],
+    ['it.fails', (text: string) => text.replace('  it(', '  it.fails(')],
+    ['the skip option', (text: string) => text.replace(/  it\((.*), \(\) => \{\}\);/u, '  it($1, { skip: true }, () => {});')],
+  ])('fails and names the file for %s', (_name, change) => {
+    const root = fixture();
+    const path = join(root, 'ee', 'ask', EGRESS_FOLDER, 'tracing-opt-in.test.ts');
+    writeFileSync(path, change(readFileSync(path, 'utf8')));
+    expect(egressProblems(root).some((problem) => problem.startsWith(`${EGRESS_FOLDER}/tracing-opt-in.test.ts: line `))).toBe(true);
+  });
+
+  it('does not read a comment that mentions a skip', () => {
+    const root = fixture();
+    const path = join(root, 'ee', 'ask', EGRESS_FOLDER, 'tracing-opt-in.test.ts');
+    writeFileSync(path, `// it.skip is not used here\n${readFileSync(path, 'utf8')}`);
+    expect(egressProblems(root)).toEqual([]);
   });
 
   it('fails when the test script runs no vitest command', () => {

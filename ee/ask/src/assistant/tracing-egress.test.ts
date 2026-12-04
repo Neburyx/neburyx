@@ -35,15 +35,19 @@ describe('a full assistant turn with the tracing and logging variables set', () 
     silent(await runEgressTurn({ variables: EGRESS_VARIABLES, when: 'after' }));
   });
 
-  it.each([
-    ['LANGSMITH_* variables only', { LANGSMITH_TRACING: 'true', LANGSMITH_API_KEY: 'ls-test-key', LANGSMITH_ENDPOINT: 'https://tracing.example.test' }],
-    ['LANGCHAIN_* variables only', { LANGCHAIN_TRACING_V2: 'true', LANGCHAIN_API_KEY: 'lc-test-key', LANGCHAIN_ENDPOINT: 'https://api.smith.langchain.com' }],
-    ['LANGCHAIN_VERBOSE alone', { LANGCHAIN_VERBOSE: 'true' }],
-    ['the LANGSMITH_* names in lower case', { langsmith_tracing: 'true', langsmith_api_key: 'ls-test-key', langsmith_endpoint: 'https://tracing.example.test' }],
-    ['an unsupported name of the family with the supported ones', { ...EGRESS_VARIABLES, LANGSMITH_RUNS_ENDPOINTS: '[{"api_url":"https://tracing.example.test","api_key":"k"}]' }],
-  ])('%s, switch absent: the same', async (_label, variables) => {
-    silent(await runEgressTurn({ variables }));
-  });
+  // one `it` per environment: the listing of cases reads the source, so a parameterised row is not listed by name and a deleted row would go unseen
+  const switchAbsentSilent = async (variables: Record<string, string>): Promise<void> => silent(await runEgressTurn({ variables }));
+
+  it('LANGSMITH_* variables only, switch absent: the same', () => switchAbsentSilent({ LANGSMITH_TRACING: 'true', LANGSMITH_API_KEY: 'ls-test-key', LANGSMITH_ENDPOINT: 'https://tracing.example.test' }));
+
+  it('LANGCHAIN_* variables only, switch absent: the same', () => switchAbsentSilent({ LANGCHAIN_TRACING_V2: 'true', LANGCHAIN_API_KEY: 'lc-test-key', LANGCHAIN_ENDPOINT: 'https://api.smith.langchain.com' }));
+
+  it('LANGCHAIN_VERBOSE alone, switch absent: the same', () => switchAbsentSilent({ LANGCHAIN_VERBOSE: 'true' }));
+
+  it('the LANGSMITH_* names in lower case, switch absent: the same', () => switchAbsentSilent({ langsmith_tracing: 'true', langsmith_api_key: 'ls-test-key', langsmith_endpoint: 'https://tracing.example.test' }));
+
+  it('an unsupported name of the family with the supported ones, switch absent: the same', () =>
+    switchAbsentSilent({ ...EGRESS_VARIABLES, LANGSMITH_RUNS_ENDPOINTS: '[{"api_url":"https://tracing.example.test","api_key":"k"}]' }));
 
   it('a variable set at the library clear, with the host setting applied: only the library clear stands in the way, and the turn is still silent', async () => {
     let armed = 0;
@@ -84,15 +88,27 @@ describe('the recorder of the egress turn', () => {
   });
 
   it('puts back the stubs, the variables, the switch and both guards when the turn ends, also when it throws', async () => {
-    const before = { fetch: globalThis.fetch, request: http.request, get: https.get, log: console.log, write: process.stdout.write, variables: Object.keys(process.env).filter((name) => /^(LANGSMITH|LANGCHAIN)_/iu.test(name)), switch: process.env['NEBURYX_ASSISTANT_TRACING'] };
+    const state = () => ({
+      fetch: globalThis.fetch,
+      doors: [http.request, http.get, https.request, https.get],
+      console: ['log', 'info', 'warn', 'error', 'debug', 'trace'].map((method) => console[method as 'log']),
+      writes: [process.stdout.write, process.stderr.write],
+      variables: Object.entries(process.env).filter(([name]) => /^(LANGSMITH|LANGCHAIN)_/iu.test(name)),
+      switch: process.env['NEBURYX_ASSISTANT_TRACING'],
+    });
+    const before = state();
     await expect(
       runEgressTurn({
         variables: EGRESS_VARIABLES,
         switchValue: 'on',
-        turn: () => Promise.reject(new Error('the turn failed')),
+        turn: () => {
+          // a variable written in the middle of the turn, which the end of the turn must also remove
+          Object.assign(process.env, { LANGSMITH_MIDTURN: 'x' });
+          return Promise.reject(new Error('the turn failed'));
+        },
       }),
     ).rejects.toThrow('the turn failed');
-    expect({ fetch: globalThis.fetch, request: http.request, get: https.get, log: console.log, write: process.stdout.write, variables: Object.keys(process.env).filter((name) => /^(LANGSMITH|LANGCHAIN)_/iu.test(name)), switch: process.env['NEBURYX_ASSISTANT_TRACING'] }).toEqual(before);
+    expect(state()).toEqual(before);
     expect(applyTracingSetting(false).found).toEqual([]);
     expect(applyLibraryTracingSetting(false).found).toEqual([]);
   });

@@ -111,6 +111,7 @@ export interface EgressTurnOptions {
 const ANSWER_SENTENCE = `${V.title} ${MARKERS.answer} and ${V.title.toLowerCase()} A-2 are listed.`;
 
 const markedResult = (): ReturnType<typeof okResult> => {
+  // the stand-in read is parsed by the schema, so the narrowing and the cast back below only swap one node
   const base = okResult();
   const read = base.result as { status: string; nodes?: unknown[] };
   if (read.status !== 'ok' || read.nodes === undefined) throw new Error('the stand-in read is not ok');
@@ -157,6 +158,7 @@ export async function runEgressTurn(options: EgressTurnOptions): Promise<EgressT
             seen.push(JSON.stringify(messages.map((message) => message.content)));
             return reply();
           };
+          // the scripted replies take a function of the messages, which the library's fake model types narrowly: `as never` passes it through
           const model = fakeModel()
             .respond(call(() => new AIMessage({ content: '', tool_calls: [{ name: 'shared', args: { id: MARKERS.toolInput }, id: 'call-read', type: 'tool_call' }] })) as never)
             .respond(call(() => new AIMessage({ content: '', tool_calls: [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: ANSWER_SENTENCE, cites: ['r1', 'r2'] }] }] }, id: 'call-answer', type: 'tool_call' }] })) as never)

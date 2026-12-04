@@ -36,7 +36,11 @@ export const EXPECTED_CASES: Readonly<Record<string, readonly string[]>> = {
     `${FULL}${PREFIX}all variables set, switch absent: answers through the read and the answer tool, sends no request and logs no payload`,
     `${FULL}${PREFIX}all variables set, switch off: the same`,
     `${FULL}${PREFIX}all variables set after the host applied its setting and before the turn: the same`,
-    `${FULL}${PREFIX}%s, switch absent: the same`,
+    `${FULL}${PREFIX}LANGSMITH_* variables only, switch absent: the same`,
+    `${FULL}${PREFIX}LANGCHAIN_* variables only, switch absent: the same`,
+    `${FULL}${PREFIX}LANGCHAIN_VERBOSE alone, switch absent: the same`,
+    `${FULL}${PREFIX}the LANGSMITH_* names in lower case, switch absent: the same`,
+    `${FULL}${PREFIX}an unsupported name of the family with the supported ones, switch absent: the same`,
     `${FULL}${PREFIX}a variable set at the library clear, with the host setting applied: only the library clear stands in the way, and the turn is still silent`,
     `${RECORDER}${PREFIX}records one call through each door and one write through each logging path, rejects the fetch and refuses the others`,
     `${RECORDER}${PREFIX}puts back the stubs, the variables, the switch and both guards when the turn ends, also when it throws`,
@@ -69,7 +73,11 @@ const vitestListing: Lister = (packageDir, args, env) => {
   return listingSchema.parse(JSON.parse(run.stdout)).map((entry) => ({ file: relative(realpathSync(packageDir), entry.file), name: entry.name }));
 };
 
-const SKIPPED = /\b(?:(?:it|test|describe|suite)\.(?:skip|todo|skipIf|runIf)|x(?:it|test|describe))\b/u;
+/** A line that marks a case or a group as skipped, todo, the only one to run or expected to fail, in the forms the runner has (a modifier, `x`-prefixed names, the `skip` option, `.each(...)` before a modifier). Comment lines are not read. */
+const MODIFIED = /\b(?:it|test|describe|suite)\b[^\n]*\.(?:skip|todo|only|fails)\b/u;
+const SKIPPED = /\bx(?:it|test|describe)\b|\{\s*(?:skip|todo)\s*:\s*true/u;
+const isComment = (line: string): boolean => /^\s*(?:\/\/|\/\*|\*)/u.test(line);
+const markedOut = (line: string): boolean => !isComment(line) && (MODIFIED.test(line) || SKIPPED.test(line));
 const NAMED = /\b(?:it|test|describe)(?:\.[A-Za-z]+)*\(\s*(['"`])((?:\\.|(?!\1).)*)\1/u;
 
 const rootScripts = (root: string): Record<string, string> => z.object({ scripts: z.record(z.string(), z.string()) }).parse(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))).scripts;
@@ -90,21 +98,35 @@ function packagesOf(root: string): { readonly name: string; readonly dir: string
   });
 }
 
-/** The groups of the unit job that CI starts, from the matrix of the workflow and the script its last step runs. */
+const unitJobSchema = z.object({
+  if: z.unknown().optional(),
+  'continue-on-error': z.unknown().optional(),
+  strategy: z.object({ matrix: z.object({ group: z.array(z.string()), exclude: z.array(z.record(z.string(), z.string())).optional() }) }),
+  steps: z.array(z.object({ run: z.string().optional(), if: z.unknown().optional(), 'continue-on-error': z.unknown().optional() })),
+});
+
+/** The groups of the unit job that CI starts: the matrix, less its exclusions, when the job and its last step (the script of the group) have no condition and may not fail silently. */
 function groupsRunByCi(root: string): string[] {
-  const workflow = z.object({ jobs: z.object({ unit: z.object({ strategy: z.object({ matrix: z.object({ group: z.array(z.string()) }) }), steps: z.array(z.object({ run: z.string().optional() })) }) }) }).parse(parse(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')));
-  const unit = workflow.jobs.unit;
-  const last = unit.steps.at(-1)?.run ?? '';
-  return last === 'pnpm test:unit:${{ matrix.group }}' ? unit.strategy.matrix.group : [];
+  const unit = z.object({ jobs: z.object({ unit: unitJobSchema }) }).parse(parse(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'))).jobs.unit;
+  const last = unit.steps.at(-1);
+  if (last?.run !== 'pnpm test:unit:${{ matrix.group }}') return [];
+  if ([unit.if, unit['continue-on-error'], last.if, last['continue-on-error']].some((value) => value !== undefined)) return [];
+  const excluded = (unit.strategy.matrix.exclude ?? []).flatMap((entry) => (entry['group'] === undefined ? [] : [entry['group']]));
+  return unit.strategy.matrix.group.filter((group) => !excluded.includes(group));
 }
 
-/** The packages a group's root script selects: the ones it names with a filter, else every package but the ones it leaves out (the same computation the CI workflow test checks the three groups with). */
+/** The names a script's `--filter` flags take (`--filter x`, `--filter=x`, `-F x`, either quote); a name that holds a glob, a path or `...` is not resolved and fails the check as unknown. */
+function filtersOf(script: string): string[] {
+  return [...script.matchAll(/(?:--filter|-F)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/gu)].map((match) => match[1] ?? match[2] ?? match[3] ?? '');
+}
+
+/** The packages a group's root script selects, as pnpm does: those the positive filters name (every package when there is none) less those the negative filters name. */
 function packagesOfGroup(script: string, names: readonly string[]): string[] {
   if (script === '') return [];
-  const filters = [...script.matchAll(/--filter "?([^" ]+)"?/gu)].map((match) => match[1] ?? '');
+  const filters = filtersOf(script);
   const left = filters.filter((filter) => filter.startsWith('!')).map((filter) => filter.slice(1));
   const taken = filters.filter((filter) => !filter.startsWith('!'));
-  return taken.length > 0 ? taken : names.filter((name) => !left.includes(name));
+  return (taken.length > 0 ? taken : [...names]).filter((name) => !left.includes(name));
 }
 
 interface Segment {
@@ -112,7 +134,7 @@ interface Segment {
   readonly env: Readonly<Record<string, string>>;
 }
 
-/** The `vitest run` commands of a test script, with the variables set in front of each and the arguments that select files, as `vitest list` takes them. */
+/** The `vitest run` commands of a test script, written as the package's own is: commands joined by `&&`, optional `NAME=value` variables in front, `vitest run` and plain arguments (a `;` or `||` chain, `pnpm exec`, `cross-env` or quoted arguments with spaces give no command, and the check then fails loudly).  with the variables set in front of each and the arguments that select files, as `vitest list` takes them. */
 function segmentsOf(script: string): Segment[] {
   return script
     .split('&&')
@@ -151,7 +173,7 @@ export function egressProblems(root: string, list: Lister = vitestListing): stri
   for (const { path } of present) {
     const lines = readFileSync(join(target.dir, path), 'utf8').split('\n');
     lines.forEach((line, index) => {
-      if (SKIPPED.test(line)) problems.push(`${path}: line ${index + 1} marks a case or a group as skipped or todo: ${NAMED.exec(line)?.[2] ?? line.trim()}`);
+      if (markedOut(line)) problems.push(`${path}: line ${index + 1} marks a case or a group as skipped, todo, only or failing: ${NAMED.exec(line)?.[2] ?? line.trim()}`);
     });
   }
 
