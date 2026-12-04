@@ -22,7 +22,7 @@ interface ProjectionReport {
   readonly omittedTimes: readonly KeyCount[];
   readonly edgesWithoutEnd: CountLabel;
   readonly elementsOfOtherSource: CountLabel;
-  readonly notProjected: { readonly aggregate: CountLabel; readonly derived: CountLabel };
+  readonly notProjected: { readonly derived: CountLabel };
   /** Intermediaries that became no link: incomplete (with the reasons in `incompleteLinks`) or ambiguous (two or more legs of one declared type), and the legs left out with the ambiguous ones. */
   readonly skippedIntermediaries: { readonly incomplete: CountLabel; readonly ambiguous: CountLabel; readonly ambiguousLegsLeftOut: CountLabel };
   readonly identifierKeys: readonly IdentifierKeyReport[];
@@ -47,6 +47,19 @@ export type ProjectionOutcome =
   | { readonly status: 'refused'; readonly code: 'invalid-projection' };
 
 const exact = (value: number): CountLabel => ({ quality: 'exact', value, scope: 'input' });
+const instantText = (value: string | undefined): string | undefined => (value !== undefined && /Z$/.test(value) && isValidInstant(value) ? value : undefined);
+
+/** The count of an aggregate as the gate gave it: its quality and scope unchanged, and no value when the quality is `unknown`. An estimate keeps its date only when that is a valid instant. */
+function membersLabel(count: GraphEdge['memberCount']): CountLabel {
+  const scope = count?.scope ?? 'members';
+  if (count === undefined || count.quality === 'unknown' || count.value === undefined) return { quality: 'unknown', scope };
+  if (count.quality === 'estimated') {
+    const observedAt = instantText(count.observedAt);
+    return { quality: 'estimated', value: count.value, scope, ...(observedAt === undefined ? {} : { observedAt }) };
+  }
+  return { quality: count.quality, value: count.value, scope };
+}
+
 const lowerBound = (value: number): CountLabel => ({ quality: 'lowerBound', value, scope: 'input' });
 
 /** Which leg of a returned intermediary a stored edge is: a first leg runs into it and a second runs out of it. */
@@ -101,7 +114,6 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
   const omittedTimes = new Tally();
   let otherSource = 0;
   let withoutEnd = 0;
-  let aggregates = 0;
   let derived = 0;
   const count = (values: readonly PropertyValue[]): void => {
     for (const value of values) {
@@ -152,9 +164,34 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
       otherSource += 1;
       continue;
     }
-    if (!('stableId' in edge.ref)) {
-      if ('aggregate' in edge.ref) aggregates += 1;
-      else derived += 1;
+    if ('derived' in edge.ref) {
+      derived += 1;
+      continue;
+    }
+    if ('aggregate' in edge.ref) {
+      if (!nodes.has(refKey(edge.from)) || !nodes.has(refKey(edge.to))) {
+        withoutEnd += 1;
+        continue;
+      }
+      const { type, from, to } = edge.ref.aggregate;
+      const ref = { form: 'aggregate' as const, sourceId: edge.ref.sourceId, type, from, to };
+      const key = JSON.stringify(ref);
+      if (edges.has(key)) continue;
+      const values = edge.properties.map(valueOf);
+      count(values);
+      const first = instantText(edge.observedFirst);
+      const last = instantText(edge.observedLast);
+      edges.set(key, {
+        ref,
+        from: edge.from,
+        to: edge.to,
+        direction: 'directed',
+        ...(first === undefined ? {} : { observedFirst: first }),
+        ...(last === undefined ? {} : { observedLast: last }),
+        memberCount: membersLabel(edge.memberCount),
+        memberData: 'none',
+        values,
+      } as ProjectionEdge);
       continue;
     }
     const legOf = legRoleOf(edge, intermediaryNodes);
@@ -239,7 +276,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
       omittedTimes: omittedTimes.list(),
       edgesWithoutEnd: exact(withoutEnd),
       elementsOfOtherSource: exact(otherSource),
-      notProjected: { aggregate: exact(aggregates), derived: exact(derived) },
+      notProjected: { derived: exact(derived) },
       skippedIntermediaries: { incomplete: input.pageStopped === true ? lowerBound(incomplete) : exact(incomplete), ambiguous: exact(ambiguous), ambiguousLegsLeftOut: exact(ambiguousLegs) },
       identifierKeys: [...keyTypes.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, entry]) => ({ key, scope: entry.scope, entityTypes: [...entry.types].sort() })),
     },

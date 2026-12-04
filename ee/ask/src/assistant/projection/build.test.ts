@@ -129,14 +129,12 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
     expect(report.edgesWithoutEnd).toEqual({ quality: 'exact', value: 1, scope: 'input' });
   });
 
-  it('leaves out and counts an element of another source, and counts aggregate and derived edges as not projected', () => {
+  it('leaves out and counts an element of another source, and counts derived edges as not projected', () => {
     const foreign = node(s.party, 'X', [], 'other');
-    const aggregate: GraphEdge = { ...stored(s.rel, a, i, 'E1'), ref: { sourceId: SOURCE, aggregate: { type: s.rel, from: a.ref, to: i.ref } }, memberCount: { quality: 'exact', value: 2, scope: 'members' } };
     const derived: GraphEdge = { ...stored(s.rel, a, i, 'E2'), ref: { sourceId: SOURCE, derived: { ruleId: 'r', from: a.ref, to: i.ref } }, semantics: 'derived', derivation: { ruleId: 'r', ruleVersion: 1, supportingEdgeRefs: [] } };
-    const { projection, report } = project({ nodes: [a, i, foreign], edges: [aggregate, derived] }, rolesOf(s));
+    const { projection, report } = project({ nodes: [a, i, foreign], edges: [derived] }, rolesOf(s));
     expect(projection.nodes).toHaveLength(2);
     expect(report.elementsOfOtherSource.quality === 'exact' && report.elementsOfOtherSource.value).toBe(1);
-    expect(report.notProjected.aggregate).toEqual({ quality: 'exact', value: 1, scope: 'input' });
     expect(report.notProjected.derived).toEqual({ quality: 'exact', value: 1, scope: 'input' });
   });
 
