@@ -31,7 +31,7 @@
     "@neburyx-kit/llm-runtime": "file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.2.1.tgz"
   },
   "devDependencies": {
-    "@neburyx-kit/agent-kit": "file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.3.1.tgz",
+    "@neburyx-kit/agent-kit": "file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.4.0.tgz",
     "@neburyx-kit/graph-analysis": "file:../../vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.1.tgz",
     "@neburyx-kit/llm-providers": "file:../../vendor/neburyx-kit/neburyx-kit-llm-providers-0.2.1.tgz",
     "@types/node": "24.19.2",
