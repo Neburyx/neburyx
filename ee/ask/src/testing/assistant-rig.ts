@@ -229,6 +229,8 @@ export interface RigOptions {
   readonly readEdges?: (refs: ElementRefs) => readonly unknown[];
   /** A stand-in of the loop, given what the loop is given, in place of the real one. */
   readonly loopStub?: ReturnType<typeof createAgentTurn>;
+  /** Screening against lists for the agent turn; absent, `screen_list` is not offered. */
+  readonly screening?: NonNullable<Parameters<typeof createAgentTurn>[0]['screening']>;
   /** The replies of the model to the step call; its presence turns the tool loop on. */
   readonly step?: FixtureReplies[string];
   /** The replies of the model to the answer call after tool steps. */
@@ -332,6 +334,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
           settings: () => ({ maxCalls: agentOptions?.maxCalls ?? options.maxCalls ?? 8, maxSteps: options.loopSteps ?? 4, maxInputTokens: agentOptions?.maxInputTokens ?? options.maxInputTokens ?? 25_000, ...(options.loopRows === undefined ? {} : { rowsAllowed: options.loopRows }), timeoutMs: 10_000 }),
           checks: options.checks ?? inlineChecks(),
           durable: () => sink,
+          ...(options.screening === undefined ? {} : { screening: options.screening }),
           ...(agentOptions.removalFeedback === undefined ? {} : { removalFeedback: agentOptions.removalFeedback }),
           ...(agentOptions.onRun === undefined ? {} : { onRun: agentOptions.onRun }),
         });

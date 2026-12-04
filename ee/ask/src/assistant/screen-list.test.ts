@@ -67,6 +67,9 @@ interface Setup {
   readonly comparisons?: number;
   readonly matchCap?: number;
   readonly signal?: AbortSignal;
+  /** Whether the durable writer stores the events or refuses them. */
+  readonly writer?: 'ok' | 'rejects';
+  readonly ceilings?: HostCeilings;
 }
 
 const ROLES_A = new Map<string, ScreeningRoles>([['alpha', { names: ['nm'], identifiers: [{ property: 'tg', kind: 'serialtag' }] }]]);
@@ -76,6 +79,7 @@ function rig(setup: Setup) {
   const events: AuditEvent[] = [];
   const reads: ElementRefs[] = [];
   const recorded: ScreeningRun[] = [];
+  const settled: [string, boolean][] = [];
   const request = {
     principalId: 'p-1',
     principalRole: 'investigator',
@@ -95,13 +99,13 @@ function rig(setup: Setup) {
   const dispatch = createHostDispatch({
     request,
     scope: { sourceId: SOURCE, investigationId: INVESTIGATION, mask: setup.mask ?? false },
-    durable: () => ({ record: async (event) => void events.push(event) }),
-    ceilings: CEILINGS,
+    durable: () => ({ record: async (event) => (setup.writer === 'rejects' ? Promise.reject(new Error('down')) : void events.push(event)) }),
+    ceilings: setup.ceilings ?? CEILINGS,
     limits: LIMITS,
     newId: () => 'id-1',
   });
-  dispatch.addTool(screenListTool({ watchlists, roles: setup.roles ?? ROLES_A, record: (run) => (recorded.push(run), `scr-${recorded.length}`), signal: setup.signal ?? request.signal, comparisons: setup.comparisons ?? 1_000_000, matchCap: setup.matchCap ?? 10 }));
-  return { dispatch, events, reads, recorded, watchlists };
+  dispatch.addTool(screenListTool({ watchlists, roles: setup.roles ?? ROLES_A, record: (run) => (recorded.push(run), `scr-${recorded.length}`), settle: (id, ok) => void settled.push([id, ok]), signal: setup.signal ?? request.signal, comparisons: setup.comparisons ?? 1_000_000, matchCap: setup.matchCap ?? 10 }));
+  return { dispatch, events, reads, recorded, settled, watchlists };
 }
 
 const stepOf = (event: { readonly detail?: unknown } | undefined) => parseAuditDetail(event?.detail).step;
@@ -118,7 +122,7 @@ describe('the arguments of the tool are element references only', () => {
   });
 
   it('is of the screening kind and uses no starter factory', async () => {
-    const tool = screenListTool({ watchlists: capability(), roles: ROLES_A, record: () => 'x', signal: new AbortController().signal, comparisons: 1_000_000, matchCap: 10 });
+    const tool = screenListTool({ watchlists: capability(), roles: ROLES_A, record: () => 'x', settle: () => undefined, signal: new AbortController().signal, comparisons: 1_000_000, matchCap: 10 });
     expect(tool.kind).toBe('screening');
     expect(tool.lists).toEqual([{ listId: 'list-one', sha256: 'c'.repeat(64) }]);
     expect(checkToolPolicy(policyToolOf(SCREEN_LIST_TOOL, tool), { operations: [], ceilings: CEILINGS })).toMatchObject({ ok: true, kind: 'screening', failures: [] });
@@ -331,5 +335,66 @@ describe('a turn that is cancelled or times out during a screening', () => {
     expect(JSON.parse(text.split('\n')[0] ?? '')).toMatchObject({ status: 'failed' });
     expect((rigged.watchlists as ReturnType<typeof capability>).seen).toEqual([]);
     expect(rigged.recorded).toHaveLength(0);
+  });
+});
+
+describe('the event of a screening step', () => {
+  const run = async (over: Partial<Setup> = {}, elements = [key('alpha', 'a1'), key('alpha', 'a2'), key('alpha', 'gone')]) => {
+    const nodes = [elementNamed('a1', LISTED_NAME), alpha('a2', [prop('nm', undefined, true)])];
+    const rigged = rig({ nodes, ...over });
+    const outcome = await rigged.dispatch.dispatch(call({ elements }), control()).then(
+      (text) => ({ text }),
+      (error: unknown) => ({ error }),
+    );
+    return { rigged, outcome };
+  };
+
+  it('is one event holding the step ID, the tool and its kind, each list’s ID and SHA-256, the counts by state and by reason of skipping with their labels, the cost and the outcome', async () => {
+    const { rigged } = await run();
+    expect(rigged.events).toHaveLength(1);
+    const step = stepOf(rigged.events[0]);
+    expect(step).toMatchObject({ stepId: 'id-1', tool: SCREEN_LIST_TOOL, kind: 'screening', outcome: 'ok', coverage: ['exact'], lists: [{ listId: 'list-one', sha256: 'c'.repeat(64) }] });
+    const counts = Object.fromEntries((step?.parameters ?? []).flatMap((parameter) => ('count' in parameter ? [[parameter.name, parameter.count]] : [])));
+    expect(counts).toMatchObject({ references: 2, screened: 1, partlyScreened: 0, matched: 1, skipped: 2, notReached: 0, 'skipped.masked': 1, 'skipped.unavailable': 1 });
+    expect(step?.cost.timeMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('carries a lower bound label when the budget stopped the run', async () => {
+    const { rigged } = await run({ comparisons: 1, watchlists: capability({ entries: MANY }) });
+    expect(stepOf(rigged.events[0])?.coverage).toContain('lowerBound');
+    expect(stepOf(rigged.events[0])?.outcome).toBe('partial');
+  });
+
+  it('holds no name, identifier, entry value, term, explanation or element value of the rig’s data, in any event the run wrote', async () => {
+    const { rigged } = await run();
+    const written = JSON.stringify(rigged.events);
+    for (const hidden of [...ENTRY_VALUES, LISTED_NAME, 'Other Person', '"e1"', 'An invented list', 'agree', 'explanation']) expect(written).not.toContain(hidden);
+    expect(written).not.toContain(key('alpha', 'a1'));
+  });
+
+  it('is stored before the result is released: the screening is told it was recorded', async () => {
+    const { rigged, outcome } = await run();
+    expect(outcome).toHaveProperty('text');
+    expect(rigged.settled).toEqual([['scr-1', true]]);
+  });
+
+  it('refuses the step when it cannot be stored: nothing is returned to the model, and the result is told to be forgotten', async () => {
+    const { rigged, outcome } = await run({ writer: 'rejects' });
+    expect(outcome).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(outcome).not.toHaveProperty('text');
+    expect(rigged.settled).toEqual([['scr-1', false]]);
+  });
+
+  it('is written for a step refused over a ceiling, with the ceiling and no list content, and the screening runs no comparison', async () => {
+    const rigged = rig({ nodes: [elementNamed('a1', LISTED_NAME)], ceilings: { ...CEILINGS, steps: 1 } });
+    await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1')] }), control());
+    const seen = (rigged.watchlists as ReturnType<typeof capability>).seen.length;
+    await rigged.dispatch.dispatch(call({ elements: [key('alpha', 'a1')] }), control());
+    const step = stepOf(rigged.events[1]);
+    expect(step).toMatchObject({ kind: 'screening', outcome: 'over-ceiling', ceiling: 'steps', cost: { reads: 0, pages: 0, rows: 0, timeMs: 0 } });
+    expect(step?.lists).toBeUndefined();
+    expect(rigged.recorded).toHaveLength(1);
+    expect(rigged.settled).toEqual([['scr-1', true]]);
+    expect((rigged.watchlists as ReturnType<typeof capability>).seen).toHaveLength(seen);
   });
 });

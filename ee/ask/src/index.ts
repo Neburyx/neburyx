@@ -16,6 +16,7 @@ import { createPgAssistantRunStore, type AssistantRunStore } from './assistant/r
 import { createPgAssistantThreadStore, type AssistantThreadStore } from './assistant/thread-store.js';
 import { createPgAssistantPendingStore, type AssistantPendingStore } from './assistant/pending-store.js';
 import { createAssistantThreadRoute } from './assistant/thread-route.js';
+import { ceilingsOf } from './assistant/host-ceilings.js';
 import { createScreeningRoute } from './assistant/screening-route.js';
 import { createScreeningStore } from './assistant/screening-store.js';
 import { createAssistantThreadClearRoute } from './assistant/thread-clear-route.js';
@@ -227,6 +228,14 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
         const maxPage = sourceBudgets?.[sourceId]?.maxPage;
         const rows = maxPage === undefined ? settings.maxRows : rowsAllowed(settings, maxPage);
         return { maxCalls: settings.maxCalls, maxSteps: settings.maxSteps, maxInputTokens: settings.maxInputTokens, timeoutMs: settings.timeoutMs, ...(rows === undefined ? {} : { rowsAllowed: rows }) };
+      },
+      screening: {
+        store: () => screenings,
+        settings: (sourceId) => {
+          const maxPage = sourceBudgets?.[sourceId]?.maxPage;
+          const rows = maxPage === undefined ? settings.maxRows : rowsAllowed(settings, maxPage);
+          return { ceilings: ceilingsOf(settings, rows), comparisons: settings.screeningComparisons, matchCap: settings.screeningMatches };
+        },
       },
       checks,
       durable: () => durableAudit,

@@ -49,6 +49,8 @@ export interface HostTool {
   readonly parametersOf?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
   /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. `silent` keeps the notes of what did not resolve out of the text the model reads: a tool whose results the model may not count sets it. */
   readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number; readonly silent?: boolean };
+  /** Called once for each step of the tool that ran, after the step's event was stored (`true`) or when the step could not be recorded or ended in an error (`false`): a tool that keeps a result for the person holds it back until then. */
+  readonly settled?: (recorded: boolean) => void;
 }
 
 export interface HostDispatchOptions {
@@ -80,11 +82,16 @@ export interface StepReferences {
   readonly resolved: readonly ResolvedReference[];
 }
 
+type CountQuality = 'exact' | 'estimated' | 'lowerBound' | 'unknown';
+
 interface Step {
   reads: number;
   /** Set while the host itself resumes a wait: the library's continuation is the host's, never a model's. */
   resume?: boolean;
   references?: StepReferences;
+  /** Counts a tool adds to the step's event by name, and the qualities they carry; never shown to the model. */
+  counts?: Readonly<Record<string, number>>;
+  qualities?: readonly CountQuality[];
 }
 
 /** Whether the step now running was started by the host's resume of a wait, so a tool may take the continuation it was given. A model's own continuation never runs in such a step. */
@@ -115,6 +122,14 @@ export type WaitResolution = { readonly status: 'resumed' | 'refused'; readonly 
 
 /** The references of the step that is running, as the host resolved them; undefined outside a step and for a tool that names none. */
 export const stepReferences = (): StepReferences | undefined => stepStore.getStore()?.references;
+
+/** Adds counts, and the qualities they carry, to the event of the step that is running, by name. They go to the audit only: the tool's result, which the model reads, is not changed. A call outside a step does nothing. */
+export function recordStepCounts(counts: Readonly<Record<string, number>>, qualities: readonly CountQuality[] = []): void {
+  const step = stepStore.getStore();
+  if (step === undefined) return;
+  step.counts = { ...step.counts, ...counts };
+  step.qualities = [...(step.qualities ?? []), ...qualities];
+}
 
 /** The hashed arguments and the counts a tool adds by name; a count never repeats the name of an argument. */
 const parametersWithCounts = (parameters: NonNullable<AssistantStepAuditDetail['parameters']>, counts: Readonly<Record<string, number>>): NonNullable<AssistantStepAuditDetail['parameters']> => [
@@ -457,6 +472,9 @@ export function createHostDispatch(options: HostDispatchOptions) {
         }
         return tools.dispatch({ ...toolRequest, args }, control);
       });
+    } catch (error) {
+      tool.settled?.(false);
+      throw error;
     } finally {
       if (readsGate(tool)) reading -= 1;
     }
@@ -495,24 +513,31 @@ export function createHostDispatch(options: HostDispatchOptions) {
     if (rowsReached) reached ??= 'rows';
     if (stepsReached) reached ??= 'steps';
     const denied = outcome === 'denied';
-    await write({
-      stepId,
-      dispatchId,
-      tool: toolName,
-      kind: tool.kind,
-      ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
-      parameters: parametersWithCounts(parametersOf(args) ?? [], tool.counts?.(args) ?? {}),
-      outcome,
-      ...(qualities.length === 0 ? {} : { coverage: [...qualities] }),
-      cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.reads, rows: returned, timeMs: Math.max(0, now() - started) },
-      ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
-      ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }),
-    });
+    const allQualities = [...qualities, ...(step.qualities ?? [])];
+    try {
+      await write({
+        stepId,
+        dispatchId,
+        tool: toolName,
+        kind: tool.kind,
+        ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
+        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args), ...step.counts }),
+        outcome,
+        ...(allQualities.length === 0 ? {} : { coverage: [...new Set(allQualities)] }),
+        cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.reads, rows: returned, timeMs: Math.max(0, now() - started) },
+        ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
+        ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }),
+      });
+    } catch (error) {
+      tool.settled?.(false);
+      throw error;
+    }
     // a wait exists only once its event is durably written: a failed write throws above and leaves nothing to confirm
     if (held !== undefined && waitDetail !== undefined) {
       issued.set(held.token, { operation: tool.operation ?? '', parametersKey: JSON.stringify(canonical(tool.parametersOf?.(args) ?? {})) });
       waits.set(held.waitId, { request: toolRequest, tool: toolName, detail: waitDetail, token: held.token });
     }
+    tool.settled?.(true);
     return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId, outcome };
   };
 

@@ -1,5 +1,5 @@
 import { MAX_READ_REFS, type GraphNode, type ScreeningRoles, type WatchlistInfo, type WatchlistMatch, type WatchlistsCapability } from '@neburyx/contracts';
-import { stepReferences, type HostTool, type ResolvedReference } from '@neburyx/ee-assistant-agent';
+import { recordStepCounts, stepReferences, type HostTool, type ResolvedReference } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 
 export const SCREEN_LIST_TOOL = 'screen_list';
@@ -70,8 +70,10 @@ export interface ScreenListOptions {
   readonly watchlists: WatchlistsCapability;
   /** The roles the mapping declares for the source, by entity type. */
   readonly roles: ReadonlyMap<string, ScreeningRoles>;
-  /** Keeps a finished screening and returns its opaque ID. */
+  /** Keeps a finished screening, held back from the person until its step is recorded, and returns its opaque ID. */
   readonly record: (run: ScreeningRun) => string;
+  /** Tells that the step of a screening was recorded (the screening may be shown) or was not (it is forgotten). */
+  readonly settle: (screeningId: string, recorded: boolean) => void;
   /** The turn's signal: no element starts once it is aborted. */
   readonly signal: AbortSignal;
   /** Matcher calls one screening may make across its elements. */
@@ -249,6 +251,24 @@ function finish(screened: readonly Screened[], options: ScreenListOptions, spend
   };
 }
 
+/** What the event of a screening step holds of its run: counts by state and by reason of skipping, never a value. The model does not read them. */
+function countsOf(coverage: ScreeningCoverage): Record<string, number> {
+  return {
+    screened: coverage.screened.value,
+    partlyScreened: coverage.partlyScreened.value,
+    matched: coverage.matched.value,
+    skipped: coverage.skipped.value,
+    notReached: coverage.notReached.value,
+    matches: coverage.matches.value,
+    matchesNotShown: coverage.matchesNotShown.value,
+    comparisons: coverage.comparisons.spent,
+    ...Object.fromEntries(Object.entries(coverage.skippedByReason).map(([reason, count]) => [`skipped.${reason}`, count.value])),
+  };
+}
+
+/** The count labels the event carries: every figure above is exact or a lower bound. */
+const qualitiesOf = (coverage: ScreeningCoverage): readonly ('exact' | 'lowerBound')[] => [...new Set([coverage.screened, coverage.partlyScreened, coverage.matched, coverage.skipped, coverage.notReached, coverage.matches, coverage.matchesNotShown].map((count) => count.quality))];
+
 /**
  * `screen_list` as Neburyx builds it (no starter factory): the model names elements by reference, and the host has resolved them through the gate with the request's mask before this runs. Only the mapped name and identifier
  * properties the gate returned unmasked are compared, with every approved list. An element that cannot be screened is skipped with its reason and is never "no match". The full result goes to the store; the model gets one fixed
@@ -257,8 +277,13 @@ function finish(screened: readonly Screened[], options: ScreenListOptions, spend
 export function screenListTool(options: ScreenListOptions): HostTool {
   const lists = options.watchlists.lists();
   const kinds = new Set(lists.flatMap((list) => list.identifierKinds));
+  /** The screenings this tool kept in the step that is running, until the step is recorded. */
+  const pending: string[] = [];
   return {
     kind: 'screening',
+    settled: (recorded) => {
+      for (const id of pending.splice(0)) options.settle(id, recorded);
+    },
     lists: lists.map((list) => ({ listId: list.listId, sha256: list.sha256 })),
     references: { argument: 'elements', maxReferences: MAX_READ_REFS, silent: true },
     counts: (args) => ({ references: Array.isArray(args.elements) ? args.elements.length : 0 }),
@@ -287,11 +312,13 @@ export function screenListTool(options: ScreenListOptions): HostTool {
         if (options.signal.aborted) return Promise.resolve({ status: 'failed', code: 'stopped' });
         const complete = !stopped;
         const { elements, coverage } = finish(screened, options, spend, complete);
+        recordStepCounts(countsOf(coverage), qualitiesOf(coverage));
         const screeningId = options.record({
           lists: lists.map(({ listId, version, provenance, sha256, loadedAt, entryCount }) => ({ listId, version, provenance, sha256, loadedAt, entryCount })),
           elements,
           coverage,
         });
+        pending.push(screeningId);
         void args;
         const output = { message: SCREEN_LIST_SENTENCE, screeningId };
         return Promise.resolve(complete ? { status: 'ok', output, citations: [] } : { status: 'partial', output, citations: [], omitted: [{ code: 'not-completed' }] });

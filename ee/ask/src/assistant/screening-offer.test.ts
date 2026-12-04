@@ -1,0 +1,139 @@
+import type { AiNotesCapability, AuditEvent, CaseSummarizer, ExtensionRequest, GraphNode, ScreeningRoles, WatchlistInfo, WatchlistsCapability } from '@neburyx/contracts';
+import { parseAuditDetail } from '@neburyx/contracts';
+import { STEP_ACTION, type AgentRun } from '@neburyx/ee-assistant-agent';
+import { AIMessage, KNOWN_REMOVED_FRAMEWORK_TOOLS, fakeModel, toolListFailures } from '@neburyx-kit/agent-kit/testing';
+import { afterAll, describe, expect, it } from 'vitest';
+import { removeAskFolders } from '../testing/ask-folder.js';
+import { VIEW_BODY, VIEW_KEYS, V, answerOf, offerOf, ok, rig, type RigOptions } from '../testing/assistant-rig.js';
+import { ALLOWED_TOOL_NAMES } from '../testing/tool-allowlist.js';
+import { ceilingsOf } from './host-ceilings.js';
+import { screeningOfferOf, type ScreeningTurnOptions } from './screening-offer.js';
+import { SCREEN_LIST_TOOL } from './screen-list.js';
+import { readAssistantSettings } from './settings.js';
+import { createScreeningStore, type ScreeningStore } from './screening-store.js';
+
+afterAll(removeAskFolders);
+
+const SOURCE = 'demo';
+const notes: AiNotesCapability = { append: () => Promise.reject(new Error('no')), canWrite: () => Promise.resolve(undefined), read: () => Promise.resolve({ entries: [], version: 1, save: { state: 'unsaved', savedAt: null } }) };
+const summarizer: CaseSummarizer = { maxElements: 300, availability: () => ({ available: true }), summarize: () => Promise.reject(new Error('no')) };
+const PATTERN = offerOf('11111111-1111-4111-8111-111111111111', 'Mine');
+const LISTED = 'Quillon Marrow';
+const info: WatchlistInfo = { listId: 'list-one', version: 'v3', provenance: { source: 'An invented list' }, sha256: 'c'.repeat(64), entryCount: { quality: 'exact', value: 1, scope: 'entries in the list' }, loadedAt: '2026-12-01T00:00:00.000Z', identifierKinds: [] };
+const watchlists = (lists: readonly WatchlistInfo[] = [info]): WatchlistsCapability => ({
+  lists: () => lists,
+  screen: (request) => ({ ok: true, value: { matches: (request.names ?? []).some((value) => value === LISTED) ? [{ listId: 'list-one', version: 'v3', provenance: { source: 'An invented list' }, entryId: 'e1', term: { kind: 'name', index: 0 }, matcher: { id: 'm', version: '1' }, score: 1, reasons: [{ code: 'exact' }], explanation: 'The terms agree.' }] : [], matched: { quality: 'exact', value: 0, scope: 'input' }, scanned: 1, complete: true } }),
+});
+const roles = new Map<string, ScreeningRoles>([[V.anchor, { names: ['lbl'], identifiers: [] }]]);
+const element = (id: string): GraphNode => ({ ref: { sourceId: SOURCE, entityType: V.anchor, stableId: id }, display: { title: V.titleOf(id), type: V.anchor }, properties: [{ key: 'lbl', dataClass: 'text', masked: false, value: LISTED }], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
+
+/** A store that counts what the turn did with it. */
+function watched(): { readonly store: ScreeningStore; readonly calls: string[] } {
+  const store = createScreeningStore();
+  const calls: string[] = [];
+  return { calls, store: { put: (binding, run, options) => (calls.push('put'), store.put(binding, run, options)), release: (id) => (calls.push('release'), store.release(id)), drop: (id) => (calls.push('drop'), store.drop(id)), find: (id, asked) => store.find(id, asked) } };
+}
+
+const defaults = (() => {
+  const read = readAssistantSettings({});
+  if (!read.ok) throw new Error('the defaults of the settings are not valid');
+  return read.settings;
+})();
+const screenings = (store: ScreeningStore, loopSteps = 4): ScreeningTurnOptions => ({ store: () => store, settings: () => ({ ceilings: ceilingsOf({ ...defaults, maxSteps: loopSteps }), comparisons: 1_000_000, matchCap: 10 }) });
+
+const view = { name: 'view', args: {} };
+const screen = { name: SCREEN_LIST_TOOL, args: { elements: VIEW_KEYS } };
+const answer = { name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `${V.title} A-1 is in view.`, cites: ['n1'] }] }] } };
+const stepsOf = (events: readonly AuditEvent[]) => events.filter((event) => event.action === STEP_ACTION).map((event) => parseAuditDetail(event.detail).step);
+
+async function turn(script: (model: ReturnType<typeof fakeModel>) => ReturnType<typeof fakeModel>, over: RigOptions & { readonly request?: Partial<ExtensionRequest> } = {}) {
+  const sent: string[][] = [];
+  const model = script(fakeModel());
+  const original = model.bindTools.bind(model);
+  model.bindTools = ((tools: Parameters<typeof original>[0]) => {
+    sent.push(tools.map((entry) => ('name' in entry ? String(entry.name) : '')).sort());
+    return original(tools);
+  }) as typeof model.bindTools;
+  let run: AgentRun | undefined;
+  const { request: requestOver, ...rest } = over;
+  const r = await rig({ reply: ok('{"route":"view"}'), viewNodes: [element('A-1'), element('A-2')], agent: { model, maxCalls: 8, onRun: (ran) => (run = ran) }, ...rest });
+  const outcome = await answerOf(r.route.handler(r.request(VIEW_BODY, { watchlists: watchlists(), screeningRoles: () => roles, ...requestOver }))).then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  return { r, sent, run, outcome };
+}
+
+describe('screening offered to the model of a turn', () => {
+  it('is not offered when the turn is not set up for screening, so no model could run it before this registration', async () => {
+    const { sent, run } = await turn((model) => model.respond(new AIMessage('Done.')));
+    expect(sent[0]).not.toContain(SCREEN_LIST_TOOL);
+    expect(run?.assembled[0]).not.toContain(SCREEN_LIST_TOOL);
+  });
+
+  it('is offered as a tool of the allowlist once everything it stands on is there', async () => {
+    const { store } = watched();
+    const { sent, run } = await turn((model) => model.respond(new AIMessage('Done.')), { screening: screenings(store), patterns: [PATTERN], typology: ['A line of the typology'], request: { aiNotes: notes, caseSummarizer: summarizer } });
+    const allowed = [...ALLOWED_TOOL_NAMES, SCREEN_LIST_TOOL];
+    expect(toolListFailures({ allowed, knownRemoved: KNOWN_REMOVED_FRAMEWORK_TOOLS, assembled: run?.assembled ?? [], sent, requireAllOnFirst: true })).toEqual([]);
+    expect([...(sent[0] ?? [])].sort()).toEqual([...allowed].sort());
+  });
+
+  it.each([
+    ['no list is loaded', { watchlists: watchlists([]) }],
+    ['no list is configured', { watchlists: undefined }],
+    ['the mapping declares nothing to screen', { screeningRoles: () => new Map<string, ScreeningRoles>() }],
+    ['the mapping cannot say what to screen', { screeningRoles: undefined }],
+  ])('is not offered when %s', async (_label, request) => {
+    const { store } = watched();
+    const { sent } = await turn((model) => model.respond(new AIMessage('Done.')), { screening: screenings(store), request: request as Partial<ExtensionRequest> });
+    expect(sent[0]).not.toContain(SCREEN_LIST_TOOL);
+  });
+
+  it('is not offered when a product tool holds the name: the product tool keeps it', () => {
+    const { store } = watched();
+    const offer = (reserved: readonly string[]) =>
+      screeningOfferOf({ options: screenings(store), scope: { request: { principalId: 'p-1', watchlists: watchlists(), screeningRoles: () => roles, signal: new AbortController().signal } as unknown as ExtensionRequest, sourceId: SOURCE, investigationId: 'inv-1', mask: false } as never, ledger: {} as never, durable: () => undefined, signal: new AbortController().signal, deadline: new AbortController().signal, reserved, stepsTaken: () => 0, maxSteps: 4 });
+    expect(offer(['view', 'answer'])?.tool.name).toBe(SCREEN_LIST_TOOL);
+    expect(offer(['view', 'answer', SCREEN_LIST_TOOL])).toBeUndefined();
+  });
+});
+
+describe('a turn in which the model screens elements', () => {
+  it('writes the event of the step, releases the result only after it, and keeps the result for the person who ran it', async () => {
+    const { store, calls } = watched();
+    const { r, outcome } = await turn((model) => model.respondWithTools([view]).respondWithTools([screen]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store) });
+    expect(outcome).toMatchObject({ value: { status: 'answered' } });
+    const steps = stepsOf(r.events);
+    expect(steps.map((step) => [step?.tool, step?.kind, step?.outcome])).toEqual([['view', 'view', 'ok'], [SCREEN_LIST_TOOL, 'screening', 'ok']]);
+    expect(steps[1]?.lists).toEqual([{ listId: 'list-one', sha256: 'c'.repeat(64) }]);
+    expect(calls).toEqual(['put', 'release']);
+    const written = JSON.stringify(r.events.filter((event) => event.action === STEP_ACTION));
+    for (const hidden of [LISTED, 'The terms agree.', 'An invented list']) expect(written).not.toContain(hidden);
+  });
+
+  it('forgets the result and ends the turn when the event of the step cannot be stored', async () => {
+    const { store, calls } = watched();
+    const { r, outcome } = await turn((model) => model.respondWithTools([view]).respondWithTools([screen]).respondWithTools([answer]).respond(new AIMessage('Done.')), {
+      screening: screenings(store),
+      sinkRejects: (event) => event.action === STEP_ACTION && parseAuditDetail(event.detail).step?.kind === 'screening',
+    });
+    expect(outcome).toHaveProperty('error');
+    expect(calls).toEqual(['put', 'drop']);
+    expect(stepsOf(r.events).map((step) => step?.kind)).toEqual(['view']);
+  });
+
+  it('writes the event of a call the loop refused for its arguments, as a screening step with the fields named and no read', async () => {
+    const { store, calls } = watched();
+    const { r } = await turn((model) => model.respondWithTools([view]).respondWithTools([{ name: SCREEN_LIST_TOOL, args: { elements: VIEW_KEYS, listIds: ['x'] } }]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store) });
+    const refused = stepsOf(r.events).find((step) => step?.tool === SCREEN_LIST_TOOL);
+    expect(refused).toMatchObject({ kind: 'screening', outcome: 'invalid-arguments', fields: ['arguments'] });
+    expect(calls).toEqual([]);
+  });
+
+  it('counts its step with the turn’s others against the step limit, and refuses the read after it with the ceiling named', async () => {
+    const { store } = watched();
+    const { r } = await turn((model) => model.respondWithTools([view]).respondWithTools([screen]).respondWithTools([view]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store, 2), loopSteps: 2 });
+    expect(stepsOf(r.events).map((step) => [step?.tool, step?.outcome])).toEqual([['view', 'ok'], [SCREEN_LIST_TOOL, 'ok'], ['view', 'over-ceiling']]);
+  });
+});

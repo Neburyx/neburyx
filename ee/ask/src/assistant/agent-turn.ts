@@ -17,6 +17,7 @@ import type { PlanStep } from './plan-token.js';
 import type { Tool } from './tool-registry.js';
 import { runToolStep, type StepOptions, type StepResult, type StepScope } from './tool-step.js';
 import { productOutcomeOf } from './step-outcome.js';
+import { screeningOfferOf, type ScreeningTurnOptions } from './screening-offer.js';
 import { shareSteps, stepsOf } from './steps.js';
 import { noDescriptionSentence, undescribedNamesOf } from './type-lines.js';
 import { noteCheckRefused, type CheckRefusedReason, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, startModelCall } from './turn-audit.js';
@@ -89,6 +90,8 @@ export interface AgentTurnOptions {
   readonly checks: CheckRunner;
   /** The durable writer the step events are stored on; a caller that gives none records no step events. The application always gives it. */
   readonly durable?: () => AuditSink | undefined;
+  /** Screening against the operator's lists: where finished screenings are kept and the ceilings of one source. Absent, `screen_list` is never offered to a model. */
+  readonly screening?: ScreeningTurnOptions;
   readonly removalFeedback?: RemovalFeedback;
   /** Called with the run of each turn after it ended: a test reads what the framework assembled and what was offered. */
   readonly onRun?: (run: AgentRun) => void;
@@ -284,6 +287,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       settings.maxCalls - input.callsUsed - control.calls - control.extra >= 2;
     /** What each read of the turn returned to the model: with the message and its context, everything of the source and the person that the model holds. */
     const readResults: string[] = [];
+    const offered = screeningOfferOf({ options: options.screening, scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => steps, maxSteps: settings.maxSteps });
     const tools: AgentTool[] = readable.map((tool) => ({
       name: tool.name,
       description: describeTool(tool),
@@ -323,6 +327,21 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         return text;
       },
     }));
+    if (offered !== undefined) {
+      // screening runs through the host dispatch, which writes the event of its step and keeps its result from the person until that event is stored; the model reads a fixed sentence and an ID, so nothing of it joins the reads
+      tools.push({
+        ...offered.tool,
+        run: async (args, toolRequest, loopControl) => {
+          snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, steps, rows, limited });
+          const before = offered.steps();
+          const text = await offered.tool.run(args, toolRequest, loopControl);
+          steps += offered.steps() - before;
+          if (offered.reached() === 'steps' || offered.reached() === 'run-steps') limited ??= 'steps';
+          readResults.push(text);
+          return text;
+        },
+      });
+    }
     const refuse = (reply: string): AnswerCheck<string> => ({ accepted: false, reply });
     /**
      * A check that could not run is the service failing, as on the view route: the turn ends at once as failed, the model is never called again and never told. A check that judged and removed is not this; it is told to the model. The turn's own deadline or a cancel that stopped the check keeps its own ending.
@@ -505,7 +524,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     if (allowedCalls < 1) return { kind: 'limit', limit: 'calls', reads: entries };
     const beforeCall = (request: { readonly system: string; readonly messages: readonly string[]; readonly tools: string }): boolean => estimateTokens(request.system, `${request.messages.join('\n')}\n${request.tools}`) <= settings.maxInputTokens;
     try {
-      const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: takeBack, ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind, keptBy: () => limited }) }) });
+      const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: takeBack, ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind ?? (offered !== undefined && name === offered.tool.name ? 'screening' : undefined), keptBy: () => limited }) }) });
       options.onRun?.(ran);
       if (ran.stubbed > 0) noteTurn({ resultsStubbed: ran.stubbed });
       if (ran.refused || ran.trimmed) limited ??= 'input';

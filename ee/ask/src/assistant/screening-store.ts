@@ -15,8 +15,12 @@ export interface ScreeningBinding {
 }
 
 export interface ScreeningStore {
-  /** Keeps a finished screening for its owner and returns its opaque ID. */
-  put(binding: ScreeningBinding, run: ScreeningRun): string;
+  /** Keeps a finished screening for its owner and returns its opaque ID. A `pending` screening cannot be found until it is released: it is kept back while the audit event of its step is being stored. */
+  put(binding: ScreeningBinding, run: ScreeningRun, options?: { readonly pending?: boolean }): string;
+  /** Makes a pending screening findable, once its step was recorded. */
+  release(id: string): void;
+  /** Forgets a screening, when its step could not be recorded: no result is kept that was not audited. */
+  drop(id: string): void;
   /** The screening, only for the person, investigation and source it is bound to and only before it expires; an ID that is not theirs, is another investigation's, has expired or never existed is the same `undefined`. */
   find(id: string, asked: Omit<ScreeningBinding, 'mask'>): ScreeningRun | undefined;
 }
@@ -25,6 +29,7 @@ interface Held {
   readonly binding: ScreeningBinding;
   readonly run: ScreeningRun;
   readonly expiresAtMs: number;
+  released: boolean;
 }
 
 /**
@@ -40,7 +45,7 @@ export function createScreeningStore(options: { readonly ttlMs?: number; readonl
     for (const [id, entry] of held) if (entry.expiresAtMs <= at) held.delete(id);
   };
   return {
-    put(binding, run) {
+    put(binding, run, putOptions = {}) {
       const at = now();
       prune(at);
       while (held.size >= maxHeld) {
@@ -49,12 +54,19 @@ export function createScreeningStore(options: { readonly ttlMs?: number; readonl
         held.delete(oldest.value);
       }
       const id = randomUUID();
-      held.set(id, { binding, run, expiresAtMs: at + ttl });
+      held.set(id, { binding, run, expiresAtMs: at + ttl, released: putOptions.pending !== true });
       return id;
+    },
+    release(id) {
+      const entry = held.get(id);
+      if (entry !== undefined) entry.released = true;
+    },
+    drop(id) {
+      held.delete(id);
     },
     find(id, asked) {
       const entry = held.get(id);
-      if (entry === undefined) return undefined;
+      if (entry === undefined || !entry.released) return undefined;
       if (entry.expiresAtMs <= now()) {
         held.delete(id);
         return undefined;
