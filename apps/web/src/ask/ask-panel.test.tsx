@@ -10,7 +10,7 @@ import { ClientStateProvider } from '../state/context.js';
 import { failure, heavyRun, okRun } from '../patterns/patterns-kit.js';
 import { createToolRegistry, ToolsProvider, type ToolRegistry } from '../workspace/tool-registry.js';
 import { AskPanel } from './ask-panel.js';
-import { ASK_COPY } from './copy.js';
+import { ASK_COPY, READ_STOPPED_SENTENCE, READ_STOPPED_TITLE } from './copy.js';
 import { causeTag } from './text.js';
 import { AskSessionProvider, createAskSession } from './ask-session.js';
 import { typedNode } from '../workspace/filters-kit.js';
@@ -186,6 +186,38 @@ describe('the Ask panel: heavy stops, failures and masking', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { name: 'Answer ready' })).toBeTruthy();
     expect(h.sent.map((request) => request.question)).toEqual(['q', 'q']);
+  });
+
+  it('shows a read the source stopped as the card Read stopped with the founder’s sentence and Try again, keeps the question, focuses the title, and sends the same question again', async () => {
+    let calls = 0;
+    const h = harness(async () => (++calls === 1 ? { ok: false, failure: failure('QUERY_TIMEOUT', { timeoutMs: 5000 }) } : { ok: true, value: ANSWER }));
+    render(h.tree(true));
+    await userEvent.type(screen.getByLabelText('Your question'), 'q{Enter}');
+    const title = await screen.findByRole('heading', { name: READ_STOPPED_TITLE });
+    expect(screen.getByRole('alert', { name: READ_STOPPED_TITLE })).toBeTruthy();
+    expect(document.activeElement).toBe(title);
+    expect(screen.getByText(READ_STOPPED_SENTENCE)).toBeTruthy();
+    expect(READ_STOPPED_SENTENCE).toBe('The read took too long and was stopped. Nothing was shown from it. Try a narrower question.');
+    expect(screen.queryByText(/did not answer in time|may have started|Service unavailable/)).toBeNull();
+    expect((screen.getByLabelText('Your question') as HTMLTextAreaElement).value).toBe('q');
+    expect(screen.getByRole('status').textContent).toBe('');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Answer ready' })).toBeTruthy();
+    expect(h.sent.map((request) => request.question)).toEqual(['q', 'q']);
+  });
+
+  it.each([
+    ['NETWORK_UNAVAILABLE', 'Service unavailable'],
+    ['SOURCE_UNAVAILABLE', 'Service unavailable'],
+    ['SOURCE_BUSY', 'Service unavailable'],
+    ['RATE_LIMITED', 'Service unavailable'],
+    ['AUDIT_UNAVAILABLE', 'Audit unavailable'],
+  ] as const)('keeps its own title for the failure %s', async (code, title) => {
+    const h = harness(async () => ({ ok: false, failure: failure(code) }));
+    render(h.tree(true));
+    await userEvent.type(screen.getByLabelText('Your question'), 'q{Enter}');
+    expect(await screen.findByRole('heading', { name: title })).toBeTruthy();
+    expect(screen.queryByText(READ_STOPPED_SENTENCE)).toBeNull();
   });
 
   it('shows the unavailable card for an edition without Ask', async () => {

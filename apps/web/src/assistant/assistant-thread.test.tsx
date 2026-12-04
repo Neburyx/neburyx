@@ -8,6 +8,7 @@ import { node as testNode, key as testKey } from '../state/test-data.js';
 import { createPanelRegistry } from '../workspace/panel-registry.js';
 import { bindAssistantPanel } from './assistant-binder.js';
 import { continueOf, harness, messageOf, RECORD, REFUSE, typeAndSend, VIEW } from './assistant-kit.js';
+import { READ_STOPPED_SENTENCE, READ_STOPPED_TITLE } from '../ask/copy.js';
 import { ASSISTANT_COPY } from './copy.js';
 
 afterEach(() => {
@@ -225,15 +226,45 @@ describe('the Assistant thread: failures and Try again', () => {
     ['timeout', false, 'The assistant’s service took too long. Nothing was asked and nothing was read.'],
     ['busy', true, 'The source is busy right now. The read may have started.'],
     ['source-unavailable', true, 'The source is not available right now. The read may have started.'],
-    ['timeout', true, 'The read took too long and was stopped. Nothing was shown from it. Try a narrower question.'],
   ] as const)('shows the card for an unavailable answer of kind %s with a read started %s, and keeps the message in the box', async (kind, readStarted, sentence) => {
     const h = harness(async () => ok({ status: 'unavailable', kind, readStarted }));
     render(h.tree());
     await typeAndSend('which accounts?');
     expect(await screen.findByRole('heading', { name: ASSISTANT_COPY.serviceTitle })).toBeTruthy();
+    expect(screen.queryByText(READ_STOPPED_TITLE)).toBeNull();
     expect(screen.getByText(sentence)).toBeTruthy();
     expect((screen.getByLabelText(ASSISTANT_COPY.fieldLabel) as HTMLTextAreaElement).value).toBe('which accounts?');
     expect(screen.getByRole('button', { name: ASSISTANT_COPY.tryAgain })).toBeTruthy();
+  });
+
+  it.each([
+    ['an unavailable answer of kind timeout after a read began', async () => ok({ status: 'unavailable', kind: 'timeout', readStarted: true })],
+    ['a failed request with the code QUERY_TIMEOUT', async () => ({ ok: false as const, failure: { code: 'QUERY_TIMEOUT' as const, message: 'late', retryable: true, traceId: 't', details: { timeoutMs: 5000 } } })],
+  ])('shows a stopped read, %s, as the card Read stopped with the founder’s sentence, Try again, the message kept, the title focused and the header status', async (_name, answer) => {
+    const h = harness(answer);
+    render(h.tree());
+    await typeAndSend('which accounts?');
+    const title = await screen.findByRole('heading', { name: READ_STOPPED_TITLE });
+    expect(screen.queryByRole('heading', { name: ASSISTANT_COPY.serviceTitle })).toBeNull();
+    expect(screen.getByRole('alert', { name: READ_STOPPED_TITLE })).toBeTruthy();
+    expect(screen.getByText(READ_STOPPED_SENTENCE)).toBeTruthy();
+    expect(screen.queryByText(/may have started|did not answer in time/i)).toBeNull();
+    expect(document.activeElement).toBe(title);
+    expect((screen.getByLabelText(ASSISTANT_COPY.fieldLabel) as HTMLTextAreaElement).value).toBe('which accounts?');
+    expect(screen.getByRole('button', { name: ASSISTANT_COPY.tryAgain })).toBeTruthy();
+    expect(document.querySelector('.assistant-head-status')?.textContent).toBe(READ_STOPPED_TITLE);
+  });
+
+  it('takes the header status away when the next turn is sent, and shows none for another failure', async () => {
+    let calls = 0;
+    const h = harness(async () => (++calls === 1 ? ok({ status: 'unavailable', kind: 'timeout', readStarted: true }) : ok({ status: 'unavailable', kind: 'busy', readStarted: true })));
+    render(h.tree());
+    await typeAndSend('which accounts?');
+    await screen.findByRole('heading', { name: READ_STOPPED_TITLE });
+    expect(document.querySelector('.assistant-head-status')).not.toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: ASSISTANT_COPY.tryAgain }));
+    await screen.findByRole('heading', { name: ASSISTANT_COPY.serviceTitle });
+    expect(document.querySelector('.assistant-head-status')).toBeNull();
   });
 
   it('does not claim that nothing was read when a read had started', async () => {

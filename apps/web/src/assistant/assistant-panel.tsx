@@ -7,6 +7,8 @@ import { useAiAvailabilityWhenProvided, usePrincipalIdWhenProvided } from '../sh
 import { ASSISTANT_PANEL_ID, ASSISTANT_PANEL_WIDE_SIZE, ASSISTANT_PANEL_WIDTH } from './panel-layout.js';
 import { ClearChatDialog } from './clear-chat-dialog.js';
 import { ASSISTANT_COPY, hintText, tooLongText, TOO_LONG_NOTE, wordsSpoken, wordsText } from './copy.js';
+import { isStoppedRead } from './failure-kinds.js';
+import { READ_STOPPED_TITLE } from '../ask/copy.js';
 import { MaskingCard, NewThreadCard, StandingNote } from './thread-notices.js';
 import { StoredTurns } from './stored-turns.js';
 import { useAssistantSession } from './assistant-session.js';
@@ -170,6 +172,8 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const pageEmpty = page && !unavailable && stored.kind === 'ready' && turns.length === 0 && storedTurns.length === 0 && notice?.kind !== 'access-lost' && notice?.kind !== 'masking-cleared';
   // the intro waits for the read of the earlier chat: while it is out, or about to start (the person, the investigation and the source are known and the assistant is available)
   const readIsComing = stored.kind === 'loading' || (stored.kind === 'idle' && availability === 'available' && !model.sourceChanged && investigationId !== null && principalId !== undefined);
+  const lastOutcome = turns[turns.length - 1]?.outcome;
+  const readStopped = lastOutcome?.kind === 'failed' && isStoppedRead(lastOutcome.failure);
   const pending = turns.some((turn) => turn.outcome.kind === 'pending');
   const hasThread = !off && investigationId !== null && principalId !== undefined && (storedTurns.length > 0 || turns.length > 0);
   useEffect(() => {
@@ -288,6 +292,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
             <h2>{ASSISTANT_COPY.title}</h2>
             <p>{model.title}</p>
           </div>
+          {readStopped ? <p className="assistant-head-status">{READ_STOPPED_TITLE}</p> : null}
           <div className="assistant-head-actions">
             <WideButton />
             <PopOutButton pressed={pageElsewhere} onPress={pressPopOut} />

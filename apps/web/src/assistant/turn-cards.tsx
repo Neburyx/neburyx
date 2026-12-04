@@ -4,7 +4,8 @@ import { AnswerCard, HeavyCard } from '../ask/answer-card.js';
 import { hintOf, humanize } from '../ask/text.js';
 import type { TurnStep } from '../api/turn-stream.js';
 import { askFailureWords, isContinueInvalid } from '../ask/ask-failure.js';
-import { isAssistantOff } from './failure-kinds.js';
+import { isAssistantOff, isStoppedRead } from './failure-kinds.js';
+import { READ_STOPPED_TITLE } from '../ask/copy.js';
 import { rateLimitedSentence } from '../failure-words.js';
 import { ASSISTANT_COPY, unavailableSentence } from './copy.js';
 import { ConfirmationCard } from './confirmation-card.js';
@@ -59,6 +60,11 @@ interface FailureView {
 }
 
 function failureView(failure: Failure, sourceId: string, afterDecision = false): FailureView {
+  const view = serviceFailureView(failure, sourceId, afterDecision);
+  return isStoppedRead(failure) ? { ...view, title: READ_STOPPED_TITLE } : view;
+}
+
+function serviceFailureView(failure: Failure, sourceId: string, afterDecision: boolean): FailureView {
   switch (failure.kind) {
     case 'unavailable': {
       // a decision that began to read has used its confirmation: sending it again can only be refused, so the way on is the message again

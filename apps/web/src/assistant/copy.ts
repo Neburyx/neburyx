@@ -1,4 +1,5 @@
 import { ASSISTANT_TABLE_ANCHOR_WITHHELD, type AssistantFailureKind } from '@neburyx/contracts';
+import { READ_STOPPED_SENTENCE } from '../ask/copy.js';
 
 export const ASSISTANT_COPY = {
   title: 'Assistant',
@@ -195,7 +196,7 @@ export function unavailableSentence(kind: AssistantFailureKind, readStarted: boo
     if (kind === 'rate-limit') return 'The assistant’s service is busy. Nothing was asked and nothing was read.';
     return 'The assistant’s service is unavailable. Nothing was asked and nothing was read.';
   }
-  if (kind === 'timeout') return 'The read took too long and was stopped. Nothing was shown from it. Try a narrower question.';
+  if (kind === 'timeout') return READ_STOPPED_SENTENCE;
   if (kind === 'source-unavailable') return 'The source is not available right now. The read may have started.';
   if (kind === 'busy') return 'The source is busy right now. The read may have started.';
   if (kind === 'rate-limit') return 'You have asked too often. The read may have started.';

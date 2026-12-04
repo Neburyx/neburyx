@@ -2044,3 +2044,10 @@
   padding: calc(var(--space-10) - var(--border-width)) var(--space-12) calc(var(--space-10) - var(--border-width)) calc(var(--space-20) + var(--space-12));
   border-top: var(--border-width) solid var(--color-workspace-border);
 }
+
+.assistant-panel .assistant-head-status {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  white-space: nowrap;
+}

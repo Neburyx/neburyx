@@ -8,6 +8,7 @@ import { edgeKey, elementKey } from '../state/keys.js';
 import { createPanelRegistry } from '../workspace/panel-registry.js';
 import { bindAssistantPanel } from './assistant-binder.js';
 import { harness, RECORD, REFUSE, typeAndSend } from './assistant-kit.js';
+import { READ_STOPPED_SENTENCE } from '../ask/copy.js';
 import { ASSISTANT_COPY } from './copy.js';
 
 afterEach(cleanup);
@@ -217,7 +218,7 @@ describe('the Assistant panel: an answer from the view', () => {
 
   it.each([
     [false, 'The assistant’s service took too long. Nothing was asked and nothing was read.'],
-    [true, 'The read took too long and was stopped. Nothing was shown from it. Try a narrower question.'],
+    [true, READ_STOPPED_SENTENCE],
   ])('says in words whether a read had started when the time of a view turn was spent (readStarted %s)', async (readStarted, words) => {
     const h = harness(async () => ok({ status: 'unavailable', kind: 'timeout', readStarted }));
     shown(h);

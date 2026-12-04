@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApiFailure } from '../api/client.js';
-import { askFailureWords, isContinueInvalid } from './ask-failure.js';
+import { askFailureWords, isContinueInvalid, isReadStopped } from './ask-failure.js';
 import { AnswerCard, countSpoken, HeavyCard } from './answer-card.js';
-import { ASK_COPY, CANCELLED_TEXT, FAILURE_TITLES, limitSpoken, limitText } from './copy.js';
+import { ASK_COPY, CANCELLED_TEXT, FAILURE_TITLES, limitSpoken, limitText, READ_STOPPED_TITLE } from './copy.js';
 import { RefusalCard } from './refusal-card.js';
 import { resultView } from './result-model.js';
 import type { Answered } from './ask-session.js';
@@ -17,7 +17,7 @@ const answeredWords = (answer: Answered): string => {
   return fact === undefined ? ASK_COPY.ready : `${ASK_COPY.ready}, ${countSpoken(fact)}`;
 };
 
-const failureTitle = (failure: ApiFailure): string => (failure.code === 'AUDIT_UNAVAILABLE' ? FAILURE_TITLES.audit : isContinueInvalid(failure) ? FAILURE_TITLES.continue : SERVICE_CODES.has(failure.code) ? FAILURE_TITLES.service : FAILURE_TITLES.other);
+const failureTitle = (failure: ApiFailure): string => (failure.code === 'AUDIT_UNAVAILABLE' ? FAILURE_TITLES.audit : isContinueInvalid(failure) ? FAILURE_TITLES.continue : isReadStopped(failure) ? READ_STOPPED_TITLE : SERVICE_CODES.has(failure.code) ? FAILURE_TITLES.service : FAILURE_TITLES.other);
 
 /** Try again, held back for the wait a rate limit asks for. */
 function TryAgain({ waitMs, onRetry }: { readonly waitMs: number | undefined; readonly onRetry: () => void }) {
