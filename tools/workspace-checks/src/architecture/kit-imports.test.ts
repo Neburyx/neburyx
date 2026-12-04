@@ -61,7 +61,7 @@ describe('the imports of the vendored libraries', () => {
     }
   });
 
-  it.each(STARTER_SPEC_FILES)('accepts the three read-tool specs in %s and reports the other six factories and createToolSet in it', (path) => {
+  it.each(STARTER_SPEC_FILES)('accepts the four read-tool specs in %s and reports the other five factories and createToolSet in it', (path) => {
     for (const factory of STARTER_SPEC_FACTORIES) {
       expect(check(path, `import { ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toEqual([]);
     }
@@ -73,6 +73,14 @@ describe('the imports of the vendored libraries', () => {
   it.each(STARTER_SPEC_FACTORIES)('reports %s in any other file, the host dispatch included', (factory) => {
     for (const path of ['ee/assistant-agent/src/other.ts', 'ee/ask/src/a.ts', ...TOOL_SET_FILES]) {
       expect(check(path, `import { ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toMatchObject([{ rule: 'kit-imports', file: path }]);
+    }
+  });
+
+  it('adopts createPathToolSpec in the starter-spec file only', () => {
+    expect(STARTER_SPEC_FACTORIES).toContain('createPathToolSpec');
+    expect(check('ee/assistant-agent/src/starter-specs.ts', "import { createPathToolSpec } from '@neburyx-kit/agent-kit';\ncreatePathToolSpec({ recordCoverage: () => 'c1' });")).toEqual([]);
+    for (const path of ['ee/assistant-agent/src/host-dispatch.ts', 'ee/assistant-agent/src/starter-find-paths.ts', 'ee/ask/src/a.ts', 'services/api/src/a.ts']) {
+      expect(check(path, "import { createPathToolSpec } from '@neburyx-kit/agent-kit';\ncreatePathToolSpec({ recordCoverage: () => 'c1' });")).toMatchObject([{ rule: 'kit-imports', file: path }]);
     }
   });
 

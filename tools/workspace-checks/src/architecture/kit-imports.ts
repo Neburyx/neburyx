@@ -18,7 +18,7 @@ const SCREENING = '@neburyx-kit/screening';
 const SCREENING_HOME = 'services/api/src/';
 const SCREENING_MANIFEST = 'services/api/package.json';
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
-/** The factories of the nine starter tools, and the one that builds the set. Neburyx adopts three of them, each in one place only (`STARTER_SPEC_FACTORIES` in `STARTER_SPEC_FILES`, `createToolSet` in `TOOL_SET_FILES`); the six others stay banned everywhere until the feature that adopts each one decides. */
+/** The factories of the nine starter tools, and the one that builds the set. Neburyx adopts four of them, each in one place only (`STARTER_SPEC_FACTORIES` in `STARTER_SPEC_FILES`, `createToolSet` in `TOOL_SET_FILES`); the five others stay banned everywhere until the feature that adopts each one decides. */
 export const STARTER_TOOL_FACTORIES: readonly string[] = [
   'createToolSet',
   'createExpandToolSpec',
@@ -38,8 +38,8 @@ export const TOOL_CATALOGUE_FILES: readonly string[] = ['ee/ask/src/assistant/to
 export const TOOL_SET_FILES: readonly string[] = ['ee/assistant-agent/src/host-dispatch.ts'];
 const TOOL_SET_FACTORY = 'createToolSet';
 
-/** The three read-tool specs Neburyx adopts: pure descriptions of a tool (descriptor, schema, parameters, result) that do no I/O; the read itself runs through the host dispatch and its gate reader. */
-export const STARTER_SPEC_FACTORIES: readonly string[] = ['createGetElementsSpec', 'createSearchEntitiesSpec', 'createExpandToolSpec'];
+/** The four read-tool specs Neburyx adopts: pure descriptions of a tool (descriptor, schema, parameters, result) that do no I/O; the read itself runs through the host dispatch and its gate reader. */
+export const STARTER_SPEC_FACTORIES: readonly string[] = ['createGetElementsSpec', 'createSearchEntitiesSpec', 'createExpandToolSpec', 'createPathToolSpec'];
 /** The one file that may use them. */
 export const STARTER_SPEC_FILES: readonly string[] = ['ee/assistant-agent/src/starter-specs.ts'];
 
