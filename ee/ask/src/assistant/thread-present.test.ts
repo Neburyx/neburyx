@@ -1,4 +1,4 @@
-import { assistantThreadResponseSchema, type StoredAnswer, type StoredTurnText } from '@neburyx/contracts';
+import { SCREENING_LINE, assistantThreadResponseSchema, type StoredAnswer, type StoredTurnText } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { presentThread } from './thread-present.js';
 import type { AssistantThreadRead } from './thread-store.js';
@@ -140,5 +140,21 @@ describe('what a read sends of a stored thread', () => {
     for (const mask of [true, false]) for (const version of ['sv1:a', 'sv1:b', undefined]) expect(assistantThreadResponseSchema.safeParse(presentThread(read(turn(unbound)), mask, version)).success).toBe(true);
     // the type, the units and the numbers hold no source text and are sent in every case
     expect(caption(presentThread(read(turn(unbound)), true, undefined))).toMatchObject({ caption: { subject: 'widget' }, units: [{ type: 'widget', property: 'sizeUsd' }], droppedRows: 1, moreNotShown: 3 });
+  });
+});
+
+describe('the screening of a stored turn when the thread is read', () => {
+  const screeningId = '0192f000-0000-4000-8000-0000000000aa';
+
+  it('is shown with the fixed line and the ID, and nothing else of it, with the mask on and off', () => {
+    for (const mask of [false, true]) {
+      const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, screening: { screeningId } } }))), mask, 'sv1:a');
+      expect(shown.turns[0]?.answer?.screening).toEqual({ screeningId, line: SCREENING_LINE });
+      expect(assistantThreadResponseSchema.safeParse(shown).success).toBe(true);
+    }
+  });
+
+  it('is absent when the turn kept none', () => {
+    expect(presentThread(read(turn(writtenOff())), false, 'sv1:a').turns[0]?.answer?.screening).toBeUndefined();
   });
 });

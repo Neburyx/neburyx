@@ -20,6 +20,8 @@ export interface ScreeningOffer {
   readonly steps: () => number;
   /** The ceiling the host dispatch reached, when it did. */
   readonly reached: () => string | undefined;
+  /** The ID of the last screening of this turn whose audit event is stored, so the turn can point to it; undefined when none was kept. */
+  readonly released: () => string | undefined;
 }
 
 export interface ScreeningOfferInput {
@@ -54,11 +56,17 @@ export function screeningOfferOf(input: ScreeningOfferInput): ScreeningOffer | u
   if (configured === undefined) return undefined;
   const store = options.store();
   const binding = { userId: request.principalId, investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask };
+  let released: string | undefined;
   const tool = screenListTool({
     watchlists,
     roles,
     record: (run) => store.put(binding, run, { pending: true }),
-    settle: (id, recorded) => (recorded ? store.release(id) : store.drop(id)),
+    settle: (id, recorded) => {
+      if (recorded) {
+        store.release(id);
+        released = id;
+      } else store.drop(id);
+    },
     signal: input.signal,
     comparisons: configured.comparisons,
     matchCap: configured.matchCap,
@@ -94,5 +102,6 @@ export function screeningOfferOf(input: ScreeningOfferInput): ScreeningOffer | u
     },
     steps: () => screeningSteps,
     reached: () => host.counts().reached,
+    released: () => released,
   };
 }

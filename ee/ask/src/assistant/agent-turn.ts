@@ -543,7 +543,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const found = standing;
     const stoppedAt = limited === undefined ? {} : { stoppedAt: limited };
     const lastCall = onLastCall && limited === undefined ? { lastCallNote: ASSISTANT_LAST_CALL_SENTENCE } : {};
-    if (found !== undefined && 'blocks' in found) return { kind: 'blocks', answer: { ...found, ...lastCall }, steps: Math.max(1, steps), calls: input.callsUsed + modelCalls, reads: entries, ...stoppedAt, ...(askAnswer === undefined ? {} : { askAnswer }) };
+    if (found !== undefined && 'blocks' in found) return { kind: 'blocks', answer: { ...found, ...lastCall }, steps: Math.max(1, steps), calls: input.callsUsed + modelCalls, reads: entries, ...stoppedAt, ...(askAnswer === undefined ? {} : { askAnswer }), ...(offered?.released() === undefined ? {} : { screening: offered.released() }) };
     if (found?.kind === 'noDescription') return { kind: 'no-description', sentence: found.sentence, names: found.names, calls: input.callsUsed + modelCalls };
     if (found?.kind === 'unsupported') return { kind: 'unsupported' };
     if (limited !== undefined) return { kind: 'limit', limit: limited, reads: entries };

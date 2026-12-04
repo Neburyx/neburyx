@@ -1,4 +1,4 @@
-import type { AssistantThreadResponse, ReadAnswer, StoredAnswer, StoredTurnText } from '@neburyx/contracts';
+import { SCREENING_LINE, type AssistantThreadResponse, type ReadAnswer, type StoredAnswer, type StoredTurnText } from '@neburyx/contracts';
 import type { AssistantThreadRead } from './thread-store.js';
 
 type StoredItem = StoredAnswer['blocks'][number] extends infer Block ? (Block extends { readonly items: readonly (infer Item)[] } ? Item : never) : never;
@@ -47,6 +47,7 @@ function presentAnswer(stored: StoredTurnText, maskNow: boolean, verified: boole
   return {
     ...(answer.model === undefined ? {} : { model: answer.model }),
     ...(answer.coverage === undefined ? {} : { coverage: answer.coverage }),
+    ...(answer.screening === undefined ? {} : { screening: { screeningId: answer.screening.screeningId, line: SCREENING_LINE } }),
     blocks: answer.blocks.map((block): ReadAnswer['blocks'][number] => {
       if (block.kind === 'sentences') return { kind: 'sentences', items: block.items.map((sentence: StoredItem & { readonly cites: readonly unknown[] }) => ({ item: item(sentence), cites: sentence.cites as never })) };
       if (block.kind === 'ask-result') return presentAskResult(block, maskNow && !verified);

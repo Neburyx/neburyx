@@ -6,6 +6,7 @@ import {
   ASSISTANT_NOT_ANSWERED_SENTENCE,
   ASSISTANT_REFUSAL_SENTENCES,
   ASSISTANT_SUMMARY_INVALID_SENTENCE,
+  SCREENING_LINE,
   ASSISTANT_TOO_LARGE_SENTENCE,
   ExtensionRefusal,
   assistantTurnAnswerSchema,
@@ -228,7 +229,7 @@ async function loopAnswer(outcome: LoopOutcome, route: 'ask' | 'view', onWaiting
     case 'limit':
       return { status: 'limit', limit: outcome.limit, sentence: ASSISTANT_LIMIT_SENTENCES[outcome.limit], reads: [...outcome.reads] };
     case 'blocks':
-      return stampProvenance({ status: 'answered', route, blocks: [...outcome.answer.blocks], citations: outcome.answer.citations, coverage: outcome.answer.coverage, model: outcome.answer.model, calls: outcome.calls, steps: outcome.steps, reads: [...outcome.reads], ...(outcome.answer.noDescription === undefined ? {} : { noDescription: outcome.answer.noDescription }), ...(outcome.answer.pointer === undefined ? {} : { pointer: outcome.answer.pointer }), ...(outcome.answer.lastCallNote === undefined ? {} : { lastCallNote: outcome.answer.lastCallNote }), ...(outcome.stoppedAt === undefined ? {} : { stoppedAt: outcome.stoppedAt }) }, outcome.answer.provenance);
+      return stampProvenance({ status: 'answered', route, blocks: [...outcome.answer.blocks], citations: outcome.answer.citations, coverage: outcome.answer.coverage, model: outcome.answer.model, calls: outcome.calls, steps: outcome.steps, reads: [...outcome.reads], ...(outcome.answer.noDescription === undefined ? {} : { noDescription: outcome.answer.noDescription }), ...(outcome.answer.pointer === undefined ? {} : { pointer: outcome.answer.pointer }), ...(outcome.answer.lastCallNote === undefined ? {} : { lastCallNote: outcome.answer.lastCallNote }), ...(outcome.stoppedAt === undefined ? {} : { stoppedAt: outcome.stoppedAt }), ...(outcome.screening === undefined ? {} : { screening: { screeningId: outcome.screening, line: SCREENING_LINE } }) }, outcome.answer.provenance);
     case 'no-description':
       return { status: 'no-description', route, sentence: outcome.sentence, names: [...outcome.names] };
     case 'unsupported':

@@ -321,3 +321,20 @@ describe('the stored form of an answer', () => {
   });
 });
 
+
+describe('the screening a turn ran', () => {
+  const screeningId = crypto.randomUUID();
+  const withScreening = viewAnswer({ sentences: [{ text: 'Ana is listed.', cites: ['n1'] }], screening: { screeningId, line: 'Screening ran against the operator\'s lists. The results are in Screening.' } });
+
+  it('is stored as the ID alone, with the mask on and off, and the line is not stored', () => {
+    for (const maskOn of [false, true]) {
+      const stored = written(withScreening, maskOn).answer;
+      expect(stored?.screening).toEqual({ screeningId });
+      expect(JSON.stringify(stored)).not.toContain('Screening ran');
+    }
+  });
+
+  it('is not stored for a turn that did not screen', () => {
+    expect(written(viewAnswer({ sentences: [{ text: 'Ana is listed.', cites: ['n1'] }] }), false).answer?.screening).toBeUndefined();
+  });
+});

@@ -1,5 +1,5 @@
 import type { AiNotesCapability, AuditEvent, CaseSummarizer, ExtensionRequest, GraphNode, ScreeningRoles, WatchlistInfo, WatchlistsCapability } from '@neburyx/contracts';
-import { parseAuditDetail } from '@neburyx/contracts';
+import { SCREENING_LINE, parseAuditDetail } from '@neburyx/contracts';
 import { STEP_ACTION, type AgentRun } from '@neburyx/ee-assistant-agent';
 import { AIMessage, KNOWN_REMOVED_FRAMEWORK_TOOLS, fakeModel, toolListFailures } from '@neburyx-kit/agent-kit/testing';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -135,5 +135,34 @@ describe('a turn in which the model screens elements', () => {
     const { store } = watched();
     const { r } = await turn((model) => model.respondWithTools([view]).respondWithTools([screen]).respondWithTools([view]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store, 2), loopSteps: 2 });
     expect(stepsOf(r.events).map((step) => [step?.tool, step?.outcome])).toEqual([['view', 'ok'], [SCREEN_LIST_TOOL, 'ok'], ['view', 'over-ceiling']]);
+  });
+});
+
+describe('the line the server writes when screening ran in the turn', () => {
+  const script = (model: ReturnType<typeof fakeModel>) => model.respondWithTools([view]).respondWithTools([screen]).respondWithTools([answer]).respond(new AIMessage('Done.'));
+
+  it('adds no line and no ID when the event of the step cannot be stored: the turn ends with the refusal and the ID is dropped', async () => {
+    const { store, calls } = watched();
+    const { outcome } = await turn(script, { screening: screenings(store), sinkRejects: (event) => event.action === STEP_ACTION && parseAuditDetail(event.detail).step?.kind === 'screening' });
+    expect(outcome).toHaveProperty('error');
+    expect(JSON.stringify(outcome)).not.toContain(SCREENING_LINE);
+    expect(calls).toEqual(['put', 'drop']);
+  });
+
+  it('adds no line to a turn that did not screen', async () => {
+    const { store } = watched();
+    const { outcome } = await turn((model) => model.respondWithTools([view]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store) });
+    expect(outcome).toMatchObject({ value: { status: 'answered' } });
+    expect(JSON.stringify(outcome)).not.toContain(SCREENING_LINE);
+    expect(outcome).not.toHaveProperty('value.screening');
+  });
+
+  it('adds the fixed line and the ID of the stored screening after its event is stored, and the model is never told either', async () => {
+    const { store } = watched();
+    const { outcome, run } = await turn(script, { screening: screenings(store) });
+    expect(outcome).toMatchObject({ value: { status: 'answered', screening: { line: SCREENING_LINE } } });
+    const id = (outcome as { value: { screening: { screeningId: string } } }).value.screening.screeningId;
+    expect(store.find(id, { userId: 'p-1', investigationId: 'inv-1', sourceId: SOURCE })).toBeDefined();
+    expect(JSON.stringify(run?.assembled ?? [])).not.toContain(SCREENING_LINE);
   });
 });
