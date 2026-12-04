@@ -260,7 +260,7 @@ never the value: any `%YAML` directive other than 1.2, any `%TAG` directive, exp
 allowlist: a node type it does not list fails, it is never skipped.
 
 The file's path comes from `NEBURYX_CONFIG`; unset, the server starts with no sources. The `budgets`
-block may only lower the product ceilings (§10), `default_page` is 10 to 50 and not above `max_page`
+block may set a value up to the product ceilings (§10), never above them, `default_page` is 10 to 50 and not above `max_page`
 (when `max_page` is below 25 and `default_page` is omitted, the default page is `max_page`), and
 `path_results_cap` defaults to its ceiling of 25. An omitted entity `title` is the stable ID, and omitted
 `key_properties` are the stable ID, then the `search` and `filterable` properties in listed order,
@@ -905,7 +905,7 @@ message ─► local entity resolution (search + the investigation's own entitie
     | Concurrent reads per source, all users | 256 (default 32; set to what the customer's Neo4j can carry) |
     | Wait for a free read slot | 5 s (default 2 s), then `SOURCE_BUSY` |
 
-    The `budgets` block in `neburyx.yaml` (§5) may only lower these.
+    The `budgets` block in `neburyx.yaml` (§5) may set a value up to these, never above them.
   - Secrets are never returned by any endpoint. The Sources page shows state, last test, read
     identity and limits, and offers "test connection" (`test-source`, §5).
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAX_DRAFT_DOCUMENT_BYTES, MAX_REFERENCE_VALUE_CHARACTERS } from '@neburyx/contracts';
+import { MAX_DRAFT_DOCUMENT_BYTES, MAX_REFERENCE_VALUE_CHARACTERS, MAX_STABLE_ID_BYTES } from '@neburyx/contracts';
 import { decodeStored } from '../../../services/api/src/reference/stored-text.js';
 import { AUTOSAVE_DELAY_MS, ref, SOURCE, startSuite, World, type Suite, type Tab } from './rig.js';
 import { restoreNamedView } from '../../../apps/web/src/views/restore-view.js';
@@ -90,21 +90,22 @@ describe('identifiers a database or a path cannot hold as they are', () => {
   });
 });
 
-describe('an identifier of the largest length the contract takes', () => {
+describe('an identifier of the largest length the product gives a record', () => {
   it('is saved and reopened when the investigation holds it alone, and a document past the size limit is refused and stores nothing', async () => {
     const longId = 'z'.repeat(MAX_REFERENCE_VALUE_CHARACTERS);
-    const world = new World().entity('hub', longId);
+    const storedId = 'z'.repeat(MAX_STABLE_ID_BYTES);
+    const world = new World().entity('hub', storedId);
     suite = await startSuite({ world });
     const before = suite.tab();
-    expect(await before.open(ref('hub', longId))).toMatchObject({ kind: 'shown' });
+    expect(await before.open(ref('hub', storedId))).toMatchObject({ kind: 'shown' });
     const id = before.state.investigation.getState().id ?? '';
-    before.state.presentation.setPositions(new Map([[before.nodeKey('hub', longId), { x: 3, y: 4 }]]));
+    before.state.presentation.setPositions(new Map([[before.nodeKey('hub', storedId), { x: 3, y: 4 }]]));
     await suite.advance(AUTOSAVE_DELAY_MS);
     await before.written();
     const after = suite.tab();
     expect(await after.openById(id)).toMatchObject({ kind: 'shown', id });
-    expect(after.state.loadedGraph().nodes.map((node) => node.ref.stableId)).toEqual([longId]);
-    expect(after.state.presentation.view.getState().positions.get(after.nodeKey('hub', longId))).toEqual({ x: 3, y: 4 });
+    expect(after.state.loadedGraph().nodes.map((node) => node.ref.stableId)).toEqual([storedId]);
+    expect(after.state.presentation.view.getState().positions.get(after.nodeKey('hub', storedId))).toEqual({ x: 3, y: 4 });
 
     const stored = structuredClone(suite.draft());
     const entry = stored?.layout.nodes[0] as { t: string; id: string; pinned: boolean; hidden: boolean; groupId: null };
@@ -113,6 +114,14 @@ describe('an identifier of the largest length the contract takes', () => {
     const refused = await after.client.saveDraft(id, stored?.version ?? 1, { notes: null, layout: { ...stored?.layout, nodes }, queryContext: { ...stored?.queryContext, loaded: { nodes: nodes.map(({ t, id: nodeId }) => ({ t, id: nodeId })), edges: [] } } } as Parameters<Tab['client']['saveDraft']>[2]);
     expect(refused.ok).toBe(false);
     expect(suite.draft()).toEqual(stored);
+  });
+});
+
+describe('an identifier of a type that is not keyed', () => {
+  it('one byte over the product cap is given no reference and is not opened', async () => {
+    const overCap = 'z'.repeat(MAX_STABLE_ID_BYTES + 1);
+    suite = await startSuite({ world: new World().entity('part', overCap) });
+    expect(await suite.tab().open(ref('part', overCap))).not.toMatchObject({ kind: 'shown' });
   });
 });
 

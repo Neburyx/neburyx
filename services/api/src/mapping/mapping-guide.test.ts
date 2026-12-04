@@ -199,7 +199,7 @@ describe('the budgets table', () => {
   it('says a mapping may set a value up to the ceiling, and where the default and the ceiling of the value byte bound come from', () => {
     const text = guideText();
     const section = text.slice(text.indexOf('### The budgets'), text.indexOf('<!-- budgets -->'));
-    expect(section).toContain('A mapping may set a value up to the ceiling, never above it.');
+    expect(section).toContain('A mapping may set a value up to the ceiling, never above it;');
     expect(text).not.toContain('may only lower');
     expect(text).not.toContain('may only be lowered');
     const sentence = section.split('\n').find((line) => line.startsWith('`max_value_bytes`')) ?? '';
