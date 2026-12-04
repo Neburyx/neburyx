@@ -9,10 +9,9 @@ const baselineSchema = z.strictObject({ replay: valueSchema.optional() });
 
 export type Baseline = z.infer<typeof baselineSchema>;
 
-/** The lines the hash of the question files of the run is taken over, one for each question, so that a baseline made for other questions is refused. */
 const questionLines = (sets: readonly SourceSet[]): string[] => sets.flatMap((set) => set.questions.map((question) => JSON.stringify([set.label, question.id, question.wording, question.expect])));
 
-/** The hash of the question files of the run. */
+/** A baseline made for other questions is refused by this hash. */
 export const questionsSetHash = (sets: readonly SourceSet[]): string => setHash(questionLines(sets));
 
 export function parseBaseline(text: string): Baseline {

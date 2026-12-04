@@ -170,14 +170,13 @@ export function checkAssistantSets(sets: readonly AssistantSet[]): void {
   }
 }
 
-/** The lines the hash of the labelled messages and threads is taken over, so that a baseline made for other ones is refused. */
 const assistantLines = (sets: readonly AssistantSet[]): string[] =>
   sets.flatMap((set) => [
     ...set.messages.map((message) => JSON.stringify([set.label, message.id, message.wording, message.expect])),
     ...set.threads.map((thread) => JSON.stringify([set.label, thread.id, thread.turns.map((turn) => [turn.message, turn.expect])])),
   ]);
 
-/** The hash of the labelled messages and threads: stable under the order of the file. */
+/** A baseline made for other messages is refused by this hash; it is stable under the order of the file. */
 export const assistantQuestionsSetHash = (sets: readonly AssistantSet[]): string => setHash(assistantLines(sets));
 
 /** The keys of the elements a request is asked over, as the product's panel sends them. */

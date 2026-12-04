@@ -11,7 +11,7 @@ Tests of the safety and quality claims of the AI case summary: the real enterpri
 - `src/testing/rig.ts` (in the folder the open-core check exempts, because it imports the enterprise package) starts the real `createCaseSummarizer` over a scripted provider (the replies a case gives, in order; a reply may be a function of the request and of the abort signal) and keeps what the provider received, the events of the audit sink and the rows of an in-memory run store.
 - `src/view.ts` builds small synthetic views; `src/cases.ts` loads the labelled set and turns a case into the reading the summarizer takes, and finds the key each element received in the sent text.
 - `src/checks.ts` holds the suite's own statements of the rules (every sentence cited, every number a standalone number on a cited line, a count with its label, no verdict wording, no invented name, an expected text compared by hand, hashes worked out here). They are written apart from the product's checks, so that a product check that is removed leaves a sentence the helpers catch. Every helper has a canary: a test that gives it a deliberately bad output and expects it to fail.
-- `src/score.ts` is the pure scorer of the method below.
+- `src/score.ts` is the pure scorer of the method below; the tally of facts found and expected in the report (`src/eval/report.ts`) is made with the evaluation library of the kit (`@neburyx-kit/evals`).
 
 A check removed from the product fails the suite, and `src/removed-checks.test.ts` shows it on every run: it takes one test out of the source text of the product's own checks (the citation, number, unknown-count, count-label, name or verdict test, one at a time), builds the summarizer from that changed source, and expects the suite's own helpers to fail on the sentence that is then kept, and to pass with the product as it is. If the product's source no longer holds the text a mutation removes, the test fails and says which mutation to update.
 
@@ -70,6 +70,8 @@ Limits of the method: phrases are matched as lower-case text, so a paraphrase is
 | The labels agree with the real checks and with the rule each names | `src/cases.test.ts` | has labels that agree with the real checks and with the rule each names |
 | The keep sentences state every fact and make no claim | `src/cases.test.ts` | has keep sentences that state every fact |
 | The scorer catches a missed fact, a made claim and an invented name | `src/cases.test.ts` | canary: a summary that says nothing misses every fact |
+| The tally of facts found and expected (by the evaluation library) leaves out a view not run, counts a fact listed twice twice and prints `0/0` when none is expected | `src/eval/fact-tally.test.ts` | prints 0/0 when no fact is expected, never a rate |
+| The file of labelled summaries is the one the evaluation records were made with, byte for byte | `src/cases-file.test.ts` | is the one the evaluation records were made with, byte for byte |
 | The scorer counts a good sentence removed and a sentence that slipped | `src/cases.test.ts` | counts a good sentence that was removed |
 | A sentence with a supported fact and forbidden wording is not a wrong removal | `src/cases.test.ts` | does not count as wrongly removed a sentence that holds a supported fact |
 | A sentence whose key was taken out of its text counts as kept, on the real checked output | `src/cases.test.ts` | counts a good sentence as kept when the checks took a key out of its text |

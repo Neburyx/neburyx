@@ -79,7 +79,7 @@ A question file with its own Ask folder can be run from outside the repository: 
 
 ## Where the code lives
 
-The scoring, loading, reporting, baseline and scan are here. The classifier, the replay provider and the recording wrapper are `ee/` code (`ee/ask/src/eval`), which a tool may reach only through its entry script, `entry/ask-eval-entry.mjs` (see [architecture checks](../../docs/architecture-checks.md)).
+The scoring, loading, reporting, baseline and scan are here. The verdict on each case, the counts of a report, the miss budget and the set hashes come from the evaluation library of the kit (`@neburyx-kit/evals`); the causes of a miss stay the product's, kept through the library's comparator. The classifier, the replay provider and the recording wrapper are `ee/` code (`ee/ask/src/eval`), which a tool may reach only through its entry script, `entry/ask-eval-entry.mjs` (see [architecture checks](../../docs/architecture-checks.md)).
 
 ## The thread evaluation
 
