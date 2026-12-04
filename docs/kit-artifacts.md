@@ -46,6 +46,30 @@ lockfile records a `file:` resolution with an integrity hash for each.
 
 Run it by hand, with the lockfile part, as `pnpm check:kit-artifacts`.
 
+## What the contract suites check
+
+The checksum check proves that the artifacts are the ones recorded. It does not prove that they still
+behave as Neburyx relies on. The CI job `kit-contracts` runs the suites the libraries ship against the
+installed artifacts, after `kit-artifacts` (`needs`) and a frozen install. Run it by hand, after a frozen
+install, as `pnpm check:kit-contracts`:
+
+1. It builds the workspace packages the product conformance files import.
+2. It runs `pnpm --filter @neburyx/kit-artifacts test:kit-contracts`. Its first line names the six direct
+   packages with the versions read from their installed manifests. The suites are in
+   `tools/kit-artifacts/contracts/`: the `contracts` and `evals` fixture suites, the `llm-runtime`
+   conformance cases on its reference rig, a scripted agent turn through the installed loop checked
+   against an independently written tool allowlist, the framework versions against their record, and the
+   `grounded-answers` statement-check contract.
+3. It runs the three conformance files of the product's text-model adapters from their own packages.
+
+A pass means every suite ran against the artifacts that the checksum check verified and the product's
+adapters still meet the conformance cases. A failure names the suite and the case, the fixture or the
+rule, never a value. A failure after a version change means the new artifact changed a contract:
+read the release notes of the library before touching the suite.
+
+The allowlist test of the Assistant (`ee/ask/src/assistant/tool-allowlist.test.ts`) stays in the
+`unit` job (the `rest` group), under each domain pack, and fails when a tool outside its list is offered.
+
 ## Licences and notices
 
 `pnpm check:kit-licences` (CI job `licences`) checks every production package of the workspace:
@@ -71,7 +95,15 @@ Run it by hand, with the lockfile part, as `pnpm check:kit-artifacts`.
 4. Run `pnpm install` to refresh the lockfile.
 5. Update `THIRD-PARTY-NOTICES.md` for any new or changed package.
 6. Update the `via` lines of `tools/kit-artifacts/licence-exceptions.txt` for every path the licence check reports as new or gone, in the same reviewed change. Each line records a whole path, so an upgrade of a package on it changes the line; a new package or version still needs approval.
-7. Run `pnpm check:kit-artifacts` and `pnpm check:kit-licences`, then review the whole diff.
+7. Run `pnpm check:kit-artifacts`, `pnpm check:kit-licences` and, after a frozen install, `pnpm check:kit-contracts`, then review the whole diff.
+
+A suite in `tools/kit-artifacts/contracts/` is edited only for a behaviour that the release notes of the
+new version name, in the same reviewed change as the bump. Files that name versions are pin metadata, not suite
+code, and move with the bump: `checksums.txt`, the `overrides`, the specifiers in `tools/kit-artifacts/package.json`
+and the lockfile. The record of the framework versions
+(`ee/assistant-agent/tool-guard-versions.json`) is written only by the guard's update mode, after the guarded
+suites passed, and only when every guarded framework package resolves to one version; never edit it by hand. When a
+bump changes a framework resolution, run the update mode (`NBX_UPDATE_TOOL_GUARD=1 pnpm --filter @neburyx/workspace-checks exec vitest run src/tool-guard-versions.test.ts`) and review the record's diff.
 
 ## When the registry replaces the folder
 

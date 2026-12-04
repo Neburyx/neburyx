@@ -140,3 +140,17 @@ describe('the allowlist test of the Assistant', () => {
     expect(scriptsOf()['test:unit:rest']).toBe('pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter "!@neburyx/web" --filter "!@neburyx/api" --filter "!neburyx" test');
   });
 });
+
+describe('the page about the kit artifacts', () => {
+  const page = read('docs', 'kit-artifacts.md');
+
+  it('names only project scripts that exist in the root package.json', () => {
+    const named = [...page.matchAll(/`pnpm (check:[a-z-]+)`/gu)].map((match) => match[1] ?? '');
+    expect(named).toEqual(expect.arrayContaining(['check:kit-artifacts', 'check:kit-licences', 'check:kit-contracts']));
+    for (const name of named) expect(Object.keys(scriptsOf()), name).toContain(name);
+  });
+
+  it('holds no private identifier and no run evidence', () => {
+    expect(page).not.toMatch(/\bEP-\d|\bSB\d|\bDK\d/u);
+  });
+});
