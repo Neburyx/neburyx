@@ -2,12 +2,13 @@ import { createHmac } from 'node:crypto';
 import { UNAVAILABLE_SUMMARIZER } from '../testing/case-summarizer.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ExtensionRefusal, type AskClassification, type AskPatternOffer, type AskFolder, type AskRun, type AskRunResult, type AuditEvent, type ExtensionRefusalFields, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ASK_REFUSAL_SENTENCES, ExtensionRefusal, type AskClassification, type AskPatternOffer, type AskFolder, type AskRun, type AskRunResult, type AuditEvent, type AuditSink, type ExtensionRefusalFields, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AuditUnavailableError } from '@neburyx/ee-ai-runtime';
+import { createRefusalRecorder } from '../audit-refusal.js';
 import { loadAskFolder } from '../folder/load.js';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
-import { createAskContinueRoute, createAskQuestionRoute, type QuestionRouteOptions } from './question-routes.js';
+import { bookkeepingCauses, createAskContinueRoute, createAskQuestionRoute, type QuestionRouteOptions } from './question-routes.js';
 import type { RunRecord, RunStore } from './run-store.js';
 
 afterAll(removeAskFolders);
@@ -34,10 +35,15 @@ interface Rig {
   readonly classified: unknown[];
   readonly signals: AbortSignal[];
   readonly logs: { fields: unknown; message: string }[];
+  /** The events the application's own queue was told it lost, by the refusal recorder. */
+  readonly lost: AuditEvent[];
+  readonly durable: AuditSink;
+  /** What the durable writer does now; a test moves it between calls. */
+  readonly control: { durable: 'fails' | 'none' | undefined; hold: Promise<void> | undefined };
   request(body: unknown, over?: Partial<ExtensionRequest>): ExtensionRequest;
 }
 
-async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: unknown; classify?: () => Promise<AskClassification>; run?: (continuing: boolean) => AskRun; sink?: 'fails'; readable?: boolean; source?: readonly string[]; sourceOmits?: boolean; types?: readonly string[]; keyed?: readonly string[]; lookups?: boolean } = {}): Promise<Rig> {
+async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: unknown; classify?: () => Promise<AskClassification>; run?: (continuing: boolean) => AskRun; sink?: 'fails'; /** Only the durable writer rejects; the queue and the gate's events are stored. */ durable?: 'fails' | 'none'; /** The durable writer holds each acknowledgement until this promise settles. */ hold?: Promise<void>; readable?: boolean; source?: readonly string[]; sourceOmits?: boolean; types?: readonly string[]; keyed?: readonly string[]; lookups?: boolean } = {}): Promise<Rig> {
   const folder: AskFolder | undefined = await loadAskFolder({ folder: makeAskFolder([SOURCE], options.intents), sourceIds: [SOURCE] }).then((loaded) => (loaded.ok ? loaded.folder : undefined));
   const events: AuditEvent[] = [];
   const rows: Omit<RunRecord, 'id'>[] = [];
@@ -53,7 +59,20 @@ async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: u
       rows.push(row);
     },
   };
+  const lost: AuditEvent[] = [];
+  const queue: AuditSink = { record: async (event) => (options.sink === 'fails' ? Promise.reject(new Error('down')) : void events.push(event)), failed: (event) => void lost.push(event) };
+  const control: Rig['control'] = { durable: options.durable, hold: options.hold };
+  const durable: AuditSink = {
+    record: async (event) => {
+      if (options.sink === 'fails' || control.durable === 'fails') throw new Error('down');
+      if (control.hold !== undefined) await control.hold;
+      events.push(event);
+    },
+  };
+  const logger = { warn: (fields: unknown, message: string) => void logs.push({ fields, message }), info: (fields: unknown, message: string) => void logs.push({ fields, message }) };
   const routeOptions: QuestionRouteOptions = {
+    durable: () => (control.durable === 'none' ? undefined : durable),
+    refusals: createRefusalRecorder({ durable: () => (control.durable === 'none' ? undefined : durable), counter: () => queue, logger: () => logger }),
     folder: () => folder,
     runs: () => runStore,
     logger: () => ({ warn: (fields, message) => void logs.push({ fields, message }), info: (fields, message) => void logs.push({ fields, message }) }),
@@ -64,7 +83,7 @@ async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: u
     principalRole: 'investigator',
     previewOn: true,
     traceId: 'tr-1',
-    audit: { record: async (event) => (options.sink === 'fails' ? Promise.reject(new Error('down')) : void events.push(event)) },
+    audit: queue,
     askClassifier: {
       availability: () => ({ available: true }),
       classify: async (input, signal) => {
@@ -104,7 +123,7 @@ async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: u
     body,
     ...over,
   });
-  return { route: createAskQuestionRoute(routeOptions), continueRoute: createAskContinueRoute(routeOptions), events, rows, runs, lookups, classified, signals, logs, request };
+  return { route: createAskQuestionRoute(routeOptions), continueRoute: createAskContinueRoute(routeOptions), events, rows, runs, lookups, classified, signals, logs, lost, durable, control, request };
 }
 
 const ASK = { sourceId: SOURCE, question: QUESTION };
@@ -249,10 +268,10 @@ describe('what comes before a question is classified', () => {
     expect(await refusalOf(route.handler(request(ASK, { [name]: undefined })))).toMatchObject({ code: 'ASK_UNSUPPORTED' });
   });
 
-  it('answers the question when its event cannot be written, and still writes the run record', async () => {
+  it('withholds the answer when its event cannot be written, and writes no run record', async () => {
     const { route, request, rows } = await rig({ sink: 'fails' });
-    expect(await route.handler(request(ASK))).toHaveProperty('answered');
-    expect(rows).toHaveLength(1);
+    expect(await refusalOf(route.handler(request(ASK)))).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(rows).toHaveLength(0);
   });
 
   it('hands the abort signal of the request to the classifier', async () => {
@@ -358,10 +377,11 @@ describe('a run that fails without being refused by the gate', () => {
     expect(JSON.stringify([rigged.events, rigged.rows])).not.toContain('SECRET-ID');
   });
 
-  it('keeps the failure of the run as the failure of the call when the event cannot be written either', async () => {
+  it('gives the audit failure in place of the failure of the run when the event cannot be written either, with nothing of the run', async () => {
     const rigged = await rig({ sink: 'fails', run: failing('INTERNAL_ERROR') });
-    await expect(rigged.route.handler(rigged.request(ASK))).rejects.toThrow('SENTINEL-DRIVER-TEXT');
-    expect(rigged.rows).toHaveLength(1);
+    const refused = await refusalOf(rigged.route.handler(rigged.request(ASK)));
+    expect(refused).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(JSON.stringify(refused)).not.toContain('SENTINEL-DRIVER-TEXT');
   });
 
   it('records a failed continue as ask.continue', async () => {
@@ -428,7 +448,7 @@ describe('a result that stops as heavy, and Continue', () => {
     writeFileSync(join(changed, SOURCE, 'intents.json'), JSON.stringify({ shared: { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE', limit: 5 } } }));
     const reloaded = await loadAskFolder({ folder: changed, sourceIds: [SOURCE] }).then((loaded) => (loaded.ok ? loaded.folder : undefined));
     expect(reloaded?.intent(SOURCE, 'shared')).toBeDefined();
-    const other = createAskContinueRoute({ folder: () => reloaded, runs: () => undefined, logger: () => undefined, now: () => NOW });
+    const other = createAskContinueRoute({ folder: () => reloaded, runs: () => undefined, logger: () => undefined, durable: () => rigged.durable, now: () => NOW });
     expect(await refusalOf(other.handler(rigged.request(continueBody(first.answered.continueToken))))).toMatchObject({ reason: 'continue-invalid' });
     expect(rigged.events.at(-1)).toMatchObject({ action: 'ask.continue', result: 'refused' });
     expect(rigged.events.at(-1)?.sourceId).toBeUndefined();
@@ -437,7 +457,7 @@ describe('a result that stops as heavy, and Continue', () => {
   it('refuses a token of another person and an expired one', async () => {
     const { rigged, first } = await heavyAnswer();
     expect(await refusalOf(rigged.continueRoute.handler(rigged.request(continueBody(first.answered.continueToken), { principalId: 'p-2' })))).toMatchObject({ reason: 'continue-invalid' });
-    const late = createAskContinueRoute({ folder: () => undefined, runs: () => undefined, logger: () => undefined, now: () => NOW + 16 * 60 * 1000 });
+    const late = createAskContinueRoute({ folder: () => undefined, runs: () => undefined, logger: () => undefined, durable: () => rigged.durable, now: () => NOW + 16 * 60 * 1000 });
     expect(await refusalOf(late.handler(rigged.request(continueBody(first.answered.continueToken))))).toMatchObject({ reason: 'continue-invalid' });
   });
 
@@ -687,7 +707,7 @@ describe('a question of a path intent', () => {
     const changed = makeAskFolder([SOURCE], { between: { ...INTENTS.between, settings: { ...INTENTS.between.settings, limit: 25 } } });
     const reloaded = await loadAskFolder({ folder: changed, sourceIds: [SOURCE] }).then((loaded) => (loaded.ok ? loaded.folder : undefined));
     expect(reloaded?.intent(SOURCE, 'between')).toBeDefined();
-    const other = createAskContinueRoute({ folder: () => reloaded, runs: () => undefined, logger: () => undefined, now: () => NOW });
+    const other = createAskContinueRoute({ folder: () => reloaded, runs: () => undefined, logger: () => undefined, durable: () => rigged.durable, now: () => NOW });
     expect(await refusalOf(other.handler(rigged.request(continueBody(first.answered.continueToken))))).toMatchObject({ reason: 'continue-invalid' });
     expect(rigged.events.at(-1)).toMatchObject({ action: 'ask.continue', result: 'refused' });
   });
@@ -795,5 +815,158 @@ describe('a written value on Ask', () => {
     expect(heavy.lookups).toHaveLength(1);
     await heavy.continueRoute.handler(heavy.request({ sourceId: SOURCE, intent: 'shared', entities: { id: 'A-1' }, continueToken: first.answered.continueToken }));
     expect(heavy.lookups).toHaveLength(1);
+  });
+});
+
+describe('an answer released only after its event is stored', () => {
+  const settled = async <T>(promise: Promise<T>): Promise<'pending' | 'settled'> => {
+    let state: 'pending' | 'settled' = 'pending';
+    void promise.then(
+      () => (state = 'settled'),
+      () => (state = 'settled'),
+    );
+    for (let step = 0; step < 20; step += 1) await new Promise((resolve) => setImmediate(resolve));
+    return state;
+  };
+  const heavyThenOk = (continuing: boolean): AskRun => ({ status: 'ok', result: continuing ? okResult() : heavyResult() });
+  const continueOf = async (rigged: Rig) => {
+    const first = (await rigged.route.handler(rigged.request(ASK))) as { answered: { continueToken: string } };
+    return { sourceId: SOURCE, intent: 'shared', entities: { id: 'A-1' }, continueToken: first.answered.continueToken };
+  };
+
+  it('returns no byte of the answer of a question while its event is unacknowledged, and the answer once it is', async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => void (release = resolve));
+    const { route, request, events } = await rig({ hold });
+    const answered = route.handler(request(ASK));
+    expect(await settled(answered)).toBe('pending');
+    expect(events).toHaveLength(0);
+    release();
+    expect(await answered).toHaveProperty('answered');
+    expect(events).toMatchObject([{ action: 'ask.question', result: 'success' }]);
+  });
+
+  it('returns no byte of the answer of a continue while its event is unacknowledged, and the answer once it is', async () => {
+    const rigged = await rig({ run: heavyThenOk });
+    const body = await continueOf(rigged);
+    let release: () => void = () => undefined;
+    rigged.control.hold = new Promise<void>((resolve) => void (release = resolve));
+    const continued = rigged.continueRoute.handler(rigged.request(body));
+    expect(await settled(continued)).toBe('pending');
+    expect(rigged.events.map((event) => event.action)).toEqual(['ask.question']);
+    release();
+    expect(await continued).toHaveProperty('answered');
+    expect(rigged.events.map((event) => event.action)).toEqual(['ask.question', 'ask.continue']);
+  });
+
+  it.each([
+    ['a complete answer', {}],
+    ['a heavy stop', { run: heavyThenOk }],
+    ['nothing found by the gate', { run: (): AskRun => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) }],
+    ['a refusal of the gate', { run: (): AskRun => ({ status: 'refused', refusal: { code: 'QUERY_BUDGET_EXCEEDED' } }) }],
+    ['a run that fails', { run: (): AskRun => { throw new Error('SENTINEL-DRIVER-TEXT'); } }],
+  ])('refuses %s with AUDIT_UNAVAILABLE and gives no answer when only the delivery event is rejected', async (_name, over) => {
+    const rigged = await rig({ durable: 'fails', ...over });
+    const refused = await refusalOf(rigged.route.handler(rigged.request(ASK)));
+    expect(refused).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(JSON.stringify(refused)).not.toMatch(/SENTINEL|A-1|A-2/);
+    expect(rigged.rows).toHaveLength(0);
+  });
+
+  it('refuses a value that is not an element as AUDIT_UNAVAILABLE, since it states what a read of the source found', async () => {
+    const rigged = await rig({ durable: 'fails', source: [], types: ['widget', 'gadget'] });
+    expect(await refusalOf(rigged.route.handler(rigged.request(ASK)))).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(rigged.runs).toHaveLength(0);
+  });
+
+  it('refuses the answer of a continue as AUDIT_UNAVAILABLE when only its event is rejected', async () => {
+    const rigged = await rig({ run: heavyThenOk });
+    const body = await continueOf(rigged);
+    rigged.control.durable = 'fails';
+    const refused = await refusalOf(rigged.continueRoute.handler(rigged.request(body)));
+    expect(refused).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(JSON.stringify(refused)).not.toMatch(/A-1|A-2/);
+  });
+
+  it.each([
+    ['a question', false],
+    ['a continue', true],
+  ])('refuses the answer of %s when no durable writer is attached', async (_name, continuing) => {
+    const rigged = await rig({ run: heavyThenOk });
+    const body = await continueOf(rigged);
+    rigged.control.durable = 'none';
+    const refused = await refusalOf(continuing ? rigged.continueRoute.handler(rigged.request(body)) : rigged.route.handler(rigged.request(ASK)));
+    expect(refused).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+  });
+});
+
+describe('the refusals that are bookkeeping and the answers that are not', () => {
+  const sentenceOf = (cause: keyof typeof ASK_REFUSAL_SENTENCES): string => ASK_REFUSAL_SENTENCES[cause];
+
+  it('lists, cause by cause, the refusals made before any source read as the only ones released with the writer down', () => {
+    expect([...bookkeepingCauses()].sort()).toEqual(['bad-reply', 'extra-inputs', 'invalid-inputs', 'missing-inputs', 'model-declined', 'model-failed', 'no-ask-for-source', 'no-intent', 'unavailable', 'unknown-intent']);
+  });
+
+  const lostOnce = (rigged: Rig): void => {
+    expect(rigged.lost).toEqual([{ actorId: 'p-1', actorRole: 'investigator', action: 'ask.question', result: 'refused', sourceId: SOURCE, traceId: 'tr-1' }]);
+    expect(rigged.logs.filter((line) => (line.fields as { event?: string }).event === 'ai.audit_refused')).toHaveLength(1);
+  };
+
+  it.each(['no-intent', 'unknown-intent', 'bad-reply', 'model-declined', 'model-failed', 'invalid-inputs'] as const)('gives the %s refusal of the classifier with only its cause and its sentence when its event cannot be stored, and counts and logs the loss once', async (cause) => {
+    const rigged = await rig({ durable: 'fails', classify: async () => ({ ok: false, cause }) });
+    const answer = await rigged.route.handler(rigged.request(ASK));
+    expect(answer).toStrictEqual({ refused: { cause, sentence: sentenceOf(cause) } });
+    lostOnce(rigged);
+  });
+
+  it('gives a source with no Ask as the standing refusal only', async () => {
+    const rigged = await rig({ durable: 'fails' });
+    const answer = await rigged.route.handler(rigged.request({ sourceId: 'elsewhere', question: QUESTION }));
+    expect(answer).toStrictEqual({ refused: { cause: 'no-ask-for-source', sentence: sentenceOf('no-ask-for-source') } });
+    expect(rigged.lost).toMatchObject([{ action: 'ask.question', sourceId: 'elsewhere' }]);
+  });
+
+  it.each([
+    ['an intent the folder does not have', { ok: true, intent: 'nonexistent', entities: { id: 'A-1' } }, 'unknown-intent'],
+    ['no entity for the parameter', { ok: true, intent: 'shared', entities: {} }, 'missing-inputs'],
+    ['an entity the intent does not take', { ok: true, intent: 'shared', entities: { id: 'A-1', more: 'x' } }, 'extra-inputs'],
+  ] as const)('gives %s without the intent, the parameters or the names the person wrote', async (_name, classification, cause) => {
+    const rigged = await rig({ durable: 'fails', classify: async () => classification });
+    const answer = await rigged.route.handler(rigged.request(ASK));
+    expect(answer).toStrictEqual({ refused: { cause, sentence: sentenceOf(cause) } });
+    expect(rigged.runs).toHaveLength(0);
+    lostOnce(rigged);
+  });
+
+  it('gives the bookkeeping refusal with the same fields when no durable writer is attached', async () => {
+    const rigged = await rig({ durable: 'none', classify: async () => ({ ok: false, cause: 'no-intent' }) });
+    expect(await rigged.route.handler(rigged.request(ASK))).toStrictEqual({ refused: { cause: 'no-intent', sentence: sentenceOf('no-intent') } });
+    lostOnce(rigged);
+  });
+
+  it('keeps every field of the refusal while its event is stored', async () => {
+    const rigged = await rig({ classify: async () => ({ ok: true, intent: 'shared', entities: {} }) });
+    expect(await rigged.route.handler(rigged.request(ASK))).toEqual({ refused: expect.objectContaining({ cause: 'missing-inputs', intent: 'shared', missing: ['id'] }) });
+    expect(rigged.lost).toEqual([]);
+  });
+
+  it('still refuses a token that does not fit as an invalid request when its event cannot be stored, and counts the loss', async () => {
+    const rigged = await rig({ run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }) });
+    const first = (await rigged.route.handler(rigged.request(ASK))) as { answered: { continueToken: string } };
+    rigged.control.durable = 'fails';
+    const refused = await refusalOf(rigged.continueRoute.handler(rigged.request({ sourceId: SOURCE, intent: 'shared', entities: { id: 'A-9' }, continueToken: first.answered.continueToken })));
+    expect(refused).toMatchObject({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
+    expect(rigged.lost).toMatchObject([{ action: 'ask.continue', result: 'refused' }]);
+  });
+
+  it.each([
+    ['nothing found by the run', { run: (): AskRun => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) }],
+    ['a value that is not an element', { source: [], types: ['widget', 'gadget'] }],
+    ['a pattern that is not in the catalog', { patterns: [HELD], ...asks({ pattern: 'pat_9' }) }],
+  ])('withholds %s with AUDIT_UNAVAILABLE, since it states the outcome of a read', async (_name, over) => {
+    const rigged = await rig({ durable: 'fails', ...over });
+    const refused = await refusalOf(rigged.route.handler(rigged.request(ASK)));
+    expect(refused).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(rigged.lost).toEqual([]);
   });
 });

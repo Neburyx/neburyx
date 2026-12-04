@@ -339,9 +339,10 @@ describe('the records that cannot be written, and turns that overlap', () => {
     const kept = JSON.stringify(store.runs);
     const loaded = await loadAskFolder({ folder: makeAskFolder(['demo']), sourceIds: ['demo'] });
     if (!loaded.ok) throw new Error('the folder loads');
-    const standalone = createAskQuestionRoute({ folder: () => loaded.folder, runs: () => undefined, logger: () => undefined });
     const asked: AuditEvent[] = [];
-    const request = a.request({ sourceId: 'demo', question: 'Which accounts share a shape with A-1?' }, { audit: { record: (event) => (asked.push(event), Promise.resolve()) }, askClassifier: { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'shared', entities: { id: 'A-1' } }) } });
+    const sink = { record: (event: AuditEvent) => (asked.push(event), Promise.resolve()) };
+    const standalone = createAskQuestionRoute({ folder: () => loaded.folder, runs: () => undefined, logger: () => undefined, durable: () => sink });
+    const request = a.request({ sourceId: 'demo', question: 'Which accounts share a shape with A-1?' }, { audit: sink, askClassifier: { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'shared', entities: { id: 'A-1' } }) } });
     await standalone.handler(request);
     await drain();
     expect(asked.map((event) => event.action)).toContain('ask.question');

@@ -25,6 +25,7 @@ import {
   type AssistantThreadTurnWrite,
   type AskRunResult,
   type AuditEvent,
+  type AuditSink,
   type AuditResult,
   type ExtensionLogger,
   type ExtensionRefusalFields,
@@ -56,6 +57,8 @@ export interface QuestionRouteOptions {
   readonly folder: () => AskFolder | undefined;
   readonly runs: () => RunStore | undefined;
   readonly logger: () => ExtensionLogger | undefined;
+  /** The application's durable writer as it is at the moment of the call; the closing event of an answer is stored on it before the answer is released, and with none attached the answer is refused. */
+  readonly durable: () => AuditSink | undefined;
   /** Stores, once, the refusal row of a question whose model call could not be recorded. */
   readonly refusals?: RefusalRecorder;
   /** The clock, in milliseconds since the epoch; a test moves it. */
@@ -74,7 +77,7 @@ export function capabilitiesOf(request: ExtensionRequest): Capabilities {
   return { askRunner: runner, signText, askSourceReadable: sourceReadable };
 }
 
-export const refusal = (cause: AskRefusalCause, more: Partial<Extract<AskAnswer, { refused: unknown }>['refused']> = {}): AskAnswer => ({ refused: { cause, sentence: ASK_REFUSAL_SENTENCES[cause], ...more } });
+export const refusal = (cause: AskRefusalCause, more: Partial<Extract<AskAnswer, { refused: unknown }>['refused']> = {}): Extract<AskAnswer, { refused: unknown }> => ({ refused: { cause, sentence: ASK_REFUSAL_SENTENCES[cause], ...more } });
 
 /** A fingerprint of what an intent runs: its kind, template and settings or the hash of its query, and its parameters; a token issued for another definition does not continue this one. */
 export const definitionOf = (found: AskIntent): string =>
@@ -85,7 +88,32 @@ export const definitionOf = (found: AskIntent): string =>
 /** The code of a refusal as an audit cause: lower case with dashes. */
 const causeOfCode = (code: string): NonNullable<AskRunAuditDetail['cause']> => code.toLowerCase().replace(/_/g, '-') as NonNullable<AskRunAuditDetail['cause']>;
 
-export async function writeEvent(request: ExtensionRequest, action: string, result: AuditResult, sourceId: string | undefined, detail: AskRunAuditDetail): Promise<void> {
+export type EventOptions = Pick<QuestionRouteOptions, 'durable' | 'refusals'>;
+
+/**
+ * Whether a refusal of Ask is bookkeeping: made before any source was read, from what the person wrote and the extension's own configuration, so that it holds nothing of a source. Every cause is listed, and a cause
+ * that is added must be classified here before the code compiles. A refusal that is bookkeeping is released with the writer down, with only its cause and its standing sentence; any other states the outcome of a read of
+ * the source (nothing found, a value that is not an element, the run itself) and is an answer.
+ */
+const BOOKKEEPING_CAUSES: Readonly<Record<AskRefusalCause, boolean>> = {
+  'no-intent': true,
+  'unknown-intent': true,
+  'bad-reply': true,
+  'model-declined': true,
+  'model-failed': true,
+  'no-ask-for-source': true,
+  unavailable: true,
+  'missing-inputs': true,
+  'extra-inputs': true,
+  'invalid-inputs': true,
+  'nothing-found': false,
+  'value-not-fit': false,
+};
+
+export const bookkeepingCauses = (): readonly AskRefusalCause[] => (Object.keys(BOOKKEEPING_CAUSES) as AskRefusalCause[]).filter((cause) => BOOKKEEPING_CAUSES[cause]);
+
+/** The closing event of a delivery, stored on the durable writer before anything is released; a writer that is not attached, that rejects or that times out refuses the delivery. */
+async function writeEvent(options: EventOptions, request: ExtensionRequest, action: string, result: AuditResult, sourceId: string | undefined, detail: AskRunAuditDetail): Promise<void> {
   const runId = currentRunId();
   const event: AuditEvent = {
     actorId: request.principalId,
@@ -97,8 +125,34 @@ export async function writeEvent(request: ExtensionRequest, action: string, resu
     ...(detail.intent === undefined ? {} : { resourceType: 'ask-intent', resourceRef: detail.intent }),
     detail: { askRun: { ...detail, ...(runId === undefined ? {} : { runId }), ...(isReplaying() ? { replay: true as const } : {}) } },
   };
-  // the application queues the event and counts and logs its own failures; a failure here does not withhold the answer
-  await request.audit.record(event).catch(() => undefined);
+  try {
+    const writer = options.durable();
+    if (writer === undefined) throw new Error('no durable audit writer is attached');
+    await writer.record(event);
+  } catch {
+    throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+  }
+}
+
+/** The event of a refusal made before any source was read: when it cannot be stored the loss is counted and logged once and the refusal goes on; false then. */
+export async function bookkeepEvent(options: EventOptions, request: ExtensionRequest, action: string, sourceId: string | undefined, detail: AskRunAuditDetail): Promise<boolean> {
+  try {
+    await writeEvent(options, request, action, 'refused', sourceId, detail);
+    return true;
+  } catch {
+    await options.refusals?.record({ facts: {}, closing: refusalRowOf(request, action, sourceId === undefined ? {} : { sourceId }) });
+    return false;
+  }
+}
+
+/** The refusal with its event: a bookkeeping refusal whose event cannot be stored is given with only its cause and standing sentence; any other refusal is withheld as AUDIT_UNAVAILABLE. */
+async function releaseRefusal(options: EventOptions, request: ExtensionRequest, action: string, sourceId: string | undefined, detail: AskRunAuditDetail, answer: Extract<AskAnswer, { refused: unknown }>): Promise<AskAnswer> {
+  const { cause, sentence } = answer.refused;
+  if (!BOOKKEEPING_CAUSES[cause]) {
+    await writeEvent(options, request, action, 'refused', sourceId, detail);
+    return answer;
+  }
+  return (await bookkeepEvent(options, request, action, sourceId, detail)) ? answer : { refused: { cause, sentence } };
 }
 
 async function writeRow(runs: RunStore | undefined, logger: ExtensionLogger | undefined, row: Omit<Parameters<RunStore['record']>[0], 'id'>): Promise<void> {
@@ -162,8 +216,7 @@ export const patternDefinitionOf = (offer: AskPatternOffer): string => createHas
 
 /** The answer for entities that are not the intent's parameters (or do not fit the template): nothing runs, and the event holds the cause. */
 async function refusedBinding(run: Execution, base: AskRunAuditDetail, bound: { readonly cause: AskRefusalCause; readonly parameters: readonly string[]; readonly found: readonly string[]; readonly missing: readonly string[]; readonly extra: readonly string[] }): Promise<AskAnswer> {
-  await writeEvent(run.request, run.action, 'refused', run.sourceId, { ...base, cause: bound.cause });
-  return refusal(bound.cause, { intent: run.intent, parameters: [...bound.parameters], found: [...bound.found], missing: [...bound.missing], extra: [...bound.extra] });
+  return releaseRefusal(run.options, run.request, run.action, run.sourceId, { ...base, cause: bound.cause }, refusal(bound.cause, { intent: run.intent, parameters: [...bound.parameters], found: [...bound.found], missing: [...bound.missing], extra: [...bound.extra] }));
 }
 
 const isPrepared = (value: Prepared | AskAnswer): value is Prepared => 'input' in value;
@@ -173,9 +226,12 @@ async function prepareFolderIntent(run: Execution): Promise<Prepared | AskAnswer
   const { request, options, sourceId, intent: name, entities } = run;
   const found = options.folder()?.intent(sourceId, name);
   if (found === undefined) {
-    await writeEvent(request, run.action, 'refused', sourceId, { kind: 'template', outcome: 'refused', cause: run.continuing ? 'continue-invalid' : 'unknown-intent' });
-    if (run.continuing) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
-    return refusal('unknown-intent');
+    const detail: AskRunAuditDetail = { kind: 'template', outcome: 'refused', cause: run.continuing ? 'continue-invalid' : 'unknown-intent' };
+    if (run.continuing) {
+      await bookkeepEvent(options, request, run.action, sourceId, detail);
+      throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
+    }
+    return releaseRefusal(options, request, run.action, sourceId, detail, refusal('unknown-intent'));
   }
   const base: AskRunAuditDetail = { intent: name, kind: found.kind === 'query' ? 'query' : 'template', outcome: 'refused', ...(found.kind === 'query' ? { querySha256: found.query.sha256 } : {}) };
   if (found.kind === 'query') {
@@ -196,8 +252,7 @@ async function prepareSavedPattern(run: Execution): Promise<Prepared | AskAnswer
   if (offer === undefined) {
     const { patterns } = run;
     if (patterns === undefined) {
-      await writeEvent(request, run.action, 'refused', run.sourceId, { intent: ASK_SAVED_PATTERN_INTENT, kind: 'template', outcome: 'refused', cause: 'unknown-intent' });
-      return refusal('unknown-intent');
+      return releaseRefusal(run.options, request, run.action, run.sourceId, { intent: ASK_SAVED_PATTERN_INTENT, kind: 'template', outcome: 'refused', cause: 'unknown-intent' }, refusal('unknown-intent'));
     }
     const key = entities['pattern'];
     if (key === undefined) {
@@ -207,8 +262,7 @@ async function prepareSavedPattern(run: Execution): Promise<Prepared | AskAnswer
     const target = patterns.built.targets.get(key);
     offer = target === undefined ? undefined : patterns.listing.offers.find((candidate) => candidate.id === target.id && candidate.version === target.version);
     if (offer === undefined) {
-      await writeEvent(request, run.action, 'refused', run.sourceId, { ...unresolved, cause: 'nothing-found' });
-      return refusal('nothing-found', { intent: run.intent });
+      return releaseRefusal(run.options, request, run.action, run.sourceId, { ...unresolved, cause: 'nothing-found' }, refusal('nothing-found', { intent: run.intent }));
     }
   }
   const asked = offer.projection.startingEntity === 'asked';
@@ -290,7 +344,7 @@ export async function execute(run: Execution): Promise<AskAnswer> {
     throw error;
   }
   if (unfit !== undefined) {
-    await writeEvent(request, run.action, 'refused', sourceId, { ...base, ...(templateId === undefined ? {} : { templateId }), outcome: 'refused', cause: 'value-not-fit', ...('refused' in unfit && unfit.refused.valueNotFit !== undefined ? { valueKind: unfit.refused.valueNotFit.kind } : {}) });
+    await writeEvent(options, request, run.action, 'refused', sourceId, { ...base, ...(templateId === undefined ? {} : { templateId }), outcome: 'refused', cause: 'value-not-fit', ...('refused' in unfit && unfit.refused.valueNotFit !== undefined ? { valueKind: unfit.refused.valueNotFit.kind } : {}) });
     return unfit;
   }
   noteRun({ intent: name, ...(templateId === undefined ? {} : { templateId }), paramsHash, entities: prepared.bindings ?? [] });
@@ -307,18 +361,16 @@ export async function execute(run: Execution): Promise<AskAnswer> {
   const result: AskRunResult = outcome.result;
   // a file query that returned nothing answers as a template run that finds nothing does, and is not recorded as a run
   if (result.templateId === 'file-query' && result.result.nodes.length === 0 && result.result.edges.length === 0) {
-    await writeEvent(request, run.action, 'refused', sourceId, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash, outcome: 'refused', cause: 'nothing-found', rowCount: 0 });
-    return refusal('nothing-found', { intent: name });
+    return releaseRefusal(options, request, run.action, sourceId, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash, outcome: 'refused', cause: 'nothing-found', rowCount: 0 }, refusal('nothing-found', { intent: name }));
   }
   // a path search that found no path between two entities that exist has nothing to cite: it answers as a query that returns nothing does
   if (result.templateId === 'shortest-paths' && result.result.status === 'ok' && result.result.paths.length === 0) {
-    await writeEvent(request, run.action, 'refused', sourceId, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash, outcome: 'refused', cause: 'nothing-found', rowCount: 0 });
-    return refusal('nothing-found', { intent: name });
+    return releaseRefusal(options, request, run.action, sourceId, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash, outcome: 'refused', cause: 'nothing-found', rowCount: 0 }, refusal('nothing-found', { intent: name }));
   }
   const heavy = isHeavyResult(result);
   const { rowCount, partial } = summarizeRun(result);
   const answerOutcome = heavy || partial ? 'partial' : 'complete';
-  await writeEvent(request, run.action, answerOutcome === 'partial' ? 'partial' : 'success', sourceId, { ...base, outcome: answerOutcome, ...(templateId === undefined ? {} : { templateId }), paramsHash, rowCount });
+  await writeEvent(options, request, run.action, answerOutcome === 'partial' ? 'partial' : 'success', sourceId, { ...base, outcome: answerOutcome, ...(templateId === undefined ? {} : { templateId }), paramsHash, rowCount });
   if (!heavy) await writeRow(options.runs(), logger, { actorId: request.principalId, intent: name, outcome: answerOutcome, rowCount, elapsedMs });
   const summary = heavy ? undefined : result.templateId === 'file-query' ? summaryOfFileQuery(result.result, sourceId, logger) : summaryOfRun(result, { sourceId, params }, logger);
   const continueToken = heavy ? issueContinueToken(capabilities.signText, { principalId: request.principalId, sourceId, intent: name, definition: prepared.definition, entities, mask: run.mask, ...(run.investigationId === undefined ? {} : { investigationId: run.investigationId }) }, (options.now ?? Date.now)()) : undefined;
@@ -333,7 +385,7 @@ function causeOfError(error: unknown): NonNullable<AskRunAuditDetail['cause']> {
 
 /** A run that failed without being refused: one event of the question with the outcome `failed` and its cause, and the row of the run as failed. An event that cannot be written fails the call as the audit's own failure. */
 async function failedRun(run: Execution, error: unknown, detail: AskRunAuditDetail, elapsedMs: number, logger: ExtensionLogger | undefined): Promise<void> {
-  await writeEvent(run.request, run.action, 'failed', run.sourceId, { ...detail, outcome: 'failed', cause: causeOfError(error) });
+  await writeEvent(run.options, run.request, run.action, 'failed', run.sourceId, { ...detail, outcome: 'failed', cause: causeOfError(error) });
   await writeRow(run.options.runs(), logger, { actorId: run.request.principalId, intent: run.intent, outcome: 'failed', rowCount: 0, elapsedMs });
 }
 
@@ -343,12 +395,11 @@ async function failedRun(run: Execution, error: unknown, detail: AskRunAuditDeta
  */
 async function refusedRun(run: Execution, fields: ExtensionRefusalFields, detail: AskRunAuditDetail, elapsedMs: number, logger: ExtensionLogger | undefined): Promise<AskAnswer> {
   if (fields.code === 'NOT_FOUND') {
-    await writeEvent(run.request, run.action, 'refused', run.sourceId, { ...detail, outcome: 'refused', cause: 'nothing-found' });
-    return refusal('nothing-found', { intent: run.intent });
+    return releaseRefusal(run.options, run.request, run.action, run.sourceId, { ...detail, outcome: 'refused', cause: 'nothing-found' }, refusal('nothing-found', { intent: run.intent }));
   }
   const rule = fields.code === 'INVALID_REQUEST' ? FILE_QUERY_REASONS.find((reason) => reason === fields.reason) : undefined;
   const outcome = rule === undefined ? ('failed' as const) : ('refused' as const);
-  await writeEvent(run.request, run.action, outcome, run.sourceId, { ...detail, outcome, cause: rule ?? causeOfCode(fields.code) });
+  await writeEvent(run.options, run.request, run.action, outcome, run.sourceId, { ...detail, outcome, cause: rule ?? causeOfCode(fields.code) });
   await writeRow(run.options.runs(), logger, { actorId: run.request.principalId, intent: run.intent, outcome: 'failed', rowCount: 0, elapsedMs });
   throw new ExtensionRefusal(fields);
 }
@@ -366,8 +417,7 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
       const mask = body.mask === true;
       await capabilities.askSourceReadable(body.sourceId);
       if (options.folder()?.source(body.sourceId) === undefined) {
-        await writeEvent(request, ASK_QUESTION_ACTION, 'refused', body.sourceId, { kind: 'template', outcome: 'refused', cause: 'no-ask-for-source' });
-        return refusal('no-ask-for-source');
+        return releaseRefusal(options, request, ASK_QUESTION_ACTION, body.sourceId, { kind: 'template', outcome: 'refused', cause: 'no-ask-for-source' }, refusal('no-ask-for-source'));
       }
       // the caller's own saved patterns, listed only for a source that has Ask; the classifier is shown their catalog and the route keeps the keys
       const { patterns } = gateClientOf(request);
@@ -388,8 +438,7 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
       }
       if (!classified.ok) {
         if (classified.cause === 'unavailable') throw unsupported();
-        await writeEvent(request, ASK_QUESTION_ACTION, 'refused', body.sourceId, { kind: 'template', outcome: 'refused', cause: classified.cause });
-        return refusal(classified.cause);
+        return releaseRefusal(options, request, ASK_QUESTION_ACTION, body.sourceId, { kind: 'template', outcome: 'refused', cause: classified.cause }, refusal(classified.cause));
       }
       return execute({ request, capabilities, options, sourceId: body.sourceId, mask, intent: classified.intent, entities: classified.entities, continuing: false, action: ASK_QUESTION_ACTION, ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) });
     },
@@ -433,7 +482,7 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
       const binding = { principalId: request.principalId, sourceId: body.sourceId, intent: body.intent, definition: definition ?? '', entities: body.entities, mask };
       if (definition === undefined || !verifyContinueToken(capabilities.signText, body.continueToken, binding, (options.now ?? Date.now)())) {
         // the source is not named: nothing here says it is configured, and the body's text is the caller's
-        await writeEvent(request, ASK_CONTINUE_ACTION, 'refused', undefined, { kind: 'template', outcome: 'refused', cause: 'continue-invalid' });
+        await bookkeepEvent(options, request, ASK_CONTINUE_ACTION, undefined, { kind: 'template', outcome: 'refused', cause: 'continue-invalid' });
         throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
       }
       await capabilities.askSourceReadable(body.sourceId);

@@ -240,3 +240,23 @@ describe('the continue of a heavy stop', () => {
     expect(assistantTurnRequestSchema.safeParse({ sourceId: 'demo', investigationId: 'inv-1', viewElementKeys: [] }).success).toBe(false);
   });
 });
+
+describe('the closing events of the ask route share the durable path of Ask', () => {
+  const rejects = (action: string) => (event: { action: string }) => event.action === action;
+
+  it('refuses the turn with AUDIT_UNAVAILABLE and no answer when only the assistant.ask event is rejected', async () => {
+    const r = await rig({ reply: SHARED, sinkRejects: rejects('assistant.ask') });
+    const error = await r.route.handler(r.request()).then(() => undefined, (thrown: unknown) => thrown);
+    expect(error).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(r.events.map((event) => event.action)).not.toContain('assistant.ask');
+  });
+
+  it('refuses the continue with AUDIT_UNAVAILABLE and no answer when only the assistant.continue event is rejected', async () => {
+    const r = await rig({ reply: SHARED, run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }), sinkRejects: rejects('assistant.continue') });
+    const first = askOf(await answerOf(r.route.handler(r.request())));
+    if (!('answered' in first) || first.answered.continueToken === undefined) throw new Error('no token');
+    const body = { sourceId: 'demo', investigationId: 'inv-1', viewElementKeys: [], continue: { intent: 'shared', entities: { id: 'A-1' }, continueToken: first.answered.continueToken } };
+    const error = await r.route.handler(r.request(body)).then(() => undefined, (thrown: unknown) => thrown);
+    expect(error).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+  });
+});

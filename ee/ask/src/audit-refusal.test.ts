@@ -58,19 +58,21 @@ async function askRig(sink: AuditSink, classify?: () => Promise<never>) {
   const logs: unknown[] = [];
   const ran: unknown[] = [];
   const runStore: RunStore = { record: async (row) => void rows.push(row) };
+  const events: AuditEvent[] = [];
+  const stored = { record: async (event: AuditEvent) => void events.push(event) };
   const route = createAskQuestionRoute({
     folder: () => folder,
     runs: () => runStore,
     logger: () => ({ warn: (fields, message) => void logs.push({ fields, message }), info: (fields, message) => void logs.push({ fields, message }) }),
+    durable: () => stored,
     now: () => 1_800_000_000_000,
   });
-  const events: AuditEvent[] = [];
   const request = {
     principalId: '01939999-0000-7000-8000-0000000000aa',
     principalRole: 'investigator',
     previewOn: true,
     traceId: 'tr-1',
-    audit: { record: async (event: AuditEvent) => void events.push(event) },
+    audit: stored,
     askClassifier: classify === undefined ? classifier : { availability: () => ({ available: true }), classify },
     caseSummarizer: UNAVAILABLE_SUMMARIZER,
     signal: new AbortController().signal,

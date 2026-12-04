@@ -161,6 +161,8 @@ export interface RigOptions {
   readonly sink?: 'fails' | 'times-out';
   /** The sink stores this many model-call events, then fails every later one; events that are not model calls are stored. */
   readonly sinkFailsAfter?: number;
+  /** The sink rejects every event this matches, and stores the rest. */
+  readonly sinkRejects?: (event: AuditEvent) => boolean;
   /** Every model-call event waits for this before it is stored and acknowledged. */
   readonly sinkGate?: (event: AuditEvent) => Promise<void>;
   /** Stores the refusal row of a turn refused for an unrecorded model call. */
@@ -275,6 +277,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const sink: AuditSink = {
     record: (event) => {
       if (options.sink === 'fails') return Promise.reject(new Error('down'));
+      if (options.sinkRejects?.(event) === true) return Promise.reject(new Error('down'));
       if (options.sink === 'times-out') return new Promise<void>((_resolve, reject) => setTimeout(() => reject(new Error('timed out')), 20));
       if (options.sinkFailsAfter !== undefined && event.detail !== undefined && 'ai' in event.detail) {
         if (modelEvents >= options.sinkFailsAfter) return Promise.reject(new Error('down'));
@@ -317,7 +320,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
           ...(agentOptions.removalFeedback === undefined ? {} : { removalFeedback: agentOptions.removalFeedback }),
           ...(agentOptions.onRun === undefined ? {} : { onRun: agentOptions.onRun }),
         });
-  const route = createAssistantTurnRoute({ ...(agentTurn === undefined ? {} : { agentTurn: () => agentTurn }), ...(options.typology === undefined ? {} : { typology: () => options.typology }), ...(options.summaryKeys === undefined ? {} : { summaryKeys: () => options.summaryKeys }),  totalTimeoutMs: () => options.totalTimeoutMs ?? 180_000, turnDeadline: () => expiry.signal, ...(viewAnswer === undefined ? {} : { viewAnswer: () => viewAnswer, overview: () => overviewAnswer }), ...(options.pending === undefined ? {} : { pending: () => options.pending }), ...(options.runStore === undefined ? {} : { runs: () => options.runStore, runSettings: () => (settings.ok ? settings.settings : undefined) }), ...(options.threadStore === undefined ? {} : { threads: () => options.threadStore, contextTurns: () => (settings.ok ? settings.settings.contextTurns : undefined), contextTextTokens: () => (settings.ok && settings.settings.contextText ? textBudgetOf(settings.settings.maxInputTokens) : undefined) }), ...(options.records === undefined ? {} : { records: () => options.records }), ...(options.refusals === undefined ? {} : { refusals: options.refusals }), router: () => router, maxMessageWords: () => options.maxMessageWords ?? 1000, folder: () => folder, logger: () => (options.logs === undefined ? undefined : { warn: (fields, message) => void options.logs?.push({ fields, message }) }), now: () => clock.now });
+  const route = createAssistantTurnRoute({ durable: () => sink, ...(agentTurn === undefined ? {} : { agentTurn: () => agentTurn }), ...(options.typology === undefined ? {} : { typology: () => options.typology }), ...(options.summaryKeys === undefined ? {} : { summaryKeys: () => options.summaryKeys }),  totalTimeoutMs: () => options.totalTimeoutMs ?? 180_000, turnDeadline: () => expiry.signal, ...(viewAnswer === undefined ? {} : { viewAnswer: () => viewAnswer, overview: () => overviewAnswer }), ...(options.pending === undefined ? {} : { pending: () => options.pending }), ...(options.runStore === undefined ? {} : { runs: () => options.runStore, runSettings: () => (settings.ok ? settings.settings : undefined) }), ...(options.threadStore === undefined ? {} : { threads: () => options.threadStore, contextTurns: () => (settings.ok ? settings.settings.contextTurns : undefined), contextTextTokens: () => (settings.ok && settings.settings.contextText ? textBudgetOf(settings.settings.maxInputTokens) : undefined) }), ...(options.records === undefined ? {} : { records: () => options.records }), ...(options.refusals === undefined ? {} : { refusals: options.refusals }), router: () => router, maxMessageWords: () => options.maxMessageWords ?? 1000, folder: () => folder, logger: () => (options.logs === undefined ? undefined : { warn: (fields, message) => void options.logs?.push({ fields, message }) }), now: () => clock.now });
   const request = (body: unknown = BODY, over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({
     principalId: 'p-1',
     principalRole: 'investigator',

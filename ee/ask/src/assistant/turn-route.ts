@@ -24,6 +24,7 @@ import {
   type AssistantRouterReply,
   type AssistantTurnAnswer,
   type AssistantTurnRequest,
+  type AuditSink,
   type ElementRefs,
   type ExtensionLogger,
   type ExtensionRequest,
@@ -40,7 +41,7 @@ import { selectedKeysOf } from './selection.js';
 import { buildPatternCatalog } from '../patterns/index.js';
 import { coverageOf } from './coverage.js';
 import { readOfAnswer } from './reads.js';
-import { capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, writeEvent, type Execution } from '../questions/question-routes.js';
+import { bookkeepEvent, capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { canonicalText } from '../questions/canonical.js';
 import { verifyContinueToken } from '../questions/continue-token.js';
 import type { RouterInput, RouterOutcome } from './router.js';
@@ -71,6 +72,8 @@ const CONTINUE_ACTION = 'assistant.continue';
 const MILLISECONDS_A_SECOND = 1000;
 
 export interface TurnRouteOptions {
+  /** The application's durable writer as it is at the moment of the call; the closing events of the turn's reads are stored on it before an answer is released. */
+  readonly durable: () => AuditSink | undefined;
   readonly refusals?: RefusalRecorder;
   readonly maxMessageWords: () => number | undefined;
   readonly router: () => ((input: RouterInput, signal: AbortSignal) => Promise<RouterOutcome>) | undefined;
@@ -262,7 +265,7 @@ async function runAndAnswer(run: Execution, followUps?: (answer: AskAnswer) => r
 }
 
 export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRoute {
-  const runOptions = { folder: options.folder, runs: () => undefined, logger: options.logger, ...(options.now === undefined ? {} : { now: options.now }), ...(options.typology === undefined ? {} : { typology: options.typology }), ...(options.notesMaxRefs === undefined ? {} : { notesMaxRefs: options.notesMaxRefs }) };
+  const runOptions = { folder: options.folder, runs: () => undefined, logger: options.logger, durable: options.durable, ...(options.refusals === undefined ? {} : { refusals: options.refusals }), ...(options.now === undefined ? {} : { now: options.now }), ...(options.typology === undefined ? {} : { typology: options.typology }), ...(options.notesMaxRefs === undefined ? {} : { notesMaxRefs: options.notesMaxRefs }) };
 
   /** The last turns of this person's thread as the router is shown them, read again through the gate; a failure of the gate's read is the caller's to answer. */
   async function contextOf(body: Extract<AssistantTurnRequest, { message: string }>, readElements: ExtensionRequest['readElements'], signal: AbortSignal): Promise<TurnContext | undefined> {
@@ -401,7 +404,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     }
     const binding = { principalId: request.principalId, sourceId: body.sourceId, intent: asked.intent, definition: definition ?? '', entities: asked.entities, mask, investigationId: body.investigationId };
     if (definition === undefined || !verifyContinueToken(capabilities.signText, asked.continueToken, binding, (options.now ?? Date.now)())) {
-      await writeEvent(request, CONTINUE_ACTION, 'refused', body.sourceId, { kind: 'template', outcome: 'refused', cause: 'continue-invalid' });
+      await bookkeepEvent(continueOptions, request, CONTINUE_ACTION, body.sourceId, { kind: 'template', outcome: 'refused', cause: 'continue-invalid' });
       return { status: 'continue-invalid', sentence: ASSISTANT_CONTINUE_INVALID_SENTENCE };
     }
     return runAndAnswer({ request, capabilities, options: continueOptions, sourceId: body.sourceId, mask, intent: asked.intent, entities: asked.entities, continuing: true, action: CONTINUE_ACTION, investigationId: body.investigationId, ...(offer === undefined ? {} : { offer }) }, followUpsFor(request, body));
@@ -655,7 +658,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
           }
           const capabilities = capabilitiesOf(request);
           if (options.folder()?.source(body.sourceId) === undefined) {
-            await writeEvent(request, ASK_ACTION, 'refused', body.sourceId, { kind: 'template', outcome: 'refused', cause: 'no-ask-for-source' });
+            await bookkeepEvent(runOptions, request, ASK_ACTION, body.sourceId, { kind: 'template', outcome: 'refused', cause: 'no-ask-for-source' });
             return answeredAsk(refusal('no-ask-for-source'));
           }
           const intentOfReply = options.folder()?.intent(body.sourceId, reply.intent);

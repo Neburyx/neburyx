@@ -104,7 +104,7 @@ describe('the refusal row and its fallback', () => {
 async function askRoute(k: ReturnType<typeof kept>, writerDown: boolean, classify: () => Promise<never>) {
   const folder: AskFolder | undefined = await loadAskFolder({ folder: makeAskFolder(['demo']), sourceIds: ['demo'] }).then((loaded) => (loaded.ok ? loaded.folder : undefined));
   const w = k.writer(writerDown);
-  const route = createAskQuestionRoute({ folder: () => folder, runs: () => undefined, logger: () => k.logger, refusals: createRefusalRecorder({ durable: () => w.sink, counter: () => k.counter, logger: () => k.logger }) });
+  const route = createAskQuestionRoute({ folder: () => folder, runs: () => undefined, logger: () => k.logger, durable: () => w.sink, refusals: createRefusalRecorder({ durable: () => w.sink, counter: () => k.counter, logger: () => k.logger }) });
   const request = {
     ...REQUEST,
     previewOn: true,

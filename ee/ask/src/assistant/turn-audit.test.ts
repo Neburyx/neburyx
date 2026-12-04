@@ -384,7 +384,7 @@ describe('turns that overlap', () => {
     if (!loaded.ok) throw new Error('the folder loads');
     const request = r.request();
     const before = r.events.length;
-    await execute({ request, capabilities: capabilitiesOf(request), options: { folder: () => loaded.folder, runs: () => undefined, logger: () => undefined }, sourceId: 'demo', mask: false, intent: 'shared', entities: { id: 'A-1' }, continuing: false, action: 'ask.question', investigationId: 'inv-1' });
+    await execute({ request, capabilities: capabilitiesOf(request), options: { folder: () => loaded.folder, runs: () => undefined, logger: () => undefined, durable: () => request.audit }, sourceId: 'demo', mask: false, intent: 'shared', entities: { id: 'A-1' }, continuing: false, action: 'ask.question', investigationId: 'inv-1' });
     return r.events.slice(before);
   };
 

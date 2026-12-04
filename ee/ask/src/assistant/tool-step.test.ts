@@ -33,7 +33,7 @@ async function setup(options: Parameters<typeof rig>[0] = {}) {
   const scope = (request = t.request(), mask = false): StepScope => ({
     request,
     capabilities: capabilitiesOf(request),
-    options: { folder: () => folder, runs: () => undefined, logger: () => undefined },
+    options: { folder: () => folder, runs: () => undefined, logger: () => undefined, durable: () => request.audit },
     action: 'assistant.ask',
     sourceId: SOURCE,
     mask,
