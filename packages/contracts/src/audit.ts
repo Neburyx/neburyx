@@ -187,6 +187,47 @@ export const assistantTurnAuditDetailSchema = z.strictObject({
 
 export type AssistantTurnAuditDetail = z.infer<typeof assistantTurnAuditDetailSchema>;
 
+/** How a step of an agent turn ended, as its event records it: what the tool answered, or why the host did not run it (not offered, denied, over a ceiling, invalid arguments). */
+export const ASSISTANT_STEP_OUTCOMES = ['ok', 'partial', 'refused', 'failed', 'not-offered', 'denied', 'over-ceiling', 'invalid-arguments'] as const;
+export type AssistantStepOutcome = (typeof ASSISTANT_STEP_OUTCOMES)[number];
+/** The kinds of tool a step may name: the three kinds of the library's tools and the product's own. */
+export const ASSISTANT_STEP_TOOL_KINDS = ['read', 'analysis', 'screening', 'intent', 'template', 'pattern', 'view', 'typology', 'ai-notes', 'ai-summary'] as const;
+const STEP_COUNT_QUALITIES = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
+const MAX_STEP_PARAMETERS = 32;
+const stepParameterSchema = z
+  .strictObject({ name: label, count: wholeCount.optional(), sha256: sha256Hex.optional() })
+  .refine((parameter) => (parameter.count === undefined) !== (parameter.sha256 === undefined), { message: 'a parameter holds a count or a hash, one of the two' });
+
+/**
+ * What one step of an agent turn leaves in its event: the step's ID and the tool's dispatch ID (both minted by the host), the tool and its kind, the registered operation it read through, its parameters by name with a count or a
+ * hash (never a value), how it ended, the count qualities of what it returned, its cost and, when the caller names one, the plan check it belongs to and the operator lists it used (ID and hash). A step the host refused before dispatch
+ * carries no operation and a zero cost; a refusal for invalid arguments names the fields, never the values; a refusal over a ceiling names the ceiling.
+ */
+export const assistantStepAuditDetailSchema = z
+  .strictObject({
+    stepId: label,
+    dispatchId: label,
+    tool: label,
+    kind: z.enum(ASSISTANT_STEP_TOOL_KINDS).optional(),
+    operation: label.optional(),
+    parameters: z.array(stepParameterSchema).max(MAX_STEP_PARAMETERS).optional(),
+    fields: z.array(label).max(MAX_STEP_PARAMETERS).optional(),
+    ceiling: label.optional(),
+    outcome: z.enum(ASSISTANT_STEP_OUTCOMES),
+    coverage: z.array(z.enum(STEP_COUNT_QUALITIES)).max(8).optional(),
+    cost: z.strictObject({ reads: wholeCount, pages: wholeCount, rows: wholeCount, timeMs: wholeCount }),
+    checkId: label.optional(),
+    lists: z.array(z.strictObject({ listId: label, sha256: sha256Hex })).max(16).optional(),
+  })
+  .refine((detail) => (detail.outcome === 'not-offered') === (detail.kind === undefined), { message: 'a tool kind is named unless the tool was not offered' })
+  .refine((detail) => (detail.outcome === 'over-ceiling') === (detail.ceiling !== undefined), { message: 'a ceiling is named exactly when the step is over one' })
+  .refine((detail) => (detail.outcome === 'invalid-arguments') === (detail.fields !== undefined), { message: 'fields are named exactly when the arguments are invalid' })
+  .refine((detail) => !['not-offered', 'denied', 'over-ceiling', 'invalid-arguments'].includes(detail.outcome) || (detail.operation === undefined && detail.cost.reads + detail.cost.pages + detail.cost.rows === 0), {
+    message: 'a step refused before dispatch reads nothing',
+  });
+
+export type AssistantStepAuditDetail = z.infer<typeof assistantStepAuditDetailSchema>;
+
 /** That a person cleared their own thread, and whether they had one to delete; nothing else: no text, no count of turns, no hash, no run id. */
 const threadClearAuditDetailSchema = z.strictObject({ cleared: z.boolean() });
 type ThreadClearAuditDetail = z.infer<typeof threadClearAuditDetailSchema>;
@@ -221,16 +262,18 @@ export const auditDetailSchema = z.union([
   z.strictObject({ notes: notesAuditDetailSchema }),
   z.strictObject({ turn: assistantTurnAuditDetailSchema }),
   z.strictObject({ threadClear: threadClearAuditDetailSchema }),
+  z.strictObject({ step: assistantStepAuditDetailSchema }),
   z.strictObject({ fileQuery: z.strictObject({ intent: z.string().regex(ASK_INTENT_NAME).optional(), queryHash: z.string().regex(/^[0-9a-f]{64}$/).optional() }), reason: z.enum(['cancelled', 'timeout', 'file-query-masked']).optional() }),
 ]);
 
 export type AuditDetail =
-  | { readonly reason: 'cancelled' | 'timeout' | (typeof AI_ROUTE_REFUSAL_REASONS)[number]; readonly target?: never; readonly type?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
-  | { readonly target: 'entity' | 'evidence'; readonly type: string; readonly reason?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
+  | { readonly step?: never; readonly reason: 'cancelled' | 'timeout' | (typeof AI_ROUTE_REFUSAL_REASONS)[number]; readonly target?: never; readonly type?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
+  | { readonly step?: never; readonly target: 'entity' | 'evidence'; readonly type: string; readonly reason?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** How many items a read by references returned and could not find: counts only, never a value or an ID. */
-  | { readonly counts: Readonly<Record<'nodes' | 'edges' | 'missing', number>>; readonly reason?: never; readonly target?: never; readonly type?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
+  | { readonly step?: never; readonly counts: Readonly<Record<'nodes' | 'edges' | 'missing', number>>; readonly reason?: never; readonly target?: never; readonly type?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What an export or a download of one was: the format, and for an export how many items it holds and how many fields were masked; never a value, an ID or a file name; a refused download adds which of the two refusals it was. */
   | {
+      readonly step?: never;
       readonly export: { readonly format: 'json' | 'csv' | 'png'; readonly kind?: 'table-csv'; readonly tab?: TableTab; readonly rows?: number; readonly columns?: number; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly refusal?: 'access-changed' | 'export-source-changed' | 'summary-refused' | 'export-not-allowed' | 'support-not-listed' | 'ends-not-matching'; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } };
       readonly counts?: never;
       readonly reason?: never;
@@ -240,20 +283,22 @@ export type AuditDetail =
       readonly askRun?: never;
       readonly fileQuery?: never;
     }
-  | { readonly ai: AiAuditDetail; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  | { readonly step?: never; readonly ai: AiAuditDetail; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** A run of a file query of the Ask folder: the intent's name and the SHA-256 of its query (each present only when the folder holds the intent) and, for a read that was cancelled, timed out or refused for the mask, the reason; never an entity value, a query text, a property name or a row. */
-  | { readonly fileQuery: { readonly intent?: string; readonly queryHash?: string }; readonly reason?: 'cancelled' | 'timeout' | 'file-query-masked'; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly target?: never; readonly type?: never; readonly askRun?: never }
+  | { readonly step?: never; readonly fileQuery: { readonly intent?: string; readonly queryHash?: string }; readonly reason?: 'cancelled' | 'timeout' | 'file-query-masked'; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly target?: never; readonly type?: never; readonly askRun?: never }
   /** What a question of Ask was: the intent, the outcome or cause, and hashes and counts only. */
-  | { readonly askRun: AskRunAuditDetail; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never }
+  | { readonly step?: never; readonly askRun: AskRunAuditDetail; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never }
 
   /** How an assistant turn ended: the route, outcome, hashes and counts only. */
-  | { readonly turn: AssistantTurnAuditDetail; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  | { readonly step?: never; readonly turn: AssistantTurnAuditDetail; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  /** One step of an agent turn: the tool, how it ended, counts and hashes only. */
+  | { readonly step: AssistantStepAuditDetail; readonly threadClear?: never; readonly turn?: never; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** That a person cleared their own thread. */
-  | { readonly threadClear: ThreadClearAuditDetail; readonly turn?: never; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  | { readonly step?: never; readonly threadClear: ThreadClearAuditDetail; readonly turn?: never; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What a Copy to notes was: the run, and counts. */
-  | { readonly notes: NotesAuditDetail; readonly summary?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  | { readonly step?: never; readonly notes: NotesAuditDetail; readonly summary?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What a click of the case summary was: counts, hashes, the model and prompt used and the outcome. */
-  | { readonly summary: CaseSummaryAuditDetail; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  | { readonly step?: never; readonly summary: CaseSummaryAuditDetail; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
 
 export function parseAuditDetail(value: unknown): AuditDetail {
   return auditDetailSchema.parse(value);

@@ -284,3 +284,41 @@ describe('the cause of the Ask event', () => {
     expect(parses('refused', 'pattern-limit')).toBe(false);
   });
 });
+
+describe('the detail of one step of an agent turn', () => {
+  const ran = { stepId: 'step-1', dispatchId: 'tool-1', tool: 'expand', kind: 'read', operation: 'expand', parameters: [{ name: 'ref', sha256: SHA }, { name: 'limit', count: 25 }], outcome: 'ok', coverage: ['exact', 'lowerBound'], cost: { reads: 1, pages: 1, rows: 25, timeMs: 40 } };
+  const refusedBeforeDispatch = { stepId: 'step-2', dispatchId: 'tool-1', tool: 'expand', kind: 'read', outcome: 'over-ceiling', ceiling: 'steps', cost: { reads: 0, pages: 0, rows: 0, timeMs: 0 } };
+  const parses = (step: unknown): boolean => auditDetailSchema.safeParse({ step }).success;
+
+  it('holds ids, names, counts, hashes and labels for a step that ran and for one refused before dispatch', () => {
+    expect(parseAuditDetail({ step: ran })).toEqual({ step: ran });
+    expect(parses(refusedBeforeDispatch)).toBe(true);
+    expect(parses({ ...ran, checkId: 'check-1', lists: [{ listId: 'list-1', sha256: SHA }] })).toBe(true);
+    expect(parses({ ...refusedBeforeDispatch, outcome: 'invalid-arguments', ceiling: undefined, fields: ['actor', 'limit'] })).toBe(true);
+  });
+
+  it('names no tool kind for a tool that was not offered, and requires one for every other step', () => {
+    const { kind: _kind, ceiling: _ceiling, ...rest } = refusedBeforeDispatch;
+    expect(parses({ ...rest, tool: 'unknown', dispatchId: 'none', outcome: 'not-offered' })).toBe(true);
+    expect(parses({ ...rest, kind: 'read', outcome: 'not-offered' })).toBe(false);
+    expect(parses(rest)).toBe(false);
+  });
+
+  it('refuses a field that could carry a value, a free string and an unknown field', () => {
+    for (const bad of [{ ...ran, value: 'Pat' }, { ...ran, tool: 'a tool with spaces' }, { ...ran, parameters: [{ name: 'ref', value: 'a-1' }] }, { ...ran, parameters: [{ name: 'ref', text: 'Pat', count: 1 }] }, { ...ran, cost: { ...ran.cost, bytes: 1 } }, { ...ran, lists: [{ listId: 'list-1', sha256: SHA, name: 'Watch' }] }, { ...ran, outcome: 'completed' }, { ...ran, cost: { ...ran.cost, reads: -1 } }]) expect(parses(bad)).toBe(false);
+    expect(auditDetailSchema.safeParse({ step: ran, turn: { outcome: 'answered', modelCalls: 0 } }).success).toBe(false);
+  });
+
+  it('refuses a step whose parts do not agree', () => {
+    for (const bad of [
+      { ...ran, parameters: [{ name: 'ref' }] },
+      { ...ran, parameters: [{ name: 'ref', count: 1, sha256: SHA }] },
+      { ...ran, ceiling: 'steps' },
+      { ...refusedBeforeDispatch, ceiling: undefined },
+      { ...ran, outcome: 'invalid-arguments' },
+      { ...ran, fields: ['limit'] },
+      { ...refusedBeforeDispatch, operation: 'expand' },
+      { ...refusedBeforeDispatch, cost: { reads: 1, pages: 0, rows: 0, timeMs: 0 } },
+    ]) expect(parses(bad)).toBe(false);
+  });
+});
