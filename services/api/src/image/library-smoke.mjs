@@ -1,8 +1,9 @@
 // Run inside the built image by the image test: `node --experimental-import-meta-resolve /smoke/library-smoke.mjs`, the script mounted read-only,
 // with no network, no key and no database. It loads what the entry script loads, resolves the kit packages the deployed code names, and runs one
 // synthetic, cited sentence through the production check wiring after a check has measured over the threshold, so that the runner uses its worker.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import workerThreads from 'node:worker_threads';
 
@@ -32,13 +33,36 @@ const assistant = await import(pathToFileURL(`${APP}/ee/ask/dist/assistant/view-
 if (typeof assistant.createViewAnswer !== 'function') fail('the assistant module has no createViewAnswer');
 result.loaded.push('ee/ask/dist/assistant/view-answer.js');
 
-for (const importer of ['/app/package.json', '/app/ee/ask/package.json']) {
-  const names = Object.keys(JSON.parse(readFileSync(importer, 'utf8')).dependencies ?? {}).filter((name) => name.startsWith('@neburyx-kit/'));
-  for (const name of names) {
+const versionNear = (file) => {
+  let folder = dirname(file);
+  while (folder !== dirname(folder)) {
+    try {
+      const manifest = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+      if (manifest.name?.startsWith('@neburyx-kit/')) return manifest.version;
+    } catch {
+      // not a package folder; keep going up
+    }
+    folder = dirname(folder);
+  }
+  return undefined;
+};
+
+// every installed package that names kit packages (the two application manifests, the deployed workspace packages and the kit packages themselves): each name is resolved from that package's real folder
+const manifests = ['/app/package.json', '/app/ee/ask/package.json'];
+for (const root of ['/app/node_modules', '/app/ee/ask/node_modules']) {
+  for (const entry of readdirSync(root, { recursive: true })) {
+    const parts = String(entry).split(sep);
+    const isPackageManifest = parts.at(-1) === 'package.json' && (parts.at(-3) === 'node_modules' || (parts.at(-4) === 'node_modules' && parts.at(-3)?.startsWith('@')));
+    if (isPackageManifest) manifests.push(join(root, String(entry)));
+  }
+}
+for (const importer of manifests) {
+  const manifest = JSON.parse(readFileSync(importer, 'utf8'));
+  for (const name of Object.keys(manifest.dependencies ?? {}).filter((entry) => entry.startsWith('@neburyx-kit/'))) {
     const file = fileURLToPath(import.meta.resolve(name, pathToFileURL(importer).href));
-    if (!underApp(file)) fail(`${name} resolves outside ${APP}: ${file}`);
+    if (!underApp(file)) fail(`${name} resolves outside ${APP} from ${importer}: ${file}`);
     await import(pathToFileURL(file).href);
-    result.resolved[`${importer} ${name}`] = file;
+    result.resolved[`${importer} ${name}`] = { file, version: versionNear(file) };
   }
 }
 

@@ -52,7 +52,7 @@ describe('the image build context', () => {
 
   it('plants an ignored pattern that the matcher catches', () => {
     expect(matches('vendor', 'vendor/neburyx-kit/checksums.txt')).toBe(true);
-    expect(matches('**/*.tgz', 'vendor/neburyx-kit/x.tgz')).toBe(true);
+    expect(matches('**/*.tgz', 'other/folder/x.tgz')).toBe(true);
     expect(matches('**/node_modules', 'vendor/neburyx-kit/checksums.txt')).toBe(false);
   });
 });

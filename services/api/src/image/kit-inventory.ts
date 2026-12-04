@@ -1,9 +1,8 @@
-import { kitClosure } from '../../../../tools/kit-artifacts/resolutions.mjs';
+import { kitClosure, parseLockfile } from '../../../../tools/kit-artifacts/resolutions.mjs';
 
 /** The version a vendored tarball name carries: `neburyx-kit-<name>-<version>.tgz`. */
 const versionOf = (file: string): string => /-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.tgz$/u.exec(file)?.[1] ?? file;
 
-/** The kit packages one deployment's production install reaches, with the version of their vendored resolution, read from the lockfile text. */
 export function expectedKitPackages(lockfile: string, importer: string): Map<string, string> {
   return new Map([...kitClosure(lockfile, importer)].map(([name, file]) => [name, versionOf(file)]));
 }
@@ -22,7 +21,6 @@ for (const entry of fs.readdirSync(process.argv[1], { recursive: true })) {
 console.log(JSON.stringify(Object.fromEntries(Object.entries(found).map(([name, versions]) => [name, [...versions].sort().join(',')]))));
 `;
 
-/** One sentence per difference between the expected packages and the installed ones, naming the package and the kind: missing, unexpected or wrong version. */
 export function inventoryProblems(expected: ReadonlyMap<string, string>, installed: ReadonlyMap<string, string>): string[] {
   const problems: string[] = [];
   for (const [name, version] of expected) {
@@ -32,4 +30,8 @@ export function inventoryProblems(expected: ReadonlyMap<string, string>, install
   }
   for (const [name, version] of installed) if (!expected.has(name)) problems.push(`${name}: unexpected (found ${version})`);
   return problems;
+}
+
+export function directKitDependencies(lockfile: string, importer: string): string[] {
+  return [...(parseLockfile(lockfile).importers.get(importer)?.dependencies.keys() ?? [])].filter((name) => name.startsWith('@neburyx-kit/')).sort();
 }

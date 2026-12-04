@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { expectedKitPackages, inventoryProblems } from './kit-inventory.js';
+import { directKitDependencies, expectedKitPackages, inventoryProblems } from './kit-inventory.js';
 
 const repository = fileURLToPath(new URL('../../../../', import.meta.url));
+const SCOPE = '@neburyx-kit/';
 const lockfile = readFileSync(join(repository, 'pnpm-lock.yaml'), 'utf8');
 
 describe('the kit packages an image deployment must hold', () => {
@@ -29,11 +30,17 @@ describe('the kit packages an image deployment must hold', () => {
     expect(expectedKitPackages(lockfile, 'services/api').size).toBe(0);
   });
 
-  it('does not require a package that only a tooling importer pins', () => {
-    const tooling = expectedKitPackages(lockfile, 'tools/kit-artifacts');
-    const deployed = expectedKitPackages(lockfile, 'ee/ask');
-    const onlyTooling = [...tooling.keys()].filter((name) => !deployed.has(name));
-    expect(onlyTooling.length).toBeGreaterThan(0);
-    for (const name of onlyTooling) expect(inventoryProblems(deployed, deployed)).not.toContain(`${name}: missing`);
+  it('does not require a package that only a tooling importer or a development dependency pins', () => {
+    const entry = (name: string, version: string): string[] => [`      '@neburyx-kit/${name}':`, `        specifier: file:../vendor/neburyx-kit/neburyx-kit-${name}-${version}.tgz`, `        version: file:vendor/neburyx-kit/neburyx-kit-${name}-${version}.tgz`];
+    const fixture = ['importers:', '', '  app:', '    dependencies:', ...entry('a', '1.0.0'), '    devDependencies:', ...entry('dev', '3.0.0'), '', '  tooling:', '    dependencies:', ...entry('x', '2.0.0'), '', 'snapshots:', ''].join('\n');
+    const reached = new Map([[`${SCOPE}a`, '1.0.0']]);
+    const expected = expectedKitPackages(fixture, 'app');
+    expect(expected).toEqual(reached);
+    expect(inventoryProblems(expected, reached)).toEqual([]);
+    expect(inventoryProblems(expected, new Map([...reached, [`${SCOPE}x`, '2.0.0']]))).toEqual([`${SCOPE}x: unexpected (found 2.0.0)`]);
+  });
+
+  it('lists the direct kit dependencies of an importer, without its development dependencies', () => {
+    expect(directKitDependencies(lockfile, 'ee/ask')).toEqual([`${SCOPE}grounded-answers`, `${SCOPE}llm-runtime`]);
   });
 });

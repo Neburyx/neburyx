@@ -31,3 +31,6 @@ dist-ux/
 test-results/
 playwright-report/
 
+
+# made by the image test while it runs
+.image-test-sentinel/

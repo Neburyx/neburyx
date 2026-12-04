@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { rows } from '../testing/database.js';
 import { docker, dockerOk, dockerStream } from './docker.js';
-import { expectedKitPackages, inventoryProblems, WALK_INSTALLED } from './kit-inventory.js';
+import { directKitDependencies, expectedKitPackages, inventoryProblems, WALK_INSTALLED } from './kit-inventory.js';
 import { configurationFilesIn, containsText, extractLayers } from './scan.js';
 
 const repository = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -379,7 +379,7 @@ describe('who runs the container', () => {
 });
 
 const SMOKE = join(fileURLToPath(new URL('.', import.meta.url)), 'library-smoke.mjs');
-const smokeSchema = z.object({ loaded: z.array(z.string()), resolved: z.record(z.string(), z.string()), worker: z.string(), check: z.object({ first: z.string(), second: z.string(), kept: z.number() }) });
+const smokeSchema = z.object({ loaded: z.array(z.string()), resolved: z.record(z.string(), z.object({ file: z.string(), version: z.string() })), worker: z.string(), check: z.object({ first: z.string(), second: z.string(), kept: z.number() }) });
 
 describe('what the packaged product holds', () => {
   const runSmoke = (extra: readonly string[] = []) =>
@@ -391,8 +391,15 @@ describe('what the packaged product holds', () => {
     expect(result.code).toBe(0);
     const smoke = smokeSchema.parse(JSON.parse(result.stdout));
     expect(smoke.loaded).toEqual(['ee/ask/dist/index.js', 'ee/ask/dist/assistant/view-answer.js']);
-    expect(Object.keys(smoke.resolved).length).toBeGreaterThan(0);
-    for (const file of Object.values(smoke.resolved)) expect(file.startsWith('/app/')).toBe(true);
+    const lockfile = readFileSync(join(repository, 'pnpm-lock.yaml'), 'utf8');
+    const expected = expectedKitPackages(lockfile, 'ee/ask');
+    const direct = Object.keys(smoke.resolved).filter((key) => key.startsWith('/app/ee/ask/package.json ')).map((key) => key.slice('/app/ee/ask/package.json '.length)).sort();
+    expect(direct).toEqual(directKitDependencies(lockfile, 'ee/ask'));
+    expect(new Set(Object.keys(smoke.resolved).map((key) => key.slice(key.lastIndexOf(' ') + 1)))).toEqual(new Set(expected.keys()));
+    for (const [key, { file, version }] of Object.entries(smoke.resolved)) {
+      expect(file.startsWith('/app/'), key).toBe(true);
+      expect(version, key).toBe(expected.get(key.slice(key.lastIndexOf(' ') + 1)));
+    }
     expect(smoke.worker).toMatch(/^\/app\/ee\/ask\/node_modules\/.+\/@neburyx-kit\/grounded-answers\/dist\/check-worker\.js$/u);
     expect(smoke.check).toEqual({ first: 'done', second: 'done', kept: 1 });
   });
@@ -409,7 +416,7 @@ describe('what the packaged product holds', () => {
     expect(config.Entrypoint).toEqual(['node', 'entrypoint.mjs']);
     expect(config.Cmd).toEqual(['api']);
     expect(config.WorkingDir).toBe('/app');
-    for (const entry of ['NODE_ENV=production', 'NEBURYX_HOST=0.0.0.0', 'NEBURYX_CONTAINER=true', 'NEBURYX_WEB_ROOT=/app/web']) expect(config.Env).toContain(entry);
+    expect(config.Env.filter((entry) => /^(?:NEBURYX_|NODE_ENV=|NODE_OPTIONS=)/u.test(entry)).sort()).toEqual(['NEBURYX_CONTAINER=true', 'NEBURYX_HOST=0.0.0.0', 'NEBURYX_WEB_ROOT=/app/web', 'NODE_ENV=production']);
     const entrypoint = await docker(['run', '--rm', '--network', 'none', '--entrypoint', 'cat', TAG, '/app/entrypoint.mjs']);
     expect(entrypoint.stdout).toBe(readFileSync(join(repository, 'deploy/docker/entrypoint.mjs'), 'utf8'));
   });
