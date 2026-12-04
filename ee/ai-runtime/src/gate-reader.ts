@@ -294,7 +294,8 @@ export function createGateReader(options: GateReaderOptions): Reader {
     const merged = { ...projected.data, ...known.data };
     const data = Object.keys(merged).length === 0 ? {} : { data: merged as Ok['data'] };
     const stop = known.stop ?? projected.stop;
-    if (stop !== undefined) return finish({ status: 'partial', elements: [...projected.elements], coverage, notRead: [{ code: stop }], ...data });
+    const notRead = [...(stop === undefined ? [] : [{ code: stop }]), ...(projected.notRead ?? [])];
+    if (notRead.length > 0) return finish({ status: 'partial', elements: [...projected.elements], coverage, notRead: notRead as NotRead, ...data });
     return finish({ status: 'ok', elements: [...projected.elements], coverage, ...data });
   };
 

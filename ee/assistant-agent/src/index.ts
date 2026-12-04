@@ -6,3 +6,4 @@ export { AUDITED_MODEL_NAME, AuditedModelFailure, auditChatModel, createAuditedC
 export { STEP_ACTION, createHostDispatch, createStepLedger, type HostDispatchOptions, type HostTool, type ProductOutcome, type RefusedCall, type RunCeilings } from './host-dispatch.js';
 export { CeilingSettingError, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
 export { createEvidenceStore, getElementsOperation, getElementsTool } from './starter-get-elements.js';
+export { PATHS_NOT_SHOWN_CODE, findPathsOperation, findPathsTool } from './starter-find-paths.js';

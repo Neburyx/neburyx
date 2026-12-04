@@ -95,6 +95,19 @@ describe('what the gate answers to a run', () => {
     expect(calls.runs).toHaveLength(1);
   });
 
+  it('answers a run the projection reports parts of as not read as partial with those parts, beside a stop of the gate and never losing them', async () => {
+    const { gate } = recordingGate();
+    const count = { quality: 'exact', value: 2, scope: 'page' } as const;
+    const noted: GateOperation = { ...operationNamed('expand'), project: (_answer: GateAnswer) => ({ elements: [NODE], notRead: [{ code: 'paths-not-shown', count }] }) };
+    const alone = await createGateReader(optionsOf(gate, { operations: [noted] })).read(askedRun, never);
+    parsed(alone);
+    expect(alone).toMatchObject({ status: 'partial', elements: [NODE], notRead: [{ code: 'paths-not-shown', count }] });
+    const both = await createGateReader(optionsOf(gate, { operations: [{ ...noted, project: () => ({ elements: [NODE], stop: 'page', notRead: [{ code: 'paths-not-shown', count }] }) }] })).read(askedRun, never);
+    expect(both).toMatchObject({ status: 'partial', notRead: [{ code: 'page' }, { code: 'paths-not-shown', count }] });
+    const none = await createGateReader(optionsOf(gate, { operations: [{ ...noted, project: () => ({ elements: [NODE], notRead: [] }) }] })).read(askedRun, never);
+    expect(none).toMatchObject({ status: 'ok' });
+  });
+
   it.each(['page', 'timeout'] as const)('answers a stop on %s as partial with that reason, the elements kept and no continuation', async (stop) => {
     const { gate } = recordingGate();
     const stopped: GateOperation = { ...operationNamed('expand'), project: (_answer: GateAnswer) => ({ elements: [NODE], stop }) };

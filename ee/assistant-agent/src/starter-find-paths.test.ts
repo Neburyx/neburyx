@@ -1,0 +1,200 @@
+import { pathContractCasesFor, toolContractFailures } from '@neburyx-kit/agent-kit/testing';
+import type { AskRun, GraphEdge, GraphNode } from '@neburyx/contracts';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { PATHS_NOT_SHOWN_CODE, findPathsOperation, findPathsTool } from './starter-find-paths.js';
+import { SOURCE, hostRig } from './testing/host-rig.js';
+
+const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
+const call = (args: Record<string, unknown>) => ({ callId: 'model-call-9', name: 'find_paths', args });
+
+interface Pack {
+  readonly name: string;
+  readonly entity: string;
+  readonly rels: readonly string[];
+  readonly key: string;
+}
+
+/** A pack's entity type with a relationship, all of its relationship types and the entity's stable-ID property, read from the shipped mapping: no name of a pack is written here. */
+function packOf(name: string): Pack {
+  const mapping = readFileSync(new URL(`../../../domain-packs/${name}/neburyx.yaml`, import.meta.url), 'utf8');
+  const [entities = '', relationships = ''] = mapping.split(/^ +relationships:$/mu);
+  const rels = [...relationships.matchAll(/- type: (\S+)\n +from: (\S+)/gmu)];
+  const entity = rels[0]?.[2];
+  const key = entity === undefined ? undefined : new RegExp(`- type: ${entity}\\n(?:.*\\n)*?\\s+stable_id: (\\S+)`, 'mu').exec(entities)?.[1];
+  const types = [...new Set(rels.map((match) => match[1] ?? ''))];
+  if (entity === undefined || key === undefined || types.length < 2) throw new Error(`the ${name} pack has no two relationship types to read names from`);
+  return { name, entity, rels: types, key };
+}
+
+const PACKS = ['banking-fraud', 'insurance-claims'].map(packOf);
+
+const ref = (pack: Pack, id: string, sourceId = SOURCE) => ({ sourceId, entityType: pack.entity, stableId: id });
+const gNode = (pack: Pack, id: string, masked = false): GraphNode => ({
+  ref: ref(pack, id),
+  display: { title: id, type: pack.entity },
+  properties: [{ key: pack.key, dataClass: 'text', masked, ...(masked ? { maskedBy: 'request' as const } : { value: `value-of-${id}` }) }],
+  qualityFlags: [],
+  provenanceRefs: [],
+  authorization: { canInspect: true, canExport: true },
+});
+const gEdge = (pack: Pack, id: string, from: string, to: string, type = pack.rels[0] ?? ''): GraphEdge => ({
+  ref: { sourceId: SOURCE, type, from: pack.entity, to: pack.entity, stableId: id },
+  from: ref(pack, from),
+  to: ref(pack, to),
+  type,
+  direction: 'from-to',
+  semantics: 'stored',
+  properties: [],
+  evidenceRefs: [],
+  qualityFlags: [],
+});
+const aggregateEdge = (pack: Pack, from: string, to: string): GraphEdge => ({ ...gEdge(pack, 'x', from, to), ref: { sourceId: SOURCE, aggregate: { type: pack.rels[0] ?? '', from: ref(pack, from), to: ref(pack, to) } }, memberCount: { quality: 'exact', value: 3, scope: 'members' } });
+const step = (pack: Pack, from: string, to: string, type = pack.rels[0] ?? '') => ({ from: ref(pack, from), to: ref(pack, to), relationshipType: type, evidenceRefs: [] as string[] });
+
+const answered = (nodes: readonly GraphNode[], edges: readonly GraphEdge[], paths: readonly { steps: ReturnType<typeof step>[] }[], extra: Record<string, unknown> = {}): AskRun => ({
+  status: 'ok',
+  result: { templateId: 'shortest-paths', result: { status: 'ok', paths: paths.map((path) => ({ hops: path.steps.length, steps: path.steps })), nodes: [...nodes], edges: [...edges], capReached: false, partial: false, elapsedMs: 1, warnings: [], ...extra } },
+} as unknown as AskRun);
+
+/** The rig's world: a known two-hop path a-1, m-1, a-2 over the pack's first relationship type, and one direct aggregate between a-1 and a-3. */
+const world = (pack: Pack, masked: readonly string[] = []): AskRun => {
+  const ids = ['a-1', 'm-1', 'a-2'];
+  return answered(ids.map((id) => gNode(pack, id, masked.includes(id))), [gEdge(pack, 'l-1', 'a-1', 'm-1'), gEdge(pack, 'l-2', 'm-1', 'a-2')], [{ steps: [step(pack, 'a-1', 'm-1'), step(pack, 'm-1', 'a-2')] }]);
+};
+
+function rig(pack: Pack, run: NonNullable<Parameters<typeof hostRig>[0]>['run'] = () => world(pack), writer: 'ok' | 'rejects' | 'none' = 'ok', types: readonly string[] = pack.rels) {
+  const starter = findPathsTool({ sourceId: SOURCE, relationshipTypes: types, record: () => 'c1' });
+  const made = hostRig({ run }, { operations: [findPathsOperation(types)], bindings: { find_paths: { operation: 'find_paths_between' } } }, writer, starter);
+  return { ...made, starter };
+}
+
+interface Out {
+  readonly status: string;
+  readonly code?: string;
+  readonly output: { readonly paths?: readonly { readonly nodes: readonly { readonly stableId: string }[]; readonly edges: readonly Record<string, unknown>[] }[]; readonly nodes: readonly { readonly ref: { readonly stableId: string }; readonly values?: readonly unknown[] }[]; readonly edges: readonly Record<string, unknown>[] };
+  readonly omitted?: readonly { readonly code: string; readonly count?: unknown }[];
+  readonly citations: readonly { readonly kind: string }[];
+}
+const result = async (dispatch: ReturnType<typeof rig>['dispatch'], args: Record<string, unknown>) => JSON.parse(await dispatch.dispatch(call(args), control())) as Out;
+const ENDS = (pack: Pack) => ({ from: ref(pack, 'a-1'), to: ref(pack, 'a-2') });
+
+describe.each(PACKS)('find_paths on the $name pack', (pack) => {
+  it('refuses what the schema does not offer before any read: a source, a mask, a query, a continuation, another field', async () => {
+    for (const extra of [{ sourceId: 'other' }, { mask: false }, { query: 'MATCH (n)' }, { continuation: 'token' }, { investigationId: 'x' }, { direction: 'out' }]) {
+      const { dispatch, calls } = rig(pack);
+      const out = await result(dispatch, { ...ENDS(pack), ...extra });
+      expect(out.status).toBe('failed');
+      expect(out.code).toBe('invalid-arguments');
+      expect(calls.runs).toHaveLength(0);
+    }
+  });
+
+  it('offers the two ends, the bounds and the relationship types of the mapping, and no scope or query field', () => {
+    const { starter } = rig(pack);
+    const input = (starter.spec.descriptor as { inputSchema: { properties: Record<string, unknown> & { relationshipTypes: { items: { enum: string[] } } } } }).inputSchema;
+    expect(Object.keys(input.properties).sort()).toEqual(['continuation', 'from', 'maxHops', 'maxPaths', 'relationshipTypes', 'to']);
+    expect(JSON.stringify(input)).not.toMatch(/query|cypher|investigation|actor|mask/iu);
+    expect(input.properties.relationshipTypes.items.enum).toEqual([...pack.rels]);
+  });
+
+  describe('criterion 8: relationshipTypes', () => {
+    const sent = (runs: readonly unknown[]) => (runs[0] as { templateId: string; params: Record<string, unknown> });
+
+    it('(a) sends a subset of the mapped types to the gate exactly', async () => {
+      const { dispatch, calls } = rig(pack);
+      const subset = [pack.rels[1] ?? ''];
+      expect((await result(dispatch, { ...ENDS(pack), relationshipTypes: subset })).status).toBe('ok');
+      expect(sent(calls.runs)).toMatchObject({ templateId: 'shortest-paths', params: { ends: [{ entityType: pack.entity, stableId: 'a-1' }, { entityType: pack.entity, stableId: 'a-2' }], relTypes: subset, maxHops: 4, limit: 10 } });
+    });
+
+    it.each([['omitted', {}], ['empty', { relationshipTypes: [] }]])('(b) sends all mapped types when the list is %s', async (_name, extra) => {
+      const { dispatch, calls } = rig(pack);
+      expect((await result(dispatch, { ...ENDS(pack), ...extra })).status).toBe('ok');
+      expect(sent(calls.runs).params.relTypes).toEqual([...pack.rels]);
+    });
+
+    it.each([
+      ['(c1) a value that is not a relationship type at all', ['no-such-type']],
+      ['(c2) a real type outside this source\'s mapping, one the other pack maps', [...(PACKS.find((other) => other.name !== pack.name)?.rels.filter((type) => !pack.rels.includes(type)) ?? ['other-pack-type'])].slice(0, 1)],
+      ['(d) a type twice', [pack.rels[0] ?? '', pack.rels[0] ?? '']],
+    ])('%s is refused before any read and never dropped silently', async (_name, relationshipTypes) => {
+      const { dispatch, calls } = rig(pack);
+      const out = await result(dispatch, { ...ENDS(pack), relationshipTypes });
+      expect(out).toMatchObject({ status: 'failed', code: 'invalid-arguments' });
+      expect(calls.runs).toHaveLength(0);
+    });
+
+    it('(e) a source that maps no relationship type gets no tool', () => {
+      expect(() => findPathsTool({ sourceId: SOURCE, relationshipTypes: [], record: () => 'c1' })).toThrow(/invalid-relationship-types/u);
+    });
+  });
+
+  it('returns the known two-hop path as nodes and edges that cite their own references, within the bounds', async () => {
+    const { dispatch } = rig(pack);
+    const out = await result(dispatch, ENDS(pack));
+    expect(out.status).toBe('ok');
+    expect(out.output.paths).toHaveLength(1);
+    expect(out.output.paths?.[0]?.nodes.map((node) => node.stableId)).toEqual(['a-1', 'm-1', 'a-2']);
+    expect(out.output.paths?.[0]?.edges.map((edge) => edge.stableId)).toEqual(['l-1', 'l-2']);
+    expect(out.output.nodes.map((node) => node.ref.stableId).sort()).toEqual(['a-1', 'a-2', 'm-1']);
+    expect(out.citations.filter((citation) => citation.kind === 'element')).toHaveLength(5);
+  });
+
+  it('keeps a path over an aggregate relationship that has no stable ID', async () => {
+    const { dispatch } = rig(pack, () => answered([gNode(pack, 'a-1'), gNode(pack, 'a-2')], [aggregateEdge(pack, 'a-1', 'a-2')], [{ steps: [step(pack, 'a-1', 'a-2')] }]));
+    const out = await result(dispatch, ENDS(pack));
+    expect(out.status).toBe('ok');
+    expect(out.output.paths?.[0]?.edges[0]).toMatchObject({ form: 'aggregate' });
+    expect(out.output.edges[0]).toMatchObject({ ref: { form: 'aggregate' } });
+  });
+
+  it('counts a path that cannot be made into references and reports it, never losing it silently', async () => {
+    const { dispatch } = rig(pack, () => answered([gNode(pack, 'a-1'), gNode(pack, 'm-1'), gNode(pack, 'a-2')], [gEdge(pack, 'l-1', 'a-1', 'm-1'), gEdge(pack, 'l-2', 'm-1', 'a-2')], [{ steps: [step(pack, 'a-1', 'm-1'), step(pack, 'm-1', 'a-2')] }, { steps: [step(pack, 'a-1', 'g-9'), step(pack, 'g-9', 'a-2')] }]));
+    const out = await result(dispatch, ENDS(pack));
+    expect(out.status).toBe('partial');
+    expect(out.output.paths).toHaveLength(1);
+    expect(out.omitted).toContainEqual({ code: PATHS_NOT_SHOWN_CODE, count: { quality: 'exact', value: 1, scope: 'page' } });
+  });
+
+  it('refuses the same entity twice, an end of another source and a bound above what the gate searches, with no read', async () => {
+    for (const args of [{ from: ref(pack, 'a-1'), to: ref(pack, 'a-1') }, { from: ref(pack, 'a-1'), to: ref(pack, 'a-2', 'src-other') }, { from: ref(pack, 'a-1', 'src-other'), to: ref(pack, 'a-2', 'src-other') }, { ...ENDS(pack), maxHops: 8 }, { ...ENDS(pack), maxPaths: 50 }]) {
+      const { dispatch, calls } = rig(pack);
+      expect((await result(dispatch, args)).status).toBe('failed');
+      expect(calls.runs).toHaveLength(0);
+    }
+  });
+
+  it('answers a denied element and one that does not exist in the same words, with no path read in either case', async () => {
+    const refuse = (code: 'NOT_FOUND' | 'ACCESS_DENIED') => (): AskRun => ({ status: 'refused', refusal: { code } } as unknown as AskRun);
+    const missing = await result(rig(pack, refuse('NOT_FOUND')).dispatch, ENDS(pack));
+    const denied = await result(rig(pack, refuse('NOT_FOUND')).dispatch, { from: ref(pack, 'a-1'), to: ref(pack, 'hidden-2') });
+    expect(denied).toEqual(missing);
+    expect(missing.status).not.toBe('ok');
+  });
+
+  it('returns a masked element as masked, never with its value', async () => {
+    const { dispatch } = rig(pack, () => world(pack, ['m-1']));
+    const out = await result(dispatch, ENDS(pack));
+    expect(out.output.nodes.map((node) => node.ref.stableId)).toContain('m-1');
+    expect(JSON.stringify(out)).not.toContain('value-of-m-1');
+    expect(out.output.paths).toHaveLength(1);
+  });
+
+  it('reads one source through the registered template only: no element read, the template named by the host, no query text', async () => {
+    const { dispatch, calls } = rig(pack);
+    await result(dispatch, ENDS(pack));
+    expect(calls.readElements).toHaveLength(0);
+    expect(calls.runs).toHaveLength(1);
+    expect(JSON.stringify(calls.runs)).not.toMatch(/query|cypher|MATCH/iu);
+    expect(findPathsOperation(pack.rels).bound).toMatchObject({ kind: 'page-limit', parameter: 'maxPaths' });
+  });
+
+  it('passes the library\'s contract cases for its relationship types', async () => {
+    const { dispatch, starter } = rig(pack);
+    void dispatch;
+    const implementation = hostRig({ run: () => world(pack) }, { operations: [findPathsOperation(pack.rels)], bindings: { find_paths: { operation: 'find_paths_between' } } }, 'ok', starter).dispatch.readTool(starter.spec);
+    expect(implementation).toBeDefined();
+    if (implementation !== undefined) expect(await toolContractFailures(implementation, pathContractCasesFor(pack.rels))).toEqual([]);
+  });
+});

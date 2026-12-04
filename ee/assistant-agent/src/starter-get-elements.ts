@@ -15,7 +15,7 @@ type CountLabel = NonNullable<Projected['retrieved']>;
 const NOT_AVAILABLE_CODE = 'not-available';
 const OTHER_SOURCE_CODE = 'other-source';
 
-const entityKey = (ref: ElementRef): string => JSON.stringify(['n', ref.sourceId, ref.entityType, ref.stableId]);
+export const entityKey = (ref: ElementRef): string => JSON.stringify(['n', ref.sourceId, ref.entityType, ref.stableId]);
 const storedKey = (ref: { readonly sourceId: string; readonly type: string; readonly from: string; readonly to: string; readonly stableId: string }): string => JSON.stringify(['e', ref.sourceId, ref.type, ref.from, ref.to, ref.stableId]);
 const aggregateKey = (sourceId: string, type: string, from: ElementRef, to: ElementRef): string => JSON.stringify(['a', sourceId, type, entityKey(from), entityKey(to)]);
 const derivedKey = (sourceId: string, ruleId: string, ruleVersion: number, from: ElementRef, to: ElementRef): string => JSON.stringify(['d', sourceId, ruleId, ruleVersion, entityKey(from), entityKey(to)]);
@@ -28,7 +28,7 @@ interface Carry {
 
 const isCarry = (value: unknown): value is Carry => typeof value === 'object' && value !== null && 'wanted' in value && 'vias' in value;
 
-const edgeKeyOf = (edge: GraphEdge): string => {
+export const edgeKeyOf = (edge: GraphEdge): string => {
   const { ref } = edge;
   if ('stableId' in ref) return storedKey(ref);
   if ('aggregate' in ref) return aggregateKey(ref.sourceId, ref.aggregate.type, ref.aggregate.from, ref.aggregate.to);
@@ -62,7 +62,7 @@ const membersLabel = (count: NonNullable<GraphEdge['memberCount']>): CountLabel 
 };
 
 /** The reader parses the whole result against the library's schema, which is the check of the shapes built here. */
-function edgeElement(edge: GraphEdge): Element {
+export function edgeElement(edge: GraphEdge): Element {
   const { ref } = edge;
   const shared = {
     from: edge.from,
@@ -90,7 +90,7 @@ function edgeElement(edge: GraphEdge): Element {
   return { ref: { form: 'derived', sourceId: ref.sourceId, ruleId: ref.derived.ruleId, ruleVersion: derivation.ruleVersion, from: ref.derived.from, to: ref.derived.to }, ...shared } as Element;
 }
 
-const nodeElement = (node: GraphNode): Element => ({ ref: node.ref, values: node.properties.map(valueOf) });
+export const nodeElement = (node: GraphNode): Element => ({ ref: node.ref, values: node.properties.map(valueOf) });
 
 /** The end of a leg that is not the intermediary; none when the leg does not meet it. */
 function farEnd(leg: GraphEdge, intermediary: string): ElementRef | undefined {
