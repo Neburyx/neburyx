@@ -1,7 +1,8 @@
 import http from 'node:http';
 import https from 'node:https';
 import { gunzipSync } from 'node:zlib';
-import { AIMessage, awaitAllCallbacks, fakeModel, resetTracingGuardForTest } from '@neburyx/ee-assistant-agent/testing';
+import { AIMessage, awaitAllCallbacks, fakeModel } from '@neburyx-kit/agent-kit/testing';
+import { resetTracingGuardForTest } from '@neburyx/ee-ai-runtime';
 import { applyTracingSetting } from '@neburyx/ee-assistant-agent';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { VIEW_BODY, answerOf, ok, rig } from './assistant-rig.js';

@@ -1,4 +1,4 @@
-import { AIMessage, fakeModel } from '@neburyx/ee-assistant-agent/testing';
+import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import type { GraphNode, RecordQueue } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';

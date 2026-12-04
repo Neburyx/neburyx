@@ -73,7 +73,7 @@ describe('the guard of the versions of deepagents and LangChain', () => {
 
   it.skipIf(process.env['NBX_UPDATE_TOOL_GUARD'] !== '1')('update mode on the repository: runs the guarded suites, then writes the record', () => {
     const run = (args: string[]) => spawnSync('pnpm', args, { cwd: repoRoot, stdio: 'inherit' }).status === 0;
-    const suitesPassed = () => run(['--filter', '@neburyx/ee-assistant-agent', 'test']) && run(['--filter', '@neburyx/ee-ask', 'exec', 'vitest', 'run', 'src/assistant/tool-allowlist.test.ts', 'src/assistant/answer-only.test.ts', 'src/assistant/agent-turn.test.ts']);
+    const suitesPassed = () => run(['--filter', '@neburyx/ee-assistant-agent', 'test']) && run(['--filter', '@neburyx/ee-ask', 'exec', 'vitest', 'run', 'src/assistant/tool-allowlist.test.ts', 'src/assistant/answer-only.test.ts', 'src/assistant/agent-turn.test.ts', 'src/assistant/agent-turn.counters.test.ts']);
     const result = updateRecord({ suitesPassed, lockText: readFileSync(lockPath, 'utf8'), write: (text) => writeFileSync(recordPath, text) });
     expect(result.problems, 'the record is left unchanged').toEqual([]);
   });

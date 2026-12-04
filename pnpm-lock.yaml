@@ -305,6 +305,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@neburyx-kit/agent-kit':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@neburyx-kit/llm-providers':
         specifier: file:../../vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.1.tgz
         version: file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.1.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(undici@8.12.3)(zod@4.6.7)

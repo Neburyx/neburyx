@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { AIMessage, fakeModel } from '@neburyx/ee-assistant-agent/testing';
+import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import type { AgentRun } from '@neburyx/ee-assistant-agent';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { VIEW_BODY, answerOf, ok, rig, V } from '../testing/assistant-rig.js';

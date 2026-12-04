@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AIMessage, fakeModel } from '@neburyx/ee-assistant-agent/testing';
+import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import { ASSISTANT_TABLE_ANCHOR_WITHHELD, pluralOf, assistantThreadResponseSchema, assistantThreadTurnWriteSchema, tablesOfBlocks, type AssistantTurnAnswer, type StoredTurnText } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { BODY, VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, rig } from '../testing/assistant-rig.js';

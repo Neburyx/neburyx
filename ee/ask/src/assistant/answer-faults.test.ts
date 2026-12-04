@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AIMessage, fakeModel } from '@neburyx/ee-assistant-agent/testing';
+import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import { askRunResultSchema, type AiNotesCapability, type AskRunResult, type CaseSummarizer } from '@neburyx/contracts';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { BODY, VIEW_BODY, VIEW_KEYS, V, answerOf, expandResult, nodeOf, ok, rig, routeAsk } from '../testing/assistant-rig.js';

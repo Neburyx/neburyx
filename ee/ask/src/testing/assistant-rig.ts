@@ -12,7 +12,7 @@ import { ROUTER_PROMPT_ID, ROUTER_PROMPT_VERSION, createAssistantRouter } from '
 import { createAssistantTurnRoute } from '../assistant/turn-route.js';
 import { AGENT_PROMPT_ID, AGENT_PROMPT_VERSION, createAgentTurn } from '../assistant/agent-turn.js';
 import { auditChatModel, libraryHookOf, type AgentChatModel, type AgentRun } from '@neburyx/ee-assistant-agent';
-import { AIMessage, fakeModel } from '@neburyx/ee-assistant-agent/testing';
+import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import type { AssistantRunStore } from '../assistant/run-store.js';
 import type { AssistantThreadStore } from '../assistant/thread-store.js';
 import type { AssistantPendingStore } from '../assistant/pending-store.js';

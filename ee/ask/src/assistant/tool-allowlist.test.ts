@@ -1,6 +1,6 @@
 import type { AiNotesCapability, CaseSummarizer } from '@neburyx/contracts';
 import type { AgentRun } from '@neburyx/ee-assistant-agent';
-import { AIMessage, KNOWN_REMOVED_FRAMEWORK_TOOLS, fakeModel, toolListFailures } from '@neburyx/ee-assistant-agent/testing';
+import { AIMessage, KNOWN_REMOVED_FRAMEWORK_TOOLS, fakeModel, toolListFailures } from '@neburyx-kit/agent-kit/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { VIEW_BODY, answerOf, ok, offerOf, rig, V } from '../testing/assistant-rig.js';

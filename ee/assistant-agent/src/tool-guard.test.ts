@@ -1,5 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createDeepAgent } from 'deepagents';
@@ -9,8 +10,8 @@ import { FakeListChatModel } from '@langchain/core/utils/testing';
 import { createProductAuditAdapter, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import type { AuditSink } from '@neburyx/contracts';
 import { auditChatModel, libraryHookOf } from './chat-port.js';
-import { KNOWN_REMOVED_FRAMEWORK_TOOLS, toolListFailures } from './testing.js';
-import type { AgentControl, runAgent as RunAgent } from './agent-run.js';
+import { KNOWN_REMOVED_FRAMEWORK_TOOLS, toolListFailures } from '@neburyx-kit/agent-kit/testing';
+import type { AgentControl, runAgent as RunAgent } from '@neburyx-kit/agent-kit';
 
 const ALLOWED = ['answer', 'read_view'];
 const check = (over: Partial<Parameters<typeof toolListFailures>[0]>) => toolListFailures({ allowed: ALLOWED, knownRemoved: KNOWN_REMOVED_FRAMEWORK_TOOLS, assembled: [], sent: [], requireAllOnFirst: true, ...over });
@@ -69,20 +70,21 @@ describe('canaries: a hole is found, by tool name', () => {
     for (const name of ['read_file', 'task', 'delete']) expect(failures).toContain(`"${name}"`);
   });
 
-  it('(i) a hole in the last-call filter of runAgent is found at the sent capture: more than answer is sent, and the extra tool is named', async () => {
-    const source = readFileSync(fileURLToPath(new URL('./agent-run.ts', import.meta.url)), 'utf8');
+  it('(i) a hole in the last-call filter of the library loop is found at the sent capture: more than answer is sent, and the extra tool is named', async () => {
+    // the installed library's loop, whose own relative imports a copy next to it keeps; the copy is removed whatever happens and the installed file is never changed
+    const installed = fileURLToPath(import.meta.resolve('@neburyx-kit/agent-kit').replace(/index\.js$/u, 'agent-run.js'));
+    const source = readFileSync(installed, 'utf8');
     const hole = "(lastCall ? nameOf(entry) === options.finalTool : allowed.has(nameOf(entry)))";
     expect(source).toContain(hole);
-    // a copy of the module with the filter of the last call taken out; the shipped file is never changed
-    const copy = fileURLToPath(new URL('./zz-hole-agent-run.ts', import.meta.url));
+    const copy = join(dirname(installed), 'zz-hole-agent-run.js');
     writeFileSync(copy, source.replace(hole, 'true'));
     try {
-      const specifier = copy;
-      const mutant = (await import(/* @vite-ignore */ specifier)) as { runAgent: typeof RunAgent };
+      const mutant = (await import(/* @vite-ignore */ pathToFileURL(copy).href)) as { runAgent: typeof RunAgent };
       const inner = new Recording();
       const model = auditChatModel(inner, libraryHookOf({ audit: createProductAuditAdapter({ sink }), hook: { context: () => context, promptId: 'assistant.agent', promptVersion: 1, modelRef: 'model-a' } }));
-      const control: AgentControl = { stop: false, calls: 0, extra: 0, answerOnly: false };
-      await mutant.runAgent({ model, system: 'rules', user: 'question', control, maxCalls: 1, finalTool: 'answer', signal: new AbortController().signal, tools: [{ name: 'read_view', description: 'x', schema: z.object({}), run: () => Promise.resolve('read') }, { name: 'answer', description: 'x', schema: z.object({ text: z.string() }), run: () => Promise.resolve('checked') }] });
+      const control: AgentControl = { stop: false, calls: 0, extra: 0, answerOnly: false, answered: false };
+      const tools = [{ name: 'read_view', description: 'x', schema: z.object({}) }, { name: 'answer', description: 'x', schema: z.object({ text: z.string() }) }];
+      await mutant.runAgent({ model, system: 'rules', user: 'question', control, maxCalls: 1, finalTool: 'answer', signal: new AbortController().signal, tools, dispatch: () => Promise.resolve('read') });
       const failures = check({ sent: inner.bound, lastCallOnly: 'answer', requireAllOnFirst: false });
       expect(failures).toEqual(['request 1 (the last call): the model was sent "read_view" besides "answer", which is more than the final tool']);
     } finally {

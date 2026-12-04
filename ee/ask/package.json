@@ -30,6 +30,7 @@
     "@neburyx-kit/llm-runtime": "file:../../vendor/neburyx-kit/neburyx-kit-llm-runtime-0.1.0.tgz"
   },
   "devDependencies": {
+    "@neburyx-kit/agent-kit": "file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz",
     "@neburyx-kit/llm-providers": "file:../../vendor/neburyx-kit/neburyx-kit-llm-providers-0.1.1.tgz",
     "@types/node": "24.19.2",
     "@types/pg": "8.23.1",

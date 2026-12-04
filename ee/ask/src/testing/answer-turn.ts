@@ -1,4 +1,4 @@
-import { AIMessage, fakeModel } from '@neburyx/ee-assistant-agent/testing';
+import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import type { ExtensionRequest } from '@neburyx/contracts';
 import { VIEW_BODY, answerOf, ok, rig, type Rig, type RigOptions } from './assistant-rig.js';
 

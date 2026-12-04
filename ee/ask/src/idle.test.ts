@@ -8,7 +8,7 @@ import { JUDGE_MODULE, createCheckRunner, judgeSentences, parseJudged } from '@n
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemorySummaryRunStore } from './case-summary/run-store.js';
 import { createMemoryAssistantRunStore } from './assistant/run-store.js';
-import { resetTracingGuardForTest } from '@neburyx/ee-assistant-agent/testing';
+import { resetTracingGuardForTest } from '@neburyx/ee-ai-runtime';
 import { makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
 
 const sink: AuditSink = { record: async () => undefined };

@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { recordMismatches } from './testing.js';
+import { recordMismatches } from '@neburyx-kit/agent-kit/testing';
 
 const here = createRequire(import.meta.url);
 const recordPath = fileURLToPath(new URL('../tool-guard-versions.json', import.meta.url));
@@ -26,5 +27,16 @@ describe('the record of the versions the allowlist suite was run against', () =>
     const record = (JSON.parse(readFileSync(recordPath, 'utf8')) as { versions: Record<string, string> }).versions;
     const installed = Object.fromEntries([...DIRECT.map((name) => [name, installedVersion(name, true)]), ...PEERS.map((name) => [name, installedVersion(name, false)])]);
     expect(recordMismatches(record, installed)).toEqual([]);
+  });
+
+  it('records, for the packages the library loop pins, the version the library pins: a library that moves its framework fails here until the guarded suites are run against it', () => {
+    const library = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.resolve('@neburyx-kit/agent-kit'))), '..', 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
+    const record = (JSON.parse(readFileSync(recordPath, 'utf8')) as { versions: Record<string, string> }).versions;
+    const pinned = Object.fromEntries(['deepagents', 'langchain', '@langchain/core'].map((name) => [name, library.dependencies[name] ?? '']));
+    expect(recordMismatches(record, pinned)).toEqual([]);
+  });
+
+  it('names the package and both versions when the library pins another version than the record', () => {
+    expect(recordMismatches({ deepagents: '1.17.0' }, { deepagents: '1.18.0' })).toEqual(["deepagents: recorded 1.17.0, installed 1.18.0; run the guard's update mode so that the allowlist suite is run against the new version"]);
   });
 });

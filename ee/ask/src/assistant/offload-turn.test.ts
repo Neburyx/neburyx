@@ -1,4 +1,4 @@
-import { AIMessage, fakeModel } from '@neburyx/ee-assistant-agent/testing';
+import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import { createCheckRunner, createInlineCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
 import { afterEach, describe, expect, it } from 'vitest';
 import { judgeCheck } from '../case-summary/judge.js';
