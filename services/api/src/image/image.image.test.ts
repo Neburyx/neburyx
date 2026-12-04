@@ -376,3 +376,40 @@ describe('who runs the container', () => {
     expect(result.stderr).toMatch(/Permission denied/);
   });
 });
+
+const SMOKE = join(fileURLToPath(new URL('.', import.meta.url)), 'library-smoke.mjs');
+const smokeSchema = z.object({ loaded: z.array(z.string()), resolved: z.record(z.string(), z.string()), worker: z.string(), check: z.object({ first: z.string(), second: z.string(), kept: z.number() }) });
+
+describe('what the packaged product holds', () => {
+  const runSmoke = (extra: readonly string[] = []) =>
+    docker(['run', '--rm', '--network', 'none', '-v', `${SMOKE}:/smoke/library-smoke.mjs:ro`, '--entrypoint', 'node', ...extra, TAG, '--experimental-import-meta-resolve', '/smoke/library-smoke.mjs']);
+
+  it('loads the Assistant, resolves the kit packages under /app and runs a check in the library worker, with no network, key or database', async () => {
+    const result = await runSmoke();
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    const smoke = smokeSchema.parse(JSON.parse(result.stdout));
+    expect(smoke.loaded).toEqual(['ee/ask/dist/index.js', 'ee/ask/dist/assistant/view-answer.js']);
+    expect(Object.keys(smoke.resolved).length).toBeGreaterThan(0);
+    for (const file of Object.values(smoke.resolved)) expect(file.startsWith('/app/')).toBe(true);
+    expect(smoke.worker).toMatch(/^\/app\/ee\/ask\/node_modules\/.+\/@neburyx-kit\/grounded-answers\/dist\/check-worker\.js$/u);
+    expect(smoke.check).toEqual({ first: 'done', second: 'done', kept: 1 });
+  });
+
+  it('leaves no file of the smoke in the image', async () => {
+    const result = await docker(['run', '--rm', '--network', 'none', '--entrypoint', 'sh', TAG, '-c', 'test ! -e /smoke && ! find / -xdev -name "library-smoke*" 2>/dev/null | grep -q .']);
+    expect(result.code).toBe(0);
+  });
+
+  it('keeps the configuration of the image and the entry script as they were', async () => {
+    const config = z.object({ User: z.string(), ExposedPorts: z.record(z.string(), z.unknown()), Entrypoint: z.array(z.string()), Cmd: z.array(z.string()), WorkingDir: z.string(), Env: z.array(z.string()) }).parse(JSON.parse(await dockerOk(['image', 'inspect', TAG, '--format', '{{json .Config}}'])));
+    expect(config.User).toBe('node');
+    expect(Object.keys(config.ExposedPorts)).toEqual(['8080/tcp']);
+    expect(config.Entrypoint).toEqual(['node', 'entrypoint.mjs']);
+    expect(config.Cmd).toEqual(['api']);
+    expect(config.WorkingDir).toBe('/app');
+    for (const entry of ['NODE_ENV=production', 'NEBURYX_HOST=0.0.0.0', 'NEBURYX_CONTAINER=true', 'NEBURYX_WEB_ROOT=/app/web']) expect(config.Env).toContain(entry);
+    const entrypoint = await docker(['run', '--rm', '--network', 'none', '--entrypoint', 'cat', TAG, '/app/entrypoint.mjs']);
+    expect(entrypoint.stdout).toBe(readFileSync(join(repository, 'deploy/docker/entrypoint.mjs'), 'utf8'));
+  });
+});

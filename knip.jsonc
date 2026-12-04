@@ -8,7 +8,10 @@
     "ee/ai-runtime": {},
     "ee/assistant-agent": {},
     "ee/audit": {},
-    "services/api": {},
+    "services/api": {
+      // Mounted into the built image and run by node there, by the image test; no source imports it.
+      "ignore": ["src/image/library-smoke.mjs"]
+    },
     "packages/test-containers": {},
     "tools/cancellation-suite": {
       // Imported by the shared assistant helper and the Neo4j server helper of services/api that the suite compiles; the packages are declared so that the suite builds on its own in the image.
