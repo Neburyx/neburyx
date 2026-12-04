@@ -70,6 +70,20 @@ describe('an operation that continues with the core cursor', () => {
     expect(log).toEqual([]);
   });
 
+  it('carries the label of what was not retrieved that the host projected, and unknown when it gave none', async () => {
+    const { gate } = gateWith();
+    const label = { quality: 'lowerBound' as const, value: 3, scope: 'not-retrieved' };
+    expect(await readerOf(gate, { projectPage: () => ({ elements: [], notRetrieved: label, stop: 'page' as const }) }).read(request(), never)).toMatchObject({ coverage: { notRetrieved: label } });
+    expect(await readerOf(gate).read(request(), never)).toMatchObject({ coverage: { notRetrieved: { quality: 'unknown' } } });
+  });
+
+  it('keeps the notes and the continuation the host projected for a first run, as for a page', async () => {
+    const { gate } = gateWith();
+    const run = paging({ bind: () => ({ kind: 'run', input: { templateId: 'expand', params: { ref: { entityType: 'Item', stableId: 'a' }, neighborTypes: ['Item'], limit: SEARCH_GROUP_CAP } } }), resumesWithCursor: false, project: () => ({ elements: [], notRead: [{ code: 'note' }], continuation: 'next' }) });
+    const result = await createGateReader(optionsOf(gate, { operations: [...operations(), run] })).read({ operation: 'search_paged', parameters: {} }, never);
+    expect(result).toMatchObject({ status: 'partial', continuation: 'next', notRead: [{ code: 'note' }] });
+  });
+
   it('fails closed for a page when the operation has no page projection', async () => {
     const { gate } = gateWith();
     expect(await readerOf(gate, { projectPage: undefined }).read(request(), never)).toEqual({ status: 'failed', code: 'narrowed-search-not-projected' });

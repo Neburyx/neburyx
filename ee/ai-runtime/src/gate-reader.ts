@@ -36,6 +36,8 @@ export interface Projected {
   readonly retrieved?: CountLabel;
   /** What `retrieved` is a count of: the input or the page; `input` when absent. */
   readonly scope?: Coverage['scope'];
+  /** What was not retrieved, when the answer states it with its own label; absent, `unknown`. A first run or a page only. */
+  readonly notRetrieved?: CountLabel;
   readonly data?: Ok['data'];
   /** Why the answer stopped before everything was read, when the answer itself does not say (a capped file query and retained paths are recognised without it). */
   readonly stop?: 'page' | 'timeout';
@@ -323,14 +325,15 @@ export function createGateReader(options: GateReaderOptions): Reader {
     const empty = coverageOf(undefined, unknownCount('not-retrieved'), 0);
     if (isHeavyResult(run.result)) return finish({ status: 'partial', elements: [], coverage: empty, notRead: heavyNotes(run.result.result), ...heavyData(run.result.result) });
     const projected = operation.project({ kind: 'run', result: run.result });
-    const coverage = coverageOf(projected.retrieved, unknownCount('not-retrieved'), 0, projected.scope);
+    const coverage = coverageOf(projected.retrieved, projected.notRetrieved ?? unknownCount('not-retrieved'), 0, projected.scope);
     const known = knownOutcomeOf(run.result);
     const merged = { ...projected.data, ...known.data };
     const data = Object.keys(merged).length === 0 ? {} : { data: merged as Ok['data'] };
     const stop = known.stop ?? projected.stop;
     const notRead = [...(stop === undefined ? [] : [{ code: stop }]), ...(projected.notRead ?? [])];
-    if (notRead.length > 0) return finish({ status: 'partial', elements: [...projected.elements], coverage, notRead: notRead as NotRead, ...data });
-    return finish({ status: 'ok', elements: [...projected.elements], coverage, ...data });
+    const next = projected.continuation === undefined ? {} : { continuation: projected.continuation };
+    if (notRead.length > 0) return finish({ status: 'partial', elements: [...projected.elements], coverage, notRead: notRead as NotRead, ...next, ...data });
+    return finish({ status: 'ok', elements: [...projected.elements], coverage, ...next, ...data });
   };
 
   /** A narrowed search is refused by the gate as any read is; an answer that was read is not projected yet (the projection of the tool is later work), so it fails closed with a fixed code and nothing of it is handed back. */
@@ -349,7 +352,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
 
   /** A projected page: its count labels are the host's (never invented here); a page that stopped on the page cap says so, and carries the core's cursor when there is one. */
   const resultOfPage = (projected: Projected): ReadResult => {
-    const coverage = coverageOf(projected.retrieved, unknownCount('not-retrieved'), 0, projected.scope);
+    const coverage = coverageOf(projected.retrieved, projected.notRetrieved ?? unknownCount('not-retrieved'), 0, projected.scope);
     const notRead = [...(projected.notRead ?? []), ...(projected.stop === undefined ? [] : [{ code: projected.stop }])];
     const data = projected.data === undefined ? {} : { data: projected.data };
     const next = projected.continuation === undefined ? {} : { continuation: projected.continuation };
