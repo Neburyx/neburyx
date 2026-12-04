@@ -28,7 +28,7 @@ const WIDGET = {
   stable_id: 'widgetId',
   title: '{name} {code}',
   pii: [
-    { property: 'ownerName', class: 'name' },
+    { property: 'fullName', class: 'name' },
     { property: 'contact', class: 'email' },
     { property: 'phone', class: 'phone' },
   ],
@@ -136,10 +136,10 @@ describe('a value over the bound read through the entity load', () => {
 
 describe('a masked value over the bound', () => {
   it('shows the mask of the whole value, never a cut prefix and never a label, and the full mask for a mask longer than the bound', async () => {
-    const shown = await read(widget({ ownerName: OWNER, contact: CONTACT, phone: PHONE }), { bound: BOUND, mask: true });
+    const shown = await read(widget({ fullName: OWNER, contact: CONTACT, phone: PHONE }), { bound: BOUND, mask: true });
     expect(Buffer.byteLength(maskValue(OWNER, 'name'), 'utf8')).toBeGreaterThan(BOUND);
-    expect(['ownerName', 'contact', 'phone'].map((key) => propertyOf(shown, key))).toEqual([
-      { key: 'ownerName', value: FULL_MASK, dataClass: 'name', masked: true, maskedBy: 'request' },
+    expect(['fullName', 'contact', 'phone'].map((key) => propertyOf(shown, key))).toEqual([
+      { key: 'fullName', value: FULL_MASK, dataClass: 'name', masked: true, maskedBy: 'request' },
       { key: 'contact', value: maskValue(CONTACT, 'email'), dataClass: 'email', masked: true, maskedBy: 'request' },
       { key: 'phone', value: maskValue(PHONE, 'phone'), dataClass: 'phone', masked: true, maskedBy: 'request' },
     ]);
