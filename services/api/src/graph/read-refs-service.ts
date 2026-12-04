@@ -4,6 +4,7 @@ import { AppError } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import { isAggregateSample, isAggregateSummary } from '../gate/normalize/aggregate.js';
 import { isNormalizedSupports } from '../gate/normalize/derived-run.js';
+import { fitsValueBound } from '../gate/normalize/model.js';
 import type { Normalized } from '../gate/normalize/index.js';
 import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
@@ -11,7 +12,8 @@ import { EDGE_LOAD_MANY_ID } from '../gate/templates/edge-load-many.js';
 import { ENTITY_LOAD_MANY_ID } from '../gate/templates/entity-load-many.js';
 import type { Gate, GateRequest } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
-import type { MappingModel, SourceModel } from '../mapping/model.js';
+import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
+import { isKeyed, type MappingModel, type SourceModel } from '../mapping/model.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 
 /** The audit action of a read by references; the reads inside it are audited by the gate under their own template's action. */
@@ -70,10 +72,19 @@ function runsOf<T>(refs: readonly T[], keyOf: (ref: T) => string, size: number):
 /** The position in its run of the reference a row of a batched read answers; a row that names none is no answer. */
 const indexOf = (item: unknown): number | undefined => (typeof item === 'object' && item !== null && 'index' in item && typeof item.index === 'number' ? item.index : undefined);
 
+/** Whether a stable ID can be a reference of the source: one over its value bound never is, so it is not read and is listed as missing, as the gate gives such a record no reference. */
+const fitsBound = (source: SourceModel, stableId: string): boolean => fitsValueBound({ maxValueBytes: source.budgets.maxValueBytes ?? VALUE_BYTES_DEFAULT }, stableId);
+
+/** Whether a reference to an entity can be one of the source: a keyed type's reference is a token, never its value, so only a type that is not keyed is held to the bound. */
+function referable(source: SourceModel, ref: ElementRef): boolean {
+  const entity = source.entities.find((type) => type.type === ref.entityType);
+  return entity === undefined || isKeyed(entity) || fitsBound(source, ref.stableId);
+}
+
 export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
   async function entities(call: ReadRefsCall, source: SourceModel, refs: readonly ElementRef[]) {
     const { request } = call;
-    const mapped = refs.filter((ref) => source.entities.some((type) => type.type === ref.entityType));
+    const mapped = refs.filter((ref) => source.entities.some((type) => type.type === ref.entityType) && referable(source, ref));
     // one statement reads a run of references of one entity type (at most the references of a call and the page of the source); the runs of a call share one lease
     const runs = runsOf(mapped, (ref) => ref.entityType, Math.min(MAX_READ_REFS, source.budgets.maxPage));
     const pages = await manyThrough(
@@ -93,7 +104,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
 
   async function storedEdges(call: ReadRefsCall, source: SourceModel, refs: readonly StoredEdgeRef[]) {
     const { request } = call;
-    const mapped = refs.filter((ref) => source.relationships.some((row) => row.type === ref.type && row.from === ref.from && row.to === ref.to && row.stableId !== undefined));
+    const mapped = refs.filter((ref) => source.relationships.some((row) => row.type === ref.type && row.from === ref.from && row.to === ref.to && row.stableId !== undefined) && fitsBound(source, ref.stableId));
     const runs = runsOf(mapped, (ref) => canonicalJson([ref.type, ref.from, ref.to]), Math.min(MAX_READ_REFS, source.budgets.maxPage));
     const pages = await manyThrough(
       deps.gate,
@@ -113,7 +124,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
   /** An aggregate is read as its two ends and one member (so an end the person may not see ends the read as missing), and then as its member count and observed range, each kind of read in one lease. */
   async function aggregates(call: ReadRefsCall, source: SourceModel, refs: readonly AggregateEdgeRef[]) {
     const { request } = call;
-    const mapped = refs.filter(({ aggregate }) => source.relationships.some((row) => row.type === aggregate.type && row.from === aggregate.from.entityType && row.to === aggregate.to.entityType));
+    const mapped = refs.filter(({ aggregate }) => source.relationships.some((row) => row.type === aggregate.type && row.from === aggregate.from.entityType && row.to === aggregate.to.entityType) && referable(source, aggregate.from) && referable(source, aggregate.to));
     const ask = (templateId: string, limit: number, asked: readonly AggregateEdgeRef[]) =>
       manyThrough(
         deps.gate,
@@ -155,7 +166,7 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
     const ruled = (ref: DerivedEdgeRef): boolean => {
       const { ruleId, from, to } = ref.derived;
       const rule = source.derived.find((candidate) => candidate.id === ruleId);
-      return rule !== undefined && rule.from === from.entityType && rule.to === to.entityType && !sameEntity(from, to);
+      return rule !== undefined && rule.from === from.entityType && rule.to === to.entityType && !sameEntity(from, to) && referable(source, from) && referable(source, to);
     };
     const mapped = refs.filter(ruled);
     const limit = Math.min(DERIVED_NEIGHBOR_CAP, source.budgets.maxPage);

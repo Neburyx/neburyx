@@ -1,4 +1,5 @@
 import { edgeRefSegmentOf, MAX_EDGE_REF_SEGMENT, type DerivedEdgeRef, type StoredEdgeRef } from '@neburyx/contracts';
+import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { closedSetOf, statementProblems } from '../testing/fuzz-closed-set.js';
@@ -62,13 +63,16 @@ describe('GET /v1/edges/{ref}', () => {
     );
   });
 
-  it('answers INVALID_REQUEST and reads nothing for a segment one over the bound, and serves one at it', async () => {
+  it('answers INVALID_REQUEST and reads nothing for a segment one over the bound or a stable ID one byte over the value bound, and serves a long one at both', async () => {
     rig.reset();
     expect(codeOf((await get(`/v1/edges/${'a'.repeat(MAX_EDGE_REF_SEGMENT + 1)}`)).body)).toBe('INVALID_REQUEST');
     expect(rig.executor.calls).toEqual([]);
-    const long = { ...REF, stableId: 'x'.repeat(1400) };
+    const long = { ...REF, stableId: 'x'.repeat(VALUE_BYTES_DEFAULT) };
     expect(edgeRefSegmentOf(long).length).toBeLessThanOrEqual(MAX_EDGE_REF_SEGMENT);
     expect(codeOf((await get(urlOf(long))).body)).not.toBe('INVALID_REQUEST');
+    rig.reset();
+    expect(codeOf((await get(urlOf({ ...REF, stableId: 'x'.repeat(VALUE_BYTES_DEFAULT + 1) }))).body)).toBe('INVALID_REQUEST');
+    expect(rig.executor.calls).toEqual([]);
     rig.reset();
   });
 

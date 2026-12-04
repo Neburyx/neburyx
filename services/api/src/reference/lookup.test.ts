@@ -4,9 +4,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { createLogger } from '../logger.js';
+import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
-import { VALUE_BYTES_CEILING } from '../mapping/budgets.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
 import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
@@ -26,7 +26,6 @@ const mapping = mappingOf(
     ],
     relationships: [{ type: 'USES', from: 'thing', to: 'phone' }],
     derived: [],
-    budgets: { max_value_bytes: VALUE_BYTES_CEILING },
   }),
 );
 const [source] = mapping.sources;
@@ -90,7 +89,7 @@ describe('POST /v1/entities/lookup', () => {
   });
 
   it.each([
-    ['a long ID', 'x'.repeat(2000)],
+    ['an ID longer than a path holds, at the value bound', 'x'.repeat(VALUE_BYTES_DEFAULT)],
     ['an ID of dots only', '..'],
     ['a lone dot', '.'],
     ['an ID with a control character', 'a\u0000b'],
@@ -240,9 +239,9 @@ describe('POST /v1/investigations with a keyed entity', () => {
     await app.close();
   });
 
-  it('opens a node of a type that is not keyed by an ID of any length, and keeps its title as before', async () => {
+  it('opens a node of a type that is not keyed by an ID of any length up to the value bound, and keeps its title as before', async () => {
     const { app, open } = await started();
-    const id = 'q'.repeat(3000);
+    const id = 'q'.repeat(VALUE_BYTES_DEFAULT);
     const response = await open({ sourceId: 'alpha', entity: { sourceId: 'alpha', entityType: 'thing', stableId: id } });
     expect(response.statusCode).toBe(201);
     expect(openInvestigationResponseSchema.parse(response.json()).investigation.startingEntity?.stableId).toBe(id);

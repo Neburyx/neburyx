@@ -5,6 +5,7 @@ import { closedSetOf, statementProblems } from '../testing/fuzz-closed-set.js';
 import { FIELD_NAMES, TEMPLATE_NATIVE, fuzzParams, hostileText, textLeaves, wrongType } from '../testing/fuzz-corpus.js';
 import { FUZZ_HEAVY_ANCHOR, FUZZ_SOURCE, FUZZ_TIGHT_SOURCE, FUZZ_TWIN_SOURCE, allowedNames, startFuzzRig } from '../testing/fuzz-rig.js';
 import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
+import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
 
 const names = new Set([...allowedNames(), 'widget', 'gadget', 'phone', 'holder', 'MADE_FROM', 'USES', 'HOLDS', 'out', 'in', 'both', FUZZ_SOURCE, FUZZ_TWIN_SOURCE, FUZZ_TIGHT_SOURCE, 'shared-gadgets', 'shared-phones', 'linked-gadgets', 'linked-widgets', 'shared-attribute', 'linked-entities']);
 const known = new Set([...names, ...FIELD_NAMES, ...TEMPLATE_NATIVE, 'params', 'maxHops', 'attributeType', 'targetType', 'via', 'window', 'days', 'from', 'to', 'minShared']);
@@ -109,14 +110,15 @@ describe('hostile text in an input of a run', () => {
     );
   });
 
-  it('the stable ID of the longest anchor the gate reads (100,000 units): is a parameter, and one unit more is INVALID_REQUEST before any read', async () => {
+  it('the stable ID of the longest anchor the gate reads (the source value bound, for a type that is not keyed): is a parameter, and one byte more is INVALID_REQUEST before any read', async () => {
     rig.reset();
-    const long = 'q'.repeat(100_000);
+    const long = 'q'.repeat(VALUE_BYTES_DEFAULT);
     expect(codeOf((await run('shared-gadgets', { ref: { entityType: 'widget', stableId: long } })).body)).toBeUndefined();
     expect(rig.executor.calls.some((call) => call.parameters['stableId'] === long)).toBe(true);
     expect(statementProblems(rig, closed, [long])).toEqual([]);
     rig.reset();
     refused(await run('shared-gadgets', { ref: { entityType: 'widget', stableId: `${long}q` } }), 'INVALID_REQUEST', {});
+    expect(rig.executor.calls.filter((call) => call.parameters['stableId'] === `${long}q`)).toEqual([]);
   });
 
   it('is told to a statement-writing check: a statement that holds a text of the request is found', () => {

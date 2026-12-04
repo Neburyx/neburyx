@@ -163,10 +163,10 @@ describe('GET /v1/entities/{sourceId}/{entityType}/{stableId}', () => {
 
   it('takes a stable ID of exactly 400 characters, counted as characters and not bytes', async () => {
     const { app, executor } = await started(entityRows());
-    const id = '€'.repeat(400);
+    const id = 'é'.repeat(400);
     expect((await get(app, `/v1/entities/demo/widget/${encodeURIComponent(id)}`)).statusCode).toBe(404);
     expect(entityCalls(executor.calls)[0]?.parameters['stableId']).toBe(id);
-    expect((await get(app, `/v1/entities/demo/widget/${encodeURIComponent(`${id}€`)}`)).statusCode).toBe(400);
+    expect((await get(app, `/v1/entities/demo/widget/${encodeURIComponent(`${id}é`)}`)).statusCode).toBe(400);
     await app.close();
   });
 
