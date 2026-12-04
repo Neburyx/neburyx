@@ -15,7 +15,7 @@ export const PATHS_NOT_SHOWN_CODE = 'paths-not-shown';
 const INVALID_ARGUMENTS: ToolResult = { status: 'failed', code: 'invalid-arguments' };
 const DEFAULT_PATHS = 10;
 /** The code of the omission when more shortest paths exist than the limit; its count is a lower bound the loop counted (the paths returned and one more). */
-export const MORE_PATHS_CODE = 'more-paths';
+const MORE_PATHS_CODE = 'more-paths';
 const DESCRIPTION = 'Finds the shortest paths between two entities of one source, over the relationship types of the source, within a hop limit and a path limit. Only paths of the shortest length are searched; longer paths are not, and a result with none says only that none were found within the hops searched. The result says what was clamped and what was not searched.';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);

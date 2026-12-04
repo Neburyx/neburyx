@@ -140,7 +140,7 @@ const countOf = (count: SummaryReading['notRetrieved']): CountLabel => {
 };
 
 const HEAVY_CODE = 'heavy';
-export const CONTINUE_LIMIT_CODE = 'continue-limit';
+const CONTINUE_LIMIT_CODE = 'continue-limit';
 
 /** What a heavy stop tells the host, as the gate gave it: the estimate it read (a lower bound at the threshold) as the count of the `heavy` omission, and the size a continue would read as the count of `continue-limit`. A figure the library does not accept is left out, never made up. */
 function heavyNotes(result: unknown): NotRead {
