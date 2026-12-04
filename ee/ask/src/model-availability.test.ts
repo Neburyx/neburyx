@@ -9,7 +9,6 @@ import { createFeatureTextModels } from './model-ports.js';
 import { makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
 
 const sink: AuditSink = { record: async () => undefined };
-vi.mock('@neburyx/ee-audit', () => ({ createAuditSink: () => ({ sink, close: async () => undefined }) }));
 const { createEnterpriseExtension } = await import('./index.js');
 
 const SINK_CONTEXT = { databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => 'id', onConnectionError: () => undefined };
@@ -31,7 +30,8 @@ afterAll(() => stub.close());
 async function observe(env: Record<string, string>, features: typeof ON) {
   const extension = createEnterpriseExtension({ features, modelBaseUrl: stub.baseUrl, runStore: () => ({ record: async () => undefined, close: async () => undefined }) });
   const outcome = await extension.configure?.({ preview: true }, env, { ...CONTEXT, features });
-  extension.createAuditSink?.(SINK_CONTEXT);
+  extension.openStores?.(SINK_CONTEXT);
+  extension.attachAudit?.(sink);
   const summary = readSummarySettings(env);
   const assistant = readAssistantSettings(env);
   const ports = createFeatureTextModels({

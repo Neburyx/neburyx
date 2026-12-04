@@ -151,7 +151,7 @@ describe('stored records that a store does not take', () => {
     });
     const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS) }, { sourceIds: ['demo'] });
     expect(configured?.ok).toBe(true);
-    extension.createAuditSink?.(context);
+    extension.openStores?.(context);
     extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
     const classifier: AskClassifier = { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'widgetById', entities: { id: 'W-001' } }) };
     const seams = { ...communitySeams(), audit: queue.sink, askClassifier: classifier };

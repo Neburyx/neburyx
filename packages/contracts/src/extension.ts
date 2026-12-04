@@ -1,3 +1,4 @@
+import type { Socket } from 'node:net';
 import { z, type ZodType } from 'zod';
 import type { AiSettings, AiStatusResponse } from './ai.js';
 import type { AskFolder } from './ask-folder.js';
@@ -7,7 +8,7 @@ import type { ChatInvestigation } from './investigations.js';
 import type { CaseSummarizer, SummaryReading } from './summary.js';
 import type { ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskRunResult } from './ask.js';
 import { SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
-import type { AuditEvent, AuditSink, AuditSinkContext, MountedAuditSink } from './audit.js';
+import type { AuditEvent, AuditSink } from './audit.js';
 
 export type ExtensionRoutePermission = 'public' | 'principal';
 
@@ -217,13 +218,32 @@ export interface RecordQueue {
   enqueue(job: RecordJob): void;
 }
 
+/** What the extension's stores are given when they are opened: the application's own database login and the limits that login's pool keeps. */
+export interface StoreContext {
+  readonly databaseUrl: string;
+  readonly poolSize: number;
+  readonly connectionTimeoutMs: number;
+  readonly statementTimeoutMs: number;
+  readonly queryTimeoutMs: number;
+  /** Makes the socket one connection uses, so a store looks the database name up through the application's address cache; absent, each connection looks the name up itself. */
+  readonly connectionStream?: () => Socket;
+  /** Makes the version 7 uuid of a row. */
+  readonly newId: () => string;
+  readonly onConnectionError: () => void;
+}
+
+export interface MountedStores {
+  /** Ends the stores' connections and timers; a second call does nothing. */
+  close(): Promise<void>;
+}
+
 export interface ProfileExtension {
   readonly name: string;
   readonly routeGroups: readonly ExtensionRouteGroup[];
   readonly migrationsDirectory?: string;
   /** Hands the extension the API's own logger, before `configure` is called. */
   readonly attachLogger?: (logger: ExtensionLogger) => void;
-  /** Hands the extension the audit sink of the application's queue, built after the store's sink: the events of the extension's own writers (its model calls, its summary) go through it and never wait for the store. Absent, they go to the mounted sink. */
+  /** Hands the extension the audit sink of the application's queue, built after the store's sink: the events of the extension's own writers that may be lost go through it and never wait for the store. An event due with no sink attached is refused with `AUDIT_UNAVAILABLE` and is never written to a stand-in. */
   readonly attachAudit?: (sink: AuditSink) => void;
   /**
    * Hands the extension the durable audit writer of the application, before it serves a request: `record(event, options?)` resolves only once the row is committed in the built-in store (with `options.transaction`, in the caller's transaction, which then commits it), and rejects when the row cannot be stored, within `NEBURYX_AUDIT_WRITE_TIMEOUT_MS`.
@@ -239,8 +259,8 @@ export interface ProfileExtension {
   /** The Ask folder as it was read at start-up: undefined before `configure` has run or when it refused. */
   readonly askFolder?: () => AskFolder | undefined;
   readonly configure?: (settings: AiSettings, env: Readonly<Record<string, string | undefined>>, context: ConfigureContext) => Promise<ConfigureOutcome>;
-  /** The audit sink that replaces the Community one, which keeps nothing; given the application's own database login and its limits. */
-  readonly createAuditSink?: (context: AuditSinkContext) => MountedAuditSink;
+  /** Opens the extension's own stores (its run records, threads and pending steps) with the application's own database login and its limits; the application closes the result when it stops. It opens no audit sink: the application's queue and durable writer are handed over by `attachAudit` and `attachDurableAudit`. */
+  readonly openStores?: (context: StoreContext) => MountedStores;
   /** Which AI features can be used now, as `GET /v1/ai/status` says; absent, none can. */
   readonly aiAvailability?: () => AiStatusResponse;
 }

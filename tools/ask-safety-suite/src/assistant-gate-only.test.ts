@@ -6,7 +6,6 @@ import { startAssistantRig, type AssistantRig } from './assistant-rig.js';
 import { expectEveryReadHasGateEvent, expectOnlyRegisteredReads, SafetyCheckFailed } from './checks.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 const key = (type: string, id: string): string => JSON.stringify(['node', 'demo', type, id]);
 const VIEW = [key('widget', 'W-1')];

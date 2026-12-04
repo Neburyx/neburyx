@@ -7,7 +7,6 @@ import { expectNoValue } from './checks.js';
 import { HOSTILE_VALUES } from './hostile.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 const WIDGET_KEY = JSON.stringify(['node', 'demo', 'widget', 'W-1']);
 const FORM = JSON.stringify({ route: 'view', form: 'table' });

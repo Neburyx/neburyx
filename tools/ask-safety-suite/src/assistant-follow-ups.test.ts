@@ -5,7 +5,6 @@ import { startAssistantRig, type AssistantRig } from './assistant-rig.js';
 import { expectNoValue } from './checks.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 const FIRST = '0192f000-0000-7000-8000-000000000001';
 const SECOND = '0192f000-0000-7000-8000-000000000002';

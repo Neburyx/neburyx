@@ -9,7 +9,6 @@ import { linkedRow } from '../testing/linked-entities-fixtures.js';
 import { oneStepRow } from '../testing/pattern-fixtures.js';
 import { DEFINITION, OTHER_IDENTITY, patternApp, type PatternApp } from '../testing/saved-pattern-rig.js';
 
-vi.mock('@neburyx/ee-audit', () => ({ createAuditSink: () => ({ sink: { record: () => Promise.resolve() }, close: async () => undefined }) }));
 
 afterAll(removeAskFolders);
 
@@ -52,8 +51,9 @@ async function started(options: { readonly heavy?: boolean } = {}) {
   const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl });
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS), NEBURYX_ASK_MAX_RETRIES: '0', NEBURYX_ASK_TIMEOUT_MS: '5000' }, { sourceIds: ['demo'] });
   expect(configured?.ok).toBe(true);
-  extension.createAuditSink?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: randomUUID, onConnectionError: () => undefined });
+  extension.openStores?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: randomUUID, onConnectionError: () => undefined });
   const heavyProbe = { templateId: 'pattern', read: () => ({ anchorFound: true, usable: true, matches: 1_000_000, bounded: false, notices: [] }) };
+  extension.attachAudit?.({ record: () => Promise.resolve() });
   const context = await patternApp({ answer: answerRows, extension, ...(options.heavy === true ? { probes: new Map([['pattern', heavyProbe]]) } : {}) });
   const other = await patternApp({ sharing: context.store, identity: OTHER_IDENTITY });
   const save = async (who: PatternApp, name: string, body: Record<string, unknown> = {}): Promise<string> => {

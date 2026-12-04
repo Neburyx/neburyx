@@ -178,7 +178,7 @@ export async function startAssistantApp(options: AssistantAppOptions) {
   };
   const configured = await extension.configure?.({}, env, { sourceIds: ['demo'], features: { ask: false, summary: options.summary === true, assistant: true } });
   if (configured?.ok !== true) throw new Error(`the extension was not configured: ${JSON.stringify(configured)}`);
-  const sinkOpened = options.stores === true || options.threads === true ? extension.createAuditSink?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined }) : undefined;
+  const sinkOpened = options.stores === true || options.threads === true ? extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined }) : undefined;
   const modelEvents: AuditEvent[] = [];
   extension.attachAudit?.({ record: (event) => (modelEvents.push(event), Promise.resolve()) });
   const logs: string[] = [];

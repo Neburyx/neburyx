@@ -13,7 +13,6 @@ const overview = (text: string) => JSON.stringify({ sentences: [{ text, cites: [
 /** A sentence that rests on the relationship of the view, which has the key e1 in the call's text. */
 const connection = (text: string) => JSON.stringify({ sentences: [{ text, cites: ['e1'] }] });
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 let stub: ModelStub;
 beforeAll(async () => {

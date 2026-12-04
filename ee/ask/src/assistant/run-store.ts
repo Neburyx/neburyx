@@ -1,4 +1,4 @@
-import type { AuditSinkContext } from '@neburyx/contracts';
+import type { StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import { READ_EPOCH } from './thread-epoch.js';
 
@@ -113,7 +113,7 @@ const UPDATE_RUN = 'UPDATE assistant_runs SET outcome = $2, calls = $3, finished
 const DELETE_OLD = 'DELETE FROM assistant_runs WHERE started_at < $1';
 
 /** Keeps the records in `assistant_runs` and `assistant_run_calls` through the application's own database login, on a pool of its own. */
-export function createPgAssistantRunStore(context: AuditSinkContext, deps: Deps = defaultDeps): AssistantRunStore {
+export function createPgAssistantRunStore(context: StoreContext, deps: Deps = defaultDeps): AssistantRunStore {
   const pool = deps.createPool({
     connectionString: context.databaseUrl,
     max: RUN_POOL_SIZE,

@@ -1,4 +1,4 @@
-import type { AuditSinkContext } from '@neburyx/contracts';
+import type { StoreContext } from '@neburyx/contracts';
 import type { RejectedSentence } from '@neburyx-kit/grounded-answers';
 import pg from 'pg';
 
@@ -94,7 +94,7 @@ const UPDATE_RUN = 'UPDATE summary_runs SET outcome = $2, calls = $3, finished_a
 const DELETE_OLD = 'DELETE FROM summary_runs WHERE started_at < $1';
 
 /** Keeps the records in `summary_runs` and `summary_run_calls` through the application's own database login, on a pool of its own. */
-export function createPgSummaryRunStore(context: AuditSinkContext, deps: Deps = defaultDeps): SummaryRunStore {
+export function createPgSummaryRunStore(context: StoreContext, deps: Deps = defaultDeps): SummaryRunStore {
   const pool = deps.createPool({
     connectionString: context.databaseUrl,
     max: RUN_POOL_SIZE,

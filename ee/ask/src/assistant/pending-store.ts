@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AuditSinkContext } from '@neburyx/contracts';
+import type { StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import type { ThreadClient, ThreadPool } from './thread-store.js';
 
@@ -68,7 +68,7 @@ interface Deps {
 const defaultDeps: Deps = { createPool: (config) => new pg.Pool(config) };
 
 /** Keeps the waiting confirmations through the application's own database login, on a pool of its own. Any failure is the fixed error, so the caller can fail closed. */
-export function createPgAssistantPendingStore(context: AuditSinkContext, deps: Deps = defaultDeps): AssistantPendingStore {
+export function createPgAssistantPendingStore(context: StoreContext, deps: Deps = defaultDeps): AssistantPendingStore {
   const pool = deps.createPool({
     connectionString: context.databaseUrl,
     max: PENDING_POOL_SIZE,

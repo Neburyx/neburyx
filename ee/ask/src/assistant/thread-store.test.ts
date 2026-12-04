@@ -1,8 +1,8 @@
-import { type AssistantThreadTurnWrite, type AuditSinkContext } from '@neburyx/contracts';
+import { type AssistantThreadTurnWrite, type StoreContext } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { AssistantThreadOutcomeUnknownError, AssistantThreadStoreError, createMemoryAssistantThreadStore, createPgAssistantThreadStore, type ThreadClient, type ThreadPool } from './thread-store.js';
 
-const CONTEXT: AuditSinkContext = { databaseUrl: 'postgres://app@db.example.test/neburyx', poolSize: 1, connectionTimeoutMs: 1000, statementTimeoutMs: 1000, queryTimeoutMs: 1000, newId: () => '00000000-0000-7000-8000-000000000000', onConnectionError: () => undefined };
+const CONTEXT: StoreContext = { databaseUrl: 'postgres://app@db.example.test/neburyx', poolSize: 1, connectionTimeoutMs: 1000, statementTimeoutMs: 1000, queryTimeoutMs: 1000, newId: () => '00000000-0000-7000-8000-000000000000', onConnectionError: () => undefined };
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
 const OWNER = '0192f000-0000-7000-8000-000000000001';
 const OTHER = '0192f000-0000-7000-8000-000000000002';

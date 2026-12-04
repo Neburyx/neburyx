@@ -4,14 +4,13 @@ import type { Violation } from './violations.js';
 export const AUDIT_ROUTING_SCAN_ROOTS: readonly string[] = ['services', 'ee', 'packages'];
 export const AUDIT_INVENTORY_PATH = 'docs/audit-events.md';
 
-/** Where an audit sink or a queue may be built: the audit module, the start-up module that wires it, the extension's delegated factory and the sink's own package. */
+/** Where an audit sink or a queue may be built: the audit module, the start-up module that wires it and the sink's own package (the extension builds none: it opens its stores through `openStores`). */
 const CONSTRUCTION_ALLOWED: ReadonlySet<string> = new Set([
   'services/api/src/audit/queue.ts',
   'services/api/src/audit/wiring.ts',
   'services/api/src/audit/stdout-sink.ts',
   'services/api/src/audit/store-sink.ts',
   'services/api/src/start.ts',
-  'ee/ask/src/index.ts',
   'ee/audit/src/sink.ts',
   'ee/audit/src/index.ts',
 ]);

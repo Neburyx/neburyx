@@ -8,7 +8,6 @@ import { folderOf, reply } from './fixtures.js';
 import { recordingRunStore, startRig } from './rig.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 /** The same source with no `synthetic` flag, with it false and with it true: the preview must give the same answer under each. */
 const FLAGS = [['no flag', undefined], ['synthetic: false', false], ['synthetic: true', true]] as const;

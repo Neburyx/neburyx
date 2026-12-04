@@ -8,7 +8,7 @@ export { buildOpenApiDocument } from './openapi.js';
 export type { OpenApiDocument } from './openapi.js';
 export { EXTENSION_STREAM_MEDIA_TYPE, EXTENSION_STREAM_RESERVED_EVENTS, ExtensionRefusal, SENSITIVE_TITLE_KEY, extensionRefusalSchema, parseExtensionRefusal } from './extension.js';
 export type { ExtensionRefusalFields } from './extension.js';
-export type { ConfigureContext, ConfigureSourceBudgets, ConfigureOutcome, ConfigureWarning, ExtensionLogger, AskRun, AskRunner, AskRunInput, AskRunScope, ExtensionRequest, TypeDescriptions, ExtensionRoute, ExtensionRouteMethod, ExtensionRouteStream, ExtensionRouteGroup, ExtensionRoutePermission, ProfileExtension, RecordJob, RecordQueue } from './extension.js';
+export type { ConfigureContext, ConfigureSourceBudgets, ConfigureOutcome, ConfigureWarning, ExtensionLogger, AskRun, AskRunner, AskRunInput, AskRunScope, ExtensionRequest, TypeDescriptions, ExtensionRoute, ExtensionRouteMethod, ExtensionRouteStream, ExtensionRouteGroup, ExtensionRoutePermission, ProfileExtension, MountedStores, RecordJob, RecordQueue, StoreContext } from './extension.js';
 export { AI_CACHE_TTLS, AI_DEFAULTS, AI_EFFORTS, AI_LIMITS, AI_PROVIDERS, SUMMARY_DEFAULTS, aiSettingsSchema, aiStatusResponseSchema } from './ai.js';
 export type { AiCacheTtl, AiEffort, AiSettings, AiStatusResponse } from './ai.js';
 export { ASSISTANT_TURN_OUTCOMES, assistantTurnAuditDetailSchema, AUDIT_RESULTS, CASE_SUMMARY_OUTCOMES, SYSTEM_ACTOR_ID, aiAuditDetailSchema, caseSummaryAuditDetailSchema, notesAuditDetailSchema, askRunAuditDetailSchema, auditDetailSchema, isTokenCount, parseAiAuditDetail, parseAuditDetail, tokenCount } from './audit.js';

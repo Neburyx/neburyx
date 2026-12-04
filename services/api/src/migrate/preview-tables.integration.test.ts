@@ -9,6 +9,7 @@ import { buildSummaryInstructions, createAuditedModelCall, createCaseSummarizer,
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
 import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+import { createAuditSink } from '@neburyx/ee-audit';
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const PREVIEW_MIGRATIONS = fileURLToPath(new URL('../../../../ee/migrations', import.meta.url));
@@ -285,8 +286,8 @@ describe('the summary_runs and summary_run_calls tables of the preview', () => {
     const database = await migratedWithPreview();
     const context = contextOf(database);
     const extension = createEnterpriseExtension();
-    const mounted = extension.createAuditSink?.({ ...context, onConnectionError: () => undefined });
-    if (mounted === undefined) throw new Error('no audit sink');
+    const mounted = createAuditSink({ ...context, onConnectionError: () => undefined });
+    extension.attachAudit?.(mounted.sink);
     const store = createPgSummaryRunStore(context);
     try {
       const provider: ModelProvider = { complete: async (request) => ({ status: 'ok', text: JSON.stringify({ sentences: [{ text: 'A fixed sentence.', cites: ['n1'] }] }), usage: { kind: 'known', inputTokens: 5, outputTokens: 2 }, model: 'm', prompt: promptRecordOf(request) }) };

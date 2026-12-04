@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { accessSync, constants, existsSync, statSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AuditSinkContext, ConfigureSourceBudgets, MountedAuditSink, ProfileExtension, RecordJob } from '@neburyx/contracts';
+import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, ProfileExtension, RecordJob } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import type { AuditQueue } from './audit/queue.js';
@@ -306,7 +306,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
   let app: FastifyInstance | undefined;
   let pingSchedule: PingSchedule | undefined;
   let firstContact: FirstContact | undefined;
-  let mountedAudit: MountedAuditSink | undefined;
+  let openedStores: MountedStores | undefined;
   let auditStore: AuditStore | undefined;
   let auditQueue: AuditQueue | undefined;
   let copyQueue: AuditQueue | undefined;
@@ -361,8 +361,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     } catch (error) {
       throw new StartupStop(`the audit store cannot take a write${error instanceof StoreProbeError ? ` (${error.cause_})` : ''}: the database must hold the audit_events table (run neburyx migrate) and the application login must be allowed to insert into it`);
     }
-    // the extension's own stores are made with the same login; it writes no event of its own through this sink
-    mountedAudit = extension?.createAuditSink?.(auditContext);
+    // the extension's own stores are made with the same login; it builds no audit sink, and its events go through the queue and the durable writer below
+    openedStores = extension?.openStores?.(auditContext);
     const audit = wireAudit({ sinkNames: config.auditSinks, store: auditStore, settings: auditSettingsOf(config), logger: io.logger });
     auditQueue = audit.queue;
     extension?.attachAudit?.(audit.queue.sink);
@@ -448,7 +448,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       closeSources: async () => {
         await gate.close();
         await stopQueues([auditQueue, copyQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
-        await mountedAudit?.close();
+        await openedStores?.close();
         await auditStore?.close(AUDIT_STOP_LIMIT_MS);
       },
     });
@@ -505,7 +505,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       await jobs?.stop();
       await sourceGate?.close();
       await stopQueues([auditQueue, copyQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
-      await mountedAudit?.close();
+      await openedStores?.close();
       await auditStore?.close(AUDIT_STOP_LIMIT_MS);
       await store?.close();
     }

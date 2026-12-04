@@ -11,6 +11,7 @@ import { uuidv7 } from '../identity/uuid.js';
 import { clearRegisteredExtension, type ExtensionLoader } from './extension.js';
 import { fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+import { createAuditSink } from '@neburyx/ee-audit';
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const PREVIEW_MIGRATIONS = fileURLToPath(new URL('../../../../ee/migrations', import.meta.url));
@@ -46,13 +47,13 @@ async function migrated(): Promise<TestDatabase> {
   return database;
 }
 
-/** The extension's own mounted sink over the application's login, and a fixture provider behind the audited call, as a start of the preview puts them together. */
+/** The audit sink over the application's login, attached to the extension,, and a fixture provider behind the audited call, as a start of the preview puts them together. */
 async function audited(database: TestDatabase, reply: FixtureReply) {
   const extension = createEnterpriseExtension();
   expect(extension.auditSink()).toBeUndefined();
-  const mounted = extension.createAuditSink?.({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 500, statementTimeoutMs: QUERY_TIMEOUT_MS, queryTimeoutMs: QUERY_TIMEOUT_MS, newId: uuidv7, onConnectionError: () => undefined });
-  if (mounted === undefined) throw new Error('the extension supplies no audit sink');
+  const mounted = createAuditSink({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 500, statementTimeoutMs: QUERY_TIMEOUT_MS, queryTimeoutMs: QUERY_TIMEOUT_MS, newId: uuidv7, onConnectionError: () => undefined });
   mountedSinks.push(mounted);
+  extension.attachAudit?.(mounted.sink);
   const sink = extension.auditSink();
   if (sink === undefined) throw new Error('the extension holds no audit sink');
   const provider = createFixtureProvider({ replies: { [replyKey('test.prompt', 1)]: reply } });

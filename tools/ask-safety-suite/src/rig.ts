@@ -5,7 +5,7 @@ import type { MappingModel } from '../../../services/api/src/mapping/model.js';
 import type { TemplateProbe } from '../../../services/api/src/graph/template-probes.js';
 import { DEFINITION, OTHER_IDENTITY, patternApp, type PatternApp } from '../../../services/api/src/testing/saved-pattern-rig.js';
 import { startSearchApp, type SearchApp } from '../../../services/api/src/testing/search-app.js';
-import { modelEvents } from './mock-audit.js';
+import { attachModelAudit, modelEvents } from './mock-audit.js';
 import type { ModelStub } from './stub.js';
 
 /** The part of the enterprise extension the rig uses; a test file builds the real one, so this package's rig imports no enterprise package. */
@@ -65,7 +65,8 @@ export async function startRig(options: RigOptions): Promise<Rig> {
   const env = { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: options.folder, NEBURYX_ASK_MAX_RETRIES: '0', NEBURYX_ASK_TIMEOUT_MS: '5000', ...options.env };
   const configured = await extension.configure?.({ preview: true }, env, { sourceIds: options.sourceIds ?? [SOURCE_ID] });
   if (configured?.ok !== true) throw new Error(`the extension was not configured: ${JSON.stringify(configured)}`);
-  extension.createAuditSink?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
+  extension.openStores?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
+  attachModelAudit(extension);
   const appEvents: AuditEvent[] = [];
   const rig = await startSearchApp({
     ...(options.mapping === undefined ? {} : { mapping: options.mapping }),
@@ -123,7 +124,8 @@ export async function startPatternRig(options: { readonly extension: AskExtensio
   const env = { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: options.folder, NEBURYX_ASK_MAX_RETRIES: '0', NEBURYX_ASK_TIMEOUT_MS: '5000', ...options.env };
   const configured = await extension.configure?.({ preview: true }, env, { sourceIds: [SOURCE_ID] });
   if (configured?.ok !== true) throw new Error(`the extension was not configured: ${JSON.stringify(configured)}`);
-  extension.createAuditSink?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
+  extension.openStores?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
+  attachModelAudit(extension);
   const logs: string[] = [];
   const answerOf = options.answer ?? (() => Promise.resolve({ status: 'rows' as const, rows: [] }));
   const context = await patternApp({ answer: answerOf, extension, logLines: logs, ...(options.probes === undefined ? {} : { probes: options.probes }) });

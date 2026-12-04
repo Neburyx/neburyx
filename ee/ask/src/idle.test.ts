@@ -14,7 +14,6 @@ import { makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
 const sink: AuditSink = { record: async () => undefined };
 const providerCalls = vi.hoisted(() => ({ made: 0 }));
 
-vi.mock('@neburyx/ee-audit', () => ({ createAuditSink: () => ({ sink, close: async () => undefined }) }));
 vi.mock('@neburyx/ee-ai-runtime', async (importOriginal) => {
   const original = await importOriginal<typeof import('@neburyx/ee-ai-runtime')>();
   return { ...original, createTextModel: (...args: Parameters<typeof original.createTextModel>) => (providerCalls.made++, original.createTextModel(...args)) };
@@ -101,7 +100,8 @@ describe('the AI code before and after it is asked to start', () => {
   it('opens both run stores and starts the removal of old summary records when both features are on', async () => {
     const { extension, pools } = counted();
     await extension.configure?.({ preview: true }, ENV, CONTEXT);
-    const mounted = extension.createAuditSink?.(SINK_CONTEXT);
+    const mounted = extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.(sink);
     expect(pools).toEqual({ ask: 1, summary: 1, assistant: 1 });
     expect(vi.getTimerCount()).toBe(1);
     await mounted?.close();
@@ -112,7 +112,8 @@ describe('the AI code before and after it is asked to start', () => {
     const { extension, pools } = counted({ ask: false });
     const outcome = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key' }, CONTEXT);
     expect(outcome?.ok).toBe(true);
-    extension.createAuditSink?.(SINK_CONTEXT);
+    extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.(sink);
     expect(pools).toEqual({ ask: 0, summary: 1, assistant: 1 });
     expect(vi.getTimerCount()).toBe(1);
     expect(extension.askFolder()).toBeUndefined();
@@ -124,7 +125,8 @@ describe('the AI code before and after it is asked to start', () => {
   it('opens no summary pool and starts no timer with the summary off, and Ask works as before', async () => {
     const { extension, pools } = counted({ summary: false, assistant: false });
     expect((await extension.configure?.({ preview: true }, ENV, CONTEXT))?.ok).toBe(true);
-    extension.createAuditSink?.(SINK_CONTEXT);
+    extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.(sink);
     expect(pools).toEqual({ ask: 1, summary: 0, assistant: 0 });
     expect(vi.getTimerCount()).toBe(0);
     expect(extension.askClassifier()).toBeDefined();
@@ -135,7 +137,8 @@ describe('the AI code before and after it is asked to start', () => {
   it('takes the features the application decided from the context of configure, over the ones it was created with', async () => {
     const { extension, pools } = counted();
     expect((await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key' }, { ...CONTEXT, features: { ask: false, summary: true, assistant: true } }))?.ok).toBe(true);
-    extension.createAuditSink?.(SINK_CONTEXT);
+    extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.(sink);
     expect(pools).toEqual({ ask: 0, summary: 1, assistant: 1 });
     expect(extension.askFolder()).toBeUndefined();
   });
@@ -143,7 +146,8 @@ describe('the AI code before and after it is asked to start', () => {
   it('needs no provider setting and opens nothing with all three features off', async () => {
     const { extension, pools } = counted({ ask: false, summary: false, assistant: false });
     expect((await extension.configure?.({ preview: true }, {}, CONTEXT))?.ok).toBe(true);
-    extension.createAuditSink?.(SINK_CONTEXT);
+    extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.(sink);
     expect(pools).toEqual({ ask: 0, summary: 0, assistant: 0 });
     expect(vi.getTimerCount()).toBe(0);
     expect(providerCalls.made).toBe(0);
@@ -176,14 +180,16 @@ describe('a route of a feature that is switched off', () => {
     const { extension } = counted();
     expect(extension.aiAvailability?.()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false } });
     await extension.configure?.({ preview: true }, ENV, CONTEXT);
-    extension.createAuditSink?.(SINK_CONTEXT);
+    extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.(sink);
     expect(extension.aiAvailability?.()).toEqual({ ask: { available: true }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } });
   });
 
   it('says the model of the assistant: its own setting when given, which differs from the model of Ask, and no model while unavailable', async () => {
     const { extension } = counted();
     await extension.configure?.({ preview: true }, { ...ENV, NEBURYX_ASK_CLASSIFICATION_MODEL: 'ask-model', NEBURYX_ASSISTANT_MODEL: 'assistant-model' }, CONTEXT);
-    extension.createAuditSink?.(SINK_CONTEXT);
+    extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.(sink);
     const status = extension.aiAvailability?.();
     expect(status?.assistant).toEqual({ available: true, messageWords: 1000, model: 'assistant-model' });
     expect(JSON.stringify(status)).not.toContain('not-a-real-key');
@@ -199,7 +205,8 @@ describe('a route of a feature that is switched off', () => {
       writeFileSync(path, 'ab'.repeat(32), { mode: 0o600 });
       const { extension } = counted();
       await extension.configure?.({ preview: true }, { ...ENV, NEBURYX_SUMMARY_TOKEN_KEY_FILE: path }, CONTEXT);
-      extension.createAuditSink?.(SINK_CONTEXT);
+      extension.openStores?.(SINK_CONTEXT);
+      extension.attachAudit?.(sink);
       expect(extension.aiAvailability?.()).toEqual({ ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } });
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -248,7 +255,8 @@ describe('a route of a feature that is switched off', () => {
   it('says a feature that is off is not available whatever else is in place', async () => {
     const { extension } = counted({ ask: false });
     await extension.configure?.({ preview: true }, ENV, CONTEXT);
-    extension.createAuditSink?.(SINK_CONTEXT);
+    extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.(sink);
     expect(extension.aiAvailability?.().ask).toEqual({ available: false });
   });
 

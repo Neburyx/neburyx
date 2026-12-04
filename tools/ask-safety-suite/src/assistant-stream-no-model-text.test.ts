@@ -4,7 +4,6 @@ import { startAssistantRig, type AssistantRig } from './assistant-rig.js';
 import { expectNoValue } from './checks.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 const MODEL_TEXT = 'SENTINEL-model';
 const ROUTE = JSON.stringify({ route: 'ask', intent: 'widgetById', entities: { id: 'W-1' } });

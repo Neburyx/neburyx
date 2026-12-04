@@ -23,7 +23,6 @@ import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { baseSource } from '../testing/mapping.js';
 import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 
-vi.mock('@neburyx/ee-audit', () => ({ createAuditSink: () => ({ sink: { record: () => Promise.resolve() }, close: async () => undefined }) }));
 
 const webRoot = makeWebRoot();
 const exportDirectory = makeExportDirectory();

@@ -15,7 +15,6 @@ import { FILE_QUERY, folderOf, handFolder, reply } from './fixtures.js';
 import { recordingRunStore, startRig, type Rig } from './rig.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 const webRoot = makeWebRoot();
 const exportDirectory = makeExportDirectory();

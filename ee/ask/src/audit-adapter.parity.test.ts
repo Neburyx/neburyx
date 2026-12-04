@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createProductAuditAdapter, isAuditUnavailable, type AuditedCallContext, type ProductAuditScope } from '@neburyx/ee-ai-runtime';
 import { createAuditSink, type AuditPool } from '@neburyx/ee-audit';
-import type { AuditSinkContext } from '@neburyx/contracts';
+import type { StoreContext } from '@neburyx/contracts';
 import { createAuditedModelCall as createLibraryCall, promptRecordOf as libraryPromptRecordOf, type ModelAnswer as LibraryAnswer, type TextModel } from '@neburyx-kit/llm-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,7 +17,7 @@ const SCOPE = { actorRole: CONTEXT.actorRole, sourceId: 'source-1', investigatio
 function recordingStore(failure?: Error) {
   const inserts: (readonly unknown[])[] = [];
   const pool: AuditPool = { query: (_text, values) => (failure === undefined ? (inserts.push(values), Promise.resolve()) : Promise.reject(failure)), end: () => Promise.resolve(), on: () => undefined };
-  const context: AuditSinkContext = { databaseUrl: 'postgres://app.example.test/neburyx', poolSize: 1, connectionTimeoutMs: 1, statementTimeoutMs: 1, queryTimeoutMs: 1, newId: () => NEW_ID, onConnectionError: () => undefined };
+  const context: StoreContext = { databaseUrl: 'postgres://app.example.test/neburyx', poolSize: 1, connectionTimeoutMs: 1, statementTimeoutMs: 1, queryTimeoutMs: 1, newId: () => NEW_ID, onConnectionError: () => undefined };
   return { inserts, mounted: createAuditSink(context, { createPool: () => pool }) };
 }
 

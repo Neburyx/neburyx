@@ -13,7 +13,6 @@ const ROUTE = JSON.stringify({ route: 'ask', intent: 'widgetById', entities: { i
 const tool = (name: string, values: Record<string, unknown>): string => JSON.stringify({ tool: name, values });
 const DONE = '{"done":true}';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 let stub: ModelStub;
 /** The reads the source sees for the first read of a turn alone (the model says it is done after it): the lookup of the value the router wrote, and the read. */

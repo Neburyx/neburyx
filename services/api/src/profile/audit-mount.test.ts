@@ -2,7 +2,7 @@ import { createServer } from 'node:net';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AuditEvent, AuditSinkContext, MountedAuditSink } from '@neburyx/contracts';
+import type { AuditEvent, MountedStores, StoreContext } from '@neburyx/contracts';
 import pino from 'pino';
 import { stringify } from 'yaml';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -33,11 +33,11 @@ const EVENT: AuditEvent = { actorId: 'a', actorRole: 'viewer', action: 'graph.ex
 
 function rig() {
   const recorded: AuditEvent[] = [];
-  const contexts: AuditSinkContext[] = [];
+  const contexts: StoreContext[] = [];
   const closed: string[] = [];
   const seams: Seams[] = [];
   const store = createMemoryAuditStore();
-  const mounted: MountedAuditSink = { sink: { record: () => Promise.resolve() }, close: () => (closed.push('sink'), Promise.resolve()) };
+  const mounted: MountedStores = { close: () => (closed.push('sink'), Promise.resolve()) };
   const io: StartIo = {
     stderr: { write: () => true },
     logger: pino({ level: 'silent' }),
@@ -48,12 +48,12 @@ function rig() {
     openSourceGate: (options: SourceGateOptions) => (seams.push(options.seams), createSourceGate(options)),
     tasks: [],
     portOverride: 0,
-    extensionLoader: { load: async () => ({ name: 'fake', routeGroups: [], createAuditSink: (context) => (contexts.push(context), mounted) }) },
+    extensionLoader: { load: async () => ({ name: 'fake', routeGroups: [], openStores: (context) => (contexts.push(context), mounted) }) },
   };
   return { io, recorded: store.events, store, contexts, closed, seams };
 }
 
-describe('the audit sink of the preview in a start', () => {
+describe('the stores of the preview in a start', () => {
   it('is given the stream factory of the application\'s address cache', async () => {
     const { io, contexts } = rig();
     const result = await start({ DATABASE_URL, DATABASE_MIGRATION_URL: 'postgres://owner@db.example.test:5432/neburyx', NEBURYX_CONFIG: previewFile, NEBURYX_PROFILE: 'enterprise' }, io);
@@ -63,7 +63,7 @@ describe('the audit sink of the preview in a start', () => {
     await result.app.close();
   });
 
-  it('is built once from the application\'s own login and the limits of its pool, and is the audit of the seams, when the switch is on', async () => {
+  it('is opened once from the application\'s own login and the limits of its pool, while the audit of the seams stays the application\'s own, when the switch is on', async () => {
     const { io, contexts, recorded, seams } = rig();
     const result = await start({ DATABASE_URL, DATABASE_MIGRATION_URL: 'postgres://owner@db.example.test:5432/neburyx', NEBURYX_CONFIG: previewFile, NEBURYX_PROFILE: 'enterprise' }, io);
     expect(result.exitCode).toBe(0);
@@ -91,7 +91,7 @@ describe('the audit sink of the preview in a start', () => {
     await result.app.close();
   });
 
-  it('is not built when the switch is off, and the audit of the seams still goes to the built-in store', async () => {
+  it('is not opened when the switch is off, and the audit of the seams still goes to the built-in store', async () => {
     const { io, contexts, recorded, seams } = rig();
     const result = await start({ DATABASE_URL, NEBURYX_CONFIG: plainFile }, io);
     expect(result.exitCode).toBe(0);
@@ -111,7 +111,7 @@ describe('the audit sink of the preview in a start', () => {
     expect(closed).toEqual(['sink']);
   });
 
-  it('is closed when the start fails after it was built', async () => {
+  it('is closed when the start fails after it was opened', async () => {
     const { io, closed } = rig();
     const blocker = createServer();
     await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));

@@ -1,4 +1,4 @@
-import { assistantThreadResponseSchema, assistantThreadTurnWriteSchema, storedAnswerSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type AuditSinkContext, type StoredTurnText } from '@neburyx/contracts';
+import { assistantThreadResponseSchema, assistantThreadTurnWriteSchema, storedAnswerSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type StoreContext, type StoredTurnText } from '@neburyx/contracts';
 import pg from 'pg';
 import { READ_EPOCH } from './thread-epoch.js';
 import { randomUUID } from 'node:crypto';
@@ -151,7 +151,7 @@ const numberOf = (value: unknown): number => Number(value);
 const orNull = <T>(value: T | undefined): T | null => (value === undefined ? null : value);
 
 /** Keeps the threads through the application's own database login, on a pool of its own. The write is one transaction that serializes against the closing of the investigation. */
-export function createPgAssistantThreadStore(context: AuditSinkContext, deps: Deps = defaultDeps): AssistantThreadStore {
+export function createPgAssistantThreadStore(context: StoreContext, deps: Deps = defaultDeps): AssistantThreadStore {
   const pool = deps.createPool({
     connectionString: context.databaseUrl,
     max: THREAD_POOL_SIZE,

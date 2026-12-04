@@ -10,7 +10,6 @@ import { makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
 const events: AuditEvent[] = [];
 const sink: AuditSink = { record: (event) => (events.push(event), Promise.resolve()) };
 
-vi.mock('@neburyx/ee-audit', () => ({ createAuditSink: () => ({ sink, close: async () => undefined }) }));
 
 vi.mock('./questions/pg-run-store.js', () => ({ createPgRunStore: () => ({ record: async () => undefined, close: async () => undefined }) }));
 
@@ -57,7 +56,8 @@ describe('the model of the extension', () => {
   it('is the audited provider: one call reaches the stub with the key from the environment given at start-up, and one event is recorded', async () => {
     const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl, summaryRunStore: () => createMemorySummaryRunStore(), assistantRunStore: () => createMemoryAssistantRunStore() });
     expect((await extension.configure?.(SETTINGS, askEnv('key-from-the-start-environment'), CONTEXT))?.ok).toBe(true);
-    extension.createAuditSink?.(SINK_CONTEXT);
+    extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.(sink);
     const model = extension.model();
     expect(model).toBeDefined();
     const answer = await model?.call({ promptId: 'test.prompt', version: 1, instructions: 'Summarise the view.', values: 'a synthetic view' }, { actorId: '01939999-0000-7000-8000-0000000000aa', actorRole: 'investigator', traceId: 'tr-1', action: 'test.call' }, new AbortController().signal);
@@ -76,7 +76,8 @@ describe('the classifier of the extension', () => {
     expect(extension.askClassifier()).toBeUndefined();
     expect((await extension.configure?.(SETTINGS, askEnv('key-for-the-classifier'), CONTEXT))?.ok).toBe(true);
     expect(extension.askClassifier()).toBeUndefined();
-    extension.createAuditSink?.(SINK_CONTEXT);
+    extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.(sink);
     const classifier = extension.askClassifier();
     expect(classifier?.availability()).toEqual({ available: true });
     events.length = 0;
@@ -114,7 +115,8 @@ describe('the failure line of the extension', () => {
       const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl, summaryRunStore: () => createMemorySummaryRunStore(), assistantRunStore: () => createMemoryAssistantRunStore() });
       extension.attachLogger?.(logger ?? { warn: (fields, message) => void logged.push({ fields, message }) });
       await extension.configure?.(SETTINGS, askEnv('SENTINEL-KEY', { NEBURYX_ASK_MAX_RETRIES: '0' }), CONTEXT);
-      extension.createAuditSink?.(SINK_CONTEXT);
+      extension.openStores?.(SINK_CONTEXT);
+      extension.attachAudit?.(sink);
       const answer = await extension.model()?.call(request, context, new AbortController().signal);
       return { logged, written, answer };
     } finally {
@@ -156,7 +158,8 @@ describe('the failure line of the extension', () => {
     try {
       const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl, summaryRunStore: () => createMemorySummaryRunStore(), assistantRunStore: () => createMemoryAssistantRunStore() });
       await extension.configure?.(SETTINGS, askEnv('SENTINEL-KEY', { NEBURYX_ASK_MAX_RETRIES: '0' }), CONTEXT);
-      extension.createAuditSink?.(SINK_CONTEXT);
+      extension.openStores?.(SINK_CONTEXT);
+      extension.attachAudit?.(sink);
       const answer = await extension.model()?.call({ promptId: 'test.prompt', version: 1, values: 'a view' }, context, new AbortController().signal);
       expect(answer).toMatchObject({ status: 'failed', code: 'truncated', usage: { kind: 'known', inputTokens: 12, outputTokens: 256 } });
       expect(events).toHaveLength(1);
@@ -173,7 +176,8 @@ describe('the failure line of the extension', () => {
     try {
       const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl, summaryRunStore: () => createMemorySummaryRunStore(), assistantRunStore: () => createMemoryAssistantRunStore() });
       await extension.configure?.(SETTINGS, askEnv('SENTINEL-KEY'), CONTEXT);
-      extension.createAuditSink?.(SINK_CONTEXT);
+      extension.openStores?.(SINK_CONTEXT);
+      extension.attachAudit?.(sink);
       await extension.model()?.call({ promptId: 'test.prompt', version: 1, values: 'a view' }, context, new AbortController().signal);
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ result: 'success', detail: { ai: { tokensIn: 12, tokensOut: 5, cacheReadTokens: 300, cacheWriteTokens: 40 } } });
@@ -197,7 +201,8 @@ describe('the failure line of the extension', () => {
     try {
       const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl, summaryRunStore: () => createMemorySummaryRunStore(), assistantRunStore: () => createMemoryAssistantRunStore() });
       await extension.configure?.(SETTINGS, askEnv('SENTINEL-KEY', { NEBURYX_ASK_MAX_RETRIES: '0' }), CONTEXT);
-      extension.createAuditSink?.(SINK_CONTEXT);
+      extension.openStores?.(SINK_CONTEXT);
+      extension.attachAudit?.(sink);
       const answer = await extension.model()?.call({ promptId: 'test.prompt', version: 1, values: 'x' }, context, new AbortController().signal);
       expect(answer).toMatchObject({ status: 'failed', code: 'provider-error' });
       expect(written).toEqual([]);

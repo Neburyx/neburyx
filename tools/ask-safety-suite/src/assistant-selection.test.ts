@@ -10,7 +10,6 @@ const widgetNode = { $type: 'node', elementId: '4:s:W-1', labels: ['Widget'], pr
 const naming = (element: string): string => JSON.stringify({ route: 'ask', intent: 'widgetById', entities: {}, elements: { id: element } });
 const clarifying = (...candidates: string[]): string => JSON.stringify({ route: 'clarify', intent: 'widgetById', role: 'id', entities: {}, candidates });
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 let stub: ModelStub;
 beforeAll(async () => {

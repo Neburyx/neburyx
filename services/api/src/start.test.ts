@@ -481,7 +481,7 @@ describe('the enterprise extension at start', () => {
         const extension: ProfileExtension = {
           ...extensionWith(route()),
           configure: async (_settings, _env, context) => (calls.push('configure'), configured.push({ ...(context.features === undefined ? {} : { features: context.features }) }), { ok: true }),
-          createAuditSink: () => (calls.push('sink'), mounted),
+          openStores: () => (calls.push('sink'), mounted),
           ...extra,
         };
         const base = io({ portOverride: 0, extensionLoader: { load: async () => (calls.push('load'), extension) } });
@@ -537,7 +537,7 @@ describe('the enterprise extension at start', () => {
         const store = createMemoryAuditStore();
         const mounted = { sink: { record: async () => undefined }, close: async () => undefined };
         const probe: ExtensionRoute = { method: 'GET', url: '/v1/probe-audit', permission: 'principal', responseSchema: z.unknown(), handler: async (request) => (await request.audit.record({ actorId: request.principalId, actorRole: request.principalRole, action: 'probe.event', result: 'success', traceId: request.traceId }), 'ok') };
-        const rig = withCalls({ ...extensionWith(probe), createAuditSink: () => mounted });
+        const rig = withCalls({ ...extensionWith(probe), openStores: () => mounted });
         const result = await start(KEY_ONLY, { ...rig.io, openAuditStore: () => store });
         expect(result.exitCode).toBe(0);
         if (result.exitCode !== 0) return;
@@ -581,7 +581,7 @@ describe('the enterprise extension at start', () => {
         });
         const written: string[] = [];
         const rig = withCalls({
-          createAuditSink: () => mounted,
+          openStores: () => mounted,
           attachAudit: (sink) => {
             handed = sink;
           },
@@ -593,7 +593,6 @@ describe('the enterprise extension at start', () => {
         expect(result.exitCode).toBe(0);
         if (result.exitCode !== 0) return;
         expect(handed).toBeDefined();
-        expect(handed).not.toBe(mounted.sink);
         queue?.enqueue({ ids: { runId: 'r-1' }, write: async () => (await held, void written.push('r-1')) });
         expect(written).toEqual([]);
         expect((await result.app.inject({ url: '/readyz' })).json().audit).toMatchObject({ queued: 1 });
@@ -660,7 +659,7 @@ describe('the enterprise extension at start', () => {
         try {
           let queue: { enqueue(job: { ids: Record<string, string>; write(): Promise<void> }): void } | undefined;
           const mounted = { sink: { record: async () => undefined }, close: async () => undefined };
-          const rig = withCalls({ createAuditSink: () => mounted, attachRecordQueue: (attached) => void (queue = attached) });
+          const rig = withCalls({ openStores: () => mounted, attachRecordQueue: (attached) => void (queue = attached) });
           const result = await start({ ...KEY_ONLY, NEBURYX_AUDIT_SINKS: 'postgres,stdout', NEBURYX_AUDIT_RETRY_LIMIT: '0' }, rig.io);
           expect(result.exitCode).toBe(0);
           if (result.exitCode !== 0) return;
@@ -678,7 +677,7 @@ describe('the enterprise extension at start', () => {
         const seen: { statementTimeoutMs: number; queryTimeoutMs: number }[] = [];
         const mounted = { sink: { record: async () => undefined }, close: async () => undefined };
         const rig = withCalls({
-          createAuditSink: (context) => (seen.push({ statementTimeoutMs: context.statementTimeoutMs, queryTimeoutMs: context.queryTimeoutMs }), mounted),
+          openStores: (context) => (seen.push({ statementTimeoutMs: context.statementTimeoutMs, queryTimeoutMs: context.queryTimeoutMs }), mounted),
         });
         const result = await start({ ...KEY_ONLY, NEBURYX_AUDIT_WRITE_TIMEOUT_MS: '250' }, rig.io);
         expect(result.exitCode).toBe(0);
@@ -758,7 +757,7 @@ describe('the enterprise extension at start', () => {
       writeFileSync(previewOff, stringify({ sources: [], ai: { preview: false } }));
       for (const config of [withoutAi, previewOff]) {
         const calls: string[] = [];
-        const extension: ProfileExtension = { ...extensionWith(route()), configure: async () => (calls.push('configure'), { ok: true }), createAuditSink: () => (calls.push('sink'), { sink: { record: async () => undefined }, close: async () => undefined }) };
+        const extension: ProfileExtension = { ...extensionWith(route()), configure: async () => (calls.push('configure'), { ok: true }), openStores: () => (calls.push('sink'), { close: async () => undefined }) };
         const base = io({ portOverride: 0, extensionLoader: { load: async () => (calls.push('load'), extension) } });
         const result = await start({ ...DATABASE_ENV, NEBURYX_CONFIG: config }, base.io);
         expect(result.exitCode).toBe(0);

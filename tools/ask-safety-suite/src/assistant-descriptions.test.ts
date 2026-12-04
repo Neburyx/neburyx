@@ -7,7 +7,6 @@ import { expectNoValue, expectOnlyRegisteredReads } from './checks.js';
 import { HOSTILE_VALUES } from './hostile.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 const OPERATOR_TEXT = 'A widget is a small unit that holds up to 12 parts.';
 const WIDGET_KEY = JSON.stringify(['node', 'demo', 'widget', 'W-1']);

@@ -12,7 +12,6 @@ const ANSWER = JSON.stringify({ sentences: [{ text: 'The second read found match
 const SKIPPED_ANSWER = JSON.stringify({ sentences: [{ text: 'The read of widgetById was made.', cites: ['s1'] }] });
 const MESSAGE = 'Show W-1 and the widgets that share a gadget with it';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 let stub: ModelStub;
 beforeAll(async () => {

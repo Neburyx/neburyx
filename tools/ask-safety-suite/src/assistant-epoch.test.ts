@@ -4,7 +4,6 @@ import { removeAskFolders } from '../../../services/api/src/testing/ask-folder.j
 import { startAssistantRig } from './assistant-rig.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 const REFUSE = JSON.stringify({ route: 'refuse', cause: 'verdict' });
 let stub: ModelStub;

@@ -21,7 +21,6 @@ afterAll(() => {
   removeAskFolders();
 });
 
-vi.mock('@neburyx/ee-audit', () => ({ createAuditSink: () => ({ sink: { record: async () => undefined }, close: async () => undefined }) }));
 vi.mock('../../../ee/ask/src/questions/pg-run-store.js', () => ({ createPgRunStore: () => ({ record: async () => undefined, close: async () => undefined }) }));
 
 const { createEnterpriseExtension, createInlineCheckRunner } = await import('../../../ee/ask/src/index.js');
@@ -82,7 +81,8 @@ describe('a replacement typology file, through the real extension, its own summa
   async function summarizeThrough(env: Record<string, string>, stub: ModelStub) {
     const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: stub.baseUrl, summaryRunStore: () => createMemorySummaryRunStore() });
     expect(await extension.configure?.({ preview: true }, env, { sourceIds: ['demo'] })).toEqual({ ok: true });
-    extension.createAuditSink?.(SINK_CONTEXT);
+    extension.openStores?.(SINK_CONTEXT);
+    extension.attachAudit?.({ record: async () => undefined });
     const summarizer = defined(extension.caseSummarizer?.(), 'the summarizer of the extension');
     stub.requests.length = 0;
     const reply = replyOf(GOOD, { text: 'Listed.', cites: [] }, { text: 'This is evidence of fraud.', cites: ['n1'] }, { text: 'There are 987654 records.', cites: ['n1'] }, { text: 'Mira Holt is connected.', cites: ['n1'] });

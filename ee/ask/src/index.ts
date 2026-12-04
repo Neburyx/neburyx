@@ -1,8 +1,7 @@
 import { fileURLToPath } from 'node:url';
-import { SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type AuditSinkContext, type ExtensionLogger, type MountedAuditSink, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
+import { SUMMARY_DEFAULTS, THREAD_READ_TURNS_DEFAULT, type AskClassifier, type ConfigureContext, type ConfigureOutcome, type ConfigureWarning, type AskFolder, type CaseSummarizer, type AuditSink, type StoreContext, type ExtensionLogger, type MountedStores, type ProfileExtension, type RecordQueue } from '@neburyx/contracts';
 import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
 import { createAuditedModelCall, createProductAuditAdapter, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, type AiFeatureSwitches, type AuditedModelCall, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
-import { createAuditSink } from '@neburyx/ee-audit';
 import { configureAsk, optionalFolderChoice, type AskConfiguration } from './configure.js';
 import { createAskClassifier } from './classify/classifier.js';
 import { createAskContinueRoute, createAskQuestionRoute } from './questions/question-routes.js';
@@ -106,11 +105,11 @@ export interface EnterpriseExtension extends ProfileExtension {
   /** Whether a summary can be drafted now: Ask is configured and the settings, with a size guard, are in. */
   readonly summaryAvailability: () => SummaryAvailability;
   readonly configuration: () => AskConfiguration | undefined;
-  /** The classifier of Ask, once the model is configured, the audit sink is mounted and the folder is loaded; undefined before. */
+  /** The classifier of Ask, once the model is configured, the audit sink is attached and the folder is loaded; undefined before. */
   readonly askClassifier: () => AskClassifier | undefined;
-  /** The audit sink the application mounted, or undefined before it was built; the audited model call records through it. */
+  /** The audit sink the application attached, or undefined before it was; the audited model call records through it. */
   readonly auditSink: () => AuditSink | undefined;
-  /** The model behind the audit: undefined until both the configuration and the mounted audit sink exist, so no route reaches the provider without the audit. */
+  /** The model behind the audit: undefined until both the configuration and the attached audit sink exist, so no route reaches the provider without the audit. */
   readonly model: () => AuditedModelCall | undefined;
 }
 
@@ -120,12 +119,12 @@ interface EnterpriseExtensionOptions {
   /** Only a test sets this: the clock of the summary's time limit and of its retention. */
   readonly now?: () => number;
   /** Only a test sets this, to a store that opens no connection; the record of the case summary otherwise uses a pool of its own. */
-  readonly summaryRunStore?: (context: AuditSinkContext) => SummaryRunStore;
+  readonly summaryRunStore?: (context: StoreContext) => SummaryRunStore;
   /** Only a test sets this: the store of the assistant turns' records. */
-  readonly assistantRunStore?: (context: AuditSinkContext) => AssistantRunStore;
+  readonly assistantRunStore?: (context: StoreContext) => AssistantRunStore;
   /** Only a test sets this: the store of the assistant's threads. */
-  readonly assistantThreadStore?: (context: AuditSinkContext) => AssistantThreadStore;
-  readonly assistantPendingStore?: (context: AuditSinkContext) => AssistantPendingStore;
+  readonly assistantThreadStore?: (context: StoreContext) => AssistantThreadStore;
+  readonly assistantPendingStore?: (context: StoreContext) => AssistantPendingStore;
   /** Only a test sets this: how often the removal of old records runs, in milliseconds. */
   readonly retentionIntervalMs?: number;
   /** Only a test sets this, to a folder that stands in for the summary files shipped with the product. */
@@ -133,7 +132,7 @@ interface EnterpriseExtensionOptions {
   /** Only a test sets this, to a folder that stands in for the assistant file shipped with the product. */
   readonly shippedAssistantDirectory?: string;
   /** Only a test sets this, to a store that opens no connection; the run store otherwise writes `ask_runs` on a pool of its own. */
-  readonly runStore?: (context: AuditSinkContext) => RunStore & { close(): Promise<void> };
+  readonly runStore?: (context: StoreContext) => RunStore & { close(): Promise<void> };
   /** Only a test sets this: the runner of the checks; it otherwise decides by the measured time of a check where it runs. */
   readonly checks?: CheckRunner;
   /** The features that are off; each is on unless named. Only a test sets this until the settings that turn a feature off exist. */
@@ -146,10 +145,9 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let configuration: AskConfiguration | undefined;
   let provider: ProviderConfiguration | undefined;
   let environment: Readonly<Record<string, string | undefined>> = {};
-  let mounted: MountedAuditSink | undefined;
   let queuedAudit: AuditSink | undefined;
   let recordQueue: RecordQueue | undefined;
-  const auditOf = (): AuditSink | undefined => queuedAudit ?? mounted?.sink;
+  const auditOf = (): AuditSink | undefined => queuedAudit;
   let logger: ExtensionLogger | undefined;
   let folder: AskFolder | undefined;
   /** The instructions of a summary for a source: the prompt and the typology of the operator's file or else of the source's own Ask folder. */
@@ -172,9 +170,10 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   /** The text model of the model runtime as the provider the audited call takes. */
   const textProviderOf = (given: Parameters<typeof createTextModel>[0]): ModelProvider => productProviderOf(createTextModel(given));
   const summaryModelOf = (): AuditedModelCall | undefined => {
-    if (provider === undefined || mounted === undefined || summarySettings === undefined) return undefined;
+    const sink = auditOf();
+    if (provider === undefined || sink === undefined || summarySettings === undefined) return undefined;
     const own = summaryProviderConfiguration(provider, summarySettings);
-    return createAuditedModelCall({ provider: textProviderOf({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }) }), configuration: own, sink: queuedAudit ?? mounted.sink });
+    return createAuditedModelCall({ provider: textProviderOf({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }) }), configuration: own, sink });
   };
   const caseSummarizer = (): CaseSummarizer | undefined =>
     !features.summary || summarySettings === undefined || instructions === undefined ? undefined : createCaseSummarizer({ settings: summarySettings, instructions, checks, onCheckRefused: (reason) => logger?.warn({ event: 'summary.check_refused', reason }, 'a check of a summary reply could not run'), model: summaryModelOf, audit: auditOf, tokenKeys: () => tokenKeys, runs: () => summaryRuns, availability: () => summaryAvailability({ askConfigured: provider !== undefined && instructions !== undefined, settings: summarySettings, tokenKeyConfigured: tokenKeys !== undefined }), ...(options.now === undefined ? {} : { now: options.now }) });
@@ -182,7 +181,10 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     const model = modelOf();
     return !features.ask || model === undefined || folder === undefined ? undefined : createAskClassifier({ model, folder: () => folder });
   };
-  const modelOf = (): AuditedModelCall | undefined => (configuration === undefined || mounted === undefined ? undefined : createAuditedModelCall({ provider: textProviderOf({ configuration, env: environment, baseUrl: options.modelBaseUrl, onFailure: reportFailure }), configuration, sink: queuedAudit ?? mounted.sink }));
+  const modelOf = (): AuditedModelCall | undefined => {
+    const sink = auditOf();
+    return configuration === undefined || sink === undefined ? undefined : createAuditedModelCall({ provider: textProviderOf({ configuration, env: environment, baseUrl: options.modelBaseUrl, onFailure: reportFailure }), configuration, sink });
+  };
   const assistantModelOf = (): AuditedModelCall | undefined => {
     const sink = auditOf();
     if (provider === undefined || sink === undefined || assistantSettings === undefined) return undefined;
@@ -324,9 +326,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     },
     model: modelOf,
     aiAvailability: () => ({ ask: { available: features.ask && askClassifier() !== undefined }, summary: { available: features.summary && caseSummarizer()?.availability().available === true }, assistant: assistantRouter() !== undefined && assistantSettings !== undefined ? { available: true, messageWords: assistantSettings.maxMessageWords, model: assistantSettings.model } : { available: false } }),
-    createAuditSink(context) {
-      const audit = createAuditSink(context);
-      mounted = audit;
+    openStores(context) {
       const store = features.ask ? (options.runStore ?? createPgRunStore)(context) : undefined;
       runs = store === undefined ? undefined : queuedRunStore(store, () => recordQueue);
       const summaryStore = features.summary ? (options.summaryRunStore ?? createPgSummaryRunStore)(context) : undefined;
@@ -361,9 +361,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       // one close ends every pool, and a failure to end one does not leave the others open
       let closing: Promise<void> | undefined;
       return {
-        sink: audit.sink,
         close: () =>
-          (closing ??= (retentionTimer === undefined ? undefined : clearInterval(retentionTimer), Promise.allSettled([audit.close(), store?.close(), summaryStore?.close(), assistantStore?.close(), assistantThreads?.close(), assistantPending?.close()]).then((results) => {
+          (closing ??= (retentionTimer === undefined ? undefined : clearInterval(retentionTimer), Promise.allSettled([store?.close(), summaryStore?.close(), assistantStore?.close(), assistantThreads?.close(), assistantPending?.close()]).then((results) => {
             const failed = results.find((result) => result.status === 'rejected');
             if (failed?.status === 'rejected') throw failed.reason;
           }))),

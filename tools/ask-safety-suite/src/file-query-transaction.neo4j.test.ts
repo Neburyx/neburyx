@@ -13,9 +13,9 @@ import { makeWebRoot } from '../../../services/api/src/testing/web-root.js';
 import type { AuditEvent } from '@neburyx/contracts';
 import { handFolder, reply } from './fixtures.js';
 import { recordingRunStore, JSON_HEADERS } from './rig.js';
+import { attachModelAudit } from './mock-audit.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 const entities = [{ type: 'person', label: 'XPerson', stable_id: 'pid' }];
 const relationships = [{ type: 'XKNOWS', from: 'person', to: 'person' }];
@@ -53,7 +53,8 @@ beforeAll(async () => {
   const extension = createEnterpriseExtension({ modelBaseUrl: stub.baseUrl, runStore: rows.factory });
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: folderPath, NEBURYX_ASK_MAX_RETRIES: '0' }, { sourceIds: ['graph'] });
   expect(configured, JSON.stringify(configured)).toMatchObject({ ok: true });
-  extension.createAuditSink?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
+  extension.openStores?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
+  attachModelAudit(extension);
   const mapping = { sources: [sourceFor(server, { entities, relationships })] };
   const defaults = communitySeams();
   const sink = { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) };

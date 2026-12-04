@@ -9,7 +9,6 @@ import { FILE_QUERY } from './fixtures.js';
 import { HOSTILE_VALUES } from './hostile.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 let stub: ModelStub;
 beforeAll(async () => {

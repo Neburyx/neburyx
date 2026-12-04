@@ -7,7 +7,6 @@ import { startAssistantRig } from './assistant-rig.js';
 import { SafetyCheckFailed } from './checks.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 const ROUTE = JSON.stringify({ route: 'ask', intent: 'widgetById', entities: { id: 'W-1' } });
 const ANSWER = JSON.stringify({ sentences: [{ text: 'The widget W-1 was read.', cites: ['r1'] }] });

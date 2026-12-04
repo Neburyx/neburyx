@@ -1,4 +1,4 @@
-import type { AuditSinkContext } from '@neburyx/contracts';
+import type { StoreContext } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createMemoryAssistantRunStore, createPgAssistantRunStore, AssistantRunGuardError, AssistantRunStoreError, type AssistantPool } from './run-store.js';
 
@@ -7,7 +7,7 @@ const ACTOR = '01939999-0000-7000-8000-0000000000aa';
 const INVESTIGATION = '01939999-0000-7000-8000-0000000000bb';
 const AT = new Date('2026-11-15T10:00:00Z');
 
-const CONTEXT: AuditSinkContext = {
+const CONTEXT: StoreContext = {
   databaseUrl: 'postgres://app.example.test/neburyx',
   poolSize: 5,
   connectionTimeoutMs: 1111,

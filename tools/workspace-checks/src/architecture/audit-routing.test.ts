@@ -39,10 +39,14 @@ describe('where an audit sink or a queue may be built', () => {
     expect(check([{ path: 'services/api/src/graph/route.ts', text: `const sink = ${name}(options);` }])).toMatchObject([{ rule: 'audit-routing', file: 'services/api/src/graph/route.ts', line: 1, specifier: name }]);
   });
 
-  it('does not report the audit module, the start-up module, the extension factory or the sink package, nor a test or the test support folder', () => {
-    for (const path of ['services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'services/api/src/audit/store-sink.ts', 'ee/ask/src/index.ts', 'ee/audit/src/sink.ts', 'services/api/src/graph/a.test.ts', 'services/api/src/testing/queued.ts']) {
+  it('does not report the audit module, the start-up module or the sink package, nor a test or the test support folder', () => {
+    for (const path of ['services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'services/api/src/audit/store-sink.ts', 'ee/audit/src/sink.ts', 'services/api/src/graph/a.test.ts', 'services/api/src/testing/queued.ts']) {
       expect(check([{ path, text: `const sink = createAuditQueue(options);${path.endsWith('wiring.ts') ? `\n${GOOD_WIRING}` : ''}${path.endsWith('start.ts') ? `\n${GOOD_START}` : ''}` }]), path).toEqual([]);
     }
+  });
+
+  it('reports a sink built in the extension, which opens its stores and builds no sink', () => {
+    expect(check([{ path: 'ee/ask/src/index.ts', text: 'const audit = createAuditSink(context);' }])).toMatchObject([{ rule: 'audit-routing', file: 'ee/ask/src/index.ts', specifier: 'createAuditSink' }]);
   });
 });
 
@@ -52,7 +56,7 @@ describe('a use of the sink the store mounted', () => {
   });
 
   it('does not report the wiring, the start-up module or the extension factory, nor a queue handle or an audit handle the application supplies', () => {
-    for (const path of ['services/api/src/audit/wiring.ts', 'services/api/src/start.ts', 'ee/ask/src/index.ts']) expect(check([{ path, text: `const sink = mounted.sink;${path.endsWith('wiring.ts') ? `\n${GOOD_WIRING}` : ''}${path.endsWith('start.ts') ? `\n${GOOD_START}` : ''}` }]), path).toEqual([]);
+    for (const path of ['services/api/src/audit/wiring.ts', 'services/api/src/start.ts']) expect(check([{ path, text: `const sink = mounted.sink;${path.endsWith('wiring.ts') ? `\n${GOOD_WIRING}` : ''}${path.endsWith('start.ts') ? `\n${GOOD_START}` : ''}` }]), path).toEqual([]);
     expect(check([{ path: 'services/api/src/audit/queue.ts', text: 'await entry.sink.record(event);' }])).toEqual([]);
     expect(check([{ path: 'services/api/src/start.ts', text: `void records.sink.record(job);\n${GOOD_START}` }])).toEqual([]);
     expect(check([{ path: 'services/api/src/graph/route.ts', text: 'await deps.audit.record(event); await request.audit.record(event);' }])).toEqual([]);

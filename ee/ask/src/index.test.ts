@@ -2,7 +2,6 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { UNAVAILABLE_SUMMARIZER } from './testing/case-summarizer.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAuditSink } from '@neburyx/ee-audit';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createEnterpriseExtension } from './index.js';
 import { makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
@@ -42,30 +41,33 @@ describe('the enterprise extension', () => {
     expect(statements).toContain('CREATE TABLE summary_run_removals');
   });
 
-  it('hands the sink it mounted to the audited call, which has none before the application built it, and returns the mounted sink unchanged', async () => {
+  it('hands the sink the application attached to the audited call, which has none before, and returns it unchanged', async () => {
     const extension = createEnterpriseExtension();
     expect(extension.auditSink()).toBeUndefined();
-    const mounted = extension.createAuditSink?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => 'id', onConnectionError: () => undefined });
-    expect(mounted).toBeDefined();
-    expect(extension.auditSink()).toBe(mounted?.sink);
-    await mounted?.close();
+    const stores = extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => 'id', onConnectionError: () => undefined });
+    expect(stores).toBeDefined();
+    expect(extension.auditSink()).toBeUndefined();
+    const attached = { record: async () => undefined };
+    extension.attachAudit?.(attached);
+    expect(extension.auditSink()).toBe(attached);
+    await stores?.close();
   });
 
-  it('mounts a run store with the sink, and one close ends both, attempting the second when the first fails', async () => {
+  it('opens a run store, and one close ends it and is safe to call twice, and a failing close is reported', async () => {
     const closed: string[] = [];
     const runStore = () => ({ record: async () => undefined, close: async () => void closed.push('runs') });
     const extension = createEnterpriseExtension({ runStore });
-    const mounted = extension.createAuditSink?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => 'id', onConnectionError: () => undefined });
-    await mounted?.close();
-    await mounted?.close();
+    const opened = extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => 'id', onConnectionError: () => undefined });
+    await opened?.close();
+    await opened?.close();
     expect(closed).toEqual(['runs']);
 
     const failing = createEnterpriseExtension({ runStore: () => ({ record: async () => undefined, close: () => Promise.reject(new Error('end failed')) }) });
-    const other = failing.createAuditSink?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => 'id', onConnectionError: () => undefined });
+    const other = failing.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => 'id', onConnectionError: () => undefined });
     await expect(other?.close()).rejects.toThrow('end failed');
   });
 
-  it('has no stored question, no maintenance task and no second Ask path, and no classifier before it is configured and the audit is mounted', () => {
+  it('has no stored question, no maintenance task and no second Ask path, and no classifier before it is configured and an audit sink is attached', () => {
     const extension = createEnterpriseExtension() as unknown as Record<string, unknown>;
     expect(extension['planStore']).toBeUndefined();
     expect(extension['maintenanceTasks']).toBeUndefined();
@@ -81,38 +83,45 @@ describe('the enterprise extension', () => {
     const ENV = { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: FOLDER, NEBURYX_ASK_CLASSIFICATION_MODEL: 'claude-sonnet-5-5' };
     const SINK_CONTEXT = { databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => 'id', onConnectionError: () => undefined };
 
-    it('is undefined before the configuration and the mounted sink both exist', async () => {
+    it('is undefined before the configuration and the attached sink both exist', async () => {
       const unconfigured = createEnterpriseExtension();
       expect(unconfigured.model()).toBeUndefined();
-      const mounted = unconfigured.createAuditSink?.(SINK_CONTEXT);
+      const stores = unconfigured.openStores?.(SINK_CONTEXT);
+      unconfigured.attachAudit?.({ record: async () => undefined });
       expect(unconfigured.model()).toBeUndefined();
-      await mounted?.close();
+      await stores?.close();
 
       const withoutSink = createEnterpriseExtension();
+      const withoutStores = withoutSink.openStores?.(SINK_CONTEXT);
       expect((await withoutSink.configure?.(SETTINGS, ENV, CONTEXT))?.ok).toBe(true);
       expect(withoutSink.model()).toBeUndefined();
+      expect(withoutSink.askClassifier()).toBeUndefined();
+      await withoutStores?.close();
     });
 
-    it('is the audited call once both exist, and stays undefined when the configuration is refused', async () => {
+    it('is the audited call once both the configuration and a sink exist, and stays undefined when the configuration is refused', async () => {
       const extension = createEnterpriseExtension();
       expect((await extension.configure?.(SETTINGS, ENV, CONTEXT))?.ok).toBe(true);
-      const mounted = extension.createAuditSink?.(SINK_CONTEXT);
+      const stores = extension.openStores?.(SINK_CONTEXT);
+      extension.attachAudit?.({ record: async () => undefined });
       const model = extension.model();
       expect(model).toBeDefined();
       expect(typeof model?.call).toBe('function');
       expect(typeof model?.asProvider).toBe('function');
-      await mounted?.close();
+      await stores?.close();
 
       const refused = createEnterpriseExtension();
       expect((await refused.configure?.(SETTINGS, { ...ENV, NEBURYX_ASK_API_KEY: undefined }, CONTEXT))?.ok).toBe(false);
-      const other = refused.createAuditSink?.(SINK_CONTEXT);
+      const other = refused.openStores?.(SINK_CONTEXT);
       expect(refused.model()).toBeUndefined();
       await other?.close();
     });
   });
 
-  it('builds the sink with the audit package', () => {
-    expect(typeof createAuditSink).toBe('function');
-    expect(createEnterpriseExtension().createAuditSink).toBeDefined();
+  it('builds no audit sink: it has no member that does, and it never reaches the audit package', () => {
+    expect(createEnterpriseExtension()).not.toHaveProperty('createAuditSink');
+    expect(createEnterpriseExtension().openStores).toBeDefined();
+    const sources = readdirSync(fileURLToPath(new URL('.', import.meta.url)), { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.startsWith('testing'));
+    for (const file of sources) expect(readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8'), file).not.toContain('@neburyx/ee-audit');
   });
 });

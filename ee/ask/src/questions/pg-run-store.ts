@@ -1,4 +1,4 @@
-import type { AuditSinkContext } from '@neburyx/contracts';
+import type { StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import type { RunRecord, RunStore } from './run-store.js';
 
@@ -31,7 +31,7 @@ export interface RunStoreDeps {
 const defaultDeps: RunStoreDeps = { createPool: (config) => new pg.Pool(config) };
 
 /** Records each Ask run in `ask_runs` through the application's own database login, on a pool of its own; it holds no question and no value. */
-export function createPgRunStore(context: AuditSinkContext, deps: RunStoreDeps = defaultDeps): RunStore & { close(): Promise<void> } {
+export function createPgRunStore(context: StoreContext, deps: RunStoreDeps = defaultDeps): RunStore & { close(): Promise<void> } {
   const pool = deps.createPool({
     connectionString: context.databaseUrl,
     max: RUN_POOL_SIZE,

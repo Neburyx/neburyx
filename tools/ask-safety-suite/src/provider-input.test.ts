@@ -9,7 +9,6 @@ import { CLASSIFICATION, folderOf, reply } from './fixtures.js';
 import { recordingRunStore, startPatternRig, startRig } from './rig.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 let stub: ModelStub;
 beforeAll(async () => {

@@ -6,7 +6,6 @@ import { PLANTED_AMOUNT } from './checks.js';
 import { startAssistantRig, type AssistantRig } from './assistant-rig.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 const WIDGET_KEY = JSON.stringify(['node', 'demo', 'widget', 'W-1']);
 const VIEW = JSON.stringify({ route: 'view' });

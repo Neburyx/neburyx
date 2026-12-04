@@ -12,7 +12,6 @@ import { HARMLESS_VALUE, HOSTILE_VALUES } from './hostile.js';
 import { recordingRunStore, startRig, type Rig } from './rig.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
-vi.mock('@neburyx/ee-audit', async () => (await import('./mock-audit.js')).auditMock);
 
 let stub: ModelStub;
 beforeAll(async () => {

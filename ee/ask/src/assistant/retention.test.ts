@@ -18,7 +18,7 @@ async function mounted(env: Record<string, string> = {}, store: AssistantRunStor
   const extension = createEnterpriseExtension({ features: { ask: false, summary: false, assistant: true }, assistantRunStore: () => wrapped, now: () => NOW, retentionIntervalMs: 1000 });
   extension.attachLogger?.({ warn: (...args: unknown[]) => void warnings.push(args), info: () => undefined, error: () => undefined } as never);
   await extension.configure?.({}, { NEBURYX_ASK_API_KEY: 'k', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['s1']), ...env }, { sourceIds: ['s1'] });
-  const sink = extension.createAuditSink?.(SINK_CONTEXT);
+  const sink = extension.openStores?.(SINK_CONTEXT);
   return { extension, sink, removals };
 }
 
