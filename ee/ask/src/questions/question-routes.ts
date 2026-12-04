@@ -112,7 +112,7 @@ const BOOKKEEPING_CAUSES: Readonly<Record<AskRefusalCause, boolean>> = {
 
 export const bookkeepingCauses = (): readonly AskRefusalCause[] => (Object.keys(BOOKKEEPING_CAUSES) as AskRefusalCause[]).filter((cause) => BOOKKEEPING_CAUSES[cause]);
 
-/** The closing event of a delivery, stored on the durable writer before anything is released; a writer that is not attached, that rejects or that times out refuses the delivery. */
+/** The closing event of a delivery, stored on the durable writer before anything is released; a writer that is not attached, that rejects or that times out refuses the delivery. The lost event is noted on the turn it belongs to, which records its one refusal; outside a turn it is recorded here, once. */
 async function writeEvent(options: EventOptions, request: ExtensionRequest, action: string, result: AuditResult, sourceId: string | undefined, detail: AskRunAuditDetail): Promise<void> {
   const runId = currentRunId();
   const event: AuditEvent = {
@@ -130,17 +130,17 @@ async function writeEvent(options: EventOptions, request: ExtensionRequest, acti
     if (writer === undefined) throw new Error('no durable audit writer is attached');
     await writer.record(event);
   } catch {
+    if (!noteEventLost(action)) await options.refusals?.record({ facts: {}, closing: refusalRowOf(request, action, sourceId === undefined ? {} : { sourceId }) });
     throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
   }
 }
 
-/** The event of a refusal made before any source was read: when it cannot be stored the loss is counted and logged once (by the turn when it is inside one) and the refusal goes on; false then. */
+/** The event of a refusal made before any source was read: when it cannot be stored the loss is recorded once by `writeEvent` (by the turn when it is inside one) and the refusal goes on; false then. */
 export async function bookkeepEvent(options: EventOptions, request: ExtensionRequest, action: string, sourceId: string | undefined, detail: AskRunAuditDetail): Promise<boolean> {
   try {
     await writeEvent(options, request, action, 'refused', sourceId, detail);
     return true;
   } catch {
-    if (!noteEventLost(action)) await options.refusals?.record({ facts: {}, closing: refusalRowOf(request, action, sourceId === undefined ? {} : { sourceId }) });
     return false;
   }
 }

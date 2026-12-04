@@ -112,6 +112,14 @@ describe('the ask route: refusals decided before any read of the source', () => 
     expect(down.attempts).toHaveLength(1);
   });
 
+  it('records the refusal once for a turn whose assistant.ask event alone is rejected: one row attempt, one line', async () => {
+    const down = downRecorder();
+    const { route, request } = await rig({ reply: SHARED, sinkRejects: (event) => event.action === 'assistant.ask', refusals: down.refusals });
+    await expect(route.handler(request())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(down.lines.filter((line) => line.event === AUDIT_REFUSED_EVENT)).toHaveLength(1);
+    expect(down.attempts).toEqual(['assistant.ask']);
+  });
+
   it('refuses a message that names a second source: the entities cannot carry one and the source of the turn is the investigation’s', async () => {
     const { route, request, runs } = await rig({ reply: routeAsk('shared', { id: 'A-1', sourceId: 'other' }) });
     expect(askOf(await answerOf(route.handler(request())))).toMatchObject({ refused: { cause: 'extra-inputs' } });
@@ -194,6 +202,16 @@ describe('the continue of a heavy stop', () => {
     expect(await answerOf(r.route.handler(r.request(r.continueBody({ token: `${r.token.slice(0, -2)}00` }))))).toMatchObject({ status: 'continue-invalid' });
     expect(down.lines.filter((line) => line.event === AUDIT_REFUSED_EVENT)).toHaveLength(1);
     expect(down.attempts).toHaveLength(1);
+  });
+
+  it('records the refusal once for a continue turn whose assistant.continue event alone is rejected: one row attempt, one line', async () => {
+    let writerDown = false;
+    const down = downRecorder();
+    const r = await stopped({ sinkRejects: (event) => writerDown && event.action === 'assistant.continue', refusals: down.refusals });
+    writerDown = true;
+    await expect(r.route.handler(r.request(r.continueBody()))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(down.lines.filter((line) => line.event === AUDIT_REFUSED_EVENT)).toHaveLength(1);
+    expect(down.attempts).toEqual(['assistant.continue']);
   });
 
   it('checks access again before the token', async () => {

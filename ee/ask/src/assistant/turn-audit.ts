@@ -544,7 +544,7 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
       answer = await scope.run(notes, () => handler(request));
     } catch (error) {
       // a turn that ended in an error released no data: its event is stored, or counted, and the error goes on as it was
-      const closed = await close(request, options, notes, { error });
+      await close(request, options, notes, { error });
       await refuse(request, options, notes, true);
       throw error;
     }

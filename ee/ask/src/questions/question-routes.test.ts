@@ -970,6 +970,24 @@ describe('the refusals that are bookkeeping and the answers that are not', () =>
     const rigged = await rig({ durable: 'fails', ...over });
     const refused = await refusalOf(rigged.route.handler(rigged.request(ASK)));
     expect(refused).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
-    expect(rigged.lost).toEqual([]);
+    expect(rigged.lost).toMatchObject([{ action: 'ask.question', result: 'refused' }]);
+  });
+
+  it('records the lost closing event of an answered question once, and withholds the answer', async () => {
+    const rigged = await rig({ durable: 'fails' });
+    const refused = await refusalOf(rigged.route.handler(rigged.request(ASK)));
+    expect(refused).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(rigged.lost).toMatchObject([{ action: 'ask.question', result: 'refused' }]);
+    expect(rigged.logs.filter((line) => (line.fields as { event?: string }).event === 'ai.audit_refused')).toHaveLength(1);
+  });
+
+  it('records the lost closing event of a continue once, and withholds the answer', async () => {
+    const rigged = await rig({ run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }) });
+    const first = (await rigged.route.handler(rigged.request(ASK))) as { answered: { continueToken: string } };
+    rigged.control.durable = 'fails';
+    const refused = await refusalOf(rigged.continueRoute.handler(rigged.request({ sourceId: SOURCE, intent: 'shared', entities: { id: 'A-1' }, continueToken: first.answered.continueToken })));
+    expect(refused).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(rigged.lost).toMatchObject([{ action: 'ask.continue', result: 'refused' }]);
+    expect(rigged.logs.filter((line) => (line.fields as { event?: string }).event === 'ai.audit_refused')).toHaveLength(1);
   });
 });
