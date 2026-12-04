@@ -134,9 +134,9 @@ describe('the vendored tarballs', () => {
   it('fail on a missing LICENSE, a missing NOTICE and another licence, and name the package', () => {
     const root = copyRoot();
     planted(root, { 'package.json': manifest('MIT'), NOTICE: 'n' });
-    expect(tarballProblems(root)).toEqual(['@neburyx-kit/evals@0.1.0: the tarball holds no LICENSE file', '@neburyx-kit/evals@0.1.0: the tarball does not declare Apache-2.0']);
+    expect(tarballProblems(root)).toEqual(['@neburyx-kit/evals@0.1.1: the tarball holds no LICENSE file', '@neburyx-kit/evals@0.1.1: the tarball does not declare Apache-2.0']);
     planted(root, { 'package.json': manifest('Apache-2.0'), LICENSE: 'l' });
-    expect(tarballProblems(root)).toEqual(['@neburyx-kit/evals@0.1.0: the tarball holds no NOTICE file']);
+    expect(tarballProblems(root)).toEqual(['@neburyx-kit/evals@0.1.1: the tarball holds no NOTICE file']);
   });
 });
 
