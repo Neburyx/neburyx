@@ -12,6 +12,14 @@ describe('the context of the router', () => {
     expect(context?.text).not.toContain('answered');
     expect(context?.text).not.toContain('ran for');
   });
+
+  it('marks a title the gate cut, so the router never reads it as a whole title', async () => {
+    const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
+    const cutRead = () => Promise.resolve({ nodes: [{ ref, display: { title: 'Ana Si', type: 'widget', truncated: { limit: 6 } }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } }], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 });
+    const context = await buildContext({ turns: [turn({ entities: [{ role: 'id', ref }] })], sourceId: 'demo', read: cutRead });
+    expect(context?.text).toContain('"Ana Si" (cut at 6 bytes)');
+    expect(context?.shown.get('c1')).toEqual({ title: 'Ana Si', type: 'widget' });
+  });
 });
 
 describe('the view the router is given, with the thread\'s anchor', () => {

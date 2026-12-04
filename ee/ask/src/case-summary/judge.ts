@@ -1,9 +1,28 @@
-import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type HeavyCheck, type HostDescription, type HostApplicationRead, type HostElement, type HostEvidence, type HostRead, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
+import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type CheckOutcome, type HeavyCheck, type HostDescription, type HostApplicationRead, type HostElement, type HostEvidence, type HostRead, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
 import { SENSITIVE_TITLE_KEY, type EdgeRef, type SummarySentence } from '@neburyx/contracts';
-import type { AssembledText } from './assemble.js';
+import { SAYS_CUT, cutsOf, type AssembledText } from './assemble.js';
 import { judgeSentences } from './checks.js';
 
 /** The check of the sentences of a reply, run by the check runner: inline when short, in a worker when long. */
+/** The text the checks read, with the cut texts of its elements: what `withCutsSaid` reads after the library has judged. */
+export type CutAwareText = CheckedText & { readonly cuts?: ReadonlyMap<string, readonly string[]> };
+
+/**
+ * The library cannot tell a value the gate cut to its byte limit from a whole one, so the product holds the rule: a kept sentence that states the text of a cut value of an element it cites must say that it is cut (the word
+ * "cut" or "truncated"), and is removed with the reason `citation` when it does not. A sentence that does not state a cut text is not touched.
+ */
+export function withCutsSaid(judged: Judged, text: CheckedText): Judged {
+  const { cuts } = text as CutAwareText;
+  if (cuts === undefined) return judged;
+  const unsaid = (sentence: Judged['kept'][number]): boolean => !SAYS_CUT.test(sentence.text) && sentence.cites.some((key) => (cuts.get(key) ?? []).some((cut) => sentence.text.includes(cut)));
+  const dropped = judged.kept.filter(unsaid);
+  if (dropped.length === 0) return judged;
+  return { ...judged, kept: judged.kept.filter((sentence) => !unsaid(sentence)), removed: judged.removed + dropped.length, rejected: [...judged.rejected, ...dropped.map((sentence) => ({ text: sentence.text, reason: 'citation' as const }))] };
+}
+
+/** The outcome of a judging, with `withCutsSaid` applied to what it kept. */
+export const judgedWithCuts = (outcome: CheckOutcome<Judged>, text: CheckedText): CheckOutcome<Judged> => (outcome.status === 'refused' ? outcome : { status: 'done', value: withCutsSaid(outcome.value, text) });
+
 export const judgeCheck: HeavyCheck<JudgeInput, Judged> = { name: 'judge-sentences', inline: (input) => judgeSentences(input.sentences, input.text, { tableRows: input.tableRows === true }), module: JUDGE_MODULE, parse: parseJudged };
 
 /** The sentences the library kept, as the product's own: the library states a sentence's citations as read-only. */
@@ -13,7 +32,7 @@ export const plainSentences = (kept: readonly { readonly text: string; readonly 
 const wordsOf = (text: string): string[] => [...new Set(text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
 
 const COVERAGE_LINE = /^c\d+$/u;
-const SENT_TITLE = /\| title: ("(?:[^"\\]|\\.)*")(?: \| id: ("(?:[^"\\]|\\.)*"))?/u;
+const SENT_TITLE = /\| title: ("(?:[^"\\]|\\.)*")(?: \(cut at \d+ bytes\))?(?: \| id: ("(?:[^"\\]|\\.)*"))?/u;
 
 type Held = AssembledText['keys'] extends ReadonlyMap<string, infer Value> ? Value : never;
 
@@ -122,7 +141,7 @@ export function evidenceOf(assembled: AssembledText, instructions?: string, desc
  * What the checks read of the text, without the references each key stands for, which a worker thread would have to copy; with the instructions, the words the model was told to use. Built by the library from the elements of the
  * text; its evidence is refused by throwing `CheckedTextRefused`.
  */
-export function checkedTextOf(assembled: AssembledText, instructions?: string, descriptions: readonly HostDescription[] = []): CheckedText {
+export function checkedTextOf(assembled: AssembledText, instructions?: string, descriptions: readonly HostDescription[] = []): CutAwareText {
   const built = checkedTextOfLibrary(evidenceOf(assembled, instructions, descriptions));
   if (!built.ok) throw new CheckedTextRefused(built.failure);
   const { value } = built;
@@ -144,6 +163,7 @@ export function checkedTextOf(assembled: AssembledText, instructions?: string, d
     ...(assembled.sentValues === undefined || value.elementValues === undefined ? {} : { elementValues: value.elementValues }),
     ...(value.remainders === undefined ? {} : { remainders: value.remainders }),
     ...(value.omittedRemainders === undefined ? {} : { omittedRemainders: value.omittedRemainders }),
+    ...(cutsOf(assembled.sentValues) === undefined ? {} : { cuts: cutsOf(assembled.sentValues) }),
   };
 }
 

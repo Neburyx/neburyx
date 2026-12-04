@@ -93,7 +93,8 @@ export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): Rebui
     switch (descriptor.kind) {
       case 'entity': {
         const found = node(descriptor.ref);
-        return found === undefined ? undefined : titleOf(found);
+        // a title the gate cut is only the start of the title: it is not redrawn as the title
+        return found === undefined || found.display.truncated !== undefined ? undefined : titleOf(found);
       }
       case 'type':
         return descriptor.of.kind === 'entity' ? node(descriptor.of.ref)?.display.type : edge(descriptor.of.ref)?.type;
@@ -103,7 +104,8 @@ export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): Rebui
       }
       case 'value': {
         const shown = descriptor.of.map((owner) => (owner.kind === 'entity' ? node(owner.ref)?.properties : edge(owner.ref)?.properties)?.find((property) => property.key === descriptor.key));
-        const texts = shown.map((property) => (property === undefined || (typeof property.value !== 'string' && typeof property.value !== 'number') ? undefined : String(property.value)));
+        // a value the gate cut is only the start of the value: it is not redrawn as the value
+        const texts = shown.map((property) => (property === undefined || property.truncated !== undefined || (typeof property.value !== 'string' && typeof property.value !== 'number') ? undefined : String(property.value)));
         const [first] = texts;
         return first === undefined || texts.some((text) => text !== first) ? undefined : first;
       }

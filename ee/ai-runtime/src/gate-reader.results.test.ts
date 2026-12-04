@@ -225,4 +225,13 @@ describe('what the gate answers to a run', () => {
     expect(result).not.toEqual({ status: 'failed', code: 'invalid-projection' });
     expect(result).toMatchObject({ elements: [{ values: [cut, leftOut] }] });
   });
+
+  it('projects a cut property text and a property left out over the bound with the truncated label, never as a whole value', async () => {
+    const base = productNode('a-1');
+    const node = { ...base, properties: [{ key: 'k', value: 'abc', dataClass: 'text' as const, masked: false, truncated: { limit: 1024 } }, { key: 'j', dataClass: 'text' as const, masked: false, truncated: { limit: 1024 } }] };
+    const { gate } = recordingGate({ reading: () => reading({ nodes: [node] }) });
+    const result = await createGateReader(optionsOf(gate)).read(elements, never);
+    parsed(result);
+    expect(result).toMatchObject({ elements: [{ values: [{ key: 'k', state: 'present', text: 'abc', truncated: { limit: 1024 } }, { key: 'j', state: 'unavailable', truncated: { limit: 1024 } }] }] });
+  });
 });

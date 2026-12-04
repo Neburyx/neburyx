@@ -93,7 +93,9 @@ export function cutText(text: string, max: number): string {
 
 const titleOf = (nodes: readonly GraphNode[], ref: { readonly entityType: string; readonly stableId: string }): string => {
   const node = nodes.find((entry) => entry.ref.entityType === ref.entityType && entry.ref.stableId === ref.stableId);
-  return node === undefined || node.display.title === '' ? ref.stableId : node.display.title;
+  if (node === undefined || node.display.title === '') return ref.stableId;
+  // a title the gate cut to its byte limit is stored with the ellipsis a stored text that was cut carries: the frozen text is never a cut title written as a whole one
+  return node.display.truncated === undefined ? node.display.title : `${node.display.title}…`;
 };
 
 const cut = (text: string): string => cutText(text, ASK_RESULT_TEXT_MAX);

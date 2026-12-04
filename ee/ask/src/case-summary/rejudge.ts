@@ -1,7 +1,7 @@
 import type { EdgeRef, ElementRef, SummaryReading } from '@neburyx/contracts';
 import { canonicalText } from '../questions/canonical.js';
 import { assembleText } from './assemble.js';
-import { checkedTextOf } from './judge.js';
+import { checkedTextOf, withCutsSaid } from './judge.js';
 import { judgeSentences } from './checks.js';
 import type { OpenedToken } from './token.js';
 
@@ -48,7 +48,7 @@ export function rejudge(payload: Payload, reading: SummaryReading): { readonly k
         refs.push(sent.kind === 'entity' ? { kind: 'entity', ref: found.ref as ElementRef } : { kind: 'relationship', ref: found.ref as EdgeRef });
       }
       if (!whole) return;
-      const [judged] = judgeSentences([{ text: sentence.text, cites: current }], assembled).kept;
+      const [judged] = withCutsSaid(judgeSentences([{ text: sentence.text, cites: current }], assembled), assembled).kept;
       if (judged !== undefined) kept.push({ position: index + 1, text: judged.text, cites: judged.cites, refs });
     });
   }

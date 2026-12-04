@@ -79,7 +79,7 @@ export function templatesOf(sentences: readonly SummarySentence[], assembled: As
   }
   const owners = new Map<string, { readonly value: string; readonly keys: string[] }>();
   for (const [key, { node }] of entities) {
-    for (const name of new Set([node.display.title, node.ref.stableId])) {
+    for (const name of new Set([...(node.display.truncated === undefined ? [node.display.title] : []), node.ref.stableId])) {
       if (name === '') continue;
       const known = owners.get(name.toLowerCase());
       if (known === undefined) owners.set(name.toLowerCase(), { value: name, keys: [key] });
@@ -173,6 +173,8 @@ export function templatesOf(sentences: readonly SummarySentence[], assembled: As
       if (owner === undefined) continue;
       const element: Owner = 'node' in owner ? { kind: 'entity', ref: owner.ref } : { kind: 'relationship', ref: owner.ref };
       for (const property of 'node' in owner ? owner.node.properties : owner.edge.properties) {
+        // a value the gate cut is only the start of the value: it is never bound as the value, so a note that states it is not storable (`property-value`)
+        if (property.truncated !== undefined) continue;
         const scalar = scalarsOf([property]);
         const texts = scalar.length > 0 ? scalar.map((one) => one.text) : textsOf(property.value);
         for (const value of texts) {

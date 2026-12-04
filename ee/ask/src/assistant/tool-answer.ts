@@ -1,6 +1,6 @@
 import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence } from '@neburyx/contracts';
 import type { CheckedText, HostCount, HostTypology, RankedProperty } from '@neburyx-kit/grounded-answers';
-import { type AssembledText, countLabelOf, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
+import { type AssembledText, countLabelOf, cutMark, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
 import { retrievalLine, viewCoverageOf } from '../case-summary/coverage.js';
 import type { DraftedOrAlternative } from '../case-summary/draft.js';
 import { checkedTextOf } from '../case-summary/judge.js';
@@ -174,14 +174,14 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
       // the title the result gave, masked as it was asked, goes with the key: an element the person has not drawn is still named
       keys.set(key, 'entityType' in listed.element ? { kind: 'entity', ref: listed.element, title: listed.title } : { kind: 'relationship', ref: listed.element, title: listed.title });
       // a relationship's title already begins with its type
-      lines.set(key, 'entityType' in listed.element ? `${key}: ${listed.type}: ${listed.title}${propertyPart(listed)}` : `${key}: ${listed.title}${edgePart(listed, key)}`);
+      lines.set(key, 'entityType' in listed.element ? `${key}: ${listed.type}: ${listed.title}${listed.node?.display.truncated === undefined ? '' : ` ${cutMark(listed.node.display.truncated.limit)}`}${propertyPart(listed)}` : `${key}: ${listed.title}${edgePart(listed, key)}`);
       listedKeys.push(key);
       if (listed.edge !== undefined) relationshipEnds.set(key, [[listed.edge.from.entityType, listed.edge.from.stableId], [listed.edge.to.entityType, listed.edge.to.stableId]]);
       const held = listed.node ?? listed.edge;
       if (held !== undefined) {
         propertyKeys.set(key, valueKeysOf(held.properties));
         rankedValues.set(key, rankedOf(held.properties));
-        sentValues.set(key, sentValuesOf(held.properties, listed.node === undefined ? undefined : listed.title));
+        sentValues.set(key, sentValuesOf(held.properties, listed.node === undefined ? undefined : listed.title, listed.node?.display.truncated));
         if (listed.node !== undefined) titledKeys.add(key);
         else titledKeys.delete(key);
       } else if ('entityType' in listed.element) {

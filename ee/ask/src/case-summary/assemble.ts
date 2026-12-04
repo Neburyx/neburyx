@@ -56,15 +56,41 @@ export interface SentValue {
   readonly key: string;
   readonly text: string;
   readonly masked: boolean;
+  /** Set when the gate cut the text to its byte limit: the text is the start of the value, never the whole of it. */
+  readonly truncated?: { readonly limit: number };
+}
+
+/** What a line writes after a text the gate cut to its byte limit, and for a value it left out. The model is told in its instructions that the first means the text is only the start, and the second that no value is shown. */
+export const cutMark = (limit: number): string => `(cut at ${limit} bytes)`;
+export const leftOutMark = (limit: number): string => `(left out: longer than ${limit} bytes)`;
+
+/** The word a sentence uses to say that a value it states is cut. */
+export const SAYS_CUT = /\b(?:cut|truncated)\b/iu;
+
+/** The cut texts each element sent, by key: the texts a sentence that cites the element must not state as whole. */
+export function cutsOf(sentValues: ReadonlyMap<string, readonly SentValue[]> | undefined): ReadonlyMap<string, readonly string[]> | undefined {
+  if (sentValues === undefined) return undefined;
+  const cuts = new Map<string, readonly string[]>();
+  for (const [key, values] of sentValues) {
+    const texts = values.flatMap((value) => (value.truncated === undefined || value.masked || value.text === '' ? [] : [value.text]));
+    if (texts.length > 0) cuts.set(key, texts);
+  }
+  return cuts.size === 0 ? undefined : cuts;
 }
 
 /** The text a value is written with, as a person would read it: a string as it is, any other value as JSON. */
 const valueText = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value) ?? '');
 
 /** The values sent for an element: each property that has one, and the title. */
-export function sentValuesOf(properties: readonly GraphProperty[], title?: string): SentValue[] {
-  return [...(title === undefined ? [] : [{ key: SENSITIVE_TITLE_KEY, text: title, masked: false }]), ...properties.flatMap((property) => (property.value === undefined ? [] : [{ key: property.key, text: valueText(property.value), masked: property.masked }]))];
+export function sentValuesOf(properties: readonly GraphProperty[], title?: string, titleCut?: { readonly limit: number }): SentValue[] {
+  return [
+    ...(title === undefined ? [] : [{ key: SENSITIVE_TITLE_KEY, text: title, masked: false, ...(titleCut === undefined ? {} : { truncated: titleCut }) }]),
+    ...properties.flatMap((property) => (property.value === undefined ? [] : [{ key: property.key, text: valueText(property.value), masked: property.masked, ...(property.truncated === undefined ? {} : { truncated: property.truncated }) }])),
+  ];
 }
+
+/** A title as a line writes it: quoted, and followed by the mark when the gate cut it. */
+export const titleText = (title: string, cut: { readonly limit: number } | undefined): string => (cut === undefined ? JSON.stringify(title) : `${JSON.stringify(title)} ${cutMark(cut.limit)}`);
 
 /**
  * What a ranking may rest on, by the data class the gate returned with each property and never by a name: a number as exact decimal text, a date, a local time or an instant as the key of the contract's moment, each only when it is shown, not masked and valid in its class.
@@ -72,7 +98,7 @@ export function sentValuesOf(properties: readonly GraphProperty[], title?: strin
  */
 export function rankedOf(properties: readonly GraphProperty[]): RankedProperty[] {
   return properties.map((property): RankedProperty => {
-    const orderable = !property.masked && property.value !== undefined && ORDERED.has(property.dataClass);
+    const orderable = !property.masked && property.truncated === undefined && property.value !== undefined && ORDERED.has(property.dataClass);
     const value = !orderable ? undefined : property.dataClass === 'number' ? decimalKey(property.value) : typeof property.value === 'string' ? temporalKey(property.dataClass, property.value) : undefined;
     return { key: property.key, dataClass: property.dataClass, ...(value === undefined ? {} : { value }) };
   });
@@ -105,9 +131,9 @@ export function countLabelOf(count: Count): HostCount['label'] {
 export function propertiesOf(properties: readonly GraphProperty[]): { readonly text: string; readonly carriesValue: boolean } {
   let carriesValue = false;
   const parts = properties.map((property) => {
-    if (property.value === undefined) return `${property.key}: (not shown)`;
+    if (property.value === undefined) return `${property.key}: ${property.truncated === undefined ? '(not shown)' : leftOutMark(property.truncated.limit)}`;
     carriesValue = true;
-    return `${property.key}: ${JSON.stringify(property.value)}${property.masked ? ' (masked)' : ''}`;
+    return `${property.key}: ${JSON.stringify(property.value)}${property.masked ? ' (masked)' : ''}${property.truncated === undefined ? '' : ` ${cutMark(property.truncated.limit)}`}`;
   });
   return { text: parts.join('; '), carriesValue };
 }
@@ -167,9 +193,9 @@ export function assembleText(reading: SummaryReading): AssembledText {
     carriesPropertyValues ||= properties.carriesValue;
     propertyKeys.set(key, valueKeysOf(node.properties));
     rankedValues.set(key, rankedOf(node.properties));
-    sentValues.set(key, sentValuesOf(node.properties, node.display.title));
+    sentValues.set(key, sentValuesOf(node.properties, node.display.title, node.display.truncated));
     titledKeys.add(key);
-    const line = `${key} | ${JSON.stringify(node.display.type)} | title: ${JSON.stringify(node.display.title)} | id: ${JSON.stringify(node.ref.stableId)}${properties.text === '' ? '' : ` | ${properties.text}`}`;
+    const line = `${key} | ${JSON.stringify(node.display.type)} | title: ${titleText(node.display.title, node.display.truncated)} | id: ${JSON.stringify(node.ref.stableId)}${properties.text === '' ? '' : ` | ${properties.text}`}`;
     lines.set(key, line);
     out.push(line);
   });

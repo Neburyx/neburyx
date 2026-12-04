@@ -6,7 +6,7 @@ import { AuditUnavailableError, type AuditedModelCall } from '@neburyx/ee-ai-run
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { canonicalText } from '../questions/canonical.js';
 import { citationsOf, retrievalLine, summaryLine } from './coverage.js';
-import { checkedTextOf, judgeCheck, plainSentences } from './judge.js';
+import { checkedTextOf, judgeCheck, judgedWithCuts, plainSentences } from './judge.js';
 import { draftSummary, type Checked } from './draft.js';
 import type { SummaryInstructions } from './instructions.js';
 import { storableMarkOf, templatesOf } from './notes-convert.js';
@@ -193,7 +193,7 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
             afterCall: (end) => stored(() => runs.endCall({ runId, ...end })),
           },
         judge: async (sentences, checkSignal) => {
-            const outcome = await checks.run(judgeCheck, { sentences, text: checkedText }, { timeoutMs: settings.timeoutMs, signal: checkSignal });
+            const outcome = judgedWithCuts(await checks.run(judgeCheck, { sentences, text: checkedText }, { timeoutMs: settings.timeoutMs, signal: checkSignal }), checkedText);
             if (outcome.status === 'refused') return { refused: outcome.reason };
             const judged = outcome.value;
             lastChecked = { kept: judged.kept.length, removed: judged.removed };

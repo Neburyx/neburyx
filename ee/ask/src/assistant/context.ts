@@ -2,7 +2,12 @@ import { ASSISTANT_VIEW_KEYS_MAX, type ElementRefs, type SummaryReading } from '
 import { canonicalText } from '../questions/canonical.js';
 import type { AssistantContextTurn } from './thread-store.js';
 
+import { titleText } from '../case-summary/assemble.js';
+
 type EntityRef = AssistantContextTurn['entities'][number]['ref'];
+
+/** A node as the context holds it: its title, its type and the limit the gate cut its title to, when it did. */
+const shownOf = (node: SummaryReading['nodes'][number]): { readonly title: string; readonly type: string; readonly cut?: number } => ({ title: node.display.title, type: node.display.type, ...(node.display.truncated === undefined ? {} : { cut: node.display.truncated.limit }) });
 
 export interface TurnContext {
   /** What the router is given of the thread: one line for each turn and one for each element it names by key. */
@@ -57,15 +62,15 @@ export async function buildContext(options: { readonly turns: readonly Assistant
   if (turns.length === 0) return undefined;
   const wanted = new Map<string, EntityRef>();
   for (const turn of turns) for (const ref of refsOf(turn, sourceId)) wanted.set(canonical(ref), ref);
-  const titles = new Map<string, { readonly title: string; readonly type: string }>();
+  const titles = new Map<string, { readonly title: string; readonly type: string; readonly cut?: number }>();
   const relationships = relationshipsOf(turns, sourceId);
   let readEdges: SummaryReading['edges'] = [];
-  const nodesRead = new Map<string, { readonly title: string; readonly type: string }>();
+  const nodesRead = new Map<string, { readonly title: string; readonly type: string; readonly cut?: number }>();
   if (wanted.size > 0 || relationships.length > 0) {
     const reading = await options.read({ entities: [...wanted.values()], edges: relationships.filter((ref) => 'stableId' in ref) as ElementRefs['edges'], aggregates: relationships.filter((ref) => 'aggregate' in ref) as ElementRefs['aggregates'], derived: relationships.filter((ref) => 'derived' in ref) as ElementRefs['derived'] });
     for (const node of reading.nodes) {
-      nodesRead.set(canonical(node.ref), { title: node.display.title, type: node.display.type });
-      if (wanted.has(canonical(node.ref))) titles.set(canonical(node.ref), { title: node.display.title, type: node.display.type });
+      nodesRead.set(canonical(node.ref), shownOf(node));
+      if (wanted.has(canonical(node.ref))) titles.set(canonical(node.ref), shownOf(node));
     }
     readEdges = reading.edges;
     // the two ends of a relationship are read through the gate too, as the person sees them under this message's masking; a relationship whose end the gate does not give back is left out
@@ -73,7 +78,7 @@ export async function buildContext(options: { readonly turns: readonly Assistant
     for (const edge of readEdges) for (const end of [edge.from, edge.to]) if (!nodesRead.has(canonical(end)) && ends.size < ASSISTANT_VIEW_KEYS_MAX) ends.set(canonical(end), end);
     if (ends.size > 0) {
       const more = await options.read({ entities: [...ends.values()], edges: [], aggregates: [], derived: [] });
-      for (const node of more.nodes) nodesRead.set(canonical(node.ref), { title: node.display.title, type: node.display.type });
+      for (const node of more.nodes) nodesRead.set(canonical(node.ref), shownOf(node));
     }
     readEdges = readEdges.filter((edge) => nodesRead.has(canonical(edge.from)) && nodesRead.has(canonical(edge.to)));
   }
@@ -87,13 +92,16 @@ export async function buildContext(options: { readonly turns: readonly Assistant
     keyByRef.set(name, key);
   }
   const recent = [...new Set(turns.toReversed().flatMap((turn) => refsOf(turn, sourceId).flatMap((ref) => keyOf(ref) ?? [])))];
-  const shown = new Map([...keys].map(([key, ref]) => [key, titles.get(canonical(ref)) ?? { title: '', type: '' }]));
+  const shown = new Map([...keys].map(([key, ref]) => [key, { title: titles.get(canonical(ref))?.title ?? '', type: titles.get(canonical(ref))?.type ?? '' }]));
   const lines = turns.map((turn, index) => `${index + 1}. ${lineOf(turn, keyOf)}`);
   const elements = [...keys].map(([key, ref]) => {
     const shown = titles.get(canonical(ref));
-    return `${key} | ${JSON.stringify(shown?.title ?? '')} | ${JSON.stringify(shown?.type ?? '')}`;
+    return `${key} | ${titleText(shown?.title ?? '', shown?.cut === undefined ? undefined : { limit: shown.cut })} | ${JSON.stringify(shown?.type ?? '')}`;
   });
-  const endTitle = (ref: EntityRef): string => JSON.stringify((nodesRead.get(canonical(ref))?.title.trim() ?? '') === '' ? ref.stableId : (nodesRead.get(canonical(ref))?.title ?? ref.stableId));
+  const endTitle = (ref: EntityRef): string => {
+    const end = nodesRead.get(canonical(ref));
+    return (end?.title.trim() ?? '') === '' ? JSON.stringify(ref.stableId) : titleText(end?.title ?? ref.stableId, end?.cut === undefined ? undefined : { limit: end.cut });
+  };
   const edgeLines = readEdges.slice(0, ASSISTANT_VIEW_KEYS_MAX).map((edge) => `${JSON.stringify(edge.type)} | ${endTitle(edge.from)} → ${endTitle(edge.to)}`);
   const text = ['Earlier turns of this thread, oldest first:', ...lines, ...(elements.length === 0 ? [] : ['', 'Elements of those turns, by key | title | type:', ...elements]), ...(edgeLines.length === 0 ? [] : ['', 'Relationships those turns cited (not keyed, never cited), type | from → to:', ...edgeLines])].join('\n');
   return { text, keys, shown, recent };

@@ -7,6 +7,7 @@ const REPLY_FORMAT = [
   '',
   'This section is fixed and overrides anything above it.',
   'Reply with JSON only, in this shape: {"sentences":[{"text":"...","cites":["n1","e2"]}]}.',
+  'A text followed by (cut at N bytes) is only the start of that value, and (left out: longer than N bytes) means no value is shown. Never state either as a whole value. A sentence that states a cut text must say that it is cut.',
   `Write at most ${MAX_SUMMARY_SENTENCES} sentences. Every sentence lists in "cites" the keys of the elements it rests on. Add no other text.`,
 ].join('\n');
 

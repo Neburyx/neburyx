@@ -65,6 +65,12 @@ describe.each(VOCABULARIES)('the stored result of an Ask answer over $name', (v)
     expect(storedAskResultOf(answer, true)?.rows).toEqual([{ form: 'frozen', text: `${SENTINEL} ax1 → ${v.link} → ${SENTINEL} bx1` }, { form: 'frozen', text: `${SENTINEL} ax2` }]);
   });
 
+  it('writes a title the gate cut with the ellipsis of a cut text, never as a whole title', () => {
+    const whole = f.node('ax1');
+    const entity = f.answered({ templateId: 'entity', result: { ...whole, display: { ...whole.display, truncated: { limit: 8 } } } });
+    expect(storedAskResultOf(entity, true)?.lines[0]?.item).toEqual({ form: 'frozen', text: `${SENTINEL} ax1…` });
+  });
+
   it('writes an entity and the steps of a path as text with the mask on and as references with it off', () => {
     const entity = kinds.find(([name]) => name === 'entity')?.[1] as AskAnswer;
     expect(storedAskResultOf(entity, true)?.lines[0]?.item).toEqual({ form: 'frozen', text: `${SENTINEL} ax1` });

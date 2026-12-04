@@ -5,7 +5,7 @@ import { removalNoteOf, type CheckRunner, type RejectedSentence } from '@neburyx
 import { type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { assembleText, estimateTokens, type AssembledText } from '../case-summary/assemble.js';
-import { judgeCheck, plainSentences } from '../case-summary/judge.js';
+import { judgeCheck, judgedWithCuts, plainSentences } from '../case-summary/judge.js';
 import { OFFERED_LABEL_WORDS, judgeTableRows, refusedLabelNote, rowSentenceOf, withEndsCited } from './table.js';
 import { combineOutcomes, type BlocksAnswer, type JudgedBlock } from './answer-blocks.js';
 import { parseBlocksInput } from './blocks.js';
@@ -410,7 +410,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           continue;
         }
         const texts = block.kind === 'list' ? block.items : block.sentences;
-        const checked = await options.checks.run(judgeCheck, { sentences: withElementsOfNotes(texts, basis.noteElements), text: basis.checkedText }, { timeoutMs: settings.timeoutMs, signal });
+        const checked = judgedWithCuts(await options.checks.run(judgeCheck, { sentences: withElementsOfNotes(texts, basis.noteElements), text: basis.checkedText }, { timeoutMs: settings.timeoutMs, signal }), basis.checkedText);
         if (checked.status === 'refused') return checkCouldNotRun(checked.reason);
         const judged = checked.value;
         kept += judged.kept.length;

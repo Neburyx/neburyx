@@ -9,7 +9,7 @@ import { ASSISTANT_TABLE_ROWS_MAX, tableTitle } from '@neburyx/contracts';
 import { noteOfTable, unitsOfTable } from './blocks.js';
 import { exactSetCount, judgeTableRows, rowsPhrase, subjectPluralOf, subjectTypeOf, TABLE_NOTE, tableFactsOf, typeOfKey, withEndsCited } from './table.js';
 import { draftSummary, type DraftedOrAlternative } from '../case-summary/draft.js';
-import { CheckedTextRefused, checkedTextOf, judgeCheck } from '../case-summary/judge.js';
+import { CheckedTextRefused, checkedTextOf, judgeCheck, judgedWithCuts } from '../case-summary/judge.js';
 import { MAX_SUMMARY_SENTENCES } from '../case-summary/instructions.js';
 import { rejudge, type KeptSentence } from '../case-summary/rejudge.js';
 import { canonicalText } from '../questions/canonical.js';
@@ -295,7 +295,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
             return { kept: judged.kept, removed: judged.removed, verdictFound: judged.verdictFound, keysStripped: judged.keysStripped, keysRemoved: judged.keysRemoved };
           }
           if (input.summary === undefined) {
-            const checked = await options.checks.run(judgeCheck, { sentences, text: checkedText }, { timeoutMs: settings.timeoutMs, signal });
+            const checked = judgedWithCuts(await options.checks.run(judgeCheck, { sentences, text: checkedText }, { timeoutMs: settings.timeoutMs, signal }), checkedText);
             return checked.status === 'refused' ? { refused: checked.reason } : checked.value;
           }
           // with a summary attached each sentence is judged alone, together, so that the sentences of the summary it cites stay known by the sentence that cites them
@@ -316,7 +316,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
             }
             return { sentence: { text, cites: [...cites] }, used };
           });
-          const runs = await Promise.all(prepared.map((item) => (item === undefined ? undefined : options.checks.run(judgeCheck, { sentences: [item.sentence], text: checkedText }, { timeoutMs: settings.timeoutMs, signal }))));
+          const runs = await Promise.all(prepared.map((item) => (item === undefined ? undefined : options.checks.run(judgeCheck, { sentences: [item.sentence], text: checkedText }, { timeoutMs: settings.timeoutMs, signal }).then((outcome) => judgedWithCuts(outcome, checkedText)))));
           const keptSentences: Judged['kept'][number][] = [];
           let removed = 0;
           let verdictFound = false;

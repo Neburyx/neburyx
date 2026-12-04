@@ -50,7 +50,7 @@ const getElementsOperation: GateOperation = {
   bound: { kind: 'refs', max: 25 },
   bind: (parameters) => ({ kind: 'elements', refs: refsOf(parameters) }),
   project: (answer) => ({
-    elements: answer.kind === 'elements' ? answer.reading.nodes.map((entity) => ({ ref: entity.ref, values: entity.properties.map((property) => (property.masked ? { key: property.key, state: 'masked' as const } : { key: property.key, state: 'present' as const, dataClass: 'text' as const, text: String(property.value) })) })) : [],
+    elements: answer.kind === 'elements' ? answer.reading.nodes.map((entity) => ({ ref: entity.ref, values: entity.properties.map((property) => (property.masked ? { key: property.key, state: 'masked' as const } : property.value === undefined ? { key: property.key, state: 'unavailable' as const, ...(property.truncated === undefined ? {} : { truncated: property.truncated }) } : { key: property.key, state: 'present' as const, dataClass: 'text' as const, text: String(property.value), ...(property.truncated === undefined ? {} : { truncated: property.truncated }) })) })) : [],
     retrieved: { quality: 'exact', value: answer.kind === 'elements' ? answer.reading.nodes.length : 0, scope: 'page' },
     scope: 'page',
   }),

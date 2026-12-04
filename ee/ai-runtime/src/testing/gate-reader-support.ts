@@ -78,7 +78,7 @@ const closed = (properties: Record<string, unknown>, required: string[]): Record
 const ref = { type: 'object', properties: { entityType: { type: 'string' }, stableId: { type: 'string' } }, required: ['entityType', 'stableId'], additionalProperties: false };
 
 const project = (answer: GateAnswer): Projected => ({
-  elements: answer.kind === 'run' ? [NODE] : answer.reading.nodes.map((node) => ({ ref: node.ref, values: node.properties.map((property) => (property.masked ? { key: property.key, state: 'masked' as const } : { key: property.key, state: 'present' as const, dataClass: 'text' as const, text: String(property.value) })) })),
+  elements: answer.kind === 'run' ? [NODE] : answer.reading.nodes.map((node) => ({ ref: node.ref, values: node.properties.map((property) => (property.masked ? { key: property.key, state: 'masked' as const } : property.value === undefined ? { key: property.key, state: 'unavailable' as const, ...(property.truncated === undefined ? {} : { truncated: property.truncated }) } : { key: property.key, state: 'present' as const, dataClass: 'text' as const, text: String(property.value), ...(property.truncated === undefined ? {} : { truncated: property.truncated }) })) })),
 });
 
 /** Synthetic operations, one for each way an operation reads: a template, a paged template, a file query of an intent, and an element read. */

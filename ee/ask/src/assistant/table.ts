@@ -1,4 +1,5 @@
 import type { AssembledText } from '../case-summary/assemble.js';
+import { judgedWithCuts } from '../case-summary/judge.js';
 import { descriptionHoldsVerdict, type CheckedText, type CheckRunner, type HeavyCheck, type JudgeInput, type Judged, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { pluralOf, tableRowsPhrase, ASSISTANT_TABLE_CELL_MAX, ASSISTANT_TABLE_CITES_MAX, ASSISTANT_TABLE_COLUMNS_MAX, ASSISTANT_TABLE_LABEL_MAX, type SummarySentence, type TypeDescriptions } from '@neburyx/contracts';
 
@@ -132,7 +133,7 @@ export async function judgeTableRows(input: {
 }): Promise<JudgedRows> {
   const none: JudgedRows = { kept: [], removed: input.rows.length, rejected: input.rows.map((row) => ({ text: row.text, reason: 'label' as const })), verdictFound: false, keysStripped: 0, keysRemoved: 0, positions: [] };
   if (input.columns !== undefined && !labelsHold(input.columns, input.text.text)) return none;
-  const runs = await Promise.all(input.rows.map((row) => (input.drop(row) ? undefined : input.checks.run(input.judge, { sentences: [row], text: input.text, tableRows: true }, { timeoutMs: input.timeoutMs, signal: input.signal }))));
+  const runs = await Promise.all(input.rows.map((row) => (input.drop(row) ? undefined : input.checks.run(input.judge, { sentences: [row], text: input.text, tableRows: true }, { timeoutMs: input.timeoutMs, signal: input.signal }).then((outcome) => judgedWithCuts(outcome, input.text)))));
   const kept: Judged['kept'][number][] = [];
   const positions: number[] = [];
   const rejected: RejectedSentence[] = [];

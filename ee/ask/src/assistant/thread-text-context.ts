@@ -34,12 +34,15 @@ function itemsOf(block: Block): readonly Item[] {
   }
 }
 
-type Resolved = ReadonlyMap<string, { readonly title: string; readonly properties: readonly { readonly key: string; readonly value?: unknown }[] }>;
+type Resolved = ReadonlyMap<string, { readonly title: string; readonly titleCut?: boolean; readonly properties: readonly { readonly key: string; readonly value?: unknown; readonly truncated?: unknown }[] }>;
 
 /** The value a binding draws, as the panel draws it: the gate's display title for the title key, else the element's property; a string (not empty), a number or a boolean as written. */
 function valueOf(binding: Binding, resolved: Resolved): string | undefined {
   const node = resolved.get(canonical(binding.element as ElementRef));
-  const value = binding.property === SENSITIVE_TITLE_KEY ? node?.title : node?.properties.find((property) => property.key === binding.property)?.value;
+  const found = binding.property === SENSITIVE_TITLE_KEY ? undefined : node?.properties.find((property) => property.key === binding.property);
+  // a value the gate cut is only the start of the value: it is no value to draw, so the item is left out whole
+  if (binding.property === SENSITIVE_TITLE_KEY ? node?.titleCut === true : found?.truncated !== undefined) return undefined;
+  const value = binding.property === SENSITIVE_TITLE_KEY ? node?.title : found?.value;
   if (typeof value === 'string') return value === '' ? undefined : value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return undefined;
@@ -96,11 +99,11 @@ export async function threadTextContext(options: { readonly thread: AssistantThr
   const turns = options.thread.turns.filter((turn) => turn.answer !== undefined || turn.question !== undefined);
   const wanted = new Map<string, ElementRef>();
   for (const turn of turns) for (const block of turn.answer?.blocks ?? []) for (const item of itemsOf(block)) for (const binding of bindingsOf(item)) if ('entityType' in binding.element && binding.element.sourceId === options.sourceId) wanted.set(canonical(binding.element as ElementRef), binding.element as ElementRef);
-  const resolved = new Map<string, { title: string; properties: readonly { readonly key: string; readonly value?: unknown }[] }>();
+  const resolved = new Map<string, Resolved extends ReadonlyMap<string, infer Held> ? Held : never>();
   const refs = [...wanted.values()];
   for (let start = 0; start < refs.length && start < TEXT_READS_MAX * MAX_READ_REFS; start += MAX_READ_REFS) {
     const reading = await options.read({ entities: refs.slice(start, start + MAX_READ_REFS), edges: [], aggregates: [], derived: [] });
-    for (const node of reading.nodes) if (wanted.has(canonical(node.ref))) resolved.set(canonical(node.ref), { title: node.display.title, properties: node.properties });
+    for (const node of reading.nodes) if (wanted.has(canonical(node.ref))) resolved.set(canonical(node.ref), { title: node.display.title, titleCut: node.display.truncated !== undefined, properties: node.properties });
   }
   const blocks = turns.map((turn) => {
     const answer = (turn.answer?.blocks ?? []).flatMap((block) => linesOf(block, resolved));
