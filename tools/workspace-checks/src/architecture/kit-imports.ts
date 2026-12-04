@@ -28,11 +28,18 @@ export const TOOL_CATALOGUE_FILES: readonly string[] = ['ee/ask/src/assistant/to
 const KIT_SCOPE = '@neburyx-kit/';
 const FACTORY = new RegExp(`\\b(?:${STARTER_TOOL_FACTORIES.join('|')})\\b`);
 
+/**
+ * Whether a file can import a kit library at all: its text holds the name of the scope, or an escape that could write a character of it (`\x40`, `\u0040`, an octal, a line continuation, or a letter or `-` that a string takes as itself).
+ * The escapes of a regular expression or of a control character (`\n`, `\t`, `\r`, `\b`) and of characters the name does not hold cannot, so most files are not parsed.
+ */
+const CAN_IMPORT_KIT = /neburyx-kit|\\(?![ntrbdswDSWB.[\](){}|*+?^$/\\'"`])/;
+
 const isPackage = (specifier: string, name: string): boolean => specifier === name || specifier.startsWith(`${name}/`);
 
 export function checkKitImports(files: readonly SourceFile[], read: typeof readImports = readImports): Violation[] {
   const violations: Violation[] = [];
   for (const file of files) {
+    if (!CAN_IMPORT_KIT.test(file.text)) continue;
     const refs = read(file.path, file.text);
     const catalogue = TOOL_CATALOGUE_FILES.includes(file.path);
     for (const ref of refs) {

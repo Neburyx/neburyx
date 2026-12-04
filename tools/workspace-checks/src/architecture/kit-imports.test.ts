@@ -41,6 +41,27 @@ describe('the imports of the vendored libraries', () => {
     expect(check(path, "import { z } from 'zod';")).toEqual([]);
   });
 
+  it.each([
+    ['a hexadecimal escape', "import { x } from '\\x40neburyx-kit/graph-analysis';"],
+    ['a unicode escape', "import { x } from '\\u0040neburyx-kit/screening';"],
+    ['an escaped letter', "import { x } from '@neburyx\\-kit/screening';"],
+    ['an escaped name', "const x = require('@neb\\u0075ryx-kit/graph-analysis');"],
+    ['a line continuation', "import { x } from '@neburyx\\\n-kit/screening';"],
+  ])('still reports a transitive library whose specifier is written with %s', (_label, text) => {
+    expect(check('services/api/src/a.ts', text)).toMatchObject([{ rule: 'kit-imports', file: 'services/api/src/a.ts' }]);
+  });
+
+  it('parses only a file that can import a kit library: the name of the scope or an escape that could write it', () => {
+    const parsed: string[] = [];
+    const read = (path: string): [] => {
+      parsed.push(path);
+      return [];
+    };
+    const plain = "import { z } from 'zod';\nconst pattern = /\\d+\\s*\\n/;\nconst text = 'a\\tb\\n';";
+    checkKitImports([file('a.ts', plain), file('b.ts', "import { z } from '@neburyx-kit/contracts';"), file('c.ts', "const s = '\\x40';"), file('d.ts', 'const s = `a\\u{40}`;')], read);
+    expect(parsed).toEqual(['b.ts', 'c.ts', 'd.ts']);
+  });
+
   it('reports a manifest that names a transitive library, and accepts one that names the others', () => {
     expect(checkKitManifests([file('services/api/package.json', '{"dependencies":{"@neburyx-kit/graph-analysis":"0.1.0"}}')])).toMatchObject([{ file: 'services/api/package.json', specifier: '@neburyx-kit/graph-analysis' }]);
     expect(checkKitManifests([file('ee/ask/package.json', '{"dependencies":{"@neburyx-kit/screening":"file:x"}}')])).toHaveLength(1);
