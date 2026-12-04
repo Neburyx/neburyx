@@ -1,0 +1,226 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AuditEvent, AuditSink, RecordJob } from '@neburyx/contracts';
+import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore } from '@neburyx/ee-ask';
+import { createEventQueue } from '../audit/queue.js';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import { fileQueryDepsOf } from '../gate/file-query.js';
+import { createAgentScript } from './agent-script.js';
+import { makeAskFolder } from './ask-folder.js';
+import { el, startExportRig, widget as widgetRow } from './export-rig.js';
+import { plainNode, plainRelationship } from './normalize-fixtures.js';
+import { typologyFile } from './assistant-turns.js';
+
+/** The events the AI routes write as the delivery of an answer: the ones a selective failure rejects. */
+export const DELIVERY_ACTIONS: readonly string[] = [
+  'ask.question',
+  'ask.continue',
+  'assistant.ask',
+  'assistant.continue',
+  'assistant.turn.closed',
+  'assistant.turn.part',
+  'assistant.thread.read',
+  'assistant.thread.listed',
+  'assistant.thread.context',
+  'ai.notes.read',
+  'ai.case-summary.copy_attempted',
+];
+
+/** The events the model calls write. */
+export const MODEL_CALL_ACTIONS: readonly string[] = ['ask.classify', 'ai.case-summary', 'assistant.route', 'assistant.view', 'assistant.agent', 'assistant.overview'];
+
+export interface SelectiveWriter {
+  readonly sink: AuditSink;
+  /** The events that were stored. */
+  readonly stored: AuditEvent[];
+  /** The actions of the events that were refused. */
+  readonly refused: string[];
+  /** From now on rejects the events of these actions and stores every other. */
+  rejectOnly(actions: readonly string[]): void;
+  /** From now on stores every event. */
+  healthy(): void;
+}
+
+export function selectiveWriter(): SelectiveWriter {
+  const stored: AuditEvent[] = [];
+  const refused: string[] = [];
+  let rejected: ReadonlySet<string> = new Set();
+  return {
+    stored,
+    refused,
+    sink: {
+      record: (event) => {
+        if (rejected.has(event.action)) {
+          refused.push(event.action);
+          return Promise.reject(new Error('the store is down'));
+        }
+        stored.push(event);
+        return Promise.resolve();
+      },
+    },
+    rejectOnly: (actions) => {
+      rejected = new Set(actions);
+    },
+    healthy: () => {
+      rejected = new Set();
+    },
+  };
+}
+
+interface ModelStub {
+  readonly url: string;
+  /** The bodies of every request the provider received. */
+  readonly bodies: string[];
+  /** The replies of the next requests, in order; the last one is repeated. */
+  script(...replies: string[]): void;
+  close(): Promise<void>;
+}
+
+async function startModelStub(): Promise<ModelStub> {
+  const bodies: string[] = [];
+  const agent = createAgentScript();
+  let replies: string[] = ['{"done":true}'];
+  let next = 0;
+  const reply = (): string => replies[Math.min(next++, replies.length - 1)] ?? '{"done":true}';
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
+    request.on('end', () => {
+      bodies.push(body);
+      const content = agent.content(body, reply);
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ id: `msg_${bodies.length}`, type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content, stop_reason: content.some((block) => block['type'] === 'tool_use') ? 'tool_use' : 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    bodies,
+    script: (...texts) => {
+      replies = texts;
+      next = 0;
+    },
+    close: () => {
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+const INTENTS = {
+  widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } },
+  sharedGadget: { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'gadget', via: 'MADE_FROM' } },
+};
+
+function tokenKeyFile(): string {
+  const file = join(mkdtempSync(join(tmpdir(), 'nbx-delivery-key-')), 'token.key');
+  writeFileSync(file, `${'7'.repeat(64)}\n`);
+  chmodSync(file, 0o600);
+  return file;
+}
+
+const gadgetRow = plainNode(['Gadget'], { gadgetId: 'GT-1' }, '4:s:GT-1');
+
+/** A source that counts a shared-gadget read of W-1 far above the threshold (so it stops and asks) and pages it when it is confirmed or continued. */
+function heavySource(call: ExecuteCall): ExecuteOutcome | undefined {
+  if (call.templateId === 'shared-attribute-count') return { status: 'rows', rows: [{ matches: 1_000_000, anchorBounded: false, skipped: false }] };
+  if (call.templateId !== 'shared-attribute') return undefined;
+  const row = (match: string) => ({
+    a: widgetRow('W-1'),
+    b: widgetRow(match),
+    xs: [gadgetRow],
+    ras: [plainRelationship('MADE_FROM', widgetRow('W-1'), gadgetRow, { linkId: 'L-1' }, '5:s:L-1')],
+    rbs: [plainRelationship('MADE_FROM', widgetRow(match), gadgetRow, { linkId: `L-${match}` }, `5:s:L-${match}`)],
+    skipped: false,
+    bounded: false,
+    shared: 1,
+    evidenceCut: false,
+  });
+  return { status: 'rows', rows: [row('W-2'), row('W-3')] };
+}
+
+export interface DeliveryRigOptions {
+  readonly maxSteps?: number;
+}
+
+/** The real application, mounted through the real profile mount with the real enterprise extension (Ask, the summary and the assistant on), a stub provider, and the writer the test gives as the durable writer of the extension. */
+export async function startDeliveryRig(writer: { readonly sink: AuditSink }, options: DeliveryRigOptions = {}) {
+  const stub = await startModelStub();
+  const threads = createMemoryAssistantThreadStore();
+  const extension = createEnterpriseExtension({
+    checks: createInlineCheckRunner(),
+    modelBaseUrl: stub.url,
+    assistantRunStore: () => createMemoryAssistantRunStore(),
+    assistantThreadStore: () => threads,
+    assistantPendingStore: () => createMemoryAssistantPendingStore(),
+    summaryRunStore: () => createMemorySummaryRunStore(),
+    runStore: () => ({ record: async () => undefined, close: async () => undefined }),
+  });
+  const configured = await extension.configure?.(
+    {},
+    {
+      NEBURYX_ASK_API_KEY: 'not-a-real-key',
+      NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS),
+      NEBURYX_ASK_MAX_RETRIES: '0',
+      NEBURYX_ASSISTANT_MAX_STEPS: String(options.maxSteps ?? 4),
+      NEBURYX_ASSISTANT_TYPOLOGY_FILE: typologyFile(),
+      NEBURYX_SUMMARY_TOKEN_KEY_FILE: tokenKeyFile(),
+      NEBURYX_SUMMARY_MAX_INPUT_TOKENS: '100000',
+    },
+    { sourceIds: ['demo'], features: { ask: true, summary: true, assistant: true } },
+  );
+  if (configured?.ok !== true) throw new Error('the extension was not configured');
+  const opened = extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined });
+  const records = createEventQueue<RecordJob>({ sinks: [{ name: 'run-records', sink: { record: (job) => job.write() } }], idFields: (job) => job.ids, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 1000 }, logger: { warn: () => undefined } });
+  extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
+  const queued: AuditSink = { record: async () => undefined };
+  extension.attachAudit?.(queued);
+  extension.attachDurableAudit?.(writer.sink);
+  const armed = { open: false };
+  const rig = await startExportRig({
+    extension,
+    previewOn: true,
+    directAudit: true,
+    links: ['L-1'],
+    widgets: ['W-1', 'W-2'],
+    fileQueries: fileQueryDepsOf(() => extension.askFolder()),
+    answer: (call) => (armed.open ? heavySource(call) : undefined),
+  });
+  const investigation = await rig.open();
+  armed.open = true;
+  const json = { 'content-type': 'application/json' };
+  const post = (url: string, payload: unknown, headers: Record<string, string> = {}) => rig.app.inject({ method: 'POST', url, payload: JSON.stringify(payload), headers: { ...json, ...headers } });
+  const get = (url: string) => rig.app.inject({ method: 'GET', url });
+  let key = 0;
+  return {
+    app: rig.app,
+    stub,
+    investigationId: investigation.id,
+    post,
+    get,
+    /** One Assistant turn in the investigation, JSON by default or the NDJSON stream. */
+    turn: (message: string, over: Record<string, unknown> = {}, stream = false) =>
+      post('/v1/assistant/turns', { sourceId: 'demo', investigationId: investigation.id, message, viewElementKeys: [], ...over }, stream ? { accept: 'application/x-ndjson' } : {}),
+    ask: (question: string) => post('/v1/ask', { sourceId: 'demo', question }),
+    summary: () => post('/v1/summary', { investigationId: investigation.id, sourceId: 'demo', entities: [el('widget', 'W-1'), el('widget', 'W-2')], mask: false }, { 'idempotency-key': `delivery-key-${String(++key).padStart(16, '0')}` }),
+    threadUrl: `/v1/assistant/investigations/${investigation.id}/thread`,
+    notesUrl: `/v1/investigations/${investigation.id}/draft/ai-notes?mask=false`,
+    copy: (summaryToken: string, version: number) => post(`/v1/investigations/${investigation.id}/draft/ai-notes`, { summaryToken, version }),
+    /** Waits until the thread holds `count` turns written by the queue of the records. */
+    threadWritten: async (count: number): Promise<void> => {
+      for (let wait = 0; wait < 200 && records.counts().written < count; wait += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      if (records.counts().written < count) throw new Error(`the thread holds ${records.counts().written} records, not ${count}`);
+    },
+    stop: async (): Promise<void> => {
+      await rig.stop();
+      await opened?.close();
+      await stub.close();
+    },
+  };
+}
+
+export type DeliveryRig = Awaited<ReturnType<typeof startDeliveryRig>>;
