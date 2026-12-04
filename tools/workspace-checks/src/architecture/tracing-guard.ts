@@ -12,7 +12,7 @@ const PACKAGES: readonly string[] = ['ee/ai-runtime/src', PACKAGE];
 const loaderOf = (folder: string): string => `${folder}/tracing-guard-load`;
 const guardOf = (folder: string): string => `${folder}/tracing-guard`;
 const GUARD_CALL = 'clearTracingVariables';
-const TURN_FILES = [`${PACKAGE}/agent-run.ts`, `${PACKAGE}/chat-port.ts`];
+const TURN_FILES = [`${PACKAGE}/agent-port.ts`, `${PACKAGE}/chat-port.ts`];
 /** The stack, and the kit libraries whose entry points load it when they are evaluated. */
 const STACK = /^(?:(?:langchain|deepagents|langsmith)(?:\/|$)|@langchain\/|@neburyx-kit\/(?:llm-runtime|llm-providers|agent-kit)(?:\/|$))/u;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;

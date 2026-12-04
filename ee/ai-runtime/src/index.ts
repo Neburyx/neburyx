@@ -15,4 +15,4 @@ export { AI_FEATURES, featureSwitches, type AiFeature, type AiFeatureSwitches } 
 export { createTextModel, type TextModelOptions } from './text-model.js';
 export { libraryAnswerOf, libraryModelOf, libraryUsageOf, productAnswerOf, productProviderOf, productUsageOf } from './reply-contract.js';
 export { createAuditedModelCall, createAuditedTextModel, type AuditedTextModelOptions } from './audited-text-model.js';
-export { TRACING_OPT_IN_VARIABLE, applyTracingSetting, clearTracingVariables, readTracingOptIn, resetTracingGuardForTest, tracingNotice, type TracingOutcome } from './tracing-guard.js';
+export { TRACING_OPT_IN_VARIABLE, applyTracingSetting, clearTracingVariables, isTracingVariable, readTracingOptIn, resetTracingGuardForTest, tracingNotice, type TracingOutcome } from './tracing-guard.js';

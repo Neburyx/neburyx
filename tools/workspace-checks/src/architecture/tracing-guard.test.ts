@@ -12,7 +12,7 @@ const TURN = "import './tracing-guard-load.js';\nimport { clearTracingVariables 
 const RUNTIME = 'ee/ai-runtime/src';
 const runtimeFile = (name: string, text: string): SourceFile => ({ path: `${RUNTIME}/${name}`, text });
 const RUNTIME_LOADER = runtimeFile('tracing-guard-load.ts', "import { clearTracingVariables } from './tracing-guard.js';\nclearTracingVariables();");
-const CLEAN: readonly SourceFile[] = [LOADER, file('agent-run.ts', TURN), file('chat-port.ts', TURN), file('types.ts', "import type { BaseChatModel } from '@langchain/core/language_models/chat_models';\nexport type { Runnable } from '@langchain/core/runnables';"), RUNTIME_LOADER];
+const CLEAN: readonly SourceFile[] = [LOADER, file('agent-port.ts', TURN), file('chat-port.ts', TURN), file('types.ts', "import type { BaseChatModel } from '@langchain/core/language_models/chat_models';\nexport type { Runnable } from '@langchain/core/runnables';"), RUNTIME_LOADER];
 const without = (name: string): SourceFile[] => CLEAN.filter((candidate) => candidate.path !== `${SRC}/${name}`);
 const reasons = (files: readonly SourceFile[]): string[] => checkTracingGuard(files).map((violation) => `${violation.file}:${violation.line} ${violation.reason}`);
 
@@ -78,13 +78,15 @@ describe('the guard that keeps the assistant from tracing', () => {
   });
 
   it('fails when a file that starts a turn or a model no longer calls the guard, or only names it', () => {
-    const named = file('agent-run.ts', "import './tracing-guard-load.js';\nimport { clearTracingVariables } from './tracing-guard.js';\nimport { tool } from 'langchain';\nexport const names = [clearTracingVariables];");
-    expect(reasons([...without('agent-run.ts'), named])).toEqual([`${SRC}/agent-run.ts:1 must import clearTracingVariables from the guard and call it when a turn or a model is started`]);
-    expect(reasons(without('agent-run.ts'))[0]).toContain('is missing');
+    const named = file('agent-port.ts', "import './tracing-guard-load.js';\nimport { clearTracingVariables } from './tracing-guard.js';\nimport { tool } from 'langchain';\nexport const names = [clearTracingVariables];");
+    expect(reasons([...without('agent-port.ts'), named])).toEqual([`${SRC}/agent-port.ts:1 must import clearTracingVariables from the guard and call it when a turn or a model is started`]);
+    expect(reasons(without('agent-port.ts'))[0]).toContain('is missing');
   });
 
   it('fails on a load of the stack outside the package, in the API or an extension', () => {
     expect(checkTracingGuard([...CLEAN, { path: 'services/api/src/x.ts', text: "import { tool } from 'langchain';" }, { path: 'ee/ask/src/y.ts', text: "const m = await import('@langchain/core/runnables');" }]).map((violation) => violation.file)).toEqual(['services/api/src/x.ts', 'ee/ask/src/y.ts']);
+    const late = file('agent-port.ts', "import { runAgent } from '@neburyx-kit/agent-kit';\nimport './tracing-guard-load.js';\nimport { clearTracingVariables } from './tracing-guard.js';\nexport const names = [runAgent, clearTracingVariables()];");
+    expect(reasons([...without('agent-port.ts'), late])).toEqual([`${SRC}/agent-port.ts:1 loads the tracing stack, so its first import must be the loader of the guard, which clears the tracing variables`]);
   });
 
   it('treats the kit libraries whose entry points load the stack as the stack: a first import of the loader is needed in both packages, and no other package loads them', () => {

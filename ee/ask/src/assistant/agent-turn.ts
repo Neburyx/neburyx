@@ -158,7 +158,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     let view: { readonly reading: SummaryReading; readonly assembled: AssembledText } | undefined;
     let standing: Standing | undefined;
     let ended: LoopOutcome | undefined;
-    const control: AgentControl = { stop: false, calls: 0, extra: 0, answerOnly: false };
+    const control: AgentControl = { stop: false, calls: 0, extra: 0, answerOnly: false, answered: false };
     const signal = AbortSignal.any([scope.request.signal, input.deadline]);
     // the reads run under the turn's time as well as the request's cancel
     const readRequest = { ...scope.request, signal };
