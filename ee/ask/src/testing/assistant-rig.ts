@@ -329,6 +329,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
           instructions: () => buildSummaryInstructions('You answer from what was read. SENTINEL-AGENT-PROMPT', ''),
           settings: () => ({ maxCalls: agentOptions?.maxCalls ?? options.maxCalls ?? 8, maxSteps: options.loopSteps ?? 4, maxInputTokens: agentOptions?.maxInputTokens ?? options.maxInputTokens ?? 25_000, ...(options.loopRows === undefined ? {} : { rowsAllowed: options.loopRows }), timeoutMs: 10_000 }),
           checks: options.checks ?? inlineChecks(),
+          durable: () => sink,
           ...(agentOptions.removalFeedback === undefined ? {} : { removalFeedback: agentOptions.removalFeedback }),
           ...(agentOptions.onRun === undefined ? {} : { onRun: agentOptions.onRun }),
         });

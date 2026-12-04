@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, ASSISTANT_POINTERS, RELATIONSHIP_COUNT_LABEL, type AskAnswer, type AssistantLimit, type AssistantPointer, type AssistantRead, type SummaryReading, type SummarySentence } from '@neburyx/contracts';
-import { ACCEPTED_TEXT, AuditedModelFailure, createCheckedAnswer, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type AnswerCheck, type ChatCallHook } from '@neburyx/ee-assistant-agent';
+import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, ASSISTANT_POINTERS, RELATIONSHIP_COUNT_LABEL, type AskAnswer, type AssistantLimit, type AssistantPointer, type AssistantRead, type AuditSink, type SummaryReading, type SummarySentence } from '@neburyx/contracts';
+import { ACCEPTED_TEXT, AuditedModelFailure, createCheckedAnswer, createStepLedger, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type AnswerCheck, type ChatCallHook } from '@neburyx/ee-assistant-agent';
 import { removalNoteOf, type CheckRunner, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
@@ -15,7 +15,8 @@ import { readNotRead, readOfAnswer, readOfNothing, readOfNotes, readOfSummary, r
 import { afterReads, toolRegistryOf, type LoopOutcome, type ResumeState } from './turn-outcome.js';
 import type { PlanStep } from './plan-token.js';
 import type { Tool } from './tool-registry.js';
-import { runToolStep, type StepResult, type StepScope } from './tool-step.js';
+import { runToolStep, type StepOptions, type StepResult, type StepScope } from './tool-step.js';
+import { productOutcomeOf } from './step-outcome.js';
 import { shareSteps, stepsOf } from './steps.js';
 import { noDescriptionSentence, undescribedNamesOf } from './type-lines.js';
 import { noteCheckRefused, type CheckRefusedReason, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, startModelCall } from './turn-audit.js';
@@ -86,6 +87,8 @@ export interface AgentTurnOptions {
   readonly instructions: (sourceId: string) => ViewInstructions | undefined;
   readonly settings: (sourceId: string) => AgentTurnSettings | undefined;
   readonly checks: CheckRunner;
+  /** The durable writer the step events are stored on; a caller that gives none records no step events. The application always gives it. */
+  readonly durable?: () => AuditSink | undefined;
   readonly removalFeedback?: RemovalFeedback;
   /** Called with the run of each turn after it ended: a test reads what the framework assembled and what was offered. */
   readonly onRun?: (run: AgentRun) => void;
@@ -166,6 +169,15 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const readRequest = { ...scope.request, signal };
     shareSteps(scope.request, readRequest);
     const readScope: StepScope = { ...scope, request: readRequest };
+    const ledger = options.durable === undefined ? undefined : createStepLedger({ request: scope.request, scope: { sourceId: scope.sourceId, ...(scope.investigationId === undefined ? {} : { investigationId: scope.investigationId }) }, durable: options.durable });
+    const runStep = async (tool: Tool, values: Readonly<Record<string, string>>, stepOptions: StepOptions = {}): Promise<StepResult> => {
+      if (ledger === undefined) return runToolStep({ tool, values }, readScope, stepOptions);
+      const ran = await ledger.runProductStep({ tool: tool.name, kind: tool.kind, values }, async () => {
+        const value = await runToolStep({ tool, values }, readScope, stepOptions);
+        return { value, ...productOutcomeOf(value) };
+      });
+      return ran.value;
+    };
     const callsNow = (): number => input.callsUsed + control.calls + control.extra;
     let steps = 0;
     let rows = 0;
@@ -282,6 +294,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         else if (settings.rowsAllowed !== undefined && rows >= settings.rowsAllowed) limited ??= 'rows';
         if (limited !== undefined) {
           control.answerOnly = true;
+          await ledger?.refuseProductStep({ tool: tool.name, kind: tool.kind, ceiling: limited });
           return LIMIT_TEXT;
         }
         const values = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, String(value)]));
@@ -290,9 +303,10 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         if (summarizing && budget < 1) {
           limited ??= 'calls';
           control.answerOnly = true;
+          await ledger?.refuseProductStep({ tool: tool.name, kind: tool.kind, ceiling: 'calls' });
           return LIMIT_TEXT;
         }
-        const step = await runToolStep({ tool, values }, readScope, summarizing ? { ...(view === undefined ? {} : { viewReading: view.reading }), callsBudget: budget, deadline: input.deadline } : {});
+        const step = await runStep(tool, values, summarizing ? { ...(view === undefined ? {} : { viewReading: view.reading }), callsBudget: budget, deadline: input.deadline } : {});
         if (step.status === 'ai-summary' || step.status === 'no-summary') control.extra += step.calls;
         if (step.status !== 'heavy') steps += 1;
         if ('rows' in step) rows += step.rows;
@@ -431,6 +445,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           if (input.deadline.aborted) return { kind: 'limit', limit: 'time', reads: entries };
           const tool = registry.find(before.tool);
           if (tool === undefined || !tool.available) {
+            await ledger?.refuseUnofferedProductStep();
             put(readNotRead(tool?.kind ?? 'intent', before.tool));
             earlier.push(`${before.tool}: not read, it is not available now`);
             continue;
@@ -441,7 +456,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
             earlier.push('ai-summary: not read, it is not drafted again after a wait');
             continue;
           }
-          const replayed = await runToolStep({ tool, values: before.values }, readScope, { continuing: before.confirmed === true });
+          const replayed = await runStep(tool, before.values, { continuing: before.confirmed === true });
           if (replayed.status === 'heavy') {
             // a read that has grown past what Ask reads at once since it was read: it is not read, and a decision never leads to another
             put(readNotRead(tool.kind, tool.name));
@@ -458,6 +473,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       }
       const waited = registry.find(resume.wait.tool);
       if (waited === undefined || !waited.available) {
+        await ledger?.refuseUnofferedProductStep();
         put(readNotRead(waited?.kind ?? 'intent', resume.wait.tool));
         earlier.push(`${resume.wait.tool}: not read, it is not available now`);
       } else if (resume.decision === 'skip') {
@@ -471,10 +487,11 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         if (steps >= settings.maxSteps || (settings.rowsAllowed !== undefined && rows >= settings.rowsAllowed)) {
           limited = steps >= settings.maxSteps ? 'steps' : 'rows';
           control.answerOnly = true;
+          await ledger?.refuseProductStep({ tool: waited.name, kind: waited.kind, ceiling: limited });
           earlier.push(`${waited.name}: not read, the turn has reached its limit`);
           put(readNotRead(waited.kind, waited.name));
         } else {
-          const confirmed = await runToolStep({ tool: waited, values: resume.wait.values }, readScope, { continuing: true });
+          const confirmed = await runStep(waited, resume.wait.values, { continuing: true });
           steps += 1;
           if ('rows' in confirmed) rows += confirmed.rows;
           apply(waited, resume.wait.values, confirmed, true);

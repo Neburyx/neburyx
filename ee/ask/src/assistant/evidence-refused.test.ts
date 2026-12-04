@@ -70,7 +70,7 @@ describe('evidence the library refuses, in a turn of the agent', () => {
   it('ends as an unexpected failure ends, with no sentence shown or stored, when the text of the view is built after one model call', async () => {
     const refused = await run(true);
     expect(refused.settled).toEqual({ ended: 'rejected', message: 'the evidence of a check was refused: duplicate-property (n1, elements.0.values.1)' });
-    expect(refused.actions).toEqual(['assistant.route:success', 'assistant.agent:success', CLOSED_FAILED]);
+    expect(refused.actions).toEqual(['assistant.route:success', 'assistant.agent:success', 'assistant.turn.step:success', CLOSED_FAILED]);
     expect(refused.text).not.toContain('is in view');
     expect(refused.text).not.toContain('SENTINEL');
     expect(refused.stored).toEqual([]);

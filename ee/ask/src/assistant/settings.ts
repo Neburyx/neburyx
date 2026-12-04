@@ -1,4 +1,4 @@
-import { AI_LIMITS, SUMMARY_DEFAULTS, THREAD_READ_TURNS_CEILING, THREAD_READ_TURNS_DEFAULT } from '@neburyx/contracts';
+import { AI_LIMITS, MAX_READ_REFS, SUMMARY_DEFAULTS, THREAD_READ_TURNS_CEILING, THREAD_READ_TURNS_DEFAULT } from '@neburyx/contracts';
 import { given, integerChoice, type Env } from '@neburyx/ee-ai-runtime';
 
 export const ASSISTANT_VARIABLES = {
@@ -8,6 +8,9 @@ export const ASSISTANT_VARIABLES = {
   maxCalls: 'NEBURYX_ASSISTANT_MAX_CALLS',
   maxSteps: 'NEBURYX_ASSISTANT_MAX_STEPS',
   maxRows: 'NEBURYX_ASSISTANT_MAX_ROWS',
+  maxPages: 'NEBURYX_ASSISTANT_MAX_PAGES',
+  maxReferences: 'NEBURYX_ASSISTANT_MAX_REFERENCES',
+  concurrentReads: 'NEBURYX_ASSISTANT_CONCURRENT_READS',
   contextTurns: 'NEBURYX_ASSISTANT_CONTEXT_TURNS',
   contextText: 'NEBURYX_ASSISTANT_CONTEXT_TEXT',
   maxMessageWords: 'NEBURYX_ASSISTANT_MAX_MESSAGE_WORDS',
@@ -26,6 +29,9 @@ export const DEFAULTS = {
   // 7: the trial's 72 agent turns took at most 6 calls with the acknowledging call (95th percentile 5) and at most 5 without it (which the product now drops after an answer the checks accept whole); plus the router's one or two calls. A turn whose last answer still loses a sentence keeps that call and may need 8; the ceiling stays 10
   maxCalls: 7,
   maxSteps: 4,
+  maxPages: 5,
+  maxReferences: MAX_READ_REFS,
+  concurrentReads: 1,
   contextTurns: 3,
   maxMessageWords: 1000,
   // 45,000 estimated tokens (the estimate counts about 1.6 times what the provider reports): about a third above the largest call measured on a 12-turn thread, about 20,500 provider tokens or 34,000 estimated.
@@ -39,6 +45,9 @@ export const RANGES = {
   totalTimeoutMs: AI_LIMITS.timeoutMs,
   maxCalls: { min: 1, max: 10 },
   maxSteps: { min: 1, max: 8 },
+  maxPages: { min: 1, max: 20 },
+  maxReferences: { min: 1, max: MAX_READ_REFS },
+  concurrentReads: { min: 1, max: 2 },
   contextTurns: { min: 1, max: 6 },
   maxMessageWords: { min: 1, max: 3000 },
   maxInputTokens: { min: 1, max: 100_000 },
@@ -55,6 +64,12 @@ export interface AssistantSettings {
   readonly maxCalls: number;
   /** Reads (tool steps) a turn. */
   readonly maxSteps: number;
+  /** Pages one read follows: the library's page limit (5 by default, at most 20), lowered or raised within that ceiling by the operator. */
+  readonly maxPages: number;
+  /** Element references one tool call may name: the product's limit of a read by references by default, never above it. */
+  readonly maxReferences: number;
+  /** Reads of a turn that may run at once: one (sequential) by default, never above the gate's two slots of a person. */
+  readonly concurrentReads: number;
   /** Rows read a turn, lowered by the operator; absent, the bound is the source's own `max_page` times the steps. */
   readonly maxRows?: number;
   readonly contextTurns: number;
@@ -106,6 +121,9 @@ export function readAssistantSettings(env: Env): AssistantSettingsRead {
   const totalTimeoutMs = wholeNumber(env, ASSISTANT_VARIABLES.totalTimeoutMs, RANGES.totalTimeoutMs, DEFAULTS.totalTimeoutMs, problems);
   const maxCalls = wholeNumber(env, ASSISTANT_VARIABLES.maxCalls, RANGES.maxCalls, DEFAULTS.maxCalls, problems);
   const maxSteps = wholeNumber(env, ASSISTANT_VARIABLES.maxSteps, RANGES.maxSteps, DEFAULTS.maxSteps, problems);
+  const maxPages = wholeNumber(env, ASSISTANT_VARIABLES.maxPages, RANGES.maxPages, DEFAULTS.maxPages, problems);
+  const maxReferences = wholeNumber(env, ASSISTANT_VARIABLES.maxReferences, RANGES.maxReferences, DEFAULTS.maxReferences, problems);
+  const concurrentReads = wholeNumber(env, ASSISTANT_VARIABLES.concurrentReads, RANGES.concurrentReads, DEFAULTS.concurrentReads, problems);
   const contextTurns = wholeNumber(env, ASSISTANT_VARIABLES.contextTurns, RANGES.contextTurns, DEFAULTS.contextTurns, problems);
   const contextText = switchOf(env, ASSISTANT_VARIABLES.contextText, true, problems);
   const maxMessageWords = wholeNumber(env, ASSISTANT_VARIABLES.maxMessageWords, RANGES.maxMessageWords, DEFAULTS.maxMessageWords, problems);
@@ -120,7 +138,7 @@ export function readAssistantSettings(env: Env): AssistantSettingsRead {
   if (rows !== undefined && maxRows === undefined) problems.push(`${ASSISTANT_VARIABLES.maxRows} must be a positive whole number`);
   if (timeoutMs > totalTimeoutMs) problems.push(`${ASSISTANT_VARIABLES.timeoutMs} must not be above ${ASSISTANT_VARIABLES.totalTimeoutMs}`);
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, settings: Object.freeze({ model, timeoutMs, totalTimeoutMs, maxCalls, maxSteps, ...(maxRows === undefined ? {} : { maxRows }), contextTurns, contextText, maxMessageWords, maxInputTokens, maxOutputTokens, runRetentionDays, threadRetention: 'close' as const, threadReadTurns }) };
+  return { ok: true, settings: Object.freeze({ model, timeoutMs, totalTimeoutMs, maxCalls, maxSteps, maxPages, maxReferences, concurrentReads, ...(maxRows === undefined ? {} : { maxRows }), contextTurns, contextText, maxMessageWords, maxInputTokens, maxOutputTokens, runRetentionDays, threadRetention: 'close' as const, threadReadTurns }) };
 }
 
 /** The rows a turn may read from a source: the source's own page limit times the steps, or less when the operator set a lower figure. */

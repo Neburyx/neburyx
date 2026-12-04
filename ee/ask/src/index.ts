@@ -225,6 +225,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
         return { maxCalls: settings.maxCalls, maxSteps: settings.maxSteps, maxInputTokens: settings.maxInputTokens, timeoutMs: settings.timeoutMs, ...(rows === undefined ? {} : { rowsAllowed: rows }) };
       },
       checks,
+      durable: () => durableAudit,
     });
   };
   const guarded = [

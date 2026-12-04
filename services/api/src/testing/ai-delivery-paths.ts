@@ -97,7 +97,7 @@ export const PATHS: readonly Path[] = [
   },
   {
     name: '5 assistant turn, JSON',
-    actions: ['assistant.turn.closed', 'assistant.ask'],
+    actions: ['assistant.turn.step', 'assistant.turn.closed', 'assistant.ask'],
     prepare: async (harness) => {
       harness.rig.stub.script(ROUTE_TO_W1, DONE, ANSWER);
       return () => harness.rig.turn('Which accounts are shown?');
@@ -110,7 +110,7 @@ export const PATHS: readonly Path[] = [
   },
   {
     name: '5 assistant turn, NDJSON',
-    actions: ['assistant.turn.part', 'assistant.turn.closed', 'assistant.ask'],
+    actions: ['assistant.turn.part', 'assistant.turn.step', 'assistant.turn.closed', 'assistant.ask'],
     prepare: async (harness) => {
       harness.rig.stub.script(ROUTE_TO_W1, DONE, ANSWER);
       return () => harness.rig.turn('Which accounts are shown?', {}, true);
@@ -123,7 +123,7 @@ export const PATHS: readonly Path[] = [
   },
   {
     name: '6 confirmation resume',
-    actions: ['assistant.turn.closed', 'assistant.ask'],
+    actions: ['assistant.turn.step', 'assistant.turn.closed', 'assistant.ask'],
     prepare: async (harness) => {
       harness.rig.stub.script(ROUTE_TO_W1, '{"tool":"sharedGadget","values":{"id":"W-1"}}', DONE, ANSWER);
       const waiting = (await harness.rig.turn(HEAVY_MESSAGE)).json();

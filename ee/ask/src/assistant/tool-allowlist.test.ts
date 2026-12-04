@@ -55,4 +55,11 @@ describe('the tools the Assistant offers a model', () => {
     const withExtra = sent.map((names) => [...names, 'delete']);
     expect(toolListFailures({ allowed: ALLOWED_TOOL_NAMES, knownRemoved: KNOWN_REMOVED_FRAMEWORK_TOOLS, assembled: run.assembled, sent: withExtra, requireAllOnFirst: true })).toEqual(['request 1: the model was sent "delete", which is extra: it is not on the allowlist']);
   });
+
+  it('pass with a starter tool omitted, and fail naming the alias of a starter tool that is offered without being allowed', async () => {
+    const { run, sent } = await turnOf((model) => model.respond(new AIMessage('Done.')));
+    const check = (lists: string[][]) => toolListFailures({ allowed: ALLOWED_TOOL_NAMES, knownRemoved: KNOWN_REMOVED_FRAMEWORK_TOOLS, assembled: run.assembled, sent: lists, requireAllOnFirst: true });
+    expect(check(sent)).toEqual([]);
+    expect(check(sent.map((names) => [...names, 'expand_starter']))).toHaveLength(sent.length);
+  });
 });

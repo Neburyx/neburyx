@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import type { HostTool } from '@neburyx/ee-assistant-agent';
+import { checkToolPolicy, checkToolRegistry, policyToolOf, policyToolOfProduct, type PolicyContext, type PolicyTool } from './tool-policy.js';
+import type { Tool } from './tool-registry.js';
+
+const CONTEXT: PolicyContext = {
+  operations: ['get_elements', 'byId', 'expand'],
+  ceilings: { steps: 4, reads: 20, pages: 5, concurrentReads: 1, references: 100 },
+  runCeilings: { steps: 12 },
+};
+const keysTool = (): HostTool => ({
+  kind: 'analysis',
+  implementation: {
+    descriptor: { name: 'count_keys', version: '1.0.0', kind: 'analysis', costClass: 'low', inputSchema: { type: 'object', properties: { keys: { type: 'array', items: { type: 'string' } } }, required: ['keys'], additionalProperties: false }, outputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+    description: 'Counts the keys it is given.',
+    schema: z.strictObject({ keys: z.array(z.string()) }),
+    run: async () => ({ status: 'ok', output: {}, citations: [] }),
+  },
+});
+const reasons = (tool: PolicyTool, context: PolicyContext = CONTEXT) => checkToolPolicy(tool, context).failures;
+const strict = (shape: z.ZodRawShape) => z.strictObject(shape);
+const read = (over: Partial<PolicyTool> = {}): PolicyTool => ({ name: 'get_elements', kinds: ['read'], schema: strict({ keys: z.array(z.string()) }), operation: 'get_elements', ...over });
+const product = (over: Partial<Tool>): Tool => ({ name: 'view', kind: 'view', parameters: [], available: true, ...over });
+
+describe('the tool policy check on the tools of the rig', () => {
+  it('passes a read tool, an analysis tool, a screening stand-in, today\'s `view` and a folder intent, and reports each kind and its ceilings', () => {
+    const analysis: HostTool = keysTool();
+    const screening: HostTool = { ...keysTool(), kind: 'screening' };
+    const results = checkToolRegistry(
+      [
+        policyToolOf('count_keys', analysis),
+        policyToolOf('screen_stand_in', screening),
+        policyToolOfProduct(product({ name: 'view', kind: 'view' })),
+        policyToolOfProduct(product({ name: 'byId', kind: 'intent', parameters: ['id'] })),
+        read(),
+      ],
+      CONTEXT,
+    );
+    expect(results.map((result) => [result.name, result.kind, result.ok])).toEqual([
+      ['count_keys', 'analysis', true],
+      ['screen_stand_in', 'screening', true],
+      ['view', 'analysis', true],
+      ['byId', 'read', true],
+      ['get_elements', 'read', true],
+    ]);
+    expect(results[4]?.ceilings).toEqual({ turn: ['steps', 'reads', 'pages', 'concurrentReads'], run: ['steps'] });
+    expect(results[0]?.ceilings.turn).toEqual(['steps']);
+  });
+});
+
+describe('the tool policy check fails a planted tool with the reason', () => {
+  it('names no kind, two kinds or an unknown kind', () => {
+    expect(reasons(read({ kinds: [] }))).toContain('the tool is of none of the three kinds');
+    expect(reasons(read({ kinds: ['read', 'analysis'] }))).toContain('the tool is of more than one kind');
+    expect(reasons(read({ kinds: ['writer'] }))).toContain('the tool is of none of the three kinds');
+  });
+
+  it.each(['sourceId', 'investigationId', 'actor', 'mask'])('holds a scope field `%s`', (field) => {
+    expect(reasons(read({ schema: strict({ keys: z.array(z.string()), [field]: z.string() }) }))).toContain(`the arguments hold a scope field: ${field}`);
+  });
+
+  it.each(['query', 'cypher'])('holds a free-text query field `%s`', (field) => {
+    expect(reasons(read({ schema: strict({ [field]: z.string() }) }))).toContain(`the arguments hold a query field: ${field}`);
+  });
+
+  it.each([
+    ['a snake_case source field', { source_id: z.string() }],
+    ['a snake_case actor field', { actor_id: z.string() }],
+    ['a scope field in a nested object', { filter: z.strictObject({ sourceId: z.string() }) }],
+    ['a query field in a list of objects', { clauses: z.array(z.strictObject({ cypher: z.string() })) }],
+  ])('holds %s', (_label, shape) => {
+    expect(reasons(read({ schema: strict(shape) })).some((reason) => reason.startsWith('the arguments hold a'))).toBe(true);
+  });
+
+  it('has an open schema', () => {
+    expect(reasons(read({ schema: z.object({ keys: z.array(z.string()) }) as never }))).toContain('the schema of the arguments is not strict');
+    expect(reasons(read({ inputSchema: { additionalProperties: true, properties: {} } }))).toContain('the descriptor of the arguments is open');
+  });
+
+  it('is a read with no operation, or with one the gate has not registered, or an analysis bound to one', () => {
+    expect(reasons(read({ operation: undefined }))).toContain('a read tool is bound to no operation');
+    expect(reasons(read({ operation: 'free_cypher' }))).toContain('a read tool is bound to an operation the gate has not registered');
+    expect(reasons(read({ kinds: ['analysis'] }))).toContain('only a read tool is bound to an operation');
+  });
+
+  it('has no ceiling configured, naming the ceiling', () => {
+    expect(reasons(read(), { ...CONTEXT, ceilings: { steps: 4 } })).toEqual([
+      'the per-turn ceiling reads is not configured',
+      'the per-turn ceiling pages is not configured',
+      'the per-turn ceiling concurrentReads is not configured',
+    ]);
+    expect(reasons(read({ kinds: ['analysis'], operation: undefined }), { ...CONTEXT, ceilings: {} })).toEqual(['the per-turn ceiling steps is not configured']);
+    expect(reasons(read(), { ...CONTEXT, ceilings: { ...CONTEXT.ceilings, steps: 0 } })).toEqual(['the per-turn ceiling steps is not configured']);
+  });
+
+  it('is offered twice in a registry', () => {
+    const results = checkToolRegistry([read(), read()], CONTEXT);
+    expect(results.map((result) => result.ok)).toEqual([false, false]);
+    expect(results[0]?.failures).toEqual(['the name is offered more than once']);
+  });
+});
+
+describe('the check run over a whole registry', () => {
+  it('takes a registry and a context only, and returns one result per tool in order', () => {
+    const results = checkToolRegistry([read({ name: 'a_tool' }), read({ name: 'b_tool', operation: 'byId' })], CONTEXT);
+    expect(results.map((result) => result.name)).toEqual(['a_tool', 'b_tool']);
+    expect(checkToolRegistry([], CONTEXT)).toEqual([]);
+  });
+});

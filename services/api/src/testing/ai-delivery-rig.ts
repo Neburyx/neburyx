@@ -23,6 +23,7 @@ export const DELIVERY_ACTIONS: readonly string[] = [
   'assistant.continue',
   'assistant.turn.closed',
   'assistant.turn.part',
+  'assistant.turn.step',
   'assistant.thread.read',
   'assistant.thread.listed',
   'assistant.thread.context',

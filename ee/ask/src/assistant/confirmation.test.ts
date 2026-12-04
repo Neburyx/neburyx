@@ -1,4 +1,4 @@
-import { ASSISTANT_CONFIRMATION_INVALID_SENTENCE, ASSISTANT_LIMIT_SENTENCES, ExtensionRefusal, askRunResultSchema, type AssistantTurnAnswer } from '@neburyx/contracts';
+import { ASSISTANT_CONFIRMATION_INVALID_SENTENCE, ASSISTANT_LIMIT_SENTENCES, ExtensionRefusal, askRunResultSchema, parseAuditDetail, type AssistantTurnAnswer } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { removeAskFolders } from '../testing/ask-folder.js';
@@ -167,6 +167,18 @@ describe('Confirm runs the step', () => {
     })();
     expect(r.runs.slice(readsBefore).some((run) => (run.options as { continue?: boolean } | undefined)?.continue === true)).toBe(false);
     expect(answer).toMatchObject(status === 'limit' ? { status: 'limit', limit } : { status: 'answered', stoppedAt: limit });
+  });
+
+  it('writes an over-ceiling step event for the heavy step the step limit refuses at the moment of the decision', async () => {
+    const pending = createMemoryAssistantPendingStore();
+    const options: RigOptions = { reply: SHARED, step: sequence(byId('A-2'), byId('A-9'), DONE), answer: GOOD, pending, run: runOf(), loopSteps: 4 };
+    const r = await rig(options);
+    const first = await answerOf(r.route.handler(r.request()));
+    if (first.status !== 'confirmation') throw new Error('not waiting');
+    Object.assign(options, { loopSteps: 2 });
+    await decide(r, first, 'confirm');
+    const refused = r.events.filter((event) => event.action === 'assistant.turn.step').map((event) => parseAuditDetail(event.detail).step).filter((step) => step?.outcome === 'over-ceiling');
+    expect(refused).toMatchObject([{ ceiling: 'steps', tool: 'byId' }]);
   });
 });
 

@@ -64,7 +64,7 @@ describe('evidence the library refuses, in the render step and in the answer too
   it('ends as an unexpected failure ends, with no sentence shown or stored, when the render step is refused before the tool runs', async () => {
     const refused = await turn(1);
     expect(refused.settled).toEqual({ ended: 'rejected', message: REFUSED });
-    expect(refused.actions).toEqual(['assistant.route:success', 'assistant.agent:success', CLOSED_FAILED]);
+    expect(refused.actions).toEqual(['assistant.route:success', 'assistant.agent:success', 'assistant.turn.step:success', CLOSED_FAILED]);
     expect(refused.builds).toBe(1);
     expect(refused.text).not.toContain(SHOWN);
     expect(refused.stored).toEqual([]);
@@ -75,7 +75,7 @@ describe('evidence the library refuses, in the render step and in the answer too
     const refused = await turn(all);
     expect(refused.settled).toEqual({ ended: 'rejected', message: REFUSED });
     // the read of the view and its render step finished as a step of the turn before the answer tool was refused
-    expect(refused.actions).toEqual(['assistant.route:success', 'assistant.agent:success', 'assistant.agent:success', CLOSED_FAILED]);
+    expect(refused.actions).toEqual(['assistant.route:success', 'assistant.agent:success', 'assistant.turn.step:success', 'assistant.agent:success', CLOSED_FAILED]);
     expect(refused.builds).toBe(all);
     expect(refused.text).not.toContain(SHOWN);
     expect(refused.stored).toEqual([]);
