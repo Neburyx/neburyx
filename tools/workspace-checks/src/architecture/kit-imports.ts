@@ -7,8 +7,13 @@ import type { Violation } from './violations.js';
 export const KIT_IMPORT_SCAN_ROOTS: readonly string[] = ['apps', 'services', 'packages', 'ee', 'tools'];
 export const KIT_IMPORT_EXCLUDE: readonly string[] = ['vendor'];
 
-/** The two libraries that Neburyx loads only through `agent-kit`'s own imports. */
-const TRANSITIVE_KIT_PACKAGES: readonly string[] = ['@neburyx-kit/graph-analysis', '@neburyx-kit/screening'];
+/** The library that Neburyx loads only through `agent-kit`'s own imports. */
+const TRANSITIVE_KIT_PACKAGES: readonly string[] = ['@neburyx-kit/graph-analysis'];
+/** The library that only the API imports, directly: the lists the operator approves are checked with it. */
+const SCREENING = '@neburyx-kit/screening';
+const SCREENING_HOME = 'services/api/src/';
+const SCREENING_MANIFEST = 'services/api/package.json';
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 /** The factories of the nine starter tools, and the one that builds the set: Neburyx adopts none of them. */
 export const STARTER_TOOL_FACTORIES: readonly string[] = [
   'createToolSet',
@@ -36,6 +41,14 @@ const CAN_IMPORT_KIT = /neburyx-kit|\\(?![ntrbdswDSWB.[\](){}|*+?^$/\\'"`])/;
 
 const isPackage = (specifier: string, name: string): boolean => specifier === name || specifier.startsWith(`${name}/`);
 
+function screeningRefusal(path: string, specifier: string): string | undefined {
+  if (!isPackage(specifier, SCREENING)) return undefined;
+  if (!path.startsWith(SCREENING_HOME)) return 'only services/api imports this library';
+  if (specifier === SCREENING) return undefined;
+  if (specifier === `${SCREENING}/testing`) return TEST_FILE.test(path) ? undefined : 'the testing entry of this library is imported by test files only';
+  return 'only the package entry and its testing entry are imported';
+}
+
 export function checkKitImports(files: readonly SourceFile[], read: typeof readImports = readImports): Violation[] {
   const violations: Violation[] = [];
   for (const file of files) {
@@ -43,7 +56,10 @@ export function checkKitImports(files: readonly SourceFile[], read: typeof readI
     const refs = read(file.path, file.text);
     const catalogue = TOOL_CATALOGUE_FILES.includes(file.path);
     for (const ref of refs) {
-      if (TRANSITIVE_KIT_PACKAGES.some((name) => isPackage(ref.specifier, name))) {
+      const screening = screeningRefusal(file.path, ref.specifier);
+      if (screening !== undefined) {
+        violations.push({ rule: 'kit-imports', file: file.path, line: ref.line, specifier: ref.specifier, reason: screening });
+      } else if (TRANSITIVE_KIT_PACKAGES.some((name) => isPackage(ref.specifier, name))) {
         violations.push({ rule: 'kit-imports', file: file.path, line: ref.line, specifier: ref.specifier, reason: 'Neburyx loads this library only through the imports of @neburyx-kit/agent-kit, never itself' });
       } else if (catalogue && ref.specifier.startsWith(KIT_SCOPE)) {
         violations.push({ rule: 'kit-imports', file: file.path, line: ref.line, specifier: ref.specifier, reason: 'the tool catalogue lists only the product tools and imports nothing from the libraries' });
@@ -71,8 +87,8 @@ export function loadManifests(root: string): SourceFile[] {
   return found.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/** The package manifests that name a transitive library: no manifest does, since it is a dependency of `@neburyx-kit/agent-kit` alone and the workspace pins it only through `overrides`. */
+/** The package manifests that name a transitive library: no manifest does, since it is a dependency of `@neburyx-kit/agent-kit` alone and the workspace pins it only through `overrides`; the one exception is the manifest of the API, which names the screening library it imports. */
 export function checkKitManifests(manifests: readonly SourceFile[]): Violation[] {
   return manifests
-    .flatMap((manifest) => TRANSITIVE_KIT_PACKAGES.filter((name) => manifest.text.includes(`"${name}"`)).map((name) => ({ rule: 'kit-imports' as const, file: manifest.path, line: 1, specifier: name, reason: 'no manifest names this library; it is a dependency of @neburyx-kit/agent-kit alone, and the workspace pins it only through overrides' })));
+    .flatMap((manifest) => (manifest.path === SCREENING_MANIFEST ? TRANSITIVE_KIT_PACKAGES : [...TRANSITIVE_KIT_PACKAGES, SCREENING]).filter((name) => manifest.text.includes(`"${name}"`)).map((name) => ({ rule: 'kit-imports' as const, file: manifest.path, line: 1, specifier: name, reason: name === SCREENING ? 'only the manifest of services/api names this library' : 'no manifest names this library; it is a dependency of @neburyx-kit/agent-kit alone, and the workspace pins it only through overrides' })));
 }

@@ -21,8 +21,11 @@ lists each file, its SHA-256, its package name and version and its licence.
 Eight tarballs are vendored: `contracts`, `llm-runtime`, `llm-providers`, `grounded-answers`,
 `agent-kit`, `evals`, `graph-analysis` and `screening`. The product depends directly on the first
 six (through `tools/kit-artifacts`). `agent-kit` imports `graph-analysis` and `screening` at run
-time, so those two are pinned only as dependencies of `agent-kit`. Nothing in the product imports
-them, no manifest names them, and none of their tools is registered or shown. A unit test of
+time, so those two are pinned through `overrides` as well. `services/api` imports `screening` itself,
+to check the watchlists an operator approves, and declares it in its own manifest; its `testing` entry
+is imported by test files of `services/api` only. Nothing else imports `screening`: not `ee/`, not
+another package, not a tool, and no other manifest names it. Nothing in the product imports
+`graph-analysis` and no manifest names it. None of their tools is registered or shown. A unit test of
 `tools/workspace-checks` (`kit-imports`, in the `rest` group of the CI unit tests) fails if that changes.
 
 The tool catalogue lists only the product's own tools. The product's template tool `expand` keeps

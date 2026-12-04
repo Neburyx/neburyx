@@ -26,6 +26,7 @@ const keys = {
   mappingPath: 'NEBURYX_CONFIG',
   cursorKey: 'NEBURYX_CURSOR_KEY',
   exportDirectory: 'NEBURYX_EXPORT_DIR',
+  watchlistsFolder: 'NEBURYX_WATCHLISTS_FOLDER',
   connectTimeoutMs: 'NEBURYX_DATABASE_CONNECT_TIMEOUT_MS',
   readinessLimitMs: 'NEBURYX_READINESS_LIMIT_MS',
   dev: 'NEBURYX_DEV',
@@ -75,6 +76,8 @@ const configSchema = z.object({
   databaseUrl: z.string().refine(isPostgresUrl),
   mappingPath: z.string().min(1).transform((path) => resolve(path)).optional(),
   exportDirectory: z.string().refine((path) => isAbsolute(path)),
+  /** The operator's watchlists folder; absent or empty, no list is offered. Its fitness is checked at start, where the problem is named. */
+  watchlistsFolder: z.string().min(1).optional(),
   /** The limit on opening one connection to the application database, the name lookup included. */
   connectTimeoutMs: z.number().int().min(MIN_CONNECT_TIMEOUT_MS).max(MAX_CONNECT_TIMEOUT_MS),
   /** How long `/readyz` waits for its check of the database. */
@@ -135,6 +138,7 @@ export function parseConfig(
     mappingPath: env[keys.mappingPath],
     cursorKey: env[keys.cursorKey],
     exportDirectory: env[keys.exportDirectory] ?? defaults.exportDirectory ?? DEFAULT_EXPORT_DIRECTORY,
+    watchlistsFolder: env[keys.watchlistsFolder] === '' ? undefined : env[keys.watchlistsFolder],
     connectTimeoutMs: parseConnectTimeout(env[keys.connectTimeoutMs]),
     readinessLimitMs: parseReadinessLimit(env[keys.readinessLimitMs]),
     dev: parseDev(env[keys.dev]),

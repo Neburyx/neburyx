@@ -6,6 +6,15 @@ const defaults = { webRoot: '/default/web' };
 const DATABASE_URL = 'postgres://app_user:app-secret@db.example.test:5432/neburyx';
 const database = { DATABASE_URL };
 
+describe('the watchlists folder setting', () => {
+  it('is absent when unset or empty, and is the text as given otherwise, a relative path included, for the start-up check to refuse by name', () => {
+    expect(parseConfig(database, defaults).watchlistsFolder).toBeUndefined();
+    expect(parseConfig({ ...database, NEBURYX_WATCHLISTS_FOLDER: '' }, defaults).watchlistsFolder).toBeUndefined();
+    expect(parseConfig({ ...database, NEBURYX_WATCHLISTS_FOLDER: '/data/watchlists' }, defaults).watchlistsFolder).toBe('/data/watchlists');
+    expect(parseConfig({ ...database, NEBURYX_WATCHLISTS_FOLDER: 'lists' }, defaults).watchlistsFolder).toBe('lists');
+  });
+});
+
 describe('parseConfig', () => {
   it.each(['0', '65536', 'abc', '8080x', '-1', '', '80.5'])('rejects the port %j naming only the key', (port) => {
     const failure = (): unknown => parseConfig({ ...database, NEBURYX_PORT: port }, defaults);

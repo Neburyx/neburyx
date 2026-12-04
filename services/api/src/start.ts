@@ -49,6 +49,11 @@ import { createStartupChecker, startupProblem, type StartupResult } from './sour
 import { createSourceTester } from './source-test/tester.js';
 import { startJobRunner, type JobRunner } from './jobs/runner.js';
 import { exportDirectoryProblem } from './exports/directory.js';
+import { watchlistsFolderProblem } from './watchlists/folder.js';
+import { loadWatchlists } from './watchlists/load.js';
+import { WatchlistError } from './watchlists/error.js';
+import { watchlistLogFields } from './watchlists/log-fields.js';
+import { EMPTY_WATCHLISTS, type WatchlistRegistry } from './watchlists/registry.js';
 import { createExportFileStore } from './exports/store.js';
 import { maintenanceTasks } from './jobs/maintenance.js';
 import { TaskConfigError, validateTasks, type Task } from './jobs/tasks.js';
@@ -191,6 +196,24 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
   if (exportProblem !== undefined) {
     io.stderr.write(`invalid configuration: NEBURYX_EXPORT_DIR ${exportProblem}\n`);
     return { exitCode: 1 };
+  }
+
+  let watchlists: WatchlistRegistry = EMPTY_WATCHLISTS;
+  if (config.watchlistsFolder !== undefined) {
+    const watchlistsProblem = watchlistsFolderProblem(config.watchlistsFolder);
+    if (watchlistsProblem !== undefined) {
+      io.stderr.write(`invalid configuration: NEBURYX_WATCHLISTS_FOLDER ${watchlistsProblem}\n`);
+      return { exitCode: 1 };
+    }
+    try {
+      const loaded = loadWatchlists(config.watchlistsFolder);
+      watchlists = loaded.registry;
+      io.logger.info({ event: 'watchlists.loaded', ...watchlistLogFields(watchlists, loaded.ignoredFiles) }, 'watchlists loaded');
+    } catch (error) {
+      if (!(error instanceof WatchlistError)) throw error;
+      io.stderr.write(`${error.message}\n`);
+      return { exitCode: 1 };
+    }
   }
 
   let mapping: MappingModel = { sources: [] };
@@ -404,6 +427,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       auditCounts: () => combinedCounts(queues),
       edition: decision.state === 'on' ? 'enterprise' : 'community',
       referenceKeys,
+      watchlists,
       cursors,
       signingKey: deriveSigningKey(cursorKeyMaterial),
       exportFiles,

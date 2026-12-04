@@ -119,6 +119,10 @@ The checks read the code. The [input fuzz suite](fuzz-suite.md) tests the same r
 - The check reads literal specifiers. A specifier built at run time cannot be read, like the cases in [What the checks cannot see](#what-the-checks-cannot-see); review covers it.
 - Fixtures: one tree for each import form and exemption under `tools/workspace-checks/fixtures/architecture/ee-*`.
 
+## The vendored libraries
+
+The `kit-imports` check (`tools/workspace-checks/src/architecture/kit-imports.ts`) fails when a file imports `@neburyx-kit/graph-analysis` anywhere, or `@neburyx-kit/screening` from outside `services/api/src`; it also fails on the `testing` entry of `screening` in a file that is not a test file, on a path inside either package, and on a manifest that names `graph-analysis`, or `screening` other than the manifest of `services/api`. `services/api` imports `screening` to check the lists an operator approves.
+
 ## What is scanned
 
 The adapter check reads files under `services/`, `packages/`, `apps/` and `ee/`. The [open-core rule](#community-code-never-imports-ee) reads `services/`, `packages/`, `apps/`, `tools/` and `deploy/`.

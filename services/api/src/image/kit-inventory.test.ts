@@ -27,7 +27,7 @@ describe('the kit packages an image deployment must hold', () => {
       expect(name.startsWith('@neburyx-kit/')).toBe(true);
       expect(checksums, `${name} is vendored at ${version}`).toContain(`${name.replace('@neburyx-kit/', 'neburyx-kit-')}-${version}.tgz`);
     }
-    expect(expectedKitPackages(lockfile, 'services/api').size).toBe(0);
+    expect([...expectedKitPackages(lockfile, 'services/api').keys()].sort()).toEqual([`${SCOPE}contracts`, `${SCOPE}screening`]);
   });
 
   it('does not require a package that only a tooling importer or a development dependency pins', () => {
@@ -41,6 +41,7 @@ describe('the kit packages an image deployment must hold', () => {
   });
 
   it('lists the direct kit dependencies of an importer, without its development dependencies', () => {
+    expect(directKitDependencies(lockfile, 'services/api')).toEqual([`${SCOPE}screening`]);
     expect(directKitDependencies(lockfile, 'ee/ask')).toEqual([`${SCOPE}grounded-answers`, `${SCOPE}llm-runtime`]);
   });
 });

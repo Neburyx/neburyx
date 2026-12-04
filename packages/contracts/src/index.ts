@@ -18,6 +18,8 @@ export type { MeResponse } from './me.js';
 export { PREFERENCE_KEYS, preferencesResponseSchema, preferencesSchema, preferencesWriteRequestSchema, tourPreferenceSchema } from './preferences.js';
 export type { Preferences, PreferencesResponse, PreferencesWriteRequest } from './preferences.js';
 export { healthResponseSchema } from './health.js';
+export { watchlistSummarySchema, watchlistsResponseSchema } from './watchlists.js';
+export type { WatchlistSummary, WatchlistsResponse } from './watchlists.js';
 export type { HealthResponse } from './health.js';
 export { auditCountsSchema, databaseCheckSchema, migrationsCheckSchema, readyResponseSchema, sourceReachabilitySchema } from './ready.js';
 export type { AuditCounts, ReadyChecks, ReadyResponse, SourceReachability } from './ready.js';

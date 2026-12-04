@@ -17,8 +17,30 @@ describe('the imports of the vendored libraries', () => {
     ['a dynamic import', "const x = await import('@neburyx-kit/screening');"],
     ['a require', "const x = require('@neburyx-kit/graph-analysis');"],
     ['a re-export', "export * from '@neburyx-kit/screening';"],
-  ])('reports %s of a transitive library, with the file and the line', (_label, text) => {
-    expect(check('services/api/src/a.ts', `\n${text}`)).toMatchObject([{ rule: 'kit-imports', file: 'services/api/src/a.ts', line: 2 }]);
+  ])('reports %s of a library that only agent-kit loads or that only the API imports, with the file and the line', (_label, text) => {
+    expect(check('ee/ask/src/a.ts', `\n${text}`)).toMatchObject([{ rule: 'kit-imports', file: 'ee/ask/src/a.ts', line: 2 }]);
+  });
+
+  it.each([
+    ['a package of the workspace other than the API', 'packages/contracts/src/a.ts', "import { x } from '@neburyx-kit/screening';"],
+    ['ee', 'ee/ask/src/a.ts', "import { x } from '@neburyx-kit/screening';"],
+    ['ee, the testing entry in a test file', 'ee/ask/src/a.test.ts', "import { x } from '@neburyx-kit/screening/testing';"],
+    ['a tool', 'tools/kit-artifacts/src/a.ts', "import { x } from '@neburyx-kit/screening';"],
+    ['the API, the testing entry in a file that is not a test', 'services/api/src/a.ts', "import { x } from '@neburyx-kit/screening/testing';"],
+    ['the API, the testing entry in a support folder', 'services/api/src/testing/a.ts', "import { x } from '@neburyx-kit/screening/testing';"],
+    ['the API, a path inside the package', 'services/api/src/a.ts', "import { x } from '@neburyx-kit/screening/dist/list.js';"],
+    ['the API, graph-analysis', 'services/api/src/a.ts', "import { x } from '@neburyx-kit/graph-analysis';"],
+    ['the API, graph-analysis in a test file', 'services/api/src/a.test.ts', "import { x } from '@neburyx-kit/graph-analysis/testing';"],
+  ])('reports an import of the screening library or of graph-analysis from %s', (_label, path, text) => {
+    expect(check(path, text)).toMatchObject([{ rule: 'kit-imports', file: path }]);
+  });
+
+  it.each([
+    ['the package entry in a file of the API', 'services/api/src/a.ts', "import { parseScreeningList } from '@neburyx-kit/screening';"],
+    ['a type import in a file of the API', 'services/api/src/watchlists/a.ts', "import type { ScreeningList } from '@neburyx-kit/screening';"],
+    ['the testing entry in a test file of the API', 'services/api/src/a.test.ts', "import { generateScreeningSet } from '@neburyx-kit/screening/testing';"],
+  ])('accepts %s', (_label, path, text) => {
+    expect(check(path, text)).toEqual([]);
   });
 
   it.each(STARTER_TOOL_FACTORIES)('reports a use of the starter-tool factory %s next to an import of agent-kit', (factory) => {
@@ -29,7 +51,7 @@ describe('the imports of the vendored libraries', () => {
   it('accepts an import of agent-kit and of the other libraries that names no starter tool, and a product tool called expand', () => {
     expect(check('ee/ask/src/a.ts', "import { registerProfiles, DEFAULT_TOOL_NAMES, runAgent } from '@neburyx-kit/agent-kit';\nimport { z } from '@neburyx-kit/contracts';")).toEqual([]);
     expect(check('ee/ask/src/tool-templates.ts', "export const tools = [{ name: 'expand', template: 'expand' }];")).toEqual([]);
-    expect(check('services/api/src/a.ts', "const names = ['@neburyx-kit/screening', 'createToolSet'];")).toEqual([]);
+    expect(check('ee/ask/src/a.ts', "const names = ['@neburyx-kit/screening', 'createToolSet'];")).toEqual([]);
   });
 
   it('does not name a factory in a file that does not import agent-kit', () => {
@@ -43,10 +65,10 @@ describe('the imports of the vendored libraries', () => {
 
   it.each([
     ['a hexadecimal escape', "import { x } from '\\x40neburyx-kit/graph-analysis';"],
-    ['a unicode escape', "import { x } from '\\u0040neburyx-kit/screening';"],
-    ['an escaped letter', "import { x } from '@neburyx\\-kit/screening';"],
+    ['a unicode escape', "import { x } from '\\u0040neburyx-kit/graph-analysis';"],
+    ['an escaped letter', "import { x } from '@neburyx\\-kit/graph-analysis';"],
     ['an escaped name', "const x = require('@neb\\u0075ryx-kit/graph-analysis');"],
-    ['a line continuation', "import { x } from '@neburyx\\\n-kit/screening';"],
+    ['a line continuation', "import { x } from '@neburyx\\\n-kit/graph-analysis';"],
   ])('still reports a transitive library whose specifier is written with %s', (_label, text) => {
     expect(check('services/api/src/a.ts', text)).toMatchObject([{ rule: 'kit-imports', file: 'services/api/src/a.ts' }]);
   });
@@ -65,6 +87,10 @@ describe('the imports of the vendored libraries', () => {
   it('reports a manifest that names a transitive library, and accepts one that names the others', () => {
     expect(checkKitManifests([file('services/api/package.json', '{"dependencies":{"@neburyx-kit/graph-analysis":"0.1.0"}}')])).toMatchObject([{ file: 'services/api/package.json', specifier: '@neburyx-kit/graph-analysis' }]);
     expect(checkKitManifests([file('ee/ask/package.json', '{"dependencies":{"@neburyx-kit/screening":"file:x"}}')])).toHaveLength(1);
+    expect(checkKitManifests([file('tools/kit-artifacts/package.json', '{"dependencies":{"@neburyx-kit/screening":"file:x"}}')])).toHaveLength(1);
+    expect(checkKitManifests([file('packages/contracts/package.json', '{"dependencies":{"@neburyx-kit/screening":"file:x"}}')])).toHaveLength(1);
+    expect(checkKitManifests([file('services/api/package.json', '{"dependencies":{"@neburyx-kit/screening":"file:x","@neburyx-kit/graph-analysis":"file:y"}}')])).toMatchObject([{ file: 'services/api/package.json', specifier: '@neburyx-kit/graph-analysis' }]);
+    expect(checkKitManifests([file('services/api/package.json', '{"dependencies":{"@neburyx-kit/screening":"file:x"}}')])).toEqual([]);
     expect(checkKitManifests([file('tools/kit-artifacts/package.json', '{"dependencies":{"@neburyx-kit/agent-kit":"file:x","@neburyx-kit/contracts":"file:y"}}')])).toEqual([]);
   });
 });

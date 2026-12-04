@@ -8,6 +8,10 @@ A setting that is out of range, of the wrong type or not known is refused when t
 
 `NEBURYX_DEV=1` makes the API read the mapping file (`NEBURYX_CONFIG`) again when it is saved, so a change shows in the running app with no restart; unset (the default) reads the file once, at start. Any other value is refused when the API starts. It is for development: no shipped file sets it, and it is not for production. The mapping guide describes what a save does and what is refused.
 
+## Watchlists
+
+`NEBURYX_WATCHLISTS_FOLDER` names the folder of the lists the operator approves for screening. It is read once, at start, and an invalid approved list stops the API. The folder, the approval file, the checksum, the limits and the update steps are on [the watchlists page](watchlists.md).
+
 ## Retention
 
 How long deleted things are kept. The block is optional, and so is each key in it.

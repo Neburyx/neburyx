@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@fastify/static": "10.1.8",
+    "@neburyx-kit/screening": "file:../../vendor/neburyx-kit/neburyx-kit-screening-0.1.0.tgz",
     "@neburyx/contracts": "workspace:*",
     "fastify": "5.12.7",
     "graphile-worker": "0.18.0",
