@@ -8,6 +8,7 @@ import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf } fr
 import { NOT_FOUND_TITLE } from '../investigations/messages.js';
 import { createClientState } from '../state/client-state.js';
 import { aiStatus, renderApp } from '../test-utils.js';
+import { READ_STOPPED_SENTENCE, READ_STOPPED_TITLE } from '../ask/copy.js';
 import { ASSISTANT_COPY } from './copy.js';
 import { bindAssistantPanel } from './assistant-binder.js';
 import { createAssistantSession } from './assistant-session.js';
@@ -112,6 +113,15 @@ describe('/assistant/{id}: asking', () => {
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]).toMatchObject({ sourceId: 'source-a', message: 'who is linked?' });
     expect((h.sent[0] as { viewElementKeys?: readonly string[] }).viewElementKeys).toHaveLength(1);
+  });
+
+  it('shows a stopped read on the page as the card Read stopped with its sentence and no header status', async () => {
+    setup(`/assistant/${INVESTIGATION_A}`, { turn: async () => ({ ok: true, value: { status: 'unavailable', kind: 'timeout', readStarted: true } }) });
+    const field = await screen.findByLabelText(ASSISTANT_COPY.fieldLabel);
+    await userEvent.type(field, 'who is linked?{Enter}');
+    expect(await screen.findByRole('heading', { name: READ_STOPPED_TITLE })).toBeTruthy();
+    expect(screen.getByText(READ_STOPPED_SENTENCE)).toBeTruthy();
+    expect(document.querySelector('.assistant-head-status')).toBeNull();
   });
 
   it('keeps one thread for the page and the panel: the question sent on the page is the session’s thread', async () => {

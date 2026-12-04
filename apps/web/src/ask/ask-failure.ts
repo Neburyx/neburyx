@@ -28,14 +28,13 @@ const unavailableSentence = ASK_REFUSAL_SENTENCES.unavailable;
 /** A failure that says a Continue is no longer valid: the token expired, was altered or is not this person's. */
 export const isContinueInvalid = (failure: ApiFailure): boolean => failure.code === 'INVALID_REQUEST' && reasonOf(failure) === 'continue-invalid';
 
-/** A read the source stopped for taking too long: Ask and the Assistant say so in the words of the stopped read, never as a service failure. */
-export const isReadStopped = (failure: ApiFailure): boolean => failure.code === 'QUERY_TIMEOUT';
+export const isStoppedReadFailure = (failure: ApiFailure): boolean => failure.code === 'QUERY_TIMEOUT';
 
 /** A failure of an Ask call in words: the product's own failure words, with the ones about Ask not being there put as one sentence that offers no retry, and the failures only Ask has in its own words. */
 export function askFailureWords(failure: ApiFailure, source: string): FailureWords {
   if (failure.code === 'ASK_UNSUPPORTED' || (failure.code === 'ACCESS_DENIED' && reasonOf(failure) === 'ai-off')) return { text: UNAVAILABLE };
   if (isContinueInvalid(failure)) return { text: ASK_COPY.continueInvalid };
-  if (isReadStopped(failure)) return { text: READ_STOPPED_SENTENCE, action: 'try-again' };
+  if (isStoppedReadFailure(failure)) return { text: READ_STOPPED_SENTENCE, action: 'try-again' };
   if (failure.code === 'INVALID_REQUEST') {
     const reason = reasonOf(failure);
     const words = typeof reason === 'string' ? FILE_QUERY_WORDS[reason] : undefined;

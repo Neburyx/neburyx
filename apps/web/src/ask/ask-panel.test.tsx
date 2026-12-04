@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASK_REFUSAL_CAUSES, ASK_REFUSAL_SENTENCES, valueNotFitSentence, askAnswerSchema, type AskAnswer, type AskContinueRequest, type AskQuestionRequest } from '@neburyx/contracts';
@@ -10,7 +10,8 @@ import { ClientStateProvider } from '../state/context.js';
 import { failure, heavyRun, okRun } from '../patterns/patterns-kit.js';
 import { createToolRegistry, ToolsProvider, type ToolRegistry } from '../workspace/tool-registry.js';
 import { AskPanel } from './ask-panel.js';
-import { ASK_COPY, READ_STOPPED_SENTENCE, READ_STOPPED_TITLE } from './copy.js';
+import { askFailureWords } from './ask-failure.js';
+import { ASK_COPY, FAILURE_TITLES, READ_STOPPED_SENTENCE, READ_STOPPED_TITLE } from './copy.js';
 import { causeTag } from './text.js';
 import { AskSessionProvider, createAskSession } from './ask-session.js';
 import { typedNode } from '../workspace/filters-kit.js';
@@ -173,6 +174,7 @@ describe('the Ask panel: heavy stops, failures and masking', () => {
     await userEvent.type(screen.getByLabelText('Your question'), 'q{Enter}');
     await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
     expect(await screen.findByText(ASK_COPY.continueInvalid)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: FAILURE_TITLES.continue })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Ask again' }));
     expect(h.sent.map((request) => request.question)).toEqual(['q', 'q']);
   });
@@ -207,16 +209,19 @@ describe('the Ask panel: heavy stops, failures and masking', () => {
   });
 
   it.each([
-    ['NETWORK_UNAVAILABLE', 'Service unavailable'],
-    ['SOURCE_UNAVAILABLE', 'Service unavailable'],
-    ['SOURCE_BUSY', 'Service unavailable'],
-    ['RATE_LIMITED', 'Service unavailable'],
-    ['AUDIT_UNAVAILABLE', 'Audit unavailable'],
-  ] as const)('keeps its own title for the failure %s', async (code, title) => {
+    ['NETWORK_UNAVAILABLE', 'Service unavailable', undefined],
+    ['SOURCE_UNAVAILABLE', 'Service unavailable', undefined],
+    ['SOURCE_BUSY', 'Service unavailable', undefined],
+    ['RATE_LIMITED', 'Service unavailable', undefined],
+    ['AUDIT_UNAVAILABLE', 'Audit unavailable', /answer is withheld/],
+    ['INTERNAL_ERROR', 'Not answered', undefined],
+  ] as const)('keeps its own title and sentence for the failure %s', async (code, title, sentence) => {
     const h = harness(async () => ({ ok: false, failure: failure(code) }));
     render(h.tree(true));
     await userEvent.type(screen.getByLabelText('Your question'), 'q{Enter}');
-    expect(await screen.findByRole('heading', { name: title })).toBeTruthy();
+    const heading = await screen.findByRole('heading', { name: title });
+    const words = askFailureWords(failure(code), 'a');
+    expect(within(heading.closest('section') as HTMLElement).getByText(sentence ?? words.text)).toBeTruthy();
     expect(screen.queryByText(READ_STOPPED_SENTENCE)).toBeNull();
   });
 

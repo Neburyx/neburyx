@@ -225,6 +225,7 @@ describe('the Assistant thread: failures and Try again', () => {
     ['service', false, 'The assistant’s service is unavailable. Nothing was asked and nothing was read.'],
     ['timeout', false, 'The assistant’s service took too long. Nothing was asked and nothing was read.'],
     ['busy', true, 'The source is busy right now. The read may have started.'],
+    ['rate-limit', true, 'You have asked too often. The read may have started.'],
     ['source-unavailable', true, 'The source is not available right now. The read may have started.'],
   ] as const)('shows the card for an unavailable answer of kind %s with a read started %s, and keeps the message in the box', async (kind, readStarted, sentence) => {
     const h = harness(async () => ok({ status: 'unavailable', kind, readStarted }));
@@ -264,6 +265,15 @@ describe('the Assistant thread: failures and Try again', () => {
     expect(document.querySelector('.assistant-head-status')).not.toBeNull();
     await userEvent.click(screen.getByRole('button', { name: ASSISTANT_COPY.tryAgain }));
     await screen.findByRole('heading', { name: ASSISTANT_COPY.serviceTitle });
+    expect(document.querySelector('.assistant-head-status')).toBeNull();
+  });
+
+  it('keeps Service unavailable and shows no header status for a request failure of another code', async () => {
+    const h = harness(async () => ({ ok: false as const, failure: { code: 'SOURCE_BUSY' as const, message: 'x', retryable: true, traceId: 't' } }));
+    render(h.tree());
+    await typeAndSend('which accounts?');
+    expect(await screen.findByRole('heading', { name: ASSISTANT_COPY.serviceTitle })).toBeTruthy();
+    expect(screen.queryByText(READ_STOPPED_SENTENCE)).toBeNull();
     expect(document.querySelector('.assistant-head-status')).toBeNull();
   });
 

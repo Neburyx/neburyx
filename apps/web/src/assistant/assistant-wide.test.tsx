@@ -6,6 +6,7 @@ import { useStoreSelector } from '../state/store.js';
 import { floatingLimits, drawnWidth, windowShareWidth } from '../workspace/panel-limits.js';
 import { PanelSizeContext } from '../workspace/panel-host.js';
 import { harness, REFUSE, typeAndSend } from './assistant-kit.js';
+import { READ_STOPPED_TITLE } from '../ask/copy.js';
 import { ASSISTANT_COPY } from './copy.js';
 import { ASSISTANT_PANEL_ID, ASSISTANT_PANEL_WIDE_SIZE, ASSISTANT_PANEL_WIDEST_SHARE, ASSISTANT_PANEL_WIDTH } from './panel-layout.js';
 
@@ -107,6 +108,18 @@ describe('the Wide button of the Assistant panel', () => {
     expect(field.value).toBe('and the other');
     expect(h.session.store.getState().turns).toHaveLength(turns);
     expect(document.activeElement).toBe(wideButton());
+  });
+
+  it('keeps the header status of a stopped read when the panel is widened', async () => {
+    const h = harness(async () => ({ ok: true, value: { status: 'unavailable', kind: 'timeout', readStarted: true } }));
+    function Sized() {
+      return <PanelSizeContext.Provider value={{ width: ASSISTANT_PANEL_WIDTH, limits: floatingLimits(1384, 16, windowShareWidth(ASSISTANT_PANEL_WIDEST_SHARE, 1440)) }}>{h.tree()}</PanelSizeContext.Provider>;
+    }
+    render(<Sized />);
+    await typeAndSend('who shares a device');
+    await screen.findByRole('heading', { name: READ_STOPPED_TITLE });
+    await userEvent.click(wideButton());
+    expect(document.querySelector('.assistant-head-status')?.textContent).toBe(READ_STOPPED_TITLE);
   });
 
   it('is absent when the panel is not drawn by the panel host', () => {

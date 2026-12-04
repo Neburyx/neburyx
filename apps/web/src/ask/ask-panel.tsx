@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ApiFailure } from '../api/client.js';
-import { askFailureWords, isContinueInvalid, isReadStopped } from './ask-failure.js';
+import { askFailureWords, isContinueInvalid, isStoppedReadFailure } from './ask-failure.js';
 import { AnswerCard, countSpoken, HeavyCard } from './answer-card.js';
 import { ASK_COPY, CANCELLED_TEXT, FAILURE_TITLES, limitSpoken, limitText, READ_STOPPED_TITLE } from './copy.js';
 import { RefusalCard } from './refusal-card.js';
@@ -10,14 +10,14 @@ import { codePointsOf, useAsk } from './use-ask.js';
 import { ASK_QUESTION_MAX_CODE_POINTS } from '@neburyx/contracts';
 import { IconLabel } from '../shell/ui-icon.js';
 
-const SERVICE_CODES: ReadonlySet<string> = new Set(['NETWORK_UNAVAILABLE', 'SOURCE_UNAVAILABLE', 'SOURCE_BUSY', 'QUERY_TIMEOUT', 'RATE_LIMITED', 'ASK_UNSUPPORTED']);
+const SERVICE_CODES: ReadonlySet<string> = new Set(['NETWORK_UNAVAILABLE', 'SOURCE_UNAVAILABLE', 'SOURCE_BUSY', 'RATE_LIMITED', 'ASK_UNSUPPORTED']);
 
 const answeredWords = (answer: Answered): string => {
   const fact = resultView(answer.result).count;
   return fact === undefined ? ASK_COPY.ready : `${ASK_COPY.ready}, ${countSpoken(fact)}`;
 };
 
-const failureTitle = (failure: ApiFailure): string => (failure.code === 'AUDIT_UNAVAILABLE' ? FAILURE_TITLES.audit : isContinueInvalid(failure) ? FAILURE_TITLES.continue : isReadStopped(failure) ? READ_STOPPED_TITLE : SERVICE_CODES.has(failure.code) ? FAILURE_TITLES.service : FAILURE_TITLES.other);
+const failureTitle = (failure: ApiFailure): string => (failure.code === 'AUDIT_UNAVAILABLE' ? FAILURE_TITLES.audit : isContinueInvalid(failure) ? FAILURE_TITLES.continue : isStoppedReadFailure(failure) ? READ_STOPPED_TITLE : SERVICE_CODES.has(failure.code) ? FAILURE_TITLES.service : FAILURE_TITLES.other);
 
 /** Try again, held back for the wait a rate limit asks for. */
 function TryAgain({ waitMs, onRetry }: { readonly waitMs: number | undefined; readonly onRetry: () => void }) {

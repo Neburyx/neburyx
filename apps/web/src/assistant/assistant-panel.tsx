@@ -173,7 +173,8 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   // the intro waits for the read of the earlier chat: while it is out, or about to start (the person, the investigation and the source are known and the assistant is available)
   const readIsComing = stored.kind === 'loading' || (stored.kind === 'idle' && availability === 'available' && !model.sourceChanged && investigationId !== null && principalId !== undefined);
   const lastOutcome = turns[turns.length - 1]?.outcome;
-  const readStopped = lastOutcome?.kind === 'failed' && isStoppedRead(lastOutcome.failure);
+  const stoppedFailure = lastOutcome?.kind === 'failed' ? lastOutcome.failure : lastOutcome?.kind === 'clarification' ? lastOutcome.failed?.failure : undefined;
+  const readStopped = stoppedFailure !== undefined && isStoppedRead(stoppedFailure);
   const pending = turns.some((turn) => turn.outcome.kind === 'pending');
   const hasThread = !off && investigationId !== null && principalId !== undefined && (storedTurns.length > 0 || turns.length > 0);
   useEffect(() => {

@@ -7,6 +7,7 @@ import { elementKey } from '../state/keys.js';
 import { edge, key, node, ref } from '../state/test-data.js';
 import { harness, RECORD, typeAndSend } from './assistant-kit.js';
 import { confirmationQuestion, confirmationSentence } from './confirmation-card.js';
+import { READ_STOPPED_SENTENCE, READ_STOPPED_TITLE } from '../ask/copy.js';
 import { ASSISTANT_COPY } from './copy.js';
 
 afterEach(cleanup);
@@ -168,6 +169,17 @@ describe('the confirmation card of a heavy step', () => {
     await userEvent.click(again);
     await screen.findByRole('button', { name: ASSISTANT_COPY.confirm });
     expect(h.sent.map((request) => (decisionOf(request) === undefined ? 'message' : 'decision'))).toEqual(['message', 'decision', 'message']);
+  });
+
+  it('shows a read that was stopped after a decision as Read stopped with its sentence and Ask again, not Try again', async () => {
+    const h = harness(async (request) => (decisionOf(request) === undefined ? ok(WAITING) : ok({ status: 'unavailable', kind: 'timeout', readStarted: true })));
+    render(h.tree());
+    await typeAndSend('who else uses DEV-884?');
+    await userEvent.click(await screen.findByRole('button', { name: ASSISTANT_COPY.confirm }));
+    expect(await screen.findByRole('heading', { name: READ_STOPPED_TITLE })).toBeTruthy();
+    expect(screen.getByText(READ_STOPPED_SENTENCE)).toBeTruthy();
+    expect(screen.getByRole('button', { name: ASSISTANT_COPY.askAgain })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ASSISTANT_COPY.tryAgain })).toBeNull();
   });
 
   it('offers Try again, which sends the decision again, after a failure before anything was read', async () => {

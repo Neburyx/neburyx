@@ -70,7 +70,6 @@ export const FAILURE_TITLES = {
   other: 'Not answered',
 } as const;
 
-/** A read the source stopped for taking too long: the title, and the one sentence of it, for Ask and for the Assistant. */
 export const READ_STOPPED_TITLE = 'Read stopped';
 export const READ_STOPPED_SENTENCE = 'The read took too long and was stopped. Nothing was shown from it. Try a narrower question.';
 

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_CHOICE_INVALID_SENTENCE, ASSISTANT_REFUSAL_SENTENCES, type AssistantTurnAnswer } from '@neburyx/contracts';
 import { harness, REFUSE, typeAndSend } from './assistant-kit.js';
+import { READ_STOPPED_TITLE } from '../ask/copy.js';
 import { ASSISTANT_COPY } from './copy.js';
 
 afterEach(cleanup);
@@ -90,6 +91,15 @@ describe('the Assistant panel: a clarification turn', () => {
     await userEvent.click(screen.getByRole('button', { name: ASSISTANT_COPY.tryAgain }));
     expect(await screen.findByText(ASSISTANT_REFUSAL_SENTENCES.verdict)).toBeTruthy();
     expect(h.sent[2]).toMatchObject({ choice: choiceFor('W-884') });
+  });
+
+  it('titles the failure of a pick that was stopped Read stopped and shows the header status', async () => {
+    const h = harness(async (request) => ('choice' in request ? { ok: false as const, failure: { code: 'QUERY_TIMEOUT' as const, message: 'x', retryable: true, traceId: 't', details: { timeoutMs: 5000 } } } : ok(CLARIFICATION)));
+    render(h.tree());
+    await typeAndSend('and the other widget?');
+    await userEvent.click(await screen.findByRole('button', { name: /W-884/ }));
+    expect(await screen.findByRole('heading', { name: READ_STOPPED_TITLE })).toBeTruthy();
+    expect(document.querySelector('.assistant-head-status')?.textContent).toBe(READ_STOPPED_TITLE);
   });
 
   it('puts the clarification back when Cancel stops a pick that is out, and drops an answer that arrives after it', async () => {

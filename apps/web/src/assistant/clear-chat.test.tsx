@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AssistantThreadClearResponse, AssistantThreadResponse, AssistantTurnAnswer } from '@neburyx/contracts';
 import type { ApiResult } from '../api/client.js';
 import { harness, REFUSE, typeAndSend, type ClearCall } from './assistant-kit.js';
+import { READ_STOPPED_TITLE } from '../ask/copy.js';
 import { ASSISTANT_COPY } from './copy.js';
 
 afterEach(() => {
@@ -60,6 +61,20 @@ describe('the Clear chat button', () => {
     expect(button()).toHaveProperty('disabled', true);
     await act(async () => gate.resolve(ok(REFUSE)));
     await waitFor(() => expect(button()).toHaveProperty('disabled', false));
+  });
+});
+
+describe('the header status of a stopped read', () => {
+  it('is gone after the chat is cleared', async () => {
+    const h = harness(async () => ok({ status: 'unavailable', kind: 'timeout', readStarted: true }));
+    render(h.tree());
+    await typeAndSend('who?');
+    await screen.findByRole('heading', { name: READ_STOPPED_TITLE });
+    expect(document.querySelector('.assistant-head-status')).not.toBeNull();
+    await open();
+    await userEvent.click(within(openDialog()).getByRole('button', { name: ASSISTANT_COPY.clearChat }));
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(document.querySelector('.assistant-head-status')).toBeNull();
   });
 });
 
