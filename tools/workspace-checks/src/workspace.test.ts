@@ -108,6 +108,12 @@ describe('dependency versions', () => {
     expect(rangeViolations({ name: 'x', dependencies: { a: 'file:../other/a.tgz', b: 'file:../../vendor/other/b.tgz', c: 'file:../../vendor/neburyx-kit/x.tgz' } })).toHaveLength(3);
   });
 
+  it.each(['ask-eval', 'summary-suite'])('declares the evaluation library of the kit in the vendored form in tools/%s, and nothing else of it', (tool) => {
+    const manifest = readPackageJson(join(repoRoot, 'tools', tool));
+    expect(manifest.dependencies?.['@neburyx-kit/evals']).toBe('file:../../vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz');
+    expect(rangeViolations(manifest)).toEqual([]);
+  });
+
   it('allows a workspace link and an exact version', () => {
     expect(
       rangeViolations({ name: 'x', dependencies: { '@neburyx/contracts': 'workspace:*', yaml: '2.9.1' } }),
