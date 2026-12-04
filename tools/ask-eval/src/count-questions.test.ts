@@ -18,10 +18,9 @@ const RECORDINGS = readdirSync(DATA).filter((name) => name.endsWith('.json')).so
 /** The requests of the recordings whose first reply gave no route to take, each of which the repeat routed: by recording, the request and why the router refuses its first reply. */
 const NEEDED_THE_REPEAT: Readonly<Record<string, readonly string[]>> = {
   // the classifier's reply form, which the source's own list of questions shows and the router's reply format overrides
-  'haiku-1.json': ['banking-fraud/count-accounts-on-device wrong-form'],
+  'haiku-1.json': ['banking-fraud/count-same-address wrong-form'],
   'sonnet-1.json': [],
-  // a route, a change of mind in words, then a second route: two objects are never read
-  'sonnet-2.json': ['banking-fraud/count-transactions-total wrong-form'],
+  'sonnet-2.json': [],
 };
 
 /** The shipped packs with the count questions in place of each pack's own router set. */
