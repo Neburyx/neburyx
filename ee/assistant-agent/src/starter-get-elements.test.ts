@@ -176,9 +176,10 @@ describe.each(PACKS)('get_elements on the $name pack', (pack) => {
     ['legs that do not meet the intermediary', (leg: Record<string, unknown>) => ({ firstLeg: { ...leg, to: 'Elsewhere' }, secondLeg: leg })],
   ])('refuses a link through an intermediary with %s before any read', async (_name, legs) => {
     const leg = { form: 'stored', ...storedRef(pack, 'l-1', 'a-1', 'm-1') };
-    const { dispatch, calls } = rig(pack);
+    const { dispatch, calls, events } = rig(pack);
     const out = await result(dispatch, { entities: [], relationships: [{ form: 'via', sourceId: SOURCE, intermediary: ref(pack, 'm-1'), ...legs(leg) }] });
     expect(out).toEqual({ status: 'failed', code: 'invalid-arguments' });
+    expect(stepOf(events[0])).toMatchObject({ outcome: 'failed' });
     expect(calls.readElements).toHaveLength(0);
     expect(calls.checks).toEqual([]);
   });
