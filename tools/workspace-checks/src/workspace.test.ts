@@ -110,7 +110,7 @@ describe('dependency versions', () => {
 
   it.each(['ask-eval', 'summary-suite'])('declares the evaluation library of the kit in the vendored form in tools/%s, and nothing else of it', (tool) => {
     const manifest = readPackageJson(join(repoRoot, 'tools', tool));
-    expect(manifest.dependencies?.['@neburyx-kit/evals']).toBe('file:../../vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz');
+    expect(manifest.dependencies?.['@neburyx-kit/evals']).toBe('file:../../vendor/neburyx-kit/neburyx-kit-evals-0.1.1.tgz');
     expect(rangeViolations(manifest)).toEqual([]);
   });
 
