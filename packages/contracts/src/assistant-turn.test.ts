@@ -576,26 +576,34 @@ describe('the words of a table that a stored answer writes again', () => {
 });
 
 
-describe('the line the server writes when screening ran in a turn', () => {
+describe('the line the server writes for each screening that ran in a turn', () => {
   const read = { tool: 'a', kind: 'intent', read: true, rows: 1, quality: 'exact', partial: false };
   const answer = { status: 'answered', route: 'view', blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-1 is listed.', cites: ['s1'] }] }], citations: [], coverage: { retrieval: 'x', summary: 'y' }, model: 'm', calls: 4, steps: 2, reads: [read, read] };
   const note = { screeningId: '0192f000-0000-7000-8000-0000000000d1', line: SCREENING_LINE };
+  const second = { ...note, screeningId: '0192f000-0000-7000-8000-0000000000d2' };
   const accepts = (value: unknown): boolean => assistantTurnAnswerSchema.safeParse(value).success;
 
-  it('is carried, with its ID, by an answer after tool steps and by a table after tool steps, and an answer without it parses as before', () => {
-    expect(accepts({ ...answer, screening: note })).toBe(true);
-    expect(accepts({ ...answer, route: 'ask', screening: note })).toBe(true);
+  it('is carried, with every ID in order, by an answer after tool steps and by a table after tool steps, and an answer without it parses as before', () => {
+    expect(accepts({ ...answer, screenings: [note, second] })).toBe(true);
+    expect(accepts({ ...answer, route: 'ask', screenings: [note] })).toBe(true);
     expect(accepts(answer)).toBe(true);
     expect(SCREENING_LINE).toBe('Screening ran against the operator\'s lists. The results are in Screening.');
   });
 
-  it('refuses an ID that is not an ID, a line that is not the fixed one, and any member beside them', () => {
-    for (const bad of [{ ...note, screeningId: 'x' }, { ...note, screeningId: '' }, { ...note, line: 'Two names matched.' }, { ...note, line: `${SCREENING_LINE} 3 matched.` }, { screeningId: note.screeningId }, { line: SCREENING_LINE }, { ...note, matches: 3 }, { ...note, names: ['A'] }, { ...note, listId: 'list-one' }]) expect(accepts({ ...answer, screening: bad }), JSON.stringify(bad)).toBe(false);
+  it('is carried too by a turn that reached a limit, by Ask\'s own answer after tool steps and by a confirmation that waits', () => {
+    expect(accepts({ status: 'limit', limit: 'time', sentence: 'x', reads: [read], screenings: [note, second] })).toBe(true);
+    expect(accepts({ status: 'answered', route: 'ask', answer: { refused: { cause: 'no-intent', sentence: 'x' } }, screenings: [note] })).toBe(true);
+    expect(accepts({ status: 'confirmation', pendingId: '0192f000-0000-7000-8000-0000000000d3', plan: `1.abc.${'0'.repeat(64)}`, step: { tool: 't', kind: 'intent', count: { quality: 'exact', value: 1 }, page: 1 }, reads: [], screenings: [note] })).toBe(true);
+  });
+
+  it('refuses an empty list, a list of more than 32, an ID that is not an ID, a line that is not the fixed one, and any member beside them', () => {
+    const bads = [[], Array.from({ length: 33 }, () => note), [{ ...note, screeningId: 'x' }], [{ ...note, screeningId: '' }], [{ ...note, line: 'Two names matched.' }], [{ ...note, line: `${SCREENING_LINE} 3 matched.` }], [{ screeningId: note.screeningId }], [{ line: SCREENING_LINE }], [{ ...note, matches: 3 }], [{ ...note, names: ['A'] }], [{ ...note, listId: 'list-one' }], note];
+    for (const bad of bads) expect(accepts({ ...answer, screenings: bad }), JSON.stringify(bad)).toBe(false);
   });
 
   it('is refused where it does not belong: on a refusal, a meaning and a failure', () => {
-    expect(accepts({ status: 'answered', route: 'refuse', cause: 'unplaced', sentence: ASSISTANT_REFUSAL_SENTENCES.unplaced, screening: note })).toBe(false);
-    expect(accepts({ status: 'not-answered', route: 'view', sentence: 'x', screening: note })).toBe(false);
-    expect(accepts({ status: 'unavailable', kind: 'timeout', readStarted: true, screening: note })).toBe(false);
+    expect(accepts({ status: 'answered', route: 'refuse', cause: 'unplaced', sentence: ASSISTANT_REFUSAL_SENTENCES.unplaced, screenings: [note] })).toBe(false);
+    expect(accepts({ status: 'not-answered', route: 'view', sentence: 'x', screenings: [note] })).toBe(false);
+    expect(accepts({ status: 'unavailable', kind: 'timeout', readStarted: true, screenings: [note] })).toBe(false);
   });
 });

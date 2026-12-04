@@ -286,7 +286,7 @@ export function storedAnswerOf(answer: AssistantTurnAnswer, maskOn: boolean, cla
   // how the answer was made, as the server wrote it: counts and type names, no value
   const made = { model: answer.model, coverage: { retrieval: answer.coverage.retrieval, summary: answer.coverage.summary, ...('summaryCited' in answer.coverage && answer.coverage.summaryCited !== undefined ? { summaryCited: answer.coverage.summaryCited } : {}) } };
   const made2 = withMade(result([...stored, ...fixedBlock], refs), made);
-  return 'screening' in answer && answer.screening !== undefined ? { ...made2, answer: { ...made2.answer, screening: { screeningId: answer.screening.screeningId } } } : made2;
+  return 'screenings' in answer && answer.screenings !== undefined ? { ...made2, answer: { ...made2.answer, screenings: answer.screenings.map(({ screeningId }) => ({ screeningId })) } } : made2;
 }
 
 /**

@@ -3,7 +3,7 @@ import { SUMMARY_DEFAULTS } from './ai.js';
 import { askAnswerSchema, askContinueRequestSchema } from './ask-question.js';
 import { edgeRefSchema, elementRefSchema } from './graph.js';
 import { summarySentenceSchema } from './summary.js';
-import { screeningNoteSchema } from './screenings.js';
+import { planScreeningsSchema, screeningNotesSchema } from './screenings.js';
 
 const text = z.string().min(1);
 
@@ -59,6 +59,8 @@ export const assistantPlanSchema = z.strictObject({
   counters: z.strictObject({ steps: z.number().int().min(1), rows: z.number().int().nonnegative(), calls: z.number().int().nonnegative(), elapsedMs: z.number().int().nonnegative() }),
   /** The record of the waiting turn, which the turn that goes on from it names. */
   runId: z.uuid().optional(),
+  /** The screenings the turn ran before it waited. */
+  screenings: planScreeningsSchema.optional(),
 });
 export type AssistantPlan = z.infer<typeof assistantPlanSchema>;
 export type AssistantPlanStep = z.infer<typeof planStepSchema>;
@@ -328,7 +330,7 @@ export const assistantTurnAnswerSchema = z.union([
   z.strictObject({ status: z.literal('unavailable'), kind: z.enum(ASSISTANT_FAILURE_KINDS), readStarted: z.boolean(), retryAfterSeconds: z.number().int().positive().optional() }),
   z.strictObject({ status: z.literal('too-large'), sentence: text }),
   /** A turn of the tool loop that reached one of its limits: it ran nothing more, and the sentence is the fixed one of the limit. */
-  z.strictObject({ status: z.literal('limit'), limit: z.enum(ASSISTANT_LIMITS), sentence: text, reads: z.array(assistantReadSchema).max(20) }),
+  z.strictObject({ status: z.literal('limit'), limit: z.enum(ASSISTANT_LIMITS), sentence: text, reads: z.array(assistantReadSchema).max(20), screenings: screeningNotesSchema.optional() }),
   /** The `ask` route: Ask's own answer, a result with its cited summary and sources, a heavy stop with its token, or a refusal with its cause. */
   z.strictObject({
     status: z.literal('answered'),
@@ -342,6 +344,8 @@ export const assistantTurnAnswerSchema = z.union([
     coverage: text.optional(),
     /** Other template questions of the source's folder the answer's elements can be put to, each with the titles of the elements as the analyst sees them and what the panel sends to ask it. */
     followUps: z.array(z.strictObject({ titles: z.array(text).min(1).max(20), choice: assistantChoiceSchema })).max(ASSISTANT_FOLLOW_UPS_MAX).optional(),
+    /** The line the server wrote for each screening that ran in this turn, with its ID. */
+    screenings: screeningNotesSchema.optional(),
   }),
   z.strictObject({ status: z.literal('continue-invalid'), sentence: text }),
   /** A choice whose token is altered, old, another person's, another investigation's or another masking's, whose intent changed, or whose element is no longer readable: nothing was read. */
@@ -368,6 +372,8 @@ export const assistantTurnAnswerSchema = z.union([
       page: z.number().int().positive(),
     }),
     reads: z.array(assistantReadSchema).max(20),
+    /** The line the server wrote for each screening that ran before the wait, with its ID. */
+    screenings: screeningNotesSchema.optional(),
   }),
   /** A message the assistant cannot place on one element: the fixed question naming the entity type, and each element it may mean as the analyst sees it, with what the panel sends when it is picked. Nothing was read for the intent. */
   z.strictObject({
@@ -415,8 +421,8 @@ export const assistantTurnAnswerSchema = z.union([
     reads: z.array(assistantReadSchema).min(1).max(20),
     /** The limit that ended the reading of the turn, when it did. */
     stoppedAt: z.enum(ASSISTANT_LIMITS).optional(),
-    /** The line the server wrote when screening ran in this turn, with the ID of the screening: fixed text and an opaque ID, nothing the screening found. */
-    screening: screeningNoteSchema.optional(),
+    /** The line the server wrote for each screening that ran in this turn, with its ID: fixed text and an opaque ID, nothing the screening found. */
+    screenings: screeningNotesSchema.optional(),
     /** For the `ask` route, when the answer rests on a read of one of the folder's questions: the same follow-ups as Ask's own answer to that read. */
     followUps: z.array(z.strictObject({ titles: z.array(text).min(1).max(20), choice: assistantChoiceSchema })).max(ASSISTANT_FOLLOW_UPS_MAX).optional(),
   }),
@@ -453,8 +459,8 @@ export const assistantTurnAnswerSchema = z.union([
     steps: z.number().int().min(1),
     reads: z.array(assistantReadSchema).min(1).max(20),
     stoppedAt: z.enum(ASSISTANT_LIMITS).optional(),
-    /** The line the server wrote when screening ran in this turn, with the ID of the screening: fixed text and an opaque ID, nothing the screening found. */
-    screening: screeningNoteSchema.optional(),
+    /** The line the server wrote for each screening that ran in this turn, with its ID: fixed text and an opaque ID, nothing the screening found. */
+    screenings: screeningNotesSchema.optional(),
   }),
   /** A message over the limit of words: nothing was sent to a model and nothing was read. */
   z.strictObject({ status: z.literal('too-long'), words: z.number().int().positive(), limit: z.number().int().positive() }),

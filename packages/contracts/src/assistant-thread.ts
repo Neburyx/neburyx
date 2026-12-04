@@ -5,7 +5,7 @@ import { assistantTableUnitSchema, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_LIST_
 import { readAskResultSchema, storedAskResultSchema } from './ask-result-stored.js';
 import { edgeRefSchema, elementRefSchema } from './graph.js';
 import { DEFAULT_INVESTIGATION_LIST_LIMIT, MAX_INVESTIGATION_LIST_LIMIT, MAX_LIST_TEXT_LENGTH, chatInvestigationSchema, listFilterTextSchema } from './investigations.js';
-import { screeningNoteSchema, storedScreeningSchema } from './screenings.js';
+import { screeningNotesSchema, storedScreeningsSchema } from './screenings.js';
 
 const wholeCount = z.number().int().nonnegative();
 const label = z.string().min(1).max(200).regex(/^[A-Za-z0-9._:/-]+$/);
@@ -69,8 +69,8 @@ const storedCoverage = z.strictObject({ retrieval: z.string().min(1).max(2000), 
 export const storedAnswerSchema = z.strictObject({
   model: storedModel.optional(),
   coverage: storedCoverage.optional(),
-  /** The screening that ran in the turn, by its ID: the ID alone; the line is the constant's. */
-  screening: storedScreeningSchema.optional(),
+  /** The screenings that ran in the turn, by their IDs: the IDs alone; the line is the constant's. */
+  screenings: storedScreeningsSchema.optional(),
   blocks: z
     .array(
       z.discriminatedUnion('kind', [
@@ -147,8 +147,8 @@ const readCited = z.array(threadCitationRefSchema).max(Math.max(ASK_SUMMARY_MAX_
 export const readAnswerSchema = z.strictObject({
   model: storedModel.optional(),
   coverage: storedCoverage.optional(),
-  /** The line the server wrote when screening ran in the turn, with the ID of the screening. */
-  screening: screeningNoteSchema.optional(),
+  /** The line the server wrote for each screening that ran in the turn, with its ID. */
+  screenings: screeningNotesSchema.optional(),
   blocks: z
     .array(
       z.discriminatedUnion('kind', [

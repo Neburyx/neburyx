@@ -180,25 +180,26 @@ describe('the list of chats', () => {
   });
 });
 
-describe('the screening a stored turn keeps', () => {
+describe('the screenings a stored turn keeps', () => {
   const written = (answer: unknown) => assistantThreadTurnWriteSchema.safeParse(turn({ route: 'view', question: 'Q?', maskOn: true, answer })).success;
   const blocks = [{ kind: 'sentences', items: [{ form: 'frozen', text: 'One.', cites: [REF] }] }];
   const id = '0192f000-0000-7000-8000-0000000000d1';
+  const id2 = '0192f000-0000-7000-8000-0000000000d2';
 
-  it('is the ID alone, and an older answer with none is read as before', () => {
+  it('are the IDs alone, in order, and an older answer with none is read as before', () => {
     expect(written({ blocks })).toBe(true);
-    expect(written({ blocks, screening: { screeningId: id } })).toBe(true);
+    expect(written({ blocks, screenings: [{ screeningId: id }, { screeningId: id2 }] })).toBe(true);
   });
 
-  it('refuses an ID that is not an ID, the line itself, and any value beside the ID', () => {
-    for (const bad of [{ screeningId: 'x' }, { screeningId: id, line: SCREENING_LINE }, { screeningId: id, matches: 1 }, { screeningId: id, names: ['A'] }, {}]) expect(written({ blocks, screening: bad }), JSON.stringify(bad)).toBe(false);
+  it('refuse an empty list, an ID that is not an ID, the line itself, and any value beside the ID', () => {
+    for (const bad of [[], [{ screeningId: 'x' }], [{ screeningId: id, line: SCREENING_LINE }], [{ screeningId: id, matches: 1 }], [{ screeningId: id, names: ['A'] }], [{}], { screeningId: id }]) expect(written({ blocks, screenings: bad }), JSON.stringify(bad)).toBe(false);
   });
 
-  it('is told to the panel with the fixed line, and only with it', () => {
+  it('are told to the panel with the fixed line for each, and only with it', () => {
     const read = { blocks: [{ kind: 'sentences', items: [{ item: { state: 'text', text: 'One.' }, cites: [REF] }] }] };
-    expect(readAnswerSchema.safeParse({ ...read, screening: { screeningId: id, line: SCREENING_LINE } }).success).toBe(true);
-    expect(readAnswerSchema.safeParse({ ...read, screening: { screeningId: id } }).success).toBe(false);
-    expect(readAnswerSchema.safeParse({ ...read, screening: { screeningId: id, line: 'x' } }).success).toBe(false);
+    expect(readAnswerSchema.safeParse({ ...read, screenings: [{ screeningId: id, line: SCREENING_LINE }, { screeningId: id2, line: SCREENING_LINE }] }).success).toBe(true);
+    expect(readAnswerSchema.safeParse({ ...read, screenings: [{ screeningId: id }] }).success).toBe(false);
+    expect(readAnswerSchema.safeParse({ ...read, screenings: [{ screeningId: id, line: 'x' }] }).success).toBe(false);
     expect(readAnswerSchema.safeParse(read).success).toBe(true);
   });
 });

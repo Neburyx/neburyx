@@ -143,18 +143,19 @@ describe('what a read sends of a stored thread', () => {
   });
 });
 
-describe('the screening of a stored turn when the thread is read', () => {
+describe('the screenings of a stored turn when the thread is read', () => {
   const screeningId = '0192f000-0000-4000-8000-0000000000aa';
+  const second = '0192f000-0000-4000-8000-0000000000ab';
 
-  it('is shown with the fixed line and the ID, and nothing else of it, with the mask on and off', () => {
+  it('are shown with the fixed line and every ID, and nothing else of it, with the mask on and off', () => {
     for (const mask of [false, true]) {
-      const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, screening: { screeningId } } }))), mask, 'sv1:a');
-      expect(shown.turns[0]?.answer?.screening).toEqual({ screeningId, line: SCREENING_LINE });
+      const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId }, { screeningId: second }] } }))), mask, 'sv1:a');
+      expect(shown.turns[0]?.answer?.screenings).toEqual([{ screeningId, line: SCREENING_LINE }, { screeningId: second, line: SCREENING_LINE }]);
       expect(assistantThreadResponseSchema.safeParse(shown).success).toBe(true);
     }
   });
 
   it('is absent when the turn kept none', () => {
-    expect(presentThread(read(turn(writtenOff())), false, 'sv1:a').turns[0]?.answer?.screening).toBeUndefined();
+    expect(presentThread(read(turn(writtenOff())), false, 'sv1:a').turns[0]?.answer?.screenings).toBeUndefined();
   });
 });

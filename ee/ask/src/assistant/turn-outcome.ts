@@ -24,6 +24,8 @@ export interface ResumeState {
   readonly wait: PlanStep;
   readonly fromView: boolean;
   readonly decision: 'confirm' | 'skip';
+  /** The screenings the turn ran before the wait, which the turn that goes on points to with its own. */
+  readonly screenings?: readonly string[];
   /** The steps, rows and model calls the turn had before the wait. */
   readonly counters: { readonly steps: number; readonly rows: number; readonly calls: number };
 }
@@ -31,16 +33,16 @@ export interface ResumeState {
 /** What a turn on the agent comes to. */
 export type LoopOutcome =
   /** The model needs nothing more, or the loop could not go on without losing what it had: `answer` is the answer of the last step that read something, and `steps` how many ran. */
-  | { readonly kind: 'finished'; readonly answer: Answered; readonly steps: number; readonly reads: readonly AssistantRead[]; readonly stoppedAt?: AssistantLimit }
+  | { readonly kind: 'finished'; readonly answer: Answered; readonly steps: number; readonly reads: readonly AssistantRead[]; readonly stoppedAt?: AssistantLimit; readonly screenings?: readonly string[] }
   /** A heavy step the analyst has to confirm: nothing of it was read. The steps before it and the counters are what a decision needs to go on. */
-  | { readonly kind: 'waiting'; readonly wait: { readonly request: ToolRequest; readonly answer: Answered }; readonly steps: readonly PlanStep[]; readonly counters: { readonly steps: number; readonly rows: number; readonly calls: number }; readonly reads: readonly AssistantRead[]; readonly fromView: boolean }
+  | { readonly kind: 'waiting'; readonly wait: { readonly request: ToolRequest; readonly answer: Answered }; readonly steps: readonly PlanStep[]; readonly counters: { readonly steps: number; readonly rows: number; readonly calls: number }; readonly reads: readonly AssistantRead[]; readonly fromView: boolean; readonly screenings?: readonly string[] }
   /** The checked answer: the blocks the model gave that the checks kept, in order, with the elements they cite. `askAnswer` is the answer of the last read of one of the folder's questions, which the follow-ups of an answer on the ask route are built from. */
-  | { readonly kind: 'blocks'; readonly answer: BlocksAnswer; readonly steps: number; readonly calls: number; readonly reads: readonly AssistantRead[]; readonly stoppedAt?: AssistantLimit; readonly askAnswer?: Answered; readonly screening?: string }
+  | { readonly kind: 'blocks'; readonly answer: BlocksAnswer; readonly steps: number; readonly calls: number; readonly reads: readonly AssistantRead[]; readonly stoppedAt?: AssistantLimit; readonly askAnswer?: Answered; readonly screenings?: readonly string[] }
   | { readonly kind: 'no-description'; readonly sentence: string; readonly names: readonly string[]; readonly calls: number }
   | { readonly kind: 'unsupported' }
   | { readonly kind: 'failed'; readonly why: AssistantFailureKind }
   /** A step whose value the model wrote is not an element of the type its role needs: the turn ends here with the fixed refusal, and the reads the earlier steps made are the ones it lists. The model is not asked again. */
-  | { readonly kind: 'misfit'; readonly refused: Refused; readonly reads: readonly AssistantRead[] }
-  | { readonly kind: 'limit'; readonly limit: AssistantLimit; readonly reads: readonly AssistantRead[] }
+  | { readonly kind: 'misfit'; readonly refused: Refused; readonly reads: readonly AssistantRead[]; readonly screenings?: readonly string[] }
+  | { readonly kind: 'limit'; readonly limit: AssistantLimit; readonly reads: readonly AssistantRead[]; readonly screenings?: readonly string[] }
   /** A tool request that is malformed after its repeat, or names a tool that is no longer available. */
   | { readonly kind: 'ended'; readonly because: 'malformed' | 'unavailable' };

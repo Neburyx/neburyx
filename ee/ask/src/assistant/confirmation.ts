@@ -1,4 +1,5 @@
 import { ASSISTANT_CONFIRMATION_INVALID_SENTENCE, type AssistantTurnAnswer, type AssistantTurnRequest, type ExtensionRequest } from '@neburyx/contracts';
+import { screeningNotesOf } from './screening-notes.js';
 import { ASK_CONTINUE_LIFETIME_MS } from '@neburyx/contracts';
 import type { LoopOutcome, ResumeState } from './turn-outcome.js';
 import { newPendingId, type AssistantPendingStore, type ClaimResult } from './pending-store.js';
@@ -75,6 +76,7 @@ export async function waitingAnswer(ctx: WaitContext, outcome: Waiting): Promise
       wait: { tool: wait.request.tool.name, values: { ...wait.request.values } },
       counters: { ...outcome.counters, elapsedMs: Math.max(0, now - ctx.startedAt) },
       ...(runId === undefined ? {} : { runId }),
+      ...(outcome.screenings === undefined || outcome.screenings.length === 0 ? {} : { screenings: [...outcome.screenings] }),
     },
     now,
   );
@@ -95,6 +97,7 @@ export async function waitingAnswer(ctx: WaitContext, outcome: Waiting): Promise
     plan,
     step: { tool: wait.request.tool.name, ...(wait.request.tool.kind === 'intent' && wait.request.tool.label !== undefined ? { label: wait.request.tool.label } : {}), kind: wait.request.tool.kind, ...(subject === undefined ? {} : { subject }), count: { quality: 'lowerBound', value: heavy.value }, page: heavy.page },
     reads: [...outcome.reads],
+    ...screeningNotesOf(outcome.screenings),
   };
 }
 
@@ -179,5 +182,5 @@ export async function openDecision(ctx: DecideContext, body: { readonly message:
     return { kind: 'answer', answer: { status: 'cancelled' } };
   }
   await auditConfirmation(request, ctx, decision, { tool });
-  return { kind: 'resume', plan, decision, resume: { steps: plan.steps, wait: plan.wait, fromView: plan.fromView, decision, counters: { steps: plan.counters.steps, rows: plan.counters.rows, calls: plan.counters.calls } } };
+  return { kind: 'resume', plan, decision, resume: { steps: plan.steps, wait: plan.wait, fromView: plan.fromView, decision, ...(plan.screenings === undefined ? {} : { screenings: plan.screenings }), counters: { steps: plan.counters.steps, rows: plan.counters.rows, calls: plan.counters.calls } } };
 }

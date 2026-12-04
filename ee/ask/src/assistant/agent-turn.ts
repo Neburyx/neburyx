@@ -139,7 +139,8 @@ const describeTool = (tool: Tool): string => `${tool.label === undefined ? tool.
  */
 export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInput) => Promise<LoopOutcome | undefined> {
   const feedback = options.removalFeedback ?? plainFeedback;
-  return async (input) => {
+  /** The loop itself; `track` tells, when the turn ends, which screenings it ran. */
+  const run = async (input: AgentTurnInput, track: { ids: () => readonly string[] }): Promise<LoopOutcome | undefined> => {
     const { scope } = input;
     const instructions = options.instructions(scope.sourceId);
     const modelRef = options.modelRef();
@@ -288,6 +289,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     /** What each read of the turn returned to the model: with the message and its context, everything of the source and the person that the model holds. */
     const readResults: string[] = [];
     const offered = screeningOfferOf({ options: options.screening, scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => steps, maxSteps: settings.maxSteps });
+    track.ids = () => [...(input.resume?.screenings ?? []), ...(offered?.releasedIds() ?? [])];
     const tools: AgentTool[] = readable.map((tool) => ({
       name: tool.name,
       description: describeTool(tool),
@@ -543,7 +545,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const found = standing;
     const stoppedAt = limited === undefined ? {} : { stoppedAt: limited };
     const lastCall = onLastCall && limited === undefined ? { lastCallNote: ASSISTANT_LAST_CALL_SENTENCE } : {};
-    if (found !== undefined && 'blocks' in found) return { kind: 'blocks', answer: { ...found, ...lastCall }, steps: Math.max(1, steps), calls: input.callsUsed + modelCalls, reads: entries, ...stoppedAt, ...(askAnswer === undefined ? {} : { askAnswer }), ...(offered?.released() === undefined ? {} : { screening: offered.released() }) };
+    if (found !== undefined && 'blocks' in found) return { kind: 'blocks', answer: { ...found, ...lastCall }, steps: Math.max(1, steps), calls: input.callsUsed + modelCalls, reads: entries, ...stoppedAt, ...(askAnswer === undefined ? {} : { askAnswer }) };
     if (found?.kind === 'noDescription') return { kind: 'no-description', sentence: found.sentence, names: found.names, calls: input.callsUsed + modelCalls };
     if (found?.kind === 'unsupported') return { kind: 'unsupported' };
     if (limited !== undefined) return { kind: 'limit', limit: limited, reads: entries };
@@ -551,4 +553,15 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     if (modelCalls >= allowedCalls) return { kind: 'limit', limit: 'calls', reads: entries };
     return { kind: 'unsupported' };
   };
+  return async (input) => {
+    const track = { ids: (): readonly string[] => input.resume?.screenings ?? [] };
+    const outcome = await run(input, track);
+    return outcome === undefined ? undefined : withScreenings(outcome, track.ids());
+  };
+}
+
+/** Every screening the turn ran, in the outcomes that answer or wait: the turn points to each, so that an answer never rests on one that cannot be reached. */
+function withScreenings(outcome: LoopOutcome, ids: readonly string[]): LoopOutcome {
+  if (ids.length === 0) return outcome;
+  return outcome.kind === 'finished' || outcome.kind === 'waiting' || outcome.kind === 'blocks' || outcome.kind === 'misfit' || outcome.kind === 'limit' ? { ...outcome, screenings: ids } : outcome;
 }

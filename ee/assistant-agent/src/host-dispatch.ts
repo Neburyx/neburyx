@@ -92,6 +92,8 @@ interface Step {
   /** Counts a tool adds to the step's event by name, and the qualities they carry; never shown to the model. */
   counts?: Readonly<Record<string, number>>;
   qualities?: readonly CountQuality[];
+  /** The quality of each count by its name, for the counts that carry one. */
+  labels?: Readonly<Record<string, CountQuality>>;
 }
 
 /** Whether the step now running was started by the host's resume of a wait, so a tool may take the continuation it was given. A model's own continuation never runs in such a step. */
@@ -124,19 +126,20 @@ export type WaitResolution = { readonly status: 'resumed' | 'refused'; readonly 
 export const stepReferences = (): StepReferences | undefined => stepStore.getStore()?.references;
 
 /** Adds counts, and the qualities they carry, to the event of the step that is running, by name. They go to the audit only: the tool's result, which the model reads, is not changed. A call outside a step does nothing. */
-export function recordStepCounts(counts: Readonly<Record<string, number>>, qualities: readonly CountQuality[] = []): void {
+export function recordStepCounts(counts: Readonly<Record<string, number>>, qualities: readonly CountQuality[] = [], labels: Readonly<Record<string, CountQuality>> = {}): void {
   const step = stepStore.getStore();
   if (step === undefined) return;
   step.counts = { ...step.counts, ...counts };
   step.qualities = [...(step.qualities ?? []), ...qualities];
+  step.labels = { ...step.labels, ...labels };
 }
 
 /** The hashed arguments and the counts a tool adds by name; a count never repeats the name of an argument. */
-const parametersWithCounts = (parameters: NonNullable<AssistantStepAuditDetail['parameters']>, counts: Readonly<Record<string, number>>): NonNullable<AssistantStepAuditDetail['parameters']> => [
+const parametersWithCounts = (parameters: NonNullable<AssistantStepAuditDetail['parameters']>, counts: Readonly<Record<string, number>>, labels: Readonly<Record<string, CountQuality>> = {}): NonNullable<AssistantStepAuditDetail['parameters']> => [
   ...parameters,
   ...Object.entries(counts)
     .filter(([name, count]) => NAME_TEXT.test(name) && Number.isSafeInteger(count) && count >= 0 && !parameters.some((parameter) => parameter.name === name))
-    .map(([name, count]) => ({ name, count })),
+    .map(([name, count]) => ({ name, count, ...(labels[name] === undefined ? {} : { quality: labels[name] }) })),
 ].slice(0, 32);
 
 /** The audit result of each step outcome, listed in full: a new outcome fails to compile here until it is placed. A step that waited for the analyst's decision read an estimate and released nothing, so it is partial. */
@@ -521,7 +524,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         tool: toolName,
         kind: tool.kind,
         ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
-        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args), ...step.counts }),
+        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args), ...step.counts }, step.labels),
         outcome,
         ...(allQualities.length === 0 ? {} : { coverage: [...new Set(allQualities)] }),
         cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.reads, rows: returned, timeMs: Math.max(0, now() - started) },

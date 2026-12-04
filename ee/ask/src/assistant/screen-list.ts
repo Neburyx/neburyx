@@ -278,6 +278,22 @@ function countsOf(coverage: ScreeningCoverage): Record<string, number> {
   };
 }
 
+/** The quality of each count the event carries, by its name: the labels of the run's own figures, and exact for the counts of elements and comparisons that are known. */
+function labelsOf(coverage: ScreeningCoverage): Record<string, 'exact' | 'lowerBound'> {
+  return {
+    references: 'exact',
+    screened: coverage.screened.quality,
+    partlyScreened: coverage.partlyScreened.quality,
+    matched: coverage.matched.quality,
+    skipped: coverage.skipped.quality,
+    notReached: coverage.notReached.quality,
+    matches: coverage.matches.quality,
+    matchesNotShown: coverage.matchesNotShown.quality,
+    comparisons: 'exact',
+    ...Object.fromEntries(Object.entries(coverage.skippedByReason).map(([reason, count]) => [`skipped.${reason}`, count.quality])),
+  };
+}
+
 /** The count labels the event carries: every figure above is exact or a lower bound. */
 const qualitiesOf = (coverage: ScreeningCoverage): readonly ('exact' | 'lowerBound')[] => [...new Set([coverage.screened, coverage.partlyScreened, coverage.matched, coverage.skipped, coverage.notReached, coverage.matches, coverage.matchesNotShown].map((count) => count.quality))];
 
@@ -324,7 +340,7 @@ export function screenListTool(options: ScreenListOptions): HostTool {
         if (options.signal.aborted) return Promise.resolve({ status: 'failed', code: 'stopped' });
         const complete = !stopped;
         const { elements, coverage } = finish(screened, options, spend, complete);
-        recordStepCounts(countsOf(coverage), qualitiesOf(coverage));
+        recordStepCounts(countsOf(coverage), qualitiesOf(coverage), labelsOf(coverage));
         const screeningId = options.record({
           lists: lists.map(({ listId, version, provenance, sha256, loadedAt, entryCount }) => ({ listId, version, provenance, sha256, loadedAt, entryCount })),
           elements,

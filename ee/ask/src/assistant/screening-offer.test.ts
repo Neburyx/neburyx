@@ -4,7 +4,8 @@ import { STEP_ACTION, type AgentRun } from '@neburyx/ee-assistant-agent';
 import { AIMessage, KNOWN_REMOVED_FRAMEWORK_TOOLS, fakeModel, toolListFailures } from '@neburyx-kit/agent-kit/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { VIEW_BODY, VIEW_KEYS, V, answerOf, offerOf, ok, rig, type RigOptions } from '../testing/assistant-rig.js';
+import { BODY, VIEW_BODY, VIEW_KEYS, V, answerOf, heavyResult, offerOf, ok, okResult, rig, routeAsk, type RigOptions } from '../testing/assistant-rig.js';
+import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { ALLOWED_TOOL_NAMES } from '../testing/tool-allowlist.js';
 import { ceilingsOf } from './host-ceilings.js';
 import { screeningOfferOf, type ScreeningTurnOptions } from './screening-offer.js';
@@ -159,19 +160,53 @@ describe('the line the server writes when screening ran in the turn', () => {
     const { outcome } = await turn((model) => model.respondWithTools([view]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store) });
     expect(outcome).toMatchObject({ value: { status: 'answered' } });
     expect(JSON.stringify(outcome)).not.toContain(SCREENING_LINE);
-    expect(outcome).not.toHaveProperty('value.screening');
+    expect(outcome).not.toHaveProperty('value.screenings');
   });
 
   it('adds the fixed line and the ID of the stored screening after its event is stored, and the model is never told either', async () => {
     const { store } = watched();
     const { outcome } = await turn(capturing, { screening: screenings(store) });
-    expect(outcome).toMatchObject({ value: { status: 'answered', screening: { line: SCREENING_LINE } } });
-    const id = (outcome as { value: { screening: { screeningId: string } } }).value.screening.screeningId;
+    expect(outcome).toMatchObject({ value: { status: 'answered', screenings: [{ line: SCREENING_LINE }] } });
+    const id = (outcome as unknown as { value: { screenings: { screeningId: string }[] } }).value.screenings[0]?.screeningId ?? '';
     expect(store.find(id, { userId: 'p-1', investigationId: 'inv-1', sourceId: SOURCE })).toBeDefined();
     // every message of every model call of the turn: system prompt, context, and the result of each tool
     const everySent = JSON.stringify((modelsOf.current?.calls ?? []).flatMap((call) => call.messages.map((message) => message.content)));
     expect(everySent.length).toBeGreaterThan(0);
     // the opaque ID is the one thing of a screening the model reads, in the result of its own step (DX3); the line, the lists and every value are never sent
     for (const hidden of [SCREENING_LINE, 'An invented list', 'list-one', 'The terms agree.', 'c'.repeat(64)]) expect(everySent).not.toContain(hidden);
+  });
+
+  const idsOf = (outcome: unknown): string[] => ((outcome as { value?: { screenings?: { screeningId: string }[] } }).value?.screenings ?? []).map((note) => note.screeningId);
+
+  it('points to every screening the turn ran, in order, not only the last', async () => {
+    const { store } = watched();
+    const { outcome } = await turn((model) => model.respondWithTools([view]).respondWithTools([screen]).respondWithTools([screen]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store, 6), loopSteps: 6 });
+    const ids = idsOf(outcome);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(store.find(id, { userId: 'p-1', investigationId: 'inv-1', sourceId: SOURCE })).toBeDefined();
+  });
+
+  it('points to the screenings of a turn that reached a limit, whose answer is the stop sentence', async () => {
+    const { store } = watched();
+    const model = fakeModel().respondWithTools([view]).respondWithTools([screen]).respondWithTools([view]).respondWithTools([view]).respond(new AIMessage('Done.'));
+    const r = await rig({ reply: ok('{"route":"view"}'), viewNodes: [element('A-1'), element('A-2')], agent: { model, maxCalls: 5 }, screening: screenings(store, 6), loopSteps: 6 });
+    const outcome = await answerOf(r.route.handler(r.request(VIEW_BODY, { watchlists: watchlists(), screeningRoles: () => roles })));
+    expect(outcome).toMatchObject({ status: 'limit', screenings: [{ line: SCREENING_LINE }] });
+  });
+
+  it('points, after the analyst decides, to the screening that ran before the wait and to those after it', async () => {
+    const { store } = watched();
+    const pending = createMemoryAssistantPendingStore();
+    const model = fakeModel().respondWithTools([view]).respondWithTools([screen]).respondWithTools([{ name: 'shared', args: { id: 'A-9' } }]).respondWithTools([screen]).respondWithTools([answer]).respond(new AIMessage('Done.'));
+    const r = await rig({ reply: ok('{"route":"view"}'), viewNodes: [element('A-1'), element('A-2')], agent: { model, maxCalls: 10 }, screening: screenings(store, 8), loopSteps: 8, pending, run: (continuing: boolean) => ({ status: 'ok' as const, result: continuing ? okResult() : heavyResult() }) });
+    const first = await answerOf(r.route.handler(r.request(VIEW_BODY, { watchlists: watchlists(), screeningRoles: () => roles })));
+    if (first.status !== 'confirmation') throw new Error(`not waiting: ${JSON.stringify(first).slice(0, 200)}`);
+    expect(first.screenings).toHaveLength(1);
+    const before = first.screenings?.[0]?.screeningId;
+    const decided = await answerOf(r.route.handler(r.request({ ...BODY, ...VIEW_BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { watchlists: watchlists(), screeningRoles: () => roles })));
+    const ids = ((decided as { screenings?: { screeningId: string }[] }).screenings ?? []).map((note) => note.screeningId);
+    expect(ids[0]).toBe(before);
+    expect(ids.length).toBeGreaterThanOrEqual(1);
   });
 });

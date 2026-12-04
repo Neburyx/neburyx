@@ -396,7 +396,21 @@ describe('the event of a screening step', () => {
     expect(step).toMatchObject({ stepId: 'id-1', tool: SCREEN_LIST_TOOL, kind: 'screening', outcome: 'ok', coverage: ['exact'], lists: [{ listId: 'list-one', sha256: 'c'.repeat(64) }] });
     const counts = Object.fromEntries((step?.parameters ?? []).flatMap((parameter) => ('count' in parameter ? [[parameter.name, parameter.count]] : [])));
     expect(counts).toMatchObject({ references: 2, screened: 1, partlyScreened: 0, matched: 1, skipped: 2, notReached: 0, 'skipped.masked': 1, 'skipped.unavailable': 1 });
+    // every count of the event is labelled: none is left without its quality
+    const labelled = (step?.parameters ?? []).filter((parameter) => 'count' in parameter);
+    expect(labelled.length).toBeGreaterThan(8);
+    expect(labelled.filter((parameter) => !('quality' in parameter && parameter.quality === 'exact')).map((parameter) => parameter.name)).toEqual([]);
     expect(step?.cost.timeMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('labels each count by its own quality: a run stopped by the budget has its match figures as lower bounds and the counts of elements and comparisons exact', async () => {
+    const stopped: WatchlistsCapability = {
+      ...capability(),
+      screen: () => ({ ok: true, value: { matches: [], matched: { quality: 'lowerBound', value: 1, scope: 'input' }, scanned: 1, complete: false, stoppedIn: 'list-one' } }),
+    };
+    const { rigged } = await run({ watchlists: stopped });
+    const quality = Object.fromEntries((stepOf(rigged.events[0])?.parameters ?? []).flatMap((parameter) => ('quality' in parameter && parameter.quality !== undefined ? [[parameter.name, parameter.quality]] : [])));
+    expect(quality).toMatchObject({ references: 'exact', comparisons: 'exact', skipped: 'exact', notReached: 'exact', matches: 'lowerBound', matched: 'lowerBound', matchesNotShown: 'lowerBound' });
   });
 
   it('carries a lower bound label when the budget stopped the run', async () => {

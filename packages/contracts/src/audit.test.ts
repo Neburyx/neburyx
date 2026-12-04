@@ -306,6 +306,13 @@ describe('the detail of one step of an agent turn', () => {
     expect(ASSISTANT_STEP_OUTCOMES).toContain('waited');
   });
 
+  it('labels a count with its quality, and never a hash or an unknown quality', () => {
+    const withParameters = (parameters: unknown[]) => parses({ ...ran, parameters });
+    expect(withParameters([{ name: 'matches', count: 3, quality: 'lowerBound' }, { name: 'screened', count: 2, quality: 'exact' }])).toBe(true);
+    expect(withParameters([{ name: 'ref', sha256: SHA, quality: 'exact' }])).toBe(false);
+    expect(withParameters([{ name: 'matches', count: 3, quality: 'about' }])).toBe(false);
+  });
+
   it('names no tool kind for a tool that was not offered, and requires one for every other step', () => {
     const { kind: _kind, ceiling: _ceiling, ...rest } = refusedBeforeDispatch;
     expect(parses({ ...rest, tool: 'unknown', dispatchId: 'none', outcome: 'not-offered' })).toBe(true);

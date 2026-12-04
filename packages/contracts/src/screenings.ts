@@ -74,10 +74,22 @@ export const screeningResponseSchema = z.strictObject({
 export const SCREENING_LINE = 'Screening ran against the operator\'s lists. The results are in Screening.';
 
 /** What a turn carries of a screening that ran in it: the fixed line and the opaque ID the results are read by (`GET /v1/investigations/:id/screenings/:screeningId`). No match, count, list name or value. */
-export const screeningNoteSchema = z.strictObject({ screeningId: z.uuid(), line: z.literal(SCREENING_LINE) });
+const screeningNoteSchema = z.strictObject({ screeningId: z.uuid(), line: z.literal(SCREENING_LINE) });
 
 /** What a stored turn keeps of it: the ID alone; the line is said again from the constant when the thread is read. */
-export const storedScreeningSchema = z.strictObject({ screeningId: z.uuid() });
+const storedScreeningSchema = z.strictObject({ screeningId: z.uuid() });
+
+/** The most screenings one turn can point to: one for each step of the turn's loop. */
+const MAX_SCREENINGS_PER_TURN = 32;
+
+/** Every screening that ran in a turn, in order: the line and the ID of each, so that no screening a turn cites is out of reach. */
+export const screeningNotesSchema = z.array(screeningNoteSchema).min(1).max(MAX_SCREENINGS_PER_TURN);
+
+/** What a stored turn keeps of them: the IDs alone. */
+export const storedScreeningsSchema = z.array(storedScreeningSchema).min(1).max(MAX_SCREENINGS_PER_TURN);
+
+/** The IDs a waiting turn keeps in its signed plan, so that the turn that goes on points to the screenings of both parts. */
+export const planScreeningsSchema = z.array(z.uuid()).min(1).max(MAX_SCREENINGS_PER_TURN);
 
 export type ScreeningNote = z.infer<typeof screeningNoteSchema>;
 export type ScreeningResponse = z.infer<typeof screeningResponseSchema>;

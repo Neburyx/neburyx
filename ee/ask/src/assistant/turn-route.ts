@@ -6,7 +6,6 @@ import {
   ASSISTANT_NOT_ANSWERED_SENTENCE,
   ASSISTANT_REFUSAL_SENTENCES,
   ASSISTANT_SUMMARY_INVALID_SENTENCE,
-  SCREENING_LINE,
   ASSISTANT_TOO_LARGE_SENTENCE,
   ExtensionRefusal,
   assistantTurnAnswerSchema,
@@ -32,6 +31,7 @@ import {
   type ExtensionRoute,
   type RecordQueue,
 } from '@neburyx/contracts';
+import { screeningNotesOf } from './screening-notes.js';
 import { withTemplateTools } from './tool-templates.js';
 import { gateClientOf, type FailureCode } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
@@ -218,6 +218,13 @@ function othersOfClarify(reply: Extract<AssistantRouterReply, { route: 'clarify'
 
 /** What a loop that ran steps answers: the answer of its last read, the confirmation a heavy step waits for, the stop of a limit, or the fixed sentence of a request that did not fit. A turn that went on after a decision always has an answer. */
 async function loopAnswer(outcome: LoopOutcome, route: 'ask' | 'view', onWaiting: (waiting: Extract<LoopOutcome, { kind: 'waiting' }>) => Promise<AssistantTurnAnswer>, resumed = false): Promise<AssistantTurnAnswer | undefined> {
+  const answer = await loopAnswerOf(outcome, route, onWaiting, resumed);
+  const notes = 'screenings' in outcome ? screeningNotesOf(outcome.screenings) : {};
+  // the turn points to every screening it ran: an answer that cites a read, and a limit, carry them; a confirmation carries them itself
+  return answer !== undefined && 'screenings' in notes && (answer.status === 'limit' || (answer.status === 'answered' && ('blocks' in answer || 'answer' in answer))) ? carryProvenance(answer, { ...answer, ...notes } as AssistantTurnAnswer) : answer;
+}
+
+async function loopAnswerOf(outcome: LoopOutcome, route: 'ask' | 'view', onWaiting: (waiting: Extract<LoopOutcome, { kind: 'waiting' }>) => Promise<AssistantTurnAnswer>, resumed = false): Promise<AssistantTurnAnswer | undefined> {
   switch (outcome.kind) {
     case 'finished':
       return resumed || outcome.steps > 1 || outcome.stoppedAt !== undefined ? answeredAsk({ answered: outcome.answer }, outcome.reads, outcome.stoppedAt) : undefined;
@@ -229,7 +236,7 @@ async function loopAnswer(outcome: LoopOutcome, route: 'ask' | 'view', onWaiting
     case 'limit':
       return { status: 'limit', limit: outcome.limit, sentence: ASSISTANT_LIMIT_SENTENCES[outcome.limit], reads: [...outcome.reads] };
     case 'blocks':
-      return stampProvenance({ status: 'answered', route, blocks: [...outcome.answer.blocks], citations: outcome.answer.citations, coverage: outcome.answer.coverage, model: outcome.answer.model, calls: outcome.calls, steps: outcome.steps, reads: [...outcome.reads], ...(outcome.answer.noDescription === undefined ? {} : { noDescription: outcome.answer.noDescription }), ...(outcome.answer.pointer === undefined ? {} : { pointer: outcome.answer.pointer }), ...(outcome.answer.lastCallNote === undefined ? {} : { lastCallNote: outcome.answer.lastCallNote }), ...(outcome.stoppedAt === undefined ? {} : { stoppedAt: outcome.stoppedAt }), ...(outcome.screening === undefined ? {} : { screening: { screeningId: outcome.screening, line: SCREENING_LINE } }) }, outcome.answer.provenance);
+      return stampProvenance({ status: 'answered', route, blocks: [...outcome.answer.blocks], citations: outcome.answer.citations, coverage: outcome.answer.coverage, model: outcome.answer.model, calls: outcome.calls, steps: outcome.steps, reads: [...outcome.reads], ...(outcome.answer.noDescription === undefined ? {} : { noDescription: outcome.answer.noDescription }), ...(outcome.answer.pointer === undefined ? {} : { pointer: outcome.answer.pointer }), ...(outcome.answer.lastCallNote === undefined ? {} : { lastCallNote: outcome.answer.lastCallNote }), ...(outcome.stoppedAt === undefined ? {} : { stoppedAt: outcome.stoppedAt }) }, outcome.answer.provenance);
     case 'no-description':
       return { status: 'no-description', route, sentence: outcome.sentence, names: [...outcome.names] };
     case 'unsupported':

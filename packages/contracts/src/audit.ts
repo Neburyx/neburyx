@@ -195,8 +195,9 @@ export const ASSISTANT_STEP_TOOL_KINDS = ['read', 'analysis', 'screening', 'inte
 const STEP_COUNT_QUALITIES = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
 const MAX_STEP_PARAMETERS = 32;
 const stepParameterSchema = z
-  .strictObject({ name: label, count: wholeCount.optional(), sha256: sha256Hex.optional() })
-  .refine((parameter) => (parameter.count === undefined) !== (parameter.sha256 === undefined), { message: 'a parameter holds a count or a hash, one of the two' });
+  .strictObject({ name: label, count: wholeCount.optional(), sha256: sha256Hex.optional(), quality: z.enum(STEP_COUNT_QUALITIES).optional() })
+  .refine((parameter) => (parameter.count === undefined) !== (parameter.sha256 === undefined), { message: 'a parameter holds a count or a hash, one of the two' })
+  .refine((parameter) => parameter.quality === undefined || parameter.count !== undefined, { message: 'only a count carries a quality' });
 
 /**
  * What one step of an agent turn leaves in its event: the step's ID and the tool's dispatch ID (both minted by the host), the tool and its kind, the registered operation it read through, its parameters by name with a count or a
