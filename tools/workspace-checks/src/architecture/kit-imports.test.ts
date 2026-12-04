@@ -121,6 +121,38 @@ describe('the imports of the vendored libraries', () => {
   });
 });
 
+describe('the test-only import of the analysis runner', () => {
+  const HOME = 'ee/ask/src/assistant/projection';
+  const runner = "import { createAnalysisRunner } from '@neburyx-kit/graph-analysis';";
+
+  it('allows the package entry in a test file of the projection folder', () => {
+    expect(check(`${HOME}/a.test.ts`, runner)).toEqual([]);
+    expect(check(`${HOME}/deep/a.test.ts`, runner)).toEqual([]);
+  });
+
+  it.each([
+    ['a non-test file of the folder', `${HOME}/a.ts`, runner],
+    ['a support folder of the projection folder', `${HOME}/testing/a.ts`, runner],
+    ['a test file elsewhere in ee/ask', 'ee/ask/src/assistant/a.test.ts', runner],
+    ['a test file of another package', 'ee/assistant-agent/src/a.test.ts', runner],
+    ['the testing entry, even in a test file of the folder', `${HOME}/a.test.ts`, "import { x } from '@neburyx-kit/graph-analysis/testing';"],
+  ])('refuses it in %s', (_label, path, text) => {
+    expect(check(path, text)).toMatchObject([{ rule: 'kit-imports', file: path }]);
+  });
+
+  it('allows the manifest of ee/ask to name it as a development dependency only', () => {
+    expect(checkKitManifests([file('ee/ask/package.json', '{"devDependencies":{"@neburyx-kit/graph-analysis":"file:x"}}')])).toEqual([]);
+    for (const section of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
+      expect(checkKitManifests([file('ee/ask/package.json', `{"${section}":{"@neburyx-kit/graph-analysis":"file:x"}}`)])).toMatchObject([{ file: 'ee/ask/package.json', specifier: '@neburyx-kit/graph-analysis' }]);
+    }
+    expect(checkKitManifests([file('ee/ask/package.json', '{"devDependencies":{"@neburyx-kit/graph-analysis":"file:x"},"dependencies":{"@neburyx-kit/graph-analysis":"file:x"}}')])).toHaveLength(1);
+  });
+
+  it.each(['ee/assistant-agent/package.json', 'ee/ai-runtime/package.json', 'services/api/package.json', 'package.json'])('refuses it in the manifest %s, even as a development dependency', (path) => {
+    expect(checkKitManifests([file(path, '{"devDependencies":{"@neburyx-kit/graph-analysis":"file:x"}}')])).toMatchObject([{ file: path, specifier: '@neburyx-kit/graph-analysis' }]);
+  });
+});
+
 describe('the real repository tree', () => {
   const files = loadTree(repoRoot, { include: KIT_IMPORT_SCAN_ROOTS, exclude: KIT_IMPORT_EXCLUDE });
   const manifests = loadManifests(repoRoot);

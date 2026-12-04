@@ -7,8 +7,12 @@ import type { Violation } from './violations.js';
 export const KIT_IMPORT_SCAN_ROOTS: readonly string[] = ['apps', 'services', 'packages', 'ee', 'tools'];
 export const KIT_IMPORT_EXCLUDE: readonly string[] = ['vendor'];
 
-/** The library that Neburyx loads only through `agent-kit`'s own imports. */
-const TRANSITIVE_KIT_PACKAGES: readonly string[] = ['@neburyx-kit/graph-analysis'];
+/** The library that Neburyx loads only through `agent-kit`'s own imports at run time. */
+const GRAPH_ANALYSIS = '@neburyx-kit/graph-analysis';
+const TRANSITIVE_KIT_PACKAGES: readonly string[] = [GRAPH_ANALYSIS];
+/** The one exception, for tests: the test files of the projection import the library's package entry (its runner), to prove that a projection fits the runner the analysis tools use. Nothing else imports it, and only this manifest names it, as a development dependency. */
+const GRAPH_ANALYSIS_TEST_HOME = 'ee/ask/src/assistant/projection/';
+const GRAPH_ANALYSIS_TEST_MANIFEST = 'ee/ask/package.json';
 /** The library that only the API imports, directly: the lists the operator approves are checked with it. */
 const SCREENING = '@neburyx-kit/screening';
 const SCREENING_HOME = 'services/api/src/';
@@ -72,6 +76,7 @@ export function checkKitImports(files: readonly SourceFile[], read: typeof readI
       if (screening !== undefined) {
         violations.push({ rule: 'kit-imports', file: file.path, line: ref.line, specifier: ref.specifier, reason: screening });
       } else if (TRANSITIVE_KIT_PACKAGES.some((name) => isPackage(ref.specifier, name))) {
+        if (ref.specifier === GRAPH_ANALYSIS && TEST_FILE.test(file.path) && file.path.startsWith(GRAPH_ANALYSIS_TEST_HOME)) continue;
         violations.push({ rule: 'kit-imports', file: file.path, line: ref.line, specifier: ref.specifier, reason: 'Neburyx loads this library only through the imports of @neburyx-kit/agent-kit, never itself' });
       } else if (catalogue && ref.specifier.startsWith(KIT_SCOPE)) {
         violations.push({ rule: 'kit-imports', file: file.path, line: ref.line, specifier: ref.specifier, reason: 'the tool catalogue lists only the product tools and imports nothing from the libraries' });
@@ -103,5 +108,17 @@ export function loadManifests(root: string): SourceFile[] {
 /** The package manifests that name a transitive library: no manifest does, since it is a dependency of `@neburyx-kit/agent-kit` alone and the workspace pins it only through `overrides`; the one exception is the manifest of the API, which names the screening library it imports. */
 export function checkKitManifests(manifests: readonly SourceFile[]): Violation[] {
   return manifests
-    .flatMap((manifest) => (manifest.path === SCREENING_MANIFEST ? TRANSITIVE_KIT_PACKAGES : [...TRANSITIVE_KIT_PACKAGES, SCREENING]).filter((name) => manifest.text.includes(`"${name}"`)).map((name) => ({ rule: 'kit-imports' as const, file: manifest.path, line: 1, specifier: name, reason: name === SCREENING ? 'only the manifest of services/api names this library' : 'no manifest names this library; it is a dependency of @neburyx-kit/agent-kit alone, and the workspace pins it only through overrides' })));
+    .flatMap((manifest) => (manifest.path === SCREENING_MANIFEST ? TRANSITIVE_KIT_PACKAGES : [...TRANSITIVE_KIT_PACKAGES, SCREENING]).filter((name) => (name === GRAPH_ANALYSIS && manifest.path === GRAPH_ANALYSIS_TEST_MANIFEST ? namedOutsideDevDependencies(manifest.text, name) : manifest.text.includes(`"${name}"`))).map((name) => ({ rule: 'kit-imports' as const, file: manifest.path, line: 1, specifier: name, reason: name === SCREENING ? 'only the manifest of services/api names this library' : 'no manifest names this library; it is a dependency of @neburyx-kit/agent-kit alone, and the workspace pins it only through overrides' })));
+}
+
+/** Whether a manifest names a library anywhere but its `devDependencies`: a manifest that cannot be read counts as naming it. */
+function namedOutsideDevDependencies(text: string, name: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return text.includes(`"${name}"`);
+  }
+  if (typeof parsed !== 'object' || parsed === null) return false;
+  return Object.entries(parsed).some(([section, value]) => section !== 'devDependencies' && JSON.stringify(value ?? null).includes(`"${name}"`));
 }
