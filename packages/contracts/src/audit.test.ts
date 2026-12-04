@@ -35,6 +35,12 @@ describe('the AI fields of an audit event', () => {
     expect(detail.ai?.tokensIn).toBe(3);
   });
 
+  it('refuse, at compile time, a cut beside another member of the detail, as the strict schema does', () => {
+    // @ts-expect-error a cut is a detail of its own
+    const mixed: AuditDetail = { cut: { values: 1, limit: 8 }, counts: { nodes: 1, edges: 0, missing: 0 } };
+    expect(auditDetailSchema.safeParse(mixed).success).toBe(false);
+  });
+
   it('refuse, at compile time, a plain number, a decimal, any other text and any further member', () => {
     // @ts-expect-error a plain number is not a token count
     const plain: AiAuditDetail = { modelRef: 'm', promptId: 'p', promptVersion: '1', promptSha256: SHA, tokensIn: 1, tokensOut: 'unknown' };
