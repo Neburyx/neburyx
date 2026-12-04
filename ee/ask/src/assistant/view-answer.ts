@@ -16,7 +16,7 @@ import { selectedSectionOf } from './selected-section.js';
 import type { SummaryAttachment } from './summary-attachment.js';
 import { auditInvestigationOf } from '../case-summary/summarizer.js';
 import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
-import { noteModelAnswer, notePropertyValuesSent, noteTurn, stampProvenance, startModelCall } from './turn-audit.js';
+import { noteCheckRefused, noteModelAnswer, notePropertyValuesSent, noteTurn, stampProvenance, startModelCall } from './turn-audit.js';
 import { provenanceOf } from './sensitive-items.js';
 import type { ViewInstructions } from './view-instructions.js';
 
@@ -109,6 +109,13 @@ type ViewResult =
   | { readonly status: 'cancelled' };
 
 export type ViewOutcome = ViewResult & { readonly calls: number; readonly read: number; readonly readStarted: boolean; readonly summary?: { readonly kept: number; readonly dropped: number } };
+
+/** Runs one judging and notes, once, when its check could not run: the cause goes to the operator's log with the turn, and never any text. */
+const withRefusalNoted = async <T extends object>(run: () => Promise<T>): Promise<T> => {
+  const judged = await run();
+  if ('refused' in judged) noteCheckRefused(judged.refused as 'worker-failed' | 'timeout' | 'cancelled', 'view');
+  return judged;
+};
 
 const kindOf = (code: FailureCode): AssistantFailureKind => (code === 'timeout' ? 'timeout' : code === 'rate-limited' ? 'rate-limit' : 'service');
 
@@ -278,7 +285,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
           return found === undefined ? undefined : noDescriptionSentence(found);
         },
         maxInputTokens: settings.maxInputTokens,
-        judge: async (sentences, signal, drafted) => {
+        judge: (sentences, signal, drafted) => withRefusalNoted(async () => {
           if (input.form === 'table') {
             // each row alone (see `judgeTableRows`); a row that cites a sentence of a summary or a line that says what a type means is removed unjudged
             const judged = await judgeTableRows({ rows: withEndsCited(sentences, assembled).rows, columns: drafted?.columns, checks: options.checks, judge: judgeCheck, text: checkedText, timeoutMs: settings.timeoutMs, signal, drop: (row) => row.cites.some((key) => SENTENCE_KEY.test(key) || /^m\d+$/.test(key)) });
@@ -329,7 +336,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
             if (run.value.kept.length > 0) for (const position of prepared[index]?.used ?? []) cited.add(position);
           }
           return { kept: keptSentences, removed, verdictFound, keysStripped, keysRemoved };
-        },
+        }),
         ...(input.form === undefined ? {} : { form: input.form }),
         maxCalls: allowed,
         repeats: 1,

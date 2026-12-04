@@ -17,7 +17,7 @@ import type { Tool } from './tool-registry.js';
 import { runToolStep, type StepResult, type StepScope } from './tool-step.js';
 import { shareSteps, stepsOf } from './steps.js';
 import { noDescriptionSentence, undescribedNamesOf } from './type-lines.js';
-import { noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, startModelCall } from './turn-audit.js';
+import { noteCheckRefused, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, startModelCall } from './turn-audit.js';
 import type { ViewInstructions } from './view-instructions.js';
 
 const AGENT_AUDIT_ACTION = 'assistant.agent';
@@ -312,7 +312,8 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     /**
      * A check that could not run is the service failing, as on the view route: the turn ends at once as failed, the model is never called again and never told. A check that judged and removed is not this; it is told to the model. The turn's own deadline or a cancel that stopped the check keeps its own ending.
      */
-    const checkCouldNotRun = (): AnswerCheck<string> => {
+    const checkCouldNotRun = (reason: 'worker-failed' | 'timeout' | 'cancelled'): AnswerCheck<string> => {
+      noteCheckRefused(reason, 'tool');
       if (!input.deadline.aborted && !scope.request.signal.aborted) {
         // an answer an earlier check kept still stands: a later failure of the service never takes it away
         if (standing === undefined) ended = { kind: 'failed', why: 'service' };
@@ -357,7 +358,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           const labelNote = refusedLabelNote(draft.columns, basis.checkedText.text, [user, ...readResults]);
           if (labelNote !== undefined) labelNotes.push(labelNote);
           const judgedRows = await judgeTableRows({ rows: draft.rows.map(rowSentenceOf), columns: draft.columns, checks: options.checks, judge: judgeCheck, text: basis.checkedText, timeoutMs: settings.timeoutMs, signal, drop: (row) => row.cites.some((key) => !basis.assembled.keys.has(key)) });
-          if ('refused' in judgedRows) return checkCouldNotRun();
+          if ('refused' in judgedRows) return checkCouldNotRun(judgedRows.refused);
           kept += judgedRows.kept.length;
           keptRows += judgedRows.kept.length;
           rejected.push(...judgedRows.rejected);
@@ -374,7 +375,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         }
         const texts = block.kind === 'list' ? block.items : block.sentences;
         const checked = await options.checks.run(judgeCheck, { sentences: withElementsOfNotes(texts, basis.noteElements), text: basis.checkedText }, { timeoutMs: settings.timeoutMs, signal });
-        if (checked.status === 'refused') return checkCouldNotRun();
+        if (checked.status === 'refused') return checkCouldNotRun(checked.reason);
         const judged = checked.value;
         kept += judged.kept.length;
         if (block.kind === 'list') {

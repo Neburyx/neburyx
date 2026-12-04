@@ -33,6 +33,8 @@ interface TurnNotes {
   /** Opens the turn's run when the turn passes its first checks. */
   readonly open: (started: { readonly sourceId: string; readonly investigationId: string; readonly threadEpoch?: number; readonly guardLost?: () => void }) => TurnRun;
   readonly openThread: (started: { readonly investigationId: string; readonly turnId?: string }) => Promise<TurnThread | undefined>;
+  /** The operator's logger, for the lines a turn writes while it runs. */
+  readonly logger: () => ExtensionLogger | undefined;
   run?: TurnRun;
   thread?: TurnThread;
   questionHash?: string;
@@ -161,6 +163,19 @@ export const noteSummaryCalls = (calls: number): void => note((notes) => void (n
 
 /** Notes that the text of a model call of this turn is about to be sent, and whether it holds the value of a property (`AssembledText.carriesPropertyValues`): the closing event says whether any did, and never what a value was. */
 export const notePropertyValuesSent = (carries: boolean): void => note((notes) => void (notes.propertyValuesSent = notes.propertyValuesSent === true || carries));
+
+/**
+ * One warn line for a check of a reply that could not run: its cause, the turn and the route that made the check, and no word of the question or the answer. The line is the operator's; a logger that fails changes nothing.
+ * Same shape and cause names as the case summary's `summary.check_refused`.
+ */
+export const noteCheckRefused = (reason: 'worker-failed' | 'timeout' | 'cancelled', route: 'view' | 'tool'): void =>
+  note((notes) => {
+    try {
+      notes.logger()?.warn({ event: 'assistant.check_refused', reason, route, ...(notes.thread === undefined ? {} : { turnId: notes.thread.turnId }) }, 'a check of an assistant reply could not run');
+    } catch {
+      // a logger that fails changes nothing
+    }
+  });
 
 /** Marks the reads that follow as made again to carry on a turn after the analyst's decision (their events say so), or no longer. */
 export const noteReplaying = (replaying: boolean): void => note((notes) => void (notes.replaying = replaying));
@@ -468,7 +483,7 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
   const runDeps: TurnRunDeps = { runs: options.runs ?? (() => undefined), settings: options.settings ?? (() => undefined), now: options.now ?? Date.now, logger: options.logger };
   const threadDeps: TurnThreadDeps = { threads: options.threads ?? (() => undefined), queue: options.records ?? (() => undefined), now: options.now ?? Date.now, logger: options.logger };
   return async (request) => {
-    const notes: TurnNotes = { calls: 0, open: (started) => createTurnRun(runDeps, request, started), openThread: (started) => openTurnThread(threadDeps, request, started) };
+    const notes: TurnNotes = { calls: 0, logger: options.logger, open: (started) => createTurnRun(runDeps, request, started), openThread: (started) => openTurnThread(threadDeps, request, started) };
     let answer: AssistantTurnAnswer;
     try {
       answer = await scope.run(notes, () => handler(request));
