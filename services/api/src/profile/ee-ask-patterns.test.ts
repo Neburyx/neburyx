@@ -53,7 +53,7 @@ async function started(options: { readonly heavy?: boolean } = {}) {
   expect(configured?.ok).toBe(true);
   extension.openStores?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: randomUUID, onConnectionError: () => undefined });
   const heavyProbe = { templateId: 'pattern', read: () => ({ anchorFound: true, usable: true, matches: 1_000_000, bounded: false, notices: [] }) };
-  extension.attachAudit?.({ record: () => Promise.resolve() });
+  extension.attachDurableAudit?.({ record: () => Promise.resolve() });
   const context = await patternApp({ answer: answerRows, extension, ...(options.heavy === true ? { probes: new Map([['pattern', heavyProbe]]) } : {}) });
   const other = await patternApp({ sharing: context.store, identity: OTHER_IDENTITY });
   const save = async (who: PatternApp, name: string, body: Record<string, unknown> = {}): Promise<string> => {

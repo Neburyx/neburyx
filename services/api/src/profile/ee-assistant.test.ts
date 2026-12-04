@@ -77,7 +77,7 @@ function tokenKeyFile(): string {
   return file;
 }
 
-async function assistantRig(options: { maxSteps?: number; withSummary?: boolean; principal?: ExportRigOptions['principal']; unexportableNode?: string; reply?: string | (() => string); hang?: boolean; runStore?: AssistantRunStore; threadStore?: AssistantThreadStore; principalId?: () => string; logLines?: string[]; recordQueue?: RecordQueue; auditCounts?: () => AuditCounts; requestAudit?: AuditSink; features?: { ask: boolean; summary: boolean; assistant: boolean }; env?: Record<string, string>; modelAudit?: AuditSink; fileQuery?: ExecuteOutcome; answer?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome> | undefined } = {}) {
+async function assistantRig(options: { queuedAudit?: AuditSink; maxSteps?: number; withSummary?: boolean; principal?: ExportRigOptions['principal']; unexportableNode?: string; reply?: string | (() => string); hang?: boolean; runStore?: AssistantRunStore; threadStore?: AssistantThreadStore; principalId?: () => string; logLines?: string[]; recordQueue?: RecordQueue; auditCounts?: () => AuditCounts; requestAudit?: AuditSink; features?: { ask: boolean; summary: boolean; assistant: boolean }; env?: Record<string, string>; modelAudit?: AuditSink; fileQuery?: ExecuteOutcome; answer?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome> | undefined } = {}) {
   const stub = await modelStub(options.reply ?? '{"route":"refuse","cause":"verdict"}', options.hang === true);
   const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: stub.url, assistantRunStore: () => options.runStore ?? createMemoryAssistantRunStore(), assistantThreadStore: () => options.threadStore ?? createMemoryAssistantThreadStore(), assistantPendingStore: () => createMemoryAssistantPendingStore() });
   const features = options.features ?? { ask: false, summary: options.withSummary === true, assistant: true };
@@ -87,7 +87,9 @@ async function assistantRig(options: { maxSteps?: number; withSummary?: boolean;
   const armed = { open: false };
   const sinkOpened = options.runStore === undefined && options.threadStore === undefined ? undefined : extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined });
   if (options.recordQueue !== undefined) extension.attachRecordQueue?.(options.recordQueue);
-  extension.attachAudit?.(options.modelAudit ?? { record: async (event) => void events.push(event) });
+  const kept = options.modelAudit ?? { record: async (event: AuditEvent) => void events.push(event) };
+  extension.attachAudit?.(options.queuedAudit ?? kept);
+  extension.attachDurableAudit?.(kept);
   const rig = await startExportRig({ extension, links: ['L-1'], ...(options.principal === undefined ? {} : { principal: options.principal }), ...(options.unexportableNode === undefined ? {} : { unexportableNode: options.unexportableNode }), previewOn: true, directAudit: true, ...(options.logLines === undefined ? {} : { logLines: options.logLines }), ...(options.principalId === undefined ? {} : { principal: () => ({ id: options.principalId?.() }) }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), ...(options.requestAudit === undefined ? {} : { auditMember: options.requestAudit }), fileQueries: fileQueryDepsOf(() => extension.askFolder()), ...(options.fileQuery === undefined && options.answer === undefined ? {} : { answer: (call) => (call.templateId === 'file-query' ? options.fileQuery : armed.open ? options.answer?.(call) : undefined) }) });
   const investigation = await rig.open();
   armed.open = true;
@@ -112,6 +114,15 @@ describe('POST /v1/assistant/turns in the real application, with the assistant a
     expect(rig.events.filter((event) => event.action === 'assistant.route')).toHaveLength(1);
     const status = await rig.rig.app.inject({ url: '/v1/ai/status' });
     expect(status.json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } });
+    await rig.stop();
+  });
+
+  it('writes the model call of a turn on the durable writer and never on the queue', async () => {
+    const queued: AuditEvent[] = [];
+    const rig = await assistantRig({ queuedAudit: { record: async (event) => void queued.push(event) } });
+    expect((await rig.post()).statusCode).toBe(200);
+    expect(rig.events.filter((event) => event.action === 'assistant.route')).toHaveLength(1);
+    expect(queued.filter((event) => ['assistant.route', 'assistant.view', 'assistant.agent', 'assistant.overview', 'ask.classify', 'ai.case-summary'].includes(event.action))).toEqual([]);
     await rig.stop();
   });
 

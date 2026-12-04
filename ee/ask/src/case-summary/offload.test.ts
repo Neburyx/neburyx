@@ -219,6 +219,7 @@ describe('the AI case summary of the extension, with the check runner the extens
     const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: folder, NEBURYX_SUMMARY_TOKEN_KEY_FILE: keyFile }, { sourceIds: ['demo'], features: { ask: true, summary: true, assistant: false } });
     expect(configured?.ok).toBe(true);
     extension.attachAudit?.({ record: () => Promise.resolve() });
+    extension.attachDurableAudit?.({ record: () => Promise.resolve() });
     const mounted = extension.openStores?.(SINK_CONTEXT);
     const summarizer = extension.caseSummarizer?.();
     if (summarizer === undefined) throw new Error('the extension made no summarizer');

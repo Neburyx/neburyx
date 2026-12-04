@@ -101,7 +101,7 @@ describe('the AI code before and after it is asked to start', () => {
     const { extension, pools } = counted();
     await extension.configure?.({ preview: true }, ENV, CONTEXT);
     const mounted = extension.openStores?.(SINK_CONTEXT);
-    extension.attachAudit?.(sink);
+    extension.attachDurableAudit?.(sink);
     expect(pools).toEqual({ ask: 1, summary: 1, assistant: 1 });
     expect(vi.getTimerCount()).toBe(1);
     await mounted?.close();
@@ -113,7 +113,7 @@ describe('the AI code before and after it is asked to start', () => {
     const outcome = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key' }, CONTEXT);
     expect(outcome?.ok).toBe(true);
     extension.openStores?.(SINK_CONTEXT);
-    extension.attachAudit?.(sink);
+    extension.attachDurableAudit?.(sink);
     expect(pools).toEqual({ ask: 0, summary: 1, assistant: 1 });
     expect(vi.getTimerCount()).toBe(1);
     expect(extension.askFolder()).toBeUndefined();
@@ -126,7 +126,7 @@ describe('the AI code before and after it is asked to start', () => {
     const { extension, pools } = counted({ summary: false, assistant: false });
     expect((await extension.configure?.({ preview: true }, ENV, CONTEXT))?.ok).toBe(true);
     extension.openStores?.(SINK_CONTEXT);
-    extension.attachAudit?.(sink);
+    extension.attachDurableAudit?.(sink);
     expect(pools).toEqual({ ask: 1, summary: 0, assistant: 0 });
     expect(vi.getTimerCount()).toBe(0);
     expect(extension.askClassifier()).toBeDefined();
@@ -138,7 +138,7 @@ describe('the AI code before and after it is asked to start', () => {
     const { extension, pools } = counted();
     expect((await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key' }, { ...CONTEXT, features: { ask: false, summary: true, assistant: true } }))?.ok).toBe(true);
     extension.openStores?.(SINK_CONTEXT);
-    extension.attachAudit?.(sink);
+    extension.attachDurableAudit?.(sink);
     expect(pools).toEqual({ ask: 0, summary: 1, assistant: 1 });
     expect(extension.askFolder()).toBeUndefined();
   });
@@ -147,7 +147,7 @@ describe('the AI code before and after it is asked to start', () => {
     const { extension, pools } = counted({ ask: false, summary: false, assistant: false });
     expect((await extension.configure?.({ preview: true }, {}, CONTEXT))?.ok).toBe(true);
     extension.openStores?.(SINK_CONTEXT);
-    extension.attachAudit?.(sink);
+    extension.attachDurableAudit?.(sink);
     expect(pools).toEqual({ ask: 0, summary: 0, assistant: 0 });
     expect(vi.getTimerCount()).toBe(0);
     expect(providerCalls.made).toBe(0);
@@ -181,7 +181,7 @@ describe('a route of a feature that is switched off', () => {
     expect(extension.aiAvailability?.()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false } });
     await extension.configure?.({ preview: true }, ENV, CONTEXT);
     extension.openStores?.(SINK_CONTEXT);
-    extension.attachAudit?.(sink);
+    extension.attachDurableAudit?.(sink);
     expect(extension.aiAvailability?.()).toEqual({ ask: { available: true }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } });
   });
 
@@ -189,7 +189,7 @@ describe('a route of a feature that is switched off', () => {
     const { extension } = counted();
     await extension.configure?.({ preview: true }, { ...ENV, NEBURYX_ASK_CLASSIFICATION_MODEL: 'ask-model', NEBURYX_ASSISTANT_MODEL: 'assistant-model' }, CONTEXT);
     extension.openStores?.(SINK_CONTEXT);
-    extension.attachAudit?.(sink);
+    extension.attachDurableAudit?.(sink);
     const status = extension.aiAvailability?.();
     expect(status?.assistant).toEqual({ available: true, messageWords: 1000, model: 'assistant-model' });
     expect(JSON.stringify(status)).not.toContain('not-a-real-key');
@@ -206,7 +206,7 @@ describe('a route of a feature that is switched off', () => {
       const { extension } = counted();
       await extension.configure?.({ preview: true }, { ...ENV, NEBURYX_SUMMARY_TOKEN_KEY_FILE: path }, CONTEXT);
       extension.openStores?.(SINK_CONTEXT);
-      extension.attachAudit?.(sink);
+      extension.attachDurableAudit?.(sink);
       expect(extension.aiAvailability?.()).toEqual({ ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } });
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -256,7 +256,7 @@ describe('a route of a feature that is switched off', () => {
     const { extension } = counted({ ask: false });
     await extension.configure?.({ preview: true }, ENV, CONTEXT);
     extension.openStores?.(SINK_CONTEXT);
-    extension.attachAudit?.(sink);
+    extension.attachDurableAudit?.(sink);
     expect(extension.aiAvailability?.().ask).toEqual({ available: false });
   });
 

@@ -83,7 +83,7 @@ describe('the enterprise extension', () => {
     const ENV = { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: FOLDER, NEBURYX_ASK_CLASSIFICATION_MODEL: 'claude-sonnet-5-5' };
     const SINK_CONTEXT = { databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => 'id', onConnectionError: () => undefined };
 
-    it('is undefined before the configuration and the attached sink both exist', async () => {
+    it('is undefined before the configuration, and with no durable writer attached a call is refused before the provider is reached', async () => {
       const unconfigured = createEnterpriseExtension();
       expect(unconfigured.model()).toBeUndefined();
       const stores = unconfigured.openStores?.(SINK_CONTEXT);
@@ -91,11 +91,15 @@ describe('the enterprise extension', () => {
       expect(unconfigured.model()).toBeUndefined();
       await stores?.close();
 
-      const withoutSink = createEnterpriseExtension();
-      const withoutStores = withoutSink.openStores?.(SINK_CONTEXT);
-      expect((await withoutSink.configure?.(SETTINGS, ENV, CONTEXT))?.ok).toBe(true);
-      expect(withoutSink.model()).toBeUndefined();
-      expect(withoutSink.askClassifier()).toBeUndefined();
+      const withoutWriter = createEnterpriseExtension();
+      const withoutStores = withoutWriter.openStores?.(SINK_CONTEXT);
+      expect((await withoutWriter.configure?.(SETTINGS, ENV, CONTEXT))?.ok).toBe(true);
+      const queued: unknown[] = [];
+      withoutWriter.attachAudit?.({ record: async (event) => void queued.push(event) });
+      const model = withoutWriter.model();
+      expect(model).toBeDefined();
+      await expect(model?.call({ promptId: 'test.prompt', version: 1, instructions: 'x', values: 'y' }, { action: 'test.call', actorId: 'a', actorRole: 'investigator', traceId: 't' }, new AbortController().signal)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+      expect(queued).toEqual([]);
       await withoutStores?.close();
     });
 
@@ -103,7 +107,7 @@ describe('the enterprise extension', () => {
       const extension = createEnterpriseExtension();
       expect((await extension.configure?.(SETTINGS, ENV, CONTEXT))?.ok).toBe(true);
       const stores = extension.openStores?.(SINK_CONTEXT);
-      extension.attachAudit?.({ record: async () => undefined });
+      extension.attachDurableAudit?.({ record: async () => undefined });
       const model = extension.model();
       expect(model).toBeDefined();
       expect(typeof model?.call).toBe('function');

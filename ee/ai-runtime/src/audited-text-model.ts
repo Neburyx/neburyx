@@ -65,5 +65,5 @@ export function createAuditedTextModel(options: AuditedTextModelOptions): Audite
  * The provider's answer is carried to the runtime and back with its members kept.
  */
 export function createAuditedModelCall(options: AuditedModelOptions): AuditedModelCall {
-  return createAuditedTextModel({ model: libraryModelOf(options.provider), modelRef: options.configuration.model, adapter: createProductAuditAdapter({ sink: options.sink }) });
+  return createAuditedTextModel({ model: libraryModelOf(options.provider), modelRef: options.configuration.model, adapter: createProductAuditAdapter({ sink: options.sink, ...(options.ready === undefined ? {} : { ready: options.ready }) }) });
 }

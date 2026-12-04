@@ -24,6 +24,6 @@ export async function assistantLoadOptions(model: { readonly baseUrl: string }, 
   const extension = createEnterpriseExtension({ ...(checks === 'inline' ? { checks: createInlineCheckRunner() } : {}), modelBaseUrl: model.baseUrl, assistantRunStore: () => createMemoryAssistantRunStore(), assistantThreadStore: () => createMemoryAssistantThreadStore(), assistantPendingStore: () => createMemoryAssistantPendingStore() });
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS), NEBURYX_ASSISTANT_MAX_STEPS: '4' }, { sourceIds: ['demo'], features: { ask: true, summary: true, assistant: true } });
   if (configured?.ok !== true) throw new Error('the extension of the assistant load could not be configured');
-  extension.attachAudit?.({ record: () => Promise.resolve() });
+  extension.attachDurableAudit?.({ record: () => Promise.resolve() });
   return { extension, caseSummarizer: SUMMARIZER, askClassifier: { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'nodeById', entities: { id: 'H-1' } }) } };
 }

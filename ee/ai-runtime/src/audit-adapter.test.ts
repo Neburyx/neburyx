@@ -298,3 +298,13 @@ describe('isAuditUnavailable', () => {
     expect(isAuditUnavailable(undefined)).toBe(false);
   });
 });
+
+describe('a call asked for while the sink has no writer behind it', () => {
+  it('is refused with the product error before the model is called, and is allowed once the writer is there', () => {
+    let ready = false;
+    const adapter = createProductAuditAdapter({ sink: { record: () => Promise.resolve() }, ready: () => ready });
+    expect(() => adapter.forCall({ actorRole: 'investigator' })).toThrow(AuditUnavailableError);
+    ready = true;
+    expect(() => adapter.forCall({ actorRole: 'investigator' })).not.toThrow();
+  });
+});

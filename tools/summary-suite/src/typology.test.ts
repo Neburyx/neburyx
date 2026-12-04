@@ -83,6 +83,7 @@ describe('a replacement typology file, through the real extension, its own summa
     expect(await extension.configure?.({ preview: true }, env, { sourceIds: ['demo'] })).toEqual({ ok: true });
     extension.openStores?.(SINK_CONTEXT);
     extension.attachAudit?.({ record: async () => undefined });
+    extension.attachDurableAudit?.({ record: async () => undefined });
     const summarizer = defined(extension.caseSummarizer?.(), 'the summarizer of the extension');
     stub.requests.length = 0;
     const reply = replyOf(GOOD, { text: 'Listed.', cites: [] }, { text: 'This is evidence of fraud.', cites: ['n1'] }, { text: 'There are 987654 records.', cites: ['n1'] }, { text: 'Mira Holt is connected.', cites: ['n1'] });

@@ -38,6 +38,8 @@ export interface ProductAuditAdapter {
 
 interface ProductAuditAdapterOptions {
   readonly sink: AuditSink;
+  /** False while the sink has no writer behind it: a call is then refused with `AuditUnavailableError` before the model is called. */
+  readonly ready?: () => boolean;
   /** Called once for each skipped event; an error it throws, or a promise it rejects, does not change the count or the outcome. */
   readonly onSkipped?: (kind: SkippedEventKind) => void | Promise<void>;
 }
@@ -111,6 +113,7 @@ export function createProductAuditAdapter(options: ProductAuditAdapterOptions): 
   const skippedCounts: Record<SkippedEventKind, number> = { 'tool-call': 0, 'operation-call': 0 };
 
   function forCall(scope: ProductAuditScope): ProductCallAudit {
+    if (options.ready?.() === false) throw new AuditUnavailableError();
     const bound: ProductAuditScope = {
       actorRole: scope.actorRole,
       ...(scope.sourceId === undefined ? {} : { sourceId: scope.sourceId }),

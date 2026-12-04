@@ -31,7 +31,7 @@ async function observe(env: Record<string, string>, features: typeof ON) {
   const extension = createEnterpriseExtension({ features, modelBaseUrl: stub.baseUrl, runStore: () => ({ record: async () => undefined, close: async () => undefined }) });
   const outcome = await extension.configure?.({ preview: true }, env, { ...CONTEXT, features });
   extension.openStores?.(SINK_CONTEXT);
-  extension.attachAudit?.(sink);
+  extension.attachDurableAudit?.(sink);
   const summary = readSummarySettings(env);
   const assistant = readAssistantSettings(env);
   const ports = createFeatureTextModels({

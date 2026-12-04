@@ -180,7 +180,9 @@ export async function startAssistantApp(options: AssistantAppOptions) {
   if (configured?.ok !== true) throw new Error(`the extension was not configured: ${JSON.stringify(configured)}`);
   const sinkOpened = options.stores === true || options.threads === true ? extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined }) : undefined;
   const modelEvents: AuditEvent[] = [];
-  extension.attachAudit?.({ record: (event) => (modelEvents.push(event), Promise.resolve()) });
+  const kept = { record: (event: AuditEvent) => (modelEvents.push(event), Promise.resolve()) };
+  extension.attachAudit?.(kept);
+  extension.attachDurableAudit?.(kept);
   const logs: string[] = [];
   const armed = { open: false };
   const rig = await startExportRig({ extension, ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.principalId === undefined ? {} : { principal: () => ({ id: options.principalId?.() ?? '' }) }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), links: ['L-1'], ...(options.unexportable === undefined ? {} : { unexportableNode: options.unexportable }), previewOn: options.previewOn ?? true, directAudit: true, logLines: logs, ...(options.name === undefined ? {} : { name: options.name }), fileQueries: fileQueryDepsOf(() => extension.askFolder()), answer: (call) => (armed.open ? lookupAnswer(call, rig.mapping, options.respond, options.held, (entityType, id) => (entityType === 'widget' && (id === 'W-1' || id === 'W-2') ? widgetNode(id, options.name?.(id) ?? 'Ana Silva') : entityType === 'gadget' && id === 'GT-1' ? gadgetNode() : undefined), new Set(['gadget'])) : undefined) });

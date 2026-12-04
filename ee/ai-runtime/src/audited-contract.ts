@@ -34,6 +34,8 @@ export interface AuditedModelOptions {
   /** The configuration the provider was built from: its model is the one a refused or failed call is recorded under. */
   readonly configuration: Pick<ProviderConfiguration, 'model'>;
   readonly sink: AuditSink;
+  /** False while the sink has no writer behind it: the call is then refused with `AuditUnavailableError` before the provider is reached. */
+  readonly ready?: () => boolean;
 }
 
 export interface AuditedModelCall {

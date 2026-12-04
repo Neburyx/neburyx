@@ -146,8 +146,14 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let provider: ProviderConfiguration | undefined;
   let environment: Readonly<Record<string, string | undefined>> = {};
   let queuedAudit: AuditSink | undefined;
+  let durableAudit: AuditSink | undefined;
   let recordQueue: RecordQueue | undefined;
   const auditOf = (): AuditSink | undefined => queuedAudit;
+  /** The sink of every model-call event: the application's durable writer as it is at the moment of the call, never the queue; with none attached the call is refused before the provider is reached. */
+  const modelAudit: { readonly sink: AuditSink; readonly ready: () => boolean } = {
+    sink: { record: (event, writeOptions) => (durableAudit === undefined ? Promise.reject(new Error('no durable audit writer is attached')) : durableAudit.record(event, writeOptions)) },
+    ready: () => durableAudit !== undefined,
+  };
   let logger: ExtensionLogger | undefined;
   let folder: AskFolder | undefined;
   /** The instructions of a summary for a source: the prompt and the typology of the operator's file or else of the source's own Ask folder. */
@@ -170,10 +176,9 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   /** The text model of the model runtime as the provider the audited call takes. */
   const textProviderOf = (given: Parameters<typeof createTextModel>[0]): ModelProvider => productProviderOf(createTextModel(given));
   const summaryModelOf = (): AuditedModelCall | undefined => {
-    const sink = auditOf();
-    if (provider === undefined || sink === undefined || summarySettings === undefined) return undefined;
+    if (provider === undefined || summarySettings === undefined) return undefined;
     const own = summaryProviderConfiguration(provider, summarySettings);
-    return createAuditedModelCall({ provider: textProviderOf({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }) }), configuration: own, sink });
+    return createAuditedModelCall({ provider: textProviderOf({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }) }), configuration: own, ...modelAudit });
   };
   const caseSummarizer = (): CaseSummarizer | undefined =>
     !features.summary || summarySettings === undefined || instructions === undefined ? undefined : createCaseSummarizer({ settings: summarySettings, instructions, checks, onCheckRefused: (reason) => logger?.warn({ event: 'summary.check_refused', reason }, 'a check of a summary reply could not run'), model: summaryModelOf, audit: auditOf, tokenKeys: () => tokenKeys, runs: () => summaryRuns, availability: () => summaryAvailability({ askConfigured: provider !== undefined && instructions !== undefined, settings: summarySettings, tokenKeyConfigured: tokenKeys !== undefined }), ...(options.now === undefined ? {} : { now: options.now }) });
@@ -181,15 +186,11 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     const model = modelOf();
     return !features.ask || model === undefined || folder === undefined ? undefined : createAskClassifier({ model, folder: () => folder });
   };
-  const modelOf = (): AuditedModelCall | undefined => {
-    const sink = auditOf();
-    return configuration === undefined || sink === undefined ? undefined : createAuditedModelCall({ provider: textProviderOf({ configuration, env: environment, baseUrl: options.modelBaseUrl, onFailure: reportFailure }), configuration, sink });
-  };
+  const modelOf = (): AuditedModelCall | undefined => (configuration === undefined ? undefined : createAuditedModelCall({ provider: textProviderOf({ configuration, env: environment, baseUrl: options.modelBaseUrl, onFailure: reportFailure }), configuration, ...modelAudit }));
   const assistantModelOf = (): AuditedModelCall | undefined => {
-    const sink = auditOf();
-    if (provider === undefined || sink === undefined || assistantSettings === undefined) return undefined;
+    if (provider === undefined || assistantSettings === undefined) return undefined;
     const own = assistantProviderConfiguration(provider, assistantSettings);
-    return createAuditedModelCall({ provider: textProviderOf({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }) }), configuration: own, sink });
+    return createAuditedModelCall({ provider: textProviderOf({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }) }), configuration: own, ...modelAudit });
   };
   const assistantViewAnswer = (): ReturnType<typeof createViewAnswer> | undefined => {
     const model = assistantModelOf();
@@ -209,10 +210,9 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   };
   const assistantAgentTurn = (): ReturnType<typeof createAgentTurn> | undefined => {
     const settings = assistantSettings;
-    const sink = auditOf();
-    if (!features.assistant || provider === undefined || sink === undefined || settings === undefined || viewInstructions === undefined) return undefined;
+    if (!features.assistant || provider === undefined || settings === undefined || viewInstructions === undefined) return undefined;
     const own = assistantProviderConfiguration(provider, settings);
-    const adapter = createProductAuditAdapter({ sink });
+    const adapter = createProductAuditAdapter(modelAudit);
     return createAgentTurn({
       model: (context, trace) => createAuditedChatModel({ configuration: own, env: environment, ...(options.modelBaseUrl === undefined ? {} : { baseUrl: options.modelBaseUrl }), audit: adapter, hook: { context, promptId: AGENT_PROMPT_ID, promptVersion: AGENT_PROMPT_VERSION, modelRef: own.model, ...(trace === undefined ? {} : { trace }) } }),
       modelRef: () => own.model,
@@ -320,6 +320,9 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     auditSink: auditOf,
     attachAudit(sink) {
       queuedAudit = sink;
+    },
+    attachDurableAudit(writer) {
+      durableAudit = writer;
     },
     attachRecordQueue(queue) {
       recordQueue = queue;

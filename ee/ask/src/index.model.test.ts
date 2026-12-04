@@ -57,7 +57,7 @@ describe('the model of the extension', () => {
     const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl, summaryRunStore: () => createMemorySummaryRunStore(), assistantRunStore: () => createMemoryAssistantRunStore() });
     expect((await extension.configure?.(SETTINGS, askEnv('key-from-the-start-environment'), CONTEXT))?.ok).toBe(true);
     extension.openStores?.(SINK_CONTEXT);
-    extension.attachAudit?.(sink);
+    extension.attachDurableAudit?.(sink);
     const model = extension.model();
     expect(model).toBeDefined();
     const answer = await model?.call({ promptId: 'test.prompt', version: 1, instructions: 'Summarise the view.', values: 'a synthetic view' }, { actorId: '01939999-0000-7000-8000-0000000000aa', actorRole: 'investigator', traceId: 'tr-1', action: 'test.call' }, new AbortController().signal);
@@ -71,13 +71,23 @@ describe('the model of the extension', () => {
 describe('the classifier of the extension', () => {
   const asked = { sourceId: 'source-a', question: 'Which accounts share a thing with SENTINEL-QUESTION?', actorId: '01939999-0000-7000-8000-0000000000aa', actorRole: 'investigator' as const, traceId: 'tr-9' };
 
-  it('is none before the folder is loaded and the audit is mounted, and the stub answers it afterwards with the hash of classification.md in the one event', async () => {
+  it('is refused before the provider with no durable writer attached, and the stub answers it afterwards with the hash of classification.md in the one event', async () => {
     const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl, summaryRunStore: () => createMemorySummaryRunStore(), assistantRunStore: () => createMemoryAssistantRunStore() });
     expect(extension.askClassifier()).toBeUndefined();
     expect((await extension.configure?.(SETTINGS, askEnv('key-for-the-classifier'), CONTEXT))?.ok).toBe(true);
-    expect(extension.askClassifier()).toBeUndefined();
+    // with no durable writer attached the classification is refused before the provider is reached, and nothing is written
+    const early = extension.askClassifier();
+    expect(early).toBeDefined();
+    replyText = '{"intent":"byId","entities":{"id":"A-1"}}';
+    events.length = 0;
+    const calls = authorizations.length;
+    await expect(early?.classify(asked, new AbortController().signal)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(events).toEqual([]);
+    expect(authorizations).toHaveLength(calls);
     extension.openStores?.(SINK_CONTEXT);
-    extension.attachAudit?.(sink);
+    const queued: unknown[] = [];
+    extension.attachAudit?.({ record: async (event) => void queued.push(event) });
+    extension.attachDurableAudit?.(sink);
     const classifier = extension.askClassifier();
     expect(classifier?.availability()).toEqual({ available: true });
     events.length = 0;
@@ -87,6 +97,7 @@ describe('the classifier of the extension', () => {
     expect(await classifier?.classify(asked, new AbortController().signal)).toEqual({ ok: false, cause: 'bad-reply' });
     replyText = 'A synthetic answer.';
     expect(events).toHaveLength(2);
+    expect(queued).toEqual([]);
     const expected = extension.askFolder()?.source('source-a')?.classification.sha256;
     for (const event of events) {
       expect(event).toMatchObject({ action: 'ask.classify', detail: { ai: { promptId: 'ask.classify', promptSha256: expected } } });
@@ -116,7 +127,7 @@ describe('the failure line of the extension', () => {
       extension.attachLogger?.(logger ?? { warn: (fields, message) => void logged.push({ fields, message }) });
       await extension.configure?.(SETTINGS, askEnv('SENTINEL-KEY', { NEBURYX_ASK_MAX_RETRIES: '0' }), CONTEXT);
       extension.openStores?.(SINK_CONTEXT);
-      extension.attachAudit?.(sink);
+      extension.attachDurableAudit?.(sink);
       const answer = await extension.model()?.call(request, context, new AbortController().signal);
       return { logged, written, answer };
     } finally {
@@ -159,7 +170,7 @@ describe('the failure line of the extension', () => {
       const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl, summaryRunStore: () => createMemorySummaryRunStore(), assistantRunStore: () => createMemoryAssistantRunStore() });
       await extension.configure?.(SETTINGS, askEnv('SENTINEL-KEY', { NEBURYX_ASK_MAX_RETRIES: '0' }), CONTEXT);
       extension.openStores?.(SINK_CONTEXT);
-      extension.attachAudit?.(sink);
+      extension.attachDurableAudit?.(sink);
       const answer = await extension.model()?.call({ promptId: 'test.prompt', version: 1, values: 'a view' }, context, new AbortController().signal);
       expect(answer).toMatchObject({ status: 'failed', code: 'truncated', usage: { kind: 'known', inputTokens: 12, outputTokens: 256 } });
       expect(events).toHaveLength(1);
@@ -177,7 +188,7 @@ describe('the failure line of the extension', () => {
       const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl, summaryRunStore: () => createMemorySummaryRunStore(), assistantRunStore: () => createMemoryAssistantRunStore() });
       await extension.configure?.(SETTINGS, askEnv('SENTINEL-KEY'), CONTEXT);
       extension.openStores?.(SINK_CONTEXT);
-      extension.attachAudit?.(sink);
+      extension.attachDurableAudit?.(sink);
       await extension.model()?.call({ promptId: 'test.prompt', version: 1, values: 'a view' }, context, new AbortController().signal);
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ result: 'success', detail: { ai: { tokensIn: 12, tokensOut: 5, cacheReadTokens: 300, cacheWriteTokens: 40 } } });
@@ -202,7 +213,7 @@ describe('the failure line of the extension', () => {
       const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl, summaryRunStore: () => createMemorySummaryRunStore(), assistantRunStore: () => createMemoryAssistantRunStore() });
       await extension.configure?.(SETTINGS, askEnv('SENTINEL-KEY', { NEBURYX_ASK_MAX_RETRIES: '0' }), CONTEXT);
       extension.openStores?.(SINK_CONTEXT);
-      extension.attachAudit?.(sink);
+      extension.attachDurableAudit?.(sink);
       const answer = await extension.model()?.call({ promptId: 'test.prompt', version: 1, values: 'x' }, context, new AbortController().signal);
       expect(answer).toMatchObject({ status: 'failed', code: 'provider-error' });
       expect(written).toEqual([]);
