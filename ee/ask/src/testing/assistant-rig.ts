@@ -161,6 +161,8 @@ export interface RigOptions {
   readonly sink?: 'fails' | 'times-out';
   /** The sink stores this many model-call events, then fails every later one; events that are not model calls are stored. */
   readonly sinkFailsAfter?: number;
+  /** Every model-call event waits for this before it is stored and acknowledged. */
+  readonly sinkGate?: (event: AuditEvent) => Promise<void>;
   /** Stores the refusal row of a turn refused for an unrecorded model call. */
   readonly refusals?: RefusalRecorder;
   readonly readable?: 'source' | 'investigation' | 'both';
@@ -278,8 +280,12 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
         if (modelEvents >= options.sinkFailsAfter) return Promise.reject(new Error('down'));
         modelEvents += 1;
       }
-      events.push(event);
-      return Promise.resolve();
+      const store = () => {
+        events.push(event);
+      };
+      const gate = options.sinkGate;
+      if (gate === undefined || event.detail === undefined || !('ai' in event.detail)) return Promise.resolve(store());
+      return gate(event).then(store);
     },
   };
   const viaAdapter: AuditEvent[] = [];

@@ -79,3 +79,41 @@ describe('an assistant turn whose model call cannot be recorded', () => {
   });
 });
 
+
+describe('the order of a model call and its tools', () => {
+  const asks = () => fakeModel().respondWithTools([{ name: 'byId', args: { id: 'A-2' } }]).respond(new AIMessage('never asked'));
+  const ASK = routeAsk('shared', { id: 'A-1' });
+  const settle = async () => {
+    for (let step = 0; step < 50; step += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  it('dispatches no tool of a model call until its event is acknowledged, and stores the event before the tool runs', async () => {
+    let release: () => void = () => undefined;
+    let held = 0;
+    const gate = () => {
+      held += 1;
+      return held === 1 ? new Promise<void>((resolve) => void (release = resolve)) : Promise.resolve();
+    };
+    const r = await rig({ reply: ASK, agent: { model: asks() }, sinkGate: (event) => (event.action === 'assistant.route' ? Promise.resolve() : gate()) });
+    const turn = r.route.handler(r.request()).catch(() => undefined);
+    await settle();
+    expect(held).toBe(1);
+    expect(r.elementReads).toHaveLength(0);
+    expect(r.runs).toHaveLength(0);
+    expect(r.events.filter((event) => event.action === 'assistant.agent')).toHaveLength(0);
+    release();
+    await turn;
+    expect(r.runs.length).toBeGreaterThan(0);
+    expect(r.events.filter((event) => event.action === 'assistant.agent').length).toBeGreaterThan(0);
+  });
+
+  it('ends the turn with the dispatch error and writes no model-call event after the failed dispatch', async () => {
+    const r = await rig({ reply: ASK, agent: { model: asks() }, runThrows: new Error('dispatch failed') });
+    const modelEvents = () => r.events.filter((event) => event.action === 'assistant.agent').length;
+    const error = await r.route.handler(r.request()).then(() => undefined, (thrown: unknown) => thrown);
+    await settle();
+    expect(r.runs.length).toBe(1);
+    expect(error).toEqual(new Error('dispatch failed'));
+    expect(modelEvents()).toBe(1);
+  });
+});
