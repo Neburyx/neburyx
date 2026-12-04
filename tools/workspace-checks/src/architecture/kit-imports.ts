@@ -119,6 +119,6 @@ function namedOutsideDevDependencies(text: string, name: string): boolean {
   } catch {
     return text.includes(`"${name}"`);
   }
-  if (typeof parsed !== 'object' || parsed === null) return false;
+  if (typeof parsed !== 'object' || parsed === null) return text.includes(`"${name}"`);
   return Object.entries(parsed).some(([section, value]) => section !== 'devDependencies' && JSON.stringify(value ?? null).includes(`"${name}"`));
 }

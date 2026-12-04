@@ -28,7 +28,17 @@ const stored = (type: string, from: GraphNode, to: GraphNode, stableId: string):
 const aggregate = (type: string, from: GraphNode, to: GraphNode, memberCount: NonNullable<GraphEdge['memberCount']>): GraphEdge => ({ ...base, ref: { sourceId: SOURCE, aggregate: { type, from: from.ref, to: to.ref } }, memberCount, from: from.ref, to: to.ref, type });
 
 const needsMembers: CooperativeAlgorithm = { kind: 'cooperative', name: 'needs_members', version: '1.0.0', settingsSchema: { type: 'object' }, needsMemberData: true, run: async () => ({ findings: [] }) };
-const usesAggregates: CooperativeAlgorithm = { kind: 'cooperative', name: 'uses_aggregates', version: '1.0.0', settingsSchema: { type: 'object' }, run: async () => ({ findings: [] }) };
+const seen: unknown[] = [];
+const usesAggregates: CooperativeAlgorithm = {
+  kind: 'cooperative',
+  name: 'uses_aggregates',
+  version: '1.0.0',
+  settingsSchema: { type: 'object' },
+  run: async (input) => {
+    seen.push(...input.edges.map((edge) => [edge.ref.form, edge.multiplicity]));
+    return { findings: [] };
+  },
+};
 const runner = createAnalysisRunner({ registry: createAlgorithmRegistry([sharedIdentifiers, needsMembers, usesAggregates]) });
 
 describe.each(SHAPES)('the projection through the real runner, $name', (s) => {
@@ -74,10 +84,12 @@ describe.each(SHAPES)('the projection through the real runner, $name', (s) => {
   });
 
   it('uses the aggregates as aggregates, with nothing left out, for an algorithm that needs no member data', async () => {
+    seen.length = 0;
     const i1 = node(s.ident, 'I1');
     const projection = project([p1, i1], [aggregate(s.rel, p1, i1, { quality: 'lowerBound', value: 3, scope: 'members' })]);
     const result = await runner.run({ algorithm: 'uses_aggregates', version: '1.0.0', settings: {}, projection });
     expect(result.completion).toEqual({ status: 'complete' });
     expect(result.skipped).toEqual([]);
+    expect(seen).toEqual([['aggregate', { quality: 'lowerBound', value: 3, scope: 'members' }]]);
   });
 });
