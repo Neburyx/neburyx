@@ -1,6 +1,6 @@
 import { GET_ELEMENTS_DESCRIPTOR, GET_ELEMENTS_OPERATION, type ReadToolSpec, type ToolImplementation } from '@neburyx-kit/agent-kit';
 import { z } from 'zod';
-import type { AskRun, AskRunInput, AuditEvent, AuditSink, ElementRefs, ElementsScope, ExtensionRequest, GraphNode, SummaryReading } from '@neburyx/contracts';
+import type { AskRun, AskRunInput, AskRunScope, AskRunner, AuditEvent, AuditSink, ElementRefs, ElementsScope, ExtensionRequest, GraphNode, SummaryReading } from '@neburyx/contracts';
 import type { GateOperation } from '@neburyx/ee-ai-runtime';
 import type { CeilingLimits, HostCeilings } from '../host-ceilings.js';
 import { createHostDispatch, type HostDispatchOptions, type HostTool } from '../host-dispatch.js';
@@ -26,6 +26,7 @@ interface Calls {
   readonly runs: AskRunInput[];
   /** For each run, whether the gate was asked to continue a heavy run. */
   readonly continuing: boolean[];
+  readonly runner: string[];
 }
 
 export interface RigScript {
@@ -35,6 +36,8 @@ export interface RigScript {
   readonly signal?: AbortSignal;
   /** What the gate's runner answers to a template run; absent, the rig has no runner. */
   readonly run?: (input: AskRunInput, options?: { readonly continue?: boolean }) => Promise<AskRun> | AskRun;
+  /** The runner of the request's gate, for a starter tool that runs a search or an expansion; each call it makes is recorded in `calls.runner`. */
+  readonly runner?: (scope: AskRunScope, record: (call: string) => void) => Partial<AskRunner>;
 }
 
 const refsOf = (parameters: Readonly<Record<string, unknown>>): ElementRefs => {
@@ -82,9 +85,9 @@ const itemsSpec: ReadToolSpec = {
 };
 
 /** A request whose gate records every call, a durable writer that keeps each event (or refuses), and the tools of the rig. */
-export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOptions> = {}, writer: 'ok' | 'rejects' | 'none' = 'ok', starter?: { readonly spec: ReadToolSpec; readonly operation?: string; readonly clamps?: HostTool['clamps']; readonly describe?: HostTool['describe']; readonly wait?: HostTool['wait']; readonly parametersOf?: HostTool['parametersOf']; readonly counts?: HostTool['counts']; readonly wrap?: (implementation: ToolImplementation) => ToolImplementation }) {
+export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOptions> = {}, writer: 'ok' | 'rejects' | 'none' = 'ok', starter?: { readonly spec: ReadToolSpec; readonly operation?: string; readonly clamps?: HostTool['clamps']; readonly describe?: HostTool['describe']; readonly wait?: HostTool['wait']; readonly parametersOf?: HostTool['parametersOf']; readonly counts?: HostTool['counts']; readonly names?: HostTool['names']; readonly reads?: HostTool['reads']; readonly wrap?: (implementation: ToolImplementation) => ToolImplementation }) {
   const events: AuditEvent[] = [];
-  const calls: Calls = { readElements: [], checks: [], runs: [], continuing: [] };
+  const calls: Calls = { readElements: [], checks: [], runs: [], continuing: [], runner: [] };
   const sink: AuditSink = {
     record: async (event) => {
       if (writer === 'rejects') throw new Error('down');
@@ -106,17 +109,19 @@ export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOption
       calls.checks.push('investigation');
       await script.investigationReadable?.();
     },
-    ...(script.run === undefined
-      ? {}
-      : {
-          askRunner: () => ({
-            run: async (input: AskRunInput, runOptions?: { readonly continue?: boolean }) => {
-              calls.runs.push(input);
-              calls.continuing.push(runOptions?.continue === true);
-              return (script.run as NonNullable<RigScript['run']>)(input, runOptions);
-            },
+    ...(script.runner !== undefined
+      ? { askRunner: (scope: AskRunScope) => script.runner?.(scope, (call) => calls.runner.push(call)) }
+      : script.run === undefined
+        ? {}
+        : {
+            askRunner: () => ({
+              run: async (input: AskRunInput, runOptions?: { readonly continue?: boolean }) => {
+                calls.runs.push(input);
+                calls.continuing.push(runOptions?.continue === true);
+                return (script.run as NonNullable<RigScript['run']>)(input, runOptions);
+              },
+            }),
           }),
-        }),
     readElements: async (scope: ElementsScope, refs: ElementRefs) => {
       calls.readElements.push({ scope, refs });
       const read = Promise.resolve(script.reading === undefined ? reading(refs.entities.map((entity) => node(entity.stableId))) : script.reading(refs));
@@ -139,7 +144,7 @@ export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOption
     ...over,
   });
   const implementation = dispatch.readTool(starter?.spec ?? itemsSpec);
-  const tool: HostTool | undefined = implementation === undefined ? undefined : { implementation: starter?.wrap?.(implementation) ?? implementation, kind: 'read', operation: starter?.operation ?? 'get_elements', ...(starter?.counts === undefined ? {} : { counts: starter.counts }), ...(starter?.clamps === undefined ? {} : { clamps: starter.clamps }), ...(starter?.describe === undefined ? {} : { describe: starter.describe }), ...(starter?.wait === undefined ? {} : { wait: starter.wait }), ...(starter?.parametersOf === undefined ? {} : { parametersOf: starter.parametersOf }) };
+  const tool: HostTool | undefined = implementation === undefined ? undefined : { implementation: starter?.wrap?.(implementation) ?? implementation, kind: 'read', operation: starter?.operation ?? 'get_elements', ...(starter?.counts === undefined ? {} : { counts: starter.counts }), ...(starter?.names === undefined ? {} : { names: starter.names }), ...(starter?.reads === undefined ? {} : { reads: starter.reads }), ...(starter?.clamps === undefined ? {} : { clamps: starter.clamps }), ...(starter?.describe === undefined ? {} : { describe: starter.describe }), ...(starter?.wait === undefined ? {} : { wait: starter.wait }), ...(starter?.parametersOf === undefined ? {} : { parametersOf: starter.parametersOf }) };
   if (tool !== undefined) dispatch.addTool(tool);
   return { dispatch, events, calls, request };
 }

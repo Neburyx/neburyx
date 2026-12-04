@@ -360,7 +360,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     }
     return options.continuation?.verify(token, operation, version, parameters) ?? false;
   };
-  const reader = options.reader ?? createGateReader({ gate: gateClientOf(request), binding: scope, operations: options.operations ?? [], continuation: { verify: verifyContinuation } });
+  const reader = options.reader ?? createGateReader({ gate: gateClientOf(request), binding: scope, operations: options.operations ?? [], spendReads: (units) => spending.spend(READS, units).ok, continuation: { verify: verifyContinuation } });
   const readDispatch = createReadDispatch({
     operations: (options.operations ?? []).map((operation) => operation.descriptor),
     reader,

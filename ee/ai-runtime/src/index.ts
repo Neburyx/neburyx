@@ -9,7 +9,8 @@ export { DEFAULT_ASK_MODEL, configureProvider, given, integerChoice, type Env, t
 export { FAILURE_CODES, promptRecordOf, type FailureCode, type ModelAnswer, type ModelProvider, type ModelRequest, type PromptRecord, type TokenUsage } from './reply-contract.js';
 export { parseKeyText } from './key-file.js';
 export { gateClientOf, type GateClient } from './gate-client.js';
-export { GateReaderError, createGateReader, type GateAnswer, type GateOperation, type GateRead, type GateReaderErrorCode, type GateReaderOptions, type OperationBound, type Projected } from './gate-reader.js';
+export { searchableTypesOf } from './searchable-types.js';
+export { GateReaderError, createGateReader, type GateAnswer, type GateOperation, type GatePage, type GateRead, type GateReaderErrorCode, type GateReaderOptions, type OperationBound, type Projected } from './gate-reader.js';
 export { BudgetReached, percentileOf, recordingProvider, replayProvider, type Recording, type ReplayAnswer, type Usage } from './recording-adapters.js';
 export { AI_FEATURES, featureSwitches, type AiFeature, type AiFeatureSwitches } from './feature-switches.js';
 export { createTextModel, type TextModelOptions } from './text-model.js';

@@ -8,3 +8,4 @@ export type { ResolvedReference } from './host-references.js';
 export { CeilingSettingError, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
 export { createEvidenceStore, getElementsOperation, getElementsTool } from './starter-get-elements.js';
 export { PATHS_NOT_SHOWN_CODE, findPathsOperation, findPathsTool } from './starter-find-paths.js';
+export { SEARCH_GATE_READS, SEARCH_VALUE_TOO_LONG_CODE, createCoverageStore, searchEntitiesOperation, searchEntitiesTool, searchPaging, searchableOf } from './starter-search-entities.js';

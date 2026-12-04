@@ -1,5 +1,5 @@
 import { createOperationRegistry, parseCountLabel, parseReadResult, type OperationDescriptor, type OperationRegistry, type Reader, type ReadRequest, type ReadResult } from '@neburyx-kit/contracts';
-import { MAX_READ_REFS, SAVED_PATTERN_TEMPLATE_ID, SEARCH_GROUP_CAP, isHeavyResult, type AskNarrowedSearchInput, type AskNarrowedSearchRun, type AskResumeInput, type AskResumeRun, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
+import { MAX_READ_REFS, SAVED_PATTERN_TEMPLATE_ID, SEARCH_GROUP_CAP, isHeavyResult, type AskNarrowedSearchInput, type AskNarrowedSearchResult, type AskNarrowedSearchRun, type AskResumeInput, type AskResumeResult, type AskResumeRun, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
 import type { GateClient } from './gate-client.js';
 import { outcomeOfGateCode, thrownGateCodeOf, thrownIndexReasonOf } from './gate-reader-codes.js';
 
@@ -26,6 +26,9 @@ export type GateRead = { readonly kind: 'run'; readonly input: AskRunInput } | {
 /** What the gate answered, before the host projection. */
 export type GateAnswer = { readonly kind: 'run'; readonly result: AskRunResult } | { readonly kind: 'elements'; readonly reading: SummaryReading; readonly carry?: unknown };
 
+/** A page the gate answered beyond a first run: the page of a resumed cursor, or the answer of a narrowed search. */
+export type GatePage = { readonly kind: 'resume'; readonly result: AskResumeResult } | { readonly kind: 'narrowed-search'; readonly result: AskNarrowedSearchResult };
+
 /** The library form of an answer, made by the host (the product's projection is a later piece of work); the adapter names no product type. */
 export interface Projected {
   readonly elements: readonly Element[];
@@ -40,6 +43,8 @@ export interface Projected {
   readonly notRead?: readonly { readonly code: string; readonly count?: CountLabel }[];
   /** An element read only: the host gives its own account of what was not available, so the adapter's separate `omitted` and `unresolved` entries are left out. */
   readonly replacesGateNotes?: boolean;
+  /** A page only: the core's own signed cursor of the next page, handed back as the result's continuation; the adapter signs and reads nothing of it. */
+  readonly continuation?: string;
 }
 
 export interface GateOperation {
@@ -47,9 +52,15 @@ export interface GateOperation {
   readonly bound: OperationBound;
   /** Only the heavy-capable templates (`shared-attribute`, `linked-entities`, `shortest-paths`, a saved pattern) can continue a heavy run. */
   readonly resumable?: boolean;
-  /** Turns checked parameters (the page limit already filled in) into one gate read; the host selects the template or intent, the request never does. */
-  bind(parameters: Readonly<Record<string, unknown>>): GateRead;
+  /** The most gate reads one call of the operation makes. Absent, one. More than one is charged to the turn budget before any gate call (see `spendReads`). */
+  readonly maxGateReads?: number;
+  /** The operation continues with the core's own cursor, which the request carries as its continuation: `bind` then receives it, and must answer a `resume` read for it and a first read without it. The cursor is verified by the core on resume (a forged, expired or differently bound one is refused there, with no source read); the adapter signs nothing. */
+  readonly resumesWithCursor?: boolean;
+  /** Turns checked parameters (the page limit already filled in) into one gate read; the host selects the template or intent, the request never does. `continuation` is given only to an operation that resumes with a cursor. */
+  bind(parameters: Readonly<Record<string, unknown>>, continuation?: string): GateRead;
   project(answer: GateAnswer): Projected;
+  /** Projects a page that is not a first run. Absent, such a page fails closed, as before. */
+  projectPage?(page: GatePage): Projected;
 }
 
 export interface GateReaderOptions {
@@ -60,6 +71,8 @@ export interface GateReaderOptions {
   readonly operations: readonly GateOperation[];
   /** For a continuation request: whether the token the request carries is the host's verified proof for this operation, version and parameters (the existing `verifyContinueToken`). Absent, no continuation is accepted. */
   readonly continuation?: { verify(token: string, operation: string, version: string, parameters: Readonly<Record<string, unknown>>): boolean };
+  /** Charges `units` more reads to the turn's budget, before any gate call; false when the budget refuses, and the read is then refused with the code `budget`. Absent, an operation that declares more than one gate read is refused as unavailable. */
+  readonly spendReads?: (units: number) => boolean;
 }
 
 export type GateReaderErrorCode = 'open-parameters' | 'raw-query-name' | 'invalid-bound';
@@ -190,6 +203,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
     if (!isRecord(schema) || hasOpenObject(schema)) throw new GateReaderError('open-parameters', name);
     if (!walk(schema, (key) => !RAW_QUERY_NAMES.has(key.toLowerCase()))) throw new GateReaderError('raw-query-name', name);
     checkBoundShape(name, operation.bound);
+    if (operation.maxGateReads !== undefined && !(Number.isSafeInteger(operation.maxGateReads) && operation.maxGateReads >= 1 && operation.maxGateReads <= 25)) throw new GateReaderError('invalid-bound', name);
     byName.set(name, [...(byName.get(name) ?? []), operation]);
   }
   const registry: OperationRegistry = createOperationRegistry(options.operations.map((operation) => operation.descriptor));
@@ -272,7 +286,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
         if (resume === undefined) return refused('unavailable');
         const answered = await raceAbort(resume(read.input), signal);
         if (signal.aborted) throw signal.reason;
-        return resultOfResume(answered);
+        return resultOfResume(operation, answered);
       };
     }
     if (read.kind === 'narrowed-search') {
@@ -283,7 +297,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
         if (searchNarrowed === undefined) return refused('unavailable');
         const answered = await raceAbort(searchNarrowed(read.input), signal);
         if (signal.aborted) throw signal.reason;
-        return resultOfNarrowedSearch(answered);
+        return resultOfNarrowedSearch(operation, answered);
       };
     }
     const { investigationId } = binding;
@@ -320,15 +334,27 @@ export function createGateReader(options: GateReaderOptions): Reader {
   };
 
   /** A narrowed search is refused by the gate as any read is; an answer that was read is not projected yet (the projection of the tool is later work), so it fails closed with a fixed code and nothing of it is handed back. */
-  const resultOfNarrowedSearch = (run: AskNarrowedSearchRun): ReadResult => {
+  const resultOfNarrowedSearch = (operation: GateOperation, run: AskNarrowedSearchRun): ReadResult => {
     if (run.status === 'refused') return outcomeResult(outcomeOfGateCode(run.refusal.code, 'reason' in run.refusal ? run.refusal.reason : undefined));
-    return failed(NARROWED_SEARCH_NOT_PROJECTED);
+    if (operation.projectPage === undefined) return failed(NARROWED_SEARCH_NOT_PROJECTED);
+    return resultOfPage(operation.projectPage({ kind: 'narrowed-search', result: run.result }));
   };
 
   /** A resumed page is refused by the gate as any read is; a page that was read is not projected yet (the operations of the library project first pages only), so it fails closed with a fixed code and nothing of it is handed back. */
-  const resultOfResume = (run: AskResumeRun): ReadResult => {
+  const resultOfResume = (operation: GateOperation, run: AskResumeRun): ReadResult => {
     if (run.status === 'refused') return outcomeResult(outcomeOfGateCode(run.refusal.code, 'reason' in run.refusal ? run.refusal.reason : undefined));
-    return failed(RESUME_NOT_PROJECTED);
+    if (operation.projectPage === undefined) return failed(RESUME_NOT_PROJECTED);
+    return resultOfPage(operation.projectPage({ kind: 'resume', result: run.result }));
+  };
+
+  /** A projected page: its count labels are the host's (never invented here); a page that stopped on the page cap says so, and carries the core's cursor when there is one. */
+  const resultOfPage = (projected: Projected): ReadResult => {
+    const coverage = coverageOf(projected.retrieved, unknownCount('not-retrieved'), 0, projected.scope);
+    const notRead = [...(projected.notRead ?? []), ...(projected.stop === undefined ? [] : [{ code: projected.stop }])];
+    const data = projected.data === undefined ? {} : { data: projected.data };
+    const next = projected.continuation === undefined ? {} : { continuation: projected.continuation };
+    if (notRead.length > 0) return finish({ status: 'partial', elements: [...projected.elements], coverage, notRead: notRead as NotRead, ...next, ...data });
+    return finish({ status: 'ok', elements: [...projected.elements], coverage, ...next, ...data });
   };
 
   const resultOfElements = (operation: GateOperation, reading: SummaryReading, carry: unknown): ReadResult => {
@@ -359,18 +385,24 @@ export function createGateReader(options: GateReaderOptions): Reader {
       if (!walk(given, (key, holder) => !SCOPE_NAMES.has(key.toLowerCase()) && (key !== 'sourceId' || holder[key] === binding.sourceId))) return refused('scope-override');
       const sized = sizeRefusal(operation, request, request.parameters);
       if ('status' in sized) return sized;
-      const read = operation.bind(sized.parameters);
+      const { continuation } = request;
+      const cursor = operation.resumesWithCursor === true;
+      const read = operation.bind(sized.parameters, cursor ? continuation : undefined);
       if (!matchesBound(operation.bound, read)) return refused('bound-mismatch');
       if (!refsWithinBound(operation, read, request.limits?.pageSize) || !runLimitWithinBound(operation, read, sized.parameters)) return refused('over-bound');
-      const { continuation } = request;
       const continuing = continuation !== undefined;
-      if (continuing && !(operation.resumable === true && read.kind === 'run' && 'templateId' in read.input && RESUMABLE_TEMPLATES.has(read.input.templateId) && options.continuation?.verify(continuation, request.operation, operation.descriptor.version, sized.parameters) === true)) return refused('continuation-refused');
+      if (cursor ? continuing !== (read.kind === 'resume') : continuing && !(operation.resumable === true && read.kind === 'run' && 'templateId' in read.input && RESUMABLE_TEMPLATES.has(read.input.templateId) && options.continuation?.verify(continuation, request.operation, operation.descriptor.version, sized.parameters) === true)) return refused('continuation-refused');
 
       const deadline = request.limits?.deadlineMs;
       if (deadline !== undefined && deadline > MAX_DEADLINE_MS) return refused('over-bound');
       const signal = deadline === undefined ? outer : AbortSignal.any([outer, AbortSignal.timeout(deadline)]);
-      const attempt = attemptOf(operation, read, continuing, signal);
+      const attempt = attemptOf(operation, read, continuing && !cursor, signal);
       if (attempt === undefined || gate.sourceReadable === undefined || (binding.investigationId !== undefined && gate.investigationReadable === undefined)) return refused('unavailable');
+      const declared = operation.maxGateReads ?? 1;
+      if (declared > 1) {
+        if (options.spendReads === undefined) return refused('unavailable');
+        if (!options.spendReads(declared - 1)) return refused('budget');
+      }
 
       try {
         await raceAbort(gate.sourceReadable(binding.sourceId), signal);
