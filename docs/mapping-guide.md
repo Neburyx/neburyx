@@ -418,6 +418,47 @@ A mapping may only lower a product limit, never raise it; the keys the table bel
 | `requests_per_minute` | 1 | no ceiling | 120 | Requests one person may make on the source in any 60 seconds, see [concurrency](concurrency.md) |
 | `max_value_bytes` | 18 | 65536 | 4096 | The most bytes one property value or title may take in a result, counted as UTF-8 for text and as compact JSON for any other value |
 
+#### The most one read returns
+
+`max_value_bytes` bounds each value, so it also bounds the whole of one read. The figure below is the most bytes the items of one read can take as JSON, from the budgets and the mapping. `max_page` sets how many results a page holds, and `heavy_op_threshold` sets how many nodes and relationships a file query may return. `properties` is the most mapped properties of one entity or relationship type, and `longest_name` is the longest type name or property key of the mapping, in bytes. `elements_per_result` is the most nodes and relationships one result can return. That is a shared-attribute match with the shared nodes it shows and the relationships to each, or a path of `max_hops` at its ceiling. The `*_envelope` terms are the fixed bytes around a property, a node or relationship, a cursor and a page that hold no value. These terms and `elements_per_result` are constants of the product. A value of `max_value_bytes` takes at most six times as many bytes in JSON, when every character is escaped.
+
+<!-- read-bytes -->
+```text
+value = 6 * max_value_bytes + 2
+name = 6 * longest_name + 2
+property = name + value + property_envelope
+element = 2 * properties * property + 6 * value + 4 * name + element_envelope
+elements = max(heavy_op_threshold, max_page * elements_per_result + 2)
+cursor = 3 * value + cursor_envelope
+read = elements * element + cursor + page_envelope
+```
+
+Each kind of item that carries a value of the source counts in the figure, and each is kept to the bound in one of three ways. The bound step cuts a value or leaves it out with a label. The identifier rule leaves out an identifier over the bound and never cuts it, since part of an identifier would name another record. The cursor check withholds the cursor of a next page whose position would show a value over the bound.
+
+<!-- read-kinds -->
+| Kind | Kept to the bound by | Term |
+|---|---|---|
+| property values | cut | `property`, one for each mapped property of an element |
+| titles | cut | one `value` of an element |
+| unreferenced records | cut | an element |
+| aggregate-sample members | cut | an element |
+| evidence records | identifier | `property`, one for each mapped property of an element |
+| links and matches | identifier | the stable IDs of an element, of its ends and of the link to it: the other `value` terms of an element |
+| cursor | cursor check | `cursor` |
+
+The identifier rule applies to the types whose references are not keyed, since a keyed reference is a token of fixed length:
+
+- A record whose stable ID is over the bound gets no reference. A search lists it as unreferenced, with the reason `stable-id-over-bound`, and any other read leaves it out and counts it under that reason.
+- A relationship whose stable ID is over the bound is shown as one with no stable ID.
+- A pattern hop or a path step whose stable ID is over the bound is shown without it, and the path is kept.
+- An evidence reference over the bound is shown as unreadable.
+- A time over the bound is left out.
+- None of these is counted as a cut value.
+
+When a cursor is withheld, the read still says that there is more. A pattern run shows the `readBounded` notice. An expansion's page carries `nextPageWithheld`, and its count is the one read for the count, or unknown. A search cursor holds no value of the source, so it is never withheld.
+
+Reads of the product's own system templates (the connection, privilege, index and schema checks) return names, counts and flags, never a value of the source, so nothing in them is cut. A stored answer replayed for a repeated request keeps the bound it was read under.
+
 ## Defaults
 
 Only `type`, `label` and `stable_id` are required for an entity type, so a minimal mapping is usable on day one: a generic icon, the stable ID as the title, the first mapped properties as key properties, no style rules. The mapping is the projection list: a property that is not mapped is never read or shown.

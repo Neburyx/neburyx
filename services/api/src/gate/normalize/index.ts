@@ -106,7 +106,7 @@ export function normalizeWithEvidence(context: NormalizeContext, rows: readonly 
         outcome ??= { ref: result.node.ref };
       } else if ('unreferenced' in result) {
         unreferenced.push(result.unreferenced);
-        dropped['no-stable-id'] += 1;
+        dropped[result.unreferenced.reason] = (dropped[result.unreferenced.reason] ?? 0) + 1;
       } else {
         dropped[result.dropped] = (dropped[result.dropped] ?? 0) + 1;
         outcome ??= { dropped: result.dropped };
@@ -117,5 +117,5 @@ export function normalizeWithEvidence(context: NormalizeContext, rows: readonly 
   }
   const edges = normalizeEdges(context, found.relationships, outcomes);
   for (const reason of edges.dropped) dropped[reason] = (dropped[reason] ?? 0) + 1;
-  return { nodes: [...nodes.values()], unreferenced, edges: edges.edges, dropped, warnings: warningsOf(dropped, unreferenced.length), evidence: edges.evidence };
+  return { nodes: [...nodes.values()], unreferenced, edges: edges.edges, dropped, warnings: warningsOf(dropped, unreferenced), evidence: edges.evidence };
 }

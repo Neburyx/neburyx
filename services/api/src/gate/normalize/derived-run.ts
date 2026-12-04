@@ -98,7 +98,7 @@ export function normalizeDerivedRun(context: NormalizeContext, rows: readonly Re
   const result = withDerivedEdges(shown, normalized, claims);
   if (lost === 0) return result;
   const dropped = { ...result.dropped, 'not-mapped': result.dropped['not-mapped'] + lost };
-  return { ...result, dropped, warnings: warningsOf(dropped, result.unreferenced.length) };
+  return { ...result, dropped, warnings: warningsOf(dropped, result.unreferenced) };
 }
 
 /** One chain of the supports of a derived edge: the middle entities in the order of the chain and the supporting edges. */
@@ -154,5 +154,5 @@ export function normalizeDerivedSupport(context: NormalizeContext, rows: readonl
   const dropped = { ...result.dropped, 'not-mapped': result.dropped['not-mapped'] + lost };
   const accepted = result.edges.find((edge) => edge.semantics === 'derived')?.derivation?.supportingEdgeRefs ?? [];
   const kept = chains.filter((chain) => chain.supports.every((ref) => accepted.some((candidate) => JSON.stringify(candidate) === JSON.stringify(ref))));
-  return { ...result, dropped, warnings: warningsOf(dropped, result.unreferenced.length), evidence, chains: kept, lost: found.length - kept.length + (rows.length - found.length) };
+  return { ...result, dropped, warnings: warningsOf(dropped, result.unreferenced), evidence, chains: kept, lost: found.length - kept.length + (rows.length - found.length) };
 }

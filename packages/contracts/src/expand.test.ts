@@ -79,3 +79,13 @@ describe('what the answer says of a window', () => {
     expect(expandResponseSchema.safeParse({ ...answer, window: { from: 'yesterday', to: 'today' } }).success).toBe(false);
   });
 });
+
+describe('a page whose next page was withheld', () => {
+  it('says so, with more to read and no cursor', () => {
+    expect(expandPageSchema.safeParse({ ...page, hasMore: true, nextPageWithheld: true }).success).toBe(true);
+  });
+
+  it('takes only true', () => {
+    expect(expandPageSchema.safeParse({ ...page, hasMore: true, nextPageWithheld: false }).success).toBe(false);
+  });
+});

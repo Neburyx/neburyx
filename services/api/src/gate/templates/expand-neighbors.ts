@@ -119,6 +119,7 @@ export const expandNeighborsTemplate: TemplateDefinition = {
   entityParams: ['entityType'],
   referenceParams: { entityType: 'entityType', stableId: 'stableId' },
   referencePositions: [{ entityType: 'nType', stableId: 'id' }],
+  positionValues: ['ts', 'id'],
   relationshipParams: [],
   indexNeeds,
   readsNothing: (params, allowlist) => branchesOf(params, allowlist).length === 0,

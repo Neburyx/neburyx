@@ -444,7 +444,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
         failures: [...failures, ...(facetsFailure === undefined || !facetsRead ? [] : [facetsFailure]), ...(contextFailure === undefined ? [] : [contextFailure])],
         dropped,
         // only the exact and related groups list their unreferenced hits; an end of an evidence relationship with no stable ID is left out with its relationship
-        warnings: warningsOf(dropped, exactUnreferenced.length + relatedUnreferenced.length),
+        warnings: warningsOf(dropped, [...exactUnreferenced, ...relatedUnreferenced]),
         elapsedMs: Math.max(0, Math.round(clock() - startedAt)),
         ...(withStartsWith ? { startsWith: startsWithOf(source, startsWithItem, startsWithPage, exact, failed.has('startsWith')) } : {}),
         ...(facets === undefined ? {} : { facets: atLeastHeld(facets, { exact, related, unreferenced: { exact: exactUnreferenced, related: relatedUnreferenced }, evidence: relationshipsOf(evidence) }), filters: { entityTypes: types, matchModes: [...modes] } }),

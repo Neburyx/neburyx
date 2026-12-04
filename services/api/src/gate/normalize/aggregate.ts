@@ -4,6 +4,7 @@ import { sampleProperties, SAMPLE_TIME_KEY, samplePropertyKey } from '../templat
 import { observedText } from './edge.js';
 import { expectedTypesOf, normalizeWithEvidence, type Normalized, type NormalizeContext } from './index.js';
 import { firstAndLast } from './observed.js';
+import { fitsValueBound } from './model.js';
 import { describeValue } from './node.js';
 
 type AggregateSampleOrder = 'observed-newest' | 'source-order';
@@ -44,9 +45,10 @@ function rowOf(context: NormalizeContext) {
   return { row, from, to };
 }
 
-function memberOf(value: unknown, row: ReturnType<typeof rowOf>['row'], names: readonly string[]): SampledMember {
+function memberOf(context: NormalizeContext, value: unknown, row: ReturnType<typeof rowOf>['row'], names: readonly string[]): SampledMember {
   const member = isObject(value) ? value : {};
-  const observedAt = row.observedAt === undefined ? undefined : observedText(member[SAMPLE_TIME_KEY]);
+  const time = row.observedAt === undefined ? undefined : observedText(member[SAMPLE_TIME_KEY]);
+  const observedAt = time === undefined || !fitsValueBound(context, time) ? undefined : time;
   const properties = names.flatMap((key, index): GraphProperty[] => {
     const held = member[samplePropertyKey(index)];
     if (held === undefined || held === null) return [];
@@ -63,7 +65,7 @@ export function normalizeAggregateSample(context: NormalizeContext, rows: readon
   if (rows.length > 0 && !(result.nodes.some((node) => node.ref.entityType === from) && result.nodes.some((node) => node.ref.entityType === to))) throw new AppError('INTERNAL_ERROR', undefined, 'unreadable-edge');
   const names = sampleProperties(row.projection, row, row.evidence);
   const held = rows.flatMap((entry) => (Array.isArray(entry['sample']) ? entry['sample'] : []));
-  const members = held.slice(0, context.limit ?? held.length).map((value) => memberOf(value, row, names));
+  const members = held.slice(0, context.limit ?? held.length).map((value) => memberOf(context, value, row, names));
   const { nodes, unreferenced, edges, dropped, warnings } = result;
   return { nodes, unreferenced, edges, dropped, warnings, aggregateSample: { order: row.observedAt === undefined ? 'source-order' : 'observed-newest', rows: members } };
 }

@@ -50,7 +50,7 @@ function outcomesOf(context: NormalizeContext, plains: readonly PlainNode[], exp
       nodes.set(key, known === undefined ? result.node : mergeNode(known, result.node));
       outcomes.set(plain.elementId, { ref: result.node.ref });
     } else {
-      dropped[result.dropped] += 1;
+      dropped[result.dropped] = (dropped[result.dropped] ?? 0) + 1;
       outcomes.set(plain.elementId, { dropped: result.dropped });
     }
   }

@@ -1,3 +1,4 @@
+import { DEFAULT_BUDGETS } from './budgets.js';
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../errors.js';
 import type { AuditEvent, AuditSink, PolicyProvider } from '../seams/seams.js';
@@ -246,7 +247,7 @@ describe('a request that succeeds', () => {
 describe('the context a template is normalized with', () => {
   const model = { entitiesByLabel: new Map(), entitiesByType: new Map(), relationships: [], derived: [] };
 
-  it('holds the source of the request, whether the page was cut and the model of that source', async () => {
+  it('holds the source of the request, whether the page was cut, the model of that source and its value bound', async () => {
     const seen: unknown[] = [];
     const template = testTemplate({
       cutMeans: 'duplicate',
@@ -259,8 +260,8 @@ describe('the context a template is normalized with', () => {
     await gate.run(gateRequest({ limit: 2 }));
     await gate.run(gateRequest({ limit: 5 }));
     expect(seen).toEqual([
-      { sourceId: SOURCE_A, hasMore: true, model, limit: 2, countCap: 500, params: { key: 'k1' }, references: TEST_REFERENCE_KEYS },
-      { sourceId: SOURCE_A, hasMore: false, model, limit: 5, countCap: 500, params: { key: 'k1' }, references: TEST_REFERENCE_KEYS },
+      { sourceId: SOURCE_A, hasMore: true, model, limit: 2, countCap: 500, params: { key: 'k1' }, references: TEST_REFERENCE_KEYS, maxValueBytes: DEFAULT_BUDGETS.maxValueBytes },
+      { sourceId: SOURCE_A, hasMore: false, model, limit: 5, countCap: 500, params: { key: 'k1' }, references: TEST_REFERENCE_KEYS, maxValueBytes: DEFAULT_BUDGETS.maxValueBytes },
     ]);
   });
 

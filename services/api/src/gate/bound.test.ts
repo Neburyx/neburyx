@@ -1,7 +1,7 @@
 import type { GraphEdge, GraphNode, GraphProperty, UnreferencedHit } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { VALUE_BYTES_MINIMUM } from '../mapping/budgets.js';
-import { boundItems, cutText } from './bound.js';
+import { boundItems, cutText, READ_KINDS } from './bound.js';
 import { isNormalizedItem, type Normalized } from './normalize/index.js';
 import { FULL_MASK, maskValue } from './redact/mask.js';
 import type { Item } from './types.js';
@@ -188,5 +188,52 @@ describe('the bound step over a page', () => {
     const first = resultOf({ nodes: [nodeOf([property('note', over, 'text'), property('tags', [over], 'list'), property('owner', FULL_MASK.repeat(3), 'name', { masked: true, maskedBy: 'request' })], over)] });
     const second = resultOf({ edges: [edgeOf([property('memo', over, 'text')])], unreferenced: [{ entityType: 'widget', title: over, properties: [property('note', over, 'text')], reason: 'no-stable-id' }] });
     expect(boundItems([first, second], BOUND).cut).toBe(6);
+  });
+});
+
+describe('values that could break a cut', () => {
+  it('cuts one repeated multi-byte character to whole characters, at any bound from one byte up, and never to a negative length', () => {
+    for (const limit of [1, 2, 3, 4, 5, BOUND]) {
+      const text = cutText('語'.repeat(BOUND * 4), limit);
+      expect(text).toBe('語'.repeat(Math.floor(limit / 3)));
+      expect(bytes(text)).toBeLessThanOrEqual(limit);
+    }
+    expect(cutText('😀'.repeat(BOUND), 3)).toBe('');
+  });
+
+  it('leaves out a deeply nested map over the bound whole, with the label, without a crash', () => {
+    let nested: unknown = 'leaf';
+    for (let depth = 0; depth < 1000; depth += 1) nested = { inner: nested };
+    expect(onlyProperty([property('extra', nested, 'other')])).toEqual({ key: 'extra', dataClass: 'other', masked: false, truncated: { limit: BOUND } });
+  });
+
+  it('returns an empty string as it is, with no label', () => {
+    const empty = property('note', '', 'text');
+    expect(onlyProperty([empty])).toBe(empty);
+    expect(boundOne([empty], VALUE_BYTES_MINIMUM).cut).toBe(0);
+  });
+});
+
+describe('the members of an aggregate sample', () => {
+  it('are bounded as properties are, each member on its own, and counted', () => {
+    const over = property('memo', 'm'.repeat(BOUND + 1), 'text');
+    const short = property('memo', 'short', 'text');
+    const sample = { order: 'source-order' as const, rows: [{ properties: [over] }, { properties: [short] }] };
+    const { items, cut, walked } = boundItems([{ ...resultOf({}), aggregateSample: sample }], BOUND);
+    expect(items[0]).toMatchObject({ aggregateSample: { order: 'source-order', rows: [{ properties: [{ ...over, value: 'm'.repeat(BOUND), truncated: { limit: BOUND } }] }, { properties: [short] }] } });
+    expect(cut).toBe(1);
+    expect(walked.has('aggregate-sample members')).toBe(true);
+  });
+});
+
+describe('the kinds of item the step walks', () => {
+  it('are named in the list the per-read figure takes its kinds from, and each one the step cuts is met over a page that holds it', () => {
+    const page = [
+      resultOf({ nodes: [nodeOf([property('note', 'n', 'text')])], unreferenced: [{ entityType: 'widget', title: 'w', properties: [property('note', 'n', 'text')], reason: 'no-stable-id' }] }),
+      { ...resultOf({}), aggregateSample: { order: 'source-order' as const, rows: [{ properties: [property('memo', 'm', 'text')] }] } },
+    ];
+    const { walked } = boundItems(page, BOUND);
+    const cutKinds = Object.entries(READ_KINDS).filter(([, keptBy]) => keptBy === 'cut').map(([kind]) => kind);
+    expect([...walked].sort()).toEqual([...cutKinds].sort());
   });
 });

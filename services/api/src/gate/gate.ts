@@ -11,7 +11,7 @@ import { gapOf, readIndexSnapshot, worstGapOf, type IndexGap } from './index-gua
 import { exhaustive } from './exhaustive.js';
 import type { GateDeps } from './deps.js';
 import { styledItems } from './style-rules.js';
-import { boundItems } from './bound.js';
+import { boundItems, positionFitsBound } from './bound.js';
 import { SYSTEM_PRINCIPAL } from './system-principal.js';
 import { FILE_QUERY_ID, fileQueryAuditDetail, type FileQueryAuditDetail } from './file-query.js';
 import type { FileQueryRequest, Gate, GateContext, IndexReader, GatePage, GateRequest, GateStage, Params, SystemRunner, Template } from './types.js';
@@ -87,19 +87,24 @@ function refuseCut(deps: GateDeps, template: Template, read: ExecuteResult): Exe
 
 async function finishPage(deps: GateDeps, progress: Progress, request: GateRequest, context: GateContext, validated: Validated, result: ExecuteResult): Promise<GatePage> {
   const { template, params, binding } = validated;
+  // a system read returns names, counts and flags and never a value (catalog test), so it is not bounded
+  const bound = context.system ? undefined : context.budgets.maxValueBytes;
   const items = await inStage(deps, progress, 'normalize', () =>
-    template.normalize(result.rows, result.plan, { sourceId: context.sourceId, hasMore: result.hasMore, model: context.model, limit: request.limit, countCap: context.budgets.countCap, params, references: deps.references }),
+    template.normalize(result.rows, result.plan, { sourceId: context.sourceId, hasMore: result.hasMore, model: context.model, limit: request.limit, countCap: context.budgets.countCap, params, references: deps.references, ...(bound === undefined ? {} : { maxValueBytes: bound }) }),
   );
   return inStage(deps, progress, 'redact', () => {
     const styled = styledItems(deps.redact(items, context), context);
     // after the masks and the style rules, which are decided on whole values, and before the cursor, so a cut value feeds neither
-    const bounded = boundItems(styled, context.budgets.maxValueBytes);
+    const bounded = bound === undefined ? { items: styled, cut: 0 } : boundItems(styled, bound);
     const held = template.heldOf === undefined ? undefined : validated.held + template.heldOf(bounded.items);
     // the page after this one, when there is one: the template says where it starts and the gate signs it for this request, with the hits held so far when the template counts them
     const position = template.paged && result.hasMore ? template.nextPosition?.(result.rows, request.limit) : undefined;
-    const signed = position === undefined ? undefined : { ...mapPositionReferences(template, position, context, (entityType, stableId) => makeToken(deps.references, { sourceId: context.sourceId, entityType }, stableId)), ...(held === undefined ? {} : { [HELD_FIELD]: held }) };
+    const mapped = position === undefined ? undefined : mapPositionReferences(template, position, context, (entityType, stableId) => makeToken(deps.references, { sourceId: context.sourceId, entityType }, stableId));
+    // a cursor is signed, not encrypted: a position that would show a value over the bound is withheld, and the page says there is more without a way to it
+    const withheld = position !== undefined && mapped !== undefined && bound !== undefined && !positionFitsBound(template, position, mapped, bound);
+    const signed = mapped === undefined || withheld ? undefined : { ...mapped, ...(held === undefined ? {} : { [HELD_FIELD]: held }) };
     if (result.timedOut === true) progress.partial = true;
-    const page = { items: bounded.items, hasMore: result.hasMore, ...(result.timedOut === true ? { partial: true as const } : {}), ...(signed === undefined ? {} : { nextCursor: deps.cursors.mint(binding, signed) }), ...(held === undefined ? {} : { held }) };
+    const page = { items: bounded.items, hasMore: result.hasMore, ...(result.timedOut === true ? { partial: true as const } : {}), ...(signed === undefined ? {} : { nextCursor: deps.cursors.mint(binding, signed) }), ...(withheld ? { cursorWithheld: true as const } : {}), ...(held === undefined ? {} : { held }) };
     if (bounded.cut > 0) progress.valuesCut = (progress.valuesCut ?? 0) + bounded.cut;
     return page;
   });

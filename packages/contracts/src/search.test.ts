@@ -731,3 +731,16 @@ describe('the unreferenced hits of a group', () => {
     expect(searchMoreResultSchema.safeParse(failedPage).success).toBe(false);
   });
 });
+
+describe('a record whose stable ID is longer than the value bound', () => {
+  const hit = (reason: string) => ({ entityType: 'widget', title: 'widget', properties: [], reason });
+
+  it('is listed as an unreferenced hit with its own reason and counted under it', () => {
+    expect(searchResultSchema.safeParse({ ...result, exactUnreferenced: [hit('stable-id-over-bound'), hit('no-stable-id')], dropped: { ...result.dropped, 'no-stable-id': 1, 'stable-id-over-bound': 1 } }).success).toBe(true);
+  });
+
+  it('refuses any other reason and a count that is not a whole number', () => {
+    expect(searchResultSchema.safeParse({ ...result, exactUnreferenced: [hit('too-long')] }).success).toBe(false);
+    expect(searchResultSchema.safeParse({ ...result, dropped: { ...result.dropped, 'stable-id-over-bound': 1.5 } }).success).toBe(false);
+  });
+});

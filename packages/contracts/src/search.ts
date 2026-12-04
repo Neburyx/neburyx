@@ -67,7 +67,7 @@ const nextCursorSchema = z.string().min(1);
 const droppedCount = z.number().int().nonnegative();
 
 /** The rows the normalize stage left out, by reason. */
-export const droppedSchema = z.strictObject({ 'not-mapped': droppedCount, 'ambiguous-type': droppedCount, 'no-stable-id': droppedCount, 'end-not-shown': droppedCount.optional(), 'end-missing': droppedCount.optional(), 'no-mapping-row': droppedCount.optional() });
+export const droppedSchema = z.strictObject({ 'not-mapped': droppedCount, 'ambiguous-type': droppedCount, 'no-stable-id': droppedCount, 'end-not-shown': droppedCount.optional(), 'end-missing': droppedCount.optional(), 'no-mapping-row': droppedCount.optional(), 'stable-id-over-bound': droppedCount.optional() });
 
 /**
  * A property of an entity type that is not searched, with why; the type's other properties are searched. `typeSearched` is false when none of the type's properties is searched, so the type itself is
@@ -133,11 +133,12 @@ export const unreferencedHitSchema = z.strictObject({
   entityType: z.string().min(1),
   title: z.string(),
   properties: z.array(propertySchema),
-  reason: z.literal('no-stable-id'),
+  /** `no-stable-id` when the record holds no usable stable ID; `stable-id-over-bound` when its stable ID is longer than the source's `max_value_bytes`, so it cannot be a reference. */
+  reason: z.enum(['no-stable-id', 'stable-id-over-bound']),
   titleTruncated: truncationSchema.optional(),
 });
 
-/** The unreferenced hits of a group's page, in the order they were read; present only when there is one. The group's `dropped['no-stable-id']` is their number. */
+/** The unreferenced hits of a group's page, in the order they were read; present only when there is one. The group's `dropped['no-stable-id']` and `dropped['stable-id-over-bound']` count them by reason. */
 const unreferencedListSchema = z.array(unreferencedHitSchema).min(1).optional();
 
 /**

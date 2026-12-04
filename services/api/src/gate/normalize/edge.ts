@@ -1,7 +1,7 @@
 import type { ElementRef, EvidenceRecord, GraphEdge, GraphProperty, StoredEdgeRef } from '@neburyx/contracts';
 import { countOf, MEMBERS } from './count.js';
 import type { DropReason } from './drops.js';
-import type { NormalizeContext, RelationshipNormalizer } from './model.js';
+import { fitsValueBound, type NormalizeContext, type RelationshipNormalizer } from './model.js';
 import { describeValue, ownValue, stableIdText } from './node.js';
 import { firstAndLast } from './observed.js';
 
@@ -49,23 +49,33 @@ export function observedText(value: unknown): string | undefined {
   return described.value === undefined || typeof described.value !== 'string' || described.value === '' ? undefined : described.value;
 }
 
-const observedAtOf = (row: RelationshipNormalizer, relationship: PlainRelationship): string | undefined => (row.observedAt === undefined ? undefined : observedText(ownValue(relationship.properties, row.observedAt)));
+/** The time of a relationship as its text; a time over the value bound is left out, never cut. */
+function observedAtOf(context: NormalizeContext, row: RelationshipNormalizer, relationship: PlainRelationship): string | undefined {
+  const text = row.observedAt === undefined ? undefined : observedText(ownValue(relationship.properties, row.observedAt));
+  return text === undefined || !fitsValueBound(context, text) ? undefined : text;
+}
 
 /** The text of an evidence value: text as it is, a temporal value as its text, a number as its digits; nothing for a value with no text to show. */
 function evidenceText(value: unknown): string | undefined {
   return observedText(value) ?? (typeof value === 'number' ? String(value) : undefined);
 }
 
+/** The text of an evidence value that can stand for its record: one over the value bound is never cut, since a part of an ID names another record. */
+function evidenceRefText(context: NormalizeContext, value: unknown): string | undefined {
+  const text = evidenceText(value);
+  return text === undefined || !fitsValueBound(context, text) ? undefined : text;
+}
+
 /**
  * The value of each evidence property a relationship holds, in the mapping's order, the same text once. A value that is neither text nor a number (a list, a boolean, a point, a value the adapter
  * could not convert) is kept as unreadable with its property, so a relationship the read found is never left out for its value; an absent or empty one holds nothing to show and is not listed.
  */
-function evidenceRecordsOf(row: RelationshipNormalizer, relationship: PlainRelationship): EvidenceRecord[] {
+function evidenceRecordsOf(context: NormalizeContext, row: RelationshipNormalizer, relationship: PlainRelationship): EvidenceRecord[] {
   const seen = new Set<string>();
   return row.evidence.flatMap((property): EvidenceRecord[] => {
     const value = ownValue(relationship.properties, property);
     if (value === undefined || value === null || value === '') return [];
-    const text = evidenceText(value);
+    const text = evidenceRefText(context, value);
     if (text === undefined) return [{ property, unreadable: true }];
     if (seen.has(text)) return [];
     seen.add(text);
@@ -73,10 +83,10 @@ function evidenceRecordsOf(row: RelationshipNormalizer, relationship: PlainRelat
   });
 }
 
-function evidenceCarriersOf(row: RelationshipNormalizer, relationship: PlainRelationship): Record<string, string[]> {
+function evidenceCarriersOf(context: NormalizeContext, row: RelationshipNormalizer, relationship: PlainRelationship): Record<string, string[]> {
   const carriers: Record<string, string[]> = Object.create(null);
   for (const property of row.evidence) {
-    const text = evidenceText(ownValue(relationship.properties, property));
+    const text = evidenceRefText(context, ownValue(relationship.properties, property));
     if (text !== undefined && text !== '') carriers[text] = [...(carriers[text] ?? []), property];
   }
   return carriers;
@@ -90,9 +100,9 @@ function storedEdge(context: NormalizeContext, row: RelationshipNormalizer, rela
     const described = describeValue(value);
     properties.push({ key, ...(described.value === undefined ? {} : { value: described.value }), dataClass: described.dataClass, masked: false });
   }
-  const observedAt = observedAtOf(row, relationship);
+  const observedAt = observedAtOf(context, row, relationship);
   const evidenceRefs = row.evidence.flatMap((key) => {
-    const text = evidenceText(ownValue(relationship.properties, key));
+    const text = evidenceRefText(context, ownValue(relationship.properties, key));
     return text === undefined ? [] : [text];
   });
   return {
@@ -162,7 +172,7 @@ export function normalizeEdges(
   const dropped: DropReason[] = [];
   const evidence: RelationshipEvidence[] = [];
   const timeOf = (row: RelationshipNormalizer, relationship: PlainRelationship): { readonly observedAt?: string } => {
-    const observedAt = observedAtOf(row, relationship);
+    const observedAt = observedAtOf(context, row, relationship);
     return observedAt === undefined ? {} : { observedAt };
   };
   for (const relationship of relationships) {
@@ -181,14 +191,16 @@ export function normalizeEdges(
       dropped.push('no-mapping-row');
       continue;
     }
-    const stableId = row.stableId === undefined ? undefined : stableIdText(ownValue(relationship.properties, row.stableId));
+    const read = row.stableId === undefined ? undefined : stableIdText(ownValue(relationship.properties, row.stableId));
+    // a stable ID over the value bound is never cut: the relationship takes the path of one with no usable stable ID
+    const stableId = read === undefined || !fitsValueBound(context, read) ? undefined : read;
     if (row.stableId !== undefined && stableId !== undefined) {
       const key = JSON.stringify(['stored', row.type, start.ref.entityType, end.ref.entityType, stableId]);
       const known = slots.get(key);
       if (known === undefined) {
         const edge = storedEdge(context, row, relationship, stableId, start.ref, end.ref, directionOf(relationship));
         slots.set(key, { kind: 'stored', first: relationship.elementId, edge });
-        if ('stableId' in edge.ref) evidence.push({ elementId: relationship.elementId, of: { stored: edge.ref }, records: evidenceRecordsOf(row, relationship), carriers: evidenceCarriersOf(row, relationship), ...timeOf(row, relationship) });
+        if ('stableId' in edge.ref) evidence.push({ elementId: relationship.elementId, of: { stored: edge.ref }, records: evidenceRecordsOf(context, row, relationship), carriers: evidenceCarriersOf(context, row, relationship), ...timeOf(row, relationship) });
       }
       // a different relationship with the same type, ends and stable ID is not hidden: the first edge stays and says so
       else if (known.kind === 'stored' && !known.edge.qualityFlags.includes('conflicting-duplicate')) slots.set(key, { kind: 'stored', first: known.first, edge: { ...known.edge, qualityFlags: [...known.edge.qualityFlags, 'conflicting-duplicate'] } });
@@ -201,7 +213,7 @@ export function normalizeEdges(
     if (!slot.members.has(relationship.elementId)) {
       slot.members.add(relationship.elementId);
       if (row.observedAt !== undefined) slot.times.push(ownValue(relationship.properties, row.observedAt));
-      evidence.push({ elementId: relationship.elementId, of: { aggregate: { type: row.type, from: start.ref, to: end.ref } }, records: evidenceRecordsOf(row, relationship), ...timeOf(row, relationship) });
+      evidence.push({ elementId: relationship.elementId, of: { aggregate: { type: row.type, from: start.ref, to: end.ref } }, records: evidenceRecordsOf(context, row, relationship), ...timeOf(row, relationship) });
     }
     slots.set(key, slot);
   }

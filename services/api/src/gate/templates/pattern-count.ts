@@ -18,6 +18,7 @@ export const patternCountTemplate: TemplateDefinition = {
   cutMeans: 'lowerBound',
   sort: undefined,
   referencePositions: undefined,
+  positionValues: undefined,
   nextPosition: undefined,
   positionFits: undefined,
   auditAction: 'pattern.count',

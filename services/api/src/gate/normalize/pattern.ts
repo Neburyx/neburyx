@@ -1,5 +1,6 @@
 import type { ElementRef } from '@neburyx/contracts';
 import { normalizeRows, type Normalized, type NormalizeContext } from './index.js';
+import { fitsValueBound } from './model.js';
 import { isPlainRelationship, type PlainRelationship } from './edge.js';
 import { isPlainNode, normalizeNode, normalizeNodeAs, type PlainNode } from './node.js';
 
@@ -111,7 +112,9 @@ function hopOf(context: NormalizeContext, value: unknown, path: readonly { reado
   const [start, end] = forward ? [near, far] : [far, near];
   const [from, to] = [start.node === undefined ? null : (refOf(context, start.node, start.type) ?? null), end.node === undefined ? null : (refOf(context, end.node, end.type) ?? null)];
   const row = context.model.relationships.find((candidate) => candidate.type === value.type && candidate.from === start.type && candidate.to === end.type);
-  const stableId = row?.stableId === undefined ? undefined : textOf(ownProperty(value, row.stableId));
+  const read = row?.stableId === undefined ? undefined : textOf(ownProperty(value, row.stableId));
+  // the hop's stable ID is optional: one over the value bound is left out, never cut
+  const stableId = read === undefined || !fitsValueBound(context, read) ? undefined : read;
   return { relationshipType: value.type, from, to, ...(stableId === undefined ? {} : { stableId }) };
 }
 

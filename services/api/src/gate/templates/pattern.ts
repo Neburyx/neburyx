@@ -69,6 +69,7 @@ export const patternTemplate: TemplateDefinition = {
   entityParams: ['anchorType'],
   referenceParams: { entityType: 'anchorType', stableId: 'stableId' },
   referencePositions: [{ entityType: 'endType', stableId: 'endKey' }],
+  positionValues: ['endKey'],
   relationshipParams: [],
   indexNeeds,
   usedProperties,

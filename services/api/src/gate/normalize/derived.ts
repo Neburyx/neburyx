@@ -71,7 +71,7 @@ export function withDerivedEdges(context: NormalizeContext, normalized: Normaliz
       qualityFlags: [],
     });
   }
-  return { ...normalized, edges, dropped, warnings: warningsOf(dropped, normalized.unreferenced.length) };
+  return { ...normalized, edges, dropped, warnings: warningsOf(dropped, normalized.unreferenced) };
 }
 
 /**
@@ -89,7 +89,7 @@ export function withDerivedEdge(context: NormalizeContext, normalized: Normalize
   }
   const first = held[0];
   const rule = first === undefined ? undefined : context.model.derived.find((candidate) => candidate.id === first.ruleId);
-  if (first === undefined || rule === undefined || held.some((claim) => !sameEntity(claim.from, first.from) || !sameEntity(claim.to, first.to))) return { ...normalized, dropped, warnings: warningsOf(dropped, normalized.unreferenced.length) };
+  if (first === undefined || rule === undefined || held.some((claim) => !sameEntity(claim.from, first.from) || !sameEntity(claim.to, first.to))) return { ...normalized, dropped, warnings: warningsOf(dropped, normalized.unreferenced) };
   const named = new Map<string, EdgeRef>();
   for (const claim of held) for (const ref of claim.supports) named.set(JSON.stringify(ref), ref);
   const ref: EdgeRef = { sourceId: context.sourceId, derived: { ruleId: rule.id, from: first.from, to: first.to } };
@@ -105,5 +105,5 @@ export function withDerivedEdge(context: NormalizeContext, normalized: Normalize
     evidenceRefs: [],
     qualityFlags: [],
   };
-  return { ...normalized, edges: [...normalized.edges.filter((existing) => !sameRef(existing.ref, ref)), edge], dropped, warnings: warningsOf(dropped, normalized.unreferenced.length) };
+  return { ...normalized, edges: [...normalized.edges.filter((existing) => !sameRef(existing.ref, ref)), edge], dropped, warnings: warningsOf(dropped, normalized.unreferenced) };
 }

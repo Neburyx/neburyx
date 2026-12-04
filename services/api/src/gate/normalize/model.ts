@@ -71,6 +71,13 @@ export interface NormalizeContext {
   readonly references?: ReferenceKeys;
   /** The validated parameters of the request. */
   readonly params?: Readonly<Record<string, unknown>>;
+  /** The source's `max_value_bytes`: a text that stands for an identifier (an unkeyed stable ID, an evidence record, a time) longer than it is never cut but left out; absent for a system read, which returns no value. */
+  readonly maxValueBytes?: number;
+}
+
+/** Whether a text fits the value bound of the context; every text fits a context with no bound. */
+export function fitsValueBound(context: Pick<NormalizeContext, 'maxValueBytes'>, text: string): boolean {
+  return context.maxValueBytes === undefined || Buffer.byteLength(text, 'utf8') <= context.maxValueBytes;
 }
 
 const unique = (values: readonly string[]): string[] => [...new Set(values)];

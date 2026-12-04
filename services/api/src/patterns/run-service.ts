@@ -101,7 +101,7 @@ export function createPatternRunService(deps: { readonly gate: Gate; readonly ma
         ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
         nodes: [...item.nodes],
         edges: [...item.edges],
-        notices: patternNoticesOf(item, patternRequestOf(allowlist, params)),
+        notices: patternNoticesOf({ ...item, bounded: item.bounded || page.cursorWithheld === true }, patternRequestOf(allowlist, params)),
         warnings: [...item.warnings],
       };
     },

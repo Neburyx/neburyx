@@ -1,5 +1,6 @@
 import type { ElementRef, GraphEdge } from '@neburyx/contracts';
 import { normalizeRows, type Normalized, type NormalizeContext } from './index.js';
+import { fitsValueBound } from './model.js';
 import { isPlainRelationship, type PlainRelationship } from './edge.js';
 import { isPlainNode, normalizeNodeAs, type PlainNode } from './node.js';
 
@@ -62,8 +63,10 @@ function stepOf(context: NormalizeContext, edges: readonly GraphEdge[], relation
   const [start, end] = forward ? [near.ref, far.ref] : [far.ref, near.ref];
   const row = context.model.relationships.find((candidate) => candidate.type === relationship.type && candidate.from === start.entityType && candidate.to === end.entityType);
   if (row === undefined) return undefined;
-  const stableId = row.stableId === undefined || !Object.hasOwn(relationship.properties, row.stableId) ? undefined : textOf(relationship.properties[row.stableId]);
-  if (row.stableId !== undefined && stableId === undefined) return undefined;
+  const read = row.stableId === undefined || !Object.hasOwn(relationship.properties, row.stableId) ? undefined : textOf(relationship.properties[row.stableId]);
+  if (row.stableId !== undefined && read === undefined) return undefined;
+  // a stable ID over the value bound is left out of the step, never cut; its edge is the aggregate of its type between the same ends
+  const stableId = read === undefined || !fitsValueBound(context, read) ? undefined : read;
   return { from: near.ref, to: far.ref, relationshipType: relationship.type, ...(stableId === undefined ? {} : { stableId }), evidenceRefs: evidenceOf(edges, relationship.type, start, end, stableId) };
 }
 

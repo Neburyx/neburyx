@@ -189,8 +189,8 @@ export function createExpandService(deps: { readonly gate: Gate; readonly mappin
         const item = read?.item;
         const page = read?.page;
         if (item === undefined || page === undefined) return { neighborType: plan.neighborType, returned: 0, hasMore: false, matchingTotal: { value: 0, quality: 'exact', scope: SCOPE } };
-        // a page that says there is more and gives no way to ask for it is never shown as the end
-        if (page.hasMore && page.nextCursor === undefined) throw new AppError('INTERNAL_ERROR');
+        // a page that says there is more and gives no way to ask for it is never shown as the end: either the gate withheld the cursor of a position over the value bound, and the page says so, or it is an error
+        if (page.hasMore && page.nextCursor === undefined && page.cursorWithheld !== true) throw new AppError('INTERNAL_ERROR');
         const hasMore = page.hasMore;
         const first = request.cursors?.[plan.neighborType] === undefined;
         const windowInfo = windows.get(plan.neighborType);
@@ -200,7 +200,7 @@ export function createExpandService(deps: { readonly gate: Gate; readonly mappin
         const refined = request.filters !== undefined || windowed;
         const matchingTotal = refined && first ? (counting?.count ?? relationshipsOn(item, hasMore, scope ?? COUNT_SCOPE)) : totalOf(item, first, hasMore, scope ?? SCOPE);
         const windowPage: ExpandPageWindow | undefined = request.window === undefined || windowInfo === undefined ? undefined : { ...windowInfo, ...(counting?.undated === undefined ? {} : { undatedLeftOut: counting.undated }) };
-        return { neighborType: plan.neighborType, returned: item.returned, hasMore, matchingTotal, ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }), ...(windowPage === undefined ? {} : { window: windowPage }) };
+        return { neighborType: plan.neighborType, returned: item.returned, hasMore, matchingTotal, ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }), ...(page.cursorWithheld === true ? { nextPageWithheld: true as const } : {}), ...(windowPage === undefined ? {} : { window: windowPage }) };
       });
       const nodes = distinct([...anchor, ...items.flatMap((item) => item.nodes)], (node) => canonicalJson(node.ref));
       const edges = distinct<GraphEdge>(items.flatMap((item) => item.edges), (edge) => canonicalJson(edge.ref));
