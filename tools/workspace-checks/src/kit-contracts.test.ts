@@ -174,7 +174,7 @@ describe('the allowlist test of the Assistant', () => {
 
   it('is reached by the unit job: its rest group runs the test script of every package but the web client, the API and the root', () => {
     const ci = workflowSchema.parse(parse(read('.github', 'workflows', 'ci.yml')));
-    expect(ci.jobs['unit']?.steps.at(-1)?.run).toBe('pnpm test:unit:${{ matrix.group }}');
+    expect(unitSchema.parse(ci.jobs['unit']).steps.at(-1)?.run).toBe('pnpm test:unit:${{ matrix.group }}');
     expect(scriptsOf()['test:unit:rest']).toBe('pnpm build:deps && pnpm --workspace-concurrency=1 --fail-if-no-match --filter "!@neburyx/web" --filter "!@neburyx/api" --filter "!neburyx" test');
   });
 });
