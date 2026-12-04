@@ -26,7 +26,7 @@
     "tools/driver-check": {},
     "tools/kit-artifacts": {
       // The scripts run by node (the install and CI; the root scripts name them) and are typed by their .d.mts files, which only the compiler reads.
-      "project": ["*.mjs", "src/**/*.ts"]
+      "project": ["*.mjs", "src/**/*.ts", "contracts/**/*.{ts,mjs}"]
     },
     "tools/release-checks": {},
     "tools/save-suite": {

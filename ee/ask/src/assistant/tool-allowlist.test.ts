@@ -49,4 +49,10 @@ describe('the tools the Assistant offers a model', () => {
     const without = sent.map((names) => names.filter((name) => name !== 'typology'));
     expect(toolListFailures({ allowed: ALLOWED_TOOL_NAMES, knownRemoved: KNOWN_REMOVED_FRAMEWORK_TOOLS, assembled: run.assembled, sent: without, requireAllOnFirst: true })).toEqual(['request 1: the model was not sent "typology", which is missing from the allowlist\'s tools']);
   });
+
+  it('fail the check naming a tool that was sent and is not on the allowlist, so an added tool is caught', async () => {
+    const { run, sent } = await turnOf((model) => model.respond(new AIMessage('Done.')));
+    const withExtra = sent.map((names) => [...names, 'delete']);
+    expect(toolListFailures({ allowed: ALLOWED_TOOL_NAMES, knownRemoved: KNOWN_REMOVED_FRAMEWORK_TOOLS, assembled: run.assembled, sent: withExtra, requireAllOnFirst: true })).toEqual(['request 1: the model was sent "delete", which is extra: it is not on the allowlist']);
+  });
 });

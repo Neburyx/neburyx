@@ -45,6 +45,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:kit-licences
 
+  # the suites the pinned libraries ship, run against the artifacts the checksum check verified; the install is its own, so the check is ordered before it through needs
+  kit-contracts:
+    needs: kit-artifacts
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:kit-contracts
+
   unused-code:
     runs-on: ubuntu-26.04
     steps:

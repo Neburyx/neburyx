@@ -13,11 +13,13 @@
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:kit-contracts": "node contracts/report.mjs && vitest run --config contracts/vitest.config.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
     "typescript": "6.0.3",
-    "vitest": "5.0.5"
+    "vitest": "5.0.5",
+    "zod": "4.6.7"
   }
 }
