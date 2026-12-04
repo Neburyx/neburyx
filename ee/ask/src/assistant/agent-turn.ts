@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, ASSISTANT_POINTERS, RELATIONSHIP_COUNT_LABEL, type AskAnswer, type AssistantLimit, type AssistantPointer, type AssistantRead, type SummaryReading, type SummarySentence } from '@neburyx/contracts';
-import { AuditedModelFailure, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type ChatCallHook } from '@neburyx/ee-assistant-agent';
+import { AuditedModelFailure, createCheckedAnswer, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type AnswerCheck, type ChatCallHook } from '@neburyx/ee-assistant-agent';
 import { removalNoteOf, type CheckRunner, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { AuditUnavailableError, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import { assembleText, estimateTokens, type AssembledText } from '../case-summary/assemble.js';
@@ -307,11 +307,10 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         return text;
       },
     }));
-    tools.push({
-      name: ANSWER_TOOL,
-      description: answerDescription(scope.form === 'table'),
-      schema: answerSchema,
-      run: async (args) => {
+    // set by the judging below when, and only when, the checks accepted the whole answer: nothing was removed, left out, cut or relabelled, and no verdict wording was found
+    let clean = false;
+    const judgeAnswer = async (args: Readonly<Record<string, unknown>>): Promise<string> => {
+        clean = false;
         if (!viewAsked && mustReadViewFirst()) {
           viewAsked = true;
           return READ_VIEW_FIRST;
@@ -388,12 +387,17 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         }
         else standing ??= other;
         // an answer the checks accepted whole ends the run: the model has nothing more to say that is shown, so no call acknowledges it
-        if (combined !== undefined && removed === 0 && combined.leftOut === 0 && combined.itemsCut === 0 && combined.labelsRemoved === 0 && !verdictFound) control.stop = true;
+        clean = combined !== undefined && removed === 0 && combined.leftOut === 0 && combined.itemsCut === 0 && combined.labelsRemoved === 0 && !verdictFound;
         const cutItems = combined?.itemsCut ?? 0;
         const told = feedback({ kept: kept - cutItems, removed: removed + (combined?.leftOut ?? 0) + (combined?.itemsCut ?? 0) + (combined?.labelsRemoved ?? 0), verdictFound, rejected, form: formOf(inputs), keptOf: { sentences: keptSentences, items: keptItems - cutItems, rows: keptRows }, ...((combined?.labelsRemoved ?? 0) > 0 ? { labelRemoved: true } : {}) });
         return [told, ...new Set(labelNotes)].join('\n');
-      },
+    };
+    // the one way a turn produces an answer: the library's checked tool holds the first answer the checks accepted whole and ends the loop with it, and gives the model the sentence told above for every other outcome (its own "Checked." is never read)
+    const checked = createCheckedAnswer(async (args): Promise<AnswerCheck<true>> => {
+      const reply = await judgeAnswer(args);
+      return clean ? { accepted: true, value: true } : { accepted: false, reply };
     });
+    tools.push({ name: ANSWER_TOOL, description: answerDescription(scope.form === 'table'), schema: answerSchema, run: (args) => checked.handle({ callId: ANSWER_TOOL, name: ANSWER_TOOL, args }, control) });
 
     const earlier: string[] = [];
     if (input.resume !== undefined) {

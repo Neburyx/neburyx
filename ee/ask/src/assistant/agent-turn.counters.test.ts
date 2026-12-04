@@ -37,7 +37,7 @@ describe('the counters of a turn, kept by the application on the library loop', 
     expect(await answerOf(r.route.handler(r.request(VIEW_BODY)))).toMatchObject({ status: 'answered' });
     expect(run?.offered.at(-1)).toEqual(['answer']);
     expect(run?.modelCalls).toBe(2);
-    expect(run?.end).not.toBe('budget');
+    expect(run?.end).toBe('answered');
   });
 
   it('ends a turn whose model only reads at the call limit as the limit, never as a budget', async () => {
@@ -48,5 +48,25 @@ describe('the counters of a turn, kept by the application on the library loop', 
     expect(run?.end).not.toBe('budget');
     expect(run?.modelCalls).toBe(2);
     expect(run?.offered.at(-1)).toEqual(['answer']);
+  });
+});
+
+const ONE = { kind: 'sentences', sentences: [{ text: `${V.title} A-1 is in view.`, cites: ['n1'] }] };
+const NON_CLEAN: readonly (readonly [string, readonly { name: string; args: Record<string, unknown> }[]])[] = [
+  ['a partly removed answer', [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [...ONE.sentences, { text: `${V.title} Z-9 is in view.`, cites: ['n9'] }] }] } }]],
+  ['an answer with verdict wording', [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [...ONE.sentences, { text: `${V.title} A-2 is guilty of fraud.`, cites: ['n2'] }] }] } }]],
+  ['an answer that is not valid', [{ name: 'answer', args: { blocks: [] } }]],
+  ['an answer before any element was looked at', [{ name: 'answer', args: { blocks: [ONE] } }]],
+];
+
+describe('an answer the checks did not accept whole', () => {
+  it.each(NON_CLEAN)('gives the model its next call and holds nothing as the end of the turn: %s', async (_name, first) => {
+    let run: AgentRun | undefined;
+    // the second call is the turn's only other one: the view read after the early answer, or the clean answer after the others
+    const model = fakeModel().respondWithTools([...first]).respondWithTools([{ name: 'view', args: {} }]).respondWithTools([{ name: 'answer', args: { blocks: [ONE] } }]).respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 8, onRun: (ran) => (run = ran) } });
+    await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    expect(run?.modelCalls).toBeGreaterThanOrEqual(3);
+    expect(run?.end).toBe('answered');
   });
 });
