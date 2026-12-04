@@ -220,12 +220,12 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
       noteLines.push(`${key}: ${sentence.text}${rests.length === 0 ? '' : ` (rests on ${rests.join(', ')})`}`);
     }
   }
-  const remainders = new Map<string, TypedRemainder>();
+  const statedRemainders = new Map<string, TypedRemainder>();
   const readCounts = new Map<string, InexactCount | 'unknown'>();
   const coverageKeys = viewCoverage === undefined ? [] : [VIEW_COVERAGE_KEY];
   if (viewCoverage !== undefined) {
     lines.set(VIEW_COVERAGE_KEY, `${VIEW_COVERAGE_KEY}: view coverage: ${viewCoverage.text}`);
-    remainders.set(VIEW_COVERAGE_KEY, viewCoverage.remainder);
+    statedRemainders.set(VIEW_COVERAGE_KEY, viewCoverage.remainder);
     if (viewCoverage.inexact === 'unknown') unknownCountKeys.add(VIEW_COVERAGE_KEY);
     else if (viewCoverage.inexact !== undefined) inexactCounts.push(viewCoverage.inexact);
   }
@@ -237,9 +237,9 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     else if (inexact !== undefined) inexactCounts.push(inexact);
     if (inexact !== undefined) readCounts.set(`s${index + 1}`, inexact);
     const remainder = read.result === undefined ? undefined : remainderOf(read.result);
-    if (remainder !== undefined) remainders.set(`s${index + 1}`, remainder);
+    if (remainder !== undefined) statedRemainders.set(`s${index + 1}`, remainder);
   });
-  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, counts, readLineKeys: reads.map((_, index) => `s${index + 1}`), readCounts, remainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
+  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, counts, readLineKeys: reads.map((_, index) => `s${index + 1}`), readCounts, statedRemainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
 }
 
 const NOTES_HEADING = "Sentences written by a model: the AI notes the person copied into this investigation's draft, or an AI case summary drafted for this turn (each lists the elements it rests on; cite those elements, or its a key, and never copy a name, a figure or a claim from it that the elements do not state)";

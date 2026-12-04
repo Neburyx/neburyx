@@ -82,9 +82,9 @@ describe('the coverage line of the view as a typed coverage record', () => {
 
   it('is refused when malformed: a scope that is not input or page, a scope that differs, a missing phrase, a phrase not on its line', () => {
     const assembled = evidenceOfView({ quality: 'estimated', value: 1234 });
-    const record = assembled.remainders?.get('c1');
+    const record = assembled.statedRemainders?.get('c1');
     if (record === undefined) throw new Error('no record');
-    const withRecord = (change: typeof record) => ({ ...assembled, remainders: new Map([['c1', change]]) });
+    const withRecord = (change: typeof record) => ({ ...assembled, statedRemainders: new Map([['c1', change]]) });
     expect(refusedWith(() => checkedTextOf(withRecord({ ...record, coverage: { ...record.coverage, scope: 'whole' } as never }))).message).toContain('reads.0.record.coverage.scope');
     expect(refusedWith(() => checkedTextOf(withRecord({ ...record, coverage: { ...record.coverage, scope: 'page' } }))).message).toContain('retrieved-scope-mismatch (reads.0.record.coverage.retrieved.scope)');
     expect(refusedWith(() => checkedTextOf(withRecord({ coverage: record.coverage }))).message).toContain('missing-phrase (c1, reads.0.phrases.notRetrieved)');

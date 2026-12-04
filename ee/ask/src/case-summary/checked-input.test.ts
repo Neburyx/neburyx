@@ -134,7 +134,7 @@ describe('the reads the library does not hold, taken from the assembly for exact
   });
 
   it('the typed reads are exactly the ones of the library, so the library holds all the others of the input', () => {
-    expect([...(built.assembled.remainders ?? []).keys()].sort()).toEqual(['c1', 's1', 's2', 's3', 's4']);
+    expect([...(built.assembled.statedRemainders ?? []).keys()].sort()).toEqual(['c1', 's1', 's2', 's3', 's4']);
     expect(input.readKeys).toEqual(new Set(['c1', 's1', 's2', 's3', 's4', ...UNTYPED, 't1']));
     expect('remainders' in input).toBe(false);
   });

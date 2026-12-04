@@ -90,7 +90,7 @@ export function evidenceOf(assembled: AssembledText, instructions?: string, desc
       ...(assembled.rankedValues === undefined ? {} : { properties: properties.ranked }),
     };
   });
-  const reads = [...(assembled.remainders ?? [])].map(([key, remainder], position): HostRead => {
+  const reads = [...(assembled.statedRemainders ?? [])].map(([key, remainder], position): HostRead => {
     const line = assembled.lines.get(key) ?? '';
     const phrases = remainder.phrases === undefined ? {} : { phrases: remainder.phrases };
     // a coverage line (`c1`) lists no element
@@ -164,7 +164,7 @@ export function legacyReadFields(assembled: AssembledText, held: ReadonlyMap<str
 
 /** The library holds the phrase of the view's estimate as the line writes it (`~1,234`); the check finds the form the product has always asked a reply to copy (`~ 1,234`, spaced), so that entry, and no other, is given in that form. */
 function withLegacyViewPhrase(counts: readonly { readonly phrase: string; readonly value: string }[], assembled: AssembledText): { readonly phrase: string; readonly value: string }[] {
-  const view = assembled.remainders?.get('c1');
+  const view = assembled.statedRemainders?.get('c1');
   const written = view?.phrases?.notRetrieved;
   const remainder = view?.coverage.notRetrieved;
   if (remainder === undefined || remainder.quality !== 'estimated' || written === undefined || !written.startsWith('~')) return [...counts];

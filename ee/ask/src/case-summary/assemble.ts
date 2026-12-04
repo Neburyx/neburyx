@@ -43,7 +43,7 @@ export interface AssembledText {
   /** What the line of each read says of a count that is not exact, by the key of its line: the phrase and figure the sentence must copy, or that the count is not known. */
   readonly readCounts?: ReadonlyMap<string, InexactCount | 'unknown'>;
   /** The remainder each source read states, by the key of the read's own line (`s1`, …): the reads that state none have no entry. */
-  readonly remainders?: ReadonlyMap<string, TypedRemainder>;
+  readonly statedRemainders?: ReadonlyMap<string, TypedRemainder>;
   /** The typology lines of the reads, as the library takes them: each with its key and its whole line. */
   readonly typology?: readonly HostTypology[];
   /** Whether any line carries the value of a property of an element, masked or not, as opposed to its name, type and structure. */

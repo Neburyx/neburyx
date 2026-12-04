@@ -51,7 +51,7 @@ const refusedWith = (action: () => unknown): CheckedTextRefused => {
   throw new Error('the evidence was not refused');
 };
 const readOf = (assembled: AssembledText, key = 's1'): TypedRemainder => {
-  const remainder = assembled.remainders?.get(key);
+  const remainder = assembled.statedRemainders?.get(key);
   if (remainder === undefined) throw new Error('no typed read');
   return remainder;
 };
@@ -108,7 +108,7 @@ describe('the remainder of a read of matches: by kind, from the one count the re
 });
 
 function readOfAssembled(result: AskRunResult): TypedRemainder | undefined {
-  return assembledOf(result).remainders?.get('s1');
+  return assembledOf(result).statedRemainders?.get('s1');
 }
 
 describe('the typed reads the library takes', () => {
@@ -140,7 +140,7 @@ describe('the typed reads the library takes', () => {
     const built = libraryCheckedTextOf(evidenceOf(assembled));
     if (!built.ok) throw new Error(JSON.stringify(built.failure));
     // the file query states no remainder: it is not a typed read, and its unknown count or phrase is the assembly's
-    const typed = new Set(assembled.remainders?.keys());
+    const typed = new Set(assembled.statedRemainders?.keys());
     expect([...typed]).toEqual(['s1', 's2', 's3']);
     expect([...built.value.unknownCountKeys].sort()).toEqual(['s3']);
     expect(phrases(built.value.inexactCounts)).toEqual(phrases(assembled.inexactCounts.filter((item) => item.phrase.startsWith('≥ 1,4'))));
@@ -174,7 +174,7 @@ describe('the typed reads the library takes', () => {
 describe('malformed reads are refused with the problem and the place', () => {
   const assembled = assembledOf(asShared({ quality: 'estimated', value: 40, scope: 'test' }));
   const remainder = readOf(assembled);
-  const withRemainder = (change: TypedRemainder): AssembledText => ({ ...assembled, remainders: new Map([['s1', change]]) });
+  const withRemainder = (change: TypedRemainder): AssembledText => ({ ...assembled, statedRemainders: new Map([['s1', change]]) });
   const covered = (coverage: Partial<Record<string, unknown>>): TypedRemainder => ({ ...remainder, coverage: { ...remainder.coverage, ...coverage } as TypedRemainder['coverage'] });
 
   const cases: readonly (readonly [string, AssembledText, string])[] = [

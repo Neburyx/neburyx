@@ -9,7 +9,7 @@ The Neburyx Kit libraries are vendored as tarballs in `vendor/neburyx-kit/` (see
 - `@neburyx-kit/contracts` 0.1.0, Apache-2.0
 - `@neburyx-kit/llm-runtime` 0.1.0, Apache-2.0
 - `@neburyx-kit/llm-providers` 0.1.1, Apache-2.0
-- `@neburyx-kit/grounded-answers` 0.1.1, Apache-2.0
+- `@neburyx-kit/grounded-answers` 0.2.0, Apache-2.0
 - `@neburyx-kit/agent-kit` 0.1.0, Apache-2.0
 - `@neburyx-kit/evals` 0.1.0, Apache-2.0
 - `@neburyx-kit/graph-analysis` 0.1.0, Apache-2.0 (a dependency of `@neburyx-kit/agent-kit`)
