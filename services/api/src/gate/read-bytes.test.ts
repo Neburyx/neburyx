@@ -214,6 +214,17 @@ describe('the most one read returns', () => {
     expect([...walked].sort()).toEqual(Object.entries(READ_KINDS).filter(([, keptBy]) => keptBy === 'cut').map(([kind]) => kind).sort());
   });
 
+  // a file query page holds `heavy_op_threshold` elements, so the figure is taken for that many (a page of results holds more); measured: about 0.28 at the smallest bound and 0.49 at the default
+  it.each([
+    [VALUE_BYTES_MINIMUM, 0.25],
+    [VALUE_BYTES_DEFAULT, 0.45],
+  ])('is not looser than the full file query page at a bound of %i bytes by more than a fixed factor, so the figure cannot drift looser unnoticed', async (bound, fraction) => {
+    const limit = readBytes({ ...termsFor(bound), max_page: 0 });
+    const file = await fileQueryPage(bound);
+    expect(file.bytes).toBeGreaterThanOrEqual(limit * fraction);
+    expect(file.bytes).toBeLessThanOrEqual(limit);
+  });
+
   it('is evaluated from the guide: a figure that names a term the product does not give fails', () => {
     expect(() => evaluate(parse('read = unknown_term + 1'.split('=')[1] ?? ''), new Map())).toThrow('unknown_term');
     expect(() => parse('1 - 2')).toThrow();
