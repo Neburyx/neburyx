@@ -214,4 +214,15 @@ describe('what the gate answers to a run', () => {
     const bad: GateOperation = { ...operationNamed('entity'), project: () => ({ elements: [{ ref: { sourceId: 's', entityType: 'T', stableId: '1' }, values: [{ key: 'k', state: 'present', dataClass: 'date', text: '2026-02-31' }] }] }) };
     expect(await createGateReader(optionsOf(gate, { operations: [bad] })).read({ operation: 'entity', parameters: { ref } }, never)).toEqual({ status: 'failed', code: 'invalid-projection' });
   });
+
+  it('answers a text cut to a limit, and a value left out over one, as data carrying the truncated label', async () => {
+    const { gate } = recordingGate();
+    const cut = { key: 'k', state: 'present', dataClass: 'text', text: 'abc', truncated: { limit: 1024 } } as const;
+    const leftOut = { key: 'j', state: 'unavailable', truncated: { limit: 1024 } } as const;
+    const withCut: GateOperation = { ...operationNamed('entity'), project: () => ({ elements: [{ ref: { sourceId: 's', entityType: 'T', stableId: '1' }, values: [cut, leftOut] }] }) };
+    const result = await createGateReader(optionsOf(gate, { operations: [withCut] })).read({ operation: 'entity', parameters: { ref } }, never);
+    parsed(result);
+    expect(result).not.toEqual({ status: 'failed', code: 'invalid-projection' });
+    expect(result).toMatchObject({ elements: [{ values: [cut, leftOut] }] });
+  });
 });
