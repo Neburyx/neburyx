@@ -394,6 +394,18 @@ describe.each(PACKS)('find_paths heavy waits on the $name pack', (pack) => {
     expect((calls.runs[1] as { params: { relTypes: string[] } }).params.relTypes).not.toEqual([...pack.rels]);
   });
 
+  it('does not read on a confirm whose probed parameters differ from the ones the reader continues with: the token is bound to them', async () => {
+    const starter = findPathsTool({ sourceId: SOURCE, relationshipTypes: pack.rels, limits: LIMITS, record: () => 'c1' });
+    const drifted = { ...starter, parametersOf: (args: Record<string, unknown>) => ({ ...(starter.parametersOf?.(args) ?? {}), relationshipTypes: ['drifted'] }) };
+    const made = hostRig({ run: heavyThenPaths(pack) }, { operations: [findPathsOperation(pack.rels)], bindings: { find_paths: { operation: 'find_paths_between' } } }, 'ok', drifted);
+    await textOf(made.dispatch, ENDS(pack));
+    const [wait] = made.dispatch.waits();
+    const resolved = await made.dispatch.resume(wait?.waitId ?? '', 'confirm', control());
+    expect(made.calls.runs).toHaveLength(1);
+    expect(resolved.status === 'resumed' ? resolved.text : '').not.toContain('"paths"');
+    expect(made.calls.continuing.filter(Boolean)).toHaveLength(0);
+  });
+
   it('answers a second decision on the same wait as unknown and reads nothing more', async () => {
     const { dispatch, calls } = rig(pack, heavyThenPaths(pack));
     await textOf(dispatch, ENDS(pack));
@@ -408,9 +420,11 @@ describe.each(PACKS)('find_paths heavy waits on the $name pack', (pack) => {
     const { dispatch, calls } = rig(pack, heavyThenPaths(pack));
     await textOf(dispatch, ENDS(pack));
     const [wait] = dispatch.waits();
-    expect(await dispatch.resume(wait?.waitId ?? '', decision, control())).toEqual({ status });
+    const turn = control();
+    expect(await dispatch.resume(wait?.waitId ?? '', decision, turn)).toEqual({ status });
     expect(calls.runs).toHaveLength(1);
     expect(dispatch.waits()).toHaveLength(0);
+    expect(turn.answerOnly).toBe(decision === 'cancel');
   });
 
   it('checks every ceiling again on a confirm: a decision never lifts one', async () => {
@@ -418,14 +432,16 @@ describe.each(PACKS)('find_paths heavy waits on the $name pack', (pack) => {
     await textOf(dispatch, ENDS(pack));
     const [wait] = dispatch.waits();
     const resolved = await dispatch.resume(wait?.waitId ?? '', 'confirm', control());
-    expect(resolved.status === 'resumed' ? resolved.text : '').toContain('Not run');
+    expect(resolved.status).toBe('refused');
+    expect(resolved.status === 'refused' ? resolved.text : '').toContain('Not run');
     expect(calls.runs).toHaveLength(1);
   });
 
   it('refuses the step when the durable writer cannot write the event, and releases nothing', async () => {
     const { dispatch } = rig(pack, heavyThenPaths(pack), 'rejects');
     await expect(textOf(dispatch, ENDS(pack))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
-    expect(dispatch.waits()).toHaveLength(1);
+    expect(dispatch.waits()).toHaveLength(0);
+    expect(await dispatch.resume('any', 'confirm', control())).toEqual({ status: 'unknown-wait' });
   });
 });
 

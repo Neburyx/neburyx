@@ -104,7 +104,7 @@ interface HeldWait {
 }
 
 export type WaitDecision = 'confirm' | 'skip' | 'cancel';
-export type WaitResolution = { readonly status: 'resumed'; readonly text: string; readonly stepId: string } | { readonly status: 'skipped' | 'cancelled' | 'unknown-wait' };
+export type WaitResolution = { readonly status: 'resumed' | 'refused'; readonly text: string; readonly stepId: string } | { readonly status: 'skipped' | 'cancelled' | 'unknown-wait' };
 
 /** The hashed arguments and the counts a tool adds by name; a count never repeats the name of an argument. */
 const parametersWithCounts = (parameters: NonNullable<AssistantStepAuditDetail['parameters']>, counts: Readonly<Record<string, number>>): NonNullable<AssistantStepAuditDetail['parameters']> => [
@@ -374,12 +374,12 @@ export function createHostDispatch(options: HostDispatchOptions) {
   };
 
   const waits = new Map<string, HeldWait>();
-  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string }> => {
+  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly refused?: true }> => {
     const stepId = ledger.mintStepId();
     const owner = ownerOf(toolRequest.name);
     if (owner === undefined) {
       await write(refusedDetail(stepId, 'unknown', undefined, 'none', 'not-offered'));
-      return { text: UNKNOWN_TOOL_TEXT, stepId };
+      return { text: UNKNOWN_TOOL_TEXT, stepId, refused: true };
     }
     const { tool, dispatchId, name: toolName } = owner;
     const known = new Set(Object.keys(tool.implementation.schema.shape));
@@ -389,7 +389,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       const named = parsed.success ? [] : parsed.error.issues.flatMap((issue) => (issue.code === 'unrecognized_keys' ? issue.keys : [String(issue.path[0] ?? 'arguments')]));
       const fields = [...new Set([...extra, ...named])].map((name) => (known.has(name) || SCOPE_FIELDS.has(name) ? name : 'field'));
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'invalid-arguments', { fields }));
-      return { text: INVALID_ARGUMENTS_TEXT, stepId };
+      return { text: INVALID_ARGUMENTS_TEXT, stepId, refused: true };
     }
     const blocked = ceilingFor(tool);
     if (blocked !== undefined) {
@@ -399,7 +399,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         keptForAnswerBy ??= blocked;
       }
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'over-ceiling', { ceiling: blocked }));
-      return { text: overCeilingText(blocked), stepId };
+      return { text: overCeilingText(blocked), stepId, refused: true };
     }
     const clamped: string[] = [];
     const args = { ...parsed.data };
@@ -461,11 +461,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
     const { qualities, rows: returned } = result === undefined ? { qualities: [], rows: 0 } : waitDetail === undefined ? coverageOf(result) : { qualities: ['lowerBound' as const], rows: 0 };
     rows += returned;
     const outcome: AssistantStepOutcome = result === undefined ? 'failed' : waitDetail !== undefined ? 'waited' : outcomeOf(result);
+    const held = waitDetail === undefined ? undefined : { waitId: randomBytes(16).toString('hex'), token: randomBytes(32).toString('hex') };
     if (waitDetail !== undefined) {
-      const waitId = randomBytes(16).toString('hex');
-      const token = randomBytes(32).toString('hex');
-      issued.set(token, { operation: tool.operation ?? '', parametersKey: JSON.stringify(canonical(tool.parametersOf?.(args) ?? {})) });
-      waits.set(waitId, { request: toolRequest, tool: toolName, detail: waitDetail, token });
       text = `${JSON.stringify({ status: 'waiting', tool: toolName, ...waitDetail })}\nThis search is waiting for the analyst's decision; nothing was read beyond the estimate. It is not a result: do not say that any path or none was found.`;
     }
     const pagesReached = tool.kind === 'read' && step.reads >= ceilings.pages && result !== undefined && result.status !== 'refused' && result.status !== 'failed' && result.coverage?.notRetrieved.quality !== undefined && !(result.coverage.notRetrieved.quality === 'exact' && result.coverage.notRetrieved.value === 0);
@@ -500,6 +497,11 @@ export function createHostDispatch(options: HostDispatchOptions) {
       ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
       ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }),
     });
+    // a wait exists only once its event is durably written: a failed write throws above and leaves nothing to confirm
+    if (held !== undefined && waitDetail !== undefined) {
+      issued.set(held.token, { operation: tool.operation ?? '', parametersKey: JSON.stringify(canonical(tool.parametersOf?.(args) ?? {})) });
+      waits.set(held.waitId, { request: toolRequest, tool: toolName, detail: waitDetail, token: held.token });
+    }
     return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId };
   };
 
@@ -528,11 +530,12 @@ export function createHostDispatch(options: HostDispatchOptions) {
       waits.delete(waitId);
       if (decision !== 'confirm') {
         issued.delete(wait.token);
+        if (decision === 'cancel') control.answerOnly = true;
         return { status: decision === 'skip' ? 'skipped' : 'cancelled' };
       }
-      const done = await run(wait.request, control, wait.token);
+      const { refused, ...done } = await run(wait.request, control, wait.token);
       issued.delete(wait.token);
-      return { status: 'resumed', ...done };
+      return refused === true ? { status: 'refused', ...done } : { status: 'resumed', ...done };
     },
     dispatch: async (toolRequest: ToolRequest, control: AgentControl): Promise<string> => (await run(toolRequest, control)).text,
     counts: () => ({ steps, rows, reads: readsSpent, reached }),
