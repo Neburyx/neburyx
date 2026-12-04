@@ -77,6 +77,14 @@ const SCOPE_FIELDS: ReadonlySet<string> = new Set(['actor', 'actorId', 'investig
 
 const stepStore = new AsyncLocalStorage<Step>();
 
+/** The hashed arguments and the counts a tool adds by name; a count never repeats the name of an argument. */
+const parametersWithCounts = (parameters: NonNullable<AssistantStepAuditDetail['parameters']>, counts: Readonly<Record<string, number>>): NonNullable<AssistantStepAuditDetail['parameters']> => [
+  ...parameters,
+  ...Object.entries(counts)
+    .filter(([name, count]) => NAME_TEXT.test(name) && Number.isSafeInteger(count) && count >= 0 && !parameters.some((parameter) => parameter.name === name))
+    .map(([name, count]) => ({ name, count })),
+].slice(0, 32);
+
 const resultOf = (outcome: AssistantStepOutcome): AuditResult => {
   if (outcome === 'ok') return 'success';
   if (outcome === 'partial') return 'partial';
@@ -381,7 +389,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       tool: toolName,
       kind: tool.kind,
       ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
-      parameters: [...(parametersOf(args) ?? []), ...Object.entries(tool.counts?.(args) ?? {}).filter(([name, count]) => NAME_TEXT.test(name) && Number.isSafeInteger(count) && count >= 0).map(([name, count]) => ({ name, count }))].slice(0, 32),
+      parameters: parametersWithCounts(parametersOf(args) ?? [], tool.counts?.(args) ?? {}),
       outcome,
       ...(qualities.length === 0 ? {} : { coverage: [...qualities] }),
       cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.reads, rows: returned, timeMs: Math.max(0, now() - started) },

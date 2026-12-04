@@ -35,11 +35,18 @@ describe('a source in a reference', () => {
     expect(reasons(read({ schema: strict({ entities: z.array(strict({ sourceId: z.string(), note: z.string() })) }) })).join()).toContain('scope field: sourceId');
   });
 
+  it('is a scope field in an object that only borrows the name of a field of a reference', () => {
+    expect(reasons(read({ schema: strict({ filter: z.array(strict({ form: z.string(), sourceId: z.string() })) }) })).join()).toContain('scope field: sourceId');
+    expect(reasons(read({ schema: strict({ filter: z.array(strict({ form: z.literal('other'), sourceId: z.string() })) }) })).join()).toContain('scope field: sourceId');
+  });
+
   it('is judged the same way in the descriptor of the arguments', () => {
     const inputSchema = { type: 'object', additionalProperties: false, properties: { entities: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { sourceId: { type: 'string' }, entityType: { type: 'string' }, stableId: { type: 'string' } } } } } };
     expect(reasons(read({ inputSchema }))).toEqual([]);
     const smuggled = { ...inputSchema, properties: { filter: { type: 'object', additionalProperties: false, properties: { sourceId: { type: 'string' } } } } };
     expect(reasons(read({ inputSchema: smuggled })).join()).toContain('scope field: sourceId');
+    const borrowed = { type: 'object', additionalProperties: false, properties: { filter: { type: 'object', additionalProperties: false, properties: { form: { type: 'string', const: 'other' }, sourceId: { type: 'string' } } } } };
+    expect(reasons(read({ inputSchema: borrowed })).join()).toContain('scope field: sourceId');
   });
 });
 

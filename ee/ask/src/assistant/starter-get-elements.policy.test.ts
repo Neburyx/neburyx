@@ -8,7 +8,7 @@ function getElements(): HostTool {
   const store = createEvidenceStore(() => undefined);
   const starter = getElementsTool({ sourceId: 'src-1', record: store.record });
   const dispatch = createHostDispatch({
-    request: { principalId: 'p-1', principalRole: 'investigator', previewOn: true, traceId: 't-1', signal: new AbortController().signal } as never,
+    request: { principalId: 'p-1', principalRole: 'investigator', previewOn: true, traceId: 't-1', signal: new AbortController().signal } as never, // the dispatch is built to read the tool and never used to read
     scope: { sourceId: 'src-1', investigationId: 'inv-1', mask: true },
     durable: () => undefined,
     ceilings: { steps: 4, reads: 6, pages: 5, concurrentReads: 1, references: 100, hops: 4 },

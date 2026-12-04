@@ -1,6 +1,6 @@
 import './tracing-guard-load.js';
 import { GET_ELEMENTS_OPERATION, type GetElementsRecorder, type ToolImplementation } from '@neburyx-kit/agent-kit';
-import { instantSchema, propertyValueSchema, type Coverage, type ElementRef, type EvidenceRef, type ReadResult, type ToolResult } from '@neburyx-kit/contracts';
+import { checkEvidenceRef, instantSchema, parseToolResult, propertyValueSchema, type ElementRef, type EvidenceRef, type ReadResult, type ToolResult } from '@neburyx-kit/contracts';
 import { ExtensionRefusal, MAX_READ_REFS, type AuditSink, type ElementRefs, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import type { GateOperation, Projected } from '@neburyx/ee-ai-runtime';
 import type { HostTool } from './host-dispatch.js';
@@ -18,7 +18,7 @@ const OTHER_SOURCE_CODE = 'other-source';
 const entityKey = (ref: ElementRef): string => JSON.stringify(['n', ref.sourceId, ref.entityType, ref.stableId]);
 const storedKey = (ref: { readonly sourceId: string; readonly type: string; readonly from: string; readonly to: string; readonly stableId: string }): string => JSON.stringify(['e', ref.sourceId, ref.type, ref.from, ref.to, ref.stableId]);
 const aggregateKey = (sourceId: string, type: string, from: ElementRef, to: ElementRef): string => JSON.stringify(['a', sourceId, type, entityKey(from), entityKey(to)]);
-const derivedKey = (sourceId: string, ruleId: string, from: ElementRef, to: ElementRef): string => JSON.stringify(['d', sourceId, ruleId, entityKey(from), entityKey(to)]);
+const derivedKey = (sourceId: string, ruleId: string, ruleVersion: number, from: ElementRef, to: ElementRef): string => JSON.stringify(['d', sourceId, ruleId, ruleVersion, entityKey(from), entityKey(to)]);
 
 /** What `bind` keeps for `project` of the same call: the references the caller named, in order, by identity, and the links through an intermediary. */
 interface Carry {
@@ -26,22 +26,23 @@ interface Carry {
   readonly vias: readonly Via[];
 }
 
+const isCarry = (value: unknown): value is Carry => typeof value === 'object' && value !== null && 'wanted' in value && 'vias' in value;
+
 const edgeKeyOf = (edge: GraphEdge): string => {
   const { ref } = edge;
   if ('stableId' in ref) return storedKey(ref);
   if ('aggregate' in ref) return aggregateKey(ref.sourceId, ref.aggregate.type, ref.aggregate.from, ref.aggregate.to);
-  return derivedKey(ref.sourceId, ref.derived.ruleId, ref.derived.from, ref.derived.to);
+  return derivedKey(ref.sourceId, ref.derived.ruleId, edge.derivation?.ruleVersion ?? -1, ref.derived.from, ref.derived.to);
 };
 
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : (JSON.stringify(value) ?? ''));
 
-/** A value of the source as the library states it: masked and absent values keep their key and carry no text, and a value the library's own check will not take is stated as free text. */
+/** A value as the library states it: masked and absent values keep their key and carry no text; a value its own class does not take is stated as text, then as free text, and as unavailable when no class takes it. */
 function valueOf(property: GraphNode['properties'][number]): Value {
   if (property.masked) return { key: property.key, state: 'masked' };
   if (property.value === undefined || property.value === null) return { key: property.key, state: 'unavailable' };
   const text = textOf(property.value);
-  const typed = ['number', 'boolean', 'date', 'dateTime', 'localDateTime', 'time', 'localTime', 'duration', 'point', 'list', 'text', 'other'].includes(property.dataClass) ? property.dataClass : 'text';
-  for (const dataClass of [typed, 'other']) {
+  for (const dataClass of [property.dataClass, 'text', 'other']) {
     const parsed = propertyValueSchema.safeParse({ key: property.key, state: 'present', dataClass, text });
     if (parsed.success) return parsed.data;
   }
@@ -60,7 +61,8 @@ const membersLabel = (count: NonNullable<GraphEdge['memberCount']>): CountLabel 
   return { quality: count.quality, value: count.value, scope };
 };
 
-function edgeElement(edge: GraphEdge): Element | undefined {
+/** The reader parses the whole result against the library's schema, which is the check of the shapes built here. */
+function edgeElement(edge: GraphEdge): Element {
   const { ref } = edge;
   const shared = {
     from: edge.from,
@@ -83,7 +85,9 @@ function edgeElement(edge: GraphEdge): Element | undefined {
       memberData: 'none',
     } as Element;
   }
-  return { ref: { form: 'derived', sourceId: ref.sourceId, ruleId: ref.derived.ruleId, ruleVersion: edge.derivation?.ruleVersion ?? 0, from: ref.derived.from, to: ref.derived.to }, ...shared } as Element;
+  const { derivation } = edge;
+  if (derivation === undefined) throw new Error('a derived relationship has a derivation');
+  return { ref: { form: 'derived', sourceId: ref.sourceId, ruleId: ref.derived.ruleId, ruleVersion: derivation.ruleVersion, from: ref.derived.from, to: ref.derived.to }, ...shared } as Element;
 }
 
 const nodeElement = (node: GraphNode): Element => ({ ref: node.ref, values: node.properties.map(valueOf) });
@@ -109,38 +113,39 @@ function inSource(reference: Reference, sourceId: string): boolean {
   return [reference.sourceId, reference.intermediary.sourceId, reference.firstLeg.sourceId, reference.secondLeg.sourceId].every((id) => id === sourceId);
 }
 
-const NO_ELEMENTS_COVERAGE: Coverage = { scope: 'input', retrieved: exactLabel(0), notRetrieved: { quality: 'unknown', scope: 'not-retrieved' }, uncounted: 0 };
+const INVALID_ARGUMENTS: ToolResult = { status: 'failed', code: 'invalid-arguments' };
+const INVALID_RESULT: ToolResult = { status: 'failed', code: 'invalid-result' };
 
 /**
- * The tool of the turn with the source check the reader cannot make for it: a reference of another source is never read (the reader refuses any call that names one), and the result says so with its own count and the reason "other source",
- * apart from the count of references not available, which a reference of the bound source can be told apart from only by probing the source. A call whose references are all of another source reads nothing.
+ * The reader refuses any call that names a `sourceId` other than the bound one, so a reference of another source has to be removed before the read. It is counted with its own reason, apart from the references not available,
+ * which a reference of the bound source can be told apart from only by probing the source. A call with nothing of the bound source is refused before any read. A link through an intermediary that breaks the library's own rules is refused too.
  */
-function withSourceCheck(inner: ToolImplementation, sourceId: string, record: GetElementsRecorder): ToolImplementation {
+function withSourceCheck(inner: ToolImplementation, sourceId: string): ToolImplementation {
   return {
     ...inner,
     run: async (args, ...rest) => {
-      const entities = Array.isArray(args.entities) ? (args.entities as readonly ElementRef[]) : [];
-      const relationships = Array.isArray(args.relationships) ? (args.relationships as readonly EvidenceRef[]) : [];
+      // the schema of the tool has checked both lists
+      const entities = (Array.isArray(args.entities) ? args.entities : []) as readonly ElementRef[];
+      const relationships = (Array.isArray(args.relationships) ? args.relationships : []) as readonly EvidenceRef[];
+      if (relationships.some((relationship) => checkEvidenceRef(relationship).some((issue) => issue.code !== 'leg-source-mismatch'))) return INVALID_ARGUMENTS;
       const keptEntities = entities.filter((entity) => inSource(entity, sourceId));
       const keptRelationships = relationships.filter((relationship) => inSource(relationship, sourceId));
       const other = entities.length - keptEntities.length + relationships.length - keptRelationships.length;
       if (other === 0) return inner.run(args, ...rest);
-      const entry = { code: OTHER_SOURCE_CODE, count: exactLabel(other) };
-      if (keptEntities.length + keptRelationships.length === 0) {
-        const { readKey, coverageKey } = record({ listed: [], coverage: NO_ELEMENTS_COVERAGE });
-        return { status: 'partial', output: { nodes: [], edges: [] }, citations: [{ kind: 'read', key: readKey }, { kind: 'coverage', key: coverageKey }], coverage: NO_ELEMENTS_COVERAGE, omitted: [entry] } as ToolResult;
-      }
+      if (keptEntities.length + keptRelationships.length === 0) return { status: 'refused', code: OTHER_SOURCE_CODE };
       const result = await inner.run({ ...args, entities: keptEntities, relationships: keptRelationships }, ...rest);
-      if (result.status === 'ok') return { ...result, status: 'partial', omitted: [entry] } as ToolResult;
+      const entry = { code: OTHER_SOURCE_CODE, count: exactLabel(other) };
       if (result.status === 'partial') return { ...result, omitted: [...result.omitted, entry] };
-      return result;
+      if (result.status !== 'ok') return result;
+      const parsed = parseToolResult({ ...result, status: 'partial', omitted: [entry] });
+      return parsed.ok ? parsed.value : INVALID_RESULT;
     },
   };
 }
 
 /**
- * The `get_elements` operation over the investigation-scoped element read. The source is the one the host bound: a reference of another source is never read and is counted apart, with its reason. Every other reference the caller may not read, or that does not exist, is left out
- * and counted in one figure, so a probe learns nothing about what exists. A link through an intermediary is read as the intermediary and both legs, and is returned only when all three are.
+ * The `get_elements` operation over the investigation-scoped element read. A reference the caller may not read or that does not exist is left out and counted in one figure, so a probe learns nothing about what exists.
+ * A link through an intermediary is read as the intermediary and both legs, and is returned only when all three are.
  */
 export function getElementsOperation(): GateOperation {
   return {
@@ -153,6 +158,7 @@ export function getElementsOperation(): GateOperation {
       const derived = new Map<string, ElementRefs['derived'][number]>();
       const wanted: string[] = [];
       const vias: Via[] = [];
+      // the reader has checked the parameters against the operation's schema
       const named = parameters as { readonly entities?: readonly ElementRef[]; readonly relationships?: readonly EvidenceRef[] };
       for (const entity of named.entities ?? []) {
         entities.set(entityKey(entity), entity);
@@ -168,7 +174,7 @@ export function getElementsOperation(): GateOperation {
           aggregates.set(key, { sourceId: relationship.sourceId, aggregate: { type: relationship.type, from: relationship.from, to: relationship.to } });
           wanted.push(key);
         } else if (relationship.form === 'derived') {
-          const key = derivedKey(relationship.sourceId, relationship.ruleId, relationship.from, relationship.to);
+          const key = derivedKey(relationship.sourceId, relationship.ruleId, relationship.ruleVersion, relationship.from, relationship.to);
           derived.set(key, { sourceId: relationship.sourceId, derived: { ruleId: relationship.ruleId, from: relationship.from, to: relationship.to } });
           wanted.push(key);
         } else {
@@ -190,7 +196,8 @@ export function getElementsOperation(): GateOperation {
     },
     project: (answer) => {
       if (answer.kind !== 'elements') return { elements: [] };
-      const carry = answer.carry as Carry;
+      if (!isCarry(answer.carry)) throw new Error('the projection of get_elements is given what its bind kept');
+      const { carry } = answer;
       const nodes = new Map(answer.reading.nodes.map((node) => [entityKey(node.ref), node]));
       const edges = new Map(answer.reading.edges.map((edge) => [edgeKeyOf(edge), edge]));
       const elements: Element[] = [];
@@ -199,11 +206,8 @@ export function getElementsOperation(): GateOperation {
         const node = nodes.get(key);
         const edge = edges.get(key);
         if (node !== undefined) elements.push(nodeElement(node));
-        else if (edge !== undefined) {
-          const element = edgeElement(edge);
-          if (element === undefined) missing += 1;
-          else elements.push(element);
-        } else missing += 1;
+        else if (edge !== undefined) elements.push(edgeElement(edge));
+        else missing += 1;
       }
       for (const via of carry.vias) {
         const intermediary = entityKey(via.intermediary);
@@ -222,8 +226,8 @@ export function getElementsOperation(): GateOperation {
 }
 
 /**
- * The evidence of a turn: each result of `get_elements` is stored under a read key and a coverage key, which its citations name. A turn that has no durable audit writer stores nothing and gives no answer: the call ends refused with `AUDIT_UNAVAILABLE`
- * (the step event of every step is written on the same writer and is refused the same way).
+ * The evidence of one turn: each result of `get_elements` is stored under a read key and a coverage key, unique within this store, which its citations name; the answer check of a turn reads this store only.
+ * A turn with no durable audit writer stores nothing and gives no answer (`AUDIT_UNAVAILABLE`), as the step event of every step is refused on the same writer.
  */
 export function createEvidenceStore(durable: () => AuditSink | undefined) {
   const records: { readonly readKey: string; readonly coverageKey: string; readonly input: Parameters<GetElementsRecorder>[0] }[] = [];
@@ -237,11 +241,10 @@ export function createEvidenceStore(durable: () => AuditSink | undefined) {
   return { record, records: (): readonly (typeof records)[number][] => [...records] };
 }
 
-/** The tool of the turn: the library's `get_elements` spec, its recorder, the source check to wrap the built tool in and the count its step event records beside the hashed arguments. */
 export function getElementsTool(options: { readonly sourceId: string; readonly record: GetElementsRecorder }) {
   return {
     spec: getElementsSpec({ record: options.record }),
-    wrap: (implementation: ToolImplementation): ToolImplementation => withSourceCheck(implementation, options.sourceId, options.record),
+    wrap: (implementation: ToolImplementation): ToolImplementation => withSourceCheck(implementation, options.sourceId),
     counts: ((args) => ({ references: (Array.isArray(args.entities) ? args.entities.length : 0) + (Array.isArray(args.relationships) ? args.relationships.length : 0) })) satisfies NonNullable<HostTool['counts']>,
   };
 }

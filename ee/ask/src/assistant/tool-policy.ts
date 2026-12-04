@@ -49,15 +49,19 @@ const RUN_NAMES: Readonly<Record<PolicyKind, readonly (keyof RunCeilings)[]>> = 
   screening: ['steps', 'rows'],
 };
 
-/** A `sourceId` is part of a reference (an element, a stored, aggregate, derived or via relationship: the object also holds a `stableId` or a `form`), which the host checks against the source it bound; anywhere else it is a scope field. */
-const isReferenceShape = (names: readonly string[]): boolean => names.includes('stableId') || names.includes('form');
+const REFERENCE_FORMS: readonly unknown[] = ['stored', 'aggregate', 'derived', 'via'];
+
+/** A `sourceId` is part of a reference, which the host checks against the source it bound: an element reference (`entityType` and `stableId`) or a relationship reference that names its form. Anywhere else it is a scope field. */
+const isReferenceShape = (names: readonly string[], form: unknown): boolean => (names.includes('entityType') && names.includes('stableId')) || REFERENCE_FORMS.includes(form);
+
+const zodLiteral = (schema: z.ZodType | undefined): unknown => (schema === undefined ? undefined : (schema as unknown as { readonly def: { readonly values?: readonly unknown[] } }).def.values?.[0]);
 
 /** Every field name of a schema, nested objects, lists and optional values included. */
 function zodFieldNames(schema: z.ZodType, depth = 0): string[] {
   if (depth > 8) return [];
   const { def } = schema as unknown as { readonly def: { readonly type: string; readonly shape?: Record<string, z.ZodType>; readonly element?: z.ZodType; readonly innerType?: z.ZodType; readonly options?: readonly z.ZodType[] } };
   if (def.type === 'object' && def.shape !== undefined) {
-    const reference = isReferenceShape(Object.keys(def.shape));
+    const reference = isReferenceShape(Object.keys(def.shape), zodLiteral(def.shape.form));
     return Object.entries(def.shape).flatMap(([name, inner]) => [...(reference && name === 'sourceId' ? [] : [name]), ...zodFieldNames(inner, depth + 1)]);
   }
   if (def.type === 'array' && def.element !== undefined) return zodFieldNames(def.element, depth + 1);
@@ -70,7 +74,7 @@ function jsonFieldNames(schema: unknown, depth = 0): string[] {
   if (depth > 8 || typeof schema !== 'object' || schema === null) return [];
   return Object.entries(schema).flatMap(([name, value]) => {
     if (name === 'properties' && typeof value === 'object' && value !== null) {
-      const reference = isReferenceShape(Object.keys(value));
+      const reference = isReferenceShape(Object.keys(value), (value as { readonly form?: { readonly const?: unknown } }).form?.const);
       return Object.entries(value).flatMap(([field, inner]) => [...(reference && field === 'sourceId' ? [] : [field]), ...jsonFieldNames(inner, depth + 1)]);
     }
     return jsonFieldNames(value, depth + 1);
