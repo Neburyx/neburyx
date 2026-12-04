@@ -67,9 +67,10 @@ const listingSchema = z.array(z.object({ file: z.string(), name: z.string() }));
 /** The pinned Vitest of this package, the one every package of the workspace pins. */
 const vitestListing: Lister = (packageDir, args, env) => {
   const bin = join(createRequire(import.meta.url).resolve('vitest/package.json'), '..', 'vitest.mjs');
+  // allowOnly: under CI the runner refuses a file with `.only` and exits non-zero, which would hide the file; the listing still collects it so the checker can name it
   // the format flag is last: put before a file filter it would take the filter as the file to write the listing to
-  const run = spawnSync(process.execPath, [bin, 'list', ...args, '--globals', '--json'], { cwd: packageDir, env: { ...process.env, ...env }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (run.status !== 0) throw new Error(`vitest list failed in ${packageDir}: ${run.stderr.trim().split('\n').slice(0, 3).join(' | ')}`);
+  const run = spawnSync(process.execPath, [bin, 'list', ...args, '--globals', '--allowOnly', '--json'], { cwd: packageDir, env: { ...process.env, ...env }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (run.status !== 0) throw new Error(`vitest list failed in ${packageDir}: ${`${run.stderr}\n${run.error?.message ?? ''}\n${run.stdout}`.trim().split('\n').filter((line) => line.trim() !== '').slice(0, 5).join(' | ')}`);
   return listingSchema.parse(JSON.parse(run.stdout)).map((entry) => ({ file: relative(realpathSync(packageDir), entry.file), name: entry.name }));
 };
 
