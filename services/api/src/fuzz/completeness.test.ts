@@ -10,6 +10,7 @@ const closed = await closedSetOf(rig);
 export const NOT_IN_THE_CLOSED_SET: Readonly<Record<string, string>> = {
   'GET /v1/me': 'reads no source',
   'GET /v1/ai/status': 'reads no source',
+  'GET /v1/watchlists': 'reads no source: the operator\'s approved lists held in memory',
   'GET /v1/me/preferences': 'reads no source',
   'PUT /v1/me/preferences': 'reads no source',
   'GET /v1/sources': 'reads no source: the registry',
