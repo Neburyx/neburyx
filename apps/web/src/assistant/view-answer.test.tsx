@@ -217,7 +217,7 @@ describe('the Assistant panel: an answer from the view', () => {
 
   it.each([
     [false, 'The assistant’s service took too long. Nothing was asked and nothing was read.'],
-    [true, 'The read took too long and was stopped. It may have started.'],
+    [true, 'The read took too long and was stopped. Nothing was shown from it. Try a narrower question.'],
   ])('says in words whether a read had started when the time of a view turn was spent (readStarted %s)', async (readStarted, words) => {
     const h = harness(async () => ok({ status: 'unavailable', kind: 'timeout', readStarted }));
     shown(h);

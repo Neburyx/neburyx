@@ -225,7 +225,7 @@ describe('the Assistant thread: failures and Try again', () => {
     ['timeout', false, 'The assistant’s service took too long. Nothing was asked and nothing was read.'],
     ['busy', true, 'The source is busy right now. The read may have started.'],
     ['source-unavailable', true, 'The source is not available right now. The read may have started.'],
-    ['timeout', true, 'The read took too long and was stopped. It may have started.'],
+    ['timeout', true, 'The read took too long and was stopped. Nothing was shown from it. Try a narrower question.'],
   ] as const)('shows the card for an unavailable answer of kind %s with a read started %s, and keeps the message in the box', async (kind, readStarted, sentence) => {
     const h = harness(async () => ok({ status: 'unavailable', kind, readStarted }));
     render(h.tree());

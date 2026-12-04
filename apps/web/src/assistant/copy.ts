@@ -195,7 +195,7 @@ export function unavailableSentence(kind: AssistantFailureKind, readStarted: boo
     if (kind === 'rate-limit') return 'The assistant’s service is busy. Nothing was asked and nothing was read.';
     return 'The assistant’s service is unavailable. Nothing was asked and nothing was read.';
   }
-  if (kind === 'timeout') return 'The read took too long and was stopped. It may have started.';
+  if (kind === 'timeout') return 'The read took too long and was stopped. Nothing was shown from it. Try a narrower question.';
   if (kind === 'source-unavailable') return 'The source is not available right now. The read may have started.';
   if (kind === 'busy') return 'The source is busy right now. The read may have started.';
   if (kind === 'rate-limit') return 'You have asked too often. The read may have started.';
