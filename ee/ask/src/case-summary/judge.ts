@@ -1,4 +1,4 @@
-import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type HeavyCheck, type HostDescription, type HostElement, type HostEvidence, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
+import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type HeavyCheck, type HostDescription, type HostElement, type HostEvidence, type HostRead, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
 import { SENSITIVE_TITLE_KEY, type EdgeRef, type SummarySentence } from '@neburyx/contracts';
 import type { AssembledText } from './assemble.js';
 import { judgeSentences } from './checks.js';
@@ -89,9 +89,25 @@ export function evidenceOf(assembled: AssembledText, instructions?: string, desc
       ...(assembled.rankedValues === undefined ? {} : { properties: properties.ranked }),
     };
   });
+  const reads = [...(assembled.remainders ?? [])].map(([key, remainder], position): HostRead => ({
+    record: {
+      kind: 'read',
+      key,
+      listed: (assembled.readElements?.get(key) ?? []).map((listed, at) => {
+        const held = assembled.keys.get(listed);
+        // an element the text does not hold cannot be listed: the refusal is the library's own for it
+        if (held === undefined) throw new CheckedTextRefused({ kind: 'adapter', problem: 'unresolved-reference', key, path: `reads.${position}.record.listed.${at}` });
+        return held.kind === 'entity' ? held.ref : evidenceRefOf(held.ref);
+      }),
+      coverage: remainder.coverage,
+    },
+    line: assembled.lines.get(key) ?? '',
+    ...(remainder.phrases === undefined ? {} : { phrases: remainder.phrases }),
+  }));
   return {
     text: assembled.text,
     elements,
+    ...(reads.length === 0 ? {} : { reads }),
     ...(assembled.counts === undefined || assembled.counts.length === 0 ? {} : { counts: assembled.counts }),
     ...(assembled.typology === undefined || assembled.typology.length === 0 ? {} : { typology: assembled.typology }),
     ...(descriptions.length === 0 ? {} : { descriptions }),

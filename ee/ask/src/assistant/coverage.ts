@@ -1,10 +1,13 @@
 import type { AskRunResult, Count } from '@neburyx/contracts';
 import { summarizeRun } from '../questions/run-summary.js';
+import type { TypedRemainder } from '../case-summary/assemble.js';
 
 const QUALITY_WORDS = { exact: 'exact', estimated: 'estimated', lowerBound: 'lower bound', unknown: 'count unknown' } as const;
 const SIGNS = { exact: '', estimated: '~ ', lowerBound: '≥ ', unknown: '' } as const;
 
 const figure = (value: number): string => value.toLocaleString('en-US');
+/** What a line writes before the figure of a count that is not exact: the one spelling of the phrase, for the line and for the evidence alike. */
+const phraseOf = (quality: Count['quality'], value: number): string => `${SIGNS[quality]}${figure(value)}`;
 const NOUNS = { match: ['match', 'matches'], row: ['row', 'rows'] } as const;
 const plural = (value: number, noun: keyof typeof NOUNS): string => `${figure(value)} ${NOUNS[noun][value === 1 ? 0 : 1]}`;
 
@@ -70,7 +73,24 @@ export function inexactCountOf(run: AskRunResult): { readonly phrase: string; re
   if (count.quality === 'unknown' || count.value === undefined) return 'unknown';
   if (count.quality === 'exact') return undefined;
   const figureValue = matches === undefined ? count.value : Math.max(count.value - matches.shown, 0);
-  return figureValue === 0 && matches !== undefined ? undefined : { phrase: `${SIGNS[count.quality]}${figure(figureValue)}`, value: String(figureValue) };
+  return figureValue === 0 && matches !== undefined ? undefined : { phrase: phraseOf(count.quality, figureValue), value: String(figureValue) };
+}
+
+/**
+ * The remainder a read of matches states, as typed evidence: the matches it shows (exact, scope `page`) and the matches not yet retrieved, with the quality of the count of the read and, for a figure that is not exact, the phrase its line writes.
+ * The unit is matches, which is the unit of the line. `uncounted` is 0 where the one count the result states is of the whole result, so that it covers every match the read loaded (a weaker quality of the count is carried by the label of the remainder, never hidden); it is the matches shown where the count is not known, because no loaded match has a counted remainder.
+ * Nothing for a read that states no remainder, and nothing for a count that is not exact whose remainder is nil: its line writes no phrase, so it stays as the assembly holds it.
+ */
+export function remainderOf(run: AskRunResult): TypedRemainder | undefined {
+  const matches = matchesOf(run);
+  if (matches === undefined) return undefined;
+  const { shown, count } = matches;
+  const retrieved = { quality: 'exact', value: shown, scope: 'page' } as const;
+  if (count.quality === 'unknown' || count.value === undefined) return { coverage: { scope: 'page', retrieved, notRetrieved: { quality: 'unknown', scope: 'not-retrieved' }, uncounted: shown } };
+  const rest = Math.max(count.value - shown, 0);
+  if (count.quality === 'exact') return { coverage: { scope: 'page', retrieved, notRetrieved: { quality: 'exact', value: rest, scope: 'not-retrieved' }, uncounted: 0 } };
+  if (rest === 0) return undefined;
+  return { coverage: { scope: 'page', retrieved, notRetrieved: { quality: count.quality, value: rest, scope: 'not-retrieved' }, uncounted: 0 }, phrases: { notRetrieved: phraseOf(count.quality, rest) } };
 }
 
 /** A count as the copy rules write it: `169,756 (exact)`, `~ 169,756 (estimated)`, `≥ 1,000 · lower bound`, or `count unknown`. */

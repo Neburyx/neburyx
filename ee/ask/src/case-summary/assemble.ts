@@ -1,5 +1,5 @@
 import { canonicalText } from '../questions/canonical.js';
-import { decimalKey, temporalKey, type HostCount, type HostTypology, type RankedProperty } from '@neburyx-kit/grounded-answers';
+import { decimalKey, temporalKey, type HostCount, type HostRead, type HostTypology, type RankedProperty } from '@neburyx-kit/grounded-answers';
 import { RELATIONSHIP_COUNT_LABEL, SENSITIVE_TITLE_KEY } from '@neburyx/contracts';
 import type { Count, ElementRef, GraphEdge, GraphNode, GraphProperty, SummaryReading } from '@neburyx/contracts';
 
@@ -22,6 +22,12 @@ interface InexactCount {
   readonly value: string;
 }
 
+/** The remainder a source read states, as the library takes it: the coverage of the read's record and the phrase its line writes for a figure that is not exact. The references the read listed are those of its elements. */
+export interface TypedRemainder {
+  readonly coverage: Extract<HostRead['record'], { readonly kind: 'read' }>['coverage'];
+  readonly phrases?: NonNullable<HostRead['phrases']>;
+}
+
 export interface AssembledText {
   readonly text: string;
   readonly keys: ReadonlyMap<string, ElementKey>;
@@ -32,6 +38,8 @@ export interface AssembledText {
   readonly unknownCountKeys: ReadonlySet<string>;
   /** The member count each relationship line states, as the library takes it: the key of the line, the count's label and, when the count is not exact, the phrase the line wrote for it. */
   readonly counts?: readonly HostCount[];
+  /** The remainder each source read states, by the key of the read's own line (`s1`, …): the reads that state none have no entry. */
+  readonly remainders?: ReadonlyMap<string, TypedRemainder>;
   /** The typology lines of the reads, as the library takes them: each with its key and its whole line. */
   readonly typology?: readonly HostTypology[];
   /** Whether any line carries the value of a property of an element, masked or not, as opposed to its name, type and structure. */

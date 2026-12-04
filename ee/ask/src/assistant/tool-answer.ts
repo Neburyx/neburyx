@@ -1,12 +1,12 @@
 import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence } from '@neburyx/contracts';
 import type { HostCount, HostTypology, RankedProperty } from '@neburyx-kit/grounded-answers';
-import { type AssembledText, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
+import { type AssembledText, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
 import { retrievalLine, viewCoverageOf } from '../case-summary/coverage.js';
 import type { DraftedOrAlternative } from '../case-summary/draft.js';
 import { checkedTextOf } from '../case-summary/judge.js';
 import { provenanceOf, type Provenance } from './sensitive-items.js';
 import { listedElements } from '../summary/index.js';
-import { countOf, coverageOf, degreeCountsOf, inexactCountOf } from './coverage.js';
+import { countOf, coverageOf, degreeCountsOf, inexactCountOf, remainderOf } from './coverage.js';
 import { exactSetCount, rowsPhrase, subjectPluralOf, subjectTypeOf, tableFactsOf } from './table.js';
 import { noteOfTable, unitsOfTable } from './blocks.js';
 import type { NoteSentence, StepScope } from './tool-step.js';
@@ -226,14 +226,17 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     if (viewCoverage.inexact === 'unknown') unknownCountKeys.add(VIEW_COVERAGE_KEY);
     else if (viewCoverage.inexact !== undefined) inexactCounts.push(viewCoverage.inexact);
   }
+  const remainders = new Map<string, TypedRemainder>();
   const readKeys = [...coverageKeys, ...reads.map((_, index) => `s${index + 1}`), ...typologyKeys];
   reads.forEach((read, index) => {
     lines.set(`s${index + 1}`, `${readLine(`s${index + 1}`, read, names)}${noRelationship.has(index) ? ' · no relationship listed' : ''}`);
     const inexact = read.result === undefined ? undefined : inexactCountOf(read.result);
     if (inexact === 'unknown') unknownCountKeys.add(`s${index + 1}`);
     else if (inexact !== undefined) inexactCounts.push(inexact);
+    const remainder = read.result === undefined ? undefined : remainderOf(read.result);
+    if (remainder !== undefined) remainders.set(`s${index + 1}`, remainder);
   });
-  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, counts, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
+  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, counts, remainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
 }
 
 const NOTES_HEADING = "Sentences written by a model: the AI notes the person copied into this investigation's draft, or an AI case summary drafted for this turn (each lists the elements it rests on; cite those elements, or its a key, and never copy a name, a figure or a claim from it that the elements do not state)";
