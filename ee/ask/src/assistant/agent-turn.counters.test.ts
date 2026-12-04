@@ -3,7 +3,7 @@ import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import type { AgentRun } from '@neburyx/ee-assistant-agent';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import type { CheckRunner } from '@neburyx-kit/grounded-answers';
-import { VIEW_BODY, answerOf, ok, rig, V } from '../testing/assistant-rig.js';
+import { VIEW_BODY, answerOf, inlineChecks, ok, rig, V } from '../testing/assistant-rig.js';
 import { READ_VIEW_FIRST } from './agent-turn.js';
 
 afterAll(removeAskFolders);
@@ -102,7 +102,7 @@ describe('an answer the checks did not accept whole', () => {
     expect(run?.modelCalls).toBe(2);
   });
 
-  it.each(['worker-failed', 'timeout'] as const)('ends the turn as the service failing at once, with no further model call, when the check cannot be run (%s)', async (reason) => {
+  it.each(['worker-failed', 'timeout', 'cancelled'] as const)('ends the turn as the service failing at once, with no further model call, when the check cannot be run (%s)', async (reason) => {
     let calls = 0;
     let run: AgentRun | undefined;
     const model = fakeModel().respondWithTools([view]).respond(() => {
@@ -136,19 +136,59 @@ describe('an answer the checks did not accept whole', () => {
     expect(calls).toBe(1);
   });
 
-  it('keeps the ending of the deadline when it passed while the check waited, and never turns it into the service failing', async () => {
+  it('keeps the answer an earlier check kept when a later check cannot be run, and makes no further model call', async () => {
+    let calls = 0;
+    const model = fakeModel().respondWithTools([view]).respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [...ONE.sentences, REMOVED] }] } }]).respond(() => {
+      calls += 1;
+      return new AIMessage({ content: '', tool_calls: [{ name: 'answer', args: { blocks: [ONE] }, id: 'second-answer' }] });
+    }).respond(() => {
+      calls += 1;
+      return new AIMessage('a call after a check that could not run');
+    });
+    let checks = 0;
+    const inline = inlineChecks();
+    const second: CheckRunner = {
+      run: (...args) => (checks++ === 0 ? inline.run(...args) : Promise.resolve({ status: 'refused', reason: 'worker-failed' })),
+    };
+    const r = await rig({ reply: VIEW, checks: second, agent: { model, maxCalls: 8 } });
+    expect(await answerOf(r.route.handler(r.request(VIEW_BODY)))).toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences' }] });
+    expect(calls).toBe(1);
+  });
+
+  it('keeps the ending of the deadline when it passed while the check waited, and makes no further model call', async () => {
     let expire: (() => void) | undefined;
-    const model = fakeModel().respondWithTools([view]).respondWithTools([CLEAN]).respond(new AIMessage('Done.'));
+    let calls = 0;
+    const model = fakeModel().respondWithTools([view]).respond(() => {
+      calls += 1;
+      return new AIMessage({ content: '', tool_calls: [{ name: 'answer', args: { blocks: [ONE] }, id: 'answer-call' }] });
+    }).respond(() => {
+      calls += 1;
+      return new AIMessage('a call after the deadline');
+    });
     const waiting: CheckRunner = {
-      run: () =>
-        new Promise((resolve) => {
-          expire?.();
-          resolve({ status: 'refused', reason: 'timeout' });
-        }),
+      run: () => {
+        expire?.();
+        return Promise.resolve({ status: 'refused', reason: 'timeout' });
+      },
     };
     const r = await rig({ reply: VIEW, checks: waiting, agent: { model, maxCalls: 8 } });
     expire = r.expire;
     expect(await answerOf(r.route.handler(r.request(VIEW_BODY)))).toMatchObject({ status: 'limit', limit: 'time' });
+    expect(calls).toBe(1);
+    expect(closedOf(r.events)).not.toMatchObject({ failureKind: 'service' });
+  });
+
+  it('keeps the cancel as it was when the request is cancelled while the check waits', async () => {
+    const controller = new AbortController();
+    const model = fakeModel().respondWithTools([view]).respondWithTools([CLEAN]).respond(new AIMessage('Done.'));
+    const waiting: CheckRunner = {
+      run: () => {
+        controller.abort();
+        return Promise.resolve({ status: 'refused', reason: 'cancelled' });
+      },
+    };
+    const r = await rig({ reply: VIEW, checks: waiting, agent: { model, maxCalls: 8 } });
+    await expect(r.route.handler(r.request(VIEW_BODY, { signal: controller.signal }))).rejects.toThrow();
     expect(closedOf(r.events)).not.toMatchObject({ failureKind: 'service' });
   });
 
