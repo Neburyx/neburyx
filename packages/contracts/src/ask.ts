@@ -4,7 +4,7 @@ import { edgeRefSchema, elementRefSchema, nodeSchema } from './graph.js';
 import { codePoints } from './investigations.js';
 import { referenceTextSchema } from './entities.js';
 import { EXPAND_DIRECTIONS, EXPAND_SORTS } from './expand.js';
-import { SEARCH_PAGED_GROUPS, searchMoreResultSchema, searchResultSchema, searchTextSchema } from './search.js';
+import { SEARCH_MATCH_MODES, SEARCH_PAGED_GROUPS, searchMoreResultSchema, searchResultSchema, searchTextSchema } from './search.js';
 import { degreePreviewSchema } from './degree-preview.js';
 import { patternRunResponseSchema } from './pattern-run.js';
 import { derivedNeighborsResponseSchema } from './derived-neighbors.js';
@@ -74,6 +74,14 @@ export const askRunResultSchema = z.union([
   z.strictObject({ templateId: z.literal(SAVED_PATTERN_TEMPLATE_ID), result: z.union([patternRunResponseSchema, templateRunResponseSchema]) }),
 ]);
 
+/** The narrowing of a search: one group, and for the `exact` and `related` groups one property of the mapping's list for it. A name of the mapping, never query text; the core checks it against the mapping's lists. */
+export const askSearchNarrowSchema = z
+  .strictObject({ group: z.enum(SEARCH_MATCH_MODES), property: name.optional() })
+  .refine((narrow) => narrow.property === undefined || narrow.group !== 'evidence', { message: 'the evidence group is narrowed by group only' });
+
+/** What a narrowed search was narrowed to, as the answer states it: the group, the property when one, and the entity types that were searched, in the mapping's order. */
+export const askNarrowedScopeSchema = z.strictObject({ group: z.enum(SEARCH_MATCH_MODES), property: name.optional(), entityTypes: z.array(name) });
+
 /**
  * What an extension gives to read the next page of an expansion or of one group of a search: the input of the first page and the cursor that page returned, and nothing else. The cursor is the string the core issued (the
  * cursor of the expansion's one neighbor type, or of the search group); the core's cursor binding verifies it, so it is no query text and no way to widen the read. An expansion names exactly one neighbor type; a search
@@ -89,14 +97,25 @@ export const askResumeInputSchema = z.discriminatedUnion('templateId', [
     templateId: z.literal('search'),
     params: ASK_TEMPLATE_PARAMS.search,
     resume: z.strictObject({ group: z.enum(SEARCH_PAGED_GROUPS), cursor: z.string().min(1) }),
+    /** The narrowing the page was read with, when it was narrowed: the same group and property the first page had. */
+    narrow: askSearchNarrowSchema.optional(),
   }),
-]);
+]).refine((asked) => asked.templateId !== 'search' || asked.narrow === undefined || asked.narrow.group === asked.resume.group, { message: 'the narrowing names the group that is resumed' });
 
 /** What a resumed read answers: the next page of the expansion, whole, or the next page of the search group. The result of a first page is `askRunResultSchema`, which this does not change. */
 export const askResumeResultSchema = z.union([
   z.strictObject({ templateId: z.literal('expand'), result: expandResponseSchema }),
-  z.strictObject({ templateId: z.literal('search-more'), result: searchMoreResultSchema }),
+  z.strictObject({ templateId: z.literal('search-more'), result: searchMoreResultSchema, narrowed: askNarrowedScopeSchema.optional() }),
 ]);
+
+/** What an extension gives to run a search narrowed to one group, or to one property of a group: the search parameters of a first page and the narrowing, and nothing else. */
+export const askNarrowedSearchInputSchema = z.strictObject({ params: ASK_TEMPLATE_PARAMS.search, narrow: askSearchNarrowSchema });
+
+/** The answer of a narrowed search: the search result of the route and the scope it was narrowed to, so it can never read as a search of everything. */
+export const askNarrowedSearchResultSchema = z.strictObject({ narrowed: askNarrowedScopeSchema, result: searchResultSchema });
+
+/** The properties the mapping makes searchable for one entity type of a source: the `search` list serves the exact group and the `reference` list the related group. Names of the mapping only, never a value. */
+export const askSearchableTypeSchema = z.strictObject({ entityType: name, exact: z.array(name), related: z.array(name) });
 
 /** Whether a result is the stop of a run that would read more than the source allows without being asked again: the run was given back, so the answer carries the token to continue it. */
 export function isHeavyResult(run: AskRunResult): boolean {
@@ -148,6 +167,11 @@ export const askSummarySchema = z
 export type AskRunResult = z.infer<typeof askRunResultSchema>;
 export type AskResumeInput = z.infer<typeof askResumeInputSchema>;
 export type AskResumeResult = z.infer<typeof askResumeResultSchema>;
+export type AskSearchableType = z.infer<typeof askSearchableTypeSchema>;
+export type AskSearchNarrow = z.infer<typeof askSearchNarrowSchema>;
+export type AskNarrowedSearchInput = z.infer<typeof askNarrowedSearchInputSchema>;
+export type AskNarrowedScope = z.infer<typeof askNarrowedScopeSchema>;
+export type AskNarrowedSearchResult = z.infer<typeof askNarrowedSearchResultSchema>;
 export type AskSummary = z.infer<typeof askSummarySchema>;
 export type AskSummaryCitation = z.infer<typeof askSummaryCitationSchema>;
 

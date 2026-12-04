@@ -24,3 +24,13 @@ describe('the gate client of a request', () => {
     expect(client).not.toHaveProperty('signText');
   });
 });
+
+describe('the runner of a gate client', () => {
+  it('is the runner of the request as it is, with the members the edition gives it and no member added here', () => {
+    const plain = { run: async () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) } as const;
+    const withMembers = { ...plain, searchNarrowed: async () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }), searchableProperties: async () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) } as const;
+    const runnerOf = (runner: typeof plain | typeof withMembers) => gateClientOf({ askRunner: () => runner as never }).runner?.({ sourceId: 's', mask: false });
+    expect(Object.keys(runnerOf(plain) ?? {})).toEqual(['run']);
+    expect(Object.keys(runnerOf(withMembers) ?? {}).sort()).toEqual(['run', 'searchNarrowed', 'searchableProperties']);
+  });
+});

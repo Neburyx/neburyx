@@ -6,6 +6,7 @@ import { AppError, RequestCancelled } from '../errors.js';
 import { exhaustive } from '../gate/exhaustive.js';
 import { propertyIndexOf } from '../gate/index-guard.js';
 import { exactMatchesOf, matchedPropertiesOf } from './matched-properties.js';
+import { searchableOf } from './searchable.js';
 import { DROP_REASONS, warningsOf, type Dropped } from '../gate/normalize/drops.js';
 import { isNormalizedEvidence, type Normalized, type RelationshipEvidence } from '../gate/normalize/index.js';
 import { SEARCH_EXACT_ID, searchExactTemplate, type SearchTarget } from '../gate/templates/search-exact.js';
@@ -33,6 +34,10 @@ export interface SearchRequest {
   readonly entityTypes?: readonly string[];
   /** Narrows the search to the groups of these match modes (OR); a group that is not chosen is not read; absent means all. */
   readonly matchModes?: readonly SearchMatchMode[];
+  /** Narrows the one group chosen by `matchModes` (`exact` or `related`) to this one property of the mapping's list for it; set only by the runner's narrowed input. */
+  readonly property?: string;
+  /** The answer is for a narrowed scope (one group, or one property of it): its facets count the narrowed targets only. Set only by the runner's narrowed input; implied by `property`. */
+  readonly narrowed?: true;
   /** Aborted when the client gives up the request. */
   readonly signal?: AbortSignal;
 }
@@ -49,6 +54,8 @@ interface SearchMoreRequest {
   readonly entityTypes?: readonly string[];
   /** For the `related` group only: the references of the exact matches the person holds, at most the cap, so the page's records can show how they are related to them; the server checks that they are references of the source, not that they are exact matches of this search. */
   readonly exactRefs?: readonly GraphNode['ref'][];
+  /** The property the first page was narrowed to: the page is planned from that property alone, as the first page was, so the cursor's parameters are the same. */
+  readonly property?: string;
   /** Aborted when the client gives up the request. */
   readonly signal?: AbortSignal;
 }
@@ -77,10 +84,15 @@ interface Candidate {
 
 /** The `search` or `reference` properties of each type, except the `pii` ones while the request asks for masking: a masked property is not searched, so a search cannot confirm a hidden value. */
 function candidatesOf(source: SourceModel, group: Group, mask: boolean): Candidate[] {
-  return source.entities.flatMap((entity) => {
-    const properties = (group === 'exact' ? entity.search : entity.reference).filter((property) => !(mask && entity.pii.includes(property)));
-    return properties.length === 0 ? [] : [{ type: entity.type, label: entity.label, properties }];
+  return searchableOf(source, mask).flatMap((entity) => {
+    const properties = group === 'exact' ? entity.exact : entity.related;
+    return properties.length === 0 ? [] : [{ type: entity.entityType, label: entity.label, properties }];
   });
+}
+
+/** The candidates of one group narrowed to one property of the mapping; the property is checked by the caller against the same candidates. */
+function onlyProperty(candidates: readonly Candidate[], property: string): Candidate[] {
+  return candidates.flatMap((candidate) => (candidate.properties.includes(property) ? [{ ...candidate, properties: [property] }] : []));
 }
 
 /**
@@ -273,9 +285,16 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       const modes = SEARCH_MATCH_MODES.filter((mode) => request.matchModes?.includes(mode) === true);
       const modeOn = (mode: SearchMatchMode): boolean => modes.length === 0 || modes.includes(mode);
       const typeOn = (type: string): boolean => types.length === 0 || types.includes(type);
-      const exactCandidates = candidatesOf(source, 'exact', request.mask);
+      const narrowedScope = request.narrowed === true || request.property !== undefined;
+      if (narrowedScope && (typeahead || modes.length !== 1)) throw new AppError('INVALID_REQUEST');
+      const [onlyMode] = modes;
+      if (request.property !== undefined && onlyMode !== 'exact' && onlyMode !== 'related') throw new AppError('INVALID_REQUEST');
+      const narrowTo = (candidates: Candidate[], group: 'exact' | 'related'): Candidate[] => (request.property === undefined || onlyMode !== group ? candidates : onlyProperty(candidates, request.property));
+      const exactCandidates = narrowTo(candidatesOf(source, 'exact', request.mask), 'exact');
       // the related group belongs to the Search results page: a type-ahead request does not read it
-      const relatedCandidates = request.typeahead === true ? [] : candidatesOf(source, 'related', request.mask);
+      const relatedCandidates = request.typeahead === true ? [] : narrowTo(candidatesOf(source, 'related', request.mask), 'related');
+      // a property that is on no list of the group for the types searched (or is personal data while masked) is refused before any read, whatever the reason
+      if (request.property !== undefined && (onlyMode === 'exact' ? exactCandidates : relatedCandidates).every((candidate) => !typeOn(candidate.type))) throw new AppError('INVALID_REQUEST');
       // the schema is read once for the request, fresh, when there is a property to search; it is a system read and not a group's read
       const reader = exactCandidates.length + relatedCandidates.length + (typeahead ? 0 : evidenceRowsOf(source)) > 0 ? deps.indexes : undefined;
       const snapshot = await readOrFail(reader, request);
@@ -302,7 +321,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
           ...(snapshot === undefined ? {} : { indexes: snapshot }),
         });
       const run = (templateId: string, targets: readonly object[]): Promise<GatePage> => runWith(templateId, { text: request.text, targets });
-      const facetPlan = typeahead ? undefined : planFacets(source, exactPlan.targets, relatedPlan.targets, evidencePlan.targets);
+      const facetPlan = typeahead ? undefined : narrowedScope ? planFacets(source, exactTargets, relatedTargets, evidenceTargets) : planFacets(source, exactPlan.targets, relatedPlan.targets, evidencePlan.targets);
       const none = Promise.resolve(undefined);
       // the first read is the exact group when it is chosen (it goes through the gate even with no target), else the first chosen group that has a target: a failure that means the same for every group
       // (the schema read, an unavailable or refused source, a bad request) stops the search before another group is read
@@ -453,8 +472,11 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       }
       const typeOn = (type: string): boolean => request.entityTypes === undefined || request.entityTypes.includes(type);
       // the page is planned as the first page was, from a fresh read of the schema: the same masking, the same properties and the same forms, so its parameters are the ones the cursor is bound to
-      const exactCandidates = group === 'exact' ? candidatesOf(source, 'exact', request.mask) : [];
-      const relatedCandidates = group === 'related' ? candidatesOf(source, 'related', request.mask) : [];
+      if (request.property !== undefined && group !== 'exact' && group !== 'related') throw new AppError('INVALID_REQUEST');
+      const narrowTo = (candidates: Candidate[]): Candidate[] => (request.property === undefined ? candidates : onlyProperty(candidates, request.property));
+      const exactCandidates = group === 'exact' ? narrowTo(candidatesOf(source, 'exact', request.mask)) : [];
+      const relatedCandidates = group === 'related' ? narrowTo(candidatesOf(source, 'related', request.mask)) : [];
+      if (request.property !== undefined && [...exactCandidates, ...relatedCandidates].every((candidate) => !typeOn(candidate.type))) throw new AppError('INVALID_REQUEST');
       const evidenceRows = group === 'evidence' ? evidenceRowsOf(source) : 0;
       const snapshot = await readOrFail(exactCandidates.length + relatedCandidates.length + evidenceRows > 0 ? deps.indexes : undefined, request);
       const planSnapshot = snapshot === undefined || snapshot === 'unverified' || 'failure' in snapshot ? undefined : snapshot;

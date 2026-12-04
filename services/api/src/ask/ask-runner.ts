@@ -1,4 +1,5 @@
-import { askResumeInputSchema, ASK_TEMPLATE_PARAMS, FILE_QUERY_RESULT_ID, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskResumeInput, type AskResumeResult, type AskResumeRun, type AskRun, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
+import { searchExactTemplate } from '../gate/templates/search-exact.js';
+import { askNarrowedSearchInputSchema, askResumeInputSchema, ASK_TEMPLATE_PARAMS, FILE_QUERY_RESULT_ID, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskNarrowedScope, type AskNarrowedSearchRun, type AskSearchableRun, type AskResumeInput, type AskResumeResult, type AskSearchNarrow, type AskResumeRun, type AskRun, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
 import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { AppError, detailsOf, errorResponse } from '../errors.js';
@@ -10,6 +11,8 @@ import type { TemplateRunService } from '../graph/template-run-service.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { SavedPatternRunService } from '../patterns/saved-run-service.js';
 import type { FileQueryRequest } from '../gate/types.js';
+import { searchableOf, type SearchableType } from '../search/searchable.js';
+import type { SourceAccess } from '../investigations/source-access.js';
 import type { SearchService } from '../search/search-service.js';
 import type { Principal } from '../seams/seams.js';
 
@@ -28,6 +31,8 @@ export interface AskRunnerServices {
   /** The file queries of the operator's Ask folder, through the gate. */
   readonly fileQueries: { run(request: FileQueryRequest): Promise<FileQueryResult> };
   readonly mapping: MappingModel;
+  /** The access check of the caller for a source: a runner built without it offers no list of the searchable properties. */
+  readonly access?: Pick<SourceAccess, 'require'>;
 }
 
 /** What a run is for: who asked, the trace of the request and its abort signal, which are the request's own. */
@@ -63,6 +68,7 @@ export function refusalOfError(error: unknown): ExtensionRefusalFields | undefin
 export function createAskRunnerFactory(services: AskRunnerServices): (context: AskRunContext) => (scope: AskRunScope) => AskRunner {
   // the services of a caller that runs no search may hold no search service at all
   const more = services.searching?.more;
+  const { access } = services;
   return (context) => (scope) => ({
     async run(asked, options): Promise<AskRun> {
       const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(context.signal === undefined ? {} : { signal: context.signal }) };
@@ -75,13 +81,49 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
         return { status: 'refused', refusal };
       }
     },
+    ...(access === undefined ? {} : { searchableProperties: async (): Promise<AskSearchableRun> => {
+      try {
+        await access.require({ traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, auditAction: searchExactTemplate.auditAction });
+        const source = services.mapping.sources.find((candidate) => candidate.id === scope.sourceId);
+        if (source === undefined) throw new AppError('NOT_FOUND');
+        return { status: 'ok', types: searchableOf(source, scope.mask).map((type) => ({ entityType: type.entityType, exact: [...type.exact], related: [...type.related] })) };
+      } catch (error) {
+        const refusal = refusalOfError(error);
+        if (refusal === undefined) throw error;
+        return { status: 'refused', refusal };
+      }
+    } }),
+    async searchNarrowed(asked): Promise<AskNarrowedSearchRun> {
+      const parsed = askNarrowedSearchInputSchema.safeParse(asked);
+      if (!parsed.success) return { status: 'refused', refusal: invalidRun };
+      const { params, narrow } = parsed.data;
+      try {
+        const result = await services.searching.search({
+          traceId: context.traceId,
+          principal: context.principal,
+          sourceId: scope.sourceId,
+          mask: scope.mask,
+          text: params.text,
+          entityTypes: params.entityTypes,
+          matchModes: [narrow.group],
+          narrowed: true,
+          ...(narrow.property === undefined ? {} : { property: narrow.property }),
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+        });
+        return { status: 'ok', result: { narrowed: narrowedScopeOf(services.mapping, scope, params.entityTypes, narrow), result } };
+      } catch (error) {
+        const refusal = refusalOfError(error);
+        if (refusal === undefined) throw error;
+        return { status: 'refused', refusal };
+      }
+    },
     // a set of services without the next page of a search group has no resume at all, so the runner never offers one it cannot answer
     ...(more === undefined ? {} : { resume: async (asked: AskResumeInput): Promise<AskResumeRun> => {
       const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(context.signal === undefined ? {} : { signal: context.signal }) };
       const parsed = askResumeInputSchema.safeParse(asked);
       if (!parsed.success) return { status: 'refused', refusal: invalidRun };
       try {
-        return { status: 'ok', result: await resumeOf(services.expansions, more, base, parsed.data) };
+        return { status: 'ok', result: await resumeOf(services, more, base, parsed.data) };
       } catch (error) {
         const refusal = refusalOfError(error);
         if (refusal === undefined) throw error;
@@ -92,16 +134,26 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
 }
 
 /** The next page of one read: the service of the manual route is asked for it with the cursor the core issued, which the gate verifies against the caller, the source, the mask, the operation and the parameters before anything is read. */
-async function resumeOf(expansions: AskRunnerServices['expansions'], more: NonNullable<AskRunnerServices['searching']['more']>, base: Base, asked: AskResumeInput): Promise<AskResumeResult> {
+async function resumeOf(services: AskRunnerServices, more: NonNullable<AskRunnerServices['searching']['more']>, base: Base, asked: AskResumeInput): Promise<AskResumeResult> {
   if (asked.templateId === 'expand') {
     const { ref, relTypes, neighborTypes, direction, window, limit } = asked.params;
     const [neighborType] = neighborTypes;
     if (neighborType === undefined) throw new AppError('INVALID_REQUEST');
-    const result = await expansions.expand({ ...base, ...ref, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }), cursors: { [neighborType]: asked.resume.cursor } });
+    const result = await services.expansions.expand({ ...base, ...ref, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }), cursors: { [neighborType]: asked.resume.cursor } });
     return { templateId: 'expand', result };
   }
-  const result = await more({ ...base, text: asked.params.text, entityTypes: asked.params.entityTypes, group: asked.resume.group, cursor: asked.resume.cursor });
-  return { templateId: 'search-more', result };
+  const { narrow } = asked;
+  const result = await more({ ...base, text: asked.params.text, entityTypes: asked.params.entityTypes, group: asked.resume.group, cursor: asked.resume.cursor, ...(narrow?.property === undefined ? {} : { property: narrow.property }) });
+  return { templateId: 'search-more', result, ...(narrow === undefined ? {} : { narrowed: narrowedScopeOf(services.mapping, { sourceId: base.sourceId, mask: base.mask }, asked.params.entityTypes, narrow) }) };
+}
+
+/** What the search was narrowed to, as its answer states it: the group, the property, and the entity types it searched (those of the input that hold the property, or any property of the group, in the mapping's order); the evidence group is not read by entity type. */
+function narrowedScopeOf(mapping: MappingModel, scope: AskRunScope, entityTypes: readonly string[], narrow: AskSearchNarrow): AskNarrowedScope {
+  const { group, property } = narrow;
+  const source = mapping.sources.find((candidate) => candidate.id === scope.sourceId);
+  const listOf = (type: SearchableType): readonly string[] => (group === 'exact' ? type.exact : group === 'related' ? type.related : []);
+  const searched = source === undefined ? [] : searchableOf(source, scope.mask).filter((type) => entityTypes.includes(type.entityType) && (property === undefined ? listOf(type).length > 0 : listOf(type).includes(property)));
+  return { group, ...(property === undefined ? {} : { property }), entityTypes: searched.map((type) => type.entityType) };
 }
 
 interface Base {

@@ -205,4 +205,10 @@ describe('the resume of an Ask runner', () => {
     expectTypeOf<ReturnType<AskRunner['run']>>().toEqualTypeOf<Promise<AskRun>>();
     expectTypeOf<AskRunner['resume']>().toBeNullable();
   });
+
+  it('adds the narrowed search and the searchable properties as optional members and leaves run as it was', () => {
+    expectTypeOf<AskRunner['searchNarrowed']>().toBeNullable();
+    expectTypeOf<AskRunner['searchableProperties']>().toBeNullable();
+    expectTypeOf<ReturnType<AskRunner['run']>>().toEqualTypeOf<Promise<AskRun>>();
+  });
 });

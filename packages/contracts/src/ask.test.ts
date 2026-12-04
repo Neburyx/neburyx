@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askResumeInputSchema, askResumeResultSchema, isHeavyResult, ASK_TEMPLATE_PARAMS, ASK_TEMPLATE_IDS, askRunResultSchema, askSummarySchema, storedSavedPatternParamsSchema, ASK_SUMMARY_MAX_CITATIONS, ASK_SUMMARY_MAX_SENTENCES, ASK_SUMMARY_MAX_SENTENCE_LENGTH } from './ask.js';
+import { askNarrowedScopeSchema, askNarrowedSearchInputSchema, askSearchableTypeSchema, askSearchNarrowSchema, askResumeInputSchema, askResumeResultSchema, isHeavyResult, ASK_TEMPLATE_PARAMS, ASK_TEMPLATE_IDS, askRunResultSchema, askSummarySchema, storedSavedPatternParamsSchema, ASK_SUMMARY_MAX_CITATIONS, ASK_SUMMARY_MAX_SENTENCES, ASK_SUMMARY_MAX_SENTENCE_LENGTH } from './ask.js';
 
 describe('the result of a run', () => {
   it('has a variant for each template of the catalog, one for a file query and one for a saved pattern, and no other', () => {
@@ -147,5 +147,40 @@ describe('the resume of a verified cursor', () => {
     expect(askResumeResultSchema.options.map((option) => option.shape.templateId.value)).toEqual(['expand', 'search-more']);
     expect(askRunResultSchema.options.map((option) => option.shape.templateId.value)).not.toContain('search-more');
     expect(askRunResultSchema.options).toHaveLength(ASK_TEMPLATE_IDS.length + 2);
+  });
+});
+
+describe('the narrowing of a search', () => {
+  const params = { text: 'widget', entityTypes: ['node_a'] };
+
+  it('takes a group, and a property for the exact and the related group only', () => {
+    expect(askSearchNarrowSchema.safeParse({ group: 'exact' }).success).toBe(true);
+    expect(askSearchNarrowSchema.safeParse({ group: 'related', property: 'p' }).success).toBe(true);
+    expect(askSearchNarrowSchema.safeParse({ group: 'evidence' }).success).toBe(true);
+    expect(askSearchNarrowSchema.safeParse({ group: 'evidence', property: 'p' }).success).toBe(false);
+    expect(askSearchNarrowSchema.safeParse({ group: 'startsWith' }).success).toBe(false);
+    expect(askSearchNarrowSchema.safeParse({ group: 'exact', property: '' }).success).toBe(false);
+  });
+
+  it('is strict: a field that could carry query text is refused, at the top level and inside the narrowing', () => {
+    expect(askNarrowedSearchInputSchema.safeParse({ params, narrow: { group: 'exact', property: 'p' } }).success).toBe(true);
+    expect(askNarrowedSearchInputSchema.safeParse({ params, narrow: { group: 'exact', cypher: 'x' } }).success).toBe(false);
+    expect(askNarrowedSearchInputSchema.safeParse({ params, narrow: { group: 'exact' }, query: 'x' }).success).toBe(false);
+    expect(askNarrowedSearchInputSchema.safeParse({ params }).success).toBe(false);
+  });
+
+  it('labels what a search was narrowed to and lists the searchable properties of a type', () => {
+    expect(askNarrowedScopeSchema.safeParse({ group: 'exact', property: 'p', entityTypes: ['node_a'] }).success).toBe(true);
+    expect(askNarrowedScopeSchema.safeParse({ group: 'exact', entityTypes: [], extra: 1 }).success).toBe(false);
+    expect(askSearchableTypeSchema.safeParse({ entityType: 'node_a', exact: ['p'], related: [] }).success).toBe(true);
+    expect(askSearchableTypeSchema.safeParse({ entityType: 'node_a', exact: ['p'] }).success).toBe(false);
+  });
+
+  it('is carried by the resume of a search page only for the group that is resumed', () => {
+    const resume = { templateId: 'search', params, resume: { group: 'exact', cursor: 'c-1' } };
+    expect(askResumeInputSchema.safeParse({ ...resume, narrow: { group: 'exact', property: 'p' } }).success).toBe(true);
+    expect(askResumeInputSchema.safeParse({ ...resume, narrow: { group: 'related', property: 'p' } }).success).toBe(false);
+    const expand = { templateId: 'expand', params: { ref: { entityType: 'node_a', stableId: 'a-1' }, neighborTypes: ['node_b'] }, resume: { cursor: 'c-1' } };
+    expect(askResumeInputSchema.safeParse({ ...expand, narrow: { group: 'exact' } }).success).toBe(false);
   });
 });

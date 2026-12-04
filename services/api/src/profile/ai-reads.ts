@@ -5,8 +5,13 @@ import { asAiReads } from '../seams/read-origin.js';
 export function markAskRunner(runnerFor: (scope: AskRunScope) => AskRunner): (scope: AskRunScope) => AskRunner {
   return (scope) => {
     const runner = runnerFor(scope);
-    const { resume } = runner;
-    return { run: (asked, options) => asAiReads(() => runner.run(asked, options)), ...(resume === undefined ? {} : { resume: (asked) => asAiReads(() => resume(asked)) }) };
+    const { resume, searchNarrowed, searchableProperties } = runner;
+    return {
+      run: (asked, options) => asAiReads(() => runner.run(asked, options)),
+      ...(resume === undefined ? {} : { resume: (asked) => asAiReads(() => resume(asked)) }),
+      ...(searchableProperties === undefined ? {} : { searchableProperties: () => asAiReads(() => searchableProperties()) }),
+      ...(searchNarrowed === undefined ? {} : { searchNarrowed: (asked) => asAiReads(() => searchNarrowed(asked)) }),
+    };
   };
 }
 

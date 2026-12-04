@@ -6,7 +6,7 @@ import type { ReadRefsRequest } from './read-refs.js';
 import type { AiNotesCapability } from './ai-notes.js';
 import type { ChatInvestigation } from './investigations.js';
 import type { CaseSummarizer, SummaryReading } from './summary.js';
-import type { ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
+import type { ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
 import { SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
 
@@ -129,6 +129,12 @@ export type AskRunInput =
 /** What a resumed read came to: the next page, or the refusal of the gate with the code and details the manual route gives, never a partial result. */
 export type AskResumeRun = { readonly status: 'ok'; readonly result: AskResumeResult } | { readonly status: 'refused'; readonly refusal: ExtensionRefusalFields };
 
+/** What a narrowed search came to: the answer with the scope it was narrowed to, or the refusal of the gate with the code and details the manual route gives, never a partial result. */
+export type AskNarrowedSearchRun = { readonly status: 'ok'; readonly result: AskNarrowedSearchResult } | { readonly status: 'refused'; readonly refusal: ExtensionRefusalFields };
+
+/** The searchable properties of a source for the request's mask, or the refusal of the access check (`NOT_FOUND` for a source that is not configured or not the caller's). */
+export type AskSearchableRun = { readonly status: 'ok'; readonly types: readonly AskSearchableType[] } | { readonly status: 'refused'; readonly refusal: ExtensionRefusalFields };
+
 export interface AskRunner {
   /** Runs a template with the parameters of the input, or a file query of the Ask folder with its values, as the service of the manual route would; `continue` is set only by a verified token and lets a heavy run read its bounded page. */
   run(asked: AskRunInput, options?: { readonly continue?: boolean }): Promise<AskRun>;
@@ -138,6 +144,17 @@ export interface AskRunner {
    * else, so no query text can be sent. Absent when the edition does not provide it.
    */
   readonly resume?: (asked: AskResumeInput) => Promise<AskResumeRun>;
+  /**
+   * Runs a search narrowed to one group, or to one property of the `exact` or `related` group, as the manual route's search would for that group: through the same search service and templates, bounded and audited, with
+   * the property checked against the mapping's searchable list for the group (a property that is not on it is refused with nothing read) and the answer stating what it was narrowed to. It takes the search parameters and
+   * the narrowing and nothing else, so no query text can be sent. Absent when the edition does not provide it.
+   */
+  /**
+   * The properties the mapping marks searchable, by entity type and group, for the source and mask of the scope, read from the live mapping: no value and no read of the source. The properties the mapping marks as personal data
+   * are left out of every list when the scope is masked, and a type left with none is absent. A source that is not configured and one the caller may not read are the same `NOT_FOUND`, before anything is read. Absent when the edition does not provide it.
+   */
+  readonly searchableProperties?: () => Promise<AskSearchableRun>;
+  readonly searchNarrowed?: (asked: AskNarrowedSearchInput) => Promise<AskNarrowedSearchRun>;
 }
 
 export type ExtensionRouteMethod = 'GET' | 'POST';
