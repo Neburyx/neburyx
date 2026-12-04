@@ -15,6 +15,7 @@ import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from '../testing/g
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { plainNode, plainRelationship } from '../testing/normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, searchModelOf, storedHits, withSchema, type StoredNode } from '../testing/search-fixtures.js';
+import { RequestCancelled } from '../errors.js';
 import { createAskRunnerFactory } from './ask-runner.js';
 
 const TEXT = 'needle';
@@ -59,8 +60,19 @@ function expandAnswer(call: ExecuteCall): ExecuteOutcome {
   return { status: 'rows', rows: ordered.filter((row) => after === undefined || row.id < after).slice(0, call.rowLimit) };
 }
 
+/** One synthetic pack: its mapping, the entity the expansion starts from, and how its source answers; a second pack with other names proves nothing here reads a name of the first. */
+interface Pack {
+  readonly mapping: ReturnType<typeof parseMapping>;
+  readonly anchor: ReturnType<typeof plainNode>;
+  readonly respond: (call: ExecuteCall) => Promise<ExecuteOutcome> | ExecuteOutcome;
+}
+
 interface Rig {
   readonly executor: TestExecutor;
+  /** The next expansion read waits for `release` and says it has started: a read in flight. */
+  readonly hold: { release?: Promise<void>; started?: () => void };
+  readonly expansions: ReturnType<typeof createExpandService>;
+  readonly searching: ReturnType<typeof createSearchService>;
   readonly events: AuditEvent[];
   readonly clock: { now: number };
   readonly policy: { version: string };
@@ -69,13 +81,24 @@ interface Rig {
   readonly dataStatements: () => ExecuteCall[];
 }
 
-function rig(): Rig {
-  const first = mapping.sources[0];
-  if (first === undefined) throw new Error('the mapping has no source');
-  const respond = (call: ExecuteCall): Promise<ExecuteOutcome> => {
-    if (call.templateId === 'entity-load') return Promise.resolve(entityRows(plainNode(['Hub'], { hubId: 'H-1' })));
-    if (call.templateId === EXPAND_NEIGHBORS_ID) return Promise.resolve(expandAnswer(call));
-    return searchModel(call);
+const packA: Pack = {
+  mapping,
+  anchor: plainNode(['Hub'], { hubId: 'H-1' }),
+  respond: (call) => (call.templateId === EXPAND_NEIGHBORS_ID ? expandAnswer(call) : searchModel(call)),
+};
+
+function rig(pack: Pack = packA): Rig {
+  const { mapping } = pack;
+  const hold: Rig['hold'] = {};
+  const respond = async (call: ExecuteCall): Promise<ExecuteOutcome> => {
+    if (call.templateId === 'entity-load') return entityRows(pack.anchor);
+    if (call.templateId === EXPAND_NEIGHBORS_ID && hold.release !== undefined) {
+      hold.started?.();
+      await hold.release;
+      // as the adapter ends a read whose signal aborted while it was in flight
+      if (call.signal?.aborted === true) return { status: 'cancelled' };
+    }
+    return pack.respond(call);
   };
   const executor = new TestExecutor(withSchema(() => schemaAnswer(mapping.sources.flatMap((source) => onlineIndexesOf(source)).filter((_, index, all) => all.indexOf(all[index] as never) === index)), respond));
   const events: AuditEvent[] = [];
@@ -98,6 +121,9 @@ function rig(): Rig {
   const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions, derivedNeighbors: unused, edges: unused, searching, paths: unused, savedRuns: unused, fileQueries: unused, mapping });
   return {
     executor,
+    hold,
+    expansions,
+    searching,
     events,
     clock,
     policy,
@@ -160,8 +186,9 @@ describe('the next page of an expansion through the runner', () => {
   });
 
   it.each([
-    ['a type of the input that the cursor was not issued for', { neighborTypes: ['other'], relTypes: undefined }],
-  ])('refuses before any data read: %s', async (_name, extra) => {
+    ['a neighbor type the cursor was not issued for', { neighborTypes: ['other'], relTypes: undefined }],
+    ['a neighbor type the cursor was not issued for, with the relationship type of that type', { neighborTypes: ['other'], relTypes: ['MET'] }],
+  ])('refuses with CURSOR_INVALIDATED before any data read: %s. A cursor keyed to a type other than the one named cannot be built, as the runner keys the one cursor by the one type the input names', async (_name, extra) => {
     const rigged = rig();
     const first = await firstExpansion(rigged);
     rigged.executor.calls.length = 0;
@@ -185,16 +212,6 @@ describe('the next page of an expansion through the runner', () => {
     for (const input of inputs) expect(await runner.resume(input as never)).toEqual({ status: 'refused', refusal: { code: 'ASK_INTENT_INVALID' } });
     expect(rigged.executor.calls).toEqual([]);
     expect(askResumeInputSchema.safeParse(inputs[0]).success).toBe(false);
-  });
-
-  it('refuses a cursor for a neighbor type the input does not name as ASK_INTENT_INVALID, before any data read', async () => {
-    const rigged = rig();
-    const first = await firstExpansion(rigged);
-    rigged.executor.calls.length = 0;
-    // the input names the type `other`, and the cursor the service is given is the one of `leaf` under that name, which only the binding can tell apart
-    const run = await rigged.runnerOf().resume(expandResume(first.cursor, expandParams({ neighborTypes: ['other'], relTypes: ['MET'] })));
-    expect(run.status).toBe('refused');
-    expect(rigged.dataStatements().filter((call) => call.templateId === EXPAND_NEIGHBORS_ID)).toEqual([]);
   });
 });
 
@@ -322,20 +339,129 @@ describe('a resumed read whose audit event cannot be stored', () => {
     const search = await rigged.runnerOf().first({ templateId: 'search', params: searchParams });
     if (search.status !== 'ok' || search.result.templateId !== 'search') throw new Error('the search was not read');
     rigged.store.down = true;
-    const expansion = await rigged.runnerOf().resume(expandResume(first.cursor)).then((outcome) => outcome as unknown, (error: unknown) => error);
+    const expansion = await rigged.runnerOf().resume(expandResume(first.cursor));
     expect(expansion).toMatchObject({ status: 'refused', refusal: { code: 'AUDIT_UNAVAILABLE' } });
-    const group = await rigged.runnerOf().resume(searchResume('exact', search.result.result.exactNextCursor ?? '')).then((outcome) => outcome as unknown, (error: unknown) => error);
+    const group = await rigged.runnerOf().resume(searchResume('exact', search.result.result.exactNextCursor ?? ''));
     expect(group).toMatchObject({ status: 'refused', refusal: { code: 'AUDIT_UNAVAILABLE' } });
   });
 });
 
 describe('a resumed read the caller stops', () => {
-  it('ends with the request signal and returns no page after it', async () => {
+  it('ends with the request signal while the page is being read, and returns no page', async () => {
     const rigged = rig();
     const first = await firstExpansion(rigged);
     const controller = new AbortController();
-    controller.abort();
-    const outcome = await rigged.runnerOf(LOCAL_PRINCIPAL, {}, controller.signal).resume(expandResume(first.cursor)).then((outcome) => outcome as unknown, (error: unknown) => error);
-    expect(outcome).not.toMatchObject({ status: 'ok' });
+    const reading = new Promise<void>((started) => (rigged.hold.started = started));
+    let release: () => void = () => undefined;
+    rigged.hold.release = new Promise<void>((resolve) => (release = resolve));
+    rigged.events.length = 0;
+    const pending = rigged.runnerOf(LOCAL_PRINCIPAL, {}, controller.signal).resume(expandResume(first.cursor));
+    const ended = expect(pending).rejects.toBeInstanceOf(RequestCancelled);
+    await reading;
+    controller.abort(new Error('stopped by the caller'));
+    release();
+    await ended;
+    expect(rigged.events.filter((event) => event.action === 'graph.expand').map((event) => event.result)).toEqual(['failed']);
+  });
+});
+
+/** The audit events of one next page, whichever way it was asked for. */
+describe('the audit of a resumed read', () => {
+  const eventsOf = async (asRunner: boolean): Promise<AuditEvent[]> => {
+    const rigged = rig();
+    const first = await firstExpansion(rigged);
+    rigged.events.length = 0;
+    if (asRunner) await rigged.runnerOf().resume(expandResume(first.cursor));
+    else await rigged.expansions.expand({ traceId: 'trace-1', principal: LOCAL_PRINCIPAL, sourceId: 'demo', mask: false, ...ref, relTypes: ['LINKED'], neighborTypes: ['leaf'], direction: 'out', limit: 2, cursors: { leaf: first.cursor } });
+    return rigged.events;
+  };
+
+  it('is the event the manual route writes for the same page, for an expansion', async () => {
+    const viaRunner = await eventsOf(true);
+    expect(viaRunner.length).toBeGreaterThan(0);
+    expect(viaRunner).toEqual(await eventsOf(false));
+    expect(JSON.stringify(viaRunner)).not.toContain('H-1');
+  });
+
+  it('is the event the manual route writes for the same page, for a search group', async () => {
+    const eventsOfGroup = async (asRunner: boolean): Promise<AuditEvent[]> => {
+      const rigged = rig();
+      const search = await rigged.runnerOf().first({ templateId: 'search', params: searchParams });
+      if (search.status !== 'ok' || search.result.templateId !== 'search') throw new Error('the search was not read');
+      const cursor = search.result.result.exactNextCursor ?? '';
+      rigged.events.length = 0;
+      if (asRunner) await rigged.runnerOf().resume(searchResume('exact', cursor));
+      else await rigged.searching.more({ traceId: 'trace-1', principal: LOCAL_PRINCIPAL, sourceId: 'demo', mask: false, text: TEXT, entityTypes: ['widget'], group: 'exact', cursor });
+      return rigged.events;
+    };
+    const viaRunner = await eventsOfGroup(true);
+    expect(viaRunner.length).toBeGreaterThan(0);
+    expect(viaRunner).toEqual(await eventsOfGroup(false));
+    expect(JSON.stringify(viaRunner)).not.toContain(TEXT);
+  });
+});
+
+describe('a second pack with other names', () => {
+  const people = [
+    { type: 'person', label: 'Person', stable_id: 'personId' },
+    { type: 'crate', label: 'Crate', stable_id: 'crateId' },
+    { type: 'bundle', label: 'Bundle', stable_id: 'bundleId' },
+    { type: 'asset', label: 'Asset', stable_id: 'assetId', search: ['assetId', 'alias'] },
+  ];
+  const owns = [{ type: 'OWNS', from: 'person', to: 'crate', stable_id: 'ownsId', observed_at: 'seenAt' }, { type: 'HOLDS', from: 'person', to: 'bundle' }];
+  const second = parseMapping(fileOf(baseSource({ id: 'demo', entities: people, relationships: owns })), 'neburyx.yaml');
+  const person = plainNode(['Person'], { personId: 'P-1' }, 'e-person');
+  const crate = (index: number) => plainNode(['Crate'], { crateId: `cr${index}` }, `e-cr${index}`);
+  const rows = Array.from({ length: LEAVES }, (_, index) => ({ a: person, m: crate(index), rel: plainRelationship('OWNS', person, crate(index), { ownsId: `o${index}` }, `own-${index}`), phase: 2, ts: null, id: `o${index}`, rtype: 'OWNS', dir: 'out', ntype: 'crate', flag: null, members: null, first: null }));
+  const assets: StoredNode[] = Array.from({ length: MATCHES }, (_, index) => ({ elementId: `4:a:${index}`, label: 'Asset', properties: { assetId: `A-${index}`, alias: TEXT } }));
+  const assetModel = searchModelOf(assets);
+  const pack: Pack = {
+    mapping: second,
+    anchor: person,
+    respond: (call) => {
+      if (call.templateId !== EXPAND_NEIGHBORS_ID) return assetModel(call);
+      const cursor = call.parameters['cursor'];
+      const after = typeof cursor === 'object' && cursor !== null && 'id' in cursor ? String(cursor.id) : undefined;
+      const ordered = [...rows].sort((first, other) => (first.id < other.id ? 1 : -1));
+      return { status: 'rows', rows: ordered.filter((row) => after === undefined || row.id < after).slice(0, call.rowLimit) };
+    },
+  };
+  const params = (extra: Record<string, unknown> = {}) => ({ ref: { entityType: 'person', stableId: 'P-1' }, neighborTypes: ['crate'], relTypes: ['OWNS'], direction: 'out', limit: 2, ...extra });
+
+  it('reads the next page of an expansion, and refuses a cursor that was not issued for it', async () => {
+    const rigged = rig(pack);
+    const run = await rigged.runnerOf().first({ templateId: 'expand', params: params() });
+    if (run.status !== 'ok' || run.result.templateId !== 'expand') throw new Error('the first page was not read');
+    const held = run.result.result;
+    const cursor = held.pages[0]?.nextCursor ?? '';
+    const next = await rigged.runnerOf().resume({ templateId: 'expand', params: params(), resume: { cursor } } as AskResumeInput);
+    if (next.status !== 'ok' || next.result.templateId !== 'expand') throw new Error('the next page was not read');
+    const ids = (nodes: ExpandResponse['nodes']) => nodes.map((node) => node.ref.stableId).filter((id) => id !== 'P-1');
+    expect(ids(next.result.result.nodes)).toHaveLength(2);
+    expect(ids(next.result.result.nodes).filter((id) => ids(held.nodes).includes(id))).toEqual([]);
+    rigged.executor.calls.length = 0;
+    for (const attempt of [`${cursor}x`, 'v1.invented.cursor']) expect(await rigged.runnerOf().resume({ templateId: 'expand', params: params(), resume: { cursor: attempt } } as AskResumeInput)).toMatchObject({ status: 'refused', refusal: { code: 'CURSOR_INVALIDATED' } });
+    expect(await rigged.runnerOf().resume({ templateId: 'expand', params: params({ neighborTypes: ['bundle'], relTypes: undefined }), resume: { cursor } } as AskResumeInput)).toMatchObject({ status: 'refused', refusal: { code: 'CURSOR_INVALIDATED' } });
+    expect(rigged.dataStatements().filter((call) => call.templateId === EXPAND_NEIGHBORS_ID)).toEqual([]);
+  });
+
+  it('reads the next page of a search group, and refuses a forged cursor', async () => {
+    const rigged = rig(pack);
+    const first = await rigged.runnerOf().first({ templateId: 'search', params: { entityTypes: ['asset'], text: TEXT } });
+    if (first.status !== 'ok' || first.result.templateId !== 'search') throw new Error('the search was not read');
+    const cursor = first.result.result.exactNextCursor ?? '';
+    const input = (value: string) => ({ templateId: 'search', params: { entityTypes: ['asset'], text: TEXT }, resume: { group: 'exact', cursor: value } }) as AskResumeInput;
+    const next = await rigged.runnerOf().resume(input(cursor));
+    if (next.status !== 'ok' || next.result.templateId !== 'search-more') throw new Error('the next page was not read');
+    expect(next.result.result.group).toBe('exact');
+    expect(await rigged.runnerOf().resume(input(`${cursor}x`))).toMatchObject({ status: 'refused', refusal: { code: 'CURSOR_INVALIDATED' } });
+  });
+});
+
+describe('a set of services that cannot read the next page of a search group', () => {
+  it('has no resume at all, so the runner never offers one it cannot answer', () => {
+    const unused = { run: () => Promise.reject(new Error('not used')) } as never;
+    const factory = createAskRunnerFactory({ templateRuns: unused, entities: unused, degrees: unused, expansions: unused, derivedNeighbors: unused, edges: unused, searching: { search: () => Promise.reject(new Error('not used')) }, paths: unused, savedRuns: unused, fileQueries: unused, mapping });
+    expect(factory({ principal: LOCAL_PRINCIPAL, traceId: 't' })({ sourceId: 'demo', mask: false }).resume).toBeUndefined();
   });
 });

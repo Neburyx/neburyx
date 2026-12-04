@@ -61,6 +61,8 @@ export function refusalOfError(error: unknown): ExtensionRefusalFields | undefin
  * the gate comes back as a refusal and never with part of a result; a failure that is not one of the gate's is thrown.
  */
 export function createAskRunnerFactory(services: AskRunnerServices): (context: AskRunContext) => (scope: AskRunScope) => AskRunner {
+  // the services of a caller that runs no search may hold no search service at all
+  const more = services.searching?.more;
   return (context) => (scope) => ({
     async run(asked, options): Promise<AskRun> {
       const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(context.signal === undefined ? {} : { signal: context.signal }) };
@@ -73,32 +75,32 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
         return { status: 'refused', refusal };
       }
     },
-    async resume(asked): Promise<AskResumeRun> {
+    // a set of services without the next page of a search group has no resume at all, so the runner never offers one it cannot answer
+    ...(more === undefined ? {} : { resume: async (asked: AskResumeInput): Promise<AskResumeRun> => {
       const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(context.signal === undefined ? {} : { signal: context.signal }) };
       const parsed = askResumeInputSchema.safeParse(asked);
       if (!parsed.success) return { status: 'refused', refusal: invalidRun };
       try {
-        return { status: 'ok', result: await resumeOf(services, base, parsed.data) };
+        return { status: 'ok', result: await resumeOf(services.expansions, more, base, parsed.data) };
       } catch (error) {
         const refusal = refusalOfError(error);
         if (refusal === undefined) throw error;
         return { status: 'refused', refusal };
       }
-    },
+    } }),
   });
 }
 
 /** The next page of one read: the service of the manual route is asked for it with the cursor the core issued, which the gate verifies against the caller, the source, the mask, the operation and the parameters before anything is read. */
-async function resumeOf(services: AskRunnerServices, base: Base, asked: AskResumeInput): Promise<AskResumeResult> {
+async function resumeOf(expansions: AskRunnerServices['expansions'], more: NonNullable<AskRunnerServices['searching']['more']>, base: Base, asked: AskResumeInput): Promise<AskResumeResult> {
   if (asked.templateId === 'expand') {
     const { ref, relTypes, neighborTypes, direction, window, limit } = asked.params;
     const [neighborType] = neighborTypes;
     if (neighborType === undefined) throw new AppError('INVALID_REQUEST');
-    const result = await services.expansions.expand({ ...base, ...ref, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }), cursors: { [neighborType]: asked.resume.cursor } });
+    const result = await expansions.expand({ ...base, ...ref, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }), cursors: { [neighborType]: asked.resume.cursor } });
     return { templateId: 'expand', result };
   }
-  if (services.searching.more === undefined) throw new AppError('INTERNAL_ERROR');
-  const result = await services.searching.more({ ...base, text: asked.params.text, entityTypes: asked.params.entityTypes, group: asked.resume.group, cursor: asked.resume.cursor });
+  const result = await more({ ...base, text: asked.params.text, entityTypes: asked.params.entityTypes, group: asked.resume.group, cursor: asked.resume.cursor });
   return { templateId: 'search-more', result };
 }
 

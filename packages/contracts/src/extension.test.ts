@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES } from './error-table.js';
-import { ExtensionRefusal, parseExtensionRefusal, type ExtensionRequest } from './extension.js';
+import type { AskResumeInput } from './ask.js';
+import { ExtensionRefusal, parseExtensionRefusal, type AskRun, type AskRunner, type ExtensionRequest } from './extension.js';
 
 const fields = { code: 'ACCESS_DENIED', reason: 'ai-off', audited: true } as const;
 
@@ -176,5 +177,32 @@ describe('the refusals of a read of the gate and of a run', () => {
     expect(parseExtensionRefusal(plain)).toEqual({ code: 'ACCESS_DENIED' });
     expect(plain.reason).toBeUndefined();
     expect(plain.audited).toBeUndefined();
+  });
+});
+
+describe('the resume of an Ask runner', () => {
+  const ref = { entityType: 'node_a', stableId: 'a-1' };
+  const search = { entityTypes: ['node_a'], text: 'x' };
+
+  it('is typed for an expansion and a search group only, with the cursor and nothing else', () => {
+    const accepted: AskResumeInput[] = [
+      { templateId: 'expand', params: { ref, neighborTypes: ['node_b'] }, resume: { cursor: 'c' } },
+      { templateId: 'search', params: search, resume: { group: 'exact', cursor: 'c' } },
+    ];
+    expect(accepted).toHaveLength(2);
+    // @ts-expect-error a template that pages nothing has no resume
+    const entity: AskResumeInput = { templateId: 'entity', params: { ref }, resume: { cursor: 'c' } };
+    // @ts-expect-error the resume holds the cursor and no other key
+    const extra: AskResumeInput = { templateId: 'expand', params: { ref, neighborTypes: ['node_b'] }, resume: { cursor: 'c', query: 'x' } };
+    // @ts-expect-error references of the related group are not taken through the runner
+    const refs: AskResumeInput = { templateId: 'search', params: search, resume: { group: 'related', cursor: 'c', exactRefs: [] } };
+    // @ts-expect-error a search group is one of the paged ones
+    const group: AskResumeInput = { templateId: 'search', params: search, resume: { group: 'startsWith', cursor: 'c' } };
+    expect([entity, extra, refs, group]).toHaveLength(4);
+  });
+
+  it('leaves the run of an input with no resume answering an AskRun, and is absent unless the edition provides it', () => {
+    expectTypeOf<ReturnType<AskRunner['run']>>().toEqualTypeOf<Promise<AskRun>>();
+    expectTypeOf<AskRunner['resume']>().toBeNullable();
   });
 });
