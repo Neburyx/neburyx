@@ -24,6 +24,7 @@ sources:
         search: [customerId, fullName]
         pii: [{ property: fullName, class: name }, { property: dateOfBirth, class: date }, { property: phone, class: phone }]
         reference: [authId]
+        screening: { names: [fullName], identifiers: [{ property: phone, kind: phone }] }
         link: "https://records.example.test/customers/{customerId}"
         display: { icon: person, key_properties: [customerId, segment] }
       - type: device

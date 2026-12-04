@@ -14,6 +14,7 @@ import {
   type BuiltInDefinitionModel,
   type DerivedRuleModel,
   type EntityModel,
+  type EntityScreening,
   type IntermediaryModel,
   type MappingModel,
   type PresetModel,
@@ -146,6 +147,7 @@ function buildEntity(raw: RawEntity, path: readonly (string | number)[], report:
     ...(raw.analysis_role === undefined ? {} : { analysisRole: raw.analysis_role }),
     ...(raw.identifier_value_property === undefined ? {} : { identifierValueProperty: raw.identifier_value_property }),
     ...(raw.intermediary === undefined ? {} : { intermediary: intermediaryOf(raw.intermediary) }),
+    ...screeningOf(raw, entityProjection({ stableId: raw.stable_id, titleProperties, search, reference, pii, filterable, display }), path, report),
     ...linkOf(raw, path, report),
     display,
   };
@@ -198,6 +200,25 @@ function checkEntityRoles(raw: RawEntity, built: EntityModel, relationships: rea
     else if (!read.includes(named)) report([...at, key], `names ${named}, which entity type ${raw.type} does not read: add it to the entity type's search, reference, pii or filterable list`);
     seen.set(named, key);
   }
+}
+
+function screeningOf(raw: RawEntity, read: readonly string[], path: readonly (string | number)[], report: Report): { readonly screening?: EntityScreening } {
+  const block = raw.screening;
+  if (block === undefined) return {};
+  const at = [...path, 'screening'];
+  const names = block.names ?? [];
+  const identifiers = block.identifiers ?? [];
+  if (names.length === 0 && identifiers.length === 0) report(at, 'names no property: give names or identifiers');
+  const seen = new Map<string, string>();
+  const check = (property: string, key: string, place: readonly (string | number)[]): void => {
+    const earlier = seen.get(property);
+    if (earlier !== undefined) report(place, `names ${property} more than once (also in ${earlier})`);
+    else if (!read.includes(property)) report(place, `names ${property}, which entity type ${raw.type} does not read: add it to the type's search, reference, pii or filterable list`);
+    seen.set(property, key);
+  };
+  names.forEach((property, index) => check(property, `names[${index}]`, [...at, 'names', index]));
+  identifiers.forEach((entry, index) => check(entry.property, `identifiers[${index}]`, [...at, 'identifiers', index, 'property']));
+  return { screening: { names: [...names], identifiers: identifiers.map((entry) => ({ property: entry.property, kind: entry.kind })) } };
 }
 
 function linkOf(raw: RawEntity, path: readonly (string | number)[], report: Report): { readonly link?: EntityModel['link'] } {

@@ -183,6 +183,7 @@ Everything else about Ask (the provider, the model, the key, the limits, prompt 
 | `analysis_role` | no | `identifier` marks a type whose values are compared across records; `actor` marks a type whose records are the parties of a link |
 | `identifier_value_property` | no | on an `identifier` type: the property that holds the identifier's value; it is one the type already reads |
 | `intermediary` | no | marks a type that stands for a link between two others: `first_leg` and `second_leg` (two different stored relationship types, the first ending at this type and the second starting at it), and optionally `value_property`, `time_property` and `unit` or `unit_property`, all properties the type already reads; a type has one role, so it is not also an `identifier` or an `actor` |
+| `screening` | no | Which properties carry a name and which carry an identifier, for screening against the lists you approved; see [Screening roles](#screening-roles) |
 
 <!-- keys: display -->
 | Key | Required | What it does |
@@ -207,6 +208,44 @@ While masking is on, a query of the [Ask folder](ai-preview.md#the-ask-folder) t
 | `direction` | yes | `out` or `in` |
 | `property` | yes | The node property that holds the count for that pair |
 | `observed_at` | no | A node property that holds when the count was computed |
+
+### Screening roles
+
+An entity type may say which of its properties carry a name and which carry an identifier, so that screening against the lists you approved (see [Watchlists](watchlists.md)) compares those values and nothing else. A mapping without a `screening` block behaves exactly as it did before, and an entity type without one is reported as not screened, never as "no match".
+
+<!-- keys: screening -->
+| Key | Required | What it does |
+|---|---|---|
+| `names` | no | Properties that carry a name |
+| `identifiers` | no | Properties that carry an identifier, each with the kind your lists use for it |
+
+<!-- keys: screening.identifier -->
+| Key | Required | What it does |
+|---|---|---|
+| `property` | yes | The property that carries the identifier |
+| `kind` | yes | The kind of the identifier as your lists name it, such as `phone` (plain text, at most 128 characters) |
+
+The rules, each refused when the mapping loads (and by `neburyx test-source`), with the entity type's place in the file:
+
+- The block names at least one property.
+- A property is one the entity type already reads (its stable ID, title, `search`, `reference`, `pii` or `filterable` properties, or the ones its `display` shows): a role never widens what Neburyx reads.
+- A property is named once in the block.
+
+```yaml
+sources:
+  - id: screening-example
+    uri: "bolt://graph.example.test:7687"
+    database: neo4j
+    auth: { kind: basic, username_env: EXAMPLE_USER, password_env: EXAMPLE_PASSWORD }
+    entities:
+      - type: person
+        label: Person
+        stable_id: personId
+        pii: [{ property: fullName, class: name }, { property: phone, class: phone }]
+        screening: { names: [fullName], identifiers: [{ property: phone, kind: phone }] }
+```
+
+A domain pack ships these as defaults; the mapping file you run is the only source, so copy a pack and change or delete its block in your own file. Nothing restores one you removed.
 
 ### A relationship type
 

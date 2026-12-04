@@ -56,6 +56,7 @@ export interface ExtensionMount {
   readonly typeDescriptions?: ExtensionRequest['typeDescriptions'];
   readonly sensitiveKeys?: ExtensionRequest['sensitiveKeys'];
   readonly sensitivityVersion?: ExtensionRequest['sensitivityVersion'];
+  readonly screeningRoles?: ExtensionRequest['screeningRoles'];
   /** The signal that is aborted when the client gives up the request. */
   readonly signalOf?: (request: FastifyRequest) => AbortSignal;
   /** Aborts the signal of a request, as a client that gives up does; used when a stream outlives its limit. */
@@ -142,6 +143,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(mount.typeDescriptions === undefined ? {} : { typeDescriptions: mount.typeDescriptions }),
               ...(mount.sensitiveKeys === undefined ? {} : { sensitiveKeys: mount.sensitiveKeys }),
               ...(mount.sensitivityVersion === undefined ? {} : { sensitivityVersion: mount.sensitivityVersion }),
+              ...(mount.screeningRoles === undefined ? {} : { screeningRoles: mount.screeningRoles }),
               ...(askRunner === undefined ? {} : { askRunner }),
               ...(readElements === undefined ? {} : { readElements }),
               ...(readSourceElements === undefined ? {} : { readSourceElements }),

@@ -31,6 +31,7 @@ sources:
         title: "{fullName}"
         search: [claimantId, fullName]
         pii: [{ property: fullName, class: name }, { property: dateOfBirth, class: date }]
+        screening: { names: [fullName] }
         display: { icon: person }
       - type: vehicle
         label: Vehicle
@@ -58,6 +59,7 @@ sources:
         description: "A phone number recorded for a person."
         stable_id: number
         analysis_role: identifier
+        screening: { identifiers: [{ property: number, kind: phone }] }
         search: [number]
         pii: [{ property: owner, class: name }]
         display: { icon: telephone }

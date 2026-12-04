@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { MappingError } from './diagnostics.js';
 import { parseMapping } from './load.js';
-import { identifierEntityTypes, valueRelationships } from './roles.js';
+import { identifierEntityTypes, screeningRolesOf, valueRelationships } from './roles.js';
 
 const ANALYSIS = { value_property: 'quantity', time_property: 'seenAt', unit: 'XYZ' };
 
@@ -94,5 +94,53 @@ describe('an inconsistent role is refused with a plain message', () => {
   it('accepts the time property that is the relationship type\'s observed_at', () => {
     const source = parseMapping(fileOf(baseSource({ relationships: [{ type: 'LINKS', from: 'node_a', to: 'node_b', observed_at: 'seenAt', analysis: { time_property: 'seenAt' } }] })), 'neburyx.yaml').sources[0];
     expect(source?.relationships[0]?.analysis).toEqual({ timeProperty: 'seenAt' });
+  });
+});
+
+describe('screening roles in the mapping', () => {
+  const NODE = { type: 'node_a', label: 'NodeA', stable_id: 'id', search: ['nm'], filterable: ['ph', 'ident'] };
+  const entities = (screening: unknown) => [{ ...NODE, ...(screening === undefined ? {} : { screening }) }, { type: 'node_b', label: 'NodeB', stable_id: 'key' }];
+  const loadScreening = (screening: unknown) => parseMapping(fileOf(baseSource({ entities: entities(screening) })), 'neburyx.yaml').sources[0];
+  const screeningMessage = (screening: unknown): string => {
+    try {
+      loadScreening(screening);
+    } catch (error) {
+      expect(error).toBeInstanceOf(MappingError);
+      return error instanceof Error ? error.message : '';
+    }
+    return 'loaded';
+  };
+  const BLOCK = { names: ['nm'], identifiers: [{ property: 'ph', kind: 'tel' }, { property: 'ident', kind: 'serial' }] };
+
+  it('exposes the names and identifiers of a type through one accessor, and nothing for a type without a block', () => {
+    const source = loadScreening(BLOCK);
+    expect([...screeningRolesOf(source).entries()]).toEqual([['node_a', { names: ['nm'], identifiers: [{ property: 'ph', kind: 'tel' }, { property: 'ident', kind: 'serial' }] }]]);
+  });
+
+  it('gives a mapping with no block the model and hash it had, and an empty accessor', () => {
+    const source = loadScreening(undefined);
+    expect(source?.entities[0]).not.toHaveProperty('screening');
+    expect(screeningRolesOf(source).size).toBe(0);
+    expect(screeningRolesOf(undefined).size).toBe(0);
+    expect(source?.configHash).toBe(loadScreening(undefined)?.configHash);
+    expect(loadScreening(BLOCK)?.configHash).not.toBe(source?.configHash);
+  });
+
+  it.each([
+    ['a block with neither names nor identifiers', {}, 'screening', 'names no property'],
+    ['a name the type does not read', { names: ['other'] }, 'screening.names', 'does not read'],
+    ['an identifier the type does not read', { identifiers: [{ property: 'other', kind: 'tel' }] }, 'screening.identifiers', 'does not read'],
+    ['a property named twice among the names', { names: ['nm', 'nm'] }, 'screening.names', 'more than once'],
+    ['one property as a name and as an identifier', { names: ['nm'], identifiers: [{ property: 'nm', kind: 'tel' }] }, 'screening.identifiers', 'more than once'],
+    ['an identifier with no kind', { identifiers: [{ property: 'ph' }] }, 'kind', ''],
+    ['a kind that is not a string', { identifiers: [{ property: 'ph', kind: 5 }] }, 'kind', ''],
+    ['an empty kind', { identifiers: [{ property: 'ph', kind: ' ' }] }, 'kind', ''],
+    ['an unknown key in the block', { names: ['nm'], aliases: ['x'] }, 'aliases', ''],
+    ['an unknown key in an identifier', { identifiers: [{ property: 'ph', kind: 'tel', format: 'x' }] }, 'format', ''],
+  ])('refuses %s, naming the place and holding no value', (_name, screening, place, reason) => {
+    const text = screeningMessage(screening);
+    expect(text).not.toBe('loaded');
+    expect(text).toContain(place);
+    expect(text).toContain(reason);
   });
 });

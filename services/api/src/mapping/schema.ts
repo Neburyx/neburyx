@@ -18,6 +18,9 @@ const description = z.string().min(1).max(300).refine((text) => isWellFormed(tex
 
 const isPlainText = (text: string): boolean => isWellFormed(text) && !/[\u0000-\u001f\u007f-\u009f]/.test(text);
 
+/** The longest `kind` of a screening identifier: the screening library's own limit for a list's identifier kind. */
+const MAX_SCREENING_KIND = 128;
+
 /** How a screen names a property and the unit it is measured in: both are optional, at least one is given (checked when the source is built). */
 const propertyDisplaySchema = z.record(property, z.strictObject({ label: z.string().trim().min(1).max(MAX_PROPERTY_LABEL).refine(isPlainText, { message: 'must be plain text' }).optional(), unit: z.string().trim().min(1).max(MAX_PROPERTY_UNIT).refine(isPlainText, { message: 'must be plain text' }).optional() }));
 
@@ -133,6 +136,12 @@ const intermediarySchema = z.strictObject({
   unit_property: property.optional(),
 });
 
+/** Which properties of an entity type carry a name and which carry an identifier (with the kind the operator's lists use for it), for screening. Checked against the type's projection when the source is built. */
+const screeningSchema = z.strictObject({
+  names: propertyList.optional(),
+  identifiers: z.array(z.strictObject({ property, kind: z.string().trim().min(1).max(MAX_SCREENING_KIND).refine(isPlainText, { message: 'must be plain text' }) })).optional(),
+});
+
 const entitySchema = z.strictObject({
   type: name,
   label: name,
@@ -153,6 +162,7 @@ const entitySchema = z.strictObject({
   analysis_role: z.enum(['identifier', 'actor']).optional(),
   identifier_value_property: property.optional(),
   intermediary: intermediarySchema.optional(),
+  screening: screeningSchema.optional(),
 });
 
 /** The roles a relationship type plays in analysis: which property carries the amount, which carries when, and the unit as fixed text or as a property. Which combinations are consistent is checked when the source is built. */

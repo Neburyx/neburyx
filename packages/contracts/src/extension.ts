@@ -81,6 +81,17 @@ export interface ExtensionRequest {
   readonly sensitiveKeys?: (sourceId: string) => ReadonlyMap<string, readonly string[]>;
   /** A fingerprint of those keys for every type of the source's mapping: it changes when any of them changes. */
   readonly sensitivityVersion?: (sourceId: string) => string;
+  /**
+   * The properties of each entity type of a source that carry a name and those that carry an identifier (with the kind a list uses for it), as the live mapping declares them for screening; a type with no declaration is absent.
+   * Keys and kinds only, never a value. Absent, nothing can be screened.
+   */
+  readonly screeningRoles?: (sourceId: string) => ReadonlyMap<string, ScreeningRoles>;
+}
+
+/** What the mapping says an entity type carries for screening: the property keys of its names and the property keys of its identifiers, each with its kind. */
+export interface ScreeningRoles {
+  readonly names: readonly string[];
+  readonly identifiers: readonly { readonly property: string; readonly kind: string }[];
 }
 
 /** The key under which `sensitiveKeys` names the title of an entity type that is built from a personal property. */

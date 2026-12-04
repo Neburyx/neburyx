@@ -50,6 +50,8 @@ const TABLES: readonly (readonly [string, z.ZodType])[] = [
   ['entity', ENTITY],
   ['display', child(ENTITY, 'display')],
   ['degree', child(ENTITY, 'degree')],
+  ['screening', child(ENTITY, 'screening')],
+  ['screening.identifier', child(child(ENTITY, 'screening'), 'identifiers')],
   ['relationship', RELATIONSHIP],
   ['analysis', child(RELATIONSHIP, 'analysis')],
   ['derived', child(SOURCE, 'derived')],

@@ -9,7 +9,7 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { parseMapping } from './mapping/load.js';
 import { entityProjection } from './mapping/projection.js';
-import { identifierEntityTypes, valueRelationships } from './mapping/roles.js';
+import { identifierEntityTypes, screeningRolesOf, valueRelationships } from './mapping/roles.js';
 import type { SourceModel } from './mapping/model.js';
 import { mappingFileSchema, type RawMappingFile, type RawSource } from './mapping/schema.js';
 import { start, type StartIo } from './start.js';
@@ -515,6 +515,24 @@ describe('the roles for analysis of a pack', () => {
     const model = loaded(file);
     expect(identifierEntityTypes(model)).toEqual([]);
     expect(valueRelationships(model)).toEqual([]);
+  });
+});
+
+describe('the screening roles of a pack', () => {
+  it.each(packs)('%s declares screening roles that its types read', (pack) => {
+    const roles = screeningRolesOf(modelOf(pack));
+    expect(roles.size).toBeGreaterThan(0);
+    for (const [type, block] of roles) {
+      const entity = modelOf(pack).entities.find((candidate) => candidate.type === type);
+      const read = entity === undefined ? [] : entityProjection(entity);
+      for (const property of [...block.names, ...block.identifiers.map((identifier) => identifier.property)]) expect(read).toContain(property);
+    }
+  });
+
+  it.each(packs)("%s: an operator's copy with the blocks removed has none, and nothing restores them", (pack) => {
+    const file = rawOf(pack);
+    for (const entity of sourceOf(file).entities) delete entity.screening;
+    expect(screeningRolesOf(onlySource(parseMapping(asText(file), MAPPING_FILE).sources)).size).toBe(0);
   });
 });
 

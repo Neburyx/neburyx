@@ -16,6 +16,8 @@ Each preset gives its parameters a label ("Starting claimant").
 
 **Roles for analysis.** `address` and `phone` carry `analysis_role: identifier`: the values of these types are compared across claimants. The pack holds no amount on a relationship type, so it declares no `analysis` block; an operator whose relationships carry an amount adds one in their own mapping (see [the mapping guide](../../docs/mapping-guide.md)).
 
+**Screening roles.** `claimant` carries a `screening` block: its `fullName` is a name. `phone` carries one: its `number` is an identifier of kind `phone`, the properties screening compares against the operator's lists (see [Screening roles](../../docs/mapping-guide.md#screening-roles)). An operator copies the pack and changes the kind to the one their lists use.
+
 **Demo data.** `demo.yaml` describes the synthetic demo graph of this pack, built by `tools/demo-graph`: rings of claimants that share a phone or an address, a phone on the stop list, duplicated addresses (the same street and city under different IDs) and some missing timestamps. The graph has no supernode: no record has more than 100 neighbors. The dates of the data are relative to the day the graph is built (the definition states the `reference_date` its ranges were written for; `--build-date` sets the day, and the default is today in UTC). The answers about the last 7, 30 and 90 days hold for a few days after a start; a restart builds the graph again for the new day, which moves the window.
 
 To adapt the pack to your own graph, follow [Start from a pack](../README.md#start-from-a-pack).

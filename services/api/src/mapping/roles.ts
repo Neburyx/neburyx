@@ -1,5 +1,5 @@
 import type { PiiClass } from '@neburyx/contracts';
-import type { EntityModel, IntermediaryModel, RelationshipModel, SourceModel } from './model.js';
+import type { EntityModel, EntityScreening, IntermediaryModel, RelationshipModel, SourceModel } from './model.js';
 
 /** The entity types the mapping declares as identifiers; empty when it declares none, never a default. */
 export const identifierEntityTypes = (source: Pick<SourceModel, 'entities'>): readonly EntityModel[] => source.entities.filter((entity) => entity.analysisRole === 'identifier');
@@ -33,3 +33,7 @@ export const identifierValueRoles = (source: Pick<SourceModel, 'entities'>): rea
     const piiClass = entity.piiClasses?.[property];
     return [{ entityType: entity.type, property, ...(piiClass === undefined ? {} : { piiClass }) }];
   });
+
+/** The properties each entity type carries a name or an identifier in, for screening, keyed by entity type; a type with no `screening` block is absent, and a source with none gives an empty map, never a default or a guess. */
+export const screeningRolesOf = (source: Pick<SourceModel, 'entities'> | undefined): ReadonlyMap<string, EntityScreening> =>
+  new Map((source?.entities ?? []).flatMap((entity): [string, EntityScreening][] => (entity.screening === undefined ? [] : [[entity.type, entity.screening]])));

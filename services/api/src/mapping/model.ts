@@ -1,4 +1,4 @@
-import type { AiSettings, FilterKind, IconKey, PatternDefinition, PiiClass, PresetTemplate, StyleOperator, StyleTone, StyleValue } from '@neburyx/contracts';
+import type { AiSettings, FilterKind, IconKey, PatternDefinition, PiiClass, PresetTemplate, ScreeningRoles, StyleOperator, StyleTone, StyleValue } from '@neburyx/contracts';
 import { buildLinkAddress } from './link-address.js';
 
 /** The most properties a source may list under `search` in all its entity types: each is a branch of the one search read. */
@@ -86,6 +86,8 @@ export interface EntityModel {
   readonly identifierValueProperty?: string;
   /** Present only when the mapping declares this type as a link between two others. */
   readonly intermediary?: IntermediaryModel;
+  /** Present only when the mapping declares it: the properties that carry a name and those that carry an identifier, for screening. */
+  readonly screening?: EntityScreening;
   readonly link?: LinkTemplate;
   readonly display: {
     readonly name?: string;
@@ -105,6 +107,8 @@ export function entityLinkFor(entity: Pick<EntityModel, 'link' | 'pii' | 'stable
 
 /** True when the stable ID property is also a `pii` property: the reference of such a node is a keyed token, never the value. Derived, so it is not part of the model and the configuration hash. */
 export const isKeyed = (entity: Pick<EntityModel, 'pii' | 'stableId'>): boolean => entity.pii.includes(entity.stableId);
+
+export type EntityScreening = ScreeningRoles;
 
 export type AnalysisUnit = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'property'; readonly property: string };
 
