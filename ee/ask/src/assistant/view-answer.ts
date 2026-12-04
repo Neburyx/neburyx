@@ -16,7 +16,7 @@ import { selectedSectionOf } from './selected-section.js';
 import type { SummaryAttachment } from './summary-attachment.js';
 import { auditInvestigationOf } from '../case-summary/summarizer.js';
 import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
-import { noteCheckRefused, noteModelAnswer, notePropertyValuesSent, noteTurn, stampProvenance, startModelCall } from './turn-audit.js';
+import { noteCheckRefused, type CheckRefusedReason, noteModelAnswer, notePropertyValuesSent, noteTurn, stampProvenance, startModelCall } from './turn-audit.js';
 import { provenanceOf } from './sensitive-items.js';
 import type { ViewInstructions } from './view-instructions.js';
 
@@ -111,9 +111,9 @@ type ViewResult =
 export type ViewOutcome = ViewResult & { readonly calls: number; readonly read: number; readonly readStarted: boolean; readonly summary?: { readonly kept: number; readonly dropped: number } };
 
 /** Runs one judging and notes, once, when its check could not run: the cause goes to the operator's log with the turn, and never any text. */
-const withRefusalNoted = async <T extends object>(run: () => Promise<T>): Promise<T> => {
+const withRefusalNoted = async <T extends object>(run: () => Promise<T | { readonly refused: CheckRefusedReason }>): Promise<T | { readonly refused: CheckRefusedReason }> => {
   const judged = await run();
-  if ('refused' in judged) noteCheckRefused(judged.refused as 'worker-failed' | 'timeout' | 'cancelled', 'view');
+  if ('refused' in judged) noteCheckRefused(judged.refused, 'view');
   return judged;
 };
 

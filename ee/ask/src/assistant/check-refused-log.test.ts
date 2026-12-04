@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { VIEW_BODY, V, answerOf, ok, rig } from '../testing/assistant-rig.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
+import { noteCheckRefused, withTurnAudit } from './turn-audit.js';
 
 afterAll(removeAskFolders);
 
@@ -50,9 +51,32 @@ describe('the log line of an assistant check that could not run', () => {
   });
 
   it('is not written when the checks judged, on either route', async () => {
+    const answer = { name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: SENTENCE, cites: ['n1'] }] }] } };
+    const viewLogs: { fields: Record<string, unknown>; message: string }[] = [];
+    const onView = await rig({ reply: ok('{"route":"view"}'), view: ok(JSON.stringify({ sentences: [{ text: SENTENCE, cites: ['n1'] }] })), logs: viewLogs });
+    await answerOf(onView.route.handler(onView.request(VIEW_BODY)));
+    const toolLogs: { fields: Record<string, unknown>; message: string }[] = [];
+    const model = fakeModel().respondWithTools([{ name: 'view', args: {} }]).respondWithTools([answer]).respond(new AIMessage('Done.'));
+    const onTool = await rig({ reply: ok('{"route":"view"}'), agent: { model, maxCalls: 8 }, logs: toolLogs });
+    await answerOf(onTool.route.handler(onTool.request(VIEW_BODY)));
+    expect([...viewLogs, ...toolLogs].filter((line) => line.fields['event'] === 'assistant.check_refused')).toHaveLength(0);
+  });
+
+  it('leaves the turn id out when the turn has no thread', async () => {
     const logs: { fields: Record<string, unknown>; message: string }[] = [];
-    const t = await rig({ reply: ok('{"route":"view"}'), view: ok(JSON.stringify({ sentences: [{ text: SENTENCE, cites: ['n1'] }] })), logs });
-    await answerOf(t.route.handler(t.request(VIEW_BODY)));
-    expect(logs.filter((line) => line.fields['event'] === 'assistant.check_refused')).toHaveLength(0);
+    const t = await rig({ reply: ok('{"route":"view"}'), view: ok(JSON.stringify({ sentences: [{ text: SENTENCE, cites: ['n1'] }] })), checks: refusing('worker-failed'), logs });
+    await answerOf(t.route.handler(t.request(VIEW_BODY))).catch(() => undefined);
+    expect(logs.filter((line) => line.fields['event'] === 'assistant.check_refused').map((line) => line.fields)).toEqual([{ event: 'assistant.check_refused', reason: 'worker-failed', route: 'view' }]);
+  });
+
+  it('is written once a turn, however many checks of the turn are refused', async () => {
+    const logs: { fields: Record<string, unknown>; message: string }[] = [];
+    const handler = withTurnAudit({ logger: () => ({ warn: (fields: Record<string, unknown>, message: string) => void logs.push({ fields, message }) }), audit: () => undefined } as never, () => {
+      noteCheckRefused('cancelled', 'tool');
+      noteCheckRefused('cancelled', 'tool');
+      return Promise.resolve({ status: 'not-answered', route: 'view', sentence: 'placeholder' } as never);
+    });
+    await handler({ traceId: 't', principalId: PERSON, principalRole: 'investigator', signal: new AbortController().signal } as never);
+    expect(logs.filter((line) => line.fields['event'] === 'assistant.check_refused')).toHaveLength(1);
   });
 });

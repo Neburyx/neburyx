@@ -35,6 +35,8 @@ interface TurnNotes {
   readonly openThread: (started: { readonly investigationId: string; readonly turnId?: string }) => Promise<TurnThread | undefined>;
   /** The operator's logger, for the lines a turn writes while it runs. */
   readonly logger: () => ExtensionLogger | undefined;
+  /** Whether the line of a check that could not run was written: one line a turn, however many checks were refused. */
+  checkRefusedNoted?: boolean;
   run?: TurnRun;
   thread?: TurnThread;
   questionHash?: string;
@@ -166,10 +168,14 @@ export const notePropertyValuesSent = (carries: boolean): void => note((notes) =
 
 /**
  * One warn line for a check of a reply that could not run: its cause, the turn and the route that made the check, and no word of the question or the answer. The line is the operator's; a logger that fails changes nothing.
- * Same shape and cause names as the case summary's `summary.check_refused`.
+ * Same shape and cause names as the case summary's `summary.check_refused`. The turn's id is left out when the turn has no thread. At most one line a turn: a second refused check of the same turn (two answers in one reply of the model, once the turn was stopped) writes none.
  */
-export const noteCheckRefused = (reason: 'worker-failed' | 'timeout' | 'cancelled', route: 'view' | 'tool'): void =>
+export type CheckRefusedReason = 'worker-failed' | 'timeout' | 'cancelled';
+
+export const noteCheckRefused = (reason: CheckRefusedReason, route: 'view' | 'tool'): void =>
   note((notes) => {
+    if (notes.checkRefusedNoted === true) return;
+    notes.checkRefusedNoted = true;
     try {
       notes.logger()?.warn({ event: 'assistant.check_refused', reason, route, ...(notes.thread === undefined ? {} : { turnId: notes.thread.turnId }) }, 'a check of an assistant reply could not run');
     } catch {
