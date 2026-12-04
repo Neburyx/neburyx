@@ -85,7 +85,7 @@ describe('a reference whose stable ID is over the value bound', () => {
     for (const payload of [{ sourceId: 'demo', ref: { entityType: 'widget', stableId: id } }, { sourceId: 'demo', value: { entityType: 'widget', value: id } }]) {
       const response = await app.inject({ method: 'POST', url: '/v1/entities/lookup', payload });
       expect(response.statusCode).toBe(400);
-      expect(response.json().error.code).toBe('INVALID_REQUEST');
+      expect(response.json().error).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'stable-id-over-bound' } });
     }
     expect(reads()).toEqual([]);
     await app.close();
@@ -143,7 +143,7 @@ describe('the gate, for a read that names references in a list', () => {
     ['relationships', { templateId: 'edge-load-many', params: { type: 'MADE_FROM', from: 'widget', to: 'gadget', refs: [{ stableId: AT }, { stableId: OVER }] }, limit: 2 }],
   ])('refuses a list of %s that holds one over the bound, before anything is read', async (_name, request) => {
     const { app, gate, reads } = await started();
-    await expect(gate.run(gateRequest({ sourceId: 'demo', ...request }))).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    await expect(gate.run(gateRequest({ sourceId: 'demo', ...request }))).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'stable-id-over-bound' } });
     expect(reads()).toEqual([]);
     await app.close();
   });

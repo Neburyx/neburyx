@@ -453,7 +453,7 @@ The identifier rule applies to the types whose references are not keyed, since a
 - A pattern hop or a path step whose stable ID is over the bound is shown without it, and the path is kept.
 - An evidence reference over the bound is shown as unreadable.
 - A time over the bound is left out.
-- A request that names, as a reference, a stable ID over the bound (of an entity type that is not keyed, or of a relationship) is refused with `INVALID_REQUEST` before anything is read, as a reference too long for the product is; a read of saved references lists it as missing and reads the others.
+- A request that names, as a reference, a stable ID over the bound (of an entity type that is not keyed, or of a relationship) is refused with `INVALID_REQUEST` and the detail `reason: stable-id-over-bound` before anything is read, as a reference too long for the product is; a read of saved references lists it as missing and reads the others.
 - None of these is counted as a cut value.
 
 When a cursor is withheld, the read still says that there is more. A pattern run shows the `readBounded` notice. An expansion's page carries `nextPageWithheld`, and its count is the one read for the count, or unknown. A search cursor holds no value of the source, so it is never withheld.
