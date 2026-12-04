@@ -65,10 +65,10 @@ describe('the reading of a router reply', () => {
     }
   });
 
-  it('reads the 13 prose first replies of the committed Sonnet recording as the route each ends with', () => {
+  it('reads the 21 prose first replies of the committed Sonnet recording as the route each ends with', () => {
     const recording = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../tools/ask-eval/data/assistant/claude-sonnet-5-5/replay.json', import.meta.url)), 'utf8')) as { readonly answers: Record<string, { readonly reply?: string }> };
     const prose = Object.entries(recording.answers).flatMap(([asked, { reply }]) => (asked.includes('Your last reply was not a route') || reply === undefined || reply.startsWith('{') ? [] : [reply]));
-    expect(prose).toHaveLength(13);
+    expect(prose).toHaveLength(21);
     for (const reply of prose) {
       const last = reply.slice(reply.lastIndexOf('\n') + 1);
       expect(readRouterReply(reply)).toMatchObject({ ok: true, reply: JSON.parse(last) as object, kept: last });
