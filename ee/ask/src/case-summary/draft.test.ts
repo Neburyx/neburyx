@@ -127,10 +127,10 @@ describe('the drafting loop', () => {
     expect(requests).toHaveLength(1);
   });
 
-  it('drafts the summary when the audit event of a call cannot be written', async () => {
+  it('refuses with the AuditUnavailableError and drafts nothing when the audit event of a call cannot be written', async () => {
     const provider: ModelProvider = { complete: async (request) => ({ ...ok(GOOD), prompt: promptRecordOf(request) }) };
     const call = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => Promise.reject(new Error('down')) } });
-    expect(await run(call)).toMatchObject({ status: 'drafted' });
+    await expect(run(call)).rejects.toBeInstanceOf(AuditUnavailableError);
   });
 
   it('records one event per call and none holds the instructions, the text sent or a reply', async () => {

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { AuditResult, AuditSink, CaseSummarizer, CaseSummaryAuditDetail, CaseSummaryInput, CaseSummaryOutcome, SummarySentence } from '@neburyx/contracts';
 import { createCheckRunner, type CheckRunner, type Judged, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { AuditUnavailableError, type AuditedModelCall } from '@neburyx/ee-ai-runtime';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { canonicalText } from '../questions/canonical.js';
 import { citationsOf, retrievalLine, summaryLine } from './coverage.js';
 import { checkedTextOf, judgeCheck, plainSentences } from './judge.js';
@@ -238,7 +239,7 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
         );
         return record({ status: drafted.removed === 0 ? 'ok' : 'partial', sentences: drafted.sentences.map((sentence, index) => storableMarkOf(sentence, templates[index])), citations: citationsOf(drafted.sentences, prepared.assembled), coverage, removedCount: drafted.removed, sent: prepared.assembled.text, model: settings.model, calls: drafted.calls, summaryToken }, checked);
       } catch (error) {
-        if (error instanceof AuditUnavailableError) {
+        if (isAuditUnavailableError(error)) {
           // the click ends as unavailable: the run row says how far it got, if it can
           await finalize(callsMade, 'auditFailed').catch(() => undefined);
           throw error;

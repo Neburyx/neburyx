@@ -1,5 +1,6 @@
 import { ASK_QUESTION_MAX_CODE_POINTS, ASK_SAVED_PATTERN_INTENT, ASK_SAVED_PATTERN_NOTE, readClassification, type AskClassification, type AskClassifier, type AskFolder } from '@neburyx/contracts';
-import { AuditUnavailableError, type AuditedModelCall } from '@neburyx/ee-ai-runtime';
+import type { AuditedModelCall } from '@neburyx/ee-ai-runtime';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 
 export const CLASSIFY_PROMPT_ID = 'ask.classify';
 export const CLASSIFY_PROMPT_VERSION = 1;
@@ -37,7 +38,7 @@ export function createAskClassifier(options: ClassifierOptions): AskClassifier {
         );
       } catch (error) {
         // the call has written its failed event; only a failure to write it is not an answer
-        if (error instanceof AuditUnavailableError) throw error;
+        if (isAuditUnavailableError(error)) throw error;
         return { ok: false, cause: 'model-failed' };
       }
       if (answer.status === 'refused') return { ok: false, cause: 'model-declined' };

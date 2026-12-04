@@ -97,7 +97,7 @@ describe('one product event for each call, with the values the contract holds', 
 });
 
 describe('the answer callback and the sink', () => {
-  it('calls the callback with the answer in the product shape before the event is handed to the sink, and holds the answer until the sink settles', async () => {
+  it('calls the callback with the answer in the product shape only after the sink has settled, and holds the answer until then', async () => {
     stub.reply = json(200, message());
     const order: string[] = [];
     let release: () => void = () => undefined;
@@ -113,19 +113,21 @@ describe('the answer callback and the sink', () => {
     let seen: ModelAnswer | undefined;
     const pending = modern.call(REQUEST, { ...CONTEXT, onProviderAnswer: (answer) => (order.push('callback'), (seen = answer)) }, new AbortController().signal).then((answer) => (order.push('returned'), answer));
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(order).toEqual(['callback', 'sink']);
+    expect(order).toEqual(['sink']);
     release();
     await pending;
-    expect(order).toEqual(['callback', 'sink', 'sink settled', 'returned']);
+    expect(order).toEqual(['sink', 'sink settled', 'callback', 'returned']);
     expect(seen).toMatchObject({ status: 'ok', usage: { kind: 'known' } });
     expect(JSON.stringify(seen)).not.toContain('"state"');
   });
 
-  it('returns the answer when the sink rejects', async () => {
+  it('throws the product AuditUnavailableError, and never calls the callback, when the sink rejects', async () => {
     stub.reply = json(200, message());
     const { sink } = memory(() => Promise.reject(new Error('the store is down')));
     const { modern } = pair(settings(), { sink });
-    expect(await modern.call(REQUEST, CONTEXT, new AbortController().signal)).toMatchObject({ status: 'ok' });
+    const seen: ModelAnswer[] = [];
+    await expect(modern.call(REQUEST, { ...CONTEXT, onProviderAnswer: (answer) => seen.push(answer) }, new AbortController().signal)).rejects.toBeInstanceOf(AuditUnavailableError);
+    expect(seen).toEqual([]);
   });
 });
 

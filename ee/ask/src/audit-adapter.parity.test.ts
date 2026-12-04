@@ -124,10 +124,13 @@ describe('a model call recorded through the library wrapper and the adapter', ()
 });
 
 describe('a call whose event cannot be written', () => {
-  it('returns the answer when the real audit sink rejects the write, and the failure is the sink\'s code', async () => {
+  it('refuses the call, and returns no answer, when the real audit sink rejects the write', async () => {
     const { outcome, inserts } = await throughLibrary(SCENARIOS[0], { failure: new Error('connection reset DRIVER-MARKER') });
     expect(inserts).toEqual([]);
-    expect(outcome).toMatchObject({ answer: { status: 'ok' } });
+    expect(outcome).toHaveProperty('error');
+    expect(outcome).not.toHaveProperty('answer');
+    expect(outcome).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(JSON.stringify(outcome)).not.toContain('DRIVER-MARKER');
   });
 
   it('shows the code AUDIT_WRITE_FAILED and no driver text when the real sink is called through the adapter directly', async () => {

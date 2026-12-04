@@ -33,7 +33,7 @@ import {
 } from '@neburyx/contracts';
 import { gateClientOf, type GateClient } from '@neburyx/ee-ai-runtime';
 import { createHash, randomUUID } from 'node:crypto';
-import { AuditUnavailableError } from '@neburyx/ee-ai-runtime';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { buildPatternCatalog, type BuiltPatternCatalog } from '../patterns/index.js';
 import { summarizeRun } from './run-summary.js';
 import { currentRunId, isReplaying, noteRun } from '../assistant/turn-audit.js';
@@ -377,7 +377,7 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
         classified = await classifier.classify({ sourceId: body.sourceId, question: body.question, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, request.signal);
       } catch (error) {
         // the model returned a prompt other than the one sent, so nothing of the call is kept: the one case in which a classification is withheld
-        if (error instanceof AuditUnavailableError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+        if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
         throw error;
       }
       if (!classified.ok) {

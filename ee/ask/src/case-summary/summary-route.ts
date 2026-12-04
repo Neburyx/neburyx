@@ -1,5 +1,6 @@
 import { ExtensionRefusal, summaryRequestSchema, summaryResponseSchema, type CaseSummaryAuditDetail, type ExtensionRequest, type ExtensionRoute, type SummaryRequest, type SummaryResponse } from '@neburyx/contracts';
-import { AuditUnavailableError, gateClientOf } from '@neburyx/ee-ai-runtime';
+import { gateClientOf } from '@neburyx/ee-ai-runtime';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { SUMMARY_CLOSING_ACTION, SummaryHandled, auditInvestigationOf, elementCountOf, elementsHashOf } from './summarizer.js';
 
 const SUMMARY_URL = '/v1/summary';
@@ -14,7 +15,7 @@ async function closeEarly(request: ExtensionRequest, role: 'administrator' | 'in
       await summarizer.recordEarlyEnd({ actorId: request.principalId, actorRole: role, traceId: request.traceId, request: body, outcome });
     } catch (error) {
       // only a summarizer with no store or no sink to record to says so: a record that cannot be written is queued, counted and logged, and never reaches here
-      if (error instanceof AuditUnavailableError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+      if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
       throw error;
     }
     return;
@@ -77,7 +78,7 @@ export function createSummaryRoute(): ExtensionRoute {
       try {
         return await caseSummarizer.summarize({ actorId: request.principalId, actorRole: role, traceId: request.traceId, policyVersion: request.policyVersion?.(body.sourceId) ?? 'none', request: body, reading }, request.signal);
       } catch (error) {
-        if (error instanceof AuditUnavailableError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+        if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
         if (error instanceof SummaryHandled) throw error.handled;
         await closeEarly(request, role, body, request.signal.aborted ? 'cancelled' : 'error');
         throw error;

@@ -276,24 +276,28 @@ describe('a prompt id the audit cannot hold', () => {
 describe('a call whose audit cannot be written', () => {
   const SINK_FAILURE = new Error('the sink broke: SINK-TEXT-MARKER');
 
-  it('returns the answer of the provider, and the event is still handed to the sink', async () => {
+  it('refuses with the product AuditUnavailableError and returns no answer, though the event was handed to the sink', async () => {
     const { audited } = rig(undefined, { failure: SINK_FAILURE });
-    const answer = await audited.call(REQUEST, CONTEXT, SIGNAL).catch((error: unknown) => error);
-    expect(answer).toMatchObject({ status: 'ok' });
-    expect(JSON.stringify(answer)).toContain('ANSWER-MARKER');
+    const refusal = await audited.call(REQUEST, CONTEXT, SIGNAL).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(AuditUnavailableError);
+    expect(JSON.stringify(refusal)).not.toContain('ANSWER-MARKER');
+    expect(String(refusal)).not.toContain('SINK-TEXT-MARKER');
   });
 
-  it.each<[string, FixtureReply, string]>([
-    ['a refusal', { kind: 'refused' }, 'refused'],
-    ['a failure', { kind: 'failed', code: 'timeout' }, 'failed'],
-  ])('returns the answer for %s as well', async (_name, reply, status) => {
+  it.each<[string, FixtureReply]>([
+    ['a refusal', { kind: 'refused' }],
+    ['a failure', { kind: 'failed', code: 'timeout' }],
+  ])('refuses with the product AuditUnavailableError for %s as well', async (_name, reply) => {
     const { audited } = rig(reply, { failure: SINK_FAILURE });
-    await expect(audited.call(REQUEST, CONTEXT, SIGNAL)).resolves.toMatchObject({ status });
+    await expect(audited.call(REQUEST, CONTEXT, SIGNAL)).rejects.toBeInstanceOf(AuditUnavailableError);
   });
 
-  it('rethrows the failure of the provider as it was when the failed event cannot be written either', async () => {
+  it('refuses with the product AuditUnavailableError when the provider throws and the failed event cannot be written either', async () => {
     const { audited } = rig(undefined, { failure: SINK_FAILURE, provider: { complete: () => Promise.reject(new Error('broke')) } });
-    await expect(audited.call(REQUEST, CONTEXT, SIGNAL)).rejects.toThrow('broke');
+    const refusal = await audited.call(REQUEST, CONTEXT, SIGNAL).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(AuditUnavailableError);
+    expect(refusal).toHaveProperty('cause');
+    expect(JSON.stringify(refusal)).not.toContain('broke');
   });
 
   it('does not return an answer before a sink that has not settled does', async () => {

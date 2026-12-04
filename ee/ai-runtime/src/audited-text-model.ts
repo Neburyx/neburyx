@@ -52,7 +52,7 @@ export function createAuditedTextModel(options: AuditedTextModelOptions): Audite
       );
       return productAnswerOf(answer);
     } catch (error) {
-      if (isAuditUnavailable(error) && !(error instanceof AuditUnavailableError)) throw new AuditUnavailableError();
+      if (isAuditUnavailable(error) && !(error instanceof AuditUnavailableError)) throw new AuditUnavailableError({ cause: error });
       throw error;
     }
   }

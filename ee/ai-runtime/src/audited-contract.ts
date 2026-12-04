@@ -24,8 +24,8 @@ export interface AuditedCallContext {
 export class AuditUnavailableError extends Error {
   readonly code: Extract<ErrorCode, 'AUDIT_UNAVAILABLE'> = 'AUDIT_UNAVAILABLE';
 
-  constructor() {
-    super(ERROR_TABLE.AUDIT_UNAVAILABLE.message);
+  constructor(options?: { readonly cause?: unknown }) {
+    super(ERROR_TABLE.AUDIT_UNAVAILABLE.message, options);
   }
 }
 

@@ -408,14 +408,14 @@ describe('the record of a click', () => {
     expect(await summarizer.summarize(input(), new AbortController().signal)).toMatchObject({ status: 'ok' });
     expect(requests).toHaveLength(1);
   });
-  it('keeps the reply text and the real status of a call whose audit event could not be written, and answers the click', async () => {
+  it('refuses the click with the AuditUnavailableError when the audit event of a call could not be written, and keeps no reply text in the run record', async () => {
     const store = createMemorySummaryRunStore();
     const provider: ModelProvider = { complete: async (request) => ({ status: 'ok', text: GOOD, usage: { kind: 'known', inputTokens: 7, outputTokens: 2 }, model: 'm', prompt: promptRecordOf(request) }) };
     const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async () => Promise.reject(new Error('down')) } });
     const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async () => undefined }), tokenKeys: () => KEYS, runs: () => store, availability: () => ({ available: true }) });
-    expect(await summarizer.summarize(input(), new AbortController().signal)).toMatchObject({ status: 'ok' });
-    expect(store.runs[0]?.callEnds[0]).toMatchObject({ number: 1, status: 'answered', replyText: GOOD, tokensIn: 7, tokensOut: 2 });
-    expect(store.runs[0]?.outcome).toBe('ok');
+    await expect(summarizer.summarize(input(), new AbortController().signal)).rejects.toBeInstanceOf(AuditUnavailableError);
+    expect(JSON.stringify(store.runs)).not.toContain('A fixed sentence');
+    expect(store.runs[0]?.outcome).toBe('auditFailed');
   });
   it('keeps the failure of the provider as the failure of the click when the end of the call cannot be written, or the client gave up', async () => {
     for (const cancel of [false, true]) {

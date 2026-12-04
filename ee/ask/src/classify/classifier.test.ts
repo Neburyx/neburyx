@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ASK_SAVED_PATTERN_NOTE, type AskClassifyInput, type AskFolder, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { createAuditedModelCall } from '@neburyx/ee-ai-runtime';
+import { AuditUnavailableError, createAuditedModelCall } from '@neburyx/ee-ai-runtime';
 import type { ModelProvider } from '@neburyx/ee-ai-runtime';
 import { createFixtureProvider, replyKey, type FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { CLASSIFY_AUDIT_ACTION, CLASSIFY_PROMPT_ID, CLASSIFY_PROMPT_VERSION, createAskClassifier } from './classifier.js';
@@ -101,9 +101,9 @@ describe('the classifier of Ask', () => {
     expect(await classifier.classify(input({ question: '😀'.repeat(1000) }), SIGNAL)).toEqual({ ok: false, cause: 'no-intent' });
   });
 
-  it('keeps the classification when the audit event cannot be written', async () => {
+  it('refuses with the AuditUnavailableError and returns no classification when the audit event cannot be written', async () => {
     const { classifier } = rig(ok('{"intent":"byId","entities":{"id":"A-1"}}'), { failure: new Error('sink down') });
-    expect(await classifier.classify(input(), SIGNAL)).toEqual({ ok: true, intent: 'byId', entities: { id: 'A-1' } });
+    await expect(classifier.classify(input(), SIGNAL)).rejects.toBeInstanceOf(AuditUnavailableError);
   });
 
   it('passes the abort signal to the provider, and a provider that fails on the abort is a model-failed with its event', async () => {
