@@ -7,10 +7,10 @@ The web app bundles the material below, and the server carries the libraries bel
 The Neburyx Kit libraries are vendored as tarballs in `vendor/neburyx-kit/` (see `docs/kit-artifacts.md`) and are licensed under the Apache-2.0 licence, which the `LICENSE` file of each tarball gives. The `NOTICE` file of each tarball is the attribution of the libraries: "This product includes software developed by the Neburyx Kit authors."
 
 - `@neburyx-kit/contracts` 0.1.0, Apache-2.0
-- `@neburyx-kit/llm-runtime` 0.1.0, Apache-2.0
-- `@neburyx-kit/llm-providers` 0.1.1, Apache-2.0
+- `@neburyx-kit/llm-runtime` 0.2.0, Apache-2.0
+- `@neburyx-kit/llm-providers` 0.2.0, Apache-2.0
 - `@neburyx-kit/grounded-answers` 0.2.0, Apache-2.0
-- `@neburyx-kit/agent-kit` 0.1.0, Apache-2.0
+- `@neburyx-kit/agent-kit` 0.2.0, Apache-2.0
 - `@neburyx-kit/evals` 0.1.0, Apache-2.0
 - `@neburyx-kit/graph-analysis` 0.1.0, Apache-2.0 (a dependency of `@neburyx-kit/agent-kit`)
 - `@neburyx-kit/screening` 0.1.0, Apache-2.0 (a dependency of `@neburyx-kit/agent-kit`)
