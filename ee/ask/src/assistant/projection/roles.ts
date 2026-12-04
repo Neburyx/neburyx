@@ -7,7 +7,7 @@ export interface IdentifierRole {
   readonly valueClass?: string;
 }
 
-type UnitRole = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'property'; readonly property: string };
+export type UnitRole = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'property'; readonly property: string };
 
 export interface ValueRelationshipRole {
   readonly type: string;
@@ -16,8 +16,19 @@ export interface ValueRelationshipRole {
   readonly unit?: UnitRole;
 }
 
+/** An entity type that stands for a link between two others: its two leg relationship types and the properties of its own that hold the value, the time and the unit. */
+export interface IntermediaryRole {
+  readonly entityType: string;
+  readonly firstLeg: string;
+  readonly secondLeg: string;
+  readonly valueProperty?: string;
+  readonly timeProperty?: string;
+  readonly unit?: UnitRole;
+}
+
 export interface ProjectionRoles {
   readonly actors: readonly string[];
+  readonly intermediaries?: readonly IntermediaryRole[];
   readonly identifiers: readonly IdentifierRole[];
   readonly relationships: readonly ValueRelationshipRole[];
 }

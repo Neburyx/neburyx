@@ -67,8 +67,8 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
   it('gives nodes their role, the identifier value under a scoped key, and a value edge its amount, time and role', () => {
     const edge = stored(s.rel, a, i, 'E1', [prop(s.amount, 12.5, 'number'), prop(s.when, '2026-01-02T03:04:05Z', 'dateTime'), prop(s.code, 'XYZ')]);
     const { projection } = project({ nodes: [a, i], edges: [edge] }, rolesOf(s));
-    expect(projection.nodes.map((n) => n.role)).toEqual(['actor', 'identifier']);
-    expect(projection.nodes[1]?.values).toEqual([{ key: 'identifier_value:class:phone', state: 'present', dataClass: 'text', text: '555-0100' }]);
+    expect(projection.nodes.map((n) => [n.ref.entityType, n.role]).sort()).toEqual([[s.party, 'actor'], [s.ident, 'identifier']].sort());
+    expect(projection.nodes.find((n) => n.ref.entityType === s.ident)?.values).toEqual([{ key: 'identifier_value:class:phone', state: 'present', dataClass: 'text', text: '555-0100' }]);
     expect(projection.edges[0]).toMatchObject({ role: 'value', direction: 'directed', amount: { value: '12.5', unit: 'XYZ' }, observedAt: '2026-01-02T03:04:05Z' });
   });
 
@@ -90,7 +90,7 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
   it('keeps a masked value masked and carries no text', () => {
     const masked = node(s.ident, 'M', [prop(s.number, 'secret-value', 'phone', true)]);
     const { projection, report } = project({ nodes: [a, masked], edges: [] }, rolesOf(s));
-    expect(projection.nodes[1]?.values).toEqual([{ key: 'identifier_value:class:phone', state: 'masked' }]);
+    expect(projection.nodes.find((n) => n.ref.stableId === 'M')?.values).toEqual([{ key: 'identifier_value:class:phone', state: 'masked' }]);
     expect(JSON.stringify(projection)).not.toContain('secret-value');
     expect(report.maskedValues).toEqual([{ key: 'identifier_value:class:phone', count: { quality: 'exact', value: 1, scope: 'input' } }]);
   });
@@ -145,7 +145,7 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
     const sameName = node('phone', 'N', [prop(s.number, '555-0100', 'text')]);
     const roles = rolesOf(s, { identifiers: [{ entityType: s.ident, valueProperty: s.number, valueClass: 'phone' }, { entityType: s.otherIdent, valueProperty: s.number }, { entityType: 'phone', valueProperty: s.number }] });
     const { projection, report } = project({ nodes: [i, typed, sameName], edges: [] }, roles);
-    expect(projection.nodes.map((n) => n.values[0]?.key)).toEqual(['identifier_value:class:phone', `identifier_value:type:${s.otherIdent}`, 'identifier_value:type:phone']);
+    expect(projection.nodes.map((n) => n.values[0]?.key).sort()).toEqual(['identifier_value:class:phone', `identifier_value:type:${s.otherIdent}`, 'identifier_value:type:phone'].sort());
     expect(report.identifierKeys.map((entry) => [entry.key, entry.scope])).toEqual(
       [
         ['identifier_value:class:phone', 'class'],

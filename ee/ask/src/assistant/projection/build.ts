@@ -1,6 +1,6 @@
-import { parseProjection, isValidInstant, type CountLabel, type Coverage, type Projection, type ProjectionEdge, type ProjectionNode, type PropertyValue } from '@neburyx-kit/contracts';
-import type { GraphEdge, GraphNode } from '@neburyx/contracts';
-import { EDGE_ROLE, NODE_ROLES, identifierValueKey, type ProjectionRoles, type ValueRelationshipRole } from './roles.js';
+import { parseProjection, isValidInstant, type CountLabel, type Coverage, type IncompleteLink, type Projection, type ProjectionEdge, type ProjectionNode, type PropertyValue } from '@neburyx-kit/contracts';
+import type { GraphEdge, GraphNode, StoredEdgeRef } from '@neburyx/contracts';
+import { EDGE_ROLE, NODE_ROLES, identifierValueKey, type IntermediaryRole, type ProjectionRoles, type UnitRole, type ValueRelationshipRole } from './roles.js';
 import { amountOf, instantOf, valueOf } from './values.js';
 
 interface KeyCount {
@@ -23,6 +23,8 @@ interface ProjectionReport {
   readonly edgesWithoutEnd: CountLabel;
   readonly elementsOfOtherSource: CountLabel;
   readonly notProjected: { readonly aggregate: CountLabel; readonly derived: CountLabel };
+  /** Intermediaries that became no link: incomplete (with the reasons in `incompleteLinks`) or ambiguous (two or more legs of one declared type), and the legs left out with the ambiguous ones. */
+  readonly skippedIntermediaries: { readonly incomplete: CountLabel; readonly ambiguous: CountLabel; readonly ambiguousLegsLeftOut: CountLabel };
   readonly identifierKeys: readonly IdentifierKeyReport[];
 }
 
@@ -36,6 +38,8 @@ export interface ProjectionInput {
   readonly edges: readonly GraphEdge[];
   readonly roles: ProjectionRoles;
   readonly coverage: Coverage;
+  /** True when the page was stopped by its limit, so a leg missing from it may be on the next page. */
+  readonly pageStopped?: boolean;
 }
 
 export type ProjectionOutcome =
@@ -43,6 +47,35 @@ export type ProjectionOutcome =
   | { readonly status: 'refused'; readonly code: 'invalid-projection' };
 
 const exact = (value: number): CountLabel => ({ quality: 'exact', value, scope: 'input' });
+const lowerBound = (value: number): CountLabel => ({ quality: 'lowerBound', value, scope: 'input' });
+
+/** Which leg of a returned intermediary a stored edge is: a first leg runs into it and a second runs out of it. */
+function legRoleOf(edge: GraphEdge, intermediaries: ReadonlyMap<string, { readonly role: IntermediaryRole }>): { readonly intermediary: string; readonly which: 'first' | 'second' } | undefined {
+  const into = intermediaries.get(refKey(edge.to));
+  if (into !== undefined && edge.type === into.role.firstLeg) return { intermediary: refKey(edge.to), which: 'first' };
+  const out = intermediaries.get(refKey(edge.from));
+  if (out !== undefined && edge.type === out.role.secondLeg) return { intermediary: refKey(edge.from), which: 'second' };
+  return undefined;
+}
+
+/** The amount and the time a role reads from a set of values: the declared time property when there is one (never the fallback then), else the time given. An amount or time that cannot be formed is counted by its property key. */
+function readRole(role: { readonly valueProperty?: string; readonly timeProperty?: string; readonly unit?: UnitRole } | undefined, values: readonly PropertyValue[], fallbackTime: string | undefined, omittedAmounts: Tally, omittedTimes: Tally): { readonly amount?: { value: string; unit: string }; readonly observedAt?: string } {
+  const valueOfKey = (property: string | undefined): PropertyValue | undefined => (property === undefined ? undefined : values.find((value) => value.key === property));
+  let observedAt = fallbackTime;
+  if (role?.timeProperty !== undefined) {
+    observedAt = instantOf(valueOfKey(role.timeProperty));
+    if (observedAt === undefined) omittedTimes.add(role.timeProperty);
+  }
+  let amount: { value: string; unit: string } | undefined;
+  if (role?.valueProperty !== undefined) {
+    const unit = role.unit === undefined ? undefined : role.unit.kind === 'text' ? role.unit.text : textOfPresent(valueOfKey(role.unit.property));
+    amount = amountOf(valueOfKey(role.valueProperty), unit);
+    if (amount === undefined) omittedAmounts.add(role.valueProperty);
+  }
+  return { ...(amount === undefined ? {} : { amount }), ...(observedAt === undefined ? {} : { observedAt }) };
+}
+
+const textOfPresent = (value: PropertyValue | undefined): string | undefined => (value !== undefined && value.state === 'present' ? value.text : undefined);
 
 class Tally {
   private readonly counts = new Map<string, number>();
@@ -81,13 +114,20 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
   const actors = new Set(roles.actors);
   const keyTypes = new Map<string, { scope: 'class' | 'type'; types: Set<string> }>();
   const nodes = new Map<string, ProjectionNode>();
+  const intermediaryByType = new Map((roles.intermediaries ?? []).map((role) => [role.entityType, role]));
+  const intermediaryNodes = new Map<string, { node: GraphNode; role: IntermediaryRole }>();
   for (const node of input.nodes) {
     if (node.ref.sourceId !== bound.sourceId) {
       otherSource += 1;
       continue;
     }
     const key = refKey(node.ref);
-    if (nodes.has(key)) continue;
+    if (nodes.has(key) || intermediaryNodes.has(key)) continue;
+    const intermediary = intermediaryByType.get(node.ref.entityType);
+    if (intermediary !== undefined) {
+      intermediaryNodes.set(key, { node, role: intermediary });
+      continue;
+    }
     const identifier = identifierByType.get(node.ref.entityType);
     const carried = identifier?.valueProperty === undefined ? undefined : identifierValueKey(identifier);
     const values = node.properties.map((property) => {
@@ -106,6 +146,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
 
   const relationshipRoles = new Map<string, ValueRelationshipRole>(roles.relationships.map((role) => [role.type, role]));
   const edges = new Map<string, ProjectionEdge>();
+  const legsOf = new Map<string, { first: Map<string, GraphEdge>; second: Map<string, GraphEdge> }>();
   for (const edge of input.edges) {
     if (edge.ref.sourceId !== bound.sourceId) {
       otherSource += 1;
@@ -114,6 +155,13 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     if (!('stableId' in edge.ref)) {
       if ('aggregate' in edge.ref) aggregates += 1;
       else derived += 1;
+      continue;
+    }
+    const legOf = legRoleOf(edge, intermediaryNodes);
+    if (legOf !== undefined) {
+      const bucket = legsOf.get(legOf.intermediary) ?? { first: new Map<string, GraphEdge>(), second: new Map<string, GraphEdge>() };
+      bucket[legOf.which].set(JSON.stringify(edge.ref), edge);
+      legsOf.set(legOf.intermediary, bucket);
       continue;
     }
     if (!nodes.has(refKey(edge.from)) || !nodes.has(refKey(edge.to))) {
@@ -127,20 +175,8 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     count(values);
     const role = relationshipRoles.get(edge.type);
     const valueOfKey = (property: string | undefined): PropertyValue | undefined => (property === undefined ? undefined : values.find((value) => value.key === property));
-    let observedAt = edge.observedAt !== undefined && isValidInstant(edge.observedAt) && /Z$/.test(edge.observedAt) ? edge.observedAt : undefined;
-    if (role?.timeProperty !== undefined) {
-      observedAt = instantOf(valueOfKey(role.timeProperty));
-      if (observedAt === undefined) omittedTimes.add(role.timeProperty);
-    }
-    let amount: { value: string; unit: string } | undefined;
-    if (role?.valueProperty !== undefined) {
-      const unit = role.unit === undefined ? undefined : role.unit.kind === 'text' ? role.unit.text : (() => {
-        const found = valueOfKey(role.unit.property);
-        return found !== undefined && found.state === 'present' ? found.text : undefined;
-      })();
-      amount = amountOf(valueOfKey(role.valueProperty), unit);
-      if (amount === undefined) omittedAmounts.add(role.valueProperty);
-    }
+    const read = readRole(role, values, edge.observedAt !== undefined && isValidInstant(edge.observedAt) && /Z$/.test(edge.observedAt) ? edge.observedAt : undefined, omittedAmounts, omittedTimes);
+    const { amount, observedAt } = read;
     edges.set(key, {
       ref,
       from: edge.from,
@@ -152,7 +188,45 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     } as ProjectionEdge);
   }
 
-  const projection = { coverage: input.coverage, nodes: [...nodes.values()], edges: [...edges.values()], incompleteLinks: [] };
+  const incompleteLinks: IncompleteLink[] = [];
+  let incomplete = 0;
+  let ambiguous = 0;
+  let ambiguousLegs = 0;
+  const reason = input.pageStopped === true ? 'page-partial' : 'leg-missing';
+  for (const [key, { node, role }] of [...intermediaryNodes.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const legs = legsOf.get(key);
+    const first = legs === undefined ? [] : [...legs.first.values()];
+    const second = legs === undefined ? [] : [...legs.second.values()];
+    if (first.length > 1 || second.length > 1) {
+      ambiguous += 1;
+      ambiguousLegs += first.length + second.length;
+      continue;
+    }
+    const [firstLeg] = first;
+    const [secondLeg] = second;
+    const farFirst = firstLeg === undefined ? undefined : nodes.get(refKey(firstLeg.from));
+    const farSecond = secondLeg === undefined ? undefined : nodes.get(refKey(secondLeg.to));
+    if (firstLeg === undefined || secondLeg === undefined || farFirst === undefined || farSecond === undefined) {
+      incomplete += 1;
+      incompleteLinks.push({ intermediary: node.ref, reasons: [firstLeg !== undefined && secondLeg !== undefined ? 'leg-missing' : reason] });
+      continue;
+    }
+    const all = node.properties.map(valueOf);
+    const named = [role.valueProperty, role.timeProperty, role.unit?.kind === 'property' ? role.unit.property : undefined].filter((name): name is string => name !== undefined);
+    const values = all.filter((value) => named.includes(value.key));
+    count(values);
+    const { amount, observedAt } = readRole(role, values, undefined, omittedAmounts, omittedTimes);
+    const ref = { form: 'via' as const, sourceId: bound.sourceId, intermediary: node.ref, firstLeg: { form: 'stored' as const, ...(firstLeg.ref as StoredEdgeRef) }, secondLeg: { form: 'stored' as const, ...(secondLeg.ref as StoredEdgeRef) } };
+    edges.set(JSON.stringify(ref), { ref, from: firstLeg.from, to: secondLeg.to, direction: 'directed', role: EDGE_ROLE, ...(amount === undefined ? {} : { amount }), ...(observedAt === undefined ? {} : { observedAt }), values } as ProjectionEdge);
+  }
+
+  const byKey = <T>(items: readonly T[], keyOf: (item: T) => string): T[] => [...items].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
+  const projection = {
+    coverage: input.coverage,
+    nodes: byKey([...nodes.values()], (n) => refKey(n.ref)),
+    edges: byKey([...edges.values()], (e) => JSON.stringify(e.ref)),
+    incompleteLinks: byKey(incompleteLinks, (l) => refKey(l.intermediary)),
+  };
   const parsed = parseProjection(projection);
   if (!parsed.ok) return { status: 'refused', code: 'invalid-projection' };
   return {
@@ -166,6 +240,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
       edgesWithoutEnd: exact(withoutEnd),
       elementsOfOtherSource: exact(otherSource),
       notProjected: { aggregate: exact(aggregates), derived: exact(derived) },
+      skippedIntermediaries: { incomplete: input.pageStopped === true ? lowerBound(incomplete) : exact(incomplete), ambiguous: exact(ambiguous), ambiguousLegsLeftOut: exact(ambiguousLegs) },
       identifierKeys: [...keyTypes.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, entry]) => ({ key, scope: entry.scope, entityTypes: [...entry.types].sort() })),
     },
   };
