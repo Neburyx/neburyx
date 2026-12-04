@@ -416,33 +416,36 @@ A mapping may only lower a product limit, never raise it; the keys the table bel
 | `ranked_read_max_neighbors` | 1 | no ceiling | 100000 | The most relationships a ranking of a node's neighbors may have to match before it is read: a ranking over a node whose relationships of the types it reads are above this is refused before the read, with an offer of a narrower read. The default is derived from the measurements in [benchmarks/ranked-read.md](benchmarks/ranked-read.md); a source on a slower server sets it lower |
 | `heavy_op_threshold` | 1 | no ceiling | 500 | The number of relationships above which a node counts as heavy: its count stops there and is reported as a lower bound, and an expansion estimated above it is warned about before it is sent (the warning never refuses) |
 | `requests_per_minute` | 1 | no ceiling | 120 | Requests one person may make on the source in any 60 seconds, see [concurrency](concurrency.md) |
-| `max_value_bytes` | 18 | 16384 | 1024 | The most bytes one property value or title may take in a result, counted as UTF-8 for text and as compact JSON for any other value |
+| `max_value_bytes` | 18 | 16384 | 1024 | The most bytes one property value or title may take in a result, counted as UTF-8 for text and as compact JSON for any other value. It does not apply to identifiers, which have a fixed cap of their own, see [identifiers](#identifiers-have-a-fixed-cap) |
 
 #### The most one read returns
 
-`max_value_bytes` bounds each value, not the read as a whole, and its ceiling alone does not keep one read bounded. The figure below is a worst case for a given mapping and budgets: the most bytes the items of one read can take as JSON. It is reached only by a read whose every value is at the bound and made of characters that JSON escapes. `max_page` sets how many results a page holds, and `heavy_op_threshold` sets how many nodes and relationships a file query may return. `properties` is the most mapped properties of one entity or relationship type, and `longest_name` is the longest type name or property key of the mapping, in bytes. `elements_per_result` is the most nodes and relationships one result can return. That is a shared-attribute match with the shared nodes it shows and the relationships to each, or a path of `max_hops` at its ceiling. The `*_envelope` terms are the fixed bytes around a property, a node or relationship, a cursor and a page that hold no value. These terms and `elements_per_result` are constants of the product.
+`max_value_bytes` bounds each value, not the read as a whole, and its ceiling alone does not keep one read bounded; each identifier is held to the fixed cap instead, see [identifiers](#identifiers-have-a-fixed-cap). The figure below is a worst case for a given mapping and budgets: the most bytes the items of one read can take as JSON. It is reached only by a read whose every value is at the bound and made of characters that JSON escapes. `max_page` sets how many results a page holds, and `heavy_op_threshold` sets how many nodes and relationships a file query may return. `properties` is the most mapped properties of one entity or relationship type, and `longest_name` is the longest type name or property key of the mapping, in bytes. `max_stable_id_bytes` is the fixed cap of an identifier, and `elements_per_result` is the most nodes and relationships one result can return. That is a shared-attribute match with the shared nodes it shows and the relationships to each, or a path of `max_hops` at its ceiling. The `*_envelope` terms are the fixed bytes around a property, a node or relationship, a cursor and a page that hold no value. These terms, `max_stable_id_bytes` and `elements_per_result` are constants of the product.
 
 The factors that set the figure are these:
 
 - JSON escaping of text: a value of `max_value_bytes` takes at most six times as many bytes in JSON, when every character is escaped.
-- Evidence doubling: a property of an element can be shown a second time as evidence, so the figure counts each property twice.
+- JSON escaping of an identifier: an identifier of `max_stable_id_bytes` takes at most six times as many bytes in JSON, whatever `max_value_bytes` is.
+- Evidence doubling: a property of an element can be shown a second time as evidence, so the figure counts each property twice, the second time at the size of an identifier.
 - The number of mapped properties and the longest name: each property carries its name, so the figure grows with both.
 - `heavy_op_threshold`, which has no ceiling: when it is above the most elements a page of results can hold, it sets the number of elements, so the figure grows with it without limit.
 
-For a reference mapping with five mapped properties on its widest type and a longest name of 9 bytes, at the default budgets (`max_value_bytes` 1024, `max_page` 50, `heavy_op_threshold` 500), the figure is 81,361,510 bytes. A mapping with more or longer properties, a higher `max_value_bytes` or a higher `heavy_op_threshold` has a larger figure. It is a worst case, not a size a read is expected to reach: a value at the bound seldom escapes to six bytes a character.
+For a reference mapping with five mapped properties on its widest type and a longest name of 9 bytes, at the default budgets (`max_value_bytes` 1024, `max_page` 50, `heavy_op_threshold` 500), the figure is 51,327,142 bytes. A mapping with more or longer properties, a higher `max_value_bytes` or a higher `heavy_op_threshold` has a larger figure. It is a worst case, not a size a read is expected to reach: a value at the bound seldom escapes to six bytes a character.
 
 <!-- read-bytes -->
 ```text
 value = 6 * max_value_bytes + 2
+identifier = 6 * max_stable_id_bytes + 2
 name = 6 * longest_name + 2
 property = name + value + property_envelope
-element = 2 * properties * property + 6 * value + 4 * name + element_envelope
+evidence = name + identifier + property_envelope
+element = properties * (property + evidence) + value + 5 * identifier + 4 * name + element_envelope
 elements = max(heavy_op_threshold, max_page * elements_per_result + 2)
-cursor = 3 * value + cursor_envelope
+cursor = value + 2 * identifier + cursor_envelope
 read = elements * element + cursor + page_envelope
 ```
 
-Each kind of item that carries a value of the source counts in the figure, and each is kept to the bound in one of three ways. The bound step cuts a value or leaves it out with a label. The identifier rule leaves out an identifier over the bound and never cuts it, since part of an identifier would name another record. The cursor check withholds the cursor of a next page whose position would show a value over the bound.
+Each kind of item that carries a value of the source counts in the figure, and each is kept to its bound in one of three ways. The bound step cuts a value or leaves it out with a label. The identifier rule leaves out an identifier over the fixed cap and never cuts it, since part of an identifier would name another record. The cursor check withholds the cursor of a next page whose position would show a value over the bound or a stable ID over the cap.
 
 <!-- read-kinds -->
 | Kind | Kept to the bound by | Term |
@@ -451,18 +454,22 @@ Each kind of item that carries a value of the source counts in the figure, and e
 | titles | cut | one `value` of an element |
 | unreferenced records | cut | an element |
 | aggregate-sample members | cut | an element |
-| evidence records | identifier | `property`, one for each mapped property of an element |
-| links and matches | identifier | the stable IDs of an element, of its ends and of the link to it: the other `value` terms of an element |
+| evidence records | identifier | `evidence`, one for each mapped property of an element |
+| links and matches | identifier | the stable IDs of an element, of its ends and of the link to it: the `identifier` terms of an element |
 | cursor | cursor check | `cursor` |
+
+##### Identifiers have a fixed cap
+
+An identifier (the stable ID of a record or a relationship, an evidence reference, the stable ID in a cursor position) is capped at a fixed 400 bytes, counted as UTF-8, whatever `max_value_bytes` is: the same limit as a stable ID carried in the path of a request. Lowering `max_value_bytes` never drops a record or a reference, so any ID the product returns can be asked for again; even at the minimum of 18 bytes a 36-byte ID such as a UUID keeps its reference. A time is a value and follows `max_value_bytes`.
 
 The identifier rule applies to the types whose references are not keyed, since a keyed reference is a token of fixed length:
 
-- A record whose stable ID is over the bound gets no reference. A search lists it as unreferenced, with the reason `stable-id-over-bound`, and any other read leaves it out and counts it under that reason.
-- A relationship whose stable ID is over the bound is shown as one with no stable ID.
-- A pattern hop or a path step whose stable ID is over the bound is shown without it, and the path is kept.
-- An evidence reference over the bound is shown as unreadable.
+- A record whose stable ID is over the cap gets no reference. A search lists it as unreferenced, with the reason `stable-id-over-bound`, and any other read leaves it out and counts it under that reason.
+- A relationship whose stable ID is over the cap is shown as one with no stable ID.
+- A pattern hop or a path step whose stable ID is over the cap is shown without it, and the path is kept.
+- An evidence reference over the cap is shown as unreadable.
 - A time over the bound is left out.
-- A request that names, as a reference, a stable ID over the bound (of an entity type that is not keyed, or of a relationship) is refused with `INVALID_REQUEST` and the detail `reason: stable-id-over-bound` before anything is read, as a reference too long for the product is; a read of saved references lists it as missing and reads the others.
+- A request that names, as a reference, a stable ID over the cap (of an entity type that is not keyed, or of a relationship) is refused with `INVALID_REQUEST` and the detail `reason: stable-id-over-bound` before anything is read, as a reference too long for the product is; a read of saved references lists it as missing and reads the others.
 - None of these is counted as a cut value.
 
 When a cursor is withheld, the read still says that there is more. A pattern run shows the `readBounded` notice. An expansion's page carries `nextPageWithheld`, and its count is the one read for the count, or unknown. A search cursor holds no value of the source, so it is never withheld.

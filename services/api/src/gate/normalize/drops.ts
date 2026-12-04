@@ -1,4 +1,4 @@
-import type { UnreferencedHit } from '@neburyx/contracts';
+import { MAX_STABLE_ID_BYTES, type UnreferencedHit } from '@neburyx/contracts';
 
 /** Why a row was left out of the result; a row is never repaired or invented. */
 export const DROP_REASONS = ['not-mapped', 'ambiguous-type', 'no-stable-id', 'end-not-shown', 'end-missing', 'no-mapping-row', 'stable-id-over-bound'] as const;
@@ -18,12 +18,12 @@ const REASON_TEXT: Readonly<Record<DropReason, string>> = {
   'end-not-shown': 'because one of their ends was left out',
   'end-missing': 'because one of their ends was not in the result',
   'no-mapping-row': "because no relationship of the mapping joins their ends' entity types in that direction",
-  'stable-id-over-bound': "because their stable ID is longer than the source's value bound",
+  'stable-id-over-bound': `because their stable ID is longer than the product limit of ${MAX_STABLE_ID_BYTES} bytes`,
 };
 
 type ListedReason = UnreferencedHit['reason'];
 
-const LISTED_TEXT: Readonly<Record<ListedReason, string>> = { 'no-stable-id': 'no usable stable ID', 'stable-id-over-bound': "a stable ID longer than the source's value bound" };
+const LISTED_TEXT: Readonly<Record<ListedReason, string>> = { 'no-stable-id': 'no usable stable ID', 'stable-id-over-bound': `a stable ID longer than the product limit of ${MAX_STABLE_ID_BYTES} bytes` };
 
 const listed = (reason: ListedReason, count: number): string[] =>
   count === 0 ? [] : [`${count} ${count === 1 ? 'row has' : 'rows have'} ${LISTED_TEXT[reason]}, so ${count === 1 ? 'it is' : 'they are'} listed and cannot be opened or added.`];

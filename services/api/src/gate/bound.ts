@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode, GraphProperty, UnreferencedHit } from '@neburyx/contracts';
+import { MAX_STABLE_ID_BYTES, type GraphEdge, type GraphNode, type GraphProperty, type UnreferencedHit } from '@neburyx/contracts';
 import { canonicalJson } from './cursor/binding.js';
 import { isAggregateSample, type NormalizedAggregateSample } from './normalize/aggregate.js';
 import { isNormalizedItem, type Normalized } from './normalize/index.js';
@@ -28,7 +28,7 @@ export function cutText(text: string, limit: number): string {
 
 /**
  * The kinds of item a read can return a source value in, and what keeps each to the bound: the bound step cuts or leaves out a value, the identifier rule of the normalizer leaves out an identifier over the
- * bound (never cut, see `fitsValueBound`), and the cursor check withholds a cursor. The per-read figure of the mapping guide names each kind.
+ * fixed identifier cap (never cut, see `fitsIdentifierCap`; it does not follow the value bound), and the cursor check withholds a cursor whose value is over the bound or whose ID is over the cap. The per-read figure of the mapping guide names each kind.
  */
 export const READ_KINDS = {
   'property values': 'cut',
@@ -122,10 +122,15 @@ export function boundItems(items: readonly Item[], limit: number): { readonly it
   return { items: bounded, cut: tally.cut, walked: tally.walked };
 }
 
-/** Whether the value fields of a next-page position fit the bound; a field that `mapped` holds as a reference token in place of the value is not a value any more. */
-export function positionFitsBound(template: Pick<Template, 'positionValues'>, position: CursorPosition, mapped: CursorPosition, limit: number): boolean {
+/**
+ * Whether the fields of a next-page position fit: a field that is the stable ID of an entity (a `referencePositions` one) fits the fixed identifier cap, any other value field fits the value bound; a field that `mapped`
+ * holds as a reference token in place of the value is not a value any more.
+ */
+export function positionFitsBound(template: Pick<Template, 'positionValues' | 'referencePositions'>, position: CursorPosition, mapped: CursorPosition, limit: number): boolean {
+  const identifiers = new Set((template.referencePositions ?? []).map((reference) => reference.stableId));
   return (template.positionValues ?? []).every((field) => {
     const value = mapped[field];
-    return typeof value !== 'string' || value !== position[field] || utf8Bytes(value) <= limit;
+    if (typeof value !== 'string' || value !== position[field]) return true;
+    return identifiers.has(field) ? utf8Bytes(value) <= MAX_STABLE_ID_BYTES : utf8Bytes(value) <= limit;
   });
 }

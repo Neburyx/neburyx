@@ -1,9 +1,9 @@
+import { MAX_STABLE_ID_BYTES } from '@neburyx/contracts';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { closedSetOf, statementProblems } from '../testing/fuzz-closed-set.js';
 import { CYPHER_FRAGMENTS, FIELD_NAMES, TEMPLATE_NATIVE, fuzzParams, hostileText, textLeaves, wrongType } from '../testing/fuzz-corpus.js';
 import { FUZZ_ENTITIES, FUZZ_SOURCE, FUZZ_TEXT, allowedNames, startFuzzRig } from '../testing/fuzz-rig.js';
-import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
 
 const names = new Set([...allowedNames(), 'widget', 'gadget', 'phone', 'MADE_FROM', 'USES', FUZZ_SOURCE, 'exact', 'related', 'evidence', 'out', 'in', 'both']);
 const known = new Set([...names, ...FIELD_NAMES, ...TEMPLATE_NATIVE]);
@@ -144,12 +144,12 @@ describe('free-text fields', () => {
     });
   }
 
-  it('accepts strings at the cap, the whole body within the 1 MiB bound, and the string is a parameter: a stable ID of a type that is not keyed is capped by the source value bound, a keyed value by the reference cap', async () => {
+  it('accepts strings at the cap, the whole body within the 1 MiB bound, and the string is a parameter: a stable ID of a type that is not keyed is capped by the fixed identifier cap, a keyed value by the reference cap', async () => {
     const cases: readonly [string, Record<string, unknown>, string, string][] = [
       ['/v1/search/entities', { sourceId: FUZZ_SOURCE, text: 'n'.repeat(200) }, 'text', 'n'.repeat(200)],
-      ['/v1/graph/preview-expansion', { sourceId: FUZZ_SOURCE, ref: { entityType: 'widget', stableId: 'q'.repeat(VALUE_BYTES_DEFAULT) } }, 'stableId', 'q'.repeat(VALUE_BYTES_DEFAULT)],
-      ['/v1/entities/lookup', { sourceId: FUZZ_SOURCE, ref: { entityType: 'widget', stableId: 'q'.repeat(VALUE_BYTES_DEFAULT) } }, 'stableId', 'q'.repeat(VALUE_BYTES_DEFAULT)],
-      ['/v1/entities/lookup', { sourceId: FUZZ_SOURCE, value: { entityType: 'widget', value: 'v'.repeat(VALUE_BYTES_DEFAULT) } }, 'stableId', 'v'.repeat(VALUE_BYTES_DEFAULT)],
+      ['/v1/graph/preview-expansion', { sourceId: FUZZ_SOURCE, ref: { entityType: 'widget', stableId: 'q'.repeat(MAX_STABLE_ID_BYTES) } }, 'stableId', 'q'.repeat(MAX_STABLE_ID_BYTES)],
+      ['/v1/entities/lookup', { sourceId: FUZZ_SOURCE, ref: { entityType: 'widget', stableId: 'q'.repeat(MAX_STABLE_ID_BYTES) } }, 'stableId', 'q'.repeat(MAX_STABLE_ID_BYTES)],
+      ['/v1/entities/lookup', { sourceId: FUZZ_SOURCE, value: { entityType: 'widget', value: 'v'.repeat(MAX_STABLE_ID_BYTES) } }, 'stableId', 'v'.repeat(MAX_STABLE_ID_BYTES)],
       ['/v1/entities/lookup', { sourceId: FUZZ_SOURCE, value: { entityType: 'phone', value: 'v'.repeat(100_000) } }, 'stableId', 'v'.repeat(100_000)],
     ];
     for (const [url, body, parameter, value] of cases) {

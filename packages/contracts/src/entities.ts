@@ -2,8 +2,11 @@ import { z } from 'zod';
 
 export const MAX_STABLE_ID_LENGTH = 200;
 
-/** The longest reference a path segment of `GET /v1/entities/…` carries; a longer reference, or one a path cannot carry, is sent in a request body. */
-export const MAX_PATH_REFERENCE_LENGTH = 400;
+/** The longest stable ID of an entity or a relationship that is not keyed, in UTF-8 bytes: a fixed cap of the product, independent of a source's `max_value_bytes`, so an ID the gate returns can always be asked for again. */
+export const MAX_STABLE_ID_BYTES = 400;
+
+/** The longest reference a path segment of `GET /v1/entities/…` carries (in UTF-16 code units, never fewer than the bytes of an ID within the cap); a longer reference, or one a path cannot carry, is sent in a request body. */
+export const MAX_PATH_REFERENCE_LENGTH = MAX_STABLE_ID_BYTES;
 
 /** The longest value, in UTF-16 code units (what `String.length` counts, and what the token codec encodes), that a reference to a keyed entity can carry: its worst-case JSON text (six bytes a character) plus the rest of a request is within the server's request body bound of 1 MiB, and so is the token made from it. */
 export const MAX_REFERENCE_VALUE_CHARACTERS = 100_000;

@@ -203,7 +203,7 @@ export interface Template {
    * ID and the gate reads it back before the keyset parameters are built, so a cursor never exposes a personal value and the order stays that of the real value.
    */
   readonly referencePositions?: readonly { readonly entityType: string; readonly stableId: string }[];
-  /** The fields of a next-page position that hold a value of the source (a sort value, an end's stable ID); a cursor is never signed with one over the value bound, unless the field became a reference token. */
+  /** The fields of a next-page position that hold a value of the source (a sort value, an end's stable ID); a cursor is never signed with one over the value bound (an end's stable ID over the fixed identifier cap instead), unless the field became a reference token. */
   readonly positionValues?: readonly string[];
   /**
    * The names of the parameters that carry an entity type and its stable ID, for a template that reads one node by its reference. For an entity type whose references are keyed the gate reads the token in the
@@ -323,7 +323,7 @@ export interface GatePage {
   readonly nextCursor?: string;
   /** For a template that counts its hits across pages (`heldOf`): the hits of the earlier pages, from the signed cursor, plus those of this page. */
   readonly held?: number;
-  /** True when the read found more (`hasMore`) and no cursor was signed because the position of the next page holds a value over the source's `max_value_bytes`. */
+  /** True when the read found more (`hasMore`) and no cursor was signed because the position of the next page holds a value over the source's `max_value_bytes` or a stable ID over the fixed identifier cap. */
   readonly cursorWithheld?: true;
 }
 

@@ -1,8 +1,7 @@
-import type { GraphNode } from '@neburyx/contracts';
+import { MAX_STABLE_ID_BYTES, type GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../errors.js';
 import { createSourceAccess } from '../investigations/source-access.js';
-import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
 import { parseMapping } from '../mapping/load.js';
 import { deriveReferenceKeys } from '../reference/keys.js';
 import { makeToken } from '../reference/token.js';
@@ -63,8 +62,8 @@ describe('the source link of a keyed type', () => {
     expect(events.map((event) => event.result)).toEqual(['refused']);
   });
 
-  it('refuses with NOT_FOUND, and audits refused, when the value read from the token is over the value bound', async () => {
-    const long = 'L'.repeat(VALUE_BYTES_DEFAULT + 1);
+  it('refuses with NOT_FOUND, and audits refused, when the value read from the token is over the identifier cap', async () => {
+    const long = 'L'.repeat(MAX_STABLE_ID_BYTES + 1);
     const token = makeToken(keys, { sourceId: 'demo', entityType: 'person' }, long);
     const { result, events } = await open(nodeWith(token, false), false, long);
     await expect(result).rejects.toEqual(new AppError('NOT_FOUND'));

@@ -5,7 +5,7 @@ import { mapPositionReferences } from './cursor/references.js';
 import type { CursorPosition } from './cursor/codec.js';
 import { canonicalJson, filterHashOf } from './cursor/binding.js';
 import { hopCap } from './hops.js';
-import { fitsValueBound } from './normalize/model.js';
+import { fitsIdentifierCap } from './normalize/model.js';
 import type { CursorBinding, CursorCodec } from './cursor/codec.js';
 import { refuseMaskedFileQuery, renderFileQuery, type FileQueryDeps } from './file-query.js';
 import { renderTemplate, type Rendered } from './render.js';
@@ -97,9 +97,9 @@ function namedStableIds(template: Template, params: Params, context: GateContext
   return [...single, ...listed, ...edges].filter((id): id is string => typeof id === 'string');
 }
 
-/** A record whose stable ID is over the source's value bound is given no reference, so a request that names one as a reference is refused before anything is read, as a reference too long for the product is. */
+/** A record whose stable ID is over the fixed identifier cap (`MAX_STABLE_ID_BYTES`, whatever the source's value bound) is given no reference, so a request that names one as a reference is refused before anything is read, as a reference too long for the product is. */
 function refuseOverBound(template: Template, params: Params, context: GateContext): void {
-  if (namedStableIds(template, params, context).some((id) => !fitsValueBound({ maxValueBytes: context.budgets.maxValueBytes }, id))) throw new AppError('INVALID_REQUEST', { reason: 'stable-id-over-bound' });
+  if (namedStableIds(template, params, context).some((id) => !fitsIdentifierCap(id))) throw new AppError('INVALID_REQUEST', { reason: 'stable-id-over-bound' });
 }
 
 export function validateRequest(catalog: TemplateCatalog, template: Template, request: Pick<GateRequest, 'params' | 'limit' | 'cursor'>, context: GateContext, cursors: CursorCodec, references: ReferenceKeys, fileQueries?: FileQueryDeps): Validated {

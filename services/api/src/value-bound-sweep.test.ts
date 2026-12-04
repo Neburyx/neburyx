@@ -147,12 +147,12 @@ describe('the response of every read of the data role, over a source whose value
     if (scenario.cuts) expect(response.body).toContain(`"truncated":{"limit":${BOUND}}`);
   });
 
-  it('lists a found record whose stable ID is over the bound as unreferenced, with its own reason, and counts nothing for it as cut', async () => {
+  it('lists a found record whose stable ID is over the identifier cap as unreferenced, with its own reason, and counts nothing for it as cut', async () => {
     const response = await post('/v1/search/entities', { sourceId: FUZZ_SOURCE, text: 'needle' });
     const answer = searchResultSchema.parse(response.json());
     expect(answer.exactUnreferenced?.map((hit) => hit.reason)).toContain('stable-id-over-bound');
     expect(answer.dropped['stable-id-over-bound']).toBeGreaterThanOrEqual(1);
-    expect(answer.warnings.join(' ')).toContain('longer than the source');
+    expect(answer.warnings.join(' ')).toContain('longer than the product limit');
     expect(response.body).not.toContain(LONG_ID);
   });
 
@@ -168,7 +168,7 @@ describe('the response of every read of the data role, over a source whose value
     expect(control.pages[0]).not.toHaveProperty('nextPageWithheld');
   });
 
-  it('withholds the cursor of a pattern run whose next position is a stable ID over the bound, and says the read was bounded', async () => {
+  it('withholds the cursor of a pattern run whose next position is a stable ID over the identifier cap, and says the read was bounded', async () => {
     const response = await post('/v1/patterns/run', { sourceId: FUZZ_SOURCE, definition: { anchorType: 'widget', steps: [{ relationshipTypes: ['MADE_FROM'], direction: 'out', arrivesAt: 'gadget' }] }, anchor: { entityType: 'widget', stableId: LONG_POSITION }, limit: 1 });
     expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
     const answer = patternRunResponseSchema.parse(response.json());

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { DATA_CLASSES, droppedSchema, edgeSchema, expandPageSchema, nodeSchema, propertySchema, TEMPLATE_RUN_NOTICE_CODES, templateRunHeavySchema, templateRunOkSchema, unreferencedHitSchema, type AskFolder, type AskIntent, type GraphProperty, type UnreferencedHit } from '@neburyx/contracts';
+import { DATA_CLASSES, droppedSchema, edgeSchema, expandPageSchema, MAX_STABLE_ID_BYTES, nodeSchema, propertySchema, TEMPLATE_RUN_NOTICE_CODES, templateRunHeavySchema, templateRunOkSchema, unreferencedHitSchema, type AskFolder, type AskIntent, type GraphProperty, type UnreferencedHit } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { VALUE_BYTES_CEILING, VALUE_BYTES_DEFAULT, VALUE_BYTES_MINIMUM } from '../mapping/budgets.js';
 import type { SourceModel } from '../mapping/model.js';
@@ -19,7 +19,7 @@ import type { Item } from './types.js';
 
 /**
  * The most one read returns, as the mapping guide writes it, holds for a full page at the bound: a file query of `heavy_op_threshold` nodes and relationships, a page of `max_page` unreferenced hits with its
- * cursor and a sample of `max_page` members. Every value is at the bound in a character JSON escapes to six bytes, the most a value can take. The figure is read from the guide and evaluated here, so the
+ * cursor and a sample of `max_page` members. Every value is at the bound and every identifier at the fixed cap, in a character JSON escapes to six bytes, the most a text can take. The figure is read from the guide and evaluated here, so the
  * guide and the test cannot differ; its terms are the product's own constants and budgets.
  */
 
@@ -104,6 +104,7 @@ function readBytes(given: Readonly<Record<string, number>>): number {
 
 const ESCAPED = '\u0001';
 const atBound = (bound: number): string => ESCAPED.repeat(bound);
+const atCap = (text: string): string => text.padEnd(MAX_STABLE_ID_BYTES, ESCAPED);
 const overBound = (bound: number): string => ESCAPED.repeat(bound + 7);
 const utf8 = (text: string): number => Buffer.byteLength(text, 'utf8');
 
@@ -131,6 +132,7 @@ function mappingTerms(): { readonly properties: number; readonly longest_name: n
 
 const termsFor = (bound: number): Record<string, number> => ({
   max_value_bytes: bound,
+  max_stable_id_bytes: MAX_STABLE_ID_BYTES,
   max_page: budgets.maxPage,
   heavy_op_threshold: budgets.countCap,
   elements_per_result: ELEMENTS_PER_RESULT,
@@ -141,17 +143,17 @@ const termsFor = (bound: number): Record<string, number> => ({
   ...mappingTerms(),
 });
 
-/** One row of a file query: a chain of items joined by relationships, as many as the count cap allows, every value over the bound and every identifier at it. */
+/** One row of a file query: a chain of items joined by relationships, as many as the count cap allows, every value over the bound and every identifier at the fixed cap, whatever the bound. */
 function chainRow(bound: number): Record<string, unknown> {
   const nodes = Math.floor((budgets.countCap + 1) / 2);
-  const item = (index: number) => ({ $type: 'node', elementId: `n${index}`, labels: ['Item'], properties: { itemId: `${index}`.padEnd(bound, ESCAPED), name: overBound(bound), note: overBound(bound) } });
+  const item = (index: number) => ({ $type: 'node', elementId: `n${index}`, labels: ['Item'], properties: { itemId: atCap(`${index}`), name: overBound(bound), note: overBound(bound) } });
   const link = (index: number) => ({
     $type: 'relationship',
     elementId: `r${index}`,
     type: 'LINKS',
     startElementId: `n${index}`,
     endElementId: `n${index + 1}`,
-    properties: { linkId: `${index}`.padEnd(bound, ESCAPED), seenAt: atBound(bound), recordId: `a${index}`.padEnd(bound, ESCAPED), sourceRef: `b${index}`.padEnd(bound, ESCAPED), memo: overBound(bound) },
+    properties: { linkId: atCap(`${index}`), seenAt: atBound(bound), recordId: atCap(`a${index}`), sourceRef: atCap(`b${index}`), memo: overBound(bound) },
   });
   return { p: { $type: 'path', start: item(0), segments: Array.from({ length: nodes - 1 }, (_unused, index) => ({ relationship: link(index), end: item(index + 1) })) } };
 }
@@ -171,12 +173,12 @@ const textAt = (key: string, bound: number): GraphProperty => ({ key, value: ove
 const widest = (bound: number): GraphProperty[] => Array.from({ length: mappingTerms().properties }, (_unused, index) => textAt(`p${index}`, bound));
 const resultOf = (parts: Record<string, unknown>): Item => ({ nodes: [], unreferenced: [], edges: [], dropped: noDrops(), warnings: [], ...parts });
 
-/** A page of `max_page` unreferenced hits, every property and title over the bound, with the cursor of a next page whose two values are at the bound. */
+/** A page of `max_page` unreferenced hits, every property and title over the bound, with the cursor of a next page whose time is at the bound and whose stable ID is at the identifier cap. */
 function hitsPage(bound: number): { readonly items: readonly Item[]; readonly cursor: string } {
   const hits: UnreferencedHit[] = Array.from({ length: budgets.maxPage }, () => ({ entityType: 'item', title: overBound(bound), properties: widest(bound), reason: 'stable-id-over-bound' }));
   const codec = createCursorCodec({ key: TEST_CURSOR_KEY, clock: () => 1_000_000 });
   const binding = { source: 'alpha', principal: LOCAL_PRINCIPAL.id, policyVersion: 'policy-1', filterHash: 'f'.repeat(64), sort: 'observed-newest', target: 'expand-neighbors', targetVersion: '1' };
-  const cursor = codec.mint(binding, { phase: 2, ts: atBound(bound), tk: 3, id: atBound(bound), rtype: 'LINKS', dir: 'out', nType: 'item' });
+  const cursor = codec.mint(binding, { phase: 2, ts: atBound(bound), tk: 3, id: ESCAPED.repeat(MAX_STABLE_ID_BYTES), rtype: 'LINKS', dir: 'out', nType: 'item' });
   return { items: [resultOf({ unreferenced: hits })], cursor };
 }
 
@@ -191,7 +193,7 @@ describe('the most one read returns', () => {
     expect(FIGURE, 'the guide has the figure under its marker').toBeDefined();
     expect(LINES.at(-1)?.name).toBe('read');
     const numbers = new Set((FIGURE?.text ?? '').match(/\d+/g) ?? []);
-    for (const copied of [VALUE_BYTES_DEFAULT, VALUE_BYTES_CEILING, VALUE_BYTES_MINIMUM, DEFAULT_BUDGETS.maxPage, DEFAULT_BUDGETS.countCap, ELEMENTS_PER_RESULT, ...Object.values(READ_ENVELOPE_BYTES)]) expect(numbers.has(String(copied)), String(copied)).toBe(false);
+    for (const copied of [VALUE_BYTES_DEFAULT, VALUE_BYTES_CEILING, VALUE_BYTES_MINIMUM, DEFAULT_BUDGETS.maxPage, DEFAULT_BUDGETS.countCap, MAX_STABLE_ID_BYTES, ELEMENTS_PER_RESULT, ...Object.values(READ_ENVELOPE_BYTES)]) expect(numbers.has(String(copied)), String(copied)).toBe(false);
   });
 
   it('names each kind of item of the list the bound step and the per-read figure share, and how each is kept to the bound', () => {
@@ -214,7 +216,7 @@ describe('the most one read returns', () => {
     expect([...walked].sort()).toEqual(Object.entries(READ_KINDS).filter(([, keptBy]) => keptBy === 'cut').map(([kind]) => kind).sort());
   });
 
-  // a file query page holds `heavy_op_threshold` elements, so the figure is taken for that many (a page of results holds more); measured: about 0.28 at the smallest bound and 0.49 at the default
+  // a file query page holds `heavy_op_threshold` elements, so the figure is taken for that many (a page of results holds more); measured: about 0.30 at the smallest bound and 0.48 at the default
   it.each([
     [VALUE_BYTES_MINIMUM, 0.25],
     [VALUE_BYTES_DEFAULT, 0.45],

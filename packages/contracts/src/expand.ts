@@ -126,7 +126,7 @@ export const expandPageSchema = z.strictObject({
   hasMore: z.boolean(),
   matchingTotal: countSchema,
   nextCursor: text.optional(),
-  /** True when there is more (`hasMore`) and no cursor could be given: the position of the next page holds a value longer than the source's `max_value_bytes`, so this page is not the last one and the rest cannot be paged to. */
+  /** True when there is more (`hasMore`) and no cursor could be given: the position of the next page holds a value longer than the source's `max_value_bytes`, or a stable ID longer than the fixed cap `MAX_STABLE_ID_BYTES`, so this page is not the last one and the rest cannot be paged to. */
   nextPageWithheld: z.literal(true).optional(),
   window: expandPageWindowSchema.optional(),
 });

@@ -1,10 +1,9 @@
 import { rmSync } from 'node:fs';
-import { MAX_REFERENCE_VALUE_CHARACTERS, nodeSchema, openInvestigationResponseSchema } from '@neburyx/contracts';
+import { MAX_REFERENCE_VALUE_CHARACTERS, MAX_STABLE_ID_BYTES, nodeSchema, openInvestigationResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { createLogger } from '../logger.js';
-import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
@@ -89,7 +88,8 @@ describe('POST /v1/entities/lookup', () => {
   });
 
   it.each([
-    ['an ID longer than a path holds, at the value bound', 'x'.repeat(VALUE_BYTES_DEFAULT)],
+    ['an ID of the longest length a path holds, at the identifier cap', 'x'.repeat(MAX_STABLE_ID_BYTES)],
+    ['an ID of three-byte characters, at the identifier cap', '€'.repeat(Math.floor(MAX_STABLE_ID_BYTES / 3))],
     ['an ID of dots only', '..'],
     ['a lone dot', '.'],
     ['an ID with a control character', 'a\u0000b'],
@@ -239,9 +239,9 @@ describe('POST /v1/investigations with a keyed entity', () => {
     await app.close();
   });
 
-  it('opens a node of a type that is not keyed by an ID of any length up to the value bound, and keeps its title as before', async () => {
+  it('opens a node of a type that is not keyed by an ID of any length up to the identifier cap, and keeps its title as before', async () => {
     const { app, open } = await started();
-    const id = 'q'.repeat(VALUE_BYTES_DEFAULT);
+    const id = 'q'.repeat(MAX_STABLE_ID_BYTES);
     const response = await open({ sourceId: 'alpha', entity: { sourceId: 'alpha', entityType: 'thing', stableId: id } });
     expect(response.statusCode).toBe(201);
     expect(openInvestigationResponseSchema.parse(response.json()).investigation.startingEntity?.stableId).toBe(id);

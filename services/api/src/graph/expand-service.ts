@@ -189,7 +189,7 @@ export function createExpandService(deps: { readonly gate: Gate; readonly mappin
         const item = read?.item;
         const page = read?.page;
         if (item === undefined || page === undefined) return { neighborType: plan.neighborType, returned: 0, hasMore: false, matchingTotal: { value: 0, quality: 'exact', scope: SCOPE } };
-        // a page that says there is more and gives no way to ask for it is never shown as the end: either the gate withheld the cursor of a position over the value bound, and the page says so, or it is an error
+        // a page that says there is more and gives no way to ask for it is never shown as the end: either the gate withheld the cursor of a position over the value bound or the identifier cap, and the page says so, or it is an error
         if (page.hasMore && page.nextCursor === undefined && page.cursorWithheld !== true) throw new AppError('INTERNAL_ERROR');
         const hasMore = page.hasMore;
         const first = request.cursors?.[plan.neighborType] === undefined;

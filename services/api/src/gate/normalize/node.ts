@@ -1,7 +1,7 @@
 import { makeToken } from '../../reference/token.js';
 import type { DataClass, GraphNode, GraphProperty, UnreferencedHit } from '@neburyx/contracts';
 import type { DropReason } from './drops.js';
-import { fitsValueBound, type EntityNormalizer, type NormalizeContext } from './model.js';
+import { fitsIdentifierCap, type EntityNormalizer, type NormalizeContext } from './model.js';
 
 /** A node as the adapter hands it over (sources/plain-values.ts). */
 export interface PlainNode {
@@ -126,8 +126,8 @@ function asEntity(context: NormalizeContext, plain: PlainNode, entity: EntityNor
   const title = filledTitle(entity, plain);
   const stableId = stableIdText(ownValue(plain.properties, entity.stableId));
   if (stableId === undefined) return { unreferenced: { entityType: entity.type, title: title ?? entity.type, properties, reason: 'no-stable-id' } };
-  // the stable ID of a type that is not keyed is its reference itself, which edges and paths join on, so one over the bound is never cut: the record gets no reference
-  if (!entity.keyed && !fitsValueBound(context, stableId)) return { unreferenced: { entityType: entity.type, title: title ?? entity.type, properties, reason: 'stable-id-over-bound' } };
+  // the stable ID of a type that is not keyed is its reference itself, which edges and paths join on, so one over the fixed identifier cap is never cut: the record gets no reference
+  if (!entity.keyed && !fitsIdentifierCap(stableId)) return { unreferenced: { entityType: entity.type, title: title ?? entity.type, properties, reason: 'stable-id-over-bound' } };
   const flags = [...(missing ? ['missing-property'] : []), ...(title === undefined ? ['title-incomplete'] : [])];
   return {
     node: {
@@ -153,7 +153,7 @@ export function normalizeNodeAs(context: NormalizeContext, plain: PlainNode, ask
   return resolved.entities.map((entity) => asEntity(context, plain, entity));
 }
 
-/** A node of the source as the one type the read asked for, or the reason it was left out; a record with no usable stable ID, or one over the value bound, has no reference to stand for it, so it is left out with that reason. */
+/** A node of the source as the one type the read asked for, or the reason it was left out; a record with no usable stable ID, or one over the fixed identifier cap, has no reference to stand for it, so it is left out with that reason. */
 export function normalizeNode(context: NormalizeContext, plain: PlainNode, expectedType?: string): { readonly node: GraphNode } | { readonly dropped: DropReason } {
   const [result] = normalizeNodeAs(context, plain, expectedType === undefined ? undefined : [expectedType]);
   if (result === undefined) return { dropped: 'no-stable-id' };

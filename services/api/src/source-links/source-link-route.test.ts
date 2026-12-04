@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { storedEdgeDetailSchema, edgeRefSegmentOf, errorResponseSchema, sourceLinkSegmentOf, type StoredEdgeRef } from '@neburyx/contracts';
+import { storedEdgeDetailSchema, edgeRefSegmentOf, errorResponseSchema, MAX_STABLE_ID_BYTES, sourceLinkSegmentOf, type StoredEdgeRef } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -293,7 +293,7 @@ describe('GET /v1/source-links/{edgeRef}?record=', () => {
       [{ linkId: 'L-1', recordId: 'R-1' }, 'R-1', true],
       [{ linkId: 'L-1', docId: 'D-1' }, 'D-1', false],
       [{ linkId: 'L-1', recordId: '..' }, '..', false],
-      [{ linkId: 'L-1', recordId: 'y'.repeat(5000) }, 'y'.repeat(5000), false],
+      [{ linkId: 'L-1', recordId: 'y'.repeat(MAX_STABLE_ID_BYTES) }, 'y'.repeat(MAX_STABLE_ID_BYTES), true],
     ];
     for (const [properties, record, linkable] of cases) {
       const { app } = await started(rows(edgeRow('MADE_FROM', properties)));
@@ -301,6 +301,13 @@ describe('GET /v1/source-links/{edgeRef}?record=', () => {
       expect(storedEdgeDetailSchema.parse(edge.json()).evidence).toEqual({ status: 'available', records: [{ sourceRecordId: record, linkable }] });
       await app.close();
     }
+  });
+
+  it('shows a record id over the identifier cap as unreadable, never as a record, whatever the value bound', async () => {
+    const { app } = await started(rows(edgeRow('MADE_FROM', { linkId: 'L-1', recordId: 'y'.repeat(MAX_STABLE_ID_BYTES + 1) })));
+    const edge = await get(app, `/v1/edges/${encodeURIComponent(edgeRefSegmentOf(edgeRef()))}`);
+    expect(storedEdgeDetailSchema.parse(edge.json()).evidence).toEqual({ status: 'available', records: [{ property: 'recordId', unreadable: true }] });
+    await app.close();
   });
 
   it('writes no source.link event for a request whose read was cancelled', async () => {

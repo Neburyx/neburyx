@@ -1,4 +1,4 @@
-import type { PiiClass } from '@neburyx/contracts';
+import { MAX_STABLE_ID_BYTES, type PiiClass } from '@neburyx/contracts';
 import { isKeyed, type DegreeDeclaration, type SourceModel, type StyleRuleModel } from '../../mapping/model.js';
 import { entityProjection, relationshipProjection } from '../../mapping/projection.js';
 import type { ReferenceKeys } from '../../reference/keys.js';
@@ -71,13 +71,18 @@ export interface NormalizeContext {
   readonly references?: ReferenceKeys;
   /** The validated parameters of the request. */
   readonly params?: Readonly<Record<string, unknown>>;
-  /** The source's `max_value_bytes`: a text that stands for an identifier (an unkeyed stable ID, an evidence record, a time) longer than it is never cut but left out; absent for a system read, which returns no value. */
+  /** The source's `max_value_bytes`: a time or another text that stands for a value, longer than it, is never cut but left out; absent for a system read, which returns no value. Identifiers follow the fixed cap instead, see `fitsIdentifierCap`. */
   readonly maxValueBytes?: number;
 }
 
-/** Identifiers are never cut: one over the bound is left out, since a part of it would name another record. */
+/** A text that stands for a value (a time) is never cut: one over the bound is left out, since a part of it would read as another value. */
 export function fitsValueBound(context: Pick<NormalizeContext, 'maxValueBytes'>, text: string): boolean {
   return context.maxValueBytes === undefined || Buffer.byteLength(text, 'utf8') <= context.maxValueBytes;
+}
+
+/** Identifiers are never cut: one over the fixed cap of the product (`MAX_STABLE_ID_BYTES`, whatever the source's value bound) is left out, since a part of it would name another record. */
+export function fitsIdentifierCap(text: string): boolean {
+  return Buffer.byteLength(text, 'utf8') <= MAX_STABLE_ID_BYTES;
 }
 
 const unique = (values: readonly string[]): string[] => [...new Set(values)];
