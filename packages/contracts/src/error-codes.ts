@@ -50,6 +50,16 @@ export const ACCESS_DENIED_REASONS = ['access-changed', 'export-source-changed',
 
 export type AccessDeniedReason = (typeof ACCESS_DENIED_REASONS)[number];
 
+/** Why `QUERY_BUDGET_EXCEEDED` is more than the page or the hops being over their bound: a ranking over a node with more relationships than the source allows a ranking to read is refused before the read. */
+export const QUERY_BUDGET_EXCEEDED_REASONS = ['ranked-read-too-costly'] as const;
+
+export type QueryBudgetExceededReason = (typeof QUERY_BUDGET_EXCEEDED_REASONS)[number];
+
+/** The read a refused ranking offers instead, in the details of `QUERY_BUDGET_EXCEEDED`: the same ranking limited to the relationship types whose count is within the bound, or the unranked page. */
+export const RANKED_READ_OFFERS = ['narrow-relationship-types', 'unranked-expand'] as const;
+
+export type RankedReadOffer = (typeof RANKED_READ_OFFERS)[number];
+
 /** The rules by which the gate refuses a file query of the Ask folder. */
 export const FILE_QUERY_REASONS = ['file-query-text', 'file-query-intent', 'file-query-values', 'file-query-result', 'file-query-masked'] as const;
 
@@ -73,7 +83,7 @@ export const READ_ONLY_STATUSES = ['closed', 'archived'] as const;
 export const SOURCE_CHANGED_STATES = ['repointed', 'removed'] as const;
 
 const reasonsOf = (code: ErrorCode): readonly string[] =>
-  code === 'CONFLICT' ? CONFLICT_REASONS : code === 'SOURCE_UNAVAILABLE' ? SOURCE_UNAVAILABLE_REASONS : code === 'ACCESS_DENIED' ? ACCESS_DENIED_REASONS : code === 'INVALID_REQUEST' ? INVALID_REQUEST_REASONS : code === 'ASK_UNSUPPORTED' ? ASK_UNSUPPORTED_REASONS : [];
+  code === 'QUERY_BUDGET_EXCEEDED' ? QUERY_BUDGET_EXCEEDED_REASONS : code === 'CONFLICT' ? CONFLICT_REASONS : code === 'SOURCE_UNAVAILABLE' ? SOURCE_UNAVAILABLE_REASONS : code === 'ACCESS_DENIED' ? ACCESS_DENIED_REASONS : code === 'INVALID_REQUEST' ? INVALID_REQUEST_REASONS : code === 'ASK_UNSUPPORTED' ? ASK_UNSUPPORTED_REASONS : [];
 
 export const errorDetailsSchema = z.strictObject({
   retained: retainedSchema.optional(),
@@ -85,7 +95,9 @@ export const errorDetailsSchema = z.strictObject({
   pathResultsCap: z.number().int().positive().optional(),
   retryAfterMs: z.number().int().nonnegative().optional(),
   timeoutMs: z.number().int().positive().optional(),
-  reason: z.enum([...SOURCE_UNAVAILABLE_REASONS, ...CONFLICT_REASONS, ...ACCESS_DENIED_REASONS, ...INVALID_REQUEST_REASONS, ...ASK_UNSUPPORTED_REASONS]).optional(),
+  reason: z.enum([...QUERY_BUDGET_EXCEEDED_REASONS, ...SOURCE_UNAVAILABLE_REASONS, ...CONFLICT_REASONS, ...ACCESS_DENIED_REASONS, ...INVALID_REQUEST_REASONS, ...ASK_UNSUPPORTED_REASONS]).optional(),
+  /** What a refused ranking offers instead; only with the reason `ranked-read-too-costly`. */
+  offer: z.enum(RANKED_READ_OFFERS).optional(),
   status: z.enum(READ_ONLY_STATUSES).optional(),
   sourceState: z.enum(SOURCE_CHANGED_STATES).optional(),
   /** The most entities, and the most relationships, one export holds. */
@@ -109,6 +121,7 @@ export const errorBodySchema = z.object({
     .refine(({ code, details }) => code !== 'PARTIAL_RESULT' || partialDetailsSchema.safeParse(details).success, { message: 'PARTIAL_RESULT carries retained and requested counts' })
     .refine(({ code, details }) => details?.reason === undefined || reasonsOf(code).some((reason) => reason === details.reason), { message: 'the reason belongs to the code' })
     .refine(({ code, details }) => (details?.maxEntities === undefined && details?.maxRelationships === undefined && details?.maxAggregates === undefined && details?.exceeded === undefined) || (code === 'INVALID_REQUEST' && details.reason === 'export-too-large'), { message: 'only an export that is too large names its limits' })
+    .refine(({ code, details }) => details?.offer === undefined || (code === 'QUERY_BUDGET_EXCEEDED' && details.reason === 'ranked-read-too-costly'), { message: 'only a ranking that is too costly names an offer' })
     .refine(({ code, details }) => details?.status === undefined || (code === 'CONFLICT' && details.reason === 'investigation-read-only'), { message: 'only a read-only refusal names the status' }),
 });
 

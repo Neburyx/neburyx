@@ -161,6 +161,7 @@ describe('the budgets table', () => {
     breaker_window_ms: 'breakerWindowMs',
     breaker_cooldown_ms: 'breakerCooldownMs',
     heavy_op_threshold: 'heavyOpThreshold',
+    ranked_read_max_neighbors: 'rankedReadMaxNeighbors',
     requests_per_minute: 'requestsPerMinute',
   };
   const accepts = (key: string, value: number): boolean => budgetsSchema.safeParse({ [key]: value }).success;

@@ -365,6 +365,7 @@ A mapping may only lower a product limit, never raise it. `default_page` is 10 t
 | `breaker_failures` | 1 | 100 | 5 | Timed-out reads in the window that open the circuit breaker, see [the circuit breaker](circuit-breaker.md) |
 | `breaker_window_ms` | 1000 | 600000 | 60000 | The window those timeouts are counted in |
 | `breaker_cooldown_ms` | 1000 | 600000 | 30000 | How long the breaker stays open |
+| `ranked_read_max_neighbors` | 1 | no ceiling | 100000 | The most relationships a ranking of a node's neighbors may have to match before it is read: a ranking over a node whose relationships of the types it reads are above this is refused before the read, with an offer of a narrower read. The default is derived from the measurements in [benchmarks/ranked-read.md](benchmarks/ranked-read.md); a source on a slower server sets it lower |
 | `heavy_op_threshold` | 1 | no ceiling | 500 | The number of relationships above which a node counts as heavy: its count stops there and is reported as a lower bound, and an expansion estimated above it is warned about before it is sent (the warning never refuses) |
 | `requests_per_minute` | 1 | no ceiling | 120 | Requests one person may make on the source in any 60 seconds, see [concurrency](concurrency.md) |
 

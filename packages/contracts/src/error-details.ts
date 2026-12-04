@@ -1,10 +1,10 @@
 import type { ErrorCode } from './error-codes.js';
-import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, errorDetailsSchema, INVALID_REQUEST_REASONS, partialDetailsSchema, SOURCE_UNAVAILABLE_REASONS, type ErrorDetails } from './error-codes.js';
+import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, errorDetailsSchema, INVALID_REQUEST_REASONS, partialDetailsSchema, QUERY_BUDGET_EXCEEDED_REASONS, SOURCE_UNAVAILABLE_REASONS, type ErrorDetails } from './error-codes.js';
 
 type DetailKey = keyof typeof errorDetailsSchema.shape;
 
 export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>> = {
-  QUERY_BUDGET_EXCEEDED: ['maxPage', 'maxHops', 'pathResultsCap'],
+  QUERY_BUDGET_EXCEEDED: ['maxPage', 'maxHops', 'pathResultsCap', 'reason', 'offer'],
   QUERY_TIMEOUT: ['timeoutMs'],
   SOURCE_UNAVAILABLE: ['reason', 'retryAfterMs'],
   SOURCE_BUSY: [],
@@ -27,6 +27,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
 };
 
 const REASONS_OF_CODE: Partial<Record<ErrorCode, readonly string[]>> = {
+  QUERY_BUDGET_EXCEEDED: QUERY_BUDGET_EXCEEDED_REASONS,
   SOURCE_UNAVAILABLE: SOURCE_UNAVAILABLE_REASONS,
   CONFLICT: CONFLICT_REASONS,
   ACCESS_DENIED: ACCESS_DENIED_REASONS,
@@ -48,6 +49,7 @@ export function allowedDetails(code: ErrorCode, details: unknown): ErrorDetails 
     return undefined;
   }
   if (typeof allowed['reason'] === 'string' && !REASONS_OF_CODE[code]?.includes(allowed['reason'])) delete allowed['reason'];
+  if (code === 'QUERY_BUDGET_EXCEEDED' && allowed['reason'] !== 'ranked-read-too-costly') delete allowed['offer'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'investigation-read-only') delete allowed['status'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'source-changed') delete allowed['sourceState'];
   if (code === 'INVALID_REQUEST' && allowed['reason'] !== 'export-too-large') for (const key of ['maxEntities', 'maxRelationships', 'maxAggregates', 'exceeded']) delete allowed[key];

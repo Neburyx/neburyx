@@ -12,6 +12,7 @@ import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
 import { expandWindowInstantsOf } from './expand-window.js';
+import type { RankedReadGuard, RankedReadPair } from './ranked-read-guard.js';
 
 interface ExpandServiceRequest {
   readonly traceId: string;
@@ -89,7 +90,7 @@ function distinct<T>(values: readonly T[], keyOf: (value: T) => string): T[] {
   });
 }
 
-export function createExpandService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly entities: EntityReader; readonly now?: () => Date }): ExpandService {
+export function createExpandService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly entities: EntityReader; readonly rankedReads: RankedReadGuard; readonly now?: () => Date }): ExpandService {
   const allowlists = liveAllowlists(deps.mapping);
   const now = deps.now ?? (() => new Date());
   return {
@@ -127,6 +128,14 @@ export function createExpandService(deps: { readonly gate: Gate; readonly mappin
           ...(cursor === undefined ? {} : { cursor }),
         };
       });
+      // a ranking matches every relationship of the types it reads before it cuts, on every page, so it is decided before any ranking statement runs, from the degree read through the gate
+      if (request.rank !== undefined) {
+        const pairs = distinct<RankedReadPair>(
+          reading.flatMap((plan) => expandBranchesOf(allowlist, request.entityType, plan.neighborType, plan.relTypes, request.direction).map((branch): RankedReadPair => ({ relationshipType: branch.type, direction: branch.direction }))),
+          (pair) => `${pair.relationshipType}:${pair.direction}`,
+        );
+        await deps.rankedReads.check({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId, mask: request.mask, pairs, maxNeighbors: source.budgets.rankedReadMaxNeighbors, cap: source.budgets.heavyOpThreshold, ...(request.signal === undefined ? {} : { signal: request.signal }) });
+      }
       let pages: readonly GatePage[];
       try {
         pages = await deps.gate.runMany(gateRequests);

@@ -1,8 +1,8 @@
-export { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, ERROR_CODES, FILE_QUERY_REASONS, INVALID_REQUEST_REASONS, errorBodySchema, errorCodeSchema, errorDetailsSchema, partialDetailsSchema, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
+export { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, ERROR_CODES, FILE_QUERY_REASONS, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_REASONS, RANKED_READ_OFFERS, errorBodySchema, errorCodeSchema, errorDetailsSchema, partialDetailsSchema, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 export { errorResponseSchema } from './error-response.js';
-export type { AccessDeniedReason, AskUnsupportedReason, ConflictReason, InvalidRequestReason, ErrorCode, ErrorDetails, ErrorResponse, SourceUnavailableReason } from './error-codes.js';
+export type { AccessDeniedReason, AskUnsupportedReason, ConflictReason, InvalidRequestReason, ErrorCode, ErrorDetails, ErrorResponse, QueryBudgetExceededReason, RankedReadOffer, SourceUnavailableReason } from './error-codes.js';
 export { ERROR_DETAIL_KEYS, allowedDetails } from './error-details.js';
-export { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, CONFLICT_ENTRIES, ERROR_TABLE, INVALID_REQUEST_ENTRIES, findMissingCodes, SOURCE_UNAVAILABLE_ENTRIES } from './error-table.js';
+export { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, CONFLICT_ENTRIES, ERROR_TABLE, INVALID_REQUEST_ENTRIES, QUERY_BUDGET_EXCEEDED_ENTRIES, findMissingCodes, SOURCE_UNAVAILABLE_ENTRIES } from './error-table.js';
 export type { ErrorEntry } from './error-table.js';
 export { buildOpenApiDocument } from './openapi.js';
 export type { OpenApiDocument } from './openapi.js';

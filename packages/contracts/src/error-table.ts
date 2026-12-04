@@ -1,4 +1,4 @@
-import type { AccessDeniedReason, AskUnsupportedReason, ConflictReason, ErrorCode, InvalidRequestReason, SourceUnavailableReason } from './error-codes.js';
+import type { AccessDeniedReason, AskUnsupportedReason, ConflictReason, ErrorCode, InvalidRequestReason, QueryBudgetExceededReason, SourceUnavailableReason } from './error-codes.js';
 import { ERROR_CODES } from './error-codes.js';
 
 export interface ErrorEntry {
@@ -17,6 +17,11 @@ export const SOURCE_UNAVAILABLE_ENTRIES: Readonly<Record<SourceUnavailableReason
   'index-failed': { message: 'A needed index failed, so the read was not run.', retryable: false },
   'index-list-unreadable': { message: "The source's indexes could not be listed, so the read was not run.", retryable: false },
   'repeated-timeouts': { message: 'The source has timed out repeatedly and is being left to recover. Try again shortly.', retryable: true },
+};
+
+/** The sentence of each reason of `QUERY_BUDGET_EXCEEDED`; one with no reason keeps the entry of `ERROR_TABLE`. A refused ranking is not retried as it is: the same request would be refused again. */
+export const QUERY_BUDGET_EXCEEDED_ENTRIES: Readonly<Record<QueryBudgetExceededReason, Omit<ErrorEntry, 'status'>>> = {
+  'ranked-read-too-costly': { message: 'This ranking would read more relationships than the source allows a ranking to read, so it was not run. Ask for a narrower read.', retryable: false },
 };
 
 /** The sentence of each reason of `CONFLICT`; a `CONFLICT` with no reason keeps the entry of `ERROR_TABLE`. */

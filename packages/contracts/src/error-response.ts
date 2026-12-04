@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, ERROR_CODES, INVALID_REQUEST_REASONS, errorDetailsSchema, partialDetailsSchema, READ_ONLY_STATUSES, SOURCE_CHANGED_STATES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode } from './error-codes.js';
+import { ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_REASONS, CONFLICT_REASONS, ERROR_CODES, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_REASONS, errorDetailsSchema, partialDetailsSchema, READ_ONLY_STATUSES, SOURCE_CHANGED_STATES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode } from './error-codes.js';
 import { ERROR_DETAIL_KEYS } from './error-details.js';
-import { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, CONFLICT_ENTRIES, ERROR_TABLE, INVALID_REQUEST_ENTRIES, SOURCE_UNAVAILABLE_ENTRIES } from './error-table.js';
+import { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, CONFLICT_ENTRIES, ERROR_TABLE, INVALID_REQUEST_ENTRIES, QUERY_BUDGET_EXCEEDED_ENTRIES, SOURCE_UNAVAILABLE_ENTRIES } from './error-table.js';
 
 function variantFor(code: ErrorCode): z.ZodObject {
   const { message, retryable } = ERROR_TABLE[code];
-  const keys = code === 'CONFLICT' || code === 'ACCESS_DENIED' || code === 'INVALID_REQUEST' || code === 'ASK_UNSUPPORTED' ? [] : ERROR_DETAIL_KEYS[code];
+  const keys = code === 'QUERY_BUDGET_EXCEEDED' ? ERROR_DETAIL_KEYS[code].filter((key) => key !== 'reason' && key !== 'offer') : code === 'CONFLICT' || code === 'ACCESS_DENIED' || code === 'INVALID_REQUEST' || code === 'ASK_UNSUPPORTED' ? [] : ERROR_DETAIL_KEYS[code];
   const fields = Object.fromEntries(keys.map((key) => [key, errorDetailsSchema.shape[key]]));
   const shape = {
     code: z.literal(code),
@@ -18,6 +18,17 @@ function variantFor(code: ErrorCode): z.ZodObject {
     keys.length > 0 ? { ...shape, details: z.strictObject(fields).optional() } : shape,
   );
 }
+
+/** A ranking refused before the read says why, with that reason's sentence, and always carries the read it offers instead. */
+const budgetVariants = QUERY_BUDGET_EXCEEDED_REASONS.map((reason) =>
+  z.strictObject({
+    code: z.literal('QUERY_BUDGET_EXCEEDED'),
+    message: z.literal(QUERY_BUDGET_EXCEEDED_ENTRIES[reason].message),
+    retryable: z.literal(QUERY_BUDGET_EXCEEDED_ENTRIES[reason].retryable),
+    traceId: z.string().min(1),
+    details: z.strictObject({ reason: z.literal(reason), offer: errorDetailsSchema.shape.offer.unwrap() }),
+  }),
+);
 
 /** An unavailable source always says why: the reason in its details, with that reason's sentence and retry flag. */
 const unavailableVariants = SOURCE_UNAVAILABLE_REASONS.map((reason) =>
@@ -80,5 +91,5 @@ const invalidRequestVariants = INVALID_REQUEST_REASONS.map((reason) =>
 );
 
 export const errorResponseSchema = z.object({
-  error: z.union([...ERROR_CODES.filter((code) => code !== 'SOURCE_UNAVAILABLE').map(variantFor), ...unavailableVariants, ...conflictVariants, ...accessDeniedVariants, ...invalidRequestVariants, ...askUnsupportedVariants]),
+  error: z.union([...ERROR_CODES.filter((code) => code !== 'SOURCE_UNAVAILABLE').map(variantFor), ...unavailableVariants, ...budgetVariants, ...conflictVariants, ...accessDeniedVariants, ...invalidRequestVariants, ...askUnsupportedVariants]),
 });

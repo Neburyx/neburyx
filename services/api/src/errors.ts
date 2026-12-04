@@ -1,4 +1,4 @@
-import { ACCESS_DENIED_ENTRIES, ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_ENTRIES, ASK_UNSUPPORTED_REASONS, allowedDetails, CONFLICT_ENTRIES, CONFLICT_REASONS, INVALID_REQUEST_ENTRIES, INVALID_REQUEST_REASONS, ERROR_TABLE, SOURCE_UNAVAILABLE_ENTRIES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode, type ErrorResponse, type SourceUnavailableReason } from '@neburyx/contracts';
+import { ACCESS_DENIED_ENTRIES, ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_ENTRIES, ASK_UNSUPPORTED_REASONS, allowedDetails, CONFLICT_ENTRIES, CONFLICT_REASONS, INVALID_REQUEST_ENTRIES, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_ENTRIES, QUERY_BUDGET_EXCEEDED_REASONS, ERROR_TABLE, SOURCE_UNAVAILABLE_ENTRIES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode, type ErrorResponse, type SourceUnavailableReason } from '@neburyx/contracts';
 
 /** Why a read could not reach a source, as the adapter tells it; a fixed tag, sent in a response only as the public reason it maps to (`unavailableReasonOf`). */
 const UNAVAILABLE_REASONS = ['unreachable', 'authentication', 'credentials', 'database', 'refused', 'pool-full', 'closed'] as const;
@@ -62,6 +62,10 @@ export function errorResponse(code: ErrorCode, traceId: string, details?: unknow
     // only the breaker's reason has a wait to give
     const wait = reason === 'repeated-timeouts' ? allowed?.retryAfterMs : undefined;
     return { error: { code, ...SOURCE_UNAVAILABLE_ENTRIES[reason], traceId, details: { reason, ...(wait === undefined ? {} : { retryAfterMs: wait }) } } };
+  }
+  const budgetReason = QUERY_BUDGET_EXCEEDED_REASONS.find((candidate) => candidate === allowed?.reason);
+  if (code === 'QUERY_BUDGET_EXCEEDED' && budgetReason !== undefined) {
+    return { error: { code, ...QUERY_BUDGET_EXCEEDED_ENTRIES[budgetReason], traceId, details: allowed } };
   }
   const conflictReason = CONFLICT_REASONS.find((candidate) => candidate === allowed?.reason);
   if (code === 'CONFLICT' && conflictReason !== undefined) {

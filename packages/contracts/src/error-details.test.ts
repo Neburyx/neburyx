@@ -23,6 +23,14 @@ describe('allowedDetails', () => {
     expect(allowedDetails('INVALID_REQUEST', { maxHops: 2 })).toBeUndefined();
   });
 
+  it('keeps the reason and the offer of a ranking that is too costly, and the offer only with that reason', () => {
+    expect(allowedDetails('QUERY_BUDGET_EXCEEDED', { reason: 'ranked-read-too-costly', offer: 'unranked-expand', query: 'MATCH (n)' })).toEqual({ reason: 'ranked-read-too-costly', offer: 'unranked-expand' });
+    expect(allowedDetails('QUERY_BUDGET_EXCEEDED', { offer: 'unranked-expand' })).toBeUndefined();
+    expect(allowedDetails('QUERY_BUDGET_EXCEEDED', { reason: 'ranked-read-too-costly', offer: 'a-query' })).toEqual({ reason: 'ranked-read-too-costly' });
+    expect(allowedDetails('QUERY_BUDGET_EXCEEDED', { reason: 'export-too-large' })).toBeUndefined();
+    expect(allowedDetails('INVALID_REQUEST', { reason: 'export-too-large', offer: 'unranked-expand' })).toEqual({ reason: 'export-too-large' });
+  });
+
   it('keeps the timeout of a query that timed out and drops anything else', () => {
     expect(allowedDetails('QUERY_TIMEOUT', { timeoutMs: 5000, maxPage: 50, query: 'MATCH (n)' })).toEqual({ timeoutMs: 5000 });
     expect(allowedDetails('QUERY_TIMEOUT', { timeoutMs: 0 })).toBeUndefined();

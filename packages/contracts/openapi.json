@@ -25827,6 +25827,56 @@
                 "properties": {
                   "code": {
                     "type": "string",
+                    "const": "QUERY_BUDGET_EXCEEDED"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "This ranking would read more relationships than the source allows a ranking to read, so it was not run. Ask for a narrower read."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "ranked-read-too-costly"
+                      },
+                      "offer": {
+                        "type": "string",
+                        "enum": [
+                          "narrow-relationship-types",
+                          "unranked-expand"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "offer"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
                     "const": "CONFLICT"
                   },
                   "message": {

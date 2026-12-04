@@ -14,6 +14,7 @@ export const BUDGET_DEFAULTS: BudgetsModel = {
   breakerWindowMs: 60_000,
   breakerCooldownMs: 30_000,
   heavyOpThreshold: 500,
+  rankedReadMaxNeighbors: 100_000,
   requestsPerMinute: 120,
 };
 
@@ -54,6 +55,7 @@ export const budgetsSchema = z.strictObject({
   breaker_window_ms: bounded(1000, CEILINGS.breakerTimeMs).optional(),
   breaker_cooldown_ms: bounded(1000, CEILINGS.breakerTimeMs).optional(),
   heavy_op_threshold: z.number().int().min(1).optional(),
+  ranked_read_max_neighbors: z.number().int().min(1).optional(),
   requests_per_minute: z.number().int().min(1).optional(),
 });
 
@@ -73,6 +75,7 @@ export function resolveBudgets(raw: RawBudgets | undefined): BudgetsModel {
     breakerWindowMs: raw?.breaker_window_ms ?? BUDGET_DEFAULTS.breakerWindowMs,
     breakerCooldownMs: raw?.breaker_cooldown_ms ?? BUDGET_DEFAULTS.breakerCooldownMs,
     heavyOpThreshold: raw?.heavy_op_threshold ?? BUDGET_DEFAULTS.heavyOpThreshold,
+    rankedReadMaxNeighbors: raw?.ranked_read_max_neighbors ?? BUDGET_DEFAULTS.rankedReadMaxNeighbors,
     requestsPerMinute: raw?.requests_per_minute ?? BUDGET_DEFAULTS.requestsPerMinute,
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ERROR_CODES, INVALID_REQUEST_REASONS, type InvalidRequestReason } from './error-codes.js';
-import { INVALID_REQUEST_ENTRIES } from './error-table.js';
+import { ERROR_CODES, errorBodySchema, INVALID_REQUEST_REASONS, RANKED_READ_OFFERS, type InvalidRequestReason } from './error-codes.js';
+import { INVALID_REQUEST_ENTRIES, QUERY_BUDGET_EXCEEDED_ENTRIES } from './error-table.js';
 import { errorResponseSchema } from './error-response.js';
 
 const TAS_CODES = [
@@ -80,6 +80,21 @@ describe('ErrorResponse', () => {
     const budget = { code: 'QUERY_BUDGET_EXCEEDED', message: 'Refine your filters to continue.', retryable: true, traceId: 'tr-1' };
     expect(errorResponseSchema.safeParse({ error: { ...budget, details: { maxPage: 50 } } }).success).toBe(true);
     expect(errorResponseSchema.safeParse({ error: budget }).success).toBe(true);
+  });
+
+  describe('a ranking that is too costly', () => {
+    const refused = (details: object, retryable = false) => ({ error: { code: 'QUERY_BUDGET_EXCEEDED', message: QUERY_BUDGET_EXCEEDED_ENTRIES['ranked-read-too-costly'].message, retryable, traceId: 'tr-1', details } });
+
+    it.each(RANKED_READ_OFFERS)('accepts the reason with the offer %s, with its own sentence and not retryable', (offer) => {
+      expect(errorResponseSchema.safeParse(refused({ reason: 'ranked-read-too-costly', offer })).success).toBe(true);
+      expect(errorResponseSchema.safeParse(refused({ reason: 'ranked-read-too-costly', offer }, true)).success).toBe(false);
+    });
+
+    it('refuses an offer that is not one of the two, a body with no offer, and an offer with another code', () => {
+      expect(errorResponseSchema.safeParse(refused({ reason: 'ranked-read-too-costly', offer: 'run-a-query' })).success).toBe(false);
+      expect(errorResponseSchema.safeParse(refused({ reason: 'ranked-read-too-costly' })).success).toBe(false);
+      expect(errorBodySchema.safeParse({ error: { code: 'QUERY_TIMEOUT', message: 'm', retryable: true, traceId: 't', details: { offer: 'unranked-expand' } } }).success).toBe(false);
+    });
   });
 
   describe('an unavailable source', () => {

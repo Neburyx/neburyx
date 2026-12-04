@@ -1,0 +1,173 @@
+import { rmSync } from 'node:fs';
+import { errorBodySchema } from '@neburyx/contracts';
+import { afterAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../app.js';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import { EXPAND_NEIGHBORS_ID } from '../gate/templates/expand-neighbors.js';
+import { createLogger } from '../logger.js';
+import { parseMapping } from '../mapping/load.js';
+import { communitySeams } from '../seams/community-seams.js';
+import type { AuditEvent, Seams } from '../seams/seams.js';
+import { memoryAppStore } from '../testing/app-store.js';
+import { entityRows } from '../testing/entity-fixtures.js';
+import { TestExecutor } from '../testing/gate.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { plainNode, plainRelationship } from '../testing/normalize-fixtures.js';
+import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
+import { testSourceGate } from '../testing/source-gate.js';
+import { makeWebRoot } from '../testing/web-root.js';
+
+const webRoot = makeWebRoot();
+afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
+
+const sourceOf = (extra: Record<string, unknown> = {}) =>
+  baseSource({
+    id: 'demo',
+    entities: [
+      { type: 'hub', label: 'Hub', stable_id: 'hubId' },
+      { type: 'leaf', label: 'Leaf', stable_id: 'leafId', filterable: ['band'], sortable: ['rating'] },
+    ],
+    relationships: [
+      { type: 'LINKED', from: 'hub', to: 'leaf', stable_id: 'relId', observed_at: 'seenAt', filterable: ['score'], sortable: ['points'] },
+      { type: 'SEEN', from: 'hub', to: 'leaf' },
+    ],
+    ...extra,
+  });
+const mapping = parseMapping(fileOf(sourceOf()), 'neburyx.yaml');
+
+const hub = plainNode(['Hub'], { hubId: 'H-1' }, 'e-hub');
+const leaf = (id: string) => plainNode(['Leaf'], { leafId: id }, `e-${id}`);
+const pageRows = Array.from({ length: 3 }, (_, index) => ({ a: hub, m: leaf(`l${index}`), rel: plainRelationship('LINKED', hub, leaf(`l${index}`), { relId: `r${index}` }, `rel-${index}`), phase: 2, ts: null, id: `r${index}`, rtype: 'LINKED', dir: 'out', ntype: null, flag: null, members: null, first: null }));
+const degreesOf = (linked: number, seen: number): ExecuteOutcome => ({ status: 'rows', rows: [{ c0: linked, c1: seen }] });
+
+interface Options {
+  readonly degrees?: ExecuteOutcome;
+  readonly refusalEventFails?: boolean;
+}
+
+async function started(options: Options = {}) {
+  const [source] = mapping.sources;
+  if (source === undefined) throw new Error('the mapping has no source');
+  const answer = (call: ExecuteCall): Promise<ExecuteOutcome> => {
+    if (call.templateId === 'entity-load') return Promise.resolve(entityRows(plainNode(['Hub'], { hubId: 'H-1' })));
+    if (call.templateId === 'degree-preview-cheap') return Promise.resolve(options.degrees ?? degreesOf(10, 10));
+    return Promise.resolve({ status: 'rows', rows: pageRows });
+  };
+  const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), answer));
+  const events: AuditEvent[] = [];
+  const defaults = communitySeams();
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
+    policy: defaults.policy,
+    coordinator: defaults.coordinator,
+    audit: { record: (event) => (events.push(event), Promise.resolve()) },
+    readAudit: { record: (event) => (options.refusalEventFails === true && event.result === 'refused' && event.resourceType === 'ranked-read-too-costly' ? Promise.reject(new Error('the store is down')) : (events.push(event), Promise.resolve())) },
+  };
+  const parts = testSourceGate(mapping, { executor, seams });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, degreeVerdicts: { isCheap: () => true, revisionOf: () => 0 } });
+  return { app, executor, events };
+}
+
+type Started = Awaited<ReturnType<typeof started>>;
+const post = (app: Started['app'], body: object) => app.inject({ method: 'POST', url: '/v1/graph/expand', payload: body });
+const ranked = { on: 'neighbor', property: 'rating', order: 'desc' } as const;
+const request = (extra: Record<string, unknown> = {}) => ({ sourceId: 'demo', ref: { entityType: 'hub', stableId: 'H-1' }, neighborTypes: ['leaf'], rank: ranked, ...extra });
+const expandCalls = (executor: TestExecutor) => executor.calls.filter((call) => call.templateId === EXPAND_NEIGHBORS_ID);
+const degreeCalls = (executor: TestExecutor) => executor.calls.filter((call) => call.templateId === 'degree-preview-cheap');
+
+describe('a ranking over a node with too many relationships', () => {
+  it.each([[5_000, 5_000], [50_000, 50_000]])('runs at %i + %i relationships (at the default bound of 100,000) and reads the page', async (linked, seen) => {
+    const { app, executor } = await started({ degrees: degreesOf(linked, seen) });
+    expect((await post(app, request())).statusCode).toBe(200);
+    expect(expandCalls(executor)).toHaveLength(1);
+    await app.close();
+  });
+
+  it.each([[100_001, 0], [200_000, 0], [60_000, 60_000]])('is refused before any ranking statement at %i + %i relationships, with the code, the reason, the offer and the trace ID', async (linked, seen) => {
+    const { app, executor } = await started({ degrees: degreesOf(linked, seen) });
+    const response = await post(app, request());
+    expect(response.statusCode).toBe(422);
+    const body = errorBodySchema.parse(response.json());
+    expect(body.error).toMatchObject({ code: 'QUERY_BUDGET_EXCEEDED', retryable: false, details: { reason: 'ranked-read-too-costly' } });
+    expect(body.error.traceId.length).toBeGreaterThan(0);
+    expect(JSON.stringify(response.json())).not.toMatch(/MATCH|H-1|Hub/);
+    expect(expandCalls(executor)).toHaveLength(0);
+    await app.close();
+  });
+
+  it('reads the degree through the gate before the page, once', async () => {
+    const { app, executor } = await started();
+    await post(app, request());
+    const order = executor.calls.map((call) => call.templateId).filter((id) => id === 'degree-preview-cheap' || id === EXPAND_NEIGHBORS_ID);
+    expect(order).toEqual(['degree-preview-cheap', EXPAND_NEIGHBORS_ID]);
+    await app.close();
+  });
+
+  it('refuses a rank by a relationship property and a filtered ranking in the same way, and never reads a page', async () => {
+    const { app, executor } = await started({ degrees: degreesOf(200_000, 0) });
+    expect((await post(app, request({ relTypes: ['LINKED'], rank: { on: 'relationship', property: 'points', order: 'asc' } }))).statusCode).toBe(422);
+    expect((await post(app, request({ relTypes: ['LINKED'], filters: [{ on: 'relationship', property: 'score', op: 'eq', value: { kind: 'number', value: 3 } }] }))).statusCode).toBe(422);
+    expect(expandCalls(executor)).toHaveLength(0);
+    await app.close();
+  });
+
+  it('does not refuse a read with no rank, and reads no degree for it', async () => {
+    const { app, executor } = await started({ degrees: degreesOf(200_000, 0) });
+    expect((await post(app, request({ rank: undefined }))).statusCode).toBe(200);
+    expect(degreeCalls(executor)).toHaveLength(0);
+    expect(expandCalls(executor)).toHaveLength(1);
+    await app.close();
+  });
+
+  it('refuses a request that holds a cursor in the same way', async () => {
+    const { app, executor } = await started({ degrees: degreesOf(200_000, 0) });
+    expect((await post(app, request({ cursors: { leaf: 'any-cursor' } }))).statusCode).toBe(422);
+    expect(expandCalls(executor)).toHaveLength(0);
+    await app.close();
+  });
+
+  it('offers the ranking narrowed to a type that is within the bound, and that narrowed ranking runs', async () => {
+    const { app, executor } = await started({ degrees: degreesOf(200_000, 10) });
+    const body = errorBodySchema.parse((await post(app, request())).json());
+    expect(body.error.details).toEqual({ reason: 'ranked-read-too-costly', offer: 'narrow-relationship-types' });
+    const followed = await started({ degrees: degreesOf(200_000, 10) });
+    expect((await post(followed.app, request({ relTypes: ['SEEN'] }))).statusCode).toBe(200);
+    expect(expandCalls(followed.executor)).toHaveLength(1);
+    expect(expandCalls(executor)).toHaveLength(0);
+    await app.close();
+    await followed.app.close();
+  });
+
+  it('offers the unranked page when no type is within the bound, and that page is not refused', async () => {
+    const { app } = await started({ degrees: degreesOf(200_000, 200_000) });
+    const body = errorBodySchema.parse((await post(app, request())).json());
+    expect(body.error.details).toEqual({ reason: 'ranked-read-too-costly', offer: 'unranked-expand' });
+    expect((await post(app, request({ rank: undefined }))).statusCode).toBe(200);
+    await app.close();
+  });
+
+  it('lets the ranking run under the read budget when the degree read fails', async () => {
+    const { app, executor } = await started({ degrees: { status: 'unavailable', reason: 'unreachable' } });
+    expect((await post(app, request())).statusCode).toBe(200);
+    expect(expandCalls(executor)).toHaveLength(1);
+    await app.close();
+  });
+
+  it('stores one refused event beside the degree read\'s own event, holding no value', async () => {
+    const { app, events } = await started({ degrees: degreesOf(200_000, 0) });
+    await post(app, request());
+    const refused = events.filter((event) => event.result === 'refused');
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatchObject({ action: 'graph.expand', resourceType: 'ranked-read-too-costly', sourceId: 'demo' });
+    expect(JSON.stringify(refused[0])).not.toContain('H-1');
+    expect(events.some((event) => event.result === 'success')).toBe(true);
+    await app.close();
+  });
+
+  it('ends with AUDIT_UNAVAILABLE and returns no refusal when the refused event cannot be stored', async () => {
+    const { app } = await started({ degrees: degreesOf(200_000, 0), refusalEventFails: true });
+    const response = await post(app, request());
+    expect(response.statusCode).toBe(503);
+    expect(errorBodySchema.parse(response.json()).error.code).toBe('AUDIT_UNAVAILABLE');
+    await app.close();
+  });
+});

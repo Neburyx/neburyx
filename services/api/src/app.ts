@@ -37,6 +37,7 @@ import { createPathsService } from './graph/paths-service.js';
 import { createTemplateRunService } from './graph/template-run-service.js';
 import type { TemplateProbe } from './graph/template-probes.js';
 import { createExpandService } from './graph/expand-service.js';
+import { createRankedReadGuard } from './graph/ranked-read-guard.js';
 import { createDegreeCache, type DegreeCacheOptions } from './graph/degree-cache.js';
 import { NO_DEGREE_VERDICTS, type DegreeVerdicts } from './source-test/usability.js';
 import { createEdgeReader } from './edges/edge-reader.js';
@@ -747,7 +748,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       });
     }
 
-    const expansions = createExpandService({ gate: options.gate, mapping, access, entities, ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }) });
+    const expansions = createExpandService({ gate: options.gate, mapping, access, entities, rankedReads: createRankedReadGuard({ degrees, audit: auditSink, logger: options.logger }), ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }) });
     app.post('/v1/graph/expand', { config: { permission: 'principal' } }, async (request) => {
       const body = expandRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
