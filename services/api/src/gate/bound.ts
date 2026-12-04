@@ -42,7 +42,6 @@ export const READ_KINDS = {
 
 export type ReadKind = keyof typeof READ_KINDS;
 
-/** A tally of the values and titles the step cut or left out, and the kinds of item it walked. */
 interface Tally {
   cut: number;
   readonly walked: Set<ReadKind>;
@@ -93,7 +92,6 @@ function boundHit(hit: UnreferencedHit, limit: number, tally: Tally): Unreferenc
   return { ...hit, ...(title === undefined ? {} : { title, titleTruncated: { limit } }), properties: [...properties] };
 }
 
-/** The members of an aggregate sample, each a list of the mapped properties of one relationship, bounded as properties are. */
 function boundSample(sample: NormalizedAggregateSample['aggregateSample'], limit: number, tally: Tally): NormalizedAggregateSample['aggregateSample'] {
   if (sample.rows.length > 0) tally.walked.add('aggregate-sample members');
   const rows = sample.rows.map((member) => {
@@ -106,7 +104,6 @@ function boundSample(sample: NormalizedAggregateSample['aggregateSample'], limit
 function boundResult(result: Item & Normalized, limit: number, tally: Tally): Item {
   const nodes = result.nodes.map((node) => boundNode(node, limit, tally));
   const edges = result.edges.map((edge) => boundEdge(edge, limit, tally));
-  // an item with nodes and edges need not list unreferenced hits
   const hits: readonly UnreferencedHit[] = Array.isArray(result.unreferenced) ? result.unreferenced : [];
   const unreferenced = hits.map((hit) => boundHit(hit, limit, tally));
   const sample = isAggregateSample(result) ? boundSample(result.aggregateSample, limit, tally) : undefined;

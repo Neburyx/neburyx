@@ -17,7 +17,6 @@ const AT_BOUND = 'y'.repeat(BOUND);
 const bounded = (overrides: Parameters<typeof context>[0] = {}) => context({ maxValueBytes: BOUND, ...overrides });
 const person = (id: string) => plainNode(['Person'], { personId: id });
 const row = (...values: unknown[]) => ({ values });
-/** A normalized result as the bound step takes it: an item of the page. */
 const asItem = (value: object): Item => Object.fromEntries(Object.entries(value));
 
 describe('a record whose stable ID is over the bound', () => {

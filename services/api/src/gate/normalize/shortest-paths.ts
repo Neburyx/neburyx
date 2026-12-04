@@ -65,7 +65,6 @@ function stepOf(context: NormalizeContext, edges: readonly GraphEdge[], relation
   if (row === undefined) return undefined;
   const read = row.stableId === undefined || !Object.hasOwn(relationship.properties, row.stableId) ? undefined : textOf(relationship.properties[row.stableId]);
   if (row.stableId !== undefined && read === undefined) return undefined;
-  // a stable ID over the value bound is left out of the step, never cut; its edge is the aggregate of its type between the same ends
   const stableId = read === undefined || !fitsValueBound(context, read) ? undefined : read;
   return { from: near.ref, to: far.ref, relationshipType: relationship.type, ...(stableId === undefined ? {} : { stableId }), evidenceRefs: evidenceOf(edges, relationship.type, start, end, stableId) };
 }

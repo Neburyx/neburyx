@@ -75,7 +75,7 @@ export interface NormalizeContext {
   readonly maxValueBytes?: number;
 }
 
-/** Whether a text fits the value bound of the context; every text fits a context with no bound. */
+/** Identifiers are never cut: one over the bound is left out, since a part of it would name another record. */
 export function fitsValueBound(context: Pick<NormalizeContext, 'maxValueBytes'>, text: string): boolean {
   return context.maxValueBytes === undefined || Buffer.byteLength(text, 'utf8') <= context.maxValueBytes;
 }

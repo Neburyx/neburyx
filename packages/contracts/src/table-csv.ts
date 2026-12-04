@@ -123,7 +123,6 @@ function listedCell(properties: readonly GraphProperty[], state: TableRowState, 
   return property === undefined ? EMPTY : valueCell(property);
 }
 
-/** A read title as a cell shows it: with its marker when it was cut at the byte limit. */
 const titleText = (title: string, node: GraphNode): string => (node.display.truncated === undefined ? title : cutCellText(title, node.display.truncated.limit));
 
 type EntityTypeProfile = SourceProfile['entityTypes'][number];

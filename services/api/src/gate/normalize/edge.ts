@@ -49,7 +49,7 @@ export function observedText(value: unknown): string | undefined {
   return described.value === undefined || typeof described.value !== 'string' || described.value === '' ? undefined : described.value;
 }
 
-/** The time of a relationship as its text; a time over the value bound is left out, never cut. */
+/** The time of a relationship as its text. */
 function observedAtOf(context: NormalizeContext, row: RelationshipNormalizer, relationship: PlainRelationship): string | undefined {
   const text = row.observedAt === undefined ? undefined : observedText(ownValue(relationship.properties, row.observedAt));
   return text === undefined || !fitsValueBound(context, text) ? undefined : text;
@@ -60,7 +60,7 @@ function evidenceText(value: unknown): string | undefined {
   return observedText(value) ?? (typeof value === 'number' ? String(value) : undefined);
 }
 
-/** The text of an evidence value that can stand for its record: one over the value bound is never cut, since a part of an ID names another record. */
+/** The text of an evidence value that can stand for its record. */
 function evidenceRefText(context: NormalizeContext, value: unknown): string | undefined {
   const text = evidenceText(value);
   return text === undefined || !fitsValueBound(context, text) ? undefined : text;
@@ -192,7 +192,6 @@ export function normalizeEdges(
       continue;
     }
     const read = row.stableId === undefined ? undefined : stableIdText(ownValue(relationship.properties, row.stableId));
-    // a stable ID over the value bound is never cut: the relationship takes the path of one with no usable stable ID
     const stableId = read === undefined || !fitsValueBound(context, read) ? undefined : read;
     if (row.stableId !== undefined && stableId !== undefined) {
       const key = JSON.stringify(['stored', row.type, start.ref.entityType, end.ref.entityType, stableId]);

@@ -113,7 +113,6 @@ function hopOf(context: NormalizeContext, value: unknown, path: readonly { reado
   const [from, to] = [start.node === undefined ? null : (refOf(context, start.node, start.type) ?? null), end.node === undefined ? null : (refOf(context, end.node, end.type) ?? null)];
   const row = context.model.relationships.find((candidate) => candidate.type === value.type && candidate.from === start.type && candidate.to === end.type);
   const read = row?.stableId === undefined ? undefined : textOf(ownProperty(value, row.stableId));
-  // the hop's stable ID is optional: one over the value bound is left out, never cut
   const stableId = read === undefined || !fitsValueBound(context, read) ? undefined : read;
   return { relationshipType: value.type, from, to, ...(stableId === undefined ? {} : { stableId }) };
 }

@@ -5,7 +5,9 @@ import type { BudgetsModel } from './model.js';
 /** The default of `ranked_read_max_neighbors`. It is not in the resolved budgets when the mapping does not set it, so a mapping that never names it keeps the configuration hash it had. */
 export const RANKED_READ_MAX_NEIGHBORS = 100_000;
 
+/** The next power of two at or above 16 times the measured p99.9 size of a mapped value; the rule is in docs/mapping-guide.md. */
 export const VALUE_BYTES_DEFAULT = 1024;
+/** 16 times the default, a judgment: the most a mapping may raise the bound to, see docs/mapping-guide.md. */
 export const VALUE_BYTES_CEILING = 16_384;
 
 /** The smallest `max_value_bytes`: the full mask always fits, so a masked value is never cut. */
