@@ -12,7 +12,7 @@ export function copyRoot(): string {
   made.push(root);
   cpSync(join(repoRoot, 'vendor'), join(root, 'vendor'), { recursive: true });
   mkdirSync(join(root, 'tools', 'kit-artifacts'), { recursive: true });
-  for (const file of ['verify.mjs', 'tarball.mjs', 'package.json']) cpSync(join(repoRoot, 'tools', 'kit-artifacts', file), join(root, 'tools', 'kit-artifacts', file));
+  for (const file of ['verify.mjs', 'resolutions.mjs', 'tarball.mjs', 'package.json']) cpSync(join(repoRoot, 'tools', 'kit-artifacts', file), join(root, 'tools', 'kit-artifacts', file));
   for (const file of ['pnpm-workspace.yaml', 'pnpm-lock.yaml', 'package.json']) cpSync(join(repoRoot, file), join(root, file));
   return root;
 }

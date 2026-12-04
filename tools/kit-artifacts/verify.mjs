@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkResolutions } from './resolutions.mjs';
 import { readManifest, readTarballFiles } from './tarball.mjs';
 
 export const PACKAGES = ['contracts', 'llm-runtime', 'llm-providers', 'grounded-answers', 'agent-kit', 'evals', 'graph-analysis', 'screening'];
@@ -39,7 +40,7 @@ function lockedKitPackages(text) {
 }
 
 /**
- * Checks the vendored artifacts of a checkout: the folder holds exactly the eight tarballs and `checksums.txt`, each file matches its line (SHA-256, name, version, licence), and the workspace points every name at its file; with `lockfile` (the default of the function, the flag `--lockfile` of the command) the lockfile must agree too.
+ * Checks the vendored artifacts of a checkout: the folder holds exactly the eight tarballs and `checksums.txt`, each file matches its line (SHA-256, name, version, licence), and the workspace points every name at its file; with `lockfile` (the default of the function, the flag `--lockfile` of the command) the lockfile must agree too, including every importer and snapshot that resolves a kit package.
  * Plain Node with no dependency: it runs before anything is installed.
  */
 export function verifyArtifacts(root, options = {}) {
@@ -125,6 +126,7 @@ export function verifyArtifacts(root, options = {}) {
       else if (!new RegExp(`integrity: sha512-[A-Za-z0-9+/=]+, tarball: file:${FOLDER}/${entry.file}\\}`).test(found[0].resolution)) fail(label, 'pnpm-lock.yaml records no sha512 integrity with the tarball of this file');
     }
     for (const candidate of packages) if (!PACKAGES.includes(candidate.name.slice(SCOPE.length))) fail(candidate.name, 'is resolved in pnpm-lock.yaml and is not one of the eight vendored packages');
+    for (const problem of checkResolutions(lockText, [...entries.values()].map((entry) => entry.file))) problems.push(`pnpm-lock.yaml: ${problem}`);
   }
   const workspaceText = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8');
   for (const line of workspaceText.split('\n')) {

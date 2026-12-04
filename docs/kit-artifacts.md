@@ -39,6 +39,7 @@ lockfile records a `file:` resolution with an integrity hash for each.
   override or dependency does not match.
 - CI runs the check with `--lockfile` as its own job, before any install (`kit-artifacts`).
 - The check also reads `pnpm-lock.yaml`: its overrides, and a `file:` resolution with a sha512 integrity for each of the eight, and nothing else under `@neburyx-kit/`. A kit name in another form in the workspace file, in the root manifest or in a `.pnpmfile.cjs` fails it.
+- With `--lockfile` the check also follows every importer and every snapshot of `pnpm-lock.yaml` that resolves a kit package: each must resolve to a `file:` tarball under `vendor/neburyx-kit/` that has a line in `checksums.txt`, and an importer's specifier must name the same file. A registry version, a git address, a URL, a link or an unlisted file fails it, naming the importer or snapshot and the package. The same check runs alone as `node tools/kit-artifacts/resolutions.mjs`; the install-time run (no `--lockfile`) leaves it out.
 - pnpm also checks the lockfile integrity of each tarball. Its message does not name the package,
   which is why the project check runs first.
 - The image build copies the repository, so `vendor/` is in the build context before the install.
