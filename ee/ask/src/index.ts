@@ -4,6 +4,7 @@ import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answe
 import { createAuditedModelCall, createProductAuditAdapter, createFailureReporter, configureProvider, createTextModel, featureSwitches, productProviderOf, type AiFeatureSwitches, type AuditedModelCall, type ModelProvider, type ProviderConfiguration } from '@neburyx/ee-ai-runtime';
 import { configureAsk, optionalFolderChoice, type AskConfiguration } from './configure.js';
 import { createAskClassifier } from './classify/classifier.js';
+import { createRefusalRecorder } from './audit-refusal.js';
 import { createAskContinueRoute, createAskQuestionRoute } from './questions/question-routes.js';
 import { createPgRunStore } from './questions/pg-run-store.js';
 import { queuedRunStore } from './questions/queued-run-store.js';
@@ -155,6 +156,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     ready: () => durableAudit !== undefined,
   };
   let logger: ExtensionLogger | undefined;
+  const refusals = createRefusalRecorder({ durable: () => durableAudit, counter: auditOf, logger: () => logger });
   let folder: AskFolder | undefined;
   /** The instructions of a summary for a source: the prompt and the typology of the operator's file or else of the source's own Ask folder. */
   let instructions: ((sourceId: string) => SummaryInstructions) | undefined;
@@ -226,10 +228,10 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     });
   };
   const guarded = [
-    guardAiRouteGroup({ routes: [createAssistantThreadRoute({ threads: () => assistantThreads, limit: () => assistantSettings?.threadReadTurns ?? THREAD_READ_TURNS_DEFAULT, logger: () => logger }), createAssistantThreadClearRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantThreadListRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantThreadLookupRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantTurnRoute({ router: assistantRouter, agentTurn: assistantAgentTurn, totalTimeoutMs: () => assistantSettings?.totalTimeoutMs, contextTurns: () => assistantSettings?.contextTurns, contextTextTokens: () => (assistantSettings?.contextText === true ? textBudgetOf(assistantSettings.maxInputTokens) : undefined), typology: (sourceId) => typologyLines(sourceId), notesMaxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements, summaryKeys: () => (features.summary ? tokenKeys : undefined), viewAnswer: assistantViewAnswer, overview: assistantOverview, runs: () => assistantRuns, runSettings: () => assistantSettings, threads: () => assistantThreads, pending: () => assistantPending, records: () => recordQueue, maxMessageWords: () => assistantSettings?.maxMessageWords, folder: () => folder, logger: () => logger, ...(options.now === undefined ? {} : { now: options.now }) })] }, () => features.assistant),
-    guardAiRouteGroup({ routes: [createAskQuestionRoute({ folder: () => folder, runs: () => runs, logger: () => logger }), createAskContinueRoute({ folder: () => folder, runs: () => runs, logger: () => logger })] }, () => features.ask),
+    guardAiRouteGroup({ routes: [createAssistantThreadRoute({ threads: () => assistantThreads, limit: () => assistantSettings?.threadReadTurns ?? THREAD_READ_TURNS_DEFAULT, logger: () => logger }), createAssistantThreadClearRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantThreadListRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantThreadLookupRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantTurnRoute({ router: assistantRouter, agentTurn: assistantAgentTurn, totalTimeoutMs: () => assistantSettings?.totalTimeoutMs, contextTurns: () => assistantSettings?.contextTurns, contextTextTokens: () => (assistantSettings?.contextText === true ? textBudgetOf(assistantSettings.maxInputTokens) : undefined), typology: (sourceId) => typologyLines(sourceId), notesMaxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements, summaryKeys: () => (features.summary ? tokenKeys : undefined), viewAnswer: assistantViewAnswer, overview: assistantOverview, runs: () => assistantRuns, runSettings: () => assistantSettings, threads: () => assistantThreads, pending: () => assistantPending, records: () => recordQueue, refusals, maxMessageWords: () => assistantSettings?.maxMessageWords, folder: () => folder, logger: () => logger, ...(options.now === undefined ? {} : { now: options.now }) })] }, () => features.assistant),
+    guardAiRouteGroup({ routes: [createAskQuestionRoute({ folder: () => folder, runs: () => runs, logger: () => logger, refusals }), createAskContinueRoute({ folder: () => folder, runs: () => runs, logger: () => logger })] }, () => features.ask),
     guardAiRouteGroup(
-      { routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => tokenKeys }), createReadAiNotesRoute({ maxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements })] },
+      { routes: [createSummaryRoute({ refusals }), createCopyToNotesRoute({ tokenKeys: () => tokenKeys }), createReadAiNotesRoute({ maxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements })] },
       () => features.summary,
     ),
   ];

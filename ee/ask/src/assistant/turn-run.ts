@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ExtensionLogger, ExtensionRequest } from '@neburyx/contracts';
 import type { ModelAnswer, TokenUsage } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
+import { refusalFactsOf } from '../audit-refusal.js';
 import type { AssistantSettings } from './settings.js';
 import { AssistantRunGuardError, type AssistantRunStore } from './run-store.js';
 
@@ -119,7 +120,7 @@ export function createTurnRun(base: TurnRunDeps, request: ExtensionRequest, star
         end({ error, aborted, notARoute, failure }) {
           if (ended || store === undefined) return;
           ended = true;
-          const usage: TokenUsage | undefined = answer?.usage;
+          const usage: TokenUsage | undefined = answer?.usage ?? (error === undefined ? undefined : refusalFactsOf(error).usage);
           const replyText = answer === undefined ? undefined : answer.status === 'ok' ? answer.text : answer.received;
           const result = endOf(answer, error, aborted, notARoute === true);
           const { status } = result;

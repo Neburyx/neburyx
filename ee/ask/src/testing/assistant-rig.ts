@@ -10,6 +10,7 @@ import { loadAskFolder } from '../folder/load.js';
 import { buildAssistantInstructions } from '../assistant/instructions.js';
 import { ROUTER_PROMPT_ID, ROUTER_PROMPT_VERSION, createAssistantRouter } from '../assistant/router.js';
 import { createAssistantTurnRoute } from '../assistant/turn-route.js';
+import type { RefusalRecorder } from '../audit-refusal.js';
 import { AGENT_PROMPT_ID, AGENT_PROMPT_VERSION, createAgentTurn } from '../assistant/agent-turn.js';
 import { auditChatModel, libraryHookOf, type AgentChatModel, type AgentRun } from '@neburyx/ee-assistant-agent';
 import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
@@ -160,6 +161,8 @@ export interface RigOptions {
   readonly sink?: 'fails' | 'times-out';
   /** The sink stores this many model-call events, then fails every later one; events that are not model calls are stored. */
   readonly sinkFailsAfter?: number;
+  /** Stores the refusal row of a turn refused for an unrecorded model call. */
+  readonly refusals?: RefusalRecorder;
   readonly readable?: 'source' | 'investigation' | 'both';
   readonly maxInputTokens?: number;
   readonly maxMessageWords?: number;
@@ -308,7 +311,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
           ...(agentOptions.removalFeedback === undefined ? {} : { removalFeedback: agentOptions.removalFeedback }),
           ...(agentOptions.onRun === undefined ? {} : { onRun: agentOptions.onRun }),
         });
-  const route = createAssistantTurnRoute({ ...(agentTurn === undefined ? {} : { agentTurn: () => agentTurn }), ...(options.typology === undefined ? {} : { typology: () => options.typology }), ...(options.summaryKeys === undefined ? {} : { summaryKeys: () => options.summaryKeys }),  totalTimeoutMs: () => options.totalTimeoutMs ?? 180_000, turnDeadline: () => expiry.signal, ...(viewAnswer === undefined ? {} : { viewAnswer: () => viewAnswer, overview: () => overviewAnswer }), ...(options.pending === undefined ? {} : { pending: () => options.pending }), ...(options.runStore === undefined ? {} : { runs: () => options.runStore, runSettings: () => (settings.ok ? settings.settings : undefined) }), ...(options.threadStore === undefined ? {} : { threads: () => options.threadStore, contextTurns: () => (settings.ok ? settings.settings.contextTurns : undefined), contextTextTokens: () => (settings.ok && settings.settings.contextText ? textBudgetOf(settings.settings.maxInputTokens) : undefined) }), ...(options.records === undefined ? {} : { records: () => options.records }), router: () => router, maxMessageWords: () => options.maxMessageWords ?? 1000, folder: () => folder, logger: () => (options.logs === undefined ? undefined : { warn: (fields, message) => void options.logs?.push({ fields, message }) }), now: () => clock.now });
+  const route = createAssistantTurnRoute({ ...(agentTurn === undefined ? {} : { agentTurn: () => agentTurn }), ...(options.typology === undefined ? {} : { typology: () => options.typology }), ...(options.summaryKeys === undefined ? {} : { summaryKeys: () => options.summaryKeys }),  totalTimeoutMs: () => options.totalTimeoutMs ?? 180_000, turnDeadline: () => expiry.signal, ...(viewAnswer === undefined ? {} : { viewAnswer: () => viewAnswer, overview: () => overviewAnswer }), ...(options.pending === undefined ? {} : { pending: () => options.pending }), ...(options.runStore === undefined ? {} : { runs: () => options.runStore, runSettings: () => (settings.ok ? settings.settings : undefined) }), ...(options.threadStore === undefined ? {} : { threads: () => options.threadStore, contextTurns: () => (settings.ok ? settings.settings.contextTurns : undefined), contextTextTokens: () => (settings.ok && settings.settings.contextText ? textBudgetOf(settings.settings.maxInputTokens) : undefined) }), ...(options.records === undefined ? {} : { records: () => options.records }), ...(options.refusals === undefined ? {} : { refusals: options.refusals }), router: () => router, maxMessageWords: () => options.maxMessageWords ?? 1000, folder: () => folder, logger: () => (options.logs === undefined ? undefined : { warn: (fields, message) => void options.logs?.push({ fields, message }) }), now: () => clock.now });
   const request = (body: unknown = BODY, over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({
     principalId: 'p-1',
     principalRole: 'investigator',

@@ -34,6 +34,7 @@ import {
 import { gateClientOf, type GateClient } from '@neburyx/ee-ai-runtime';
 import { createHash, randomUUID } from 'node:crypto';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
+import { refusalFactsOf, refusalRowOf, type RefusalRecorder } from '../audit-refusal.js';
 import { buildPatternCatalog, type BuiltPatternCatalog } from '../patterns/index.js';
 import { summarizeRun } from './run-summary.js';
 import { currentRunId, isReplaying, noteRun } from '../assistant/turn-audit.js';
@@ -55,6 +56,8 @@ export interface QuestionRouteOptions {
   readonly folder: () => AskFolder | undefined;
   readonly runs: () => RunStore | undefined;
   readonly logger: () => ExtensionLogger | undefined;
+  /** Stores, once, the refusal row of a question whose model call could not be recorded. */
+  readonly refusals?: RefusalRecorder;
   /** The clock, in milliseconds since the epoch; a test moves it. */
   readonly now?: () => number;
 }
@@ -377,7 +380,10 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
         classified = await classifier.classify({ sourceId: body.sourceId, question: body.question, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, request.signal);
       } catch (error) {
         // the model returned a prompt other than the one sent, so nothing of the call is kept: the one case in which a classification is withheld
-        if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+        if (isAuditUnavailableError(error)) {
+          await options.refusals?.record({ facts: refusalFactsOf(error), closing: refusalRowOf(request, ASK_QUESTION_ACTION, { sourceId: body.sourceId }) });
+          throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+        }
         throw error;
       }
       if (!classified.ok) {

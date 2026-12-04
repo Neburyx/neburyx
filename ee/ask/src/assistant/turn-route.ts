@@ -33,6 +33,7 @@ import {
 import { withTemplateTools } from './tool-templates.js';
 import { gateClientOf, type FailureCode } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
+import type { RefusalRecorder } from '../audit-refusal.js';
 import { meaningAnswerOf } from './meaning.js';
 import { stepsOf } from './steps.js';
 import { selectedKeysOf } from './selection.js';
@@ -55,7 +56,7 @@ import type { TokenKeys } from '../case-summary/token-keys.js';
 import type { AssistantThreadStore } from './thread-store.js';
 import type { AssistantSettings } from './settings.js';
 import { verdictRefusal } from './verdict-overview.js';
-import { noteResumes, noteStep, noteTurn, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
+import { noteResumes, noteStep, refuseUnrecorded, noteTurn, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
 import { auditConfirmation, openDecision, waitingAnswer, type WaitContext } from './confirmation.js';
 import type { AssistantPendingStore } from './pending-store.js';
 import { countWords } from './words.js';
@@ -70,6 +71,7 @@ const CONTINUE_ACTION = 'assistant.continue';
 const MILLISECONDS_A_SECOND = 1000;
 
 export interface TurnRouteOptions {
+  readonly refusals?: RefusalRecorder;
   readonly maxMessageWords: () => number | undefined;
   readonly router: () => ((input: RouterInput, signal: AbortSignal) => Promise<RouterOutcome>) | undefined;
   readonly folder: () => AskFolder | undefined;
@@ -311,7 +313,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const refusal = await checkIntentValues({ sourceId: body.sourceId, mask: body.mask === true, signal, intent, written, descriptions: typeDescriptions?.(body.sourceId), readSource: readSourceElements });
       return refusal === undefined ? undefined : answeredAsk(refusal);
     } catch (error) {
-      if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+      if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
       if (request.signal.aborted) throw new Error('the request was cancelled');
       const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
       if (unavailable === undefined) throw error;
@@ -445,7 +447,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       }
       return turn ?? undefined;
     } catch (error) {
-      if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+      if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
       if (request.signal.aborted) throw new Error('the request was cancelled');
       const unavailable = unavailableOf(error) ?? (run.deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
       if (unavailable === undefined) throw error;
@@ -497,7 +499,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       if (looped === undefined) return { status: 'unavailable', kind: 'service', readStarted: true };
       return (await loopAnswer(looped, route, waitingOf(request, body, body.message, startedAt, plan.form), true)) ?? { status: 'unavailable', kind: 'service', readStarted: true };
     } catch (error) {
-      if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+      if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
       if (request.signal.aborted) throw new Error('the request was cancelled');
       const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
       if (unavailable === undefined) throw error;
@@ -512,7 +514,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     requestSchema: assistantTurnRequestSchema,
     responseSchema: assistantTurnAnswerSchema,
     stream: { events: { step: assistantStepMembersSchema }, maxMs: ASSISTANT_STREAM_MAX_MS },
-    handler: withTurnAudit({ logger: options.logger, ...(options.runs === undefined ? {} : { runs: options.runs }), ...(options.runSettings === undefined ? {} : { settings: options.runSettings }), ...(options.threads === undefined ? {} : { threads: options.threads }), ...(options.records === undefined ? {} : { records: options.records }), ...(options.now === undefined ? {} : { now: options.now }) }, async (request: ExtensionRequest): Promise<AssistantTurnAnswer> => {
+    handler: withTurnAudit({ logger: options.logger, ...(options.refusals === undefined ? {} : { refusals: options.refusals }), ...(options.runs === undefined ? {} : { runs: options.runs }), ...(options.runSettings === undefined ? {} : { settings: options.runSettings }), ...(options.threads === undefined ? {} : { threads: options.threads }), ...(options.records === undefined ? {} : { records: options.records }), ...(options.now === undefined ? {} : { now: options.now }) }, async (request: ExtensionRequest): Promise<AssistantTurnAnswer> => {
       const { sourceReadable, investigationReadable, patterns, readElements, typeDescriptions: describe } = gateClientOf(request);
       const router = options.router();
       if (sourceReadable === undefined || investigationReadable === undefined || router === undefined) throw unsupported();
@@ -575,7 +577,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
         outcome = await router({ sourceId: body.sourceId, investigationId: body.investigationId, message, viewElementKeys: body.viewElementKeys, ...(routed.viewText === undefined ? {} : { viewText: routed.viewText }), actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(context === undefined && summary === undefined ? {} : { context: [context?.text, summary === undefined ? undefined : ATTACHED_SUMMARY_LINE].filter((part) => part !== undefined).join('\n\n') }), accepts: (reply) => reply.route !== 'clarify' || candidatesOfReply(reply, routed, options.folder(), body.sourceId) !== undefined, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, AbortSignal.any([request.signal, deadline]));
       } catch (error) {
         // the model returned a prompt other than the one sent, so nothing of the call is kept
-        if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+        if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
         throw error;
       }
       switch (outcome.status) {
@@ -612,7 +614,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
             try {
               candidates = found === undefined ? undefined : await titledFromView(found, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
             } catch (error) {
-              if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+              if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
               if (request.signal.aborted) throw new Error('the request was cancelled');
               const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
               if (unavailable === undefined) throw error;
@@ -644,7 +646,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
               if (viewed.summary !== undefined) noteTurn({ summary: viewed.summary });
               return viewTurn(viewed);
             } catch (error) {
-              if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+              if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
               // the gate's own refusal of the read, with no partial answer; every other refusal goes on as the gate gave it
               const unavailable = unavailableOf(error);
               if (unavailable === undefined) throw error;

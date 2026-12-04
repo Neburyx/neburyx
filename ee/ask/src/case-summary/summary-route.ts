@@ -1,6 +1,7 @@
 import { ExtensionRefusal, summaryRequestSchema, summaryResponseSchema, type CaseSummaryAuditDetail, type ExtensionRequest, type ExtensionRoute, type SummaryRequest, type SummaryResponse } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
+import { refusalFactsOf, refusalRowOf, type RefusalRecorder } from '../audit-refusal.js';
 import { SUMMARY_CLOSING_ACTION, SummaryHandled, auditInvestigationOf, elementCountOf, elementsHashOf } from './summarizer.js';
 
 const SUMMARY_URL = '/v1/summary';
@@ -28,7 +29,7 @@ async function closeEarly(request: ExtensionRequest, role: 'administrator' | 'in
 }
 
 /** Drafts the summary of the view the request names, through the application's `CaseSummarizer`; the Community default and a summarizer that is not available both answer that the feature is not in this edition. */
-export function createSummaryRoute(): ExtensionRoute {
+export function createSummaryRoute(options: { readonly refusals?: RefusalRecorder } = {}): ExtensionRoute {
   return {
     method: 'POST',
     url: SUMMARY_URL,
@@ -78,7 +79,10 @@ export function createSummaryRoute(): ExtensionRoute {
       try {
         return await caseSummarizer.summarize({ actorId: request.principalId, actorRole: role, traceId: request.traceId, policyVersion: request.policyVersion?.(body.sourceId) ?? 'none', request: body, reading }, request.signal);
       } catch (error) {
-        if (isAuditUnavailableError(error)) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+        if (isAuditUnavailableError(error)) {
+          await options.refusals?.record({ facts: refusalFactsOf(error), closing: refusalRowOf(request, SUMMARY_CLOSING_ACTION, { sourceId: body.sourceId, ...auditInvestigationOf(body.investigationId) }) });
+          throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+        }
         if (error instanceof SummaryHandled) throw error.handled;
         await closeEarly(request, role, body, request.signal.aborted ? 'cancelled' : 'error');
         throw error;

@@ -3,6 +3,7 @@ import { plainSentences } from './judge.js';
 import type { AuditedCallContext, AuditedModelCall } from '@neburyx/ee-ai-runtime';
 import type { FailureCode, ModelAnswer } from '@neburyx/ee-ai-runtime';
 import type { SummaryCallEnd } from './run-store.js';
+import { refusedTokensOf } from '../audit-refusal.js';
 import { estimateTokens } from './assemble.js';
 import { MAX_SUMMARY_SENTENCES } from './instructions.js';
 import { parseTable, rowSentenceOf, type TableDraft } from '../assistant/table.js';
@@ -181,7 +182,7 @@ export async function draftSummary(options: DraftOptions): Promise<DraftedOrAlte
         // a failure to record the audit event, after the provider answered, still leaves the record of the call with what the provider returned
         const endNow = () =>
           received === undefined
-            ? { number: calls, status: options.signal.aborted ? ('cancelled' as const) : ('failed' as const), failureKind: options.signal.aborted ? 'cancelled' : 'error', durationMs: now() - sentAt }
+            ? { number: calls, status: options.signal.aborted ? ('cancelled' as const) : ('failed' as const), failureKind: options.signal.aborted ? 'cancelled' : 'error', durationMs: now() - sentAt, ...refusedTokensOf(error) }
             : endOf(calls, received, now() - sentAt, options.signal.aborted ? 'client' : limit.signal.aborted ? 'limit' : undefined);
         const first = endNow();
         // a record that cannot be written ends the click as unavailable, whatever the failure was

@@ -16,6 +16,7 @@ import {
   type ExtensionRequest,
 } from '@neburyx/contracts';
 import type { ModelAnswer } from '@neburyx/ee-ai-runtime';
+import { refusalFactsOf, refusalRowOf, type RefusalFacts, type RefusalRecorder } from '../audit-refusal.js';
 import { createTurnRun, type CallRecord, type TurnRun, type TurnRunDeps } from './turn-run.js';
 import type { AssistantContextTurn } from './thread-store.js';
 import { bindingsApproved, storedAnswerOf } from './thread-answer.js';
@@ -37,6 +38,8 @@ interface TurnNotes {
   readonly logger: () => ExtensionLogger | undefined;
   /** Whether the line of a check that could not run was written: one line a turn, however many checks were refused. */
   checkRefusedNoted?: boolean;
+  /** What the first refused model call of the turn says of itself: its event's ID and its counts. */
+  refusedCall?: RefusalFacts;
   run?: TurnRun;
   thread?: TurnThread;
   questionHash?: string;
@@ -182,6 +185,16 @@ export const noteCheckRefused = (reason: CheckRefusedReason, route: 'view' | 'to
       // a logger that fails changes nothing
     }
   });
+
+/** A model call of the turn could not be recorded: its event's ID and token counts are kept for the refusal and its counts join the turn's own, an unknown count staying unknown. Returns the refusal the turn ends with. */
+export const refuseUnrecorded = (error: unknown): ExtensionRefusal => {
+  note((notes) => {
+    if (notes.refusedCall !== undefined) return;
+    notes.refusedCall = refusalFactsOf(error);
+    if (notes.refusedCall.usage?.kind === 'known') notes.usage = notes.refusedCall.usage;
+  });
+  return new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+};
 
 /** Marks the reads that follow as made again to carry on a turn after the analyst's decision (their events say so), or no longer. */
 export const noteReplaying = (replaying: boolean): void => note((notes) => void (notes.replaying = replaying));
@@ -477,6 +490,8 @@ function close(request: ExtensionRequest, logger: ExtensionLogger | undefined, n
 
 export interface TurnAuditOptions {
   readonly logger: () => ExtensionLogger | undefined;
+  /** Stores the refusal row of a turn refused for an unrecorded model call. */
+  readonly refusals?: RefusalRecorder;
   readonly runs?: TurnRunDeps['runs'];
   readonly settings?: TurnRunDeps['settings'];
   readonly now?: () => number;
@@ -495,6 +510,9 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
       answer = await scope.run(notes, () => handler(request));
     } catch (error) {
       close(request, options.logger(), notes, { error });
+      if (notes.refusedCall !== undefined && notes.started !== undefined) {
+        await options.refusals?.record({ facts: notes.refusedCall, closing: refusalRowOf(request, TURN_CLOSED_ACTION, notes.started), ids: { ...(notes.route === undefined ? {} : { route: notes.route }), ...(notes.thread === undefined ? {} : { turnId: notes.thread.turnId }) } });
+      }
       throw error;
     }
     close(request, options.logger(), notes, { answer });
