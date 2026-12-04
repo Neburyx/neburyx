@@ -1,0 +1,410 @@
+import './tracing-guard-load.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createReadDispatch, createToolSet, createTurnBudget, READS, type AgentControl, type Budget, type ReadToolSpec, type StarterOptions, type ToolImplementation, type ToolOffer, type ToolRequest } from '@neburyx-kit/agent-kit';
+import { parseToolResult, type Reader, type ToolResult } from '@neburyx-kit/contracts';
+import { ExtensionRefusal, assistantStepAuditDetailSchema, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { createGateReader, gateClientOf, type GateOperation } from '@neburyx/ee-ai-runtime';
+import { checkCeilings, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
+import { resolveReferences } from './host-references.js';
+
+export const STEP_ACTION = 'assistant.turn.step';
+export const UNKNOWN_TOOL_TEXT = 'This tool is not available now.';
+const overCeilingText = (ceiling: string): string => `Not run: the ${ceiling} limit of this turn was reached. What was not read is unknown, never counted as none. Answer now with what you have.`;
+const REFERENCES_REFUSED_TEXT = JSON.stringify({ status: 'refused', code: 'references-refused' });
+const REFERENCES_NOT_RESOLVED_TEXT = JSON.stringify({ status: 'refused', code: 'references-not-resolved' });
+const INVALID_ARGUMENTS_TEXT = JSON.stringify({ status: 'failed', code: 'invalid-arguments' });
+const keyOfProcess = randomBytes(32);
+const NAME_TEXT = /^[A-Za-z0-9._:/-]{1,200}$/;
+
+/** What the run holds already when this turn starts, as the caller counts it; the host stores no run usage. */
+interface RunUsage {
+  readonly steps: number;
+  readonly reads: number;
+  readonly rows: number;
+}
+
+export type RunCeilings = Partial<Readonly<Record<keyof RunUsage, number>>>;
+
+/** A limit a tool's argument is clamped to when the model asks for more than the server allows. */
+interface Clamp {
+  readonly argument: string;
+  readonly ceiling: string;
+  readonly max: number;
+}
+
+export interface HostTool {
+  readonly implementation: ToolImplementation;
+  readonly kind: 'read' | 'analysis' | 'screening';
+  readonly operation?: string;
+  readonly clamps?: readonly Clamp[];
+  readonly lists?: readonly { readonly listId: string; readonly sha256: string }[];
+  /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. */
+  readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number };
+}
+
+export interface HostDispatchOptions {
+  readonly request: ExtensionRequest;
+  readonly scope: { readonly sourceId: string; readonly investigationId?: string; readonly mask: boolean };
+  readonly durable: () => AuditSink | undefined;
+  readonly ceilings: HostCeilings;
+  readonly limits: CeilingLimits;
+  /** Aborts when the turn's time is spent: reads that run are stopped and no further step starts. */
+  readonly deadline?: AbortSignal;
+  readonly operations?: readonly GateOperation[];
+  /** Stands in for the reader over the gate where a test needs pages the rig's gate cannot make; the host builds the reader over the request's gate otherwise. */
+  readonly reader?: Reader;
+  readonly bindings?: Parameters<typeof createReadDispatch>[0]['bindings'];
+  readonly reserved?: readonly string[];
+  readonly runCeilings?: RunCeilings;
+  readonly usage?: () => RunUsage;
+  readonly ledger?: StepLedger;
+  readonly checkId?: string;
+  readonly newId?: () => string;
+  readonly hash?: (text: string) => string;
+  readonly now?: () => number;
+  readonly continuation?: Parameters<typeof createGateReader>[0]['continuation'];
+}
+
+interface Step {
+  reads: number;
+}
+
+/** The names of the fields that would let a model choose what the host binds; a call that names one is recorded by that name, and every other field it names is recorded as `field`, since the name came from the model. */
+const SCOPE_FIELDS: ReadonlySet<string> = new Set(['actor', 'actorId', 'investigation', 'investigationId', 'source', 'sourceId', 'mask', 'query']);
+
+const stepStore = new AsyncLocalStorage<Step>();
+
+const resultOf = (outcome: AssistantStepOutcome): AuditResult => {
+  if (outcome === 'ok') return 'success';
+  if (outcome === 'partial') return 'partial';
+  if (outcome === 'failed') return 'failed';
+  return outcome === 'denied' ? 'denied' : 'refused';
+};
+
+const DENIED_CODES: ReadonlySet<string> = new Set(['not-found', 'access-denied', 'source-mismatch']);
+
+const outcomeOf = (result: ToolResult): AssistantStepOutcome => {
+  if (result.status === 'refused' && DENIED_CODES.has(result.code)) return 'denied';
+  return result.status === 'ok' ? 'ok' : result.status;
+};
+
+const countOf = (value: unknown): number => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0);
+
+function coverageOf(result: ToolResult): { readonly qualities: readonly ('exact' | 'estimated' | 'lowerBound' | 'unknown')[]; readonly rows: number } {
+  if (result.status !== 'ok' && result.status !== 'partial') return { qualities: [], rows: 0 };
+  const { coverage } = result;
+  if (coverage === undefined) return { qualities: [], rows: 0 };
+  const rows = 'value' in coverage.retrieved ? countOf(coverage.retrieved.value) : 0;
+  return { qualities: [coverage.retrieved.quality, coverage.notRetrieved.quality], rows };
+}
+
+export interface LedgerOptions {
+  readonly request: ExtensionRequest;
+  readonly scope: { readonly sourceId: string; readonly investigationId?: string };
+  readonly durable: () => AuditSink | undefined;
+  readonly checkId?: string;
+  readonly newId?: () => string;
+  readonly hash?: (text: string) => string;
+  readonly now?: () => number;
+}
+
+export type ProductStepKind = Exclude<AssistantStepAuditDetail['kind'], 'read' | 'analysis' | 'screening'>;
+
+/** What a product tool's step came to, as the product's own code knows it. */
+export interface ProductOutcome {
+  readonly outcome: AssistantStepOutcome;
+  readonly rows: number;
+  readonly reads: number;
+}
+
+export type ProductWork<T> = (stepId: string) => Promise<ProductOutcome & { readonly value: T }>;
+
+/**
+ * The one writer of step events: it mints the step IDs, keeps the dispatch ID of each tool and stores one event per step on the durable writer, refusing the step with `AUDIT_UNAVAILABLE` when the event cannot be stored.
+ * The product's own tools run through `runProductStep`: their code and their counters stay as they are and the step is recorded around them.
+ */
+export function createStepLedger(options: LedgerOptions) {
+  const { request, scope } = options;
+  const newId = options.newId ?? randomUUID;
+  const now = options.now ?? Date.now;
+  const hash = options.hash ?? ((text: string): string => createHmac('sha256', keyOfProcess).update(text).digest('hex'));
+  const dispatchIds = new Map<string, string>();
+  const eventOf = (detail: AssistantStepAuditDetail): AuditEvent => ({
+    actorId: request.principalId,
+    actorRole: request.principalRole,
+    action: STEP_ACTION,
+    result: resultOf(detail.outcome),
+    sourceId: scope.sourceId,
+    ...(scope.investigationId === undefined ? {} : { investigationId: scope.investigationId }),
+    traceId: request.traceId,
+    detail: { step: detail },
+  });
+  const write = async (detail: AssistantStepAuditDetail): Promise<void> => {
+    try {
+      const event = eventOf(assistantStepAuditDetailSchema.parse(detail));
+      const writer = options.durable();
+      if (writer === undefined) throw new Error('no durable audit writer is attached');
+      await writer.record(event);
+    } catch {
+      throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+    }
+  };
+  const parametersOf = (args: Readonly<Record<string, unknown>>): AssistantStepAuditDetail['parameters'] =>
+    Object.entries(args)
+      .filter(([name]) => NAME_TEXT.test(name))
+      .slice(0, 32)
+      .map(([name, value]) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? { name, count: value } : { name, sha256: hash(JSON.stringify(value) ?? 'undefined') }));
+  const base = (stepId: string, tool: string, kind: AssistantStepAuditDetail['kind'], dispatchId: string) => ({
+    stepId,
+    dispatchId,
+    tool: NAME_TEXT.test(tool) ? tool : 'unknown',
+    ...(kind === undefined ? {} : { kind }),
+    ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
+  });
+  const refusedDetail = (stepId: string, tool: string, kind: AssistantStepAuditDetail['kind'], dispatchId: string, outcome: AssistantStepOutcome, extra: { readonly fields?: string[]; readonly ceiling?: string } = {}): AssistantStepAuditDetail => ({
+    ...base(stepId, tool, kind, dispatchId),
+    outcome,
+    ...extra,
+    cost: { reads: 0, pages: 0, rows: 0, timeMs: 0 },
+  });
+  const dispatchIdOf = (tool: string): string => {
+    const held = dispatchIds.get(tool);
+    if (held !== undefined) return held;
+    const made = `product-${dispatchIds.size + 1}`;
+    dispatchIds.set(tool, made);
+    return made;
+  };
+  return {
+    mintStepId: newId,
+    now,
+    hash,
+    write,
+    parametersOf,
+    base,
+    refusedDetail,
+    async runProductStep<T>(info: { readonly tool: string; readonly kind: ProductStepKind; readonly values: Readonly<Record<string, unknown>> }, work: ProductWork<T>): Promise<{ readonly stepId: string; readonly value: T }> {
+      const stepId = newId();
+      const started = now();
+      const done = await work(stepId).catch(async (error: unknown) => {
+        await write({ ...base(stepId, info.tool, info.kind, dispatchIdOf(info.tool)), parameters: parametersOf(info.values), outcome: 'failed', cost: { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } });
+        throw error;
+      });
+      await write({
+        ...base(stepId, info.tool, info.kind, dispatchIdOf(info.tool)),
+        parameters: parametersOf(info.values),
+        outcome: done.outcome,
+        cost: { reads: done.reads, pages: 0, rows: done.rows, timeMs: Math.max(0, now() - started) },
+      });
+      return { stepId, value: done.value };
+    },
+    async refuseProductStep(info: { readonly tool: string; readonly kind: ProductStepKind; readonly ceiling: string }): Promise<void> {
+      await write(refusedDetail(newId(), info.tool, info.kind, dispatchIdOf(info.tool), 'over-ceiling', { ceiling: info.ceiling }));
+    },
+    async refuseUnofferedProductStep(): Promise<void> {
+      await write(refusedDetail(newId(), 'unknown', undefined, 'none', 'not-offered'));
+    },
+  };
+}
+
+type StepLedger = ReturnType<typeof createStepLedger>;
+
+/**
+ * The one dispatch of a turn's library tools: the host binds the source, investigation and mask, runs the tool's own schema check with no field beyond it, enforces the ceilings of the server before any work, mints the step's ID and
+ * writes one durable event for every step, a refused one included. The model names a tool and its arguments and nothing else.
+ */
+export function createHostDispatch(options: HostDispatchOptions) {
+  const { request, scope, ceilings } = options;
+  checkCeilings(ceilings, options.limits);
+  const signal = options.deadline === undefined ? request.signal : AbortSignal.any([request.signal, options.deadline]);
+  const ledger = options.ledger ?? createStepLedger({ request, scope, durable: options.durable, ...(options.checkId === undefined ? {} : { checkId: options.checkId }), ...(options.newId === undefined ? {} : { newId: options.newId }), ...(options.hash === undefined ? {} : { hash: options.hash }), ...(options.now === undefined ? {} : { now: options.now }) });
+  const { now, write, parametersOf } = ledger;
+  const budget = createTurnBudget({ [READS]: ceilings.reads });
+  let readsSpent = 0;
+  const spending: Budget = {
+    spend(dimension, amount) {
+      const run = options.runCeilings?.reads;
+      if (dimension === READS && run !== undefined && (options.usage?.().reads ?? 0) + readsSpent + (amount ?? 1) > run) return { ok: false, reason: 'run-limit', dimension };
+      const outcome = budget.spend(dimension, amount);
+      const step = stepStore.getStore();
+      if (outcome.ok && dimension === READS) {
+        readsSpent += amount ?? 1;
+        if (step !== undefined) step.reads += amount ?? 1;
+      }
+      return outcome;
+    },
+  };
+  const reader = options.reader ?? createGateReader({ gate: gateClientOf(request), binding: scope, operations: options.operations ?? [], ...(options.continuation === undefined ? {} : { continuation: options.continuation }) });
+  const readDispatch = createReadDispatch({
+    operations: (options.operations ?? []).map((operation) => operation.descriptor),
+    reader,
+    budget: spending,
+    signal,
+    bindings: options.bindings ?? {},
+    maxPages: ceilings.pages,
+  });
+  const tools = createToolSet({ ...(options.reserved === undefined ? {} : { reserved: options.reserved }), render: (result) => JSON.stringify(result) });
+  const held = new Map<string, HostTool>();
+  let steps = 0;
+  let rows = 0;
+  let reading = 0;
+  let reached: string | undefined;
+
+  const refusedDetail = (stepId: string, name: string, tool: HostTool | undefined, dispatchId: string, outcome: AssistantStepOutcome, extra: { readonly fields?: string[]; readonly ceiling?: string } = {}): AssistantStepAuditDetail =>
+    ledger.refusedDetail(stepId, name, tool?.kind, dispatchId, outcome, extra);
+
+  const readsGate = (tool: HostTool): boolean => tool.kind === 'read' || tool.references !== undefined;
+  const ceilingFor = (tool: HostTool): string | undefined => {
+    const usage = options.usage?.() ?? { steps: 0, reads: 0, rows: 0 };
+    const run = options.runCeilings ?? {};
+    if (options.deadline?.aborted === true && !request.signal.aborted) return 'time';
+    if (steps >= ceilings.steps) return 'steps';
+    if (ceilings.rows !== undefined && rows >= ceilings.rows) return 'rows';
+    if (run.steps !== undefined && usage.steps + steps >= run.steps) return 'run-steps';
+    if (run.rows !== undefined && usage.rows + rows >= run.rows) return 'run-rows';
+    if (readsGate(tool)) {
+      if (run.reads !== undefined && usage.reads + readsSpent >= run.reads) return 'run-reads';
+      if (reading >= ceilings.concurrentReads) return 'concurrent-reads';
+    }
+    return undefined;
+  };
+  const ownerOf = (offered: string): { readonly tool: HostTool; readonly dispatchId: string; readonly name: string } | undefined => {
+    const entry = tools.entries().find((candidate) => candidate.offeredName === offered);
+    const tool = entry === undefined ? undefined : held.get(entry.dispatchId);
+    return entry === undefined || tool === undefined ? undefined : { tool, dispatchId: entry.dispatchId, name: entry.name };
+  };
+
+  const run = async (toolRequest: ToolRequest, control: AgentControl): Promise<{ readonly text: string; readonly stepId: string }> => {
+    const stepId = ledger.mintStepId();
+    const owner = ownerOf(toolRequest.name);
+    if (owner === undefined) {
+      await write(refusedDetail(stepId, 'unknown', undefined, 'none', 'not-offered'));
+      return { text: UNKNOWN_TOOL_TEXT, stepId };
+    }
+    const { tool, dispatchId, name: toolName } = owner;
+    const known = new Set(Object.keys(tool.implementation.schema.shape));
+    const extra = Object.keys(toolRequest.args).filter((name) => !known.has(name));
+    const parsed = tool.implementation.schema.safeParse(toolRequest.args);
+    if (extra.length > 0 || !parsed.success) {
+      const named = parsed.success ? [] : parsed.error.issues.flatMap((issue) => (issue.code === 'unrecognized_keys' ? issue.keys : [String(issue.path[0] ?? 'arguments')]));
+      const fields = [...new Set([...extra, ...named])].map((name) => (known.has(name) || SCOPE_FIELDS.has(name) ? name : 'field'));
+      await write(refusedDetail(stepId, toolName, tool, dispatchId, 'invalid-arguments', { fields }));
+      return { text: INVALID_ARGUMENTS_TEXT, stepId };
+    }
+    const blocked = ceilingFor(tool);
+    if (blocked !== undefined) {
+      reached ??= blocked;
+      if (blocked === 'steps' || blocked === 'run-steps') control.answerOnly = true;
+      await write(refusedDetail(stepId, toolName, tool, dispatchId, 'over-ceiling', { ceiling: blocked }));
+      return { text: overCeilingText(blocked), stepId };
+    }
+    const clamped: string[] = [];
+    const args = { ...parsed.data };
+    for (const clamp of tool.clamps ?? []) {
+      const asked = args[clamp.argument];
+      const max = clamp.ceiling === 'hops' ? Math.min(clamp.max, ceilings.hops) : clamp.max;
+      if (typeof asked === 'number' && asked > max) {
+        args[clamp.argument] = max;
+        clamped.push(`${clamp.argument} ${asked} to ${max} (the ${clamp.ceiling} ceiling)`);
+      }
+    }
+    steps += 1;
+    const started = now();
+    const step: Step = { reads: 0 };
+    if (readsGate(tool)) reading += 1;
+    let text: string;
+    const unresolved: string[] = [];
+    try {
+      text = await stepStore.run(step, async () => {
+        const { references } = tool;
+        const keys = references === undefined ? undefined : args[references.argument];
+        if (references !== undefined && Array.isArray(keys)) {
+          const resolution = scope.investigationId === undefined
+            ? undefined
+            : await resolveReferences({
+                request,
+                scope: { sourceId: scope.sourceId, investigationId: scope.investigationId, mask: scope.mask },
+                keys: keys.filter((key): key is string => typeof key === 'string'),
+                maxReferences: Math.min(references.maxReferences ?? ceilings.references, ceilings.references),
+                ...(references.chunk === undefined ? {} : { chunk: references.chunk }),
+                charge: () => spending.spend(READS).ok,
+                signal,
+              });
+          if (resolution === undefined || resolution.status === 'refused') return REFERENCES_REFUSED_TEXT;
+          if (resolution.resolved.length === 0) return REFERENCES_NOT_RESOLVED_TEXT;
+          args[references.argument] = resolution.resolved.map((entry) => entry.key);
+          if (resolution.notResolved > 0) unresolved.push(`Not resolved: ${resolution.notResolved} of the references named no element you can read here.`);
+          for (const note of resolution.notes) if (note.code === 'gate') unresolved.push(`The reference reads ended early: ${note.gate}.`);
+          if (resolution.status === 'partial' && resolution.notRetrieved !== undefined) {
+            const { quality } = resolution.notRetrieved;
+            unresolved.push(`The reference reads are partial: what was not retrieved is ${quality}${'value' in resolution.notRetrieved ? ` (${resolution.notRetrieved.value})` : ''}, never none.`);
+          }
+        }
+        return tools.dispatch({ ...toolRequest, args }, control);
+      });
+    } finally {
+      if (readsGate(tool)) reading -= 1;
+    }
+    const result = (() => {
+      try {
+        const parsedResult = parseToolResult(JSON.parse(text));
+        return parsedResult.ok ? parsedResult.value : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+    const { qualities, rows: returned } = result === undefined ? { qualities: [], rows: 0 } : coverageOf(result);
+    rows += returned;
+    const outcome: AssistantStepOutcome = result === undefined ? 'failed' : outcomeOf(result);
+    const pagesReached = tool.kind === 'read' && step.reads >= ceilings.pages && result !== undefined && result.status !== 'refused' && result.status !== 'failed' && result.coverage?.notRetrieved.quality !== undefined && !(result.coverage.notRetrieved.quality === 'exact' && result.coverage.notRetrieved.value === 0);
+    const notes = [
+      ...(clamped.length === 0 ? [] : [`Limit clamped: ${clamped.join('; ')}.`]),
+      ...unresolved,
+      ...(pagesReached ? [`Ceiling reached: pages (${ceilings.pages}); what was not read is a lower bound, never everything.`] : []),
+    ];
+    const rowsReached = ceilings.rows !== undefined && rows >= ceilings.rows;
+    const stepsReached = steps >= ceilings.steps;
+    if (rowsReached) notes.push(`Ceiling reached: rows (${ceilings.rows}); what was not read is unknown, never counted as none.`);
+    if (stepsReached) {
+      notes.push(`Ceiling reached: steps (${ceilings.steps}); no further read runs this turn.`);
+      control.answerOnly = true;
+    }
+    if (pagesReached) reached ??= 'pages';
+    if (rowsReached) reached ??= 'rows';
+    if (stepsReached) reached ??= 'steps';
+    const denied = outcome === 'denied';
+    await write({
+      stepId,
+      dispatchId,
+      tool: toolName,
+      kind: tool.kind,
+      ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
+      parameters: parametersOf(args),
+      outcome,
+      ...(qualities.length === 0 ? {} : { coverage: [...qualities] }),
+      cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.reads, rows: returned, timeMs: Math.max(0, now() - started) },
+      ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
+      ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }),
+    });
+    return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId };
+  };
+
+  return {
+    ledger,
+    offers: (): readonly ToolOffer[] => tools.offers(),
+    entries: () => tools.entries(),
+    readTool: (spec: ReadToolSpec): ToolImplementation | undefined => readDispatch.tool(spec),
+    addTool(tool: HostTool, starter: StarterOptions = {}): boolean {
+      const outcome = tools.addStarter(tool.implementation, starter);
+      if (!outcome.ok) return false;
+      const entry = tools.entries().filter((candidate) => candidate.origin === 'starter').at(-1);
+      if (entry === undefined) return false;
+      held.set(entry.dispatchId, tool);
+      return true;
+    },
+    run,
+    dispatch: async (toolRequest: ToolRequest, control: AgentControl): Promise<string> => (await run(toolRequest, control)).text,
+    counts: () => ({ steps, rows, reads: readsSpent, reached }),
+  };
+}
+

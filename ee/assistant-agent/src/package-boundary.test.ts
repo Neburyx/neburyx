@@ -13,7 +13,7 @@ const importsOf = (text: string): string[] => [...text.matchAll(/(?:from|import)
 
 describe('the chat model of the assistant package', () => {
   it('is made by the libraries: the package declares them, and holds no copy of the audited chat wrapper, the chat constructors or the call recorder', () => {
-    expect(Object.keys(manifest.dependencies).filter((name) => name.startsWith('@neburyx-kit/')).sort()).toEqual(['@neburyx-kit/agent-kit', '@neburyx-kit/llm-providers', '@neburyx-kit/llm-runtime']);
+    expect(Object.keys(manifest.dependencies).filter((name) => name.startsWith('@neburyx-kit/')).sort()).toEqual(['@neburyx-kit/agent-kit', '@neburyx-kit/contracts', '@neburyx-kit/llm-providers', '@neburyx-kit/llm-runtime']);
     for (const gone of ['chat-model.ts', 'audited-model.ts']) expect(existsSync(join(sourceFolder, gone))).toBe(false);
   });
 
