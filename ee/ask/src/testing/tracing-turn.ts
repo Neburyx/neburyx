@@ -1,11 +1,12 @@
 import http from 'node:http';
 import https from 'node:https';
 import { gunzipSync } from 'node:zlib';
-import { AIMessage, awaitAllCallbacks, fakeModel } from '@neburyx-kit/agent-kit/testing';
+import { AIMessage, awaitAllCallbacks, fakeModel, runNoTracingEgressTurn, type EgressRecord } from '@neburyx-kit/agent-kit/testing';
 import { resetTracingGuardForTest } from '@neburyx/ee-ai-runtime';
-import { applyTracingSetting } from '@neburyx/ee-assistant-agent';
+import { TRACING_OPT_IN_VARIABLE, applyTracingSetting, readTracingOptIn } from '@neburyx/ee-assistant-agent';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
-import { VIEW_BODY, answerOf, ok, rig } from './assistant-rig.js';
+import { BODY, V, VIEW_BODY, answerOf, nodeOf, ok, okResult, rig, routeAsk } from './assistant-rig.js';
+import { egressSpy } from './egress-spy.js';
 
 const VIEW = ok('{"route":"view"}');
 const ENDPOINT = 'https://tracing.example.test';
@@ -73,3 +74,133 @@ export async function turnWith(variables: Readonly<Record<string, string>>, optI
   await awaitAllCallbacks();
 }
 
+
+/** The synthetic payloads of an egress turn: the question and the agent instructions the rig already holds, the input of the read and the text of the answer. Each is a distinct string. */
+export const MARKERS = { question: 'SENTINEL-MESSAGE', instructions: 'SENTINEL-AGENT-PROMPT', toolInput: 'SENTINEL-TOOL-INPUT', answer: 'SENTINEL-ANSWER' } as const;
+
+/** Every variable of the tracing and logging families an operator's environment could hold, with synthetic values. */
+export const EGRESS_VARIABLES: Readonly<Record<string, string>> = { ...OPERATOR, LANGCHAIN_VERBOSE: 'true' };
+
+export interface EgressTurn {
+  /** What the turn answered. */
+  readonly answer: Awaited<ReturnType<typeof answerOf>>;
+  /** The requests attempted and the lines logged during the turn. */
+  readonly record: EgressRecord<unknown>;
+  /** The text the model was given, the input the read was asked with, and the number of reads that ran. */
+  readonly handled: { readonly modelSaw: string; readonly asked: string; readonly reads: number };
+}
+
+export interface EgressTurnOptions {
+  readonly variables: Readonly<Record<string, string>>;
+  /** The value of the host's switch `NEBURYX_ASSISTANT_TRACING` for the run; absent, the switch is unset. */
+  readonly switchValue?: string;
+  readonly when?: 'before' | 'after';
+  /** The host applies its setting the way it does at start. Default true; a control that bypasses the product's guard leaves it out. */
+  readonly applyHostSetting?: boolean;
+  /** Keeps the library helper's canned `fetch` reply, so that a turn that traces can finish. Default: a `fetch` that records the attempt and rejects. */
+  readonly cannedFetch?: boolean;
+  readonly libraryClear?: 'real' | 'bypass';
+  readonly productClear?: 'real' | 'bypass';
+  /** Runs immediately before the library's clear of the tracing variables, each time it runs. */
+  readonly beforeLibraryClear?: () => void;
+  /** Replaces the full turn, for the self-check of the recorder. */
+  readonly turn?: () => Promise<unknown>;
+}
+
+/** The answer's marker is the identifier of an element the read returns: a sentence may only name what the read holds, so any other text of the marker's kind would be removed by the checks. */
+const ANSWER_SENTENCE = `${V.title} ${MARKERS.answer} and ${V.title.toLowerCase()} A-2 are listed.`;
+
+const markedResult = (): ReturnType<typeof okResult> => {
+  const base = okResult();
+  const read = base.result as { status: string; nodes?: unknown[] };
+  if (read.status !== 'ok' || read.nodes === undefined) throw new Error('the stand-in read is not ok');
+  return { ...base, result: { ...read, nodes: [nodeOf(MARKERS.answer), ...read.nodes.slice(1)] } } as ReturnType<typeof okResult>;
+};
+
+/**
+ * Runs one full Assistant turn through the route, the adapters and the library loop (a read of the product with the tool input marker, then the checked `answer` tool with the answer marker) inside the library's egress recorder.
+ * This helper owns the setup and the cleanup of both guards: the product's guard is reset before the run and after the library has restored its own state and the variables, and the host's switch is saved and put back.
+ */
+export async function runEgressTurn(options: EgressTurnOptions): Promise<EgressTurn> {
+  const savedSwitch = process.env[TRACING_OPT_IN_VARIABLE];
+  const seen: string[] = [];
+  let handled: EgressTurn['handled'] | undefined;
+  let answered: EgressTurn['answer'] | undefined;
+  resetTracingGuardForTest();
+  egressSpy.before = options.beforeLibraryClear;
+  egressSpy.library = options.libraryClear ?? 'real';
+  egressSpy.product = options.productClear ?? 'real';
+  try {
+    const record = await runNoTracingEgressTurn({
+      variables: options.variables,
+      when: options.when ?? 'before',
+      apply: () => {
+        if (options.switchValue === undefined) delete process.env[TRACING_OPT_IN_VARIABLE];
+        else process.env[TRACING_OPT_IN_VARIABLE] = options.switchValue;
+        if (options.applyHostSetting !== false) {
+          const optIn = readTracingOptIn(process.env);
+          if (!optIn.ok) throw new Error(optIn.problem);
+          applyTracingSetting(optIn.optIn);
+        }
+        if (options.cannedFetch !== true) {
+          const recording = globalThis.fetch;
+          globalThis.fetch = (...args: Parameters<typeof fetch>) => {
+            void recording(...args);
+            return Promise.reject(new Error('no network in this test'));
+          };
+        }
+      },
+      turn: async () => {
+        try {
+          if (options.turn !== undefined) return await options.turn();
+          const call = (reply: () => AIMessage) => (messages: readonly { readonly content: unknown }[]): AIMessage => {
+            seen.push(JSON.stringify(messages.map((message) => message.content)));
+            return reply();
+          };
+          const model = fakeModel()
+            .respond(call(() => new AIMessage({ content: '', tool_calls: [{ name: 'shared', args: { id: MARKERS.toolInput }, id: 'call-read', type: 'tool_call' }] })) as never)
+            .respond(call(() => new AIMessage({ content: '', tool_calls: [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: ANSWER_SENTENCE, cites: ['r1', 'r2'] }] }] }, id: 'call-answer', type: 'tool_call' }] })) as never)
+            .respond(new AIMessage('Done.'));
+          const r = await rig({ reply: routeAsk('shared', { id: MARKERS.toolInput }), agent: { model }, run: () => ({ status: 'ok' as const, result: markedResult() }) });
+          answered = await answerOf(r.route.handler(r.request(BODY)));
+          handled = { modelSaw: seen.join('\n'), asked: JSON.stringify(r.runs.map((run) => run.asked)), reads: r.runs.length };
+          return answered;
+        } finally {
+          await awaitAllCallbacks();
+        }
+      },
+    });
+    if (options.turn !== undefined) return { answer: undefined as never, record, handled: { modelSaw: '', asked: '', reads: 0 } };
+    if (answered === undefined || handled === undefined) throw new Error('the turn did not finish');
+    return { answer: answered, record, handled };
+  } finally {
+    if (savedSwitch === undefined) delete process.env[TRACING_OPT_IN_VARIABLE];
+    else process.env[TRACING_OPT_IN_VARIABLE] = savedSwitch;
+    egressSpy.before = undefined;
+    egressSpy.library = 'real';
+    egressSpy.product = 'real';
+    resetTracingGuardForTest();
+  }
+}
+
+/** Fails when the turn attempted any request. */
+export function assertNoRequests(record: EgressRecord<unknown>): void {
+  expect(record.requests, 'requests attempted during the turn').toEqual([]);
+}
+
+/** Fails when a logged line holds any of the markers. */
+export function assertNoPayloadLogged(record: EgressRecord<unknown>): void {
+  for (const [name, marker] of Object.entries(MARKERS)) {
+    expect(record.logged.filter((line) => line.includes(marker)), `lines logged with the ${name} marker`).toEqual([]);
+  }
+}
+
+/** The turn answered through the read and the checked `answer` tool, and each marker is in what the turn handled, so that a silent record cannot come from a turn that never carried a payload. */
+export function assertTurnCarriedPayloads(turn: EgressTurn): void {
+  expect(turn.answer).toMatchObject({ status: 'answered' });
+  expect(turn.handled.reads).toBe(1);
+  expect(turn.handled.asked).toContain(MARKERS.toolInput);
+  expect(turn.handled.modelSaw).toContain(MARKERS.question);
+  expect(turn.handled.modelSaw).toContain(MARKERS.instructions);
+  expect(JSON.stringify(turn.answer)).toContain(MARKERS.answer);
+}
