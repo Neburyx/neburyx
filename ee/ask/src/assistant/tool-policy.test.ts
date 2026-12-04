@@ -23,6 +23,26 @@ const strict = (shape: z.ZodRawShape) => z.strictObject(shape);
 const read = (over: Partial<PolicyTool> = {}): PolicyTool => ({ name: 'get_elements', kinds: ['read'], schema: strict({ keys: z.array(z.string()) }), operation: 'get_elements', ...over });
 const product = (over: Partial<Tool>): Tool => ({ name: 'view', kind: 'view', parameters: [], available: true, ...over });
 
+describe('a source in a reference', () => {
+  const reference = { sourceId: z.string(), entityType: z.string(), stableId: z.string() };
+  it('is part of the reference: it passes in an element reference and in a reference that names its form', () => {
+    expect(reasons(read({ schema: strict({ entities: z.array(strict(reference)) }) }))).toEqual([]);
+    expect(reasons(read({ schema: strict({ relationships: z.array(strict({ form: z.literal('stored'), sourceId: z.string(), type: z.string() })) }) }))).toEqual([]);
+  });
+
+  it('is a scope field everywhere else: an argument of its own, or a field of an object that is no reference', () => {
+    expect(reasons(read({ schema: strict({ sourceId: z.string() }) })).join()).toContain('scope field: sourceId');
+    expect(reasons(read({ schema: strict({ entities: z.array(strict({ sourceId: z.string(), note: z.string() })) }) })).join()).toContain('scope field: sourceId');
+  });
+
+  it('is judged the same way in the descriptor of the arguments', () => {
+    const inputSchema = { type: 'object', additionalProperties: false, properties: { entities: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { sourceId: { type: 'string' }, entityType: { type: 'string' }, stableId: { type: 'string' } } } } } };
+    expect(reasons(read({ inputSchema }))).toEqual([]);
+    const smuggled = { ...inputSchema, properties: { filter: { type: 'object', additionalProperties: false, properties: { sourceId: { type: 'string' } } } } };
+    expect(reasons(read({ inputSchema: smuggled })).join()).toContain('scope field: sourceId');
+  });
+});
+
 describe('the tool policy check on the tools of the rig', () => {
   it('passes a read tool, an analysis tool, a screening stand-in, today\'s `view` and a folder intent, and reports each kind and its ceilings', () => {
     const analysis: HostTool = keysTool();

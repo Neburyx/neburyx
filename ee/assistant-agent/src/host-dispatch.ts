@@ -39,6 +39,8 @@ export interface HostTool {
   readonly operation?: string;
   readonly clamps?: readonly Clamp[];
   readonly lists?: readonly { readonly listId: string; readonly sha256: string }[];
+  /** Counts the step's event records beside the hashed arguments, by name (a count of the references, never a value). */
+  readonly counts?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, number>>;
   /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. */
   readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number };
 }
@@ -379,7 +381,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       tool: toolName,
       kind: tool.kind,
       ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
-      parameters: parametersOf(args),
+      parameters: [...(parametersOf(args) ?? []), ...Object.entries(tool.counts?.(args) ?? {}).filter(([name, count]) => NAME_TEXT.test(name) && Number.isSafeInteger(count) && count >= 0).map(([name, count]) => ({ name, count }))].slice(0, 32),
       outcome,
       ...(qualities.length === 0 ? {} : { coverage: [...qualities] }),
       cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.reads, rows: returned, timeMs: Math.max(0, now() - started) },

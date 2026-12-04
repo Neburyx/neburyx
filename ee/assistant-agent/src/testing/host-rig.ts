@@ -1,4 +1,4 @@
-import { GET_ELEMENTS_DESCRIPTOR, GET_ELEMENTS_OPERATION, type ReadToolSpec } from '@neburyx-kit/agent-kit';
+import { GET_ELEMENTS_DESCRIPTOR, GET_ELEMENTS_OPERATION, type ReadToolSpec, type ToolImplementation } from '@neburyx-kit/agent-kit';
 import { z } from 'zod';
 import type { AuditEvent, AuditSink, ElementRefs, ElementsScope, ExtensionRequest, GraphNode, SummaryReading } from '@neburyx/contracts';
 import type { GateOperation } from '@neburyx/ee-ai-runtime';
@@ -77,7 +77,7 @@ const itemsSpec: ReadToolSpec = {
 };
 
 /** A request whose gate records every call, a durable writer that keeps each event (or refuses), and the tools of the rig. */
-export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOptions> = {}, writer: 'ok' | 'rejects' | 'none' = 'ok') {
+export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOptions> = {}, writer: 'ok' | 'rejects' | 'none' = 'ok', starter?: { readonly spec: ReadToolSpec; readonly counts?: HostTool['counts']; readonly wrap?: (implementation: ToolImplementation) => ToolImplementation }) {
   const events: AuditEvent[] = [];
   const calls: Calls = { readElements: [], checks: [] };
   const sink: AuditSink = {
@@ -122,8 +122,8 @@ export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOption
     newId: () => `id-${(counter += 1)}`,
     ...over,
   });
-  const implementation = dispatch.readTool(itemsSpec);
-  const tool: HostTool | undefined = implementation === undefined ? undefined : { implementation, kind: 'read', operation: 'get_elements' };
+  const implementation = dispatch.readTool(starter?.spec ?? itemsSpec);
+  const tool: HostTool | undefined = implementation === undefined ? undefined : { implementation: starter?.wrap?.(implementation) ?? implementation, kind: 'read', operation: 'get_elements', ...(starter?.counts === undefined ? {} : { counts: starter.counts }) };
   if (tool !== undefined) dispatch.addTool(tool);
   return { dispatch, events, calls, request };
 }

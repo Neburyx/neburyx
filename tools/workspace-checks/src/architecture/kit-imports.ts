@@ -14,7 +14,7 @@ const SCREENING = '@neburyx-kit/screening';
 const SCREENING_HOME = 'services/api/src/';
 const SCREENING_MANIFEST = 'services/api/package.json';
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
-/** The factories of the nine starter tools, and the one that builds the set: Neburyx adopts none of them. */
+/** The factories of the nine starter tools, and the one that builds the set. Neburyx adopts three of them, each in one place only (`STARTER_SPEC_FACTORIES` in `STARTER_SPEC_FILES`, `createToolSet` in `TOOL_SET_FILES`); the six others stay banned everywhere until the feature that adopts each one decides. */
 export const STARTER_TOOL_FACTORIES: readonly string[] = [
   'createToolSet',
   'createExpandToolSpec',
@@ -34,10 +34,16 @@ export const TOOL_CATALOGUE_FILES: readonly string[] = ['ee/ask/src/assistant/to
 export const TOOL_SET_FILES: readonly string[] = ['ee/assistant-agent/src/host-dispatch.ts'];
 const TOOL_SET_FACTORY = 'createToolSet';
 
+/** The three read-tool specs Neburyx adopts: pure descriptions of a tool (descriptor, schema, parameters, result) that do no I/O; the read itself runs through the host dispatch and its gate reader. */
+export const STARTER_SPEC_FACTORIES: readonly string[] = ['createGetElementsSpec', 'createSearchEntitiesSpec', 'createExpandToolSpec'];
+/** The one file that may use them. */
+export const STARTER_SPEC_FILES: readonly string[] = ['ee/assistant-agent/src/starter-specs.ts'];
+
 const KIT_SCOPE = '@neburyx-kit/';
 const factoryPattern = (names: readonly string[]): RegExp => new RegExp(`\\b(?:${names.join('|')})\\b`);
 const FACTORY = factoryPattern(STARTER_TOOL_FACTORIES);
 const FACTORY_IN_TOOL_SET_FILE = factoryPattern(STARTER_TOOL_FACTORIES.filter((name) => name !== TOOL_SET_FACTORY));
+const FACTORY_IN_SPEC_FILE = factoryPattern(STARTER_TOOL_FACTORIES.filter((name) => !STARTER_SPEC_FACTORIES.includes(name)));
 
 /**
  * Whether a file can import a kit library at all: its text holds the name of the scope, or an escape that could write a character of it (`\x40`, `\u0040`, an octal, a line continuation, or a letter or `-` that a string takes as itself).
@@ -70,9 +76,9 @@ export function checkKitImports(files: readonly SourceFile[], read: typeof readI
       } else if (catalogue && ref.specifier.startsWith(KIT_SCOPE)) {
         violations.push({ rule: 'kit-imports', file: file.path, line: ref.line, specifier: ref.specifier, reason: 'the tool catalogue lists only the product tools and imports nothing from the libraries' });
       } else if (isPackage(ref.specifier, '@neburyx-kit/agent-kit')) {
-        const banned = TOOL_SET_FILES.includes(file.path) ? FACTORY_IN_TOOL_SET_FILE : FACTORY;
+        const banned = TOOL_SET_FILES.includes(file.path) ? FACTORY_IN_TOOL_SET_FILE : STARTER_SPEC_FILES.includes(file.path) ? FACTORY_IN_SPEC_FILE : FACTORY;
         const line = file.text.split('\n').findIndex((text) => banned.test(text));
-        if (line !== -1) violations.push({ rule: 'kit-imports', file: file.path, line: line + 1, specifier: ref.specifier, reason: 'Neburyx adopts none of the starter tools, so no starter-tool factory is used' });
+        if (line !== -1) violations.push({ rule: 'kit-imports', file: file.path, line: line + 1, specifier: ref.specifier, reason: 'this starter-tool factory is not adopted here: only the three read-tool specs in their one file and createToolSet in the host dispatch are' });
       }
     }
   }

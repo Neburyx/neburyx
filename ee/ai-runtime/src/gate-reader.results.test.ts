@@ -34,6 +34,24 @@ describe('the count of an element read', () => {
     expect(result).toMatchObject({ coverage: { retrieved: { quality: 'exact', value: 7, scope: 'input' } } });
   });
 
+  it('hands what bind kept to the projection of the same call and lets the host state what was not available in one figure', async () => {
+    const { gate } = recordingGate({ reading: () => reading({ nodes: [productNode('a')], omitted: true, unresolved: 2 }) });
+    const kept: unknown[] = [];
+    const own: GateOperation = {
+      ...operationNamed('elements'),
+      bind: (parameters) => ({ kind: 'elements', refs: { entities: [], edges: [], aggregates: [], derived: [] }, carry: { asked: parameters.ids } }),
+      project: (answer) => {
+        if (answer.kind === 'elements') kept.push(answer.carry);
+        return { elements: [NODE], replacesGateNotes: true, notRead: [{ code: 'not-available', count: { quality: 'exact', value: 3, scope: 'input' } }] };
+      },
+    };
+    const result = await createGateReader(optionsOf(gate, { operations: [own] })).read(elements, never);
+    parsed(result);
+    expect(kept).toEqual([{ asked: ['a'] }]);
+    expect(result).toMatchObject({ status: 'partial', notRead: [{ code: 'not-available', count: { quality: 'exact', value: 3, scope: 'input' } }] });
+    expect(JSON.stringify(result)).not.toContain('unresolved');
+  });
+
   it('carries masked values, an omission and unresolved references as what was not read', async () => {
     const masked = { key: 'iban', state: 'masked' } as const;
     const { gate } = recordingGate({ reading: () => reading({ nodes: [productNode('a', { key: 'iban', masked: true })], omitted: true, unresolved: 2, uncounted: 1 }) });

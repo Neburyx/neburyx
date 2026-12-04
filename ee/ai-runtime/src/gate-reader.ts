@@ -21,10 +21,10 @@ export type OperationBound =
   | { readonly kind: 'file-query'; readonly maxPage: number };
 
 /** What one admitted read asks of the gate: a run, or an element read by references. */
-export type GateRead = { readonly kind: 'run'; readonly input: AskRunInput } | { readonly kind: 'elements'; readonly refs: ElementRefs };
+export type GateRead = { readonly kind: 'run'; readonly input: AskRunInput } | { readonly kind: 'elements'; readonly refs: ElementRefs; /** What `bind` keeps for `project` of the same call (the host's own account of what it asked); the adapter reads none of it. */ readonly carry?: unknown };
 
 /** What the gate answered, before the host projection. */
-export type GateAnswer = { readonly kind: 'run'; readonly result: AskRunResult } | { readonly kind: 'elements'; readonly reading: SummaryReading };
+export type GateAnswer = { readonly kind: 'run'; readonly result: AskRunResult } | { readonly kind: 'elements'; readonly reading: SummaryReading; readonly carry?: unknown };
 
 /** The library form of an answer, made by the host (the product's projection is a later piece of work); the adapter names no product type. */
 export interface Projected {
@@ -36,6 +36,10 @@ export interface Projected {
   readonly data?: Ok['data'];
   /** Why the answer stopped before everything was read, when the answer itself does not say (a capped file query and retained paths are recognised without it). */
   readonly stop?: 'page' | 'timeout';
+  /** Further things the answer did not read, kept beside the ones the adapter derives. */
+  readonly notRead?: readonly { readonly code: string; readonly count?: CountLabel }[];
+  /** An element read only: the host gives its own account of what was not available, so the adapter's separate `omitted` and `unresolved` entries are left out. */
+  readonly replacesGateNotes?: boolean;
 }
 
 export interface GateOperation {
@@ -240,7 +244,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
       const pending = investigationId !== undefined && readElements !== undefined ? readElements({ investigationId, sourceId: binding.sourceId, mask: binding.mask, signal }, read.refs) : (readSourceElements as NonNullable<typeof readSourceElements>)({ sourceId: binding.sourceId, mask: binding.mask, signal }, read.refs);
       const reading = await raceAbort(pending, signal);
       if (signal.aborted) throw signal.reason;
-      return resultOfElements(operation, reading);
+      return resultOfElements(operation, reading, read.carry);
     };
   };
 
@@ -265,12 +269,15 @@ export function createGateReader(options: GateReaderOptions): Reader {
     return finish({ status: 'ok', elements: [...projected.elements], coverage, ...data });
   };
 
-  const resultOfElements = (operation: GateOperation, reading: SummaryReading): ReadResult => {
-    const projected = operation.project({ kind: 'elements', reading });
+  const resultOfElements = (operation: GateOperation, reading: SummaryReading, carry: unknown): ReadResult => {
+    const projected = operation.project({ kind: 'elements', reading, ...(carry === undefined ? {} : { carry }) });
     const coverage = coverageOf(projected.retrieved, countOf(reading.notRetrieved), reading.uncounted, projected.scope);
     const notRead: { code: string; count?: CountLabel }[] = [];
-    if (reading.omitted) notRead.push({ code: 'omitted' });
-    if (reading.unresolved > 0) notRead.push({ code: 'unresolved', count: { quality: 'exact', value: reading.unresolved, scope: 'input' } });
+    if (projected.replacesGateNotes !== true) {
+      if (reading.omitted) notRead.push({ code: 'omitted' });
+      if (reading.unresolved > 0) notRead.push({ code: 'unresolved', count: { quality: 'exact', value: reading.unresolved, scope: 'input' } });
+    }
+    notRead.push(...(projected.notRead ?? []));
     if (projected.stop !== undefined) notRead.push({ code: projected.stop });
     const data = projected.data === undefined ? {} : { data: projected.data };
     if (notRead.length > 0) return finish({ status: 'partial', elements: [...projected.elements], coverage, notRead: notRead as NotRead, ...data });

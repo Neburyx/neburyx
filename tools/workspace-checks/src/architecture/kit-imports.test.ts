@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repoRoot } from '../workspace.js';
-import { checkKitImports, checkKitManifests, KIT_IMPORT_EXCLUDE, KIT_IMPORT_SCAN_ROOTS, loadManifests, STARTER_TOOL_FACTORIES, TOOL_CATALOGUE_FILES, TOOL_SET_FILES } from './kit-imports.js';
+import { checkKitImports, checkKitManifests, KIT_IMPORT_EXCLUDE, KIT_IMPORT_SCAN_ROOTS, loadManifests, STARTER_SPEC_FACTORIES, STARTER_SPEC_FILES, STARTER_TOOL_FACTORIES, TOOL_CATALOGUE_FILES, TOOL_SET_FILES } from './kit-imports.js';
 import { loadTree } from './tree.js';
 import { formatViolations } from './violations.js';
 
@@ -58,6 +58,21 @@ describe('the imports of the vendored libraries', () => {
     expect(check(path, "import { createToolSet } from '@neburyx-kit/agent-kit';\ncreateToolSet();")).toEqual([]);
     for (const factory of STARTER_TOOL_FACTORIES.filter((name) => name !== 'createToolSet')) {
       expect(check(path, `import { createToolSet, ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toMatchObject([{ rule: 'kit-imports', file: path, line: 1 }]);
+    }
+  });
+
+  it.each(STARTER_SPEC_FILES)('accepts the three read-tool specs in %s and reports the other six factories and createToolSet in it', (path) => {
+    for (const factory of STARTER_SPEC_FACTORIES) {
+      expect(check(path, `import { ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toEqual([]);
+    }
+    for (const factory of STARTER_TOOL_FACTORIES.filter((name) => !STARTER_SPEC_FACTORIES.includes(name))) {
+      expect(check(path, `import { createGetElementsSpec, ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toMatchObject([{ rule: 'kit-imports', file: path, line: 1 }]);
+    }
+  });
+
+  it.each(STARTER_SPEC_FACTORIES)('reports %s in any other file, the host dispatch included', (factory) => {
+    for (const path of ['ee/assistant-agent/src/other.ts', 'ee/ask/src/a.ts', ...TOOL_SET_FILES]) {
+      expect(check(path, `import { ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toMatchObject([{ rule: 'kit-imports', file: path }]);
     }
   });
 

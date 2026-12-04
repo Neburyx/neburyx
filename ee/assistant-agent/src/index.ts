@@ -5,3 +5,4 @@ export { TRACING_OPT_IN_VARIABLE, applyTracingSetting, readTracingOptIn, tracing
 export { AUDITED_MODEL_NAME, AuditedModelFailure, auditChatModel, createAuditedChatModel, createAuditedOpenAiChatModel, failureCodeOf, libraryHookOf, registerProfiles, systemTextOf, usageOf, type AuditedChatModelOptions, type AuditedOpenAiChatModelOptions, type CallTrace, type ChatCallHook } from './chat-port.js';
 export { STEP_ACTION, createHostDispatch, createStepLedger, type HostDispatchOptions, type HostTool, type ProductOutcome, type RunCeilings } from './host-dispatch.js';
 export { CeilingSettingError, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
+export { createEvidenceStore, getElementsOperation, getElementsTool } from './starter-get-elements.js';

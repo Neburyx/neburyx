@@ -49,11 +49,17 @@ const RUN_NAMES: Readonly<Record<PolicyKind, readonly (keyof RunCeilings)[]>> = 
   screening: ['steps', 'rows'],
 };
 
+/** A `sourceId` is part of a reference (an element, a stored, aggregate, derived or via relationship: the object also holds a `stableId` or a `form`), which the host checks against the source it bound; anywhere else it is a scope field. */
+const isReferenceShape = (names: readonly string[]): boolean => names.includes('stableId') || names.includes('form');
+
 /** Every field name of a schema, nested objects, lists and optional values included. */
 function zodFieldNames(schema: z.ZodType, depth = 0): string[] {
   if (depth > 8) return [];
   const { def } = schema as unknown as { readonly def: { readonly type: string; readonly shape?: Record<string, z.ZodType>; readonly element?: z.ZodType; readonly innerType?: z.ZodType; readonly options?: readonly z.ZodType[] } };
-  if (def.type === 'object' && def.shape !== undefined) return Object.entries(def.shape).flatMap(([name, inner]) => [name, ...zodFieldNames(inner, depth + 1)]);
+  if (def.type === 'object' && def.shape !== undefined) {
+    const reference = isReferenceShape(Object.keys(def.shape));
+    return Object.entries(def.shape).flatMap(([name, inner]) => [...(reference && name === 'sourceId' ? [] : [name]), ...zodFieldNames(inner, depth + 1)]);
+  }
   if (def.type === 'array' && def.element !== undefined) return zodFieldNames(def.element, depth + 1);
   if (def.innerType !== undefined) return zodFieldNames(def.innerType, depth + 1);
   if (def.type === 'union' && def.options !== undefined) return def.options.flatMap((option) => zodFieldNames(option, depth + 1));
@@ -63,7 +69,10 @@ function zodFieldNames(schema: z.ZodType, depth = 0): string[] {
 function jsonFieldNames(schema: unknown, depth = 0): string[] {
   if (depth > 8 || typeof schema !== 'object' || schema === null) return [];
   return Object.entries(schema).flatMap(([name, value]) => {
-    if (name === 'properties' && typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([field, inner]) => [field, ...jsonFieldNames(inner, depth + 1)]);
+    if (name === 'properties' && typeof value === 'object' && value !== null) {
+      const reference = isReferenceShape(Object.keys(value));
+      return Object.entries(value).flatMap(([field, inner]) => [...(reference && field === 'sourceId' ? [] : [field]), ...jsonFieldNames(inner, depth + 1)]);
+    }
     return jsonFieldNames(value, depth + 1);
   });
 }
