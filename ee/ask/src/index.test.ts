@@ -33,7 +33,7 @@ describe('the enterprise extension', () => {
       .filter((file) => file.endsWith('.sql'))
       .map((file) => readFileSync(join(folder, file), 'utf8'))
       .join('\n');
-    expect(statements).toContain('CREATE TABLE audit_events');
+    expect(statements).toContain('CREATE TABLE IF NOT EXISTS audit_events');
     expect(statements).toContain('CREATE TABLE ask_runs');
     expect(statements).toContain('DROP TABLE ask_plans');
     expect(statements).toContain('ALTER TABLE ask_runs ADD COLUMN intent');
