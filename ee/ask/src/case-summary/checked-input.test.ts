@@ -121,10 +121,11 @@ describe('every read is held by the library, as a typed read or as an applicatio
     for (const read of evidence.applicationReads ?? []) expect(Object.keys(read).sort()).toEqual(['key', 'line', 'listed']);
   });
 
-  it('keeps the key of every line in the library result, and the checked input holds no field the library result has beyond what the check reads', () => {
+  it('keeps the key of every line in the library result, and carries the library remainders whole', () => {
     expect(input.readKeys).toEqual(new Set(['c1', 's1', 's2', 's3', 's4', ...APPLICATION, 's12', 't1']));
-    expect('remainders' in input).toBe(false);
-    expect('omittedRemainders' in input).toBe(false);
+    expect([...(input.remainders?.keys() ?? [])].sort()).toEqual(['c1', 's1', 's12', 's2', 's3', 's4']);
+    expect(input.remainders?.get('s12')).toEqual({ quality: 'lowerBound', value: 0, scope: 'not-retrieved', omitted: true });
+    expect(input.omittedRemainders).toEqual(new Set(['s12']));
   });
 
   it("gives a file query's count to its line as the run states it: a lower bound with its phrase, an unknown one with no phrase, and an exact one nothing", () => {

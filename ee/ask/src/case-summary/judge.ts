@@ -142,6 +142,8 @@ export function checkedTextOf(assembled: AssembledText, instructions?: string, d
     ...(value.elementEnds === undefined ? {} : { elementEnds: value.elementEnds }),
     ...(value.rankedValues === undefined ? {} : { rankedValues: value.rankedValues }),
     ...(assembled.sentValues === undefined || value.elementValues === undefined ? {} : { elementValues: value.elementValues }),
+    ...(value.remainders === undefined ? {} : { remainders: value.remainders }),
+    ...(value.omittedRemainders === undefined ? {} : { omittedRemainders: value.omittedRemainders }),
   };
 }
 

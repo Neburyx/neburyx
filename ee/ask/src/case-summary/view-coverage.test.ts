@@ -70,12 +70,12 @@ describe('the coverage line of the view as a typed coverage record', () => {
     expect(built.value.inexactCounts.map((item) => `${spaced(item.phrase)}|${item.value}`)).toEqual(assembled.inexactCounts.map((item) => `${item.phrase}|${item.value}`));
   });
 
-  it('keeps both replies as before: the spaced estimate is kept and the unspaced one is removed for the count', () => {
+  it('keeps the spaced estimate and the unspaced one now that the remainder backs the figure, and removes a figure it does not back for the count', () => {
     const assembled = evidenceOfView({ quality: 'estimated', value: 1234 });
     const checked = { ...checkedTextOf(assembled), readKeys: new Set(['c1']) };
-    const kept = judgeSentences([{ text: 'The view left ~ 1,234 not yet retrieved.', cites: ['c1'] }], checked);
-    expect(kept.kept).toHaveLength(1);
-    const removed = judgeSentences([{ text: 'The view left ~1,234 not yet retrieved.', cites: ['c1'] }], checked);
+    expect(judgeSentences([{ text: 'The view left ~ 1,234 not yet retrieved.', cites: ['c1'] }], checked).kept).toHaveLength(1);
+    expect(judgeSentences([{ text: 'The view left ~1,234 not yet retrieved.', cites: ['c1'] }], checked).kept).toHaveLength(1);
+    const removed = judgeSentences([{ text: 'The view left ~ 1,000 not yet retrieved.', cites: ['c1'] }], checked);
     expect(removed.kept).toHaveLength(0);
     expect(removed.rejected.map((item) => item.reason)).toEqual(['count']);
   });
