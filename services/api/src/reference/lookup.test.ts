@@ -6,6 +6,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { createLogger } from '../logger.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
+import { VALUE_BYTES_CEILING } from '../mapping/budgets.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
 import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
@@ -25,6 +26,7 @@ const mapping = mappingOf(
     ],
     relationships: [{ type: 'USES', from: 'thing', to: 'phone' }],
     derived: [],
+    budgets: { max_value_bytes: VALUE_BYTES_CEILING },
   }),
 );
 const [source] = mapping.sources;

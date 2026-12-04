@@ -1,4 +1,4 @@
-import { csvCell, csvRow as row, type CsvCell as Cell, type ExportHeader, type ExportSummary, type GraphEdge, type GraphNode, type GraphProperty } from '@neburyx/contracts';
+import { csvCell, csvRow as row, cutCellText, type CsvCell as Cell, type ExportHeader, type ExportSummary, type GraphEdge, type GraphNode, type GraphProperty } from '@neburyx/contracts';
 import { compareEdges, compareNodes } from './json-file.js';
 
 const BYTE_ORDER_MARK = '﻿';
@@ -16,7 +16,9 @@ const keysOf = (items: readonly { readonly properties: readonly GraphProperty[] 
 function propertyCells(properties: readonly GraphProperty[], keys: readonly string[]): Cell[] {
   return keys.map((key) => {
     const found = properties.find((property) => property.key === key);
-    return found === undefined ? null : plainText(found.value);
+    if (found === undefined) return null;
+    if (found.truncated !== undefined && !found.masked) return cutCellText(typeof found.value === 'string' ? found.value : undefined, found.truncated.limit);
+    return plainText(found.value);
   });
 }
 
@@ -32,7 +34,7 @@ function fileOf(header: ExportHeader, columns: readonly string[], rows: readonly
 export function entitiesCsvOf(header: ExportHeader, nodes: readonly GraphNode[]): Buffer {
   const sorted = [...nodes].sort(compareNodes);
   const keys = keysOf(sorted);
-  return fileOf(header, ['type', 'id', 'title', ...keys], sorted.map((node) => [node.ref.entityType, node.ref.stableId, node.display.title, ...propertyCells(node.properties, keys)]));
+  return fileOf(header, ['type', 'id', 'title', ...keys], sorted.map((node) => [node.ref.entityType, node.ref.stableId, node.display.truncated === undefined ? node.display.title : cutCellText(node.display.title, node.display.truncated.limit), ...propertyCells(node.properties, keys)]));
 }
 
 function kindOf(edge: GraphEdge): 'stored' | 'aggregate' | 'derived' {

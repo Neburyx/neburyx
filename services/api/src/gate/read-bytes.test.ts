@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { AskFolder, AskIntent, GraphProperty, UnreferencedHit } from '@neburyx/contracts';
+import { DATA_CLASSES, droppedSchema, edgeSchema, expandPageSchema, nodeSchema, propertySchema, TEMPLATE_RUN_NOTICE_CODES, templateRunHeavySchema, templateRunOkSchema, unreferencedHitSchema, type AskFolder, type AskIntent, type GraphProperty, type UnreferencedHit } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { VALUE_BYTES_CEILING, VALUE_BYTES_DEFAULT, VALUE_BYTES_MINIMUM } from '../mapping/budgets.js';
 import type { SourceModel } from '../mapping/model.js';
@@ -217,6 +217,50 @@ describe('the most one read returns', () => {
   it('is evaluated from the guide: a figure that names a term the product does not give fails', () => {
     expect(() => evaluate(parse('read = unknown_term + 1'.split('=')[1] ?? ''), new Map())).toThrow('unknown_term');
     expect(() => parse('1 - 2')).toThrow();
+  });
+});
+
+/**
+ * The fixed bytes of each kind, measured: the fullest shape of that kind the contract allows, checked by its own schema, with every free text empty, every count at the largest safe integer, the longest
+ * name of each fixed list of words, and no element, value or name inside it (those are the figure's other terms). Each envelope of the product is the next power of two at or above its kind's largest shape.
+ */
+describe('the fixed bytes around a value', () => {
+  const STAND_IN = 'x';
+  const LARGEST = Number.MAX_SAFE_INTEGER;
+  const longest = (words: readonly string[]): string => words.reduce((long, word) => (word.length > long.length ? word : long), '');
+  const emptied = (shape: unknown): number => utf8(JSON.stringify(shape).replaceAll(`"${STAND_IN}"`, '""'));
+  const nextPowerOfTwo = (bytes: number): number => 2 ** Math.ceil(Math.log2(bytes));
+  const ref = { sourceId: STAND_IN, entityType: STAND_IN, stableId: STAND_IN };
+  const estimated = { value: LARGEST, quality: 'estimated', scope: STAND_IN, observedAt: STAND_IN };
+  const label = { limit: VALUE_BYTES_CEILING };
+  const times = { observedFirst: STAND_IN, observedLast: STAND_IN, observedAt: STAND_IN, validFrom: STAND_IN, validTo: STAND_IN };
+  const edgeOf = (extra: Record<string, unknown>) => ({ from: ref, to: ref, type: STAND_IN, direction: 'from-to', semantics: 'unknown', properties: [], evidenceRefs: [], qualityFlags: [], ...times, ...extra });
+
+  // a property's key and value are the figure's `name` and `value`, quotes included, so their four quotes are taken off; the comma before the next one is added
+  const property = emptied(propertySchema.parse({ key: STAND_IN, value: STAND_IN, dataClass: longest(DATA_CLASSES), masked: false, maskedBy: 'request', truncated: label })) - 4 + 1;
+  const elements = [
+    nodeSchema.parse({ ref, display: { title: STAND_IN, type: STAND_IN, styleRules: [], truncated: label }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: false, canExport: false } }),
+    edgeSchema.parse(edgeOf({ ref: { sourceId: STAND_IN, type: STAND_IN, from: STAND_IN, to: STAND_IN, stableId: STAND_IN } })),
+    edgeSchema.parse(edgeOf({ ref: { sourceId: STAND_IN, aggregate: { type: STAND_IN, from: ref, to: ref } }, memberCount: estimated })),
+    edgeSchema.parse(edgeOf({ ref: { sourceId: STAND_IN, derived: { ruleId: STAND_IN, from: ref, to: ref } }, semantics: 'derived', derivation: { ruleId: STAND_IN, ruleVersion: LARGEST, supportingEdgeRefs: [] } })),
+    unreferencedHitSchema.parse({ entityType: STAND_IN, title: STAND_IN, properties: [], reason: 'stable-id-over-bound', titleTruncated: label }),
+  ].map((shape) => emptied(shape) + 1);
+  const notices = TEMPLATE_RUN_NOTICE_CODES.map((code) => (code === 'windowNotApplied' ? { code, relationshipTypes: [] } : code === 'supernodesSkipped' ? { code, entities: [] } : { code }));
+  const run = { templateId: STAND_IN, templateVersion: STAND_IN, presetId: STAND_IN, notices };
+  const dropped = droppedSchema.parse(Object.fromEntries(Object.keys(droppedSchema.shape).map((reason) => [reason, LARGEST])));
+  const pages = [
+    templateRunOkSchema.parse({ status: 'ok', ...run, count: estimated, matchIds: [], links: [], nodes: [], edges: [], warnings: [] }),
+    templateRunHeavySchema.parse({ status: 'heavy', ...run, estimate: { value: LARGEST, quality: 'lowerBound', scope: STAND_IN }, threshold: LARGEST, continueLimit: 1, warnings: [] }),
+    expandPageSchema.parse({ neighborType: STAND_IN, returned: LARGEST, hasMore: true, matchingTotal: estimated, nextPageWithheld: true, window: { applied: 'partial', notAppliedTo: [], undatedLeftOut: LARGEST } }),
+    resultOf({ unreferenced: [], aggregateSample: { order: 'observed-newest', rows: [] }, dropped }),
+  ].map((shape) => emptied([shape]));
+  const codec = createCursorCodec({ key: TEST_CURSOR_KEY, clock: () => 1_000_000 });
+  const binding = { source: STAND_IN, principal: STAND_IN, policyVersion: STAND_IN, filterHash: 'f'.repeat(64), sort: 'observed-newest', target: 'expand-neighbors', targetVersion: STAND_IN };
+  const cursor = utf8(codec.mint(binding, { phase: LARGEST, ts: '', tk: LARGEST, id: '', rtype: '', dir: 'out', nType: '' }));
+  const measured = { property, element: Math.max(...elements), cursor, page: Math.max(...pages) };
+
+  it('are the next power of two at or above the largest shape of each kind', () => {
+    expect(READ_ENVELOPE_BYTES).toEqual({ property: nextPowerOfTwo(measured.property), element: nextPowerOfTwo(measured.element), cursor: nextPowerOfTwo(measured.cursor), page: nextPowerOfTwo(measured.page) });
   });
 });
 

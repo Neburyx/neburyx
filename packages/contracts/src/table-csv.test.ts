@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { cutCellText, guardedText } from './csv-cell.js';
 import { exportRequestSchema } from './exports.js';
 import type { GraphEdge, GraphNode, GraphProperty } from './graph.js';
 import { sourceProfileSchema, type SourceProfile } from './profile.js';
-import { aggregateOriginText, entityTableCells, relationshipOriginText, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, tableColumnOf, tableCsvLines, tableHeadings, tableInstantText, type TableColumn } from './table-csv.js';
+import { aggregateOriginText, entityTableCells, relationshipOriginText, relationshipTableCells, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, tableColumnOf, tableCsvLines, tableHeadings, tableInstantText, type TableColumn } from './table-csv.js';
 
 const profile: SourceProfile = sourceProfileSchema.parse({
   sourceId: 's',
@@ -71,6 +72,52 @@ describe('the shared table cell rule', () => {
     expect(aggregateOriginText({ value: 1_200, quality: 'lowerBound', scope: 'members' })).toBe('Aggregate · ≥ 1,200 members · lower bound');
     expect(aggregateOriginText({ value: 1, quality: 'exact', scope: 'members' })).toBe('Aggregate · 1 member · exact');
     expect(tableInstantText(Date.UTC(2026, 9, 28, 9, 40, 12, 999))).toBe('2026-10-28T09:40:12Z');
+  });
+});
+
+describe('a value or title over the byte limit in a table cell', () => {
+  const cut = (key: string, value: unknown, dataClass: GraphProperty['dataClass'] = 'text'): GraphProperty => ({ ...property(key, value, dataClass), truncated: { limit: 32 } });
+  const row = (read: GraphNode, title = 'Title') => entityTableCells({ node: read, state: 'read', title, typeName: 'Type one' }, columns('entity', 'keyProperty', 'property:size', 'property:note'), { profile, sourceName: 's' });
+
+  it('keeps a value as it was when nothing was cut, with no marker', () => {
+    expect(row(node('t1', [property('id', 'X-1'), property('size', 4, 'number'), property('note', 'plain')]))).toEqual([
+      { kind: 'text', text: 'Title' },
+      { kind: 'text', text: 'X-1' },
+      { kind: 'number', value: 4 },
+      { kind: 'text', text: 'plain' },
+    ]);
+  });
+
+  it('marks a cut text after its start and writes a value left out as the marker alone, never as an empty or whole value; the columns stay the same', () => {
+    const read = node('t1', [property('id', 'X-1'), cut('when', 'start of a long'), cut('size', undefined, 'number'), cut('note', 'start of a note')]);
+    expect(row(read)).toEqual([
+      { kind: 'text', text: 'Title' },
+      { kind: 'text', text: 'X-1 · start of a long [cut at 32 bytes]' },
+      { kind: 'text', text: '[left out: over 32 bytes]' },
+      { kind: 'text', text: 'start of a note [cut at 32 bytes]' },
+    ]);
+    expect(tableCsvLines(tableHeadings(columns('entity', 'keyProperty', 'property:size', 'property:note'), profile.entityTypes.slice(0, 1)), [row(read)])[0]).toBe('"Entity","Key property","Size (kg)","note"');
+  });
+
+  it('marks a cut title of a read entity and of a relationship end, and not the placeholder of an item that was not read', () => {
+    const titled: GraphNode = { ...node('t1', [property('id', 'X-1')]), display: { title: 'A long title', type: 't1', truncated: { limit: 32 } } };
+    expect(row(titled, 'A long title')[0]).toEqual({ kind: 'text', text: 'A long title [cut at 32 bytes]' });
+    expect(entityTableCells({ node: titled, state: 'notRead', title: 'Not read', typeName: 'T' }, columns('entity'), { profile, sourceName: 's' })).toEqual([{ kind: 'text', text: 'Not read' }]);
+    const edge: GraphEdge = { ref: { sourceId: 's', type: 'R', from: 't1', to: 't1', stableId: 'E-1' }, from: titled.ref, to: titled.ref, type: 'R', direction: 'from-to', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] };
+    const ends = new Map([[tableEntityKey(titled.ref), { node: titled, title: 'A long title' }]]);
+    const from = tableColumnOf('relationships', 'from') ?? { kind: 'property', key: '?' };
+    expect(relationshipTableCells({ edge, state: 'read', name: 'R', origin: 'Stored', lastObserved: undefined }, [from], { profile, sourceName: 's', ends })).toEqual([{ kind: 'text', text: 'A long title [cut at 32 bytes]' }]);
+  });
+
+  it('writes no marker on a masked value, which is never cut', () => {
+    const masked: GraphProperty = { ...property('note', '••••••', 'name', true), truncated: { limit: 32 } };
+    expect(row(node('t1', [property('id', 'X-1'), masked]))[3]).toEqual({ kind: 'text', text: '••••••' });
+  });
+
+  it('never opens a formula with the marker, and guards a cut text that starts with one', () => {
+    expect(guardedText(cutCellText(undefined, 32))).toBe(cutCellText(undefined, 32));
+    expect(guardedText(cutCellText('plain', 32))).toBe('plain [cut at 32 bytes]');
+    expect(tableCsvLines(['note'], [[{ kind: 'text', text: cutCellText('=1+1', 32) }]])[1]).toBe('"\'=1+1 [cut at 32 bytes]"');
   });
 });
 

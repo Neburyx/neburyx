@@ -1,4 +1,4 @@
-import { csvRow, type CsvCell } from './csv-cell.js';
+import { csvRow, cutCellText, type CsvCell } from './csv-cell.js';
 import type { Count, GraphEdge, GraphNode, GraphProperty } from './graph.js';
 import { observedInterval } from './observed-time.js';
 import type { SourceProfile } from './profile.js';
@@ -103,9 +103,10 @@ function plainText(value: unknown): string {
   return JSON.stringify(value) ?? '';
 }
 
-/** A property's value as a cell: a mask as it came, a zoned date time in UTC, a finite number as a number, anything else as its text. */
+/** A property's value as a cell: a value over the byte limit with its marker, a mask as it came, a zoned date time in UTC, a finite number as a number, anything else as its text. */
 function valueCell(property: GraphProperty): TableCell {
   const { value } = property;
+  if (property.truncated !== undefined && !property.masked) return textCell(cutCellText(typeof value === 'string' ? value : undefined, property.truncated.limit));
   if (value === undefined || value === null) return EMPTY;
   if (property.masked) return textCell(plainText(value));
   if (typeof value === 'number' && Number.isFinite(value)) return { kind: 'number', value };
@@ -121,6 +122,9 @@ function listedCell(properties: readonly GraphProperty[], state: TableRowState, 
   const property = properties.find((candidate) => candidate.key === key);
   return property === undefined ? EMPTY : valueCell(property);
 }
+
+/** A read title as a cell shows it: with its marker when it was cut at the byte limit. */
+const titleText = (title: string, node: GraphNode): string => (node.display.truncated === undefined ? title : cutCellText(title, node.display.truncated.limit));
 
 type EntityTypeProfile = SourceProfile['entityTypes'][number];
 type RelationshipTypeProfile = SourceProfile['relationshipTypes'][number];
@@ -166,7 +170,7 @@ function entityCell(row: EntityTableRow, column: TableColumn, context: TableRowC
   const key = tableEntityKey(row.node.ref);
   switch (column.id) {
     case 'entity':
-      return textCell(row.title);
+      return textCell(row.state === 'read' ? titleText(row.title, row.node) : row.title);
     case 'type':
       return textCell(row.typeName);
     case 'keyProperty': {
@@ -254,7 +258,8 @@ export interface RelationshipTableRow {
 }
 
 function endCell(end: { readonly entityType: string; readonly stableId: string }, context: TableRowContext): TableCell {
-  return textCell(context.ends?.get(tableEntityKey(end))?.title ?? end.stableId);
+  const named = context.ends?.get(tableEntityKey(end));
+  return textCell(named === undefined ? end.stableId : titleText(named.title, named.node));
 }
 
 function relationshipCell(row: RelationshipTableRow, column: TableColumn, context: TableRowContext): TableCell {

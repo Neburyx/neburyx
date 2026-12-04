@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
-import { csvCell, exportFileSchema, exportHeaderSchema, guardedText, type Count, type GraphEdge, type GraphNode } from '@neburyx/contracts';
+import { csvCell, cutCellText, exportFileSchema, exportHeaderSchema, guardedText, type Count, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { entitiesCsvOf, relationshipsCsvOf } from './csv.js';
 import { notRetrievedText } from '@neburyx/contracts';
@@ -213,6 +213,55 @@ describe('the CSV files', () => {
   it('gives the same bytes for the same read in any order', () => {
     const a = entitiesCsvOf(header(), [node('W-2'), node('W-1')]);
     expect(a).toEqual(entitiesCsvOf(header(), [node('W-1'), node('W-2')]));
+  });
+});
+
+describe('an export of a value or title over the byte limit', () => {
+  const text = (bytes: Buffer) => bytes.toString('utf8').replace(/^\uFEFF/, '');
+  const cut = (key: string, value: unknown, dataClass: GraphNode['properties'][number]['dataClass'] = 'text'): GraphNode['properties'][number] => ({ key, value, dataClass, masked: false, truncated: { limit: 32 } });
+  const cutTitle = (read: GraphNode): GraphNode => ({ ...read, display: { ...read.display, truncated: { limit: 32 } } });
+  const HEAD = ['"# source: demo"', '"# exported time: 10 Nov 2026, 10:15:00 UTC"', '"# scope: current view (partial)"', '"# coverage: 10 shown · ~38 not yet retrieved (estimated)"', '"# masking: off"'];
+
+  it('writes a read with no cut value byte for byte as before: no marker, no label, no added column', () => {
+    const entities = [node('W-1', [prop('note', 'x'), prop('size', 7)])];
+    const relationships = [edge('L-1', { properties: [prop('memo', 'm')] })];
+    expect(entitiesCsvOf(header(), entities).toString('utf8')).toBe(`\uFEFF${[...HEAD, '"type","id","title","note","size"', '"widget","W-1","W-1","x","7"'].join('\r\n')}\r\n`);
+    expect(relationshipsCsvOf(header(), relationships).toString('utf8')).toBe(
+      `\uFEFF${[...HEAD, '"type","id","from_type","from_id","to_type","to_id","kind","member_count","member_count_quality","memo"', '"MADE_FROM","L-1","widget","W-1","gadget","GT-1","stored",,"","m"'].join('\r\n')}\r\n`,
+    );
+    expect(exportJsonOf(header(), entities, relationships).toString('utf8')).toBe(`${JSON.stringify({ header: header(), entities, relationships }, null, 2)}\n`);
+  });
+
+  it('carries the label and the limit of a cut value, a value left out and a cut title in the JSON file', () => {
+    const read = cutTitle(node('W-1', [cut('note', 'start of a note'), cut('size', undefined, 'number')], 'A long title'));
+    const file = exportFileSchema.parse(JSON.parse(exportJsonOf(header(), [read], [edge('L-1', { properties: [cut('memo', 'start of a memo')] })]).toString('utf8')));
+    expect(file.entities[0]?.display).toEqual({ title: 'A long title', type: 'Widget', truncated: { limit: 32 } });
+    expect(file.entities[0]?.properties).toEqual([
+      { key: 'note', value: 'start of a note', dataClass: 'text', masked: false, truncated: { limit: 32 } },
+      { key: 'size', dataClass: 'number', masked: false, truncated: { limit: 32 } },
+    ]);
+    expect(file.relationships[0]?.properties[0]?.truncated).toEqual({ limit: 32 });
+  });
+
+  it('marks a cut value and a cut title in the CSV files after their start, and a value left out by the marker alone, never as whole or empty, in the same columns', () => {
+    const read = cutTitle(node('W-1', [cut('note', 'start of a note'), cut('size', undefined, 'number'), prop('plain', 'whole')], 'A long title'));
+    const rows = parseCsv(text(entitiesCsvOf(header(), [read])));
+    expect(rows[5]).toEqual(['type', 'id', 'title', 'note', 'plain', 'size']);
+    expect(rows[6]).toEqual(['widget', 'W-1', 'A long title [cut at 32 bytes]', 'start of a note [cut at 32 bytes]', 'whole', '[left out: over 32 bytes]']);
+    const related = parseCsv(text(relationshipsCsvOf(header(), [edge('L-1', { properties: [cut('memo', 'start of a memo')] })])));
+    expect(related[6]?.at(-1)).toBe('start of a memo [cut at 32 bytes]');
+  });
+
+  it('never opens a formula with the marker, and guards a cut value or title that starts with one', () => {
+    expect(guardedText(cutCellText(undefined, 32))).toBe('[left out: over 32 bytes]');
+    const read = cutTitle(node('W-1', [cut('note', '=HYPERLINK("http://x")'), cut('size', undefined, 'number')], '+1'));
+    const rows = parseCsv(text(entitiesCsvOf(header(), [read])));
+    expect(rows[6]).toEqual(['widget', 'W-1', "'+1 [cut at 32 bytes]", '\'=HYPERLINK("http://x") [cut at 32 bytes]', '[left out: over 32 bytes]']);
+  });
+
+  it('writes a masked value as the gate returned it, with no marker', () => {
+    const rows = parseCsv(text(entitiesCsvOf(header(), [node('W-1', [{ ...prop('phone', '••••••', true), truncated: { limit: 32 } }])])));
+    expect(rows[6]).toEqual(['widget', 'W-1', 'W-1', '••••••']);
   });
 });
 

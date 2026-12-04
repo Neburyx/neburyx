@@ -5,6 +5,7 @@ import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { RequestCancelled } from '../errors.js';
 import { createLogger } from '../logger.js';
+import { VALUE_BYTES_CEILING } from '../mapping/budgets.js';
 import { parseMapping } from '../mapping/load.js';
 import { deriveReferenceKeys } from '../reference/keys.js';
 import { createSourceAccess } from '../investigations/source-access.js';
@@ -38,7 +39,7 @@ const RELATIONSHIPS = [
   { type: 'PLAIN', from: 'widget', to: 'gadget', stable_id: 'linkId', evidence: ['recordId'] },
   { type: 'NO_ID', from: 'widget', to: 'gadget', evidence: ['recordId'], evidence_link: `https://${MARKER_HOST}/r/{recordId}` },
 ];
-const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: ENTITIES, relationships: RELATIONSHIPS })), 'neburyx.yaml');
+const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: ENTITIES, relationships: RELATIONSHIPS, budgets: { max_value_bytes: VALUE_BYTES_CEILING } })), 'neburyx.yaml');
 const [source] = mapping.sources;
 if (source === undefined) throw new Error('the mapping has no source');
 

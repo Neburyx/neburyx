@@ -1,5 +1,6 @@
 import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
 import { createAuditStore, StoreProbeError, StoreSinkError, type StorePool } from './store-sink.js';
 
 const EVENT: AuditEvent = { actorId: '0190c1a0-0000-7000-8000-000000000001', actorRole: 'investigator', action: 'entity.load', result: 'success', sourceId: 'demo', traceId: 'tr-1' };
@@ -203,13 +204,13 @@ describe('the audit store', () => {
 
   it('stores the detail of a read that cut values at the bound, alone and inside the detail of a file query, and refuses one with a value', async () => {
     const { store, calls } = rig();
-    const cut = { values: 3, limit: 4096 };
+    const cut = { values: 3, limit: VALUE_BYTES_DEFAULT };
     await store.sink.record({ ...EVENT, detail: { cut } });
     await store.sink.record({ ...EVENT, detail: { fileQuery: { intent: 'who-knows', queryHash: 'a'.repeat(64), cut } } });
     const written = calls.filter((call) => call.text.includes('INSERT INTO audit_events')).map((call) => (call.values ?? []).flat());
     expect(written.map((values) => values.includes(JSON.stringify({ cut })))).toEqual([true, false]);
     expect(written.map((values) => values.includes(JSON.stringify({ fileQuery: { intent: 'who-knows', queryHash: 'a'.repeat(64), cut } })))).toEqual([false, true]);
-    await expect(store.sink.record({ ...EVENT, detail: { cut: { values: 3, limit: 4096, note: 'x' } } as never })).rejects.toMatchObject({ code: 'AUDIT_DETAIL_REFUSED' });
+    await expect(store.sink.record({ ...EVENT, detail: { cut: { values: 3, limit: VALUE_BYTES_DEFAULT, note: 'x' } } as never })).rejects.toMatchObject({ code: 'AUDIT_DETAIL_REFUSED' });
     expect(calls.filter((call) => call.text.includes('INSERT INTO audit_events'))).toHaveLength(2);
   });
 

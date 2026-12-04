@@ -1,6 +1,7 @@
 import { PassThrough } from 'node:stream';
 import type { AuditEvent } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
 import { createStdoutSink } from './stdout-sink.js';
 
 const event = (action: string, extra: Partial<AuditEvent> = {}): AuditEvent => ({ actorId: 'u-1', actorRole: 'investigator', action, result: 'success', traceId: 'tr-1', ...extra });
@@ -58,7 +59,7 @@ describe('the detail of a read that cut values at the bound', () => {
   it('is written as it is, alone or inside the detail of a file query', async () => {
     const out = capture();
     const sink = createStdoutSink({ write: out.write, clock: CLOCK });
-    const cut = { values: 3, limit: 4096 };
+    const cut = { values: 3, limit: VALUE_BYTES_DEFAULT };
     const queryHash = 'a'.repeat(64);
     await sink.record(event('gate.read', { detail: { cut } }));
     await sink.record(event('ask.file_query', { detail: { fileQuery: { intent: 'who-knows', queryHash, cut } } }));
@@ -68,8 +69,8 @@ describe('the detail of a read that cut values at the bound', () => {
   it('is refused with a key the shape does not name, or a value in place of a count', async () => {
     const out = capture();
     const sink = createStdoutSink({ write: out.write, clock: CLOCK });
-    await expect(sink.record(event('a', { detail: { cut: { values: 3, limit: 4096, key: 'note' } } as never }))).rejects.toThrow('not one of the known shapes');
-    await expect(sink.record(event('a', { detail: { fileQuery: { cut: { values: 'CANARY', limit: 4096 } } } as never }))).rejects.toThrow('not one of the known shapes');
+    await expect(sink.record(event('a', { detail: { cut: { values: 3, limit: VALUE_BYTES_DEFAULT, key: 'note' } } as never }))).rejects.toThrow('not one of the known shapes');
+    await expect(sink.record(event('a', { detail: { fileQuery: { cut: { values: 'CANARY', limit: VALUE_BYTES_DEFAULT } } } as never }))).rejects.toThrow('not one of the known shapes');
     expect(out.lines).toEqual([]);
   });
 });
