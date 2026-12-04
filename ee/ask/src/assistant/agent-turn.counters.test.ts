@@ -102,15 +102,54 @@ describe('an answer the checks did not accept whole', () => {
     expect(run?.modelCalls).toBe(2);
   });
 
-  it('gives the model another call, with the application\'s sentence, when the check cannot be run, and the answer is never counted as given', async () => {
+  it.each(['worker-failed', 'timeout'] as const)('ends the turn as the service failing at once, with no further model call, when the check cannot be run (%s)', async (reason) => {
+    let calls = 0;
     let run: AgentRun | undefined;
-    const reads: string[] = [];
-    const model = fakeModel().respondWithTools([view]).respondWithTools([CLEAN]).respond(readsOf(reads) as never);
-    const refusing: CheckRunner = { run: () => Promise.resolve({ status: 'refused', reason: 'timeout' }) };
+    const model = fakeModel().respondWithTools([view]).respond(() => {
+      calls += 1;
+      return new AIMessage({ content: '', tool_calls: [{ name: 'answer', args: { blocks: [ONE] }, id: 'answer-call' }] });
+    }).respond(() => {
+      calls += 1;
+      return new AIMessage('a call after a check that could not run');
+    });
+    const refusing: CheckRunner = { run: () => Promise.resolve({ status: 'refused', reason }) };
     const r = await rig({ reply: VIEW, checks: refusing, agent: { model, maxCalls: 8, onRun: (ran) => (run = ran) } });
-    await answerOf(r.route.handler(r.request(VIEW_BODY)));
-    expect(reads).toEqual(['The answer could not be checked. Reply "Done."']);
-    expect(run?.end).toBe('no-tool-call');
+    expect(await answerOf(r.route.handler(r.request(VIEW_BODY)))).toMatchObject({ status: 'unavailable', kind: 'service' });
+    expect(calls).toBe(1);
+    expect(run?.modelCalls).toBe(2);
+    expect(closedOf(r.events)).toMatchObject({ outcome: 'failed', failureKind: 'service' });
+    expect(r.events.filter((event) => event.action === 'assistant.turn.closed')).toHaveLength(1);
+  });
+
+  it('ends a table answer whose rows cannot be checked as the service failing too, with no further model call', async () => {
+    let calls = 0;
+    const model = fakeModel().respondWithTools([view]).respond(() => {
+      calls += 1;
+      return new AIMessage({ content: '', tool_calls: [{ name: 'answer', args: { blocks: [{ kind: 'table', columns: ['Element'], rows: [{ cells: [`${V.title} A-1`], cites: ['n1'] }] }] }, id: 'table-call' }] });
+    }).respond(() => {
+      calls += 1;
+      return new AIMessage('a call after a check that could not run');
+    });
+    const refusing: CheckRunner = { run: () => Promise.resolve({ status: 'refused', reason: 'worker-failed' }) };
+    const r = await rig({ reply: ok('{"route":"view","form":"table"}'), checks: refusing, agent: { model, maxCalls: 8 } });
+    expect(await answerOf(r.route.handler(r.request(VIEW_BODY)))).toMatchObject({ status: 'unavailable', kind: 'service' });
+    expect(calls).toBe(1);
+  });
+
+  it('keeps the ending of the deadline when it passed while the check waited, and never turns it into the service failing', async () => {
+    let expire: (() => void) | undefined;
+    const model = fakeModel().respondWithTools([view]).respondWithTools([CLEAN]).respond(new AIMessage('Done.'));
+    const waiting: CheckRunner = {
+      run: () =>
+        new Promise((resolve) => {
+          expire?.();
+          resolve({ status: 'refused', reason: 'timeout' });
+        }),
+    };
+    const r = await rig({ reply: VIEW, checks: waiting, agent: { model, maxCalls: 8 } });
+    expire = r.expire;
+    expect(await answerOf(r.route.handler(r.request(VIEW_BODY)))).toMatchObject({ status: 'limit', limit: 'time' });
+    expect(closedOf(r.events)).not.toMatchObject({ failureKind: 'service' });
   });
 
   it('ends the turn with the error a check threw, as it was, and makes no further call, so the model never reads it', async () => {
