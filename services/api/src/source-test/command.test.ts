@@ -368,6 +368,28 @@ describe('a configuration or database problem', () => {
   });
 
   it.each([
+    ['an intermediary leg the source does not map', { first_leg: 'MISSING', second_leg: 'OUT' }, 'intermediary.first_leg', 'not a relationship type'],
+    ['two legs of one type', { first_leg: 'IN', second_leg: 'IN' }, 'intermediary.second_leg', 'must differ'],
+    ['an intermediary property the type does not read', { first_leg: 'IN', second_leg: 'OUT', value_property: 'other' }, 'intermediary.value_property', 'does not read'],
+  ])('exits 1 with the loader message for %s, and opens neither the store nor the gate', async (_name, intermediary, place, reason) => {
+    const file = join(folder, 'intermediary.yaml');
+    writeFileSync(file, fileOf(baseSource({
+      id: 'alpha',
+      entities: [{ type: 'node_a', label: 'A', stable_id: 'id' }, { type: 'node_m', label: 'M', stable_id: 'key', intermediary }],
+      relationships: [{ type: 'IN', from: 'node_a', to: 'node_m', stable_id: 'legId' }, { type: 'OUT', from: 'node_m', to: 'node_a', stable_id: 'legId' }],
+    })));
+    const openStore = vi.fn(() => memoryAppStore());
+    const openSourceGate = vi.fn();
+    const result = await run(['--name', 'alpha'], env({ NEBURYX_CONFIG: file }), { rows: [SERVER_ROW] }, { openStore, openSourceGate });
+    expect(result.code).toBe(1);
+    expect(result.err).toContain(place);
+    expect(result.err).toContain(reason);
+    expect(result.err).toContain('node_m');
+    expect(openStore).not.toHaveBeenCalled();
+    expect(openSourceGate).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['ECONNREFUSED', undefined, 'the database could not be reached\n'],
     ['ECONNRESET', undefined, 'the database could not be reached\n'],
     ['57P01', undefined, 'the database could not be reached\n'],

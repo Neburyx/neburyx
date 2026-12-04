@@ -89,3 +89,29 @@ describe.each(SHAPES)('intermediary and actor roles, %s', (_label, n) => {
     expect(text).toMatch(new RegExp(`${n.link}|${n.ident}`));
   });
 });
+
+describe.each(SHAPES)("an operator's copy of a mapping with intermediary roles, %s", (_label, n) => {
+  const defaults = () => sourceOf(n, { ...LEGS(n), value_property: 'amount' }, { identifier: { identifier_value_property: 'number' } });
+  const entityOf = (source: Record<string, unknown>, type: string): Record<string, unknown> => {
+    const found = (source.entities as Record<string, unknown>[]).find((entity) => entity.type === type);
+    if (found === undefined) throw new Error('expected the entity type');
+    return found;
+  };
+
+  it('is the only source of roles: a changed role replaces the default', () => {
+    const copy = defaults();
+    entityOf(copy, n.link).intermediary = { first_leg: n.first, second_leg: n.second, time_property: 'when' };
+    expect(intermediaryRoles(load(copy) ?? { entities: [] })).toEqual([{ entityType: n.link, firstLeg: n.first, secondLeg: n.second, timeProperty: 'when' }]);
+  });
+
+  it('has no role once the copy removes it, and nothing restores one', () => {
+    const copy = defaults();
+    delete entityOf(copy, n.link).intermediary;
+    delete entityOf(copy, n.party).analysis_role;
+    delete entityOf(copy, n.ident).identifier_value_property;
+    const source = load(copy) ?? { entities: [] };
+    expect(intermediaryRoles(source)).toEqual([]);
+    expect(actorEntityTypes(source)).toEqual([]);
+    expect(identifierValueRoles(source)).toEqual([]);
+  });
+});

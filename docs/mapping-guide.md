@@ -239,13 +239,18 @@ While masking is on, a query of the [Ask folder](ai-preview.md#the-ask-folder) t
 
 ### Roles for analysis
 
-Two optional keys say which parts of a source carry meaning for analysis. A mapping that has neither behaves exactly as it did before.
+Optional keys say which parts of a source carry meaning for analysis. A mapping that has none of them behaves exactly as it did before, and the file you give Neburyx is the only place a role comes from: nothing is merged in from a pack, and a role you remove stays removed.
 
 - `analysis_role: identifier` on an entity type marks a type whose values are compared across records, such as a device or a phone number.
+- `analysis_role: actor` on an entity type marks a type whose records are the parties of a link, such as the two ends of a transfer.
+- `identifier_value_property` on an `identifier` type names the property that holds the identifier's value itself (the number or address). It must be a property the type already reads. If that property has a `pii` class, the class goes with it.
+- `intermediary` on an entity type marks a type that stands for a link between two others. It gives `first_leg` and `second_leg`, two different stored relationship types (each has a `stable_id`): the first ends at this type and the second starts at it. It may also give `value_property`, `time_property` and a unit (`unit` or `unit_property`), each a property of this type that the type already reads.
 - `analysis` on a relationship type names the property that carries the amount (`value_property`), the property that carries when (`time_property`) and the unit, either as fixed text (`unit`) or as a property of each relationship (`unit_property`).
 
 The rules, each refused when the mapping loads (and by `neburyx test-source`), with the key and its place in the file:
 
+- An entity type has one role: `identifier`, `actor` or `intermediary`, not two. `identifier_value_property` is set only on an `identifier` type.
+- Each leg of an `intermediary` is a relationship type of the source with a `stable_id`; the two legs are different types, the first ends at the intermediary type and the second starts at it. Its value, time and unit properties follow the same rules as the `analysis` block below (three different properties, none of them the type's `stable_id`, a unit only with a value), and are properties the type already reads.
 - The `analysis` block names at least one role.
 - A role property is one the relationship type already reads: its `observed_at`, an `evidence` property or a `filterable` property. A role never widens what Neburyx reads, so add the property to `evidence` or `filterable` first.
 - `value_property`, `time_property` and `unit_property` are three different properties, and none of them is the relationship type's `stable_id`.
