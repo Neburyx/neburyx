@@ -90,9 +90,19 @@ describe('what the gate answers to a run', () => {
     const { gate, calls } = recordingGate({ run: () => heavyRun });
     const result = await createGateReader(optionsOf(gate)).read(askedRun, never);
     parsed(result);
-    expect(result).toMatchObject({ status: 'partial', elements: [], notRead: [{ code: 'heavy' }] });
+    expect(result).toMatchObject({ status: 'partial', elements: [], notRead: [{ code: 'heavy', count: { quality: 'lowerBound', value: 1000, scope: 'matches' } }, { code: 'continue-limit', count: { quality: 'exact', scope: 'page' } }] });
     expect(result).not.toHaveProperty('continuation');
     expect(calls.runs).toHaveLength(1);
+  });
+
+  it('keeps the estimate of a heavy stop as a lower bound and the size a continue reads, and leaves out a figure the library does not accept', async () => {
+    const heavy = (estimate: unknown, continueLimit: unknown): AskRun => ({ status: 'ok', result: { templateId: 'shortest-paths', result: { status: 'heavy', estimate, threshold: 50, continueLimit, warnings: [] } } } as unknown as AskRun);
+    const read = async (run: AskRun) => createGateReader(optionsOf(recordingGate({ run: () => run }).gate)).read(askedRun, never);
+    const kept = await read(heavy({ quality: 'lowerBound', value: 50, scope: 'matches' }, 25));
+    expect(kept).toMatchObject({ status: 'partial', notRead: [{ code: 'heavy', count: { quality: 'lowerBound', value: 50, scope: 'matches' } }, { code: 'continue-limit', count: { quality: 'exact', value: 25, scope: 'page' } }], data: { threshold: 50 } });
+    const odd = await read(heavy({ quality: 'exact', value: -1, scope: 'matches' }, 'many'));
+    expect(odd).toMatchObject({ status: 'partial', notRead: [{ code: 'heavy' }] });
+    expect(JSON.stringify(odd)).not.toContain('continue-limit');
   });
 
   it('answers a run the projection reports parts of as not read as partial with those parts, beside a stop of the gate and never losing them', async () => {

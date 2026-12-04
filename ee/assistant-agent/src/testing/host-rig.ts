@@ -24,6 +24,8 @@ interface Calls {
   readonly readElements: { scope: ElementsScope; refs: ElementRefs }[];
   readonly checks: string[];
   readonly runs: AskRunInput[];
+  /** For each run, whether the gate was asked to continue a heavy run. */
+  readonly continuing: boolean[];
 }
 
 export interface RigScript {
@@ -32,7 +34,7 @@ export interface RigScript {
   readonly sourceReadable?: () => Promise<void>;
   readonly signal?: AbortSignal;
   /** What the gate's runner answers to a template run; absent, the rig has no runner. */
-  readonly run?: (input: AskRunInput) => Promise<AskRun> | AskRun;
+  readonly run?: (input: AskRunInput, options?: { readonly continue?: boolean }) => Promise<AskRun> | AskRun;
 }
 
 const refsOf = (parameters: Readonly<Record<string, unknown>>): ElementRefs => {
@@ -80,9 +82,9 @@ const itemsSpec: ReadToolSpec = {
 };
 
 /** A request whose gate records every call, a durable writer that keeps each event (or refuses), and the tools of the rig. */
-export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOptions> = {}, writer: 'ok' | 'rejects' | 'none' = 'ok', starter?: { readonly spec: ReadToolSpec; readonly operation?: string; readonly clamps?: HostTool['clamps']; readonly describe?: HostTool['describe']; readonly counts?: HostTool['counts']; readonly wrap?: (implementation: ToolImplementation) => ToolImplementation }) {
+export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOptions> = {}, writer: 'ok' | 'rejects' | 'none' = 'ok', starter?: { readonly spec: ReadToolSpec; readonly operation?: string; readonly clamps?: HostTool['clamps']; readonly describe?: HostTool['describe']; readonly wait?: HostTool['wait']; readonly parametersOf?: HostTool['parametersOf']; readonly counts?: HostTool['counts']; readonly wrap?: (implementation: ToolImplementation) => ToolImplementation }) {
   const events: AuditEvent[] = [];
-  const calls: Calls = { readElements: [], checks: [], runs: [] };
+  const calls: Calls = { readElements: [], checks: [], runs: [], continuing: [] };
   const sink: AuditSink = {
     record: async (event) => {
       if (writer === 'rejects') throw new Error('down');
@@ -108,9 +110,10 @@ export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOption
       ? {}
       : {
           askRunner: () => ({
-            run: async (input: AskRunInput) => {
+            run: async (input: AskRunInput, runOptions?: { readonly continue?: boolean }) => {
               calls.runs.push(input);
-              return (script.run as NonNullable<RigScript['run']>)(input);
+              calls.continuing.push(runOptions?.continue === true);
+              return (script.run as NonNullable<RigScript['run']>)(input, runOptions);
             },
           }),
         }),
@@ -136,7 +139,7 @@ export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOption
     ...over,
   });
   const implementation = dispatch.readTool(starter?.spec ?? itemsSpec);
-  const tool: HostTool | undefined = implementation === undefined ? undefined : { implementation: starter?.wrap?.(implementation) ?? implementation, kind: 'read', operation: starter?.operation ?? 'get_elements', ...(starter?.counts === undefined ? {} : { counts: starter.counts }), ...(starter?.clamps === undefined ? {} : { clamps: starter.clamps }), ...(starter?.describe === undefined ? {} : { describe: starter.describe }) };
+  const tool: HostTool | undefined = implementation === undefined ? undefined : { implementation: starter?.wrap?.(implementation) ?? implementation, kind: 'read', operation: starter?.operation ?? 'get_elements', ...(starter?.counts === undefined ? {} : { counts: starter.counts }), ...(starter?.clamps === undefined ? {} : { clamps: starter.clamps }), ...(starter?.describe === undefined ? {} : { describe: starter.describe }), ...(starter?.wait === undefined ? {} : { wait: starter.wait }), ...(starter?.parametersOf === undefined ? {} : { parametersOf: starter.parametersOf }) };
   if (tool !== undefined) dispatch.addTool(tool);
   return { dispatch, events, calls, request };
 }

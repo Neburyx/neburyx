@@ -3,7 +3,7 @@ import { PATHS_DEFAULT_MAX_HOPS, PATHS_DEFAULT_MAX_PATHS, pathsOperationFor, typ
 import { type ElementRef, type ReadResult, type ToolResult } from '@neburyx-kit/contracts';
 import { PATHS_HOPS_MAX, PATHS_RESULTS_MAX, type GraphEdge, type GraphNode, type PathsResponse } from '@neburyx/contracts';
 import type { GateOperation } from '@neburyx/ee-ai-runtime';
-import type { HostTool } from './host-dispatch.js';
+import { isHostResume, type HostTool } from './host-dispatch.js';
 import { edgeElement, edgeKeyOf, entityKey, nodeElement } from './starter-get-elements.js';
 import { pathToolSpec } from './starter-specs.js';
 
@@ -126,8 +126,10 @@ export function findPathsTool(options: { readonly sourceId: string; readonly rel
   const { sourceId, relationshipTypes } = options;
   const limits = effective(options.limits);
   const used = (args: Readonly<Record<string, unknown>>): readonly string[] => (Array.isArray(args.relationshipTypes) && args.relationshipTypes.length > 0 ? (args.relationshipTypes as string[]) : relationshipTypes);
+  const spec = pathToolSpec({ recordCoverage: options.record, relationshipTypes });
+  const bounded = (args: Readonly<Record<string, unknown>>): Record<string, unknown> => ({ ...args, maxHops: args.maxHops ?? Math.min(PATHS_DEFAULT_MAX_HOPS, limits.maxHops), maxPaths: args.maxPaths ?? Math.min(PATHS_DEFAULT_MAX_PATHS, limits.maxPaths) });
   return {
-    spec: pathToolSpec({ recordCoverage: options.record, relationshipTypes }),
+    spec,
     operation: 'find_paths_between',
     clamps: [
       { argument: 'maxHops', ceiling: 'hops', max: limits.maxHops },
@@ -138,12 +140,19 @@ export function findPathsTool(options: { readonly sourceId: string; readonly rel
       description: DESCRIPTION,
       run: async (args, ...rest) => {
         const inSource = [args.from, args.to].every((end) => isRecord(end) && end.sourceId === sourceId);
-        if (!inSource || typeof args.continuation === 'string') return INVALID_ARGUMENTS;
-        const bounded = { ...args, maxHops: args.maxHops ?? Math.min(PATHS_DEFAULT_MAX_HOPS, limits.maxHops), maxPaths: args.maxPaths ?? Math.min(PATHS_DEFAULT_MAX_PATHS, limits.maxPaths) };
-        return inner.run(bounded, ...rest);
+        if (!inSource || (typeof args.continuation === 'string' && !isHostResume())) return INVALID_ARGUMENTS;
+        return inner.run(bounded(args), ...rest);
       },
     }),
+    parametersOf: ((args) => spec.toParameters(bounded(args))) satisfies NonNullable<HostTool['parametersOf']>,
+    wait: ((args, result) => {
+      const heavy = omittedOf(result).find((entry) => entry.code === 'heavy');
+      if (heavy === undefined) return undefined;
+      const limit = omittedOf(result).find((entry) => entry.code === 'continue-limit')?.count?.value;
+      return { from: args.from, to: args.to, estimate: heavy.count, ...(limit === undefined ? {} : { continueLimit: limit }), relationshipTypes: used(args) };
+    }) satisfies NonNullable<HostTool['wait']>,
     describe: ((args, result) => {
+      if (result !== undefined && omittedOf(result).some((entry) => entry.code === 'heavy')) return [];
       const hops = typeof args.maxHops === 'number' ? args.maxHops : Math.min(PATHS_DEFAULT_MAX_HOPS, limits.maxHops);
       const paths = typeof args.maxPaths === 'number' ? args.maxPaths : Math.min(PATHS_DEFAULT_MAX_PATHS, limits.maxPaths);
       return [`Relationship types searched: ${used(args).join(', ')}.`, ...sentencesOf(result, hops, paths)];

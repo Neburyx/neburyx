@@ -73,7 +73,7 @@ describe('a heavy run continued through a reader of the next request with the to
 
   it('stops as heavy on the first request, and continues once with continue on the next, whose reader verifies the token', async () => {
     const first = requestReader(ME, NOW + 1);
-    expect(await first.reader.read(asked, signal)).toMatchObject({ status: 'partial', notRead: [{ code: 'heavy' }] });
+    expect(await first.reader.read(asked, signal)).toMatchObject({ status: 'partial', notRead: [{ code: 'heavy' }, { code: 'continue-limit' }] });
     const next = requestReader(ME, NOW + 2);
     expect(await next.reader.read({ ...asked, continuation: tokenFor(ME) }, signal)).toMatchObject({ status: 'ok' });
     expect(next.runs.map((run) => run.continuing)).toEqual([true]);

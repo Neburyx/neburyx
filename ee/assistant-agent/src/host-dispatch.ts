@@ -43,6 +43,10 @@ export interface HostTool {
   readonly counts?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, number>>;
   /** Plain sentences the host adds to each result of the tool, from the arguments the tool ran with (after the clamps) and the result it gave: what the result alone does not say, such as the relationship types a path search followed. */
   readonly describe?: (args: Readonly<Record<string, unknown>>, result: ToolResult | undefined) => readonly string[];
+  /** Recognises a result that is a wait for the analyst's decision (a heavy search, read as an estimate only) and describes what the decision needs: the ends, the estimate, the continue limit, the relationship types it was probed with. A wait is never given to the model as a result. */
+  readonly wait?: (args: Readonly<Record<string, unknown>>, result: ToolResult) => Readonly<Record<string, unknown>> | undefined;
+  /** The parameters the tool sends for its arguments, to bind a wait's continuation to exactly what was probed. */
+  readonly parametersOf?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
   /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. */
   readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number };
 }
@@ -72,12 +76,35 @@ export interface HostDispatchOptions {
 
 interface Step {
   reads: number;
+  /** Set while the host itself resumes a wait: the library's continuation is the host's, never a model's. */
+  resume?: boolean;
 }
+
+/** Whether the step now running was started by the host's resume of a wait, so a tool may take the continuation it was given. A model's own continuation never runs in such a step. */
+export const isHostResume = (): boolean => stepStore.getStore()?.resume === true;
 
 /** The names of the fields that would let a model choose what the host binds; a call that names one is recorded by that name, and every other field it names is recorded as `field`, since the name came from the model. */
 const SCOPE_FIELDS: ReadonlySet<string> = new Set(['actor', 'actorId', 'investigation', 'investigationId', 'source', 'sourceId', 'mask', 'query']);
 
 const stepStore = new AsyncLocalStorage<Step>();
+
+/** The same text for the same value whatever the order of its properties. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)).map(([name, inner]) => [name, canonical(inner)]));
+}
+
+/** A wait the host holds for one turn: what the analyst decides on, and what a `confirm` runs. A wait is kept for this turn only; a store that outlives the turn belongs to the agent run and is later work. */
+interface HeldWait {
+  readonly request: ToolRequest;
+  readonly tool: string;
+  readonly detail: Readonly<Record<string, unknown>>;
+  readonly token: string;
+}
+
+export type WaitDecision = 'confirm' | 'skip' | 'cancel';
+export type WaitResolution = { readonly status: 'resumed'; readonly text: string; readonly stepId: string } | { readonly status: 'skipped' | 'cancelled' | 'unknown-wait' };
 
 /** The hashed arguments and the counts a tool adds by name; a count never repeats the name of an argument. */
 const parametersWithCounts = (parameters: NonNullable<AssistantStepAuditDetail['parameters']>, counts: Readonly<Record<string, number>>): NonNullable<AssistantStepAuditDetail['parameters']> => [
@@ -294,7 +321,18 @@ export function createHostDispatch(options: HostDispatchOptions) {
       return outcome;
     },
   };
-  const reader = options.reader ?? createGateReader({ gate: gateClientOf(request), binding: scope, operations: options.operations ?? [], ...(options.continuation === undefined ? {} : { continuation: options.continuation }) });
+  /** The continuations the host issued for its waits: one per wait, bound to the operation and to the exact parameters that were probed, used once. */
+  const issued = new Map<string, { readonly operation: string; readonly parametersKey: string }>();
+  const verifyContinuation = (token: string, operation: string, version: string, parameters: Readonly<Record<string, unknown>>): boolean => {
+    const known = issued.get(token);
+    if (known !== undefined) {
+      const valid = known.operation === operation && known.parametersKey === JSON.stringify(canonical(parameters));
+      if (valid) issued.delete(token);
+      return valid;
+    }
+    return options.continuation?.verify(token, operation, version, parameters) ?? false;
+  };
+  const reader = options.reader ?? createGateReader({ gate: gateClientOf(request), binding: scope, operations: options.operations ?? [], continuation: { verify: verifyContinuation } });
   const readDispatch = createReadDispatch({
     operations: (options.operations ?? []).map((operation) => operation.descriptor),
     reader,
@@ -335,7 +373,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
     return entry === undefined || tool === undefined ? undefined : { tool, dispatchId: entry.dispatchId, name: entry.name };
   };
 
-  const run = async (toolRequest: ToolRequest, control: AgentControl): Promise<{ readonly text: string; readonly stepId: string }> => {
+  const waits = new Map<string, HeldWait>();
+  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string }> => {
     const stepId = ledger.mintStepId();
     const owner = ownerOf(toolRequest.name);
     if (owner === undefined) {
@@ -364,6 +403,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     }
     const clamped: string[] = [];
     const args = { ...parsed.data };
+    if (resumeWith !== undefined) args.continuation = resumeWith;
     for (const clamp of tool.clamps ?? []) {
       const asked = args[clamp.argument];
       const max = clamp.ceiling === 'hops' ? Math.min(clamp.max, ceilings.hops) : clamp.max;
@@ -374,7 +414,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     }
     steps += 1;
     const started = now();
-    const step: Step = { reads: 0 };
+    const step: Step = { reads: 0, ...(resumeWith === undefined ? {} : { resume: true }) };
     if (readsGate(tool)) reading += 1;
     let text: string;
     const unresolved: string[] = [];
@@ -417,9 +457,17 @@ export function createHostDispatch(options: HostDispatchOptions) {
         return undefined;
       }
     })();
-    const { qualities, rows: returned } = result === undefined ? { qualities: [], rows: 0 } : coverageOf(result);
+    const waitDetail = result === undefined || tool.wait === undefined ? undefined : tool.wait(args, result);
+    const { qualities, rows: returned } = result === undefined ? { qualities: [], rows: 0 } : waitDetail === undefined ? coverageOf(result) : { qualities: ['lowerBound' as const], rows: 0 };
     rows += returned;
-    const outcome: AssistantStepOutcome = result === undefined ? 'failed' : outcomeOf(result);
+    const outcome: AssistantStepOutcome = result === undefined ? 'failed' : waitDetail !== undefined ? 'waited' : outcomeOf(result);
+    if (waitDetail !== undefined) {
+      const waitId = randomBytes(16).toString('hex');
+      const token = randomBytes(32).toString('hex');
+      issued.set(token, { operation: tool.operation ?? '', parametersKey: JSON.stringify(canonical(tool.parametersOf?.(args) ?? {})) });
+      waits.set(waitId, { request: toolRequest, tool: toolName, detail: waitDetail, token });
+      text = `${JSON.stringify({ status: 'waiting', tool: toolName, ...waitDetail })}\nThis search is waiting for the analyst's decision; nothing was read beyond the estimate. It is not a result: do not say that any path or none was found.`;
+    }
     const pagesReached = tool.kind === 'read' && step.reads >= ceilings.pages && result !== undefined && result.status !== 'refused' && result.status !== 'failed' && result.coverage?.notRetrieved.quality !== undefined && !(result.coverage.notRetrieved.quality === 'exact' && result.coverage.notRetrieved.value === 0);
     const notes = [
       ...(clamped.length === 0 ? [] : [`Limit clamped: ${clamped.join('; ')}.`]),
@@ -471,6 +519,21 @@ export function createHostDispatch(options: HostDispatchOptions) {
       return true;
     },
     run,
+    /** The waits of this turn: what each needs the analyst to decide on, by the host's own id (never a model's). */
+    waits: (): readonly { readonly waitId: string; readonly tool: string; readonly detail: Readonly<Record<string, unknown>> }[] => [...waits.entries()].map(([waitId, wait]) => ({ waitId, tool: wait.tool, detail: wait.detail })),
+    /** The analyst's decision on a wait. `confirm` reads the search once, as a continuation of the very read that waited (the same relationship types, the same ends and bounds), and every ceiling is checked again: a decision never lifts one. `skip` and `cancel` read nothing. */
+    resume: async (waitId: string, decision: WaitDecision, control: AgentControl): Promise<WaitResolution> => {
+      const wait = waits.get(waitId);
+      if (wait === undefined) return { status: 'unknown-wait' };
+      waits.delete(waitId);
+      if (decision !== 'confirm') {
+        issued.delete(wait.token);
+        return { status: decision === 'skip' ? 'skipped' : 'cancelled' };
+      }
+      const done = await run(wait.request, control, wait.token);
+      issued.delete(wait.token);
+      return { status: 'resumed', ...done };
+    },
     dispatch: async (toolRequest: ToolRequest, control: AgentControl): Promise<string> => (await run(toolRequest, control)).text,
     counts: () => ({ steps, rows, reads: readsSpent, reached }),
   };

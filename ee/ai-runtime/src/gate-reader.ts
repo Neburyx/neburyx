@@ -139,6 +139,26 @@ const countOf = (count: SummaryReading['notRetrieved']): CountLabel => {
   return { quality: count.quality, value: count.value, scope };
 };
 
+const HEAVY_CODE = 'heavy';
+export const CONTINUE_LIMIT_CODE = 'continue-limit';
+
+/** What a heavy stop tells the host, as the gate gave it: the estimate it read (a lower bound at the threshold) as the count of the `heavy` omission, and the size a continue would read as the count of `continue-limit`. A figure the library does not accept is left out, never made up. */
+function heavyNotes(result: unknown): NotRead {
+  if (!isRecord(result)) return [{ code: HEAVY_CODE }];
+  const estimate = parseCountLabel(result.estimate);
+  const limit = typeof result.continueLimit === 'number' && Number.isSafeInteger(result.continueLimit) && result.continueLimit >= 1 ? result.continueLimit : undefined;
+  return [
+    { code: HEAVY_CODE, ...(estimate.ok ? { count: estimate.value } : {}) },
+    ...(limit === undefined ? [] : [{ code: CONTINUE_LIMIT_CODE, count: { quality: 'exact' as const, value: limit, scope: 'page' } }]),
+  ] as NotRead;
+}
+
+/** The threshold the source judged the search heavy at, beside the omissions. */
+function heavyData(result: unknown): { readonly data?: Ok['data'] } {
+  return isRecord(result) && typeof result.threshold === 'number' && Number.isSafeInteger(result.threshold) ? { data: { threshold: result.threshold } as Ok['data'] } : {};
+}
+
+
 type FileQueryAnswer = { readonly count: unknown; readonly notices: readonly { readonly code: string }[] };
 const isFileQueryAnswer = (result: unknown): result is FileQueryAnswer => isRecord(result) && 'count' in result && Array.isArray(result.notices);
 
@@ -287,7 +307,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
   const resultOfRun = (operation: GateOperation, run: AskRun): ReadResult => {
     if (run.status === 'refused') return outcomeResult(outcomeOfGateCode(run.refusal.code, 'reason' in run.refusal ? run.refusal.reason : undefined));
     const empty = coverageOf(undefined, unknownCount('not-retrieved'), 0);
-    if (isHeavyResult(run.result)) return finish({ status: 'partial', elements: [], coverage: empty, notRead: [{ code: 'heavy' }] });
+    if (isHeavyResult(run.result)) return finish({ status: 'partial', elements: [], coverage: empty, notRead: heavyNotes(run.result.result), ...heavyData(run.result.result) });
     const projected = operation.project({ kind: 'run', result: run.result });
     const coverage = coverageOf(projected.retrieved, unknownCount('not-retrieved'), 0, projected.scope);
     const known = knownOutcomeOf(run.result);

@@ -1,5 +1,5 @@
 import { pathContractCasesFor, toolContractFailures } from '@neburyx-kit/agent-kit/testing';
-import type { AskRun, GraphEdge, GraphNode } from '@neburyx/contracts';
+import { parseAuditDetail, type AskRun, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PATHS_NOT_SHOWN_CODE, findPathsOperation, findPathsTool } from './starter-find-paths.js';
@@ -324,10 +324,106 @@ describe.each(PACKS)('find_paths labels on the $name pack', (pack) => {
   it('never shows a heavy outcome as an empty result or as none found', async () => {
     const { dispatch } = rig(pack, heavyPaths);
     const text = await textOf(dispatch, ENDS(pack));
-    const out = JSON.parse(text.split('\n')[0] ?? '') as Out;
-    expect(out.status).toBe('partial');
-    expect(out.omitted).toContainEqual({ code: 'heavy' });
-    expect(out.output.paths ?? []).toHaveLength(0);
+    const out = JSON.parse(text.split('\n')[0] ?? '') as { status: string; output?: unknown };
+    expect(out.status).toBe('waiting');
+    expect(out.output).toBeUndefined();
     expect(text.toLowerCase()).not.toContain('none found');
+  });
+});
+
+const stepsOf = (events: readonly { readonly detail?: unknown }[]) => events.map((event) => parseAuditDetail(event.detail).step).filter((step) => step !== undefined);
+
+/** The first read is heavy; a continued read gives the paths. */
+const heavyThenPaths = (pack: Pack) => (_input: unknown, options?: { readonly continue?: boolean }): AskRun => (options?.continue === true ? world(pack) : heavyPaths());
+
+describe.each(PACKS)('find_paths heavy waits on the $name pack', (pack) => {
+  it('waits on a heavy search: no path read, a waiting outcome with the ends, the lower bound, the continue limit and the types probed, never a result', async () => {
+    const { dispatch, calls, events } = rig(pack, heavyThenPaths(pack));
+    const subset = [pack.rels[1] ?? ''];
+    const text = await textOf(dispatch, { ...ENDS(pack), relationshipTypes: subset });
+    const first = JSON.parse(text.split('\n')[0] ?? '') as Record<string, unknown>;
+    expect(first).toMatchObject({ status: 'waiting', tool: 'find_paths', from: ENDS(pack).from, to: ENDS(pack).to, estimate: { quality: 'lowerBound', value: 1000 }, continueLimit: 100, relationshipTypes: subset });
+    expect(first).not.toHaveProperty('paths');
+    expect(first).not.toHaveProperty('output');
+    expect(text.toLowerCase()).not.toContain('none found');
+    expect(calls.runs).toHaveLength(1);
+    expect(dispatch.waits()).toHaveLength(1);
+    expect(stepsOf(events)).toMatchObject([{ tool: 'find_paths', outcome: 'waited', operation: 'find_paths_between', coverage: ['lowerBound'], cost: { reads: 1, rows: 0 } }]);
+    expect(JSON.stringify(events)).not.toContain('value-of');
+  });
+
+  it('has the same shape as the wait of today\'s template tool: no read, the step named, a lower-bound count', async () => {
+    const { dispatch } = rig(pack, heavyThenPaths(pack));
+    const first = JSON.parse((await textOf(dispatch, ENDS(pack))).split('\n')[0] ?? '') as { status: string; tool: string; estimate: { quality: string; value: number } };
+    expect(Object.keys(first).sort()).toEqual(['continueLimit', 'estimate', 'from', 'relationshipTypes', 'status', 'to', 'tool']);
+    expect(first.estimate.quality).toBe('lowerBound');
+  });
+
+  it('is never resumed by a model argument: a continuation, a decision or a token is refused and nothing is read', async () => {
+    const { dispatch, calls } = rig(pack, heavyThenPaths(pack));
+    await textOf(dispatch, ENDS(pack));
+    for (const extra of [{ continuation: 'x' }, { decision: 'confirm' }, { confirm: true }]) expect(await result(dispatch, { ...ENDS(pack), ...extra })).toMatchObject({ status: 'failed', code: 'invalid-arguments' });
+    expect(calls.runs).toHaveLength(1);
+    expect(dispatch.waits()).toHaveLength(1);
+  });
+
+  it('confirms with the host: the earlier read is a continuation of the same read, the path read runs once with exactly the relationship types the wait named, and its result is the one of a normal read', async () => {
+    const { dispatch, calls, events } = rig(pack, heavyThenPaths(pack));
+    const subset = [pack.rels[1] ?? ''];
+    await textOf(dispatch, { ...ENDS(pack), relationshipTypes: subset });
+    const [wait] = dispatch.waits();
+    const resolved = await dispatch.resume(wait?.waitId ?? '', 'confirm', control());
+    expect(resolved.status).toBe('resumed');
+    const out = resolved.status === 'resumed' ? (JSON.parse(resolved.text.split('\n')[0] ?? '') as Out) : undefined;
+    expect(out?.status).toBe('ok');
+    expect(out?.output.paths).toHaveLength(1);
+    expect(calls.runs).toHaveLength(2);
+    expect(calls.continuing).toEqual([false, true]);
+    expect((calls.runs[1] as { params: { relTypes: string[] } }).params.relTypes).toEqual(subset);
+    expect(dispatch.waits()).toHaveLength(0);
+    expect(stepsOf(events).map((step) => step?.outcome)).toEqual(['waited', 'ok']);
+  });
+
+  it('never falls back to all types: a continuation whose types differ from the probed ones is not accepted by the gate reader', async () => {
+    const { dispatch, calls } = rig(pack, heavyThenPaths(pack));
+    await textOf(dispatch, { ...ENDS(pack), relationshipTypes: [pack.rels[1] ?? ''] });
+    const [wait] = dispatch.waits();
+    await dispatch.resume(wait?.waitId ?? '', 'confirm', control());
+    expect((calls.runs[1] as { params: { relTypes: string[] } }).params.relTypes).toHaveLength(1);
+    expect((calls.runs[1] as { params: { relTypes: string[] } }).params.relTypes).not.toEqual([...pack.rels]);
+  });
+
+  it('answers a second decision on the same wait as unknown and reads nothing more', async () => {
+    const { dispatch, calls } = rig(pack, heavyThenPaths(pack));
+    await textOf(dispatch, ENDS(pack));
+    const [wait] = dispatch.waits();
+    await dispatch.resume(wait?.waitId ?? '', 'confirm', control());
+    expect(await dispatch.resume(wait?.waitId ?? '', 'confirm', control())).toEqual({ status: 'unknown-wait' });
+    expect(await dispatch.resume('made-up', 'confirm', control())).toEqual({ status: 'unknown-wait' });
+    expect(calls.runs).toHaveLength(2);
+  });
+
+  it.each([['skip', 'skipped'], ['cancel', 'cancelled']] as const)('%s reads nothing and ends the wait', async (decision, status) => {
+    const { dispatch, calls } = rig(pack, heavyThenPaths(pack));
+    await textOf(dispatch, ENDS(pack));
+    const [wait] = dispatch.waits();
+    expect(await dispatch.resume(wait?.waitId ?? '', decision, control())).toEqual({ status });
+    expect(calls.runs).toHaveLength(1);
+    expect(dispatch.waits()).toHaveLength(0);
+  });
+
+  it('checks every ceiling again on a confirm: a decision never lifts one', async () => {
+    const { dispatch, calls } = rig(pack, heavyThenPaths(pack), 'ok', pack.rels, LIMITS, { ceilings: { steps: 1, reads: 6, pages: 5, concurrentReads: 1, references: 100, hops: 4 } });
+    await textOf(dispatch, ENDS(pack));
+    const [wait] = dispatch.waits();
+    const resolved = await dispatch.resume(wait?.waitId ?? '', 'confirm', control());
+    expect(resolved.status === 'resumed' ? resolved.text : '').toContain('Not run');
+    expect(calls.runs).toHaveLength(1);
+  });
+
+  it('refuses the step when the durable writer cannot write the event, and releases nothing', async () => {
+    const { dispatch } = rig(pack, heavyThenPaths(pack), 'rejects');
+    await expect(textOf(dispatch, ENDS(pack))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(dispatch.waits()).toHaveLength(1);
   });
 });

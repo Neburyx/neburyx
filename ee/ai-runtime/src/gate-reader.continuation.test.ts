@@ -35,7 +35,7 @@ describe('continuing a heavy run', () => {
   it('never sets continue without a token, so a heavy run stops at the answer', async () => {
     const { gate, calls } = recordingGate({ run: () => heavyRun });
     const result = await createGateReader(optionsOf(gate, { continuation: { verify: () => true } })).read({ operation: 'linked', parameters: { ref } }, never);
-    expect(result).toMatchObject({ status: 'partial', notRead: [{ code: 'heavy' }] });
+    expect(result).toMatchObject({ status: 'partial', notRead: [{ code: 'heavy', count: { quality: 'lowerBound' } }, { code: 'continue-limit' }] });
     expect(calls.runs.map((run) => run.continuing)).toEqual([false]);
   });
 
