@@ -1,6 +1,6 @@
 import { createHostDispatch, findPathsOperation, findPathsTool, type HostTool } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it } from 'vitest';
-import { checkToolPolicy, policyToolOf, type PolicyContext } from './tool-policy.js';
+import { checkToolPolicy, checkToolRegistry, policyToolOf, type PolicyContext } from './tool-policy.js';
 
 const CONTEXT: PolicyContext = { operations: ['find_paths_between'], ceilings: { steps: 4, reads: 20, pages: 5, concurrentReads: 1, references: 100 }, runCeilings: { steps: 12 } };
 const TYPES = ['link-a', 'link-b'];
@@ -28,5 +28,16 @@ describe('the policy check on find_paths', () => {
 
   it('fails when the gate has not registered the operation', () => {
     expect(checkToolPolicy(policyToolOf('find_paths', findPaths()), { ...CONTEXT, operations: [] }).ok).toBe(false);
+  });
+});
+
+describe('a registry without find_paths', () => {
+  it('passes the policy check for the other tools exactly as it does with find_paths', () => {
+    const other = policyToolOf('find_paths', findPaths());
+    const keys = { ...other, name: 'other_read', operation: 'find_paths_between' };
+    const without = checkToolRegistry([keys], CONTEXT);
+    const withIt = checkToolRegistry([keys, other], CONTEXT);
+    expect(without.map((result) => [result.name, result.ok])).toEqual([['other_read', true]]);
+    expect(withIt.filter((result) => result.name === 'other_read')).toEqual(without);
   });
 });

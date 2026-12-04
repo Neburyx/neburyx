@@ -2,6 +2,7 @@ import { pathContractCasesFor, toolContractFailures } from '@neburyx-kit/agent-k
 import { parseAuditDetail, type AskRun, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { UNKNOWN_TOOL_TEXT } from './host-dispatch.js';
 import { PATHS_NOT_SHOWN_CODE, findPathsOperation, findPathsTool } from './starter-find-paths.js';
 import { SOURCE, hostRig } from './testing/host-rig.js';
 
@@ -425,5 +426,37 @@ describe.each(PACKS)('find_paths heavy waits on the $name pack', (pack) => {
     const { dispatch } = rig(pack, heavyThenPaths(pack), 'rejects');
     await expect(textOf(dispatch, ENDS(pack))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(dispatch.waits()).toHaveLength(1);
+  });
+});
+
+/** The words only one pack uses: its entity type, its relationship types and its stable-ID property, less any word both packs share. */
+const wordsOf = (pack: Pack): string[] => [pack.entity, pack.key, ...pack.rels];
+const ownWords = (pack: Pack): string[] => PACKS.filter((other) => other !== pack).flatMap(wordsOf).filter((word) => !wordsOf(pack).includes(word));
+
+describe.each(PACKS)('find_paths holds no vocabulary of the other pack, on the $name pack', (pack) => {
+  it('names and describes itself without a word of either pack, and takes the relationship types only from the mapping', () => {
+    const { starter } = rig(pack);
+    const descriptor = starter.spec.descriptor as { name: string; description: string; inputSchema: { properties: Record<string, { description?: string }> } };
+    const fixed = JSON.stringify({ name: descriptor.name, description: descriptor.description, properties: Object.fromEntries(Object.entries(descriptor.inputSchema.properties).map(([key, value]) => [key, value.description])) }).toLowerCase();
+    for (const word of PACKS.flatMap(wordsOf)) expect(fixed).not.toContain(word.toLowerCase());
+  });
+
+  it('answers in text that holds no word of the other pack, for a found path, a heavy wait and none found', async () => {
+    const forbidden = ownWords(pack).map((word) => word.toLowerCase());
+    const found = rig(pack);
+    const empty = rig(pack, () => ({ ...world(pack), result: { ...(world(pack) as unknown as { result: object }).result, paths: [] } }) as unknown as AskRun);
+    for (const text of [await textOf(found.dispatch, ENDS(pack)), await textOf(empty.dispatch, ENDS(pack))]) {
+      for (const word of forbidden) expect(text.toLowerCase()).not.toContain(word);
+    }
+  });
+});
+
+describe('a registry without find_paths', () => {
+  it('offers and runs the other tool as before, and answers a call to find_paths as an unknown tool with no read', async () => {
+    const { dispatch, calls } = hostRig();
+    expect(dispatch.offers().map((offer) => offer.name)).toEqual(['get_elements']);
+    const text = await dispatch.dispatch(call({ from: {}, to: {} }), control());
+    expect(text).toBe(UNKNOWN_TOOL_TEXT);
+    expect(calls.runs).toHaveLength(0);
   });
 });
