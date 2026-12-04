@@ -1,0 +1,66 @@
+import { randomUUID } from 'node:crypto';
+import type { ScreeningRun } from './screen-list.js';
+
+/** How long a finished screening is kept: long enough to read it in the panel, short enough that it is not a record. */
+const SCREENING_TTL_MS = 60 * 60 * 1000;
+/** The most screenings held at once; the oldest goes first. */
+const SCREENING_MAX_HELD = 500;
+
+/** Who a screening is for and where: the actor who ran it, the investigation and source it ran in, and whether their mask was on. Nothing else about the person. */
+export interface ScreeningBinding {
+  readonly userId: string;
+  readonly investigationId: string;
+  readonly sourceId: string;
+  readonly mask: boolean;
+}
+
+export interface ScreeningStore {
+  /** Keeps a finished screening for its owner and returns its opaque ID. */
+  put(binding: ScreeningBinding, run: ScreeningRun): string;
+  /** The screening, only for the person, investigation and source it is bound to and only before it expires; an ID that is not theirs, is another investigation's, has expired or never existed is the same `undefined`. */
+  find(id: string, asked: Omit<ScreeningBinding, 'mask'>): ScreeningRun | undefined;
+}
+
+interface Held {
+  readonly binding: ScreeningBinding;
+  readonly run: ScreeningRun;
+  readonly expiresAtMs: number;
+}
+
+/**
+ * The application's own short-lived store of finished screenings: in memory, never written to a file or a database, so a restart ends every one of them. A run holds element keys, reasons and matches by list entry ID and no
+ * value of a list entry or of an element.
+ */
+export function createScreeningStore(options: { readonly ttlMs?: number; readonly maxHeld?: number; readonly now?: () => number } = {}): ScreeningStore {
+  const ttl = options.ttlMs ?? SCREENING_TTL_MS;
+  const maxHeld = options.maxHeld ?? SCREENING_MAX_HELD;
+  const now = options.now ?? Date.now;
+  const held = new Map<string, Held>();
+  const prune = (at: number): void => {
+    for (const [id, entry] of held) if (entry.expiresAtMs <= at) held.delete(id);
+  };
+  return {
+    put(binding, run) {
+      const at = now();
+      prune(at);
+      while (held.size >= maxHeld) {
+        const oldest = held.keys().next();
+        if (oldest.done === true) break;
+        held.delete(oldest.value);
+      }
+      const id = randomUUID();
+      held.set(id, { binding, run, expiresAtMs: at + ttl });
+      return id;
+    },
+    find(id, asked) {
+      const entry = held.get(id);
+      if (entry === undefined) return undefined;
+      if (entry.expiresAtMs <= now()) {
+        held.delete(id);
+        return undefined;
+      }
+      const { binding } = entry;
+      return binding.userId === asked.userId && binding.investigationId === asked.investigationId && binding.sourceId === asked.sourceId ? entry.run : undefined;
+    },
+  };
+}

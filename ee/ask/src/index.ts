@@ -16,6 +16,8 @@ import { createPgAssistantRunStore, type AssistantRunStore } from './assistant/r
 import { createPgAssistantThreadStore, type AssistantThreadStore } from './assistant/thread-store.js';
 import { createPgAssistantPendingStore, type AssistantPendingStore } from './assistant/pending-store.js';
 import { createAssistantThreadRoute } from './assistant/thread-route.js';
+import { createScreeningRoute } from './assistant/screening-route.js';
+import { createScreeningStore } from './assistant/screening-store.js';
 import { createAssistantThreadClearRoute } from './assistant/thread-clear-route.js';
 import { createAssistantThreadListRoute } from './assistant/thread-list-route.js';
 import { createAssistantThreadLookupRoute } from './assistant/thread-lookup-route.js';
@@ -172,6 +174,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let assistantRuns: AssistantRunStore | undefined;
   let assistantThreads: AssistantThreadStore | undefined;
   let assistantPending: AssistantPendingStore | undefined;
+  /** The finished screenings of this process: in memory only, so a restart ends them. */
+  const screenings = createScreeningStore(options.now === undefined ? {} : { now: options.now });
   let retentionTimer: ReturnType<typeof setInterval> | undefined;
   let runs: RunStore | undefined;
   const reportFailure = createFailureReporter(() => logger);
@@ -229,7 +233,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     });
   };
   const guarded = [
-    guardAiRouteGroup({ routes: [createAssistantThreadRoute({ threads: () => assistantThreads, limit: () => assistantSettings?.threadReadTurns ?? THREAD_READ_TURNS_DEFAULT, logger: () => logger, durable: () => durableAudit }), createAssistantThreadClearRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantThreadListRoute({ threads: () => assistantThreads, logger: () => logger, durable: () => durableAudit }), createAssistantThreadLookupRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantTurnRoute({ router: assistantRouter, agentTurn: assistantAgentTurn, totalTimeoutMs: () => assistantSettings?.totalTimeoutMs, contextTurns: () => assistantSettings?.contextTurns, contextTextTokens: () => (assistantSettings?.contextText === true ? textBudgetOf(assistantSettings.maxInputTokens) : undefined), typology: (sourceId) => typologyLines(sourceId), notesMaxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements, summaryKeys: () => (features.summary ? tokenKeys : undefined), viewAnswer: assistantViewAnswer, overview: assistantOverview, runs: () => assistantRuns, runSettings: () => assistantSettings, threads: () => assistantThreads, pending: () => assistantPending, records: () => recordQueue, durable: () => durableAudit, refusals, maxMessageWords: () => assistantSettings?.maxMessageWords, folder: () => folder, logger: () => logger, ...(options.now === undefined ? {} : { now: options.now }) })] }, () => features.assistant),
+    guardAiRouteGroup({ routes: [createAssistantThreadRoute({ threads: () => assistantThreads, limit: () => assistantSettings?.threadReadTurns ?? THREAD_READ_TURNS_DEFAULT, logger: () => logger, durable: () => durableAudit }), createAssistantThreadClearRoute({ threads: () => assistantThreads, logger: () => logger }), createAssistantThreadListRoute({ threads: () => assistantThreads, logger: () => logger, durable: () => durableAudit }), createAssistantThreadLookupRoute({ threads: () => assistantThreads, logger: () => logger }), createScreeningRoute({ store: () => screenings }), createAssistantTurnRoute({ router: assistantRouter, agentTurn: assistantAgentTurn, totalTimeoutMs: () => assistantSettings?.totalTimeoutMs, contextTurns: () => assistantSettings?.contextTurns, contextTextTokens: () => (assistantSettings?.contextText === true ? textBudgetOf(assistantSettings.maxInputTokens) : undefined), typology: (sourceId) => typologyLines(sourceId), notesMaxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements, summaryKeys: () => (features.summary ? tokenKeys : undefined), viewAnswer: assistantViewAnswer, overview: assistantOverview, runs: () => assistantRuns, runSettings: () => assistantSettings, threads: () => assistantThreads, pending: () => assistantPending, records: () => recordQueue, durable: () => durableAudit, refusals, maxMessageWords: () => assistantSettings?.maxMessageWords, folder: () => folder, logger: () => logger, ...(options.now === undefined ? {} : { now: options.now }) })] }, () => features.assistant),
     guardAiRouteGroup({ routes: [createAskQuestionRoute({ folder: () => folder, runs: () => runs, logger: () => logger, durable: () => durableAudit, refusals }), createAskContinueRoute({ folder: () => folder, runs: () => runs, logger: () => logger, durable: () => durableAudit, refusals })] }, () => features.ask),
     guardAiRouteGroup(
       { routes: [createSummaryRoute({ refusals }), createCopyToNotesRoute({ tokenKeys: () => tokenKeys, durable: () => durableAudit }), createReadAiNotesRoute({ maxRefs: () => summarySettings?.maxElements ?? SUMMARY_DEFAULTS.maxElements, durable: () => durableAudit })] },
