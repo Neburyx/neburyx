@@ -13,3 +13,4 @@ export { EXPAND_GATE_READS, EXPAND_NEIGHBOUR_TYPE_REQUIRED_CODE, EXPAND_NOT_FOUN
 export { createCoverageStore } from './starter-coverage.js';
 export { createStarterCatalogue } from './starter-catalogue.js';
 export { createReadRecord, refsOfCitations, type ReadRecord } from './read-record.js';
+export { analysisOffer, type AnalysisOffer } from './analysis-offer.js';
