@@ -1,6 +1,6 @@
 import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence } from '@neburyx/contracts';
-import type { HostCount, HostTypology, RankedProperty } from '@neburyx-kit/grounded-answers';
-import { type AssembledText, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
+import type { CheckedText, HostCount, HostTypology, RankedProperty } from '@neburyx-kit/grounded-answers';
+import { type AssembledText, type InexactCount, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
 import { retrievalLine, viewCoverageOf } from '../case-summary/coverage.js';
 import type { DraftedOrAlternative } from '../case-summary/draft.js';
 import { checkedTextOf } from '../case-summary/judge.js';
@@ -10,7 +10,7 @@ import { countOf, coverageOf, degreeCountsOf, inexactCountOf, remainderOf } from
 import { exactSetCount, rowsPhrase, subjectPluralOf, subjectTypeOf, tableFactsOf } from './table.js';
 import { noteOfTable, unitsOfTable } from './blocks.js';
 import type { NoteSentence, StepScope } from './tool-step.js';
-import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf, withTypeLines } from './type-lines.js';
+import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
 import { refId } from '../summary/title.js';
 
 export interface ReadDone {
@@ -221,6 +221,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     }
   }
   const remainders = new Map<string, TypedRemainder>();
+  const readCounts = new Map<string, InexactCount | 'unknown'>();
   const coverageKeys = viewCoverage === undefined ? [] : [VIEW_COVERAGE_KEY];
   if (viewCoverage !== undefined) {
     lines.set(VIEW_COVERAGE_KEY, `${VIEW_COVERAGE_KEY}: view coverage: ${viewCoverage.text}`);
@@ -234,10 +235,11 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     const inexact = read.result === undefined ? undefined : inexactCountOf(read.result);
     if (inexact === 'unknown') unknownCountKeys.add(`s${index + 1}`);
     else if (inexact !== undefined) inexactCounts.push(inexact);
+    if (inexact !== undefined) readCounts.set(`s${index + 1}`, inexact);
     const remainder = read.result === undefined ? undefined : remainderOf(read.result);
     if (remainder !== undefined) remainders.set(`s${index + 1}`, remainder);
   });
-  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, counts, remainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
+  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, counts, readLineKeys: reads.map((_, index) => `s${index + 1}`), readCounts, remainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
 }
 
 const NOTES_HEADING = "Sentences written by a model: the AI notes the person copied into this investigation's draft, or an AI case summary drafted for this turn (each lists the elements it rests on; cite those elements, or its a key, and never copy a name, a figure or a claim from it that the elements do not state)";
@@ -253,7 +255,7 @@ export interface AnswerBasis {
   /** The text of the line `c1`, when the turn has a view: what its citation shows. */
   readonly viewCoverage?: string;
   readonly typeLines: ReturnType<typeof typeLinesOf>;
-  readonly checkedText: ReturnType<typeof withTypeLines>;
+  readonly checkedText: CheckedText;
 }
 
 /** What an answer is checked against: the lines the reads returned, the coverage the server writes for them, the type descriptions in play and the text the checks read; undefined when the reads returned nothing to cite. */
@@ -268,8 +270,7 @@ export function answerBasisOf(input: Pick<ToolAnswerInput, 'reads' | 'view' | 's
   if (assembled.keys.size === 0 && readKeys.length === 0) return undefined;
   const coverage = [...(input.view === undefined ? [] : [`view: ${retrievalLine(input.view.reading)}`]), ...input.reads.map((read, index) => `read ${index + 1}, ${read.tool}: ${findingOf(read, names)}`)].join('; ');
   const typeLines = typeLinesOf(input.scope.request.typeDescriptions?.(input.scope.sourceId), assembled, input.message, input.scope.askedTypes, input.scope.contextTypes);
-  const checkable = checkedTextOf(assembled, undefined, descriptionsOf(typeLines));
-  const checkedText = withTypeLines({ ...checkable, keys: new Map([...checkable.keys, ...readKeys.map((key) => [key, true] as const)]), readKeys: new Set(readKeys) }, typeLines);
+  const checkedText = checkedTextOf(assembled, undefined, descriptionsOf(typeLines));
   return { assembled, readKeys, noteLines, noteElements, coverage, ...(viewCoverage === undefined ? {} : { viewCoverage: viewCoverage.text }), typeLines, checkedText };
 }
 

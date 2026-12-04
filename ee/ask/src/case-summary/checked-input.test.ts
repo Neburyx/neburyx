@@ -1,0 +1,168 @@
+import { judgeSentences, type CheckedText } from '@neburyx-kit/grounded-answers';
+import { askRunResultSchema, type AskRunResult, type Count, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
+import { describe, expect, it } from 'vitest';
+import { assembleResults, type ReadDone } from '../assistant/tool-answer.js';
+import { descriptionsOf, typeLinesOf } from '../assistant/type-lines.js';
+import { degreeResult, derivedRuleResult, expandResult, fileQueryResult, heavyResult, okResult, unknownCountResult } from '../testing/assistant-rig.js';
+import { assembleText, type AssembledText } from './assemble.js';
+import { viewCoverageOf } from './coverage.js';
+import { checkedTextOf, legacyReadFields } from './judge.js';
+
+const ref = (stableId: string) => ({ sourceId: 'demo', entityType: 'widget', stableId });
+const node = (stableId: string, title: string): GraphNode => ({ ref: ref(stableId), display: { title, type: 'widget' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
+const edgeOf = (from: GraphNode, to: GraphNode, count: Count): GraphEdge => ({
+  ref: { sourceId: 'demo', aggregate: { type: 'USES', from: from.ref, to: to.ref } },
+  memberCount: count,
+  from: from.ref,
+  to: to.ref,
+  type: 'USES',
+  direction: 'from-to',
+  semantics: 'stored',
+  properties: [],
+  evidenceRefs: [],
+  qualityFlags: [],
+});
+const ana = node('W-1', 'Ana Silva');
+const bo = node('W-2', 'Bo Chen');
+const cy = node('W-3', 'Cy Park');
+const reading: SummaryReading = {
+  nodes: [ana, bo, cy],
+  edges: [edgeOf(ana, bo, { quality: 'lowerBound', value: 400, scope: 'aggregate:members' }), edgeOf(bo, cy, { quality: 'unknown', scope: 'aggregate:members' }), edgeOf(ana, cy, { quality: 'estimated', value: 12, scope: 'aggregate:members' })],
+  unresolved: 0,
+  omitted: false,
+  notRetrieved: { quality: 'estimated', value: 1234, scope: 'coverage' },
+  uncounted: 0,
+};
+const withCount = (base: AskRunResult, count: unknown): AskRunResult => {
+  if (base.templateId !== 'shared-attribute' || base.result.status !== 'ok') throw new Error('fixture');
+  return askRunResultSchema.parse({ ...base, result: { ...base.result, count } });
+};
+const fileQueryWith = (count: unknown): AskRunResult => {
+  const base = fileQueryResult();
+  if (base.templateId !== 'file-query') throw new Error('fixture');
+  return askRunResultSchema.parse({ ...base, result: { ...base.result, count } });
+};
+
+const READS: readonly ReadDone[] = [
+  { tool: 'shared', result: withCount(okResult(), { quality: 'exact', value: 148, scope: 'test' }) },
+  { tool: 'expand', result: expandResult() },
+  { tool: 'derived', result: derivedRuleResult({ quality: 'estimated', value: 9 }) },
+  { tool: 'unknown', result: unknownCountResult() },
+  { tool: 'file', result: fileQueryWith({ quality: 'lowerBound', value: 25, scope: 'rows' }) },
+  { tool: 'file-unknown', result: fileQueryWith({ quality: 'unknown', scope: 'rows' }) },
+  { tool: 'degree', result: degreeResult() },
+  { tool: 'heavy', result: heavyResult() },
+  { tool: 'nothing' },
+  { tool: 'typology', typology: ['A fan-out moves money to many accounts.'] },
+  { tool: 'notes', written: { sentences: [{ text: 'A note of the person.', citations: [] }], notRead: 0 } },
+  { tool: 'partial', result: withCount(okResult(), { quality: 'lowerBound', value: 1, scope: 'test' }) },
+];
+// the reads that state no remainder, and the one that states a count that is not exact with nothing left to retrieve
+const UNTYPED = ['s5', 's6', 's7', 's8', 's9', 's10', 's11', 's12'];
+
+const view = assembleText(reading);
+const offered = {
+  entityTypes: [{ type: 'widget', label: 'Widget', displayName: 'Widget', description: 'A thing the shop sells.' }],
+  relationshipTypes: [{ type: 'USES', description: 'One widget uses another.' }],
+};
+const built = assembleResults(READS, view, undefined, viewCoverageOf(reading));
+const typeLines = typeLinesOf(offered as never, built.assembled, 'what is a widget', [], []);
+const input = checkedTextOf(built.assembled, undefined, descriptionsOf(typeLines));
+
+/** The checker input as the product built it before the library's result was the input: the elements' keys with the keys of the reads and the meaning lines added, the lines, counts and reads of the assembly as the assembly held them. */
+function before(assembled: AssembledText, readKeys: readonly string[]): { readonly keys: string[]; readonly lines: [string, string][]; readonly readKeys: string[]; readonly descriptionKeys: string[]; readonly unknown: string[]; readonly inexact: string[]; readonly readElements: [string, readonly string[]][] } {
+  const sorted = <T>(list: Iterable<T>): T[] => [...list].sort();
+  return {
+    keys: sorted([...assembled.keys.keys(), ...readKeys, ...typeLines.keys]),
+    lines: sorted([...assembled.lines, ...typeLines.lines].map(([key, line]) => `${key}\u0000${line}`)).map((joined) => joined.split('\u0000') as [string, string]),
+    readKeys: sorted(readKeys),
+    descriptionKeys: sorted(typeLines.keys),
+    unknown: sorted(assembled.unknownCountKeys),
+    inexact: sorted(assembled.inexactCounts.map((item) => `${item.phrase}|${item.value}`)),
+    readElements: sorted([...(assembled.readElements ?? [])].map(([key, listed]) => [key, listed] as [string, readonly string[]])),
+  };
+}
+const after = (checked: CheckedText) => ({
+  keys: [...checked.keys.keys()].sort(),
+  lines: [...checked.lines].map(([key, line]) => `${key}\u0000${line}`).sort().map((joined) => joined.split('\u0000') as [string, string]),
+  readKeys: [...(checked.readKeys ?? [])].sort(),
+  descriptionKeys: [...(checked.descriptionKeys ?? [])].sort(),
+  unknown: [...checked.unknownCountKeys].sort(),
+  // the view's estimate is the one value the product maps after the call: it is compared in the form the checks read
+  inexact: checked.inexactCounts.map((item) => `${item.phrase}|${item.value}`).sort(),
+  readElements: [...(checked.readElements ?? [])].map(([key, listed]) => [key, listed] as [string, readonly string[]]).sort(),
+});
+
+describe('the checker input, as the check reads it, for every kind of line the product writes', () => {
+  it('equals the input the assembly gave before for the keys, lines, read keys, description keys, unknown-count keys, counts and listed elements', () => {
+    const expected = before(built.assembled, built.readKeys);
+    const actual = after(input);
+    expect(actual.keys).toEqual(expected.keys);
+    expect(actual.lines).toEqual(expected.lines);
+    expect(actual.readKeys).toEqual(expected.readKeys);
+    expect(actual.descriptionKeys).toEqual(expected.descriptionKeys);
+    expect(actual.unknown).toEqual(expected.unknown);
+    expect(actual.inexact).toEqual(expected.inexact);
+    expect(actual.readElements).toEqual(expected.readElements);
+  });
+
+  it('holds a meaning line, a typology line, a coverage line and every read line as a key that is no element', () => {
+    for (const key of ['c1', 't1', 'm1', 'm2', ...built.readKeys.filter((key) => key.startsWith('s'))]) expect(input.keys.get(key), key).toBe(true);
+    expect(input.readKeys).toEqual(new Set(built.readKeys));
+  });
+});
+
+describe('the reads the library does not hold, taken from the assembly for exactly their keys', () => {
+  it('are the reads that state no remainder and the zero-remainder inexact read, and no other key', () => {
+    const typed = new Map(Object.entries({ s1: 1, s2: 1, s3: 1, s4: 1, c1: 1, t1: 1 }));
+    const legacy = legacyReadFields(built.assembled, typed);
+    expect([...legacy.keys.keys()]).toEqual(UNTYPED);
+    expect([...legacy.lines.keys()]).toEqual(UNTYPED);
+    expect(legacy.readKeys).toEqual(UNTYPED);
+    expect([...legacy.readElements.keys()]).toEqual(UNTYPED);
+    expect(legacy.unknownCountKeys).toEqual(['s6']);
+    // the phrase and figure of a file query cut at 25 rows, which the library cannot bind to a line it does not type
+    expect(legacy.inexactCounts).toEqual([{ phrase: '≥ 25', value: '25' }]);
+  });
+
+  it('fails on any other key: a key the library holds is never taken, whatever the assembly says of it', () => {
+    const decoyed: AssembledText = { ...built.assembled, readCounts: new Map([...(built.assembled.readCounts ?? []), ['s1', 'unknown'], ['s2', { phrase: '≥ 99', value: '99' }]]) };
+    const legacy = legacyReadFields(decoyed, new Map(['s1', 's2', 's3', 's4', 'c1', 't1'].map((key) => [key, 1])));
+    expect(legacy.unknownCountKeys).toEqual(['s6']);
+    expect(legacy.inexactCounts).toEqual([{ phrase: '≥ 25', value: '25' }]);
+    expect([...legacy.keys.keys()]).not.toContain('s1');
+  });
+
+  it('the typed reads are exactly the ones of the library, so the library holds all the others of the input', () => {
+    expect([...(built.assembled.remainders ?? []).keys()].sort()).toEqual(['c1', 's1', 's2', 's3', 's4']);
+    expect(input.readKeys).toEqual(new Set(['c1', 's1', 's2', 's3', 's4', ...UNTYPED, 't1']));
+    expect('remainders' in input).toBe(false);
+  });
+});
+
+describe('the library result is the input', () => {
+  it('holds the library value where the assembly holds another: its counts and unknown keys are those of the evidence', () => {
+    const decoyed: AssembledText = { ...built.assembled, inexactCounts: [{ phrase: '≥ 7,777', value: '7777' }], unknownCountKeys: new Set(['zz9']) };
+    const decoyedInput = checkedTextOf(decoyed, undefined, descriptionsOf(typeLines));
+    expect(after(decoyedInput).inexact).toEqual(after(input).inexact);
+    expect([...decoyedInput.unknownCountKeys].sort()).toEqual([...input.unknownCountKeys].sort());
+    expect(decoyedInput.unknownCountKeys.has('zz9')).toBe(false);
+    expect(decoyedInput.inexactCounts.map((item) => item.phrase)).not.toContain('≥ 7,777');
+  });
+
+  it('gives the view estimate in the form the checks read, and no other count', () => {
+    const phrases = input.inexactCounts.map((item) => item.phrase);
+    expect(phrases).toContain('~ 1,234');
+    expect(phrases).not.toContain('~1,234');
+  });
+
+  it('crosses to a worker whole: the maps and sets are intact and give the same verdict as the original', () => {
+    const copy = structuredClone(input);
+    expect(copy.keys).toEqual(input.keys);
+    expect(copy.readKeys).toEqual(input.readKeys);
+    expect(copy.descriptionKeys).toEqual(input.descriptionKeys);
+    expect(copy.unknownCountKeys).toEqual(input.unknownCountKeys);
+    const sentences = [{ text: 'The view left ~ 1,234 not yet retrieved.', cites: ['c1'] }, { text: 'The view left ~1,234 not yet retrieved.', cites: ['c1'] }];
+    expect(judgeSentences(sentences, copy)).toEqual(judgeSentences(sentences, input));
+  });
+});

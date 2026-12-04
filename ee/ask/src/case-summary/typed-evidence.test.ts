@@ -2,7 +2,7 @@ import { checkedTextOf as libraryCheckedTextOf, type HostDescription, type HostE
 import type { Count, GraphEdge, GraphNode, SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { assembleResults } from '../assistant/tool-answer.js';
-import { descriptionsOf, typeLinesOf, withTypeLines } from '../assistant/type-lines.js';
+import { descriptionsOf, typeLinesOf } from '../assistant/type-lines.js';
 import { assembleText, countPhrase, type AssembledText } from './assemble.js';
 import { CheckedTextRefused, checkedTextOf, evidenceOf } from './judge.js';
 
@@ -153,12 +153,13 @@ describe('descriptions as typed evidence', () => {
     expect(libraryCheckedTextOf({ ...evidenceOf(described), descriptions }).ok).toBe(true);
   });
 
-  it('give the checker input the keys, lines and description keys they gave before', () => {
-    const typed = withTypeLines(checkedTextOf(described, undefined, descriptionsOf(typeLines)), typeLines);
-    const before = withTypeLines(checkedTextOf(described), typeLines);
-    expect(typed.keys).toEqual(before.keys);
-    expect(typed.lines).toEqual(before.lines);
-    expect(typed.descriptionKeys).toEqual(before.descriptionKeys);
+  it('give the checker input the keys, lines and description keys of the meaning lines', () => {
+    const checked = checkedTextOf(described, undefined, descriptionsOf(typeLines));
+    expect([...checked.descriptionKeys ?? []].sort()).toEqual([...typeLines.keys].sort());
+    for (const [key, line] of typeLines.lines) {
+      expect(checked.keys.get(key)).toBe(true);
+      expect(checked.lines.get(key)).toBe(line);
+    }
   });
 
   it('refuse two descriptions with one identifier', () => {

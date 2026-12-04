@@ -122,19 +122,52 @@ export function checkedTextOf(assembled: AssembledText, instructions?: string, d
   const built = checkedTextOfLibrary(evidenceOf(assembled, instructions, descriptions));
   if (!built.ok) throw new CheckedTextRefused(built.failure);
   const { value } = built;
+  const legacy = legacyReadFields(assembled, value.keys);
   return {
     text: value.text,
-    keys: value.keys,
-    lines: assembled.lines,
-    inexactCounts: assembled.inexactCounts,
-    unknownCountKeys: assembled.unknownCountKeys,
+    keys: new Map([...value.keys, ...legacy.keys]),
+    lines: new Map([...value.lines, ...legacy.lines]),
+    inexactCounts: [...withLegacyViewPhrase(value.inexactCounts, assembled), ...legacy.inexactCounts],
+    unknownCountKeys: new Set([...value.unknownCountKeys, ...legacy.unknownCountKeys]),
+    readKeys: new Set([...(value.readKeys ?? []), ...legacy.readKeys]),
+    ...(value.descriptionKeys === undefined ? {} : { descriptionKeys: value.descriptionKeys }),
     ...(value.elementTypes === undefined ? {} : { elementTypes: value.elementTypes }),
     ...(value.knownWords === undefined ? {} : { knownWords: value.knownWords }),
     ...(value.elementNames === undefined ? {} : { elementNames: value.elementNames }),
     ...(assembled.propertyKeys === undefined || value.propertyKeys === undefined ? {} : { propertyKeys: value.propertyKeys }),
-    ...(assembled.readElements === undefined ? {} : { readElements: assembled.readElements }),
+    readElements: new Map([...(value.readElements ?? []), ...legacy.readElements]),
     ...(value.elementEnds === undefined ? {} : { elementEnds: value.elementEnds }),
     ...(value.rankedValues === undefined ? {} : { rankedValues: value.rankedValues }),
     ...(assembled.sentValues === undefined || value.elementValues === undefined ? {} : { elementValues: value.elementValues }),
   };
+}
+
+/**
+ * What the library does not hold, which is the lines of the reads whose remainder the product does not state as typed evidence (a typology read's own line, the notes of a person or of a summary, a read that found nothing, one that states no remainder, one that is a file query or a degree preview,
+ * and a count that is not exact with nothing left to retrieve): their keys, lines, listed elements, unknown-count keys and the phrases of their counts, taken from the assembly, for exactly those keys and for no other.
+ */
+export function legacyReadFields(assembled: AssembledText, held: ReadonlyMap<string, unknown>): { readonly keys: Map<string, true>; readonly lines: Map<string, string>; readonly readKeys: string[]; readonly readElements: Map<string, readonly string[]>; readonly unknownCountKeys: string[]; readonly inexactCounts: { readonly phrase: string; readonly value: string }[] } {
+  const untyped = (assembled.readLineKeys ?? []).filter((key) => !held.has(key));
+  const counts = untyped.flatMap((key) => {
+    const count = assembled.readCounts?.get(key);
+    return count === undefined ? [] : [[key, count] as const];
+  });
+  return {
+    keys: new Map(untyped.map((key) => [key, true] as const)),
+    lines: new Map(untyped.map((key) => [key, assembled.lines.get(key) ?? ''] as const)),
+    readKeys: untyped,
+    readElements: new Map(untyped.flatMap((key) => (assembled.readElements?.has(key) === true ? [[key, assembled.readElements.get(key) ?? []] as const] : []))),
+    unknownCountKeys: counts.filter(([, count]) => count === 'unknown').map(([key]) => key),
+    inexactCounts: counts.flatMap(([, count]) => (count === 'unknown' ? [] : [count])),
+  };
+}
+
+/** The library holds the phrase of the view's estimate as the line writes it (`~1,234`); the check finds the form the product has always asked a reply to copy (`~ 1,234`, spaced), so that entry, and no other, is given in that form. */
+function withLegacyViewPhrase(counts: readonly { readonly phrase: string; readonly value: string }[], assembled: AssembledText): { readonly phrase: string; readonly value: string }[] {
+  const view = assembled.remainders?.get('c1');
+  const written = view?.phrases?.notRetrieved;
+  const remainder = view?.coverage.notRetrieved;
+  if (remainder === undefined || remainder.quality !== 'estimated' || written === undefined || !written.startsWith('~')) return [...counts];
+  const at = counts.findIndex((count) => count.phrase === written && count.value === String(remainder.value));
+  return counts.map((count, index) => (index === at ? { phrase: `~ ${written.slice(1)}`, value: count.value } : count));
 }

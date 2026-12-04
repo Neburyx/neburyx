@@ -1,5 +1,5 @@
 import { ASSISTANT_VIEW_KEYS_MAX, readViewKeys, type AssistantFailureKind, type ElementRefs, type AssistantTurnAnswer, type ExtensionRequest, type SummaryReading, type TypeDescriptions } from '@neburyx/contracts';
-import { type CheckRunner, type Judged } from '@neburyx-kit/grounded-answers';
+import { type CheckedText, type CheckRunner, type Judged } from '@neburyx-kit/grounded-answers';
 import { AuditUnavailableError, type AuditedModelCall, type FailureCode, type GateClient } from '@neburyx/ee-ai-runtime';
 import { prepareSummary } from '../case-summary/prepare.js';
 import type { AssembledText } from '../case-summary/assemble.js';
@@ -15,7 +15,7 @@ import { canonicalText } from '../questions/canonical.js';
 import { selectedSectionOf } from './selected-section.js';
 import type { SummaryAttachment } from './summary-attachment.js';
 import { auditInvestigationOf } from '../case-summary/summarizer.js';
-import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf, withTypeLines } from './type-lines.js';
+import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
 import { noteModelAnswer, notePropertyValuesSent, noteTurn, stampProvenance, startModelCall } from './turn-audit.js';
 import { provenanceOf } from './sensitive-items.js';
 import type { ViewInstructions } from './view-instructions.js';
@@ -248,9 +248,9 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     const allowed = settings.maxCalls - input.callsUsed;
     if (allowed < 1) return outcome({ status: 'stopped', because: 'calls' });
     const typeLines = typeLinesOf(input.typeDescriptions, assembled, input.message, input.askedTypes, input.contextTypes);
-    let checkedText: ReturnType<typeof withTypeLines>;
+    let checkedText: CheckedText;
     try {
-      checkedText = withTypeLines(checkedTextOf(assembled, undefined, descriptionsOf(typeLines)), typeLines);
+      checkedText = checkedTextOf(assembled, undefined, descriptionsOf(typeLines));
     } catch (error) {
       // evidence the library refuses is answered as any failure of the check is: unavailable, with no sentence and no word of its cause
       if (error instanceof CheckedTextRefused) return outcome({ status: 'failed', kind: 'service' });

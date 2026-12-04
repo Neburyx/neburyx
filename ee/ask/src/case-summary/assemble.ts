@@ -17,7 +17,7 @@ export function estimateTokens(...parts: readonly string[]): number {
 type ElementKey = { readonly kind: 'entity'; readonly ref: ElementRef; readonly title?: string } | { readonly kind: 'relationship'; readonly ref: GraphEdge['ref']; readonly title?: string };
 
 /** A count of an element that is not exact, as the text writes it: the sentence that states its number must copy the phrase. */
-interface InexactCount {
+export interface InexactCount {
   readonly phrase: string;
   readonly value: string;
 }
@@ -38,6 +38,10 @@ export interface AssembledText {
   readonly unknownCountKeys: ReadonlySet<string>;
   /** The member count each relationship line states, as the library takes it: the key of the line, the count's label and, when the count is not exact, the phrase the line wrote for it. */
   readonly counts?: readonly HostCount[];
+  /** The keys of the lines the reads of a turn wrote (`s1`, …), whether or not their remainder is typed. */
+  readonly readLineKeys?: readonly string[];
+  /** What the line of each read says of a count that is not exact, by the key of its line: the phrase and figure the sentence must copy, or that the count is not known. */
+  readonly readCounts?: ReadonlyMap<string, InexactCount | 'unknown'>;
   /** The remainder each source read states, by the key of the read's own line (`s1`, …): the reads that state none have no entry. */
   readonly remainders?: ReadonlyMap<string, TypedRemainder>;
   /** The typology lines of the reads, as the library takes them: each with its key and its whole line. */

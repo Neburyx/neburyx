@@ -1,5 +1,5 @@
 import type { AssistantDescriptionCitation, SummarySentence, TypeDescriptions } from '@neburyx/contracts';
-import { descriptionHoldsVerdict, type CheckedText, type HostDescription } from '@neburyx-kit/grounded-answers';
+import { descriptionHoldsVerdict, type HostDescription } from '@neburyx-kit/grounded-answers';
 import type { AssembledText } from '../case-summary/assemble.js';
 
 /** The most meaning lines one call carries; the types of the elements come first, then the types the message names. */
@@ -111,17 +111,6 @@ export const descriptionsOf = (typeLines: TypeLines): HostDescription[] =>
     const entry = typeLines.entries.get(key);
     return entry === undefined ? [] : [{ id: `${entry.typeKind}:${entry.type}`, key, line }];
   });
-
-/** The checked text with the meaning lines added: their keys are known keys, their lines are in the lines, and they are marked as meanings. */
-export function withTypeLines(checked: CheckedText, typeLines: TypeLines): CheckedText {
-  if (typeLines.keys.size === 0) return checked;
-  return {
-    ...checked,
-    keys: new Map([...checked.keys, ...[...typeLines.keys].map((key) => [key, true] as const)]),
-    lines: new Map([...checked.lines, ...typeLines.lines]),
-    descriptionKeys: typeLines.keys,
-  };
-}
 
 /** The citations of the meaning lines the kept sentences cite, once each in the order cited: what the server wrote into the call, never what the model wrote. */
 export function descriptionCitationsOf(kept: readonly SummarySentence[], typeLines: TypeLines): AssistantDescriptionCitation[] {
