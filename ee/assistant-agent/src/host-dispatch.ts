@@ -7,6 +7,7 @@ import { ExtensionRefusal, assistantStepAuditDetailSchema, type AssistantStepAud
 import { createGateReader, gateClientOf, type GateOperation } from '@neburyx/ee-ai-runtime';
 import { checkCeilings, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
 import { resolveReferences, type ResolvedReference } from './host-references.js';
+import { refsOfCitations, type ReadRecord } from './read-record.js';
 
 const PAGES = 'pages';
 
@@ -106,6 +107,8 @@ export interface HostDispatchOptions {
   readonly runCeilings?: RunCeilings;
   readonly usage?: () => RunUsage;
   readonly ledger?: StepLedger;
+  /** Keeps the references of what each registered read of the turn returned, for an analysis that reads them again; absent, nothing is kept. */
+  readonly record?: ReadRecord;
   readonly checkId?: string;
   readonly newId?: () => string;
   readonly hash?: (text: string) => string;
@@ -617,6 +620,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     })();
     commitPages(step);
     const waitDetail = result === undefined || tool.wait === undefined ? undefined : tool.wait(args, result);
+    if (result !== undefined && waitDetail === undefined && tool.kind === 'read' && options.record !== undefined) options.record.add(refsOfCitations(result));
     const { qualities, rows: returned } = result === undefined ? { qualities: [], rows: 0 } : waitDetail === undefined ? coverageOf(result) : { qualities: ['lowerBound' as const], rows: 0 };
     rows += returned;
     const outcome: AssistantStepOutcome = result === undefined ? 'failed' : waitDetail !== undefined ? 'waited' : outcomeOf(result);

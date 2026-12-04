@@ -12,3 +12,4 @@ export { SEARCH_GATE_READS, SEARCH_VALUE_TOO_LONG_CODE, searchEntitiesOperation,
 export { EXPAND_GATE_READS, EXPAND_NEIGHBOUR_TYPE_REQUIRED_CODE, EXPAND_NOT_FOUND_CODE, EXPAND_ONE_NEIGHBOUR_TYPE_CODE, EXPAND_WINDOW_BOTH_ENDS_CODE, EXPAND_WINDOW_SPAN_CODE, expandNamesOf, expandOperation, expandTool } from './starter-expand.js';
 export { createCoverageStore } from './starter-coverage.js';
 export { createStarterCatalogue } from './starter-catalogue.js';
+export { createReadRecord, refsOfCitations, type ReadRecord } from './read-record.js';
