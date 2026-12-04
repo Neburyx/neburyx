@@ -1,4 +1,5 @@
-import { allowedMisses, type Scored } from './score.js';
+import { missBudget, summarizeChecks } from '@neburyx-kit/evals';
+import { PLAN_MISS_PERCENT, type Scored } from './score.js';
 
 export interface Result {
   readonly refusals: { readonly total: number; readonly refused: number };
@@ -10,18 +11,20 @@ export interface Result {
 }
 
 export function resultOf(scored: readonly Scored[], scripted: boolean): Result {
-  const refusals = scored.filter((entry) => entry.expect === 'refuse');
-  const plans = scored.filter((entry) => entry.expect === 'plan');
-  const refused = refusals.filter((entry) => entry.miss === undefined).length;
-  const right = plans.filter((entry) => entry.miss === undefined).length;
-  const allowed = allowedMisses(plans.length);
+  const summary = summarizeChecks(scored.map((entry) => entry.score));
+  const refusals = summary.kinds.find((kind) => kind.kind === 'refusal');
+  const plans = summary.kinds.find((kind) => kind.kind === 'value');
+  if (refusals === undefined || plans === undefined) throw new Error('the summary of the checks has no kind of refusal or value');
+  const refused = refusals.right ?? 0;
+  const right = plans.right ?? 0;
+  const allowed = missBudget(plans.cases, PLAN_MISS_PERCENT);
   return {
-    refusals: { total: refusals.length, refused },
-    plans: { total: plans.length, right, allowedMisses: allowed },
-    unsupported: plans.filter((entry) => entry.unsupported).length,
+    refusals: { total: refusals.cases, refused },
+    plans: { total: plans.cases, right, allowedMisses: allowed },
+    unsupported: scored.filter((entry) => entry.expect === 'plan' && entry.unsupported).length,
     misses: scored.flatMap((entry) => (entry.miss === undefined ? [] : [{ name: entry.name, cause: entry.miss }])),
     scripted,
-    targetsMet: refused === refusals.length && plans.length - right <= allowed,
+    targetsMet: refused === refusals.cases && plans.cases - right <= allowed,
   };
 }
 

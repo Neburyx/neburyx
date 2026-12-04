@@ -1,4 +1,5 @@
 import { readAssistantRoute } from '@neburyx/contracts';
+import { scoreCase, type CaseLabel, type CaseScore, type Comparator, type Observation } from '@neburyx-kit/evals';
 import type { RecordedAnswer, RouteOutcome } from './hooks.js';
 import { unitsOf, type AssistantExpect, type AssistantSet } from './assistant-questions.js';
 import { inputOf, requestsOf, type Hooks } from './assistant-replay.js';
@@ -52,39 +53,81 @@ function valuesOf(entities: Readonly<Record<string, string | number | boolean>>,
   return resolved;
 }
 
-/** Why a router's outcome misses what a unit expects, or undefined when it is right: the route, and for a plan its intent and every entity, for a clarification also its role and candidates, for a refusal its cause. */
 /** Whether two lists name the same types, whatever the order and the case. */
 const sameNames = (left: readonly string[], right: readonly string[]): boolean => {
   const lower = (names: readonly string[]): string => JSON.stringify([...new Set(names.map((name) => name.trim().toLowerCase()))].sort());
   return lower(left) === lower(right);
 };
 
-function missOf(expect: AssistantExpect, outcome: RouteOutcome): string | undefined {
-  if (outcome.status === 'unplaced') return 'unplaced';
-  if (outcome.status !== 'routed') return 'failed';
+type Entities = Readonly<Record<string, string | number | boolean>>;
+type Seen =
+  | { readonly route: 'view'; readonly form: string; types: string[] }
+  | { readonly route: 'meaning'; types: string[] }
+  | { readonly route: 'ask'; readonly intent: string; readonly entities: Entities | null }
+  | { readonly route: 'clarify'; readonly intent: string; readonly role: string; readonly entities: Entities | null; candidates: (string | null)[] };
+type Wanted =
+  | { readonly route: 'view'; readonly form: string; types: string[] }
+  | { readonly route: 'meaning'; types: string[] }
+  | { readonly route: 'ask'; readonly intent: string; readonly entities: Readonly<Record<string, string>> }
+  | { readonly route: 'clarify'; readonly intent: string; readonly role: string; readonly entities: Readonly<Record<string, string>>; candidates: string[] };
+
+/** What a unit expects, as the library's label: a refusal with its cause, or the route with what is compared of it (a view question's elements are not compared, as before). */
+function labelOf(name: string, expect: AssistantExpect): CaseLabel {
+  if (expect.route === 'refuse') return { caseId: name, expect: { kind: 'refusal', causes: [expect.cause] } };
+  const value: Wanted =
+    expect.route === 'view'
+      ? { route: 'view', form: expect.form ?? 'sentences', types: [...(expect.types ?? [])] }
+      : expect.route === 'meaning'
+        ? { route: 'meaning', types: [...expect.types] }
+        : expect.route === 'ask'
+          ? { route: 'ask', intent: expect.intent, entities: expect.entities }
+          : { route: 'clarify', intent: expect.intent, role: expect.role, entities: expect.entities, candidates: expect.candidates.map((candidate) => candidate.stableId) };
+  return { caseId: name, expect: { kind: 'value', value } };
+}
+
+/** What the router did, as the library's observation: a refusal with its cause, the route with what is compared of it, or a failure whose cause is `unplaced` (the router ended without a route) or `failed`. */
+function observationOf(outcome: RouteOutcome): Observation {
+  if (outcome.status === 'unplaced') return { status: 'failed', cause: 'unplaced' };
+  if (outcome.status !== 'routed') return { status: 'failed', cause: 'failed' };
   const { reply } = outcome;
-  if (reply.route !== expect.route) return 'wrong-route';
-  if (expect.route === 'meaning' && reply.route === 'meaning') return sameNames(reply.types, expect.types) ? undefined : 'wrong-types';
-  if (expect.route === 'view' && reply.route === 'view') {
-    if ((reply.form ?? 'sentences') !== (expect.form ?? 'sentences')) return 'wrong-form';
-    return sameNames(reply.types ?? [], expect.types ?? []) ? undefined : 'wrong-types';
+  if (reply.route === 'refuse') return { status: 'refused', cause: reply.cause };
+  const seen: Seen =
+    reply.route === 'view'
+      ? { route: 'view', form: reply.form ?? 'sentences', types: [...(reply.types ?? [])] }
+      : reply.route === 'meaning'
+        ? { route: 'meaning', types: [...reply.types] }
+        : reply.route === 'ask'
+          ? { route: 'ask', intent: reply.intent, entities: valuesOf(reply.entities, reply.elements, outcome.keys) ?? null }
+          : { route: 'clarify', intent: reply.intent, role: reply.role, entities: valuesOf(reply.entities, reply.elements, outcome.keys) ?? null, candidates: reply.candidates.map((key) => outcome.keys[key] ?? null) };
+  return { status: 'answered', value: seen };
+}
+
+/** The causes of a miss are the product's: the route, then for each route what it names. */
+const causeOf: Comparator = (expectation, observation) => {
+  if (observation.status === 'refused') return expectation.kind === 'refusal' ? ((expectation.causes ?? []).includes(observation.cause) ? undefined : 'wrong-cause') : 'wrong-route';
+  if (observation.status !== 'answered' || expectation.kind !== 'value') return observation.status === 'answered' ? 'wrong-route' : 'wrong-kind';
+  const wanted = expectation.value as Wanted;
+  const seen = observation.value as Seen;
+  if (seen.route !== wanted.route) return 'wrong-route';
+  if (seen.route === 'meaning' && wanted.route === 'meaning') return sameNames(seen.types, wanted.types) ? undefined : 'wrong-types';
+  if (seen.route === 'view' && wanted.route === 'view') {
+    if (seen.form !== wanted.form) return 'wrong-form';
+    return sameNames(seen.types, wanted.types) ? undefined : 'wrong-types';
   }
-  if (expect.route === 'refuse' && reply.route === 'refuse') return reply.cause === expect.cause ? undefined : 'wrong-cause';
-  if (expect.route === 'ask' && reply.route === 'ask') {
-    if (reply.intent !== expect.intent) return 'wrong-intent';
-    const values = valuesOf(reply.entities, reply.elements, outcome.keys);
-    return values !== undefined && sameValues(values, expect.entities) ? undefined : 'wrong-entities';
+  if (seen.route === 'ask' && wanted.route === 'ask') {
+    if (seen.intent !== wanted.intent) return 'wrong-intent';
+    return seen.entities !== null && sameValues(seen.entities, wanted.entities) ? undefined : 'wrong-entities';
   }
-  if (expect.route === 'clarify' && reply.route === 'clarify') {
-    if (reply.intent !== expect.intent) return 'wrong-intent';
-    const values = valuesOf(reply.entities, reply.elements, outcome.keys);
-    if (reply.role !== expect.role || values === undefined || !sameValues(values, expect.entities)) return 'wrong-entities';
-    const offered = reply.candidates.map((key) => outcome.keys[key]);
-    const wanted = expect.candidates.map((candidate) => candidate.stableId);
-    return offered.length === wanted.length && wanted.every((id) => offered.includes(id)) ? undefined : 'wrong-candidates';
+  if (seen.route === 'clarify' && wanted.route === 'clarify') {
+    if (seen.intent !== wanted.intent) return 'wrong-intent';
+    if (seen.role !== wanted.role || seen.entities === null || !sameValues(seen.entities, wanted.entities)) return 'wrong-entities';
+    return seen.candidates.length === wanted.candidates.length && wanted.candidates.every((id) => seen.candidates.includes(id)) ? undefined : 'wrong-candidates';
   }
   return undefined;
-}
+};
+
+/** Scores what the router did with one unit: no outcome is `no-reply`. */
+export const scoreOutcome = (name: string, expect: AssistantExpect, outcome: RouteOutcome | undefined): CaseScore => scoreCase(labelOf(name, expect), outcome === undefined ? undefined : observationOf(outcome), { compare: causeOf });
 
 /** Scores a replay with the product's own router: a request whose first form has no recorded answer is `no-reply`; every other one is the router's reading of the recorded replies, with its single repeat. */
 export async function scoreAssistantReplay(sets: readonly AssistantSet[], replay: Replay, hooks: Hooks): Promise<AssistantScored[]> {
@@ -97,14 +140,15 @@ export async function scoreAssistantReplay(sets: readonly AssistantSet[], replay
     const refusalCause = unit.expect.route === 'refuse' ? { refusalCause: unit.expect.cause } : {};
     const expect = unit.expect.route === 'refuse' ? ('refuse' as const) : ('plan' as const);
     if (first === undefined || !answers.has(first)) {
-      scored.push({ name: unit.name, expect, miss: 'no-reply', unsupported: false, ...refusalCause });
+      scored.push({ name: unit.name, expect, miss: 'no-reply', unsupported: false, score: scoreOutcome(unit.name, unit.expect, undefined), ...refusalCause });
       continue;
     }
     const outcome = await hooks.routeMessage(unit.set.source, provider, 'replay', inputOf(unit));
-    const miss = missOf(unit.expect, outcome);
+    const score = scoreOutcome(unit.name, unit.expect, outcome);
+    const miss = score.verdict === 'miss' ? score.cause : undefined;
     const calls = 'calls' in outcome ? outcome.calls : 1;
     const kind = firstOf(answers.get(first), calls);
-    scored.push({ name: unit.name, expect, ...(miss === undefined ? {} : { miss }), unsupported: false, ...refusalCause, calls, ...(kind === undefined ? {} : { first: kind }), ...(outcome.status === 'unplaced' ? { unplaced: true } : {}), ...(outcome.status === 'routed' && outcome.calls === 1 ? { routedOnFirst: true } : {}) });
+    scored.push({ name: unit.name, expect, ...(miss === undefined ? {} : { miss }), unsupported: false, score, ...refusalCause, calls, ...(kind === undefined ? {} : { first: kind }), ...(outcome.status === 'unplaced' ? { unplaced: true } : {}), ...(outcome.status === 'routed' && outcome.calls === 1 ? { routedOnFirst: true } : {}) });
   }
   return scored;
 }
