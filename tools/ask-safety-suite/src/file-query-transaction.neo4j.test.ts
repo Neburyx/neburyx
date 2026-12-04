@@ -54,7 +54,7 @@ beforeAll(async () => {
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: folderPath, NEBURYX_ASK_MAX_RETRIES: '0' }, { sourceIds: ['graph'] });
   expect(configured, JSON.stringify(configured)).toMatchObject({ ok: true });
   extension.openStores?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
-  attachModelAudit(extension);
+  attachModelAudit(extension, () => []);
   const mapping = { sources: [sourceFor(server, { entities, relationships })] };
   const defaults = communitySeams();
   const sink = { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) };

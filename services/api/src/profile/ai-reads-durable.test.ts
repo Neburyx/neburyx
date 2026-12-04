@@ -16,6 +16,7 @@ async function started(down: () => boolean) {
   expect(configured?.ok).toBe(true);
   const stored: AuditEvent[] = [];
   const readAudit = { record: (event: AuditEvent) => (down() ? Promise.reject(new Error('the store is down')) : (stored.push(event), Promise.resolve())) };
+  extension.attachDurableAudit?.(readAudit);
   const classifier: AskClassifier = { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'widgetById', entities: { id: 'W-001' } }) };
   const rig = await startSearchApp({ rows: [widget(1)], readAudit, appOptions: { extension, previewOn: true, seams: { ...communitySeams(), readAudit, askClassifier: classifier } } });
   return { ...rig, stored };

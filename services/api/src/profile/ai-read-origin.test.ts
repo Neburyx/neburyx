@@ -17,6 +17,7 @@ async function started() {
   const extension = createEnterpriseExtension();
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS) }, { sourceIds: ['demo'] });
   expect(configured?.ok).toBe(true);
+  extension.attachDurableAudit?.({ record: () => Promise.resolve() });
   const requests: ReadAccessRequest[] = [];
   const defaults = communitySeams();
   const coordinator: Coordinator = { acquireRead: (request) => (requests.push(request), defaults.coordinator.acquireRead(request)) };

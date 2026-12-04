@@ -278,7 +278,7 @@ describe('the ask route through the real gate', () => {
     expect(answer.statusCode).toBe(200);
     expect(answer.json()).toMatchObject({ status: 'answered', route: 'ask', blocks: [{ kind: 'sentences', sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] }], reads: [{ tool: 'widgetById', kind: 'intent', read: true }]  });
     expect(rig.rig.executor.calls.filter((call) => call.templateId === 'entity-load')).toHaveLength(before + 1);
-    const events = rig.rig.events.filter((event) => event.action === 'assistant.ask');
+    const events = rig.events.filter((event) => event.action === 'assistant.ask');
     expect(events).toHaveLength(1);
     expect(JSON.stringify(events)).not.toMatch(/W-1|Show widget/);
     await rig.stop();
@@ -523,7 +523,7 @@ describe('the view route and a continue in the running application', () => {
     expect(assistantTurnAnswerSchema.parse(answer.json())).toMatchObject({ status: 'continue-invalid' });
     expect(rig.stub.bodies).toHaveLength(0);
     expect(rig.rig.executor.calls).toHaveLength(before);
-    expect(rig.rig.events.filter((event) => event.action === 'assistant.continue').map((event) => event.result)).toEqual(['refused']);
+    expect(rig.events.filter((event) => event.action === 'assistant.continue').map((event) => event.result)).toEqual(['refused']);
     await rig.stop();
   });
 });

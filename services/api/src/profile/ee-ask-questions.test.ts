@@ -18,6 +18,7 @@ async function started(classification: AskClassification, options: { readonly pr
   expect(configured?.ok).toBe(true);
   const events: AuditEvent[] = [];
   const asked: unknown[] = [];
+  extension.attachDurableAudit?.({ record: async (event: AuditEvent) => void events.push(event) });
   const classifier: AskClassifier = { availability: () => ({ available: true }), classify: async (input) => (asked.push(input), classification) };
   const seams = { ...communitySeams(), audit: { record: async (event: AuditEvent) => void events.push(event) }, readAudit: { record: async (event: AuditEvent) => void events.push(event) }, askClassifier: classifier };
   const rig = await startSearchApp({ rows: [widget(1)], appOptions: { extension, previewOn: options.previewOn ?? true, seams } });

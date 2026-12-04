@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createEnterpriseExtension } from '@neburyx/ee-ask';
+import type { AuditEvent } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
@@ -53,7 +54,8 @@ async function started(options: { readonly heavy?: boolean } = {}) {
   expect(configured?.ok).toBe(true);
   extension.openStores?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: randomUUID, onConnectionError: () => undefined });
   const heavyProbe = { templateId: 'pattern', read: () => ({ anchorFound: true, usable: true, matches: 1_000_000, bounded: false, notices: [] }) };
-  extension.attachDurableAudit?.({ record: () => Promise.resolve() });
+  const stored: AuditEvent[] = [];
+  extension.attachDurableAudit?.({ record: (event) => (stored.push(event), Promise.resolve()) });
   const context = await patternApp({ answer: answerRows, extension, ...(options.heavy === true ? { probes: new Map([['pattern', heavyProbe]]) } : {}) });
   const other = await patternApp({ sharing: context.store, identity: OTHER_IDENTITY });
   const save = async (who: PatternApp, name: string, body: Record<string, unknown> = {}): Promise<string> => {
@@ -72,7 +74,7 @@ async function started(options: { readonly heavy?: boolean } = {}) {
     replies.push(reply);
     return context.app.inject({ method: 'POST', url: '/v1/ask', payload: { sourceId: 'demo', question }, headers: jsonHeaders });
   };
-  return { context, other, ask, ownHeld, ownAsked, sharedId, privateId };
+  return { context, other, ask, ownHeld, ownAsked, sharedId, privateId, stored };
 }
 
 const sentCatalog = (): string => {
@@ -150,12 +152,12 @@ describe('a question that names a saved pattern, through the real mount and the 
   });
 
   it('refuses a Continue for a pattern of the caller with a token that was not issued, or for another person’s pattern, as continue-invalid with no source in the event', async () => {
-    const { context, other, ownHeld, sharedId } = await started();
+    const { context, other, ownHeld, sharedId, stored } = await started();
     for (const id of [ownHeld, sharedId]) {
       const answer = await context.app.inject({ method: 'POST', url: '/v1/ask/continue', payload: { sourceId: 'demo', intent: 'saved-pattern', entities: { pattern: id }, continueToken: `${Date.now() + 60_000}.${'a'.repeat(64)}` }, headers: jsonHeaders });
       expect([answer.statusCode, answer.json().error.details]).toEqual([400, { reason: 'continue-invalid' }]);
     }
-    const events = context.audit.events.filter((event) => event.action === 'ask.continue');
+    const events = stored.filter((event) => event.action === 'ask.continue');
     expect(events).toHaveLength(2);
     expect(events.every((event) => event.sourceId === undefined)).toBe(true);
     expect(context.executor.calls.filter((call) => call.templateId === 'pattern')).toEqual([]);

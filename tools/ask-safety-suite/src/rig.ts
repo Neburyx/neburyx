@@ -66,8 +66,8 @@ export async function startRig(options: RigOptions): Promise<Rig> {
   const configured = await extension.configure?.({ preview: true }, env, { sourceIds: options.sourceIds ?? [SOURCE_ID] });
   if (configured?.ok !== true) throw new Error(`the extension was not configured: ${JSON.stringify(configured)}`);
   extension.openStores?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
-  attachModelAudit(extension);
   const appEvents: AuditEvent[] = [];
+  attachModelAudit(extension, () => appEvents);
   const rig = await startSearchApp({
     ...(options.mapping === undefined ? {} : { mapping: options.mapping }),
     ...(options.respond === undefined ? {} : { respond: options.respond }),
@@ -125,10 +125,13 @@ export async function startPatternRig(options: { readonly extension: AskExtensio
   const configured = await extension.configure?.({ preview: true }, env, { sourceIds: [SOURCE_ID] });
   if (configured?.ok !== true) throw new Error(`the extension was not configured: ${JSON.stringify(configured)}`);
   extension.openStores?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
-  attachModelAudit(extension);
+  const early: AuditEvent[] = [];
+  let kept: AuditEvent[] = early;
+  attachModelAudit(extension, () => kept);
   const logs: string[] = [];
   const answerOf = options.answer ?? (() => Promise.resolve({ status: 'rows' as const, rows: [] }));
   const context = await patternApp({ answer: answerOf, extension, logLines: logs, ...(options.probes === undefined ? {} : { probes: options.probes }) });
+  kept = context.audit.events;
   const other = await patternApp({ sharing: context.store, identity: OTHER_IDENTITY });
   const save = async (who: PatternApp, name: string, extra: Record<string, unknown>): Promise<string> => {
     const response = await who.app.inject({ method: 'POST', url: '/v1/patterns', payload: { sourceId: SOURCE_ID, name, kind: 'definition', definition: DEFINITION, ...extra }, headers: JSON_HEADERS });
