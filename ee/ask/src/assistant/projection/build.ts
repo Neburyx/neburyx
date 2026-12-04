@@ -1,7 +1,7 @@
-import { parseProjection, isValidInstant, type CountLabel, type Coverage, type IncompleteLink, type Projection, type ProjectionEdge, type ProjectionNode, type PropertyValue } from '@neburyx-kit/contracts';
+import { INSTANT_PATTERN, compareDateTimes, parseProjection, isValidInstant, type CountLabel, type Coverage, type IncompleteLink, type Projection, type ProjectionEdge, type ProjectionNode, type PropertyValue } from '@neburyx-kit/contracts';
 import type { GraphEdge, GraphNode, StoredEdgeRef } from '@neburyx/contracts';
 import { EDGE_ROLE, NODE_ROLES, identifierValueKey, type IntermediaryRole, type ProjectionRoles, type UnitRole, type ValueRelationshipRole } from './roles.js';
-import { amountOf, instantOf, valueOf } from './values.js';
+import { amountOf, instantOf, rekey, valueOf } from './values.js';
 
 interface KeyCount {
   readonly key: string;
@@ -43,7 +43,7 @@ export interface ProjectionInput {
   /** What the reads the data came from say of their reach: the scope of the coverage, what the loaded entities have beyond what was retrieved (as the reads counted it, with its label) and how many loaded entities that could not be counted for. */
   readonly read: { readonly scope: Coverage['scope']; readonly notRetrieved: CountLabel; readonly uncounted: number };
   /** The effective limits of the analysis library; a projection over either is refused, never cut. */
-  readonly limits?: { readonly maxElements: number; readonly maxEdges: number };
+  readonly limits: { readonly maxElements: number; readonly maxEdges: number };
   /** True when the page was stopped by its limit, so a leg missing from it may be on the next page. */
   readonly pageStopped?: boolean;
 }
@@ -54,7 +54,9 @@ export type ProjectionOutcome =
   | { readonly status: 'refused'; readonly code: 'over-limit'; readonly counts: { readonly nodes: CountLabel; readonly edges: CountLabel; readonly maxElements: number; readonly maxEdges: number } };
 
 const exact = (value: number): CountLabel => ({ quality: 'exact', value, scope: 'input' });
-const instantText = (value: string | undefined): string | undefined => (value !== undefined && /Z$/.test(value) && isValidInstant(value) ? value : undefined);
+const INSTANT = new RegExp(INSTANT_PATTERN);
+/** A time as a UTC instant of the contract, or none: a text that is not one is left out, never repaired. */
+const instantText = (value: string | undefined): string | undefined => (value !== undefined && INSTANT.test(value) && isValidInstant(value) ? value : undefined);
 
 /** The count of an aggregate as the gate gave it: its quality and scope unchanged, and no value when the quality is `unknown`. An estimate keeps its date only when that is a valid instant. */
 function membersLabel(count: GraphEdge['memberCount']): CountLabel {
@@ -87,7 +89,7 @@ function coverageOf(read: ProjectionInput['read'], edges: readonly ProjectionEdg
   const notRetrieved: CountLabel =
     beyond.quality === 'unknown' || beyond.value === undefined
       ? { quality: 'unknown', scope: 'not-retrieved' }
-      : { quality: beyond.quality === 'exact' && missingLegs === 0 ? 'exact' : 'lowerBound', value: beyond.value + missingLegs, scope: 'not-retrieved' };
+      : { quality: beyond.quality === 'estimated' ? 'estimated' : beyond.quality === 'exact' && missingLegs === 0 ? 'exact' : 'lowerBound', value: beyond.value + missingLegs, scope: 'not-retrieved' };
   return { scope: read.scope, retrieved, notRetrieved, uncounted: read.uncounted };
 }
 
@@ -102,8 +104,14 @@ function legRoleOf(edge: GraphEdge, intermediaries: ReadonlyMap<string, { readon
   return undefined;
 }
 
-/** The amount and the time a role reads from a set of values: the declared time property when there is one (never the fallback then), else the time given. An amount or time that cannot be formed is counted by its property key. */
-function readRole(role: { readonly valueProperty?: string; readonly timeProperty?: string; readonly unit?: UnitRole } | undefined, values: readonly PropertyValue[], fallbackTime: string | undefined, omittedAmounts: Tally, omittedTimes: Tally): { readonly amount?: { value: string; unit: string }; readonly observedAt?: string } {
+/** The amount and the time a role reads from a set of values: the declared time property when there is one (never the fallback then), else the time given. An amount or time that cannot be formed is counted by its property key, and a value that was read as the amount but could not form one is kept as `unavailable`, so it is never taken for a value. */
+function readRole(
+  role: { readonly valueProperty?: string; readonly timeProperty?: string; readonly unit?: UnitRole } | undefined,
+  values: readonly PropertyValue[],
+  fallbackTime: string | undefined,
+  omittedAmounts: Tally,
+  omittedTimes: Tally,
+): { readonly amount?: { value: string; unit: string }; readonly observedAt?: string; readonly values: readonly PropertyValue[] } {
   const valueOfKey = (property: string | undefined): PropertyValue | undefined => (property === undefined ? undefined : values.find((value) => value.key === property));
   let observedAt = fallbackTime;
   if (role?.timeProperty !== undefined) {
@@ -111,15 +119,26 @@ function readRole(role: { readonly valueProperty?: string; readonly timeProperty
     if (observedAt === undefined) omittedTimes.add(role.timeProperty);
   }
   let amount: { value: string; unit: string } | undefined;
+  let kept = values;
   if (role?.valueProperty !== undefined) {
     const unit = role.unit === undefined ? undefined : role.unit.kind === 'text' ? role.unit.text : textOfPresent(valueOfKey(role.unit.property));
     amount = amountOf(valueOfKey(role.valueProperty), unit);
-    if (amount === undefined) omittedAmounts.add(role.valueProperty);
+    if (amount === undefined) {
+      omittedAmounts.add(role.valueProperty);
+      const property = role.valueProperty;
+      kept = values.map((value): PropertyValue => (value.key === property && value.state === 'present' ? { key: property, state: 'unavailable' } : value));
+    }
   }
-  return { ...(amount === undefined ? {} : { amount }), ...(observedAt === undefined ? {} : { observedAt }) };
+  return { ...(amount === undefined ? {} : { amount }), ...(observedAt === undefined ? {} : { observedAt }), values: kept };
 }
 
 const textOfPresent = (value: PropertyValue | undefined): string | undefined => (value !== undefined && value.state === 'present' ? value.text : undefined);
+
+/** A stored relationship that is a leg of an intermediary. */
+interface Leg {
+  readonly edge: GraphEdge;
+  readonly ref: StoredEdgeRef;
+}
 
 class Tally {
   private readonly counts = new Map<string, number>();
@@ -175,7 +194,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     const carried = identifier?.valueProperty === undefined ? undefined : identifierValueKey(identifier);
     const values = node.properties.map((property) => {
       const value = valueOf(property);
-      return carried !== undefined && property.key === identifier?.valueProperty ? ({ ...value, key: carried.key } as PropertyValue) : value;
+      return carried !== undefined && property.key === identifier?.valueProperty ? rekey(value, carried.key) : value;
     });
     count(values);
     if (carried !== undefined && identifier !== undefined) {
@@ -189,7 +208,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
 
   const relationshipRoles = new Map<string, ValueRelationshipRole>(roles.relationships.map((role) => [role.type, role]));
   const edges = new Map<string, ProjectionEdge>();
-  const legsOf = new Map<string, { first: Map<string, GraphEdge>; second: Map<string, GraphEdge> }>();
+  const legsOf = new Map<string, { first: Map<string, Leg>; second: Map<string, Leg> }>();
   for (const edge of input.edges) {
     if (edge.ref.sourceId !== bound.sourceId) {
       otherSource += 1;
@@ -210,9 +229,12 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
       if (edges.has(key)) continue;
       const values = edge.properties.map(valueOf);
       count(values);
-      const first = instantText(edge.observedFirst);
-      const last = instantText(edge.observedLast);
-      edges.set(key, {
+      const firstText = instantText(edge.observedFirst);
+      const lastText = instantText(edge.observedLast);
+      const inverted = firstText !== undefined && lastText !== undefined && compareDateTimes(firstText, lastText) > 0;
+      const first = inverted ? undefined : firstText;
+      const last = inverted ? undefined : lastText;
+      const aggregateEdge: ProjectionEdge = {
         ref,
         from: edge.from,
         to: edge.to,
@@ -222,13 +244,14 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
         memberCount: membersLabel(edge.memberCount),
         memberData: 'none',
         values,
-      } as ProjectionEdge);
+      };
+      edges.set(key, aggregateEdge);
       continue;
     }
     const legOf = legRoleOf(edge, intermediaryNodes);
     if (legOf !== undefined) {
-      const bucket = legsOf.get(legOf.intermediary) ?? { first: new Map<string, GraphEdge>(), second: new Map<string, GraphEdge>() };
-      bucket[legOf.which].set(JSON.stringify(edge.ref), edge);
+      const bucket = legsOf.get(legOf.intermediary) ?? { first: new Map<string, Leg>(), second: new Map<string, Leg>() };
+      bucket[legOf.which].set(JSON.stringify(edge.ref), { edge, ref: edge.ref });
       legsOf.set(legOf.intermediary, bucket);
       continue;
     }
@@ -239,21 +262,20 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     const ref = { form: 'stored' as const, ...edge.ref };
     const key = JSON.stringify(ref);
     if (edges.has(key)) continue;
-    const values = edge.properties.map(valueOf);
-    count(values);
     const role = relationshipRoles.get(edge.type);
-    const valueOfKey = (property: string | undefined): PropertyValue | undefined => (property === undefined ? undefined : values.find((value) => value.key === property));
-    const read = readRole(role, values, edge.observedAt !== undefined && isValidInstant(edge.observedAt) && /Z$/.test(edge.observedAt) ? edge.observedAt : undefined, omittedAmounts, omittedTimes);
-    const { amount, observedAt } = read;
-    edges.set(key, {
+    const read = readRole(role, edge.properties.map(valueOf), instantText(edge.observedAt), omittedAmounts, omittedTimes);
+    count(read.values);
+    const storedEdge: ProjectionEdge = {
       ref,
       from: edge.from,
       to: edge.to,
       direction: 'directed',
-      ...(amount === undefined ? {} : { role: EDGE_ROLE, amount }),
-      ...(observedAt === undefined ? {} : { observedAt }),
-      values,
-    } as ProjectionEdge);
+      ...(role?.valueProperty === undefined ? {} : { role: EDGE_ROLE }),
+      ...(read.amount === undefined ? {} : { amount: read.amount }),
+      ...(read.observedAt === undefined ? {} : { observedAt: read.observedAt }),
+      values: [...read.values],
+    };
+    edges.set(key, storedEdge);
   }
 
   const incompleteLinks: IncompleteLink[] = [];
@@ -273,8 +295,8 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     }
     const [firstLeg] = first;
     const [secondLeg] = second;
-    const farFirst = firstLeg === undefined ? undefined : nodes.get(refKey(firstLeg.from));
-    const farSecond = secondLeg === undefined ? undefined : nodes.get(refKey(secondLeg.to));
+    const farFirst = firstLeg === undefined ? undefined : nodes.get(refKey(firstLeg.edge.from));
+    const farSecond = secondLeg === undefined ? undefined : nodes.get(refKey(secondLeg.edge.to));
     if (firstLeg === undefined || secondLeg === undefined || farFirst === undefined || farSecond === undefined) {
       incomplete += 1;
       missingLegs += (firstLeg === undefined ? 1 : 0) + (secondLeg === undefined ? 1 : 0);
@@ -283,11 +305,20 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     }
     const all = node.properties.map(valueOf);
     const named = [role.valueProperty, role.timeProperty, role.unit?.kind === 'property' ? role.unit.property : undefined].filter((name): name is string => name !== undefined);
-    const values = all.filter((value) => named.includes(value.key));
-    count(values);
-    const { amount, observedAt } = readRole(role, values, undefined, omittedAmounts, omittedTimes);
-    const ref = { form: 'via' as const, sourceId: bound.sourceId, intermediary: node.ref, firstLeg: { form: 'stored' as const, ...(firstLeg.ref as StoredEdgeRef) }, secondLeg: { form: 'stored' as const, ...(secondLeg.ref as StoredEdgeRef) } };
-    edges.set(JSON.stringify(ref), { ref, from: firstLeg.from, to: secondLeg.to, direction: 'directed', role: EDGE_ROLE, ...(amount === undefined ? {} : { amount }), ...(observedAt === undefined ? {} : { observedAt }), values } as ProjectionEdge);
+    const read = readRole(role, all.filter((value) => named.includes(value.key)), undefined, omittedAmounts, omittedTimes);
+    count(read.values);
+    const ref = { form: 'via' as const, sourceId: bound.sourceId, intermediary: node.ref, firstLeg: { form: 'stored' as const, ...firstLeg.ref }, secondLeg: { form: 'stored' as const, ...secondLeg.ref } };
+    const link: ProjectionEdge = {
+      ref,
+      from: firstLeg.edge.from,
+      to: secondLeg.edge.to,
+      direction: 'directed',
+      role: EDGE_ROLE,
+      ...(read.amount === undefined ? {} : { amount: read.amount }),
+      ...(read.observedAt === undefined ? {} : { observedAt: read.observedAt }),
+      values: [...read.values],
+    };
+    edges.set(JSON.stringify(ref), link);
   }
 
   const coverage = coverageOf(input.read, [...edges.values()], missingLegs);
@@ -303,7 +334,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
   const { limits } = input;
   const nodeCount = parsed.value.nodes.length;
   const edgeCount = parsed.value.edges.length;
-  if (limits !== undefined && (nodeCount > limits.maxElements || edgeCount > limits.maxEdges)) {
+  if (nodeCount > limits.maxElements || edgeCount > limits.maxEdges) {
     return { status: 'refused', code: 'over-limit', counts: { nodes: exact(nodeCount), edges: exact(edgeCount), maxElements: limits.maxElements, maxEdges: limits.maxEdges } };
   }
   return {
@@ -319,7 +350,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
       notProjected: { derived: exact(derived) },
       skippedIntermediaries: { incomplete: input.pageStopped === true ? lowerBound(incomplete) : exact(incomplete), ambiguous: exact(ambiguous), ambiguousLegsLeftOut: exact(ambiguousLegs) },
       coverage,
-      limitReached: limits !== undefined && (nodeCount === limits.maxElements || edgeCount === limits.maxEdges),
+      limitReached: nodeCount === limits.maxElements || edgeCount === limits.maxEdges,
       identifierKeys: [...keyTypes.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, entry]) => ({ key, scope: entry.scope, entityTypes: [...entry.types].sort() })),
     },
   };

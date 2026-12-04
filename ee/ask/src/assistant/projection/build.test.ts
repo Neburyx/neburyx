@@ -22,6 +22,7 @@ const SHAPES: readonly Shape[] = [
 ];
 
 const SOURCE = 'src';
+const LIMITS = { maxElements: 1000, maxEdges: 1000 };
 const READ = { scope: 'input' as const, notRetrieved: { quality: 'unknown' as const, scope: 'not-retrieved' }, uncounted: 0 };
 
 const prop = (key: string, value: unknown, dataClass: GraphProperty['dataClass'] = 'text', masked = false): GraphProperty => ({ key, value, dataClass, masked });
@@ -54,7 +55,7 @@ const rolesOf = (s: Shape, over: Partial<ProjectionRoles> = {}): ProjectionRoles
 });
 
 const project = (input: Partial<Parameters<typeof buildProjection>[1]> & { nodes: GraphNode[]; edges: GraphEdge[] }, roles: ProjectionRoles) => {
-  const outcome = buildProjection({ sourceId: SOURCE }, { roles, read: READ, ...input });
+  const outcome = buildProjection({ sourceId: SOURCE }, { roles, read: READ, limits: LIMITS, ...input });
   if (outcome.status !== 'ok') throw new Error('expected a projection');
   return outcome;
 };
@@ -108,15 +109,25 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
     expect(report.unavailableValues).toEqual([{ key: 'field', count: { quality: 'exact', value: 1, scope: 'input' } }]);
   });
 
-  it('omits an amount it cannot form, keeps the value as unavailable or masked, and counts the omission by key', () => {
+  it('omits an amount it cannot form, keeps the edge as a value edge, states the value as unavailable or masked, and counts the omission by key', () => {
     const negative = stored(s.rel, a, i, 'E1', [prop(s.amount, -4, 'number'), prop(s.code, 'XYZ')]);
     const maskedAmount = stored(s.rel, a, i, 'E2', [prop(s.amount, 9, 'number', true), prop(s.code, 'XYZ')]);
     const badUnit = stored(s.rel, a, i, 'E3', [prop(s.amount, 9, 'number'), prop(s.code, 'not a unit!')]);
     const { projection, report } = project({ nodes: [a, i], edges: [negative, maskedAmount, badUnit] }, rolesOf(s));
-    expect(projection.edges.every((e) => e.amount === undefined && e.role === undefined)).toBe(true);
-    expect(projection.edges[1]?.values).toContainEqual({ key: s.amount, state: 'masked' });
+    expect(projection.edges.every((e) => e.amount === undefined && e.role === 'value')).toBe(true);
+    const states = projection.edges.map((e) => e.values?.find((v) => v.key === s.amount)?.state).sort();
+    expect(states).toEqual(['masked', 'unavailable', 'unavailable']);
+    expect(JSON.stringify(projection.edges)).not.toContain('"-4"');
+    expect(report.unavailableValues).toEqual([{ key: s.amount, count: { quality: 'exact', value: 2, scope: 'input' } }]);
+    expect(report.maskedValues).toEqual([{ key: s.amount, count: { quality: 'exact', value: 1, scope: 'input' } }]);
     expect(report.omittedAmounts).toEqual([{ key: s.amount, count: { quality: 'exact', value: 3, scope: 'input' } }]);
     expect(report.omittedTimes).toEqual([{ key: s.when, count: { quality: 'exact', value: 3, scope: 'input' } }]);
+  });
+
+  it.each(['2026-01-02 junkZ', '2026-01-02Z', '2026-01-02T03:04:05', '2026-13-40T00:00:00Z'])('omits a time of the edge that is not a UTC instant (%s) and still builds the projection', (text) => {
+    const edge = stored(s.plainRel, a, i, 'E1', [], { observedAt: text });
+    const { projection } = project({ nodes: [a, i], edges: [edge] }, rolesOf(s));
+    expect(projection.edges[0]).not.toHaveProperty('observedAt');
   });
 
   it('holds no placeholder for an element the gate did not return, and counts an edge whose end is missing', () => {
@@ -160,14 +171,14 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
 
   it('reads the source only from the bound request, never from a forged field of the input', () => {
     const foreign = node(s.party, 'X', [], 'forged');
-    const input = { nodes: [a, foreign], edges: [], roles: rolesOf(s), read: READ, sourceId: 'forged', mask: false, actor: 'someone' };
+    const input = { nodes: [a, foreign], edges: [], roles: rolesOf(s), read: READ, limits: LIMITS, sourceId: 'forged', mask: false, actor: 'someone' };
     const outcome = buildProjection({ sourceId: SOURCE }, input);
     if (outcome.status !== 'ok') throw new Error('expected a projection');
     expect(outcome.projection.nodes.map((n) => n.ref.sourceId)).toEqual([SOURCE]);
   });
 
   it('refuses a projection the library does not accept, rather than cutting it', () => {
-    const outcome = buildProjection({ sourceId: SOURCE }, { nodes: [node(s.party, '')], edges: [], roles: rolesOf(s), read: READ });
+    const outcome = buildProjection({ sourceId: SOURCE }, { nodes: [node(s.party, '')], edges: [], roles: rolesOf(s), read: READ, limits: LIMITS });
     expect(outcome).toEqual({ status: 'refused', code: 'unexpected-error' });
   });
 });

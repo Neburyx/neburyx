@@ -30,7 +30,7 @@ describe.each(SHAPES)('the coverage, limits and report, $name', (s) => {
   const mid = node(s.link, 'T', [prop(s.amount, 5, 'number')]);
   const roles: ProjectionRoles = { actors: [s.party], identifiers: [], relationships: [], intermediaries: [{ entityType: s.link, firstLeg: s.first, secondLeg: s.second, valueProperty: s.amount, unit: { kind: 'text', text: 'XYZ' } }] };
   const run = (nodes: GraphNode[], edges: GraphEdge[], over: { read?: Read; limits?: { maxElements: number; maxEdges: number }; pageStopped?: boolean } = {}) =>
-    buildProjection({ sourceId: SOURCE }, { nodes, edges, roles, read: over.read ?? READ, ...(over.limits === undefined ? {} : { limits: over.limits }), ...(over.pageStopped === undefined ? {} : { pageStopped: over.pageStopped }) });
+    buildProjection({ sourceId: SOURCE }, { nodes, edges, roles, read: over.read ?? READ, limits: over.limits ?? { maxElements: 1000, maxEdges: 1000 }, ...(over.pageStopped === undefined ? {} : { pageStopped: over.pageStopped }) });
   const ok = (outcome: ReturnType<typeof run>) => {
     if (outcome.status !== 'ok') throw new Error('expected a projection');
     return outcome;
@@ -56,6 +56,11 @@ describe.each(SHAPES)('the coverage, limits and report, $name', (s) => {
     const unknown = ok(run([a, mid], [stored(s.first, a, mid, 'L1')], { read: { ...READ, notRetrieved: { quality: 'unknown', scope: 'not-retrieved' } } }));
     expect(unknown.projection.coverage.notRetrieved).toEqual({ quality: 'unknown', scope: 'not-retrieved' });
     expect(ok(run([a, b], [stored(s.rel, a, b, 'E1')])).projection.coverage.notRetrieved).toEqual({ quality: 'exact', value: 0, scope: 'not-retrieved' });
+  });
+
+  it('keeps an estimated remainder estimated, with the missing legs added, and never calls it a lower bound', () => {
+    const { projection } = ok(run([a, mid], [stored(s.first, a, mid, 'L1')], { read: { ...READ, notRetrieved: { quality: 'estimated', value: 2, scope: 'not-retrieved' } } }));
+    expect(projection.coverage.notRetrieved).toEqual({ quality: 'estimated', value: 3, scope: 'not-retrieved' });
   });
 
   it('carries the scope of the reads and the uncounted entities', () => {

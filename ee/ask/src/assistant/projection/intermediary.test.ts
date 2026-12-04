@@ -20,6 +20,7 @@ const SHAPES: readonly Shape[] = [
 ];
 
 const SOURCE = 'src';
+const LIMITS = { maxElements: 1000, maxEdges: 1000 };
 const READ = { scope: 'input' as const, notRetrieved: { quality: 'unknown' as const, scope: 'not-retrieved' }, uncounted: 0 };
 
 const prop = (key: string, value: unknown, dataClass: GraphProperty['dataClass'] = 'text', masked = false): GraphProperty => ({ key, value, dataClass, masked });
@@ -51,7 +52,7 @@ const rolesOf = (s: Shape): ProjectionRoles => ({
 });
 
 const run = (s: Shape, nodes: GraphNode[], edges: GraphEdge[], over: { pageStopped?: boolean; roles?: ProjectionRoles } = {}) => {
-  const outcome = buildProjection({ sourceId: SOURCE }, { nodes, edges, roles: over.roles ?? rolesOf(s), read: READ, ...(over.pageStopped === undefined ? {} : { pageStopped: over.pageStopped }) });
+  const outcome = buildProjection({ sourceId: SOURCE }, { nodes, edges, roles: over.roles ?? rolesOf(s), read: READ, limits: LIMITS, ...(over.pageStopped === undefined ? {} : { pageStopped: over.pageStopped }) });
   if (outcome.status !== 'ok') throw new Error('expected a projection');
   return outcome;
 };

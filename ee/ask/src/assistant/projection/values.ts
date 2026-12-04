@@ -46,3 +46,6 @@ export function amountOf(value: PropertyValue | undefined, unit: string | undefi
 
 /** A time can be read from a present instant only. */
 export const instantOf = (value: PropertyValue | undefined): string | undefined => (value !== undefined && value.state === 'present' && value.dataClass === 'dateTime' ? value.text : undefined);
+
+/** The same value under another key. */
+export const rekey = (value: PropertyValue, key: string): PropertyValue => ({ ...value, key });

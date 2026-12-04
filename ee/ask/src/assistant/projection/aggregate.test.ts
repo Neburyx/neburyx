@@ -9,6 +9,7 @@ const SHAPES = [
 ] as const;
 
 const SOURCE = 'src';
+const LIMITS = { maxElements: 1000, maxEdges: 1000 };
 const READ = { scope: 'input' as const, notRetrieved: { quality: 'unknown' as const, scope: 'not-retrieved' }, uncounted: 0 };
 const node = (entityType: string, stableId: string): GraphNode => ({
   ref: { sourceId: SOURCE, entityType, stableId },
@@ -36,7 +37,7 @@ describe.each(SHAPES)('an aggregate in the projection, $name', (s) => {
   const a = node(s.party, 'A');
   const b = node(s.other, 'B');
   const project = (edges: GraphEdge[]) => {
-    const outcome = buildProjection({ sourceId: SOURCE }, { nodes: [a, b], edges, roles: NO_ROLES, read: READ });
+    const outcome = buildProjection({ sourceId: SOURCE }, { nodes: [a, b], edges, roles: NO_ROLES, read: READ, limits: LIMITS });
     if (outcome.status !== 'ok') throw new Error('expected a projection');
     return outcome;
   };
@@ -66,6 +67,21 @@ describe.each(SHAPES)('an aggregate in the projection, $name', (s) => {
     expect(edge).not.toHaveProperty('observedFirst');
     expect(edge).not.toHaveProperty('observedLast');
     expect(edge && 'memberCount' in edge ? edge.memberCount : undefined).toEqual({ quality: 'estimated', value: 3, scope: 'members' });
+  });
+
+  it.each([
+    ['a text that only starts like a date', '2026-01-02 junkZ', '2026-02-01T00:00:00Z'],
+    ['an inverted first and last', '2026-03-01T00:00:00Z', '2026-02-01T00:00:00Z'],
+  ])('leaves out the observed times of an aggregate with %s, and still builds the projection', (_name, first, last) => {
+    const { projection } = project([aggregate(s.rel, a, b, { quality: 'exact', value: 2, scope: 'members' }, { observedFirst: first, observedLast: last })]);
+    const edge = projection.edges[0];
+    if (first.includes('junk')) {
+      expect(edge).not.toHaveProperty('observedFirst');
+      expect(edge).toHaveProperty('observedLast', last);
+    } else {
+      expect(edge).not.toHaveProperty('observedFirst');
+      expect(edge).not.toHaveProperty('observedLast');
+    }
   });
 
   it('counts an aggregate whose end was not returned, and holds no placeholder for it', () => {
