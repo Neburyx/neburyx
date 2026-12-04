@@ -1,6 +1,5 @@
 import { type AuditEvent, type AuditSink, type ExtensionLogger, type ExtensionRequest } from '@neburyx/contracts';
-import { productUsageOf, type TokenUsage } from '@neburyx/ee-ai-runtime';
-import { AuditUnavailableError as LibraryAuditUnavailableError } from '@neburyx-kit/llm-runtime';
+import { libraryAuditUnavailableOf, productUsageOf, type TokenUsage } from '@neburyx/ee-ai-runtime';
 
 export const AUDIT_REFUSED_EVENT = 'ai.audit_refused';
 const AUDIT_REFUSED_MESSAGE = 'a model call was refused because its record could not be stored, and the refusal itself could not be stored';
@@ -13,7 +12,7 @@ export interface RefusalFacts {
 
 /** The facts of a refused call from the library error, or from the product error that carries it as its cause. */
 export function refusalFactsOf(error: unknown): RefusalFacts {
-  const library = error instanceof LibraryAuditUnavailableError ? error : error instanceof Error && error.cause instanceof LibraryAuditUnavailableError ? error.cause : undefined;
+  const library = libraryAuditUnavailableOf(error);
   if (library === undefined) return {};
   return { ...(library.eventId === undefined ? {} : { eventId: library.eventId }), ...(library.usage === undefined ? {} : { usage: productUsageOf(library.usage) }) };
 }

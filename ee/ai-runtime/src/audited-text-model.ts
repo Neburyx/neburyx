@@ -67,3 +67,14 @@ export function createAuditedTextModel(options: AuditedTextModelOptions): Audite
 export function createAuditedModelCall(options: AuditedModelOptions): AuditedModelCall {
   return createAuditedTextModel({ model: libraryModelOf(options.provider), modelRef: options.configuration.model, adapter: createProductAuditAdapter({ sink: options.sink, ...(options.ready === undefined ? {} : { ready: options.ready }) }) });
 }
+
+/** The library's error for a call refused for its record, as the error itself or as the cause of the product's; the check is by the vendored class, here, where the guarded library is loaded. */
+export function libraryAuditUnavailableOf(error: unknown): LibraryAuditUnavailableError | undefined {
+  if (error instanceof LibraryAuditUnavailableError) return error;
+  return error instanceof Error && error.cause instanceof LibraryAuditUnavailableError ? error.cause : undefined;
+}
+
+/** True for the library's error and for the product's, by class. */
+export function isAuditUnavailableError(error: unknown): error is Error {
+  return error instanceof AuditUnavailableError || error instanceof LibraryAuditUnavailableError;
+}
