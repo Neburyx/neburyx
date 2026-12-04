@@ -9,12 +9,14 @@ import {
   assistantThreadListQuerySchema,
   assistantThreadListResponseSchema,
   type AssistantThreadListResponse,
+  type AuditSink,
   type ChatInvestigation,
   type ExtensionLogger,
   type ExtensionRequest,
   type ExtensionRoute,
 } from '@neburyx/contracts';
 import { z } from 'zod';
+import { THREAD_LISTED_ACTION, storeThreadDelivery } from './thread-delivery.js';
 import type { AssistantThreadStore, ThreadListPosition, ThreadListRow } from './thread-store.js';
 
 const LIST_URL = '/v1/assistant/threads';
@@ -86,6 +88,8 @@ function itemOf(row: ThreadListRow, named: ChatInvestigation) {
 export interface ThreadListRouteOptions {
   readonly threads: () => AssistantThreadStore | undefined;
   readonly logger: () => ExtensionLogger | undefined;
+  /** The application's durable writer as it is at the moment of the call; the listing is stored on it before the page is released, and with none attached the page is refused. */
+  readonly durable: () => AuditSink | undefined;
 }
 
 /**
@@ -116,6 +120,7 @@ export function createAssistantThreadListRoute(options: ThreadListRouteOptions):
         if (after === undefined) throw new ExtensionRefusal({ code: 'CURSOR_INVALIDATED' });
       }
       const needle = query.q?.toLowerCase();
+      let page: AssistantThreadListResponse;
       try {
         const items: ReturnType<typeof itemOf>[] = [];
         let scanned = 0;
@@ -143,9 +148,9 @@ export function createAssistantThreadListRoute(options: ThreadListRouteOptions):
           exhausted = chunk.length < size;
         }
         const more = items.length > limit;
-        const page = items.slice(0, limit);
+        const shown = items.slice(0, limit);
         const nextPosition = more ? pageEnd : exhausted ? undefined : lastPosition;
-        return { items: page, nextCursor: nextPosition === undefined ? null : mint(signText, binding, nextPosition) };
+        page = { items: shown, nextCursor: nextPosition === undefined ? null : mint(signText, binding, nextPosition) };
       } catch (error) {
         if (error instanceof ExtensionRefusal) throw error;
         try {
@@ -155,6 +160,8 @@ export function createAssistantThreadListRoute(options: ThreadListRouteOptions):
         }
         throw new Error('the chats of a person could not be listed');
       }
+      await storeThreadDelivery(options.durable, request, THREAD_LISTED_ACTION);
+      return page;
     },
   };
 }

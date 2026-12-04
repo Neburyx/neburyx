@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { CHAT_INVESTIGATION_IDS_MAX, CHAT_LIST_SCAN_CAP, ExtensionRefusal, assistantThreadListQuerySchema, assistantThreadListResponseSchema, type AssistantThreadTurnWrite, type ChatInvestigation, type ExtensionRequest } from '@neburyx/contracts';
+import { CHAT_INVESTIGATION_IDS_MAX, CHAT_LIST_SCAN_CAP, ExtensionRefusal, assistantThreadListQuerySchema, assistantThreadListResponseSchema, type AssistantThreadTurnWrite, type AuditSink, type ChatInvestigation, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createAssistantThreadListRoute } from './thread-list-route.js';
 import { createMemoryAssistantThreadStore, type MemoryAssistantThreadStore } from './thread-store.js';
@@ -7,6 +7,7 @@ import { createMemoryAssistantThreadStore, type MemoryAssistantThreadStore } fro
 const PERSON = '0192f000-0000-7000-8000-000000000001';
 const OTHER = '0192f000-0000-7000-8000-000000000002';
 const idOf = (n: number): string => `0192f000-0000-7000-8000-${String(1000 + n).padStart(12, '0')}`;
+const STORED: AuditSink = { record: () => Promise.resolve() };
 const sign = (text: string): string => createHmac('sha256', 'a-test-key').update(text).digest('hex');
 
 const turn = (n: number, over: Partial<AssistantThreadTurnWrite> = {}): AssistantThreadTurnWrite => ({
@@ -37,7 +38,7 @@ interface Rig {
 async function rig(counts: number, known: (n: number) => ChatInvestigation | undefined = named, store = createMemoryAssistantThreadStore()): Promise<Rig> {
   for (let n = 1; n <= counts; n += 1) await store.append(turn(n), 0);
   const asked: number[][] = [];
-  const route = createAssistantThreadListRoute({ threads: () => store, logger: () => undefined });
+  const route = createAssistantThreadListRoute({ threads: () => store, logger: () => undefined, durable: () => STORED });
   const call: Rig['call'] = async (query = {}, over = {}) => {
     const request = {
       principalId: PERSON,
@@ -63,7 +64,7 @@ async function rig(counts: number, known: (n: number) => ChatInvestigation | und
 
 describe('the route that lists the caller’s chats', () => {
   it('declares a GET on the thread list with its strict query and answer, and no investigation of its own', () => {
-    const route = createAssistantThreadListRoute({ threads: () => undefined, logger: () => undefined });
+    const route = createAssistantThreadListRoute({ threads: () => undefined, logger: () => undefined, durable: () => STORED });
     expect(route).toMatchObject({ method: 'GET', url: '/v1/assistant/threads', permission: 'principal' });
     expect(route.investigation).toBeUndefined();
   });
@@ -133,7 +134,7 @@ describe('the route that lists the caller’s chats', () => {
   it('answers ASK_UNSUPPORTED when the application gives no seam, no key or no store', async () => {
     const { call } = await rig(1);
     for (const over of [{ chatInvestigations: undefined }, { signText: undefined }]) await expect(call({}, over)).rejects.toBeInstanceOf(ExtensionRefusal);
-    const none = createAssistantThreadListRoute({ threads: () => undefined, logger: () => undefined });
+    const none = createAssistantThreadListRoute({ threads: () => undefined, logger: () => undefined, durable: () => STORED });
     await expect(none.handler({ principalId: PERSON } as unknown as ExtensionRequest)).rejects.toBeInstanceOf(ExtensionRefusal);
   });
 
@@ -146,11 +147,11 @@ describe('the route that lists the caller’s chats', () => {
 
   it('does not take a store that fails for anything but the fixed error, and logs nothing of the person', async () => {
     const logged: unknown[] = [];
-    const failing = createAssistantThreadListRoute({ threads: () => createMemoryAssistantThreadStore({ failOn: 'read' }), logger: () => ({ warn: (fields, message) => void logged.push([fields, message]) }) });
+    const failing = createAssistantThreadListRoute({ threads: () => createMemoryAssistantThreadStore({ failOn: 'read' }), logger: () => ({ warn: (fields, message) => void logged.push([fields, message]) }), durable: () => STORED });
     const request = { principalId: PERSON, query: {}, signText: sign, chatInvestigations: async () => [] } as unknown as ExtensionRequest;
     await expect(failing.handler(request)).rejects.toThrow('could not be listed');
     expect(JSON.stringify(logged)).not.toContain(PERSON);
-    const quiet = createAssistantThreadListRoute({ threads: () => createMemoryAssistantThreadStore({ failOn: 'read' }), logger: () => { throw new Error('logger down'); } });
+    const quiet = createAssistantThreadListRoute({ threads: () => createMemoryAssistantThreadStore({ failOn: 'read' }), logger: () => { throw new Error('logger down'); }, durable: () => STORED });
     await expect(quiet.handler(request)).rejects.toThrow('could not be listed');
   });
 });

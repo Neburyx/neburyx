@@ -34,7 +34,7 @@ async function rig(chats: readonly number[], known: (n: number) => ChatInvestiga
     });
   };
   const route = createAssistantThreadLookupRoute({ threads: () => store, logger: () => undefined });
-  const lister = createAssistantThreadListRoute({ threads: () => store, logger: () => undefined });
+  const lister = createAssistantThreadListRoute({ threads: () => store, logger: () => undefined, durable: () => ({ record: () => Promise.resolve() }) });
   const request = (over: Partial<ExtensionRequest>): ExtensionRequest => ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', signText: sign, signal: new AbortController().signal, chatInvestigations: seam, ...over }) as unknown as ExtensionRequest;
   return {
     store,

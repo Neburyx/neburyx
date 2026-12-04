@@ -1,6 +1,7 @@
-import { ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { z } from 'zod';
 import { presentThread } from './thread-present.js';
+import { THREAD_READ_ACTION, storeThreadDelivery } from './thread-delivery.js';
 import type { AssistantThreadStore } from './thread-store.js';
 
 /** Whether the caller's mask is on for this read: `mask=true`; absent or `false` is off. */
@@ -14,6 +15,8 @@ export interface ThreadRouteOptions {
   /** How many of the most recent turns one read gives. */
   readonly limit: () => number;
   readonly logger: () => ExtensionLogger | undefined;
+  /** The application's durable writer as it is at the moment of the call; the read is stored on it before the thread is released, and with none attached the thread is refused. */
+  readonly durable: () => AuditSink | undefined;
 }
 
 /**
@@ -33,6 +36,7 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
       const { investigation } = request;
       const store = options.threads();
       if (investigation === undefined || store === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
+      let presented: AssistantThreadResponse;
       try {
         const maskNow = (request.query as z.infer<typeof threadQuerySchema> | undefined)?.mask === 'true';
         const read = await store.read(investigation.id, request.principalId, options.limit());
@@ -42,7 +46,7 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
         } catch {
           version = undefined;
         }
-        return presentThread(read, maskNow, version);
+        presented = presentThread(read, maskNow, version);
       } catch {
         try {
           options.logger()?.warn({ event: THREAD_READ_FAILED, investigationId: investigation.id }, 'the thread of an investigation could not be read');
@@ -52,6 +56,8 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
         // an error that is not a refusal of the product is answered by the application as the fixed `INTERNAL_ERROR`, with no text of it
         throw new Error('the thread of an investigation could not be read');
       }
+      await storeThreadDelivery(options.durable, request, THREAD_READ_ACTION, investigation);
+      return presented;
     },
   };
 }
