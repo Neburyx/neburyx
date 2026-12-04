@@ -29,7 +29,17 @@ describe('the image build context', () => {
     return new RegExp(`^${source}(?:/.*)?$`).test(path);
   };
 
-  it.each(['vendor', 'vendor/neburyx-kit/checksums.txt', 'vendor/neburyx-kit/neburyx-kit-agent-kit-0.1.0.tgz', 'tools/kit-artifacts/verify.mjs', 'tools/kit-artifacts/tarball.mjs', 'tools/kit-artifacts/package.json', 'pnpm-workspace.yaml'])('does not leave %s out of the context', (path) => {
+  const vendored = readFileSync(join(repoRoot, 'vendor', 'neburyx-kit', 'checksums.txt'), 'utf8')
+    .split('\n')
+    .filter((line) => line !== '' && !line.startsWith('#'))
+    .map((line) => `vendor/neburyx-kit/${line.split(/\s+/u)[1] ?? ''}`);
+
+  it('reads the tarball paths from the vendored metadata', () => {
+    expect(vendored.length).toBeGreaterThan(0);
+    for (const path of vendored) expect(path).toMatch(/\.tgz$/u);
+  });
+
+  it.each(['vendor', 'vendor/neburyx-kit/checksums.txt', ...vendored, 'tools/kit-artifacts/verify.mjs', 'tools/kit-artifacts/tarball.mjs', 'tools/kit-artifacts/package.json', 'pnpm-workspace.yaml'])('does not leave %s out of the context', (path) => {
     expect(dockerignore.filter((pattern) => matches(pattern, path))).toEqual([]);
   });
 
