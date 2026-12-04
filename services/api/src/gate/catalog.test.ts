@@ -185,6 +185,12 @@ describe('what a template that is not paged returns', () => {
 describe('the templates of the shipped catalog', () => {
   const templates = defaultCatalogTemplates();
 
+  it('declare, for every paged read with a next page, the fields of its position that hold a value of the source, an empty list for a position of element IDs only', () => {
+    const undeclared = templates.filter((template) => template.nextPosition !== undefined && !Array.isArray(template.positionValues)).map((template) => template.id);
+    expect(undeclared).toEqual([]);
+    expect(templates.filter((template) => template.nextPosition !== undefined).length).toBeGreaterThan(0);
+  });
+
   it('page every read that returns a list but the capped type-ahead prefix read, and declare every other one as one aggregate row, as bounded by its input, as the reads whose extra row means a duplicate, or as the capped read', () => {
     const cutOf = (cut: string | undefined): string => (cut === 'duplicate' ? 'cut means a duplicate' : cut === 'lowerBound' ? 'cut means a lower bound' : 'undeclared');
     const declared = Object.fromEntries(templates.map((template) => [template.id, template.paged ? 'paged' : template.rows === 'one' ? 'one row' : template.rows === 'bounded' ? 'bounded by its input' : cutOf(template.cutMeans)]));

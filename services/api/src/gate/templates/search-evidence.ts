@@ -81,6 +81,7 @@ export const searchEvidenceTemplate: TemplateDefinition = {
   indexNeeds: (params) =>
     evidenceTargetsOf(params).map((target) => ({ relationshipType: target.relationshipType, from: target.from, to: target.to, property: target.property, accepts: target.match === 'text' ? ('any' as const) : ('value' as const) })),
   readsNothing: (params) => evidenceTargetsOf(params).length === 0,
+  positionValues: [],
   nextPosition: afterLastRow('r'),
   heldOf: evidenceHeldOf,
   refsOf: () => [],

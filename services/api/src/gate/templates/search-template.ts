@@ -111,6 +111,7 @@ export function searchTemplate(options: SearchTemplateOptions): TemplateDefiniti
     usedProperties: (params) => targetsOf(params),
     indexNeeds: (params) => targetsOf(params).map((target) => ({ entityType: target.entityType, property: target.property, accepts: target.match === 'text' ? ('any' as const) : ('value' as const) })),
     readsNothing: (params) => targetsOf(params).length === 0,
+    positionValues: [],
     nextPosition: afterLastRow('n'),
     heldOf: entityHitsOf,
     refsOf: () => [],
