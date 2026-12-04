@@ -134,7 +134,7 @@ interface Segment {
   readonly env: Readonly<Record<string, string>>;
 }
 
-/** The `vitest run` commands of a test script, written as the package's own is: commands joined by `&&`, optional `NAME=value` variables in front, `vitest run` and plain arguments (a `;` or `||` chain, `pnpm exec`, `cross-env` or quoted arguments with spaces give no command, and the check then fails loudly).  with the variables set in front of each and the arguments that select files, as `vitest list` takes them. */
+/** The `vitest run` commands of a test script, written as the package's own is: commands joined by `&&`, optional `NAME=value` variables in front, `vitest run` and plain arguments (a `;` or `||` chain, `pnpm exec`, `cross-env` or quoted arguments with spaces give no command, and the check then fails loudly). Each gives the arguments that select files, as `vitest list` takes them. */
 function segmentsOf(script: string): Segment[] {
   return script
     .split('&&')

@@ -91,6 +91,7 @@ describe('the recorder of the egress turn', () => {
     const state = () => ({
       fetch: globalThis.fetch,
       doors: [http.request, http.get, https.request, https.get],
+      // indexing the console by a method name of the list: the cast gives the key type and changes nothing at run time
       console: ['log', 'info', 'warn', 'error', 'debug', 'trace'].map((method) => console[method as 'log']),
       writes: [process.stdout.write, process.stderr.write],
       variables: Object.entries(process.env).filter(([name]) => /^(LANGSMITH|LANGCHAIN)_/iu.test(name)),
