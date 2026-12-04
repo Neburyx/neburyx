@@ -13,7 +13,7 @@
     "@neburyx/contracts": "workspace:*"
   },
   "devDependencies": {
-    "@neburyx-kit/grounded-answers": "file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.2.0.tgz",
+    "@neburyx-kit/grounded-answers": "file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.2.1.tgz",
     "@neburyx/ee-ask": "workspace:*",
     "@neburyx/test-neo4j": "workspace:*",
     "@types/node": "24.19.2",
