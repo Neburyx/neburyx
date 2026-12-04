@@ -33,10 +33,21 @@ describe('the chat model of the assistant package', () => {
 
   it('loads the tracing guard first in every module that reaches the framework or the libraries', () => {
     const reaching = production().filter(({ text }) => importsOf(text).some((specifier) => /^(@langchain\/|langchain$|deepagents$|@neburyx-kit\/(llm-|agent-))/.test(specifier)));
-    expect(reaching.map(({ name }) => name).sort()).toEqual(expect.arrayContaining(['agent-run.ts', 'chat-port.ts', 'index.ts']));
+    expect(reaching.map(({ name }) => name).sort()).toEqual(expect.arrayContaining(['agent-port.ts', 'chat-port.ts', 'index.ts']));
     for (const { name, text } of reaching) {
-      if (name === 'testing.ts' || name === 'tracing-guard.ts') continue;
+      if (name === 'tracing-guard.ts') continue;
       expect(importsOf(text)[0], name).toBe('./tracing-guard-load.js');
     }
+  });
+
+  it('holds no copy of the agent loop, no test entry of its own and no export of one: the library has them', () => {
+    for (const gone of ['agent-run.ts', 'testing.ts']) expect(existsSync(join(sourceFolder, gone))).toBe(false);
+    expect(Object.keys((JSON.parse(readFileSync(join(sourceFolder, '..', 'package.json'), 'utf8')) as { exports: Record<string, unknown> }).exports)).toEqual(['.']);
+  });
+
+  it('runs the library loop behind one thin module that hands it the operator\'s tracing opt-in: the loop is imported from the library, never written here', () => {
+    const port = readFileSync(join(sourceFolder, 'agent-port.ts'), 'utf8');
+    expect(importsOf(port)).toContain('@neburyx-kit/agent-kit');
+    expect(port).not.toMatch(/createDeepAgent|createMiddleware|wrapModelCall/);
   });
 });

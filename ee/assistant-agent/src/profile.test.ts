@@ -6,8 +6,8 @@ import { AIMessage, HumanMessage, type BaseMessage } from '@langchain/core/messa
 import { fakeModel } from '@langchain/core/testing';
 import { createProductAuditAdapter, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import type { AuditSink } from '@neburyx/contracts';
-import { AUDITED_MODEL_NAME, auditChatModel, libraryHookOf } from './chat-port.js';
-import { DEFAULT_TOOL_NAMES, registerProfiles } from './agent-run.js';
+import { DEFAULT_TOOL_NAMES } from '@neburyx-kit/agent-kit';
+import { AUDITED_MODEL_NAME, auditChatModel, libraryHookOf, registerProfiles } from './chat-port.js';
 
 const context: AuditedCallContext = { action: 'assistant.agent', actorId: 'person-1', actorRole: 'investigator', traceId: 'trace-1' };
 const sink = { record: () => Promise.resolve() } as unknown as AuditSink;
