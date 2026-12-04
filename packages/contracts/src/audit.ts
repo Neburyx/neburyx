@@ -305,6 +305,8 @@ export interface AuditSinkContext {
   /** Makes the version 7 uuid of a row. */
   readonly newId: () => string;
   readonly onConnectionError: () => void;
+  /** Called once for each event the built-in store refused, with the event's ids and the fixed code of the refusal, never its detail or the database's text; absent, a refusal is only counted. */
+  readonly onWriteRefused?: (fields: Readonly<Record<string, string>>) => void;
   /** The built-in store groups the events of concurrent reads into one write: how long it holds the first one for the others (0: to the next turn of the loop; absent: 2) and the most rows of a group (absent: 64). */
   readonly batchWaitMs?: number;
   readonly batchMaxRows?: number;

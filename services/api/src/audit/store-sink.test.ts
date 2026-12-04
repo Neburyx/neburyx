@@ -12,6 +12,7 @@ interface Call {
 
 function rig(options: { readonly query?: (text: string) => Promise<unknown>; readonly connect?: () => Promise<void>; readonly batch?: { readonly waitMs: number; readonly maxRows: number } } = {}) {
   const calls: Call[] = [];
+  const refusals: Readonly<Record<string, string>>[] = [];
   const released: boolean[] = [];
   let ended = 0;
   let errorListener: (() => void) | undefined;
@@ -29,10 +30,10 @@ function rig(options: { readonly query?: (text: string) => Promise<unknown>; rea
       if (event === 'error') errorListener = listener as () => void;
     },
   };
-  const context: AuditSinkContext = { databaseUrl: 'postgres://app@db.example.test/neburyx', poolSize: 4, connectionTimeoutMs: 100, statementTimeoutMs: 200, queryTimeoutMs: 300, newId: () => 'id-1', onConnectionError: () => undefined, batchWaitMs: options.batch?.waitMs ?? 0, batchMaxRows: options.batch?.maxRows ?? 1 };
+  const context: AuditSinkContext = { databaseUrl: 'postgres://app@db.example.test/neburyx', poolSize: 4, connectionTimeoutMs: 100, statementTimeoutMs: 200, queryTimeoutMs: 300, newId: () => 'id-1', onConnectionError: () => undefined, onWriteRefused: (fields) => void refusals.push(fields), batchWaitMs: options.batch?.waitMs ?? 0, batchMaxRows: options.batch?.maxRows ?? 1 };
   const configs: unknown[] = [];
   const store = createAuditStore(context, { createPool: (config) => (configs.push(config), pool) });
-  return { store, calls, released, configs, ended: () => ended, errorListener: () => errorListener, onConnect: () => (configs[0] as { onConnect: (client: { query(text: string): Promise<unknown> }) => Promise<void> }).onConnect };
+  return { store, calls, refusals, released, configs, ended: () => ended, errorListener: () => errorListener, onConnect: () => (configs[0] as { onConnect: (client: { query(text: string): Promise<unknown> }) => Promise<void> }).onConnect };
 }
 
 const driverError = (code: string): Error => Object.assign(new Error('INSERT INTO audit_events failed for W-1'), { code });
@@ -412,5 +413,46 @@ describe('the deadline and the bound of the writes', () => {
     await vi.advanceTimersByTimeAsync(1);
     await closing;
     expect(closed).toBe(true);
+  });
+});
+
+describe('a refused write is reported once, by its ids and code', () => {
+  const CANARY = 'CANARY-DETAIL-VALUE';
+
+  it('hands the hook one entry for each read of a group whose statement fails, with ids and the code, never the detail or the driver text', async () => {
+    const writes = held();
+    const { store, refusals } = rig({ query: writes.query, batch: { waitMs: 5, maxRows: 64 } });
+    const event: AuditEvent = { ...EVENT, detail: { target: 'entity', type: CANARY } };
+    const reads = [1, 2].map(() => store.sink.record(event).catch(() => undefined));
+    await vi.waitFor(() => expect(writes.pending).toHaveLength(1));
+    writes.pending[0]?.reject(driverError('57P01'));
+    await Promise.all(reads);
+    expect(refusals).toEqual([
+      { action: 'entity.load', result: 'success', traceId: 'tr-1', actorId: EVENT.actorId, sourceId: 'demo', code: 'AUDIT_WRITE_FAILED' },
+      { action: 'entity.load', result: 'success', traceId: 'tr-1', actorId: EVENT.actorId, sourceId: 'demo', code: 'AUDIT_WRITE_FAILED' },
+    ]);
+    expect(JSON.stringify(refusals)).not.toContain(CANARY);
+    expect(JSON.stringify(refusals)).not.toContain('W-1');
+    expect(store.counts()).toMatchObject({ failed: 2 });
+  });
+
+  it('reports a write refused before it is sent, once the store has stopped taking writes', async () => {
+    const { store, refusals } = rig();
+    store.closeAdmission();
+    await expect(store.sink.record(EVENT)).rejects.toBeInstanceOf(StoreSinkError);
+    expect(refusals).toEqual([expect.objectContaining({ traceId: 'tr-1', code: 'AUDIT_WRITE_FAILED' })]);
+  });
+
+  it('reports a detail that is not a known shape with its own code', async () => {
+    const { store, refusals } = rig();
+    await expect(store.sink.record({ ...EVENT, detail: { [CANARY]: CANARY } } as unknown as AuditEvent)).rejects.toMatchObject({ code: 'AUDIT_DETAIL_REFUSED' });
+    expect(refusals).toEqual([expect.objectContaining({ code: 'AUDIT_DETAIL_REFUSED' })]);
+    expect(JSON.stringify(refusals)).not.toContain(CANARY);
+  });
+
+  it('reports nothing for a write the store took', async () => {
+    const { store, refusals } = rig();
+    await store.sink.record(EVENT);
+    expect(refusals).toEqual([]);
   });
 });

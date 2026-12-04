@@ -1,4 +1,4 @@
-import type { AuditEvent } from '@neburyx/contracts';
+import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
 import { defaultCatalog } from './gate/default-catalog.js';
 import { seamsOf } from './app.js';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -636,6 +636,21 @@ describe('the enterprise extension at start', () => {
         expect(response.statusCode).toBe(200);
         expect(response.json().status).toBe('ready');
         expect(response.json().audit).toMatchObject({ written: before.written + 1, failed: before.failed + 1 });
+        await result.app.close();
+      });
+
+      it('gives the audit store a hook that logs each refused write once as audit.write_refused, with the ids and code it is handed and nothing else', async () => {
+        let context: AuditSinkContext | undefined;
+        const lines: string[] = [];
+        const logger = pino({ level: 'info' }, { write: (line: string) => void lines.push(line) });
+        const rig = withCalls();
+        const result = await start(KEY_ONLY, { ...rig.io, logger, openAuditStore: (given) => ((context = given), createMemoryAuditStore()) });
+        expect(result.exitCode).toBe(0);
+        if (result.exitCode !== 0) return;
+        context?.onWriteRefused?.({ action: 'entity.load', result: 'success', traceId: 't-9', actorId: 'u', code: 'AUDIT_WRITE_FAILED' });
+        const refused = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line['event'] === 'audit.write_refused');
+        expect(refused).toHaveLength(1);
+        expect(refused[0]).toMatchObject({ level: 40, action: 'entity.load', result: 'success', traceId: 't-9', actorId: 'u', code: 'AUDIT_WRITE_FAILED' });
         await result.app.close();
       });
 

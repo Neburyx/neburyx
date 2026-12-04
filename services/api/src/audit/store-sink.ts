@@ -1,5 +1,6 @@
 import { SYSTEM_ACTOR_ID, auditDetailSchema, type AuditCounts, type AuditEvent, type AuditSink, type AuditSinkContext } from '@neburyx/contracts';
 import pg from 'pg';
+import { idFieldsOf } from './queue.js';
 
 const INSERT = `INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, resource_type, resource_ref, trace_id, detail)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`;
@@ -279,7 +280,7 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     return JSON.stringify(parsed.data);
   }
 
-  return {
+  const store: AuditStore = {
     sink: {
       async record(event, options) {
         const detail = detailOf(event);
@@ -385,6 +386,20 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
         clearTimeout(timer);
       })();
       return closing;
+    },
+  };
+  return {
+    ...store,
+    sink: {
+      async record(event, options) {
+        try {
+          await store.sink.record(event, options);
+        } catch (error) {
+          // ids and the fixed code only: never the detail, the row or the driver's text
+          context.onWriteRefused?.({ ...idFieldsOf(event), code: error instanceof StoreSinkError ? error.code : 'AUDIT_WRITE_FAILED' });
+          throw error;
+        }
+      },
     },
   };
 }
