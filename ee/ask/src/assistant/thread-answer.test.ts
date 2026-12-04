@@ -339,4 +339,15 @@ describe('the screenings a turn ran', () => {
   it('is not stored for a turn that did not screen', () => {
     expect(written(viewAnswer({ sentences: [{ text: 'Ana is listed.', cites: ['n1'] }] }), false).answer?.screenings).toBeUndefined();
   });
+
+  it('are stored for every form of answer that carries them: Ask\'s own answer, a refusal that came after the screening and a sentence that says nothing could be answered', () => {
+    const notes = [{ screeningId, line }, { screeningId: second, line }];
+    const forms: AssistantTurnAnswer[] = [
+      { status: 'answered', route: 'ask', answer: { refused: { cause: 'no-intent', sentence: 'No.' } }, screenings: notes } as AssistantTurnAnswer,
+      { status: 'answered', route: 'refuse', cause: 'unplaced', sentence: 'No.', screenings: notes } as AssistantTurnAnswer,
+      { status: 'not-answered', route: 'view', sentence: 'No.', screenings: notes } as AssistantTurnAnswer,
+      { status: 'no-description', route: 'view', sentence: 'No.', names: ['a'], screenings: notes } as AssistantTurnAnswer,
+    ];
+    for (const form of forms) expect(storedAnswerOf(form, false)?.answer.screenings, JSON.stringify(form).slice(0, 60)).toEqual([{ screeningId }, { screeningId: second }]);
+  });
 });

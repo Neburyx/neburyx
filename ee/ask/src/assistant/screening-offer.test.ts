@@ -209,4 +209,10 @@ describe('the line the server writes when screening ran in the turn', () => {
     expect(ids[0]).toBe(before);
     expect(ids.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('points to the screening of a turn that screened and then gave no answer, whose reply is the fixed sentence that nothing could be answered', async () => {
+    const { store } = watched();
+    const { outcome } = await turn((model) => model.respondWithTools([view]).respondWithTools([screen]).respond(new AIMessage('I looked.')), { screening: screenings(store) });
+    expect(outcome).toMatchObject({ value: { status: 'not-answered', screenings: [{ line: SCREENING_LINE }] } });
+  });
 });

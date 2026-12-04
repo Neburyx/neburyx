@@ -563,5 +563,5 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
 /** Every screening the turn ran, in the outcomes that answer or wait: the turn points to each, so that an answer never rests on one that cannot be reached. */
 function withScreenings(outcome: LoopOutcome, ids: readonly string[]): LoopOutcome {
   if (ids.length === 0) return outcome;
-  return outcome.kind === 'finished' || outcome.kind === 'waiting' || outcome.kind === 'blocks' || outcome.kind === 'misfit' || outcome.kind === 'limit' ? { ...outcome, screenings: ids } : outcome;
+  return outcome.kind === 'failed' ? outcome : outcome.kind === 'finished' || outcome.kind === 'waiting' || outcome.kind === 'blocks' || outcome.kind === 'misfit' || outcome.kind === 'limit' || outcome.kind === 'no-description' || outcome.kind === 'unsupported' || outcome.kind === 'ended' ? { ...outcome, screenings: ids } : outcome;
 }

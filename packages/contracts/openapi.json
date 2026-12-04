@@ -8058,6 +8058,30 @@
                   "model"
                 ],
                 "additionalProperties": false
+              },
+              "screenings": {
+                "minItems": 1,
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "screeningId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "line": {
+                      "type": "string",
+                      "const": "Screening ran against the operator's lists. The results are in Screening."
+                    }
+                  },
+                  "required": [
+                    "screeningId",
+                    "line"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -8085,6 +8109,30 @@
               "sentence": {
                 "type": "string",
                 "minLength": 1
+              },
+              "screenings": {
+                "minItems": 1,
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "screeningId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "line": {
+                      "type": "string",
+                      "const": "Screening ran against the operator's lists. The results are in Screening."
+                    }
+                  },
+                  "required": [
+                    "screeningId",
+                    "line"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -8190,6 +8238,30 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 400
+                }
+              },
+              "screenings": {
+                "minItems": 1,
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "screeningId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "line": {
+                      "type": "string",
+                      "const": "Screening ran against the operator's lists. The results are in Screening."
+                    }
+                  },
+                  "required": [
+                    "screeningId",
+                    "line"
+                  ],
+                  "additionalProperties": false
                 }
               }
             },

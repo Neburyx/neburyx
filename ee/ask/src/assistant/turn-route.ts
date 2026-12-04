@@ -221,7 +221,7 @@ async function loopAnswer(outcome: LoopOutcome, route: 'ask' | 'view', onWaiting
   const answer = await loopAnswerOf(outcome, route, onWaiting, resumed);
   const notes = 'screenings' in outcome ? screeningNotesOf(outcome.screenings) : {};
   // the turn points to every screening it ran: an answer that cites a read, and a limit, carry them; a confirmation carries them itself
-  return answer !== undefined && 'screenings' in notes && (answer.status === 'limit' || (answer.status === 'answered' && ('blocks' in answer || 'answer' in answer))) ? carryProvenance(answer, { ...answer, ...notes } as AssistantTurnAnswer) : answer;
+  return answer !== undefined && 'screenings' in notes && (answer.status === 'limit' || answer.status === 'not-answered' || answer.status === 'no-description' || (answer.status === 'answered' && ('blocks' in answer || 'answer' in answer || answer.route === 'refuse'))) ? carryProvenance(answer, { ...answer, ...notes } as AssistantTurnAnswer) : answer;
 }
 
 async function loopAnswerOf(outcome: LoopOutcome, route: 'ask' | 'view', onWaiting: (waiting: Extract<LoopOutcome, { kind: 'waiting' }>) => Promise<AssistantTurnAnswer>, resumed = false): Promise<AssistantTurnAnswer | undefined> {

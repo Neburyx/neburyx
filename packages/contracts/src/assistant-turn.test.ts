@@ -601,9 +601,14 @@ describe('the line the server writes for each screening that ran in a turn', () 
     for (const bad of bads) expect(accepts({ ...answer, screenings: bad }), JSON.stringify(bad)).toBe(false);
   });
 
-  it('is refused where it does not belong: on a refusal, a meaning and a failure', () => {
-    expect(accepts({ status: 'answered', route: 'refuse', cause: 'unplaced', sentence: ASSISTANT_REFUSAL_SENTENCES.unplaced, screenings: [note] })).toBe(false);
-    expect(accepts({ status: 'not-answered', route: 'view', sentence: 'x', screenings: [note] })).toBe(false);
+  it('is carried by a refusal and a sentence that nothing could be answered, which a turn that screened can end with', () => {
+    expect(accepts({ status: 'answered', route: 'refuse', cause: 'unplaced', sentence: ASSISTANT_REFUSAL_SENTENCES.unplaced, screenings: [note] })).toBe(true);
+    expect(accepts({ status: 'not-answered', route: 'view', sentence: 'x', screenings: [note] })).toBe(true);
+    expect(accepts({ status: 'no-description', route: 'view', sentence: 'x', names: ['a'], screenings: [note, second] })).toBe(true);
+  });
+
+  it('is refused where it does not belong: on a failure and a cancel', () => {
+    expect(accepts({ status: 'cancelled', screenings: [note] })).toBe(false);
     expect(accepts({ status: 'unavailable', kind: 'timeout', readStarted: true, screenings: [note] })).toBe(false);
   });
 });

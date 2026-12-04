@@ -38,11 +38,11 @@ export type LoopOutcome =
   | { readonly kind: 'waiting'; readonly wait: { readonly request: ToolRequest; readonly answer: Answered }; readonly steps: readonly PlanStep[]; readonly counters: { readonly steps: number; readonly rows: number; readonly calls: number }; readonly reads: readonly AssistantRead[]; readonly fromView: boolean; readonly screenings?: readonly string[] }
   /** The checked answer: the blocks the model gave that the checks kept, in order, with the elements they cite. `askAnswer` is the answer of the last read of one of the folder's questions, which the follow-ups of an answer on the ask route are built from. */
   | { readonly kind: 'blocks'; readonly answer: BlocksAnswer; readonly steps: number; readonly calls: number; readonly reads: readonly AssistantRead[]; readonly stoppedAt?: AssistantLimit; readonly askAnswer?: Answered; readonly screenings?: readonly string[] }
-  | { readonly kind: 'no-description'; readonly sentence: string; readonly names: readonly string[]; readonly calls: number }
-  | { readonly kind: 'unsupported' }
+  | { readonly kind: 'no-description'; readonly sentence: string; readonly names: readonly string[]; readonly calls: number; readonly screenings?: readonly string[] }
+  | { readonly kind: 'unsupported'; readonly screenings?: readonly string[] }
   | { readonly kind: 'failed'; readonly why: AssistantFailureKind }
   /** A step whose value the model wrote is not an element of the type its role needs: the turn ends here with the fixed refusal, and the reads the earlier steps made are the ones it lists. The model is not asked again. */
   | { readonly kind: 'misfit'; readonly refused: Refused; readonly reads: readonly AssistantRead[]; readonly screenings?: readonly string[] }
   | { readonly kind: 'limit'; readonly limit: AssistantLimit; readonly reads: readonly AssistantRead[]; readonly screenings?: readonly string[] }
   /** A tool request that is malformed after its repeat, or names a tool that is no longer available. */
-  | { readonly kind: 'ended'; readonly because: 'malformed' | 'unavailable' };
+  | { readonly kind: 'ended'; readonly because: 'malformed' | 'unavailable'; readonly screenings?: readonly string[] };

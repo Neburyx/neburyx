@@ -239,6 +239,12 @@ function askAnswerStored(ask: Extract<AssistantTurnAnswer, { answer: unknown }>[
 }
 
 export function storedAnswerOf(answer: AssistantTurnAnswer, maskOn: boolean, classify?: ClassifyItem): StoredAnswerResult | undefined {
+  const stored = storedFormOf(answer, maskOn, classify);
+  // every screening the turn ran is kept by its ID, whatever form the answer took
+  return stored !== undefined && 'screenings' in answer && answer.screenings !== undefined ? { ...stored, answer: { ...stored.answer, screenings: answer.screenings.map(({ screeningId }) => ({ screeningId })) } } : stored;
+}
+
+function storedFormOf(answer: AssistantTurnAnswer, maskOn: boolean, classify?: ClassifyItem): StoredAnswerResult | undefined {
   const fixed = (text: string): TextItem => ({ form: 'frozen', text });
   const citedRefs = (keys: readonly string[], refs: ReadonlyMap<string, Cite>): Cite[] => keys.flatMap((key) => (refs.has(key) ? [refs.get(key) as Cite] : []));
   const sentences = (list: readonly Sentence[], refs: ReadonlyMap<string, Cite>) =>
@@ -285,8 +291,7 @@ export function storedAnswerOf(answer: AssistantTurnAnswer, maskOn: boolean, cla
   });
   // how the answer was made, as the server wrote it: counts and type names, no value
   const made = { model: answer.model, coverage: { retrieval: answer.coverage.retrieval, summary: answer.coverage.summary, ...('summaryCited' in answer.coverage && answer.coverage.summaryCited !== undefined ? { summaryCited: answer.coverage.summaryCited } : {}) } };
-  const made2 = withMade(result([...stored, ...fixedBlock], refs), made);
-  return 'screenings' in answer && answer.screenings !== undefined ? { ...made2, answer: { ...made2.answer, screenings: answer.screenings.map(({ screeningId }) => ({ screeningId })) } } : made2;
+  return withMade(result([...stored, ...fixedBlock], refs), made);
 }
 
 /**

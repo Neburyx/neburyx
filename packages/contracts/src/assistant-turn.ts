@@ -313,9 +313,11 @@ export const assistantTurnAnswerSchema = z.union([
       sentence: text,
       /** A refusal of a verdict may carry what the investigation connects, beside its fixed sentence; no other cause carries one. */
       overview: assistantOverviewSchema.optional(),
+      /** The line the server wrote for each screening that ran in the turn before it was refused, with its ID. */
+      screenings: screeningNotesSchema.optional(),
     })
     .refine((answer) => answer.overview === undefined || (answer.cause === 'verdict' && answer.sentence === ASSISTANT_REFUSAL_SENTENCES.verdict), { message: 'only a verdict refusal carries an overview, and its sentence stays the fixed one', path: ['overview'] }),
-  z.strictObject({ status: z.literal('not-answered'), route: z.enum(['ask', 'view']), sentence: text }),
+  z.strictObject({ status: z.literal('not-answered'), route: z.enum(['ask', 'view']), sentence: text, screenings: screeningNotesSchema.optional() }),
   /**
    * A question that asks only what types or links mean, answered by the server from the operator's text: each type the mapping describes with its description as the operator wrote it, and the fixed sentence for the types it does not. No model wrote any of it.
    */
@@ -325,7 +327,7 @@ export const assistantTurnAnswerSchema = z.union([
     noDescription: z.strictObject({ sentence: text, names: z.array(text.max(ASSISTANT_CITATION_TITLE_MAX)).min(1).max(ASSISTANT_MEANING_NAMES_MAX) }).optional(),
   }).refine((answer) => answer.described.length > 0 || answer.noDescription !== undefined, { message: 'a meaning answer says something', path: ['described'] }),
   /** A question about what a type means, when the mapping gives the type no description: the fixed sentence the server wrote from the names of the profile, and the names. No element is cited and no model's word is shown. */
-  z.strictObject({ status: z.literal('no-description'), route: z.enum(['ask', 'view']), sentence: text, names: z.array(text.max(ASSISTANT_CITATION_TITLE_MAX)).min(1).max(40) }),
+  z.strictObject({ status: z.literal('no-description'), route: z.enum(['ask', 'view']), sentence: text, names: z.array(text.max(ASSISTANT_CITATION_TITLE_MAX)).min(1).max(40), screenings: screeningNotesSchema.optional() }),
   /** A failure of the model's service; `readStarted` is false when no read of the source began, and `retryAfterSeconds` is present only when the service said how long to wait. */
   z.strictObject({ status: z.literal('unavailable'), kind: z.enum(ASSISTANT_FAILURE_KINDS), readStarted: z.boolean(), retryAfterSeconds: z.number().int().positive().optional() }),
   z.strictObject({ status: z.literal('too-large'), sentence: text }),
