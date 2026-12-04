@@ -18,6 +18,7 @@ import { canonicalLookup, canonicalOpen } from './reference/resolve.js';
 import { createCoverageService } from './graph/coverage-service.js';
 import { createReadRefsService } from './graph/read-refs-service.js';
 import { createExportService } from './exports/export-service.js';
+import { createWatchlistsCapability } from './watchlists/capability.js';
 import { EMPTY_WATCHLISTS, type WatchlistRegistry } from './watchlists/registry.js';
 import { recordDelivery, replayDelivery } from './audit/delivery.js';
 import { dispositionOf, PERSISTED_PAYLOADS, type PersistedPayload } from './audit/persisted-payloads.js';
@@ -448,6 +449,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       typeDescriptions: (sourceId) => typeDescriptionsOf(mapping.sources.find((source) => source.id === sourceId)),
       sensitiveKeys: (sourceId) => sensitiveKeysOf(mapping.sources.find((source) => source.id === sourceId)),
       sensitivityVersion: (sourceId) => sensitivityVersionOf(mapping.sources.find((source) => source.id === sourceId)),
+      watchlistsFor: ({ signal }) => createWatchlistsCapability(options.watchlists ?? EMPTY_WATCHLISTS, signal),
       screeningRoles: (sourceId) => screeningRolesOf(mapping.sources.find((source) => source.id === sourceId)),
       readElementsFor: (context) => elementReaders.current?.(context),
       readSourceElementsFor: (context) => elementReaders.source?.(context),

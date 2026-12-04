@@ -77,6 +77,6 @@ describe('the entries of an approved list', () => {
       .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !relative(root, file).startsWith('testing'))
       .filter((file) => readFileSync(file, 'utf8').includes('entriesOf'))
       .map((file) => relative(root, file));
-    expect(users).toEqual(['watchlists/registry.ts']);
+    expect(users).toEqual(['watchlists/capability.ts', 'watchlists/registry.ts']);
   });
 });

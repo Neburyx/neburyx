@@ -4,6 +4,7 @@ import type { AiSettings, AiStatusResponse } from './ai.js';
 import type { AskFolder } from './ask-folder.js';
 import type { ReadRefsRequest } from './read-refs.js';
 import type { AiNotesCapability } from './ai-notes.js';
+import type { WatchlistsCapability } from './watchlists.js';
 import type { ChatInvestigation } from './investigations.js';
 import type { CaseSummarizer, SummaryReading } from './summary.js';
 import type { ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
@@ -86,6 +87,8 @@ export interface ExtensionRequest {
    * Keys and kinds only, never a value. Absent, nothing can be screened.
    */
   readonly screeningRoles?: (sourceId: string) => ReadonlyMap<string, ScreeningRoles>;
+  /** The operator's approved lists, for screening; the matching runs in the application and its signal is the request's. Absent, nothing can be screened. */
+  readonly watchlists?: WatchlistsCapability;
 }
 
 /** What the mapping says an entity type carries for screening: the property keys of its names and the property keys of its identifiers, each with its kind. */

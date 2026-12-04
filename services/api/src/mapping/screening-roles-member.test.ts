@@ -9,6 +9,8 @@ import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
+import { parseScreeningList } from '@neburyx-kit/screening';
+import { createWatchlistRegistry, type WatchlistRegistry } from '../watchlists/registry.js';
 import { parseMapping } from './load.js';
 
 const webRoot = makeWebRoot();
@@ -40,5 +42,25 @@ describe('the screening roles member of the extension request', () => {
   it('gives nothing for a source with no block and for a source that is not configured', async () => {
     expect((await memberAnswer('two')).roles).toEqual([]);
     expect((await memberAnswer('missing')).roles).toEqual([]);
+  });
+});
+
+describe('the watchlists member of the extension request', () => {
+  const listOf = parseScreeningList({ listId: 'one-list', version: 'v1', provenance: { source: 'An invented list' }, entries: [{ entryId: 'e1', names: ['Kelvarin Doswick'], identifiers: [] }] });
+  const registry = createWatchlistRegistry(listOf.ok ? [{ list: listOf.value, sha256: 'b'.repeat(64) }] : [], new Date(0));
+
+  async function throughRoute(watchlists: WatchlistRegistry | undefined): Promise<unknown> {
+    const handler = async (request: ExtensionRequest): Promise<unknown> =>
+      request.watchlists === undefined ? { present: false } : { present: true, ids: request.watchlists.lists().map((list) => list.listId), outcome: request.watchlists.screen({ names: ['Kelvarin Doswick'] }) };
+    const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ method: 'GET', url: '/v1/probe', permission: 'principal', responseSchema: z.unknown(), handler }] }] };
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: testSourceGate(mapping, { executor: new TestExecutor(), referenceKeys: TEST_REFERENCE_KEYS }).gate, referenceKeys: TEST_REFERENCE_KEYS, extension, watchlists });
+    const answer = await app.inject({ url: '/v1/probe' });
+    await app.close();
+    return answer.json();
+  }
+
+  it('lists and screens the approved lists of the application, and gives an application with none an empty list', async () => {
+    expect(await throughRoute(registry)).toMatchObject({ present: true, ids: ['one-list'], outcome: { ok: true, value: { matches: [{ listId: 'one-list', entryId: 'e1' }] } } });
+    expect(await throughRoute(undefined)).toMatchObject({ present: true, ids: [], outcome: { ok: true, value: { matches: [] } } });
   });
 });

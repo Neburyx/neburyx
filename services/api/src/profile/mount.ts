@@ -57,6 +57,8 @@ export interface ExtensionMount {
   readonly sensitiveKeys?: ExtensionRequest['sensitiveKeys'];
   readonly sensitivityVersion?: ExtensionRequest['sensitivityVersion'];
   readonly screeningRoles?: ExtensionRequest['screeningRoles'];
+  /** The approved lists for one request, with the request's signal; absent, the extension has none. */
+  readonly watchlistsFor?: (context: { readonly signal: AbortSignal }) => ExtensionRequest['watchlists'];
   /** The signal that is aborted when the client gives up the request. */
   readonly signalOf?: (request: FastifyRequest) => AbortSignal;
   /** Aborts the signal of a request, as a client that gives up does; used when a stream outlives its limit. */
@@ -121,6 +123,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const investigationReadable = mount.investigationReadableFor?.({ principal, traceId: request.id });
             const investigationAnchor = mount.investigationAnchorFor?.({ principal, traceId: request.id });
             const chatInvestigations = mount.chatInvestigationsFor?.({ principal, traceId: request.id });
+            const watchlists = mount.watchlistsFor?.({ signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal });
             const aiNotes = mount.aiNotesFor?.({ principal, traceId: request.id });
             const askPatterns = mount.askPatternsFor?.({ principal, traceId: request.id });
             const askPatternFind = mount.askPatternFindFor?.({ principal, traceId: request.id });
@@ -144,6 +147,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(mount.sensitiveKeys === undefined ? {} : { sensitiveKeys: mount.sensitiveKeys }),
               ...(mount.sensitivityVersion === undefined ? {} : { sensitivityVersion: mount.sensitivityVersion }),
               ...(mount.screeningRoles === undefined ? {} : { screeningRoles: mount.screeningRoles }),
+              ...(watchlists === undefined ? {} : { watchlists }),
               ...(askRunner === undefined ? {} : { askRunner }),
               ...(readElements === undefined ? {} : { readElements }),
               ...(readSourceElements === undefined ? {} : { readSourceElements }),
