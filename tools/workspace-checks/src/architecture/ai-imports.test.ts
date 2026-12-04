@@ -57,6 +57,11 @@ describe('the imports of the AI packages', () => {
     }
   });
 
+  it('lets the Ask package import the shared contracts of the kit (for the projection types) and nothing from the API', () => {
+    expect(checkAiImports([{ path: 'ee/ask/src/assistant/projection/a.ts', text: "import { parseProjection } from '@neburyx-kit/contracts';" }])).toEqual([]);
+    expect(checkAiImports([{ path: 'ee/ask/src/assistant/projection/a.ts', text: "import { x } from '../../../../../services/api/src/mapping/roles.js';" }]).map((violation) => violation.rule)).toEqual(['ai-imports']);
+  });
+
   it('lets the Ask package import the answer check library and refuses it in the other two AI packages', () => {
     const text = "import { judgeSentences } from '@neburyx-kit/grounded-answers';";
     expect(checkAiImports([{ path: 'ee/ask/src/a.ts', text }])).toEqual([]);
