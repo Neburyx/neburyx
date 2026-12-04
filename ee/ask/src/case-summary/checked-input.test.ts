@@ -69,7 +69,7 @@ const built = assembleResults(READS, view, undefined, viewCoverageOf(reading));
 const typeLines = typeLinesOf(offered as never, built.assembled, 'what is a widget', [], []);
 const input = checkedTextOf(built.assembled, undefined, descriptionsOf(typeLines));
 
-/** The checker input as the product built it before the library's result was the input: the elements' keys with the keys of the reads and the meaning lines added, the lines, counts and reads of the assembly as the assembly held them. */
+/** The checker input expected from the typed evidence: the keys, lines, read keys, description keys and listed elements as the assembly holds them, the unknown keys and inexact phrases from the counts and stated remainders, with the view's estimate in the spaced form the checks read. */
 function before(assembled: AssembledText, readKeys: readonly string[]): { readonly keys: string[]; readonly lines: [string, string][]; readonly readKeys: string[]; readonly descriptionKeys: string[]; readonly unknown: string[]; readonly inexact: string[]; readonly readElements: [string, readonly string[]][] } {
   const sorted = <T>(list: Iterable<T>): T[] => [...list].sort();
   const stated = [...(assembled.statedRemainders ?? [])];

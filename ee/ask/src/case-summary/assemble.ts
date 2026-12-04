@@ -137,7 +137,7 @@ export function edgeDetailOf(edge: GraphEdge): EdgeDetail {
     parts.push(`${RELATIONSHIP_COUNT_LABEL}: ${phrase}`);
   }
   if (properties.text !== '') parts.push(properties.text);
-  const count = edge.memberCount === undefined ? undefined : { label: countLabelOf(edge.memberCount), ...(edge.memberCount.quality === 'estimated' || edge.memberCount.quality === 'lowerBound' ? { phrase: countPhrase(edge.memberCount) } : {}) };
+  const count = edge.memberCount === undefined ? undefined : { label: countLabelOf(edge.memberCount), ...(edge.memberCount.value !== undefined && (edge.memberCount.quality === 'estimated' || edge.memberCount.quality === 'lowerBound') ? { phrase: countPhrase(edge.memberCount) } : {}) };
   return { parts, carriesValue: properties.carriesValue, ...(count === undefined ? {} : { count }) };
 }
 
