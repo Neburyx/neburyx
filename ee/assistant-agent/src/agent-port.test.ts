@@ -337,3 +337,22 @@ describe('the port over the library loop', () => {
     expect(run.assembled[0]).toEqual(expect.arrayContaining(['answer', 'read_view', 'read_file', 'task']));
   });
 });
+
+describe('a call the loop refuses before it runs a tool', () => {
+  it('reaches the hook given to the port, once, with the reason and no name for a name that was not offered', async () => {
+    const seen: unknown[] = [];
+    const model = fakeModel().respondWithTools([{ name: 'ghost_tool', args: {} }]).respond(new AIMessage('Done.'));
+    await runAgent({ ...base(controlOf()), model, tools: [reader([]), answerTool([])], onRefused: (refusal) => void seen.push(refusal) });
+    expect(seen).toEqual([{ callId: expect.any(String), reason: 'unknown-tool' }]);
+  });
+
+  it('is not an error for a port given no hook', async () => {
+    const model = fakeModel().respondWithTools([{ name: 'ghost_tool', args: {} }]).respond(new AIMessage('Done.'));
+    await expect(runAgent({ ...base(controlOf()), model, tools: [reader([]), answerTool([])] })).resolves.toMatchObject({ end: expect.any(String) });
+  });
+
+  it('a hook that throws ends the turn with that error', async () => {
+    const model = fakeModel().respondWithTools([{ name: 'ghost_tool', args: {} }]).respond(new AIMessage('Done.'));
+    await expect(runAgent({ ...base(controlOf()), model, tools: [reader([]), answerTool([])], onRefused: () => { throw new Error('writer-down'); } })).rejects.toThrow('writer-down');
+  });
+});

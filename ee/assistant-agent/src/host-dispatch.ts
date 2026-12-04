@@ -119,6 +119,17 @@ export interface LedgerOptions {
   readonly now?: () => number;
 }
 
+/** A call the library's loop refused before it asked the host: the reason, and the name only when it was an offered one. Structurally the library's own report; nothing of the call's text or arguments is in it. */
+export interface RefusedCall {
+  readonly reason: 'unknown-tool' | 'invalid-arguments' | 'reserved-for-answer' | 'tool-limit' | 'turn-stopped';
+  readonly name?: string;
+}
+
+/** The ceiling a refusal of the library's tool-call limit names: a label of the host's own, never taken from the call. */
+const TOOL_LIMIT_CEILING = 'tool-calls';
+/** The ceiling a read refused because the calls were kept for the answer names: the call limit. */
+const CALL_LIMIT_CEILING = 'calls';
+
 export type ProductStepKind = Exclude<AssistantStepAuditDetail['kind'], 'read' | 'analysis' | 'screening'>;
 
 /** What a product tool's step came to, as the product's own code knows it. */
@@ -213,6 +224,23 @@ export function createStepLedger(options: LedgerOptions) {
     },
     async refuseUnofferedProductStep(): Promise<void> {
       await write(refusedDetail(newId(), 'unknown', undefined, 'none', 'not-offered'));
+    },
+    /**
+     * Writes the one event of a call the loop refused before dispatch: an unknown tool is `not-offered` (no name, no kind), bad arguments are `invalid-arguments` naming the field `arguments` only, a read kept back for the answer or over the
+     * tool-call limit is `over-ceiling` naming the ceiling, a call after the turn stopped is `refused`. The final tool is not a step, so a refusal of it writes nothing. A refused call is never counted as a step. A writer that refuses
+     * rejects with `AUDIT_UNAVAILABLE`, and the loop ends the turn on it.
+     */
+    async recordRefusal(refusal: RefusedCall, where: { readonly finalTool: string; readonly kindOf: (name: string) => AssistantStepAuditDetail['kind'] }): Promise<void> {
+      if (refusal.reason === 'unknown-tool' || refusal.name === undefined) {
+        await write(refusedDetail(newId(), 'unknown', undefined, 'none', 'not-offered'));
+        return;
+      }
+      if (refusal.name === where.finalTool) return;
+      const kind = where.kindOf(refusal.name);
+      const id = dispatchIdOf(refusal.name);
+      if (refusal.reason === 'invalid-arguments') await write(refusedDetail(newId(), refusal.name, kind, id, 'invalid-arguments', { fields: ['arguments'] }));
+      else if (refusal.reason === 'turn-stopped') await write(refusedDetail(newId(), refusal.name, kind, id, 'refused'));
+      else await write(refusedDetail(newId(), refusal.name, kind, id, 'over-ceiling', { ceiling: refusal.reason === 'tool-limit' ? TOOL_LIMIT_CEILING : CALL_LIMIT_CEILING }));
     },
   };
 }
@@ -401,6 +429,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
 
   return {
     ledger,
+    /** The hook for the library's loop: the kind of a refused call is that of the tool the host dispatch holds for the offered name. */
+    onRefused: (refusal: RefusedCall, finalTool: string): Promise<void> => ledger.recordRefusal(refusal, { finalTool, kindOf: (name) => ownerOf(name)?.tool.kind }),
     offers: (): readonly ToolOffer[] => tools.offers(),
     entries: () => tools.entries(),
     readTool: (spec: ReadToolSpec): ToolImplementation | undefined => readDispatch.tool(spec),

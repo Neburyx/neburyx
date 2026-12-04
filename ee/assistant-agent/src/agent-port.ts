@@ -25,6 +25,8 @@ export interface AgentRunOptions {
   readonly signal: AbortSignal;
   readonly beforeCall?: LibraryRunOptions['beforeCall'];
   readonly onTrim?: LibraryRunOptions['onTrim'];
+  /** Called and awaited for each call the loop refuses before it asks a tool to run; one that throws ends the turn and is thrown to the caller. */
+  readonly onRefused?: LibraryRunOptions['onRefused'];
 }
 
 /**
@@ -61,5 +63,6 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
     signal: options.signal,
     ...(options.beforeCall === undefined ? {} : { beforeCall: options.beforeCall }),
     ...(options.onTrim === undefined ? {} : { onTrim: options.onTrim }),
+    ...(options.onRefused === undefined ? {} : { onRefused: options.onRefused }),
   });
 }
