@@ -31,8 +31,10 @@ export interface ReadSession {
 const WRITING = /\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|FOREACH|LOAD|GRANT|REVOKE|DENY)\b/i;
 
 /** Refuses a statement that could write or change the database; the measurement of an existing database profiles reads only. */
+export class WritingStatementRefused extends Error {}
+
 export function readOnlyStatement(statement: string): string {
-  if (WRITING.test(statement)) throw new Error('the measurement of an existing database sends reads only');
+  if (WRITING.test(statement)) throw new WritingStatementRefused('the measurement of an existing database sends reads only');
   return statement;
 }
 
@@ -70,11 +72,13 @@ export async function measureExisting(deps: { readonly gate: Gate; readonly sour
       }
       const timed = await timeReads(run, 'page', Math.min(SAMPLES_PER_POSITION, 5));
       const rendered = renderTemplate(template, template.paramsSchema.parse(params) as Record<string, unknown>, allowlist, PAGE, 0);
-      const profiled = timed.timedOut ? 0 : await session.profile(`PROFILE ${rendered.cypher}`, rendered.parameters).catch(() => undefined);
-      // a profile that ended in the transaction timeout (or any failure) leaves the db hits unrecorded, as 0, and says so in the log
-      const dbHits = profiled ?? 0;
+      // a profile that ends in the transaction timeout or a source failure leaves its db hits out of the cell; the guard's refusal of a statement that could write stops the run
+      const profiled = timed.timedOut ? 0 : await session.profile(`PROFILE ${rendered.cypher}`, rendered.parameters).catch((error: unknown) => {
+        if (error instanceof WritingStatementRefused) throw error;
+        return undefined;
+      });
       if (profiled === undefined) log(`${size} ${nameOf(rank)}: the profile did not finish; db hits not recorded`);
-      const cell: RefinedCell = { size, name: nameOf(rank), kind: 'page', time: summarize(timed.times), dbHits, result: timed.result, ...(timed.timedOut ? { timedOutAtMs: DEFAULT_BUDGETS.timeoutMs } : {}) };
+      const cell: RefinedCell = { size, name: nameOf(rank), kind: 'page', time: summarize(timed.times), dbHits: profiled ?? 0, result: timed.result, ...(profiled === undefined ? { profileUnfinished: true as const } : {}), ...(timed.timedOut ? { timedOutAtMs: DEFAULT_BUDGETS.timeoutMs } : {}) };
       cells.push(cell);
       log(`${size} ${cell.name}: ${timed.timedOut ? 'timed out' : `p95 ${cell.time.p95.toFixed(0)} ms`}`);
     }

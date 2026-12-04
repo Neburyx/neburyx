@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AppError } from '../../errors.js';
 import type { Gate, GateRequest } from '../../gate/types.js';
 import { baseSource, firstSource, load } from '../mapping.js';
-import { checkedSession, measureExisting, readOnlyStatement, type ExistingPlan, type ReadSession } from './existing-database.js';
+import { checkedSession, measureExisting, readOnlyStatement, WritingStatementRefused, type ExistingPlan, type ReadSession } from './existing-database.js';
 import { ENTITIES, RELATIONSHIPS } from './fixture.js';
 
 const source = firstSource(load(baseSource({ id: 'graph', uri: 'bolt://localhost:7687', database: 'x', auth: { kind: 'basic', username_env: 'U', password_env: 'P' }, entities: ENTITIES, relationships: RELATIONSHIPS })));
@@ -47,8 +47,14 @@ describe('the measurement of an existing database', () => {
     const lines: string[] = [];
     const cells = await measureExisting({ gate: rig.gate, source, session: { profile: async () => { throw new Error('transaction timed out'); } } }, plan, (line) => lines.push(line));
     expect(cells).toHaveLength(3);
-    expect(cells.every((cell) => cell.dbHits === 0 && cell.timedOutAtMs === undefined)).toBe(true);
+    expect(cells.every((cell) => cell.dbHits === 0 && cell.timedOutAtMs === undefined && cell.profileUnfinished === true)).toBe(true);
     expect(lines.filter((line) => line.includes('the profile did not finish'))).toHaveLength(3);
+  });
+
+  it('stops the run when the guard refuses a statement, and does not take it for a profile that did not finish', async () => {
+    const rig = scripted(false);
+    const writing: ReadSession = { profile: async () => { throw new WritingStatementRefused('x'); } };
+    await expect(measureExisting({ gate: rig.gate, source, session: writing }, plan)).rejects.toBeInstanceOf(WritingStatementRefused);
   });
 
   it.each(['CREATE INDEX i FOR (n:X) ON (n.p)', 'MATCH (n) SET n.p = 1', 'MATCH (n) DETACH DELETE n', 'DROP DATABASE x', 'MERGE (n:X)', 'LOAD CSV FROM "f" AS r RETURN r', 'GRANT READ ON GRAPH * TO r'])('refuses to send %s', async (statement) => {

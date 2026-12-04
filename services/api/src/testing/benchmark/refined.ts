@@ -26,6 +26,8 @@ export interface RefinedCell {
   readonly result: number;
   /** Set when the read ended in the source's transaction timeout: the budget it ran under. The cell then holds no result, and `time` is how long the failed reads took. */
   readonly timedOutAtMs?: number;
+  /** The profile that counts the db hits did not finish, so `dbHits` is 0 and was not measured. */
+  readonly profileUnfinished?: true;
   /** Set on the cells that read with an index on the ranked property: whether the plan of the statement uses it. */
   readonly usesIndex?: boolean;
 }
