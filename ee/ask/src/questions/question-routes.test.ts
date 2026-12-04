@@ -35,7 +35,7 @@ interface Rig {
   readonly classified: unknown[];
   readonly signals: AbortSignal[];
   readonly logs: { fields: unknown; message: string }[];
-  /** The events the application's own queue was told it lost, by the refusal recorder. */
+  /** The refusal rows the durable writer refused. */
   readonly lost: AuditEvent[];
   readonly durable: AuditSink;
   /** What the durable writer does now; a test moves it between calls. */
@@ -60,11 +60,14 @@ async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: u
     },
   };
   const lost: AuditEvent[] = [];
-  const queue: AuditSink = { record: async (event) => (options.sink === 'fails' ? Promise.reject(new Error('down')) : void events.push(event)), failed: (event) => void lost.push(event) };
+  const queue: AuditSink = { record: async (event) => (options.sink === 'fails' ? Promise.reject(new Error('down')) : void events.push(event)) };
   const control: Rig['control'] = { durable: options.durable, hold: options.hold };
   const durable: AuditSink = {
     record: async (event) => {
-      if (options.sink === 'fails' || control.durable === 'fails') throw new Error('down');
+      if (options.sink === 'fails' || control.durable === 'fails') {
+        if (event.detail === undefined) lost.push(event);
+        throw new Error('down');
+      }
       if (control.hold !== undefined) await control.hold;
       events.push(event);
     },
@@ -72,7 +75,7 @@ async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: u
   const logger = { warn: (fields: unknown, message: string) => void logs.push({ fields, message }), info: (fields: unknown, message: string) => void logs.push({ fields, message }) };
   const routeOptions: QuestionRouteOptions = {
     durable: () => (control.durable === 'none' ? undefined : durable),
-    refusals: createRefusalRecorder({ durable: () => (control.durable === 'none' ? undefined : durable), counter: () => queue, logger: () => logger }),
+    refusals: createRefusalRecorder({ durable: () => (control.durable === 'none' ? undefined : durable), logger: () => logger }),
     folder: () => folder,
     runs: () => runStore,
     logger: () => ({ warn: (fields, message) => void logs.push({ fields, message }), info: (fields, message) => void logs.push({ fields, message }) }),
@@ -907,12 +910,12 @@ describe('the refusals that are bookkeeping and the answers that are not', () =>
     expect([...bookkeepingCauses()].sort()).toEqual(['bad-reply', 'extra-inputs', 'invalid-inputs', 'missing-inputs', 'model-declined', 'model-failed', 'no-ask-for-source', 'no-intent', 'unavailable', 'unknown-intent']);
   });
 
-  const lostOnce = (rigged: Rig): void => {
-    expect(rigged.lost).toEqual([{ actorId: 'p-1', actorRole: 'investigator', action: 'ask.question', result: 'refused', sourceId: SOURCE, traceId: 'tr-1' }]);
+  const lostOnce = (rigged: Rig, attempted = true): void => {
+    expect(rigged.lost).toEqual(attempted ? [{ actorId: 'p-1', actorRole: 'investigator', action: 'ask.question', result: 'refused', sourceId: SOURCE, traceId: 'tr-1' }] : []);
     expect(rigged.logs.filter((line) => (line.fields as { event?: string }).event === 'ai.audit_refused')).toHaveLength(1);
   };
 
-  it.each(['no-intent', 'unknown-intent', 'bad-reply', 'model-declined', 'model-failed', 'invalid-inputs'] as const)('gives the %s refusal of the classifier with only its cause and its sentence when its event cannot be stored, and counts and logs the loss once', async (cause) => {
+  it.each(['no-intent', 'unknown-intent', 'bad-reply', 'model-declined', 'model-failed', 'invalid-inputs'] as const)('gives the %s refusal of the classifier with only its cause and its sentence when its event cannot be stored, and attempts one refusal row and logs the loss once', async (cause) => {
     const rigged = await rig({ durable: 'fails', classify: async () => ({ ok: false, cause }) });
     const answer = await rigged.route.handler(rigged.request(ASK));
     expect(answer).toStrictEqual({ refused: { cause, sentence: sentenceOf(cause) } });
@@ -941,7 +944,7 @@ describe('the refusals that are bookkeeping and the answers that are not', () =>
   it('gives the bookkeeping refusal with the same fields when no durable writer is attached', async () => {
     const rigged = await rig({ durable: 'none', classify: async () => ({ ok: false, cause: 'no-intent' }) });
     expect(await rigged.route.handler(rigged.request(ASK))).toStrictEqual({ refused: { cause: 'no-intent', sentence: sentenceOf('no-intent') } });
-    lostOnce(rigged);
+    lostOnce(rigged, false);
   });
 
   it('keeps every field of the refusal while its event is stored', async () => {

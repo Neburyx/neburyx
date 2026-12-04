@@ -2,7 +2,7 @@ import { type AuditEvent, type AuditSink, type ExtensionLogger, type ExtensionRe
 import { libraryAuditUnavailableOf, productUsageOf, type TokenUsage } from '@neburyx/ee-ai-runtime';
 
 export const AUDIT_REFUSED_EVENT = 'ai.audit_refused';
-const AUDIT_REFUSED_MESSAGE = 'a model call was refused because its record could not be stored, and the refusal itself could not be stored';
+const AUDIT_REFUSED_MESSAGE = 'an answer was refused because its record could not be stored, and the refusal itself could not be stored';
 
 /** What the error of a refused call says of the call: the ID of its event and the token counts, never text. Both are absent for a call refused before the provider was reached. */
 export interface RefusalFacts {
@@ -32,14 +32,12 @@ interface RefusalInput {
 }
 
 export interface RefusalRecorder {
-  /** One attempt to store the refusal row on the durable writer; when it cannot be stored, one log line and one count through the application's own `failed`. Never throws. */
+  /** One attempt to store the refusal row on the durable writer; the store's own refused count counts a row it refuses, and when the row cannot be stored there is one log line. Never throws. */
   record(input: RefusalInput): Promise<void>;
 }
 
 export interface RefusalSinks {
   readonly durable: () => AuditSink | undefined;
-  /** The application's own sink, whose `failed` counts and logs an event by its ids. */
-  readonly counter: () => AuditSink | undefined;
   readonly logger: () => ExtensionLogger | undefined;
 }
 
@@ -52,12 +50,7 @@ export function createRefusalRecorder(sinks: RefusalSinks): RefusalRecorder {
         await durable.record(input.closing);
         return;
       } catch {
-        // the store stays down: the refusal is counted and logged, once
-      }
-      try {
-        sinks.counter()?.failed?.(input.closing);
-      } catch {
-        // a counter that fails changes nothing
+        // the store stays down: the refusal is logged, once; the writer's own refused count and write_refused line cover the row
       }
       try {
         const { usage } = input.facts;

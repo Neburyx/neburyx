@@ -33,15 +33,13 @@ const down = (): AuditSink => ({ record: () => Promise.reject(new Error('the sto
 
 function kept() {
   const rows: AuditEvent[] = [];
-  const counted: AuditEvent[] = [];
   const lines: Line[] = [];
   const writer = (fails: boolean): { sink: AuditSink; attempts: AuditEvent[] } => {
     const attempts: AuditEvent[] = [];
     return { attempts, sink: { record: (event) => (attempts.push(event), fails ? Promise.reject(new Error('down')) : (rows.push(event), Promise.resolve())) } };
   };
-  const counter: AuditSink = { record: () => Promise.resolve(), failed: (event) => void counted.push(event) };
   const logger = { warn: (fields: Readonly<Record<string, unknown>>, message: string) => void lines.push({ fields: { ...fields }, message }) };
-  return { rows, counted, lines, writer, counter, logger };
+  return { rows, lines, writer, logger };
 }
 
 const REQUEST = { principalId: '01939999-0000-7000-8000-0000000000aa', principalRole: 'investigator', traceId: 'tr-1' } as unknown as ExtensionRequest;
@@ -68,43 +66,39 @@ describe('the refusal row and its fallback', () => {
     expect(closing).toEqual({ actorId: REQUEST.principalId, actorRole: 'investigator', action: 'ask.question', result: 'refused', sourceId: 'demo', traceId: 'tr-1' });
   });
 
-  it('stores one row and writes no line and no count when the store takes it', async () => {
+  it('stores one row and writes no line when the store takes it', async () => {
     const k = kept();
     const w = k.writer(false);
-    await createRefusalRecorder({ durable: () => w.sink, counter: () => k.counter, logger: () => k.logger }).record({ facts: { eventId: EVENT_ID }, closing });
+    await createRefusalRecorder({ durable: () => w.sink, logger: () => k.logger }).record({ facts: { eventId: EVENT_ID }, closing });
     expect(w.attempts).toEqual([closing]);
-    expect(k.counted).toEqual([]);
     expect(k.lines).toEqual([]);
   });
 
-  it('makes one attempt, counts once and writes one line with the event id, the code and the counts when the store stays down', async () => {
+  it('makes one attempt and writes one line with the event id, the code and the counts when the store stays down', async () => {
     const k = kept();
     const w = k.writer(true);
-    await createRefusalRecorder({ durable: () => w.sink, counter: () => k.counter, logger: () => k.logger }).record({ facts: refusalFactsOf(new LibraryAuditUnavailableError({ eventId: EVENT_ID, usage: KNOWN })), closing, ids: { route: 'view', turnId: TURN } });
+    await createRefusalRecorder({ durable: () => w.sink, logger: () => k.logger }).record({ facts: refusalFactsOf(new LibraryAuditUnavailableError({ eventId: EVENT_ID, usage: KNOWN })), closing, ids: { route: 'view', turnId: TURN } });
     expect(w.attempts).toHaveLength(1);
-    expect(k.counted).toEqual([closing]);
     expect(k.lines).toHaveLength(1);
     expect(k.lines[0]?.fields).toEqual({ event: AUDIT_REFUSED_EVENT, code: 'AUDIT_UNAVAILABLE', action: 'ask.question', eventId: EVENT_ID, tokensIn: 11, tokensOut: 7, route: 'view', turnId: TURN });
   });
 
-  it('writes no count for an unknown count and counts without a writer attached', async () => {
+  it('writes one line without counts for an unknown count and without a writer attached', async () => {
     const k = kept();
-    await createRefusalRecorder({ durable: () => undefined, counter: () => k.counter, logger: () => k.logger }).record({ facts: { usage: { kind: 'unknown' } }, closing });
-    expect(k.counted).toHaveLength(1);
+    await createRefusalRecorder({ durable: () => undefined, logger: () => k.logger }).record({ facts: { usage: { kind: 'unknown' } }, closing });
     expect(k.lines[0]?.fields).toEqual({ event: AUDIT_REFUSED_EVENT, code: 'AUDIT_UNAVAILABLE', action: 'ask.question' });
   });
 
-  it('never throws when the counter or the logger fails', async () => {
+  it('never throws when the logger fails', async () => {
     const throwing = { warn: () => { throw new Error('log'); } };
-    const counter: AuditSink = { record: () => Promise.resolve(), failed: () => { throw new Error('count'); } };
-    await expect(createRefusalRecorder({ durable: down, counter: () => counter, logger: () => throwing }).record({ facts: {}, closing })).resolves.toBeUndefined();
+    await expect(createRefusalRecorder({ durable: down, logger: () => throwing }).record({ facts: {}, closing })).resolves.toBeUndefined();
   });
 });
 
 async function askRoute(k: ReturnType<typeof kept>, writerDown: boolean, classify: () => Promise<never>) {
   const folder: AskFolder | undefined = await loadAskFolder({ folder: makeAskFolder(['demo']), sourceIds: ['demo'] }).then((loaded) => (loaded.ok ? loaded.folder : undefined));
   const w = k.writer(writerDown);
-  const route = createAskQuestionRoute({ folder: () => folder, runs: () => undefined, logger: () => k.logger, durable: () => w.sink, refusals: createRefusalRecorder({ durable: () => w.sink, counter: () => k.counter, logger: () => k.logger }) });
+  const route = createAskQuestionRoute({ folder: () => folder, runs: () => undefined, logger: () => k.logger, durable: () => w.sink, refusals: createRefusalRecorder({ durable: () => w.sink, logger: () => k.logger }) });
   const request = {
     ...REQUEST,
     previewOn: true,
@@ -126,19 +120,17 @@ describe('an Ask question refused for its model-call record', () => {
     const { route, request, w } = await askRoute(k, false, () => Promise.reject(new LibraryAuditUnavailableError({ eventId: EVENT_ID, usage: KNOWN })));
     await expect(route.handler(request)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(w.attempts.map((event) => [event.action, event.result, event.detail])).toEqual([['ask.question', 'refused', undefined]]);
-    expect(k.counted).toEqual([]);
   });
 
-  it('counts and logs once, without the question, when the writer stays down', async () => {
+  it('logs once, without the question, when the writer stays down', async () => {
     const k = kept();
     const { route, request, w } = await askRoute(k, true, () => Promise.reject(new LibraryAuditUnavailableError({ eventId: EVENT_ID, usage: KNOWN })));
     const error: unknown = await route.handler(request).then(() => undefined, (thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(ExtensionRefusal);
     expect(w.attempts).toHaveLength(1);
-    expect(k.counted).toHaveLength(1);
     expect(k.lines).toHaveLength(1);
     expect(k.lines[0]?.fields).toMatchObject({ code: 'AUDIT_UNAVAILABLE', eventId: EVENT_ID });
-    expect(JSON.stringify([k.lines, k.counted, error instanceof Error ? error.message : error])).not.toContain(MARKER);
+    expect(JSON.stringify([k.lines, error instanceof Error ? error.message : error])).not.toContain(MARKER);
   });
 
   it('counts nothing of tokens for a call refused before the provider', async () => {
@@ -169,7 +161,7 @@ async function summaryRoute(k: ReturnType<typeof kept>, writerDown: boolean, usa
     readElements: async () => ({ nodes: [node], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }),
     body,
   } as unknown as ExtensionRequest;
-  const route = createSummaryRoute({ refusals: createRefusalRecorder({ durable: () => w.sink, counter: () => k.counter, logger: () => k.logger }) });
+  const route = createSummaryRoute({ refusals: createRefusalRecorder({ durable: () => w.sink, logger: () => k.logger }) });
   return { route, request, store, w };
 }
 
@@ -188,11 +180,10 @@ describe('a case summary refused for its model-call record', () => {
     const { route, request, store, w } = await summaryRoute(k, true, 'known');
     await expect(route.handler(request)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(w.attempts).toHaveLength(1);
-    expect(k.counted).toHaveLength(1);
     expect(k.lines).toHaveLength(1);
     expect(k.lines[0]?.fields).toMatchObject({ tokensIn: 11, tokensOut: 7 });
     expect(store.runs[0]?.callEnds[0]).toMatchObject({ tokensIn: 11, tokensOut: 7 });
-    expect(JSON.stringify([k.lines, k.counted, store.runs])).not.toContain(MARKER);
+    expect(JSON.stringify([k.lines, store.runs])).not.toContain(MARKER);
   });
 
   it('keeps an unknown count unknown in the call row and the line', async () => {
@@ -212,13 +203,12 @@ describe('an assistant turn refused for its model-call record', () => {
     const logs: Line[] = [];
     const runStore = createMemoryAssistantRunStore();
     const w = k.writer(true);
-    const r = await rig({ sink: 'fails', reply: ok(`${MARKER}\n{"route":"view"}`), runStore, logs, threadStore: createMemoryAssistantThreadStore(), refusals: createRefusalRecorder({ durable: () => w.sink, counter: () => k.counter, logger: () => ({ warn: (fields, message) => void logs.push({ fields: { ...fields }, message }) }) }) });
+    const r = await rig({ sink: 'fails', reply: ok(`${MARKER}\n{"route":"view"}`), runStore, logs, threadStore: createMemoryAssistantThreadStore(), refusals: createRefusalRecorder({ durable: () => w.sink, logger: () => ({ warn: (fields, message) => void logs.push({ fields: { ...fields }, message }) }) }) });
     const error: unknown = await r.route.handler(r.request({ ...VIEW_BODY, turnId: TURN })).then(() => undefined, (thrown: unknown) => thrown);
     expect(error).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(w.attempts).toHaveLength(1);
     expect(w.attempts[0]).toMatchObject({ action: 'assistant.turn.closed', result: 'refused' });
     expect(w.attempts[0]?.detail).toBeUndefined();
-    expect(k.counted).toHaveLength(1);
     expect(lines(logs)).toHaveLength(1);
     expect(lines(logs)[0]?.fields).toMatchObject({ event: AUDIT_REFUSED_EVENT, code: 'AUDIT_UNAVAILABLE', action: 'assistant.turn.closed' });
     expect(lines(logs)[0]?.fields).toHaveProperty('tokensIn', 20);
@@ -230,10 +220,9 @@ describe('an assistant turn refused for its model-call record', () => {
     const k = kept();
     const logs: Line[] = [];
     const w = k.writer(false);
-    const r = await rig({ sink: 'fails', reply: ok(`${MARKER}\n{"route":"view"}`), logs, refusals: createRefusalRecorder({ durable: () => w.sink, counter: () => k.counter, logger: () => k.logger }) });
+    const r = await rig({ sink: 'fails', reply: ok(`${MARKER}\n{"route":"view"}`), logs, refusals: createRefusalRecorder({ durable: () => w.sink, logger: () => k.logger }) });
     await expect(r.route.handler(r.request(VIEW_BODY))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(w.attempts).toHaveLength(1);
     expect(lines(logs)).toEqual([]);
-    expect(k.counted).toEqual([]);
   });
 });

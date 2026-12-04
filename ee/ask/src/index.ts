@@ -106,11 +106,11 @@ export interface EnterpriseExtension extends ProfileExtension {
   /** Whether a summary can be drafted now: Ask is configured and the settings, with a size guard, are in. */
   readonly summaryAvailability: () => SummaryAvailability;
   readonly configuration: () => AskConfiguration | undefined;
-  /** The classifier of Ask, once the model is configured, the audit sink is attached and the folder is loaded; undefined before. */
+  /** The classifier of Ask, once the model is configured and the folder is loaded; undefined before. A call is refused at call time when no durable writer is attached. */
   readonly askClassifier: () => AskClassifier | undefined;
-  /** The audit sink the application attached, or undefined before it was; the audited model call records through it. */
+  /** The queued audit sink the application attached, or undefined before it was; the audited model call records on the durable writer, not on it. */
   readonly auditSink: () => AuditSink | undefined;
-  /** The model behind the audit: undefined until both the configuration and the attached audit sink exist, so no route reaches the provider without the audit. */
+  /** The model behind the audit: defined once the configuration exists; a call is refused at call time when no durable writer is attached, so no route reaches the provider without the audit. */
   readonly model: () => AuditedModelCall | undefined;
 }
 
@@ -156,7 +156,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     ready: () => durableAudit !== undefined,
   };
   let logger: ExtensionLogger | undefined;
-  const refusals = createRefusalRecorder({ durable: () => durableAudit, counter: auditOf, logger: () => logger });
+  const refusals = createRefusalRecorder({ durable: () => durableAudit, logger: () => logger });
   let folder: AskFolder | undefined;
   /** The instructions of a summary for a source: the prompt and the typology of the operator's file or else of the source's own Ask folder. */
   let instructions: ((sourceId: string) => SummaryInstructions) | undefined;

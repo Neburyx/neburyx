@@ -10,7 +10,7 @@ import { loadAskFolder } from '../folder/load.js';
 import { buildAssistantInstructions } from '../assistant/instructions.js';
 import { ROUTER_PROMPT_ID, ROUTER_PROMPT_VERSION, createAssistantRouter } from '../assistant/router.js';
 import { createAssistantTurnRoute } from '../assistant/turn-route.js';
-import type { RefusalRecorder } from '../audit-refusal.js';
+import { createRefusalRecorder, type RefusalRecorder } from '../audit-refusal.js';
 import { AGENT_PROMPT_ID, AGENT_PROMPT_VERSION, createAgentTurn } from '../assistant/agent-turn.js';
 import { auditChatModel, libraryHookOf, type AgentChatModel, type AgentRun } from '@neburyx/ee-assistant-agent';
 import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
@@ -69,6 +69,14 @@ export const VIEW_KEYS = [JSON.stringify(['node', SOURCE, V.anchor, 'A-1']), JSO
 export const BODY = { sourceId: SOURCE, investigationId: 'inv-1', message: MESSAGE, viewElementKeys: ['n1', 'n2'] };
 export const VIEW_BODY = { ...BODY, viewElementKeys: VIEW_KEYS };
 export const sign = (text: string): string => createHmac('sha256', 'a-test-key').update(text).digest('hex');
+/** A refusal recorder whose writer is down, with its log lines and the refusal rows it attempted: a turn that is refused must leave one line and one row attempt, however many of its events were lost. */
+export const downRecorder = () => {
+  const lines: Record<string, unknown>[] = [];
+  const attempts: string[] = [];
+  const down: AuditSink = { record: (event) => (attempts.push(event.action), Promise.reject(new Error('down'))) };
+  const refusals = createRefusalRecorder({ durable: () => down, logger: () => ({ warn: (fields) => void lines.push(fields) }) });
+  return { refusals, lines, attempts };
+};
 export const ok = (text: string): FixtureReply => ({ kind: 'ok', text, usage: { kind: 'known', inputTokens: 20, outputTokens: 10 } });
 export const routeAsk = (intent: string, entities: Record<string, string>): FixtureReply => ok(JSON.stringify({ route: 'ask', intent, entities }));
 

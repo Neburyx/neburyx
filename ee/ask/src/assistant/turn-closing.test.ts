@@ -99,7 +99,7 @@ describe('the closing event of an assistant turn, stored before the answer is re
   it('stores the closing event of a turn whose model call was refused, and then its refusal row, as two durable rows', async () => {
     const rows: AuditEvent[] = [];
     const writer: AuditSink = { record: (event) => (rows.push(event), Promise.resolve()) };
-    const r = await rig({ reply: ok('{"route":"view"}'), sinkFailsAfter: 0, refusals: createRefusalRecorder({ durable: () => writer, counter: () => undefined, logger: () => undefined }) });
+    const r = await rig({ reply: ok('{"route":"view"}'), sinkFailsAfter: 0, refusals: createRefusalRecorder({ durable: () => writer, logger: () => undefined }) });
     expect(await failure(r.route.handler(r.request()))).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(closedEvents(r).map((event) => [event.result, event.detail !== undefined])).toEqual([['failed', true]]);
     expect(rows.map((event) => [event.action, event.result, event.detail !== undefined])).toEqual([[TURN_CLOSED_ACTION, 'refused', false]]);

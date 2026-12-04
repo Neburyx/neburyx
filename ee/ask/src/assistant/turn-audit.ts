@@ -42,6 +42,8 @@ interface TurnNotes {
   checkRefusedNoted?: boolean;
   /** What the first refused model call of the turn says of itself: its event's ID and its counts. */
   refusedCall?: RefusalFacts;
+  /** The action of the first event of the turn that could not be stored while the turn went on; the turn records its refusal once, when it ends. */
+  eventLost?: string;
   run?: TurnRun;
   thread?: TurnThread;
   questionHash?: string;
@@ -86,6 +88,14 @@ const note = (change: (notes: TurnNotes) => void): void => {
   const notes = scope.getStore();
   if (notes !== undefined) change(notes);
 };
+
+/** Notes that an event of the running turn could not be stored; false outside a turn, where the caller records the refusal itself. */
+export function noteEventLost(action: string): boolean {
+  const notes = scope.getStore();
+  if (notes === undefined) return false;
+  notes.eventLost ??= action;
+  return true;
+}
 
 /** What the answer of the turn's route tells the closing event beyond what the turn's answer carries: lane code that answers a turn calls this. `answered` is true for an answer of which the checks kept at least one sentence. */
 export interface TurnNote {
@@ -457,8 +467,8 @@ function storeThread(request: ExtensionRequest, notes: TurnNotes, ending: Ending
   });
 }
 
-/** Whether the closing event of the turn is stored on the durable writer; the turn's thread text and the reply texts of its record are written only when it is. `counted` is false when the turn's refusal row counts the loss itself. */
-async function close(request: ExtensionRequest, options: TurnAuditOptions, notes: TurnNotes, outcome: { readonly answer: AssistantTurnAnswer } | { readonly error: unknown }, counted: boolean): Promise<boolean> {
+/** Whether the closing event of the turn is stored on the durable writer; the turn's thread text and the reply texts of its record are written only when it is. */
+async function close(request: ExtensionRequest, options: TurnAuditOptions, notes: TurnNotes, outcome: { readonly answer: AssistantTurnAnswer } | { readonly error: unknown }): Promise<boolean> {
   const { started } = notes;
   if (started === undefined) return true;
   const logger = options.logger();
@@ -492,12 +502,22 @@ async function close(request: ExtensionRequest, options: TurnAuditOptions, notes
     await writer.record(event);
   } catch {
     notes.run?.settle(false);
-    if (counted) await options.refusals?.record({ facts: {}, closing: refusalRowOf(request, TURN_CLOSED_ACTION, started) });
+    notes.eventLost ??= TURN_CLOSED_ACTION;
     return false;
   }
   notes.run?.settle(true);
   if (ending !== undefined) storeThread(request, notes, ending, outcome);
   return true;
+}
+
+/** The one refusal row of a turn: attempted once, whatever the number of events of the turn that could not be stored; a refused model call counts only when the turn ended in an error. */
+async function refuse(request: ExtensionRequest, options: TurnAuditOptions, notes: TurnNotes, errored: boolean): Promise<void> {
+  const { started } = notes;
+  if (started === undefined) return;
+  const callRefused = errored && notes.refusedCall !== undefined;
+  if (notes.eventLost === undefined && !callRefused) return;
+  const action = notes.eventLost ?? TURN_CLOSED_ACTION;
+  await options.refusals?.record({ facts: notes.refusedCall ?? {}, closing: refusalRowOf(request, action, started), ids: { ...(notes.route === undefined ? {} : { route: notes.route }), ...(notes.thread === undefined ? {} : { turnId: notes.thread.turnId }) } });
 }
 
 export interface TurnAuditOptions {
@@ -524,13 +544,13 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
       answer = await scope.run(notes, () => handler(request));
     } catch (error) {
       // a turn that ended in an error released no data: its event is stored, or counted, and the error goes on as it was
-      await close(request, options, notes, { error }, notes.refusedCall === undefined);
-      if (notes.refusedCall !== undefined && notes.started !== undefined) {
-        await options.refusals?.record({ facts: notes.refusedCall, closing: refusalRowOf(request, TURN_CLOSED_ACTION, notes.started), ids: { ...(notes.route === undefined ? {} : { route: notes.route }), ...(notes.thread === undefined ? {} : { turnId: notes.thread.turnId }) } });
-      }
+      const closed = await close(request, options, notes, { error });
+      await refuse(request, options, notes, true);
       throw error;
     }
-    if (await close(request, options, notes, { answer }, true)) return answer;
+    const closed = await close(request, options, notes, { answer });
+    await refuse(request, options, notes, false);
+    if (closed) return answer;
     // the answer is released only when it is one of the classified bookkeeping answers; every other one is withheld
     const released = bookkeepingAnswerOf(answer);
     if (released !== undefined) return released;

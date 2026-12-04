@@ -38,7 +38,7 @@ import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { refusalFactsOf, refusalRowOf, type RefusalRecorder } from '../audit-refusal.js';
 import { buildPatternCatalog, type BuiltPatternCatalog } from '../patterns/index.js';
 import { summarizeRun } from './run-summary.js';
-import { currentRunId, isReplaying, noteRun } from '../assistant/turn-audit.js';
+import { currentRunId, isReplaying, noteEventLost, noteRun } from '../assistant/turn-audit.js';
 import { summaryOfFileQuery, summaryOfRun } from '../summary/attach.js';
 import { canonicalText } from './canonical.js';
 import { refusalOfValues } from './written-values.js';
@@ -134,13 +134,13 @@ async function writeEvent(options: EventOptions, request: ExtensionRequest, acti
   }
 }
 
-/** The event of a refusal made before any source was read: when it cannot be stored the loss is counted and logged once and the refusal goes on; false then. */
+/** The event of a refusal made before any source was read: when it cannot be stored the loss is counted and logged once (by the turn when it is inside one) and the refusal goes on; false then. */
 export async function bookkeepEvent(options: EventOptions, request: ExtensionRequest, action: string, sourceId: string | undefined, detail: AskRunAuditDetail): Promise<boolean> {
   try {
     await writeEvent(options, request, action, 'refused', sourceId, detail);
     return true;
   } catch {
-    await options.refusals?.record({ facts: {}, closing: refusalRowOf(request, action, sourceId === undefined ? {} : { sourceId }) });
+    if (!noteEventLost(action)) await options.refusals?.record({ facts: {}, closing: refusalRowOf(request, action, sourceId === undefined ? {} : { sourceId }) });
     return false;
   }
 }

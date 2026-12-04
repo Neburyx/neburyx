@@ -2,7 +2,8 @@ import { ASK_CONTINUE_LIFETIME_MS, ExtensionRefusal, type AskAnswer } from '@neb
 import { describe, expect, it } from 'vitest';
 import { afterAll } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { BODY, answerOf, fileQueryResult, heavyResult, offerOf, okResult, refusalOf, rig, routeAsk, sign, type Rig } from '../testing/assistant-rig.js';
+import { BODY, answerOf, downRecorder, fileQueryResult, heavyResult, offerOf, okResult, refusalOf, rig, routeAsk, sign, type Rig } from '../testing/assistant-rig.js';
+import { AUDIT_REFUSED_EVENT } from '../audit-refusal.js';
 import { issueContinueToken } from '../questions/continue-token.js';
 
 afterAll(removeAskFolders);
@@ -103,6 +104,14 @@ describe('the ask route: refusals decided before any read of the source', () => 
     expect(runs).toEqual([]);
   });
 
+  it('records the refusal of a source with no folder once, with the writer down: one line, one row attempt', async () => {
+    const down = downRecorder();
+    const { route, request } = await rig({ noFolder: true, reply: SHARED, sinkRejects: () => true, refusals: down.refusals });
+    await expect(route.handler(request())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(down.lines.filter((line) => line.event === AUDIT_REFUSED_EVENT)).toHaveLength(1);
+    expect(down.attempts).toHaveLength(1);
+  });
+
   it('refuses a message that names a second source: the entities cannot carry one and the source of the turn is the investigation’s', async () => {
     const { route, request, runs } = await rig({ reply: routeAsk('shared', { id: 'A-1', sourceId: 'other' }) });
     expect(askOf(await answerOf(route.handler(request())))).toMatchObject({ refused: { cause: 'extra-inputs' } });
@@ -175,6 +184,16 @@ describe('the continue of a heavy stop', () => {
     expect(r.runs.at(-1)).toMatchObject({ options: { continue: true } });
     expect(askOf(await answerOf(r.route.handler(r.request(r.continueBody()))))).toHaveProperty('answered');
     expect(eventOfAction(r.events, 'assistant.continue')).toBeDefined();
+  });
+
+  it('records the continue-invalid refusal once, with the writer down: one line, one row attempt', async () => {
+    let writerDown = false;
+    const down = downRecorder();
+    const r = await stopped({ sinkRejects: () => writerDown, refusals: down.refusals });
+    writerDown = true;
+    expect(await answerOf(r.route.handler(r.request(r.continueBody({ token: `${r.token.slice(0, -2)}00` }))))).toMatchObject({ status: 'continue-invalid' });
+    expect(down.lines.filter((line) => line.event === AUDIT_REFUSED_EVENT)).toHaveLength(1);
+    expect(down.attempts).toHaveLength(1);
   });
 
   it('checks access again before the token', async () => {

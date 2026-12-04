@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rmSync } from 'node:fs';
-import { createAuditSink } from '@neburyx/ee-audit';
-import type { AuditSink, MountedAuditSink } from '@neburyx/contracts';
+import type { AuditSink } from '@neburyx/contracts';
 import { stringify } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createAuditStore, type AuditStore } from '../audit/store-sink.js';
+import { wireAudit } from '../audit/wiring.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { PATHS } from '../testing/ai-delivery-paths.js';
@@ -18,7 +19,7 @@ const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const PREVIEW_MIGRATIONS = fileURLToPath(new URL('../../../../ee/migrations', import.meta.url));
 const PREVIEW_FILE = join(fixtureFolder({ 'neburyx.yaml': stringify({ sources: [], ai: { preview: true } }) }), 'neburyx.yaml');
 const loader: ExtensionLoader = { load: () => Promise.resolve({ name: 'preview', routeGroups: [], migrationsDirectory: PREVIEW_MIGRATIONS }) };
-const mounted: MountedAuditSink[] = [];
+const stores: AuditStore[] = [];
 const TIMEOUT_MS = 60_000;
 
 let postgres: TestPostgres;
@@ -28,7 +29,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await Promise.all(mounted.map((entry) => entry.close()));
+  await Promise.all(stores.map((store) => store.close()));
   await postgres.stop();
   removeFixtureFolders();
   removeAskFolders();
@@ -79,9 +80,10 @@ describe('a delivery path on the real durable writer, with its acknowledgement h
     'releases $name only after its row is committed, as a separate connection reads it',
     async ({ name, prepare, actions, healthy }) => {
       const database = await migrated();
-      const entry = createAuditSink({ databaseUrl: database.appUrl, poolSize: 4, connectionTimeoutMs: 2000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined });
-      mounted.push(entry);
-      const writer = holdingWriter(entry.sink);
+      const store = createAuditStore({ databaseUrl: database.appUrl, poolSize: 4, connectionTimeoutMs: 2000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: uuidv7, onConnectionError: () => undefined });
+      stores.push(store);
+      const audit = wireAudit({ sinkNames: ['postgres'], store, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 5000 }, logger: { warn: () => undefined } });
+      const writer = holdingWriter(audit.readAudit);
       const rig = await startDeliveryRig({ sink: writer.sink });
       const countOf = async (): Promise<number> => Number((await rows(database.ownerUrl, 'SELECT count(*)::int AS n FROM audit_events WHERE action = ANY($1)', [actions]))[0]?.['n']);
       try {

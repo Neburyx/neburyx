@@ -183,6 +183,10 @@ describe('the rows of the extension', () => {
     expect(run(queuedFile('await request.audit.record(event).catch(() => undefined);'), rows(QUEUED_PATH, 'queued'))).toEqual([]);
   });
 
+  it('reports a durable row whose file only says durable in a comment and writes on the queue', () => {
+    expect(run(durableFile('// the event is durable\nqueue.record(event);'), rows(DURABLE_PATH, 'durable'))).toContainEqual(expect.objectContaining({ specifier: 'notes.read', reason: expect.stringContaining('does not write through the attached durable writer') }));
+  });
+
   it('reports a durable row whose writer uses the queued sink', () => {
     expect(run(durableFile('await request.audit.record(event);'), rows(DURABLE_PATH, 'durable'))).toMatchObject([
       { file: DURABLE_PATH, specifier: 'notes.read', reason: expect.stringContaining('durable writer') },

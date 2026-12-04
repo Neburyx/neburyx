@@ -118,8 +118,8 @@ const EXTENSION_PREFIX = 'ee/';
 const DELIVERY_HELPERS: readonly string[] = ['storeThreadDelivery', 'storeNotesRead', 'storeCopyAttempt'];
 const DURABLE_RECEIVER = /(?:writer|durable)\w*$/i;
 const QUEUED_RECEIVER = /(?:^|\.)(?:audit|sink)$/;
-/** What shows that a file writes through the durable writer: a call on it, a delivery helper, the closing-event writers of the question routes and the turn, the audited model call whose sink the extension points at the durable writer, or the refusal of a call whose event could not be stored. */
-const DURABLE_EVIDENCE = /\b(?:writer|durable)\w*\??\.record\(|\b(?:storeThreadDelivery|storeNotesRead|storeCopyAttempt|writeEvent|bookkeepEvent|withTurnAudit|startModelCall|AuditedModelCall|isAuditUnavailableError|durable)\b|\boptions\.model\(/;
+/** What shows that a file writes through the durable writer: a call on it, a delivery helper, the closing-event writers of the question routes and the turn, the audited model call (its sink is the durable writer, wired in `ee/ask/src/index.ts`), or the call of the view answer that makes one. A bare word such as `durable` is no evidence. */
+const DURABLE_EVIDENCE = /\b(?:writer|durable)\w*\??\.record\(|\b(?:storeThreadDelivery|storeNotesRead|storeCopyAttempt|writeEvent|bookkeepEvent|withTurnAudit|startModelCall|AuditedModelCall)\b|\boptions\.model\(|\bawait overview\(/;
 
 interface WriteCall {
   readonly index: number;

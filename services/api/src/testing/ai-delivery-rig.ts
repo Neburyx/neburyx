@@ -145,6 +145,8 @@ function heavySource(call: ExecuteCall): ExecuteOutcome | undefined {
 
 export interface DeliveryRigOptions {
   readonly maxSteps?: number;
+  /** The application's own queue, as the extension's counter of an event it could not build; absent, a queue that takes everything. */
+  readonly queued?: AuditSink;
 }
 
 /** The real application, mounted through the real profile mount with the real enterprise extension (Ask, the summary and the assistant on), a stub provider, and the writer the test gives as the durable writer of the extension. */
@@ -177,8 +179,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   const opened = extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined });
   const records = createEventQueue<RecordJob>({ sinks: [{ name: 'run-records', sink: { record: (job) => job.write() } }], idFields: (job) => job.ids, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 1000 }, logger: { warn: () => undefined } });
   extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
-  const queued: AuditSink = { record: async () => undefined };
-  extension.attachAudit?.(queued);
+  extension.attachAudit?.(options.queued ?? { record: async () => undefined });
   extension.attachDurableAudit?.(writer.sink);
   const armed = { open: false };
   const rig = await startExportRig({

@@ -2,6 +2,7 @@ import { ExtensionRefusal, type AssistantRead, type AssistantReadKind, type Audi
 import { subjectOf } from './reads.js';
 import { isBookkeepingStep } from './step-classification.js';
 import { storeThreadDelivery } from './thread-delivery.js';
+import { noteEventLost } from './turn-audit.js';
 
 export const STEP_PART_ACTION = 'assistant.turn.part';
 
@@ -55,6 +56,7 @@ function create(request: ExtensionRequest): StepEmitter {
         try {
           await storeThreadDelivery(delivery?.durable ?? (() => undefined), request, STEP_PART_ACTION, delivery?.scope);
         } catch {
+          noteEventLost(STEP_PART_ACTION);
           failed = true;
           return;
         }

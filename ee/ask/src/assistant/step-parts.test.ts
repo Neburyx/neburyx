@@ -1,7 +1,9 @@
 import { ASSISTANT_STEP_PHASES, assistantStepMembersSchema, type AskAnswer, type AuditEvent, type ExtensionRequest } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { BODY, VIEW_BODY, answerOf, heavyResult, ok, okResult, refusalOf, rig, routeAsk, type RigOptions } from '../testing/assistant-rig.js';
+import { BODY, VIEW_BODY, answerOf, downRecorder, heavyResult, ok, okResult, refusalOf, rig, routeAsk, type RigOptions } from '../testing/assistant-rig.js';
+import { AUDIT_REFUSED_EVENT } from '../audit-refusal.js';
+import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { STEP_PART_CLASS, isBookkeepingStep } from './step-classification.js';
 import { STEP_PART_ACTION, bindStepDelivery, stepsOf } from './steps.js';
 
@@ -179,5 +181,68 @@ describe('a streamed turn through the route', () => {
     const done = await outcome;
     expect(done).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect(phases(events)).toEqual(['routing', 'reading-view', 'answering']);
+  });
+});
+
+describe('the refusal of a part is recorded once for the turn', () => {
+  const lineOf = (down: ReturnType<typeof downRecorder>) => down.lines.filter((line) => line.event === AUDIT_REFUSED_EVENT);
+
+  it('logs one line and attempts one row for a turn whose first part is refused, with the closing event stored', async () => {
+    const down = downRecorder();
+    const { outcome } = await streamed(loopOptions({ sinkRejects: isPart, refusals: down.refusals }), { message: 'Show A-1' });
+    expect(await outcome).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(lineOf(down)).toEqual([expect.objectContaining({ code: 'AUDIT_UNAVAILABLE', action: STEP_PART_ACTION })]);
+    expect(down.attempts).toEqual([STEP_PART_ACTION]);
+  });
+
+  it('logs one line and attempts one row for a turn whose later part is refused', async () => {
+    let parts = 0;
+    const down = downRecorder();
+    const { outcome } = await streamed(loopOptions({ sinkRejects: (event) => isPart(event) && (parts += 1) > 1, refusals: down.refusals }), { message: 'Show A-1' });
+    expect(await outcome).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(lineOf(down)).toHaveLength(1);
+    expect(down.attempts).toHaveLength(1);
+  });
+
+  it('logs one line and attempts one row for a turn whose parts and closing event are both refused', async () => {
+    const down = downRecorder();
+    const { outcome } = await streamed(loopOptions({ sinkRejects: (event) => isPart(event) || event.action === 'assistant.turn.closed', refusals: down.refusals }), { message: 'Show A-1' });
+    expect(await outcome).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(lineOf(down)).toHaveLength(1);
+    expect(down.attempts).toHaveLength(1);
+  });
+});
+
+describe('a streamed confirmation resume through the route', () => {
+  const byId = (id: string) => ok(JSON.stringify({ tool: 'byId', values: { id } }));
+  /** A turn that waits for a confirmation, then resumed as a stream with its part events rejected from the first part or from the second. */
+  async function resumed(rejected: 'first' | 'later') {
+    let resuming = false;
+    let parts = 0;
+    let next = 0;
+    const replies = [byId('A-2'), byId('A-9'), DONE];
+    const run = (continuing: boolean, asked: unknown) => (JSON.stringify(asked).includes('A-9') && !continuing ? { status: 'ok' as const, result: heavyResult() } : { status: 'ok' as const, result: okResult() });
+    const t = await rig({ reply: SHARED, step: () => replies[Math.min(next++, replies.length - 1)] ?? DONE, answer: sentences({ text: 'Account A-1 is listed.', cites: ['r1'] }), pending: createMemoryAssistantPendingStore(), run, sinkRejects: (event) => resuming && isPart(event) && (rejected === 'first' || (parts += 1) > 1) });
+    const first = await answerOf(t.route.handler(t.request()));
+    if (first.status !== 'confirmation') throw new Error('not waiting');
+    resuming = true;
+    const events: Told[] = [];
+    const outcome = await t.route.handler(t.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { emit: (name: string, members: unknown) => events.push({ name, members: members as Record<string, unknown> }) })).then(
+      (answer) => ({ answer }),
+      (error: unknown) => ({ error }),
+    );
+    return { events, outcome };
+  }
+
+  it('withholds the first data-bearing part and ends the resume with the refusal when its event is rejected', async () => {
+    const { events, outcome } = await resumed('first');
+    expect(outcome).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(events.some((event) => event.members['phase'] === 'reading' || event.members['phase'] === 'read-done')).toBe(false);
+  });
+
+  it('keeps the parts already sent and withholds the one whose event is rejected and every later one', async () => {
+    const { events, outcome } = await resumed('later');
+    expect(outcome).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(events.some((event) => event.members['phase'] === 'answering')).toBe(false);
   });
 });

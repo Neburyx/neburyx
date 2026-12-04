@@ -32,11 +32,15 @@ async function started(sink: AuditSink, size = SETTINGS.queueSize, durable: Audi
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS) }, { sourceIds: ['demo'] });
   expect(configured?.ok).toBe(true);
   const classifier: AskClassifier = { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'widgetById', entities: { id: 'W-001' } }) };
-  const seams = { ...communitySeams(), audit: queue.sink, readAudit: durable, askClassifier: classifier };
+  const tooLarge = { maxElements: 0, availability: () => ({ available: true }), summarize: () => Promise.reject(new Error('not reached')) } as unknown as CaseSummarizer;
+  const seams = { ...communitySeams(), audit: queue.sink, readAudit: durable, askClassifier: classifier, caseSummarizer: tooLarge };
   const rig = await startSearchApp({ rows: [widget(1)], audit: queue.sink, readAudit: durable, appOptions: { extension, previewOn: true, seams, auditCounts: queue.counts } });
   return { ...rig, queue, lines };
 }
 
+/** A summary click that ends in the route: answered `tooLarge` without a source read or a model call, and its closing event is the one that goes through the queue. */
+const click = (app: Awaited<ReturnType<typeof startSearchApp>>['app'], key: number) =>
+  app.inject({ method: 'POST', url: '/v1/summary', payload: JSON.stringify({ sourceId: 'demo', investigationId: '0192f000-0000-7000-8000-0000000000aa', entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-001' }] }), headers: { 'content-type': 'application/json', 'idempotency-key': `0192f000-0000-7000-8000-${String(key).padStart(12, '0')}` } });
 const read = (app: Awaited<ReturnType<typeof startSearchApp>>['app']) => app.inject({ method: 'GET', url: '/v1/entities/demo/widget/W-001' });
 
 describe('an audit store that does not answer', () => {
@@ -66,34 +70,55 @@ describe('an audit store that does not answer', () => {
     await app.close();
   });
 
-  it('holds no queued event of an Ask question back: it is answered before the queue is released, and its event is written after', async () => {
+  it('refuses an Ask question with AUDIT_UNAVAILABLE, and returns no data, when the durable store fails its event; /readyz keeps its status', async () => {
+    const { app } = await started({ record: () => Promise.resolve() }, SETTINGS.queueSize, { record: () => Promise.reject(new Error('the audit store is down')) });
+    const refused = await post(app, '/v1/ask', { sourceId: 'demo', question: 'Show widget W-001' });
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().error.code).toBe('AUDIT_UNAVAILABLE');
+    expect(refused.body).not.toMatch(/W-001|widgetById/);
+    expect((await app.inject({ method: 'GET', url: '/readyz' })).statusCode).toBe(200);
+    await app.close();
+  });
+
+  it('refuses an Ask question with AUDIT_UNAVAILABLE when the queue fails every write too, and /readyz counts nothing for it', async () => {
+    const { app } = await started({ record: () => Promise.reject(new Error('the audit store is down')) });
+    const refused = await post(app, '/v1/ask', { sourceId: 'demo', question: 'Show widget W-001' });
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().error.code).toBe('AUDIT_UNAVAILABLE');
+    expect(refused.body).not.toMatch(/W-001|widgetById/);
+    expect((await readyz(app)).failed).toBe(0);
+    await app.close();
+  });
+
+  // an Ask question no longer queues an event, so the queue behaviour of these three cases is driven by a summary click, which still does
+  it('holds no queued event of a summary click back: it is answered before the queue is released, and its event is written after', async () => {
     const held = deferred();
     const written: string[] = [];
     const { app, queue } = await started({ record: async (event: AuditEvent) => (await held.promise, void written.push(event.action)) });
-    const asked = await post(app, '/v1/ask', { sourceId: 'demo', question: 'Show widget W-001' });
-    expect(asked.statusCode).toBe(200);
-    expect(asked.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } });
+    const answer = await click(app, 1);
+    expect(answer.statusCode).toBe(200);
+    expect(answer.json()).toMatchObject({ status: 'tooLarge' });
     expect(written).toEqual([]);
     expect((await readyz(app)).queued).toBeGreaterThan(0);
     held.release();
     await vi.waitFor(() => expect(queue.counts()).toMatchObject({ queued: 0, failed: 0, dropped: 0 }));
-    expect(written).toContain('ask.question');
+    expect(written).toContain('ai.case-summary.closed');
     await app.close();
   });
 
-  it('with a full queue still answers an Ask question, drops the queued events it cannot take, counts them in /readyz and logs no text of the requests', async () => {
+  it('with a full queue still answers a summary click, drops the queued events it cannot take, counts them in /readyz and logs no text of the requests', async () => {
     const { app, lines } = await started({ record: () => new Promise<void>(() => undefined) }, 1);
-    for (const text of ['SENTINEL-ONE', 'SENTINEL-TWO', 'SENTINEL-THREE']) expect((await post(app, '/v1/ask', { sourceId: 'demo', question: text })).statusCode).toBe(200);
+    for (const key of [1, 2, 3]) expect((await click(app, key)).statusCode).toBe(200);
     expect(await readyz(app)).toMatchObject({ queued: 1 });
     expect((await readyz(app)).dropped).toBeGreaterThan(1);
     expect(lines.length).toBeGreaterThan(0);
-    expect(JSON.stringify(lines)).not.toMatch(/SENTINEL|W-001/);
+    expect(JSON.stringify(lines)).not.toMatch(/W-001/);
     await app.close();
   });
 
-  it('with a queue that fails every write still answers an Ask question, and /readyz counts the failures without changing its status', async () => {
+  it('with a queue that fails every write still answers a summary click, and /readyz counts the failures without changing its status', async () => {
     const { app } = await started({ record: () => Promise.reject(new Error('the audit store is down')) });
-    expect((await post(app, '/v1/ask', { sourceId: 'demo', question: 'Show widget W-001' })).statusCode).toBe(200);
+    expect((await click(app, 1)).statusCode).toBe(200);
     await vi.waitFor(async () => expect((await readyz(app)).failed).toBeGreaterThan(0));
     expect((await app.inject({ method: 'GET', url: '/readyz' })).statusCode).toBe(200);
     await app.close();
@@ -136,7 +161,8 @@ describe('a privileged action with the store down', () => {
 describe('stored records that a store does not take', () => {
   const context = { databaseUrl: 'postgres://app@db.example.test/neburyx', poolSize: 1, connectionTimeoutMs: 1000, statementTimeoutMs: 1000, queryTimeoutMs: 1000, newId: () => '00000000-0000-7000-8000-000000000001', onConnectionError: () => undefined };
 
-  async function withRecords(write: (row: { id: string }) => Promise<void>, recordQueueSize = SETTINGS.queueSize) {
+  /** `writer` is the durable writer an Ask question needs: without one the question is refused. The cases that count run records attach a working one, because they test the queue of records and not the store being down. */
+  async function withRecords(write: (row: { id: string }) => Promise<void>, recordQueueSize = SETTINGS.queueSize, writer?: AuditSink) {
     const lines: Record<string, unknown>[] = [];
     const queue = createAuditQueue({ sinks: [{ name: 'postgres', sink: { record: () => Promise.resolve() } }], settings: SETTINGS, logger: { warn: () => undefined } });
     const records = createEventQueue<{ ids: Record<string, string>; write(): Promise<void> }>({
@@ -152,6 +178,7 @@ describe('stored records that a store does not take', () => {
     const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS) }, { sourceIds: ['demo'] });
     expect(configured?.ok).toBe(true);
     extension.openStores?.(context);
+    if (writer !== undefined) extension.attachDurableAudit?.(writer);
     extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
     const classifier: AskClassifier = { availability: () => ({ available: true }), classify: async () => ({ ok: true, intent: 'widgetById', entities: { id: 'W-001' } }) };
     const seams = { ...communitySeams(), audit: queue.sink, askClassifier: classifier };
@@ -159,10 +186,24 @@ describe('stored records that a store does not take', () => {
     return { ...rig, records, lines };
   }
 
+  const working: AuditSink = { record: () => Promise.resolve() };
+
+  it('refuses an Ask question with AUDIT_UNAVAILABLE and writes no run record when the audit store cannot take its event', async () => {
+    const rows: string[] = [];
+    const { app, records } = await withRecords(async (row) => void rows.push(row.id));
+    const refused = await post(app, '/v1/ask', { sourceId: 'demo', question: 'Show widget W-001' });
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().error.code).toBe('AUDIT_UNAVAILABLE');
+    expect(refused.body).not.toMatch(/W-001|widgetById/);
+    expect(rows).toEqual([]);
+    expect(records.counts()).toMatchObject({ written: 0, queued: 0 });
+    await app.close();
+  });
+
   it('answers an Ask question before the run record is written, and writes the record once the store takes it', async () => {
     const held = deferred();
     const rows: string[] = [];
-    const { app, records } = await withRecords(async (row) => (await held.promise, void rows.push(row.id)));
+    const { app, records } = await withRecords(async (row) => (await held.promise, void rows.push(row.id)), SETTINGS.queueSize, working);
     const asked = await post(app, '/v1/ask', { sourceId: 'demo', question: 'Show widget W-001' });
     expect(asked.statusCode).toBe(200);
     expect(rows).toEqual([]);
@@ -174,7 +215,7 @@ describe('stored records that a store does not take', () => {
   });
 
   it('answers an Ask question when the store fails the run record, and counts the failure by ids without the record', async () => {
-    const { app, records, lines } = await withRecords(() => Promise.reject(new Error('the run store is down, CANARY')));
+    const { app, records, lines } = await withRecords(() => Promise.reject(new Error('the run store is down, CANARY')), SETTINGS.queueSize, working);
     expect((await post(app, '/v1/ask', { sourceId: 'demo', question: 'SENTINEL-QUESTION' })).statusCode).toBe(200);
     await vi.waitFor(() => expect(records.counts().failed).toBe(1));
     expect(JSON.stringify(lines)).not.toMatch(/CANARY|SENTINEL|W-001/);
@@ -185,7 +226,7 @@ describe('stored records that a store does not take', () => {
     const written: string[] = [];
     const { app, lines } = await (async () => {
       const never = new Promise<void>(() => undefined);
-      return withRecords(async (row) => (await never, void written.push(row.id)), 1);
+      return withRecords(async (row) => (await never, void written.push(row.id)), 1, working);
     })();
     for (const text of ['SENTINEL-ONE', 'SENTINEL-TWO', 'SENTINEL-THREE']) {
       const answer = await post(app, '/v1/ask', { sourceId: 'demo', question: text });
