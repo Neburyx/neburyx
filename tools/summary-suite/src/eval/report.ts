@@ -1,3 +1,4 @@
+import { scoreCase, summarizeChecks, type CaseScore } from '@neburyx-kit/evals';
 import type { BudgetUsage, ProviderLabel } from './hooks.js';
 import type { Measurement, Proposal } from './measure.js';
 
@@ -73,13 +74,28 @@ export interface Totals {
   readonly milliseconds: number;
 }
 
+/** The facts of the views that ran as the library's cases: one case for each fact, right when the fact was found. */
+const factScores = (ran: readonly ViewReport[]): CaseScore[] =>
+  ran.flatMap((view) => [
+    ...view.factsFound.map((id) => scoreCase({ caseId: `${view.id}/${id}`, expect: { kind: 'value', value: true } }, { status: 'answered', value: true })),
+    ...view.factsMissed.map((id) => scoreCase({ caseId: `${view.id}/${id}`, expect: { kind: 'value', value: true } }, { status: 'answered', value: false })),
+  ]);
+
+/** The facts found and the facts expected over the views that ran. */
+function factTally(ran: readonly ViewReport[]): { readonly found: number; readonly expected: number } {
+  const facts = summarizeChecks(factScores(ran)).kinds.find((kind) => kind.kind === 'value');
+  if (facts === undefined) throw new Error('the summary of the checks has no kind of value');
+  return { found: facts.right ?? 0, expected: facts.cases };
+}
+
 function totalsOf(views: readonly ViewReport[]): Totals {
   const ran = views.filter((view) => view.status !== 'not run');
+  const facts = factTally(ran);
   return {
     viewsRun: ran.length,
     viewsNotRun: views.length - ran.length,
-    factsFound: sum(ran, (view) => view.factsFound.length),
-    factsExpected: sum(ran, (view) => view.factsFound.length + view.factsMissed.length),
+    factsFound: facts.found,
+    factsExpected: facts.expected,
     claimsMade: sum(ran, (view) => view.claimsMade.length),
     sentencesWritten: sum(ran, (view) => view.sentencesWritten),
     sentencesKept: sum(ran, (view) => view.sentencesKept),
