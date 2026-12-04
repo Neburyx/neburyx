@@ -1,5 +1,5 @@
 import type { AssistantDescriptionCitation, SummarySentence, TypeDescriptions } from '@neburyx/contracts';
-import { descriptionHoldsVerdict, type CheckedText } from '@neburyx-kit/grounded-answers';
+import { descriptionHoldsVerdict, type CheckedText, type HostDescription } from '@neburyx-kit/grounded-answers';
 import type { AssembledText } from '../case-summary/assemble.js';
 
 /** The most meaning lines one call carries; the types of the elements come first, then the types the message names. */
@@ -104,6 +104,13 @@ export function undescribedNamesOf(requested: readonly string[], typeLines: Type
   }
   return found;
 }
+
+/** The meaning lines as typed evidence: each with its key, its line and the identifier its entry already holds. */
+export const descriptionsOf = (typeLines: TypeLines): HostDescription[] =>
+  [...typeLines.lines].flatMap(([key, line]) => {
+    const entry = typeLines.entries.get(key);
+    return entry === undefined ? [] : [{ id: `${entry.typeKind}:${entry.type}`, key, line }];
+  });
 
 /** The checked text with the meaning lines added: their keys are known keys, their lines are in the lines, and they are marked as meanings. */
 export function withTypeLines(checked: CheckedText, typeLines: TypeLines): CheckedText {

@@ -1,4 +1,4 @@
-import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type HeavyCheck, type HostElement, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
+import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type HeavyCheck, type HostDescription, type HostElement, type HostEvidence, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
 import { SENSITIVE_TITLE_KEY, type EdgeRef, type SummarySentence } from '@neburyx/contracts';
 import type { AssembledText } from './assemble.js';
 import { judgeSentences } from './checks.js';
@@ -69,11 +69,8 @@ function propertiesOfElement(assembled: AssembledText, key: string): { readonly 
   return { values, ranked, ...(title === undefined ? {} : { title }) };
 }
 
-/**
- * What the checks read of the text, without the references each key stands for, which a worker thread would have to copy; with the instructions, the words the model was told to use. Built by the library from the elements of the
- * text; its evidence is refused by throwing `CheckedTextRefused`. The lines, the count labels and the reads of the text, which a view or a tool answer assembles beyond its elements, are the text's own and are passed on as the text holds them.
- */
-export function checkedTextOf(assembled: AssembledText, instructions?: string): CheckedText {
+/** The typed evidence of a text for the library: its element lines, the member counts, the typology lines and the descriptions it states. The one place the product builds it. */
+export function evidenceOf(assembled: AssembledText, instructions?: string, descriptions: readonly HostDescription[] = []): HostEvidence {
   const elements = [...assembled.keys].map(([key, held]): HostElement => {
     const line = assembled.lines.get(key) ?? '';
     const properties = propertiesOfElement(assembled, key);
@@ -92,7 +89,22 @@ export function checkedTextOf(assembled: AssembledText, instructions?: string): 
       ...(assembled.rankedValues === undefined ? {} : { properties: properties.ranked }),
     };
   });
-  const built = checkedTextOfLibrary({ text: assembled.text, elements, ...(instructions === undefined ? {} : { knownWords: wordsOf(instructions) }) });
+  return {
+    text: assembled.text,
+    elements,
+    ...(assembled.counts === undefined || assembled.counts.length === 0 ? {} : { counts: assembled.counts }),
+    ...(assembled.typology === undefined || assembled.typology.length === 0 ? {} : { typology: assembled.typology }),
+    ...(descriptions.length === 0 ? {} : { descriptions }),
+    ...(instructions === undefined ? {} : { knownWords: wordsOf(instructions) }),
+  };
+}
+
+/**
+ * What the checks read of the text, without the references each key stands for, which a worker thread would have to copy; with the instructions, the words the model was told to use. Built by the library from the elements of the
+ * text; its evidence is refused by throwing `CheckedTextRefused`. The lines, the count labels and the reads of the text, which a view or a tool answer assembles beyond its elements, are the text's own and are passed on as the text holds them.
+ */
+export function checkedTextOf(assembled: AssembledText, instructions?: string, descriptions: readonly HostDescription[] = []): CheckedText {
+  const built = checkedTextOfLibrary(evidenceOf(assembled, instructions, descriptions));
   if (!built.ok) throw new CheckedTextRefused(built.failure);
   const { value } = built;
   return {

@@ -1,5 +1,5 @@
 import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence } from '@neburyx/contracts';
-import type { RankedProperty } from '@neburyx-kit/grounded-answers';
+import type { HostCount, HostTypology, RankedProperty } from '@neburyx-kit/grounded-answers';
 import { type AssembledText, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
 import { retrievalLine, viewCoverageOf } from '../case-summary/coverage.js';
 import type { DraftedOrAlternative } from '../case-summary/draft.js';
@@ -10,7 +10,7 @@ import { countOf, coverageOf, degreeCountsOf, inexactCountOf } from './coverage.
 import { exactSetCount, rowsPhrase, subjectPluralOf, subjectTypeOf, tableFactsOf } from './table.js';
 import { noteOfTable, unitsOfTable } from './blocks.js';
 import type { NoteSentence, StepScope } from './tool-step.js';
-import { descriptionCitationsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf, withTypeLines } from './type-lines.js';
+import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf, withTypeLines } from './type-lines.js';
 import { refId } from '../summary/title.js';
 
 export interface ReadDone {
@@ -115,6 +115,7 @@ const VIEW_COVERAGE_KEY = 'c1';
 export function assembleResults(reads: readonly ReadDone[], view?: AssembledText, names?: ReadonlyMap<string, string>, viewCoverage?: ReturnType<typeof viewCoverageOf>): AssembledResults {
   const inexactCounts = [...(view?.inexactCounts ?? [])];
   const unknownCountKeys = new Set(view?.unknownCountKeys);
+  const counts: HostCount[] = [...(view?.counts ?? [])];
   const keys = new Map<string, ElementKey>(view?.keys);
   const lines = new Map<string, string>(view?.lines);
   // an element the view already holds keeps the view's key and its one line
@@ -134,6 +135,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     carriesPropertyValues ||= detail.carriesValue;
     if (detail.inexact !== undefined) inexactCounts.push(detail.inexact);
     if (detail.unknownCount) unknownCountKeys.add(key);
+    if (detail.count !== undefined) counts.push({ key, ...detail.count });
     return detail.parts.length === 0 ? '' : ` | ${detail.parts.join(' | ')}`;
   };
   // the reads whose result lists elements and no relationship: their line says so, and a direction is not known from them. A degree read counts relationships in its line, so it is never one of them
@@ -195,12 +197,14 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
   // the lines of the typology: operator text, each with a key of its own that is no element
   let typologyNumber = 0;
   const typologyKeys: string[] = [];
+  const typology: HostTypology[] = [];
   for (const read of reads) {
     for (const line of read.typology ?? []) {
       typologyNumber += 1;
       const key = `t${typologyNumber}`;
       typologyKeys.push(key);
       lines.set(key, `${key}: ${line}`);
+      typology.push({ key, line: `${key}: ${line}` });
     }
   }
   // the sentences of the person's AI notes: each with a key of its own and the elements it rests on, which keep the keys of the elements of the reads
@@ -229,7 +233,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     if (inexact === 'unknown') unknownCountKeys.add(`s${index + 1}`);
     else if (inexact !== undefined) inexactCounts.push(inexact);
   });
-  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
+  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, counts, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
 }
 
 const NOTES_HEADING = "Sentences written by a model: the AI notes the person copied into this investigation's draft, or an AI case summary drafted for this turn (each lists the elements it rests on; cite those elements, or its a key, and never copy a name, a figure or a claim from it that the elements do not state)";
@@ -260,7 +264,7 @@ export function answerBasisOf(input: Pick<ToolAnswerInput, 'reads' | 'view' | 's
   if (assembled.keys.size === 0 && readKeys.length === 0) return undefined;
   const coverage = [...(input.view === undefined ? [] : [`view: ${retrievalLine(input.view.reading)}`]), ...input.reads.map((read, index) => `read ${index + 1}, ${read.tool}: ${findingOf(read, names)}`)].join('; ');
   const typeLines = typeLinesOf(input.scope.request.typeDescriptions?.(input.scope.sourceId), assembled, input.message, input.scope.askedTypes, input.scope.contextTypes);
-  const checkable = checkedTextOf(assembled);
+  const checkable = checkedTextOf(assembled, undefined, descriptionsOf(typeLines));
   const checkedText = withTypeLines({ ...checkable, keys: new Map([...checkable.keys, ...readKeys.map((key) => [key, true] as const)]), readKeys: new Set(readKeys) }, typeLines);
   return { assembled, readKeys, noteLines, noteElements, coverage, ...(viewCoverage === undefined ? {} : { viewCoverage: viewCoverage.text }), typeLines, checkedText };
 }

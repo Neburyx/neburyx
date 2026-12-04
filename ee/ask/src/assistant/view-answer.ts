@@ -15,7 +15,7 @@ import { canonicalText } from '../questions/canonical.js';
 import { selectedSectionOf } from './selected-section.js';
 import type { SummaryAttachment } from './summary-attachment.js';
 import { auditInvestigationOf } from '../case-summary/summarizer.js';
-import { descriptionCitationsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf, withTypeLines } from './type-lines.js';
+import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf, withTypeLines } from './type-lines.js';
 import { noteModelAnswer, notePropertyValuesSent, noteTurn, stampProvenance, startModelCall } from './turn-audit.js';
 import { provenanceOf } from './sensitive-items.js';
 import type { ViewInstructions } from './view-instructions.js';
@@ -250,7 +250,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     const typeLines = typeLinesOf(input.typeDescriptions, assembled, input.message, input.askedTypes, input.contextTypes);
     let checkedText: ReturnType<typeof withTypeLines>;
     try {
-      checkedText = withTypeLines(checkedTextOf(assembled), typeLines);
+      checkedText = withTypeLines(checkedTextOf(assembled, undefined, descriptionsOf(typeLines)), typeLines);
     } catch (error) {
       // evidence the library refuses is answered as any failure of the check is: unavailable, with no sentence and no word of its cause
       if (error instanceof CheckedTextRefused) return outcome({ status: 'failed', kind: 'service' });

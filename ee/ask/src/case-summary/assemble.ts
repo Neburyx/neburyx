@@ -1,5 +1,5 @@
 import { canonicalText } from '../questions/canonical.js';
-import { decimalKey, temporalKey, type RankedProperty } from '@neburyx-kit/grounded-answers';
+import { decimalKey, temporalKey, type HostCount, type HostTypology, type RankedProperty } from '@neburyx-kit/grounded-answers';
 import { RELATIONSHIP_COUNT_LABEL, SENSITIVE_TITLE_KEY } from '@neburyx/contracts';
 import type { Count, ElementRef, GraphEdge, GraphNode, GraphProperty, SummaryReading } from '@neburyx/contracts';
 
@@ -30,6 +30,10 @@ export interface AssembledText {
   readonly inexactCounts: readonly InexactCount[];
   /** The keys of the elements whose count the text gives as not known. */
   readonly unknownCountKeys: ReadonlySet<string>;
+  /** The member count each relationship line states, as the library takes it: the key of the line, the count's label and, when the count is not exact, the phrase the line wrote for it. */
+  readonly counts?: readonly HostCount[];
+  /** The typology lines of the reads, as the library takes them: each with its key and its whole line. */
+  readonly typology?: readonly HostTypology[];
   /** Whether any line carries the value of a property of an element, masked or not, as opposed to its name, type and structure. */
   readonly carriesPropertyValues: boolean;
   /** The keys of the properties each element's line holds a value for, by the element's key: what the comparison check reads, so that it parses no line. */
@@ -91,6 +95,13 @@ export function countPhrase(count: Count): string {
   }
 }
 
+/** A count as the library's label: the same quality, value and scope, and the time of an estimate when it has one. A count with no value is an unknown one, as `countPhrase` reads it. */
+function countLabelOf(count: Count): HostCount['label'] {
+  if (count.quality === 'unknown' || count.value === undefined) return { quality: 'unknown', scope: count.scope };
+  if (count.quality === 'estimated') return { quality: 'estimated', value: count.value, scope: count.scope, ...(count.observedAt === undefined ? {} : { observedAt: count.observedAt }) };
+  return { quality: count.quality, value: count.value, scope: count.scope };
+}
+
 export function propertiesOf(properties: readonly GraphProperty[]): { readonly text: string; readonly carriesValue: boolean } {
   let carriesValue = false;
   const parts = properties.map((property) => {
@@ -117,6 +128,8 @@ export interface EdgeDetail {
   readonly inexact?: InexactCount;
   /** Whether the member count is not known. */
   readonly unknownCount: boolean;
+  /** The member count as typed evidence, without the key of its line: its label and, when it is not exact, the phrase of the line. */
+  readonly count?: Omit<HostCount, 'key'>;
 }
 
 export function edgeDetailOf(edge: GraphEdge): EdgeDetail {
@@ -132,7 +145,8 @@ export function edgeDetailOf(edge: GraphEdge): EdgeDetail {
     else if (edge.memberCount.quality !== 'exact') inexact = { phrase, value: String(edge.memberCount.value) };
   }
   if (properties.text !== '') parts.push(properties.text);
-  return { parts, carriesValue: properties.carriesValue, ...(inexact === undefined ? {} : { inexact }), unknownCount };
+  const count = edge.memberCount === undefined ? undefined : { label: countLabelOf(edge.memberCount), ...(inexact === undefined ? {} : { phrase: inexact.phrase }) };
+  return { parts, carriesValue: properties.carriesValue, ...(inexact === undefined ? {} : { inexact }), unknownCount, ...(count === undefined ? {} : { count }) };
 }
 
 /**
@@ -150,6 +164,7 @@ export function assembleText(reading: SummaryReading): AssembledText {
   const relationshipEnds = new Map<string, readonly (readonly [string, string])[]>();
   const sentValues = new Map<string, readonly SentValue[]>();
   const titledKeys = new Set<string>();
+  const counts: HostCount[] = [];
   const nodes = [...reading.nodes].sort((a, b) => canonicalText(a.ref).localeCompare(canonicalText(b.ref)));
   const edges = [...reading.edges].sort((a, b) => canonicalText(a.ref).localeCompare(canonicalText(b.ref)));
   const nodeKeys = new Map<string, string>();
@@ -182,11 +197,12 @@ export function assembleText(reading: SummaryReading): AssembledText {
     sentValues.set(key, sentValuesOf(edge.properties));
     if (detail.inexact !== undefined) inexactCounts.push(detail.inexact);
     if (detail.unknownCount) unknownCountKeys.add(key);
+    if (detail.count !== undefined) counts.push({ key, ...detail.count });
     const line = [key, JSON.stringify(edge.type), `${endOf(edge.from)} -> ${endOf(edge.to)}`, ...detail.parts].join(' | ');
     lines.set(key, line);
     out.push(line);
   });
   if (edges.length === 0) out.push('(none)');
   if (reading.unresolved > 0) out.push(`${reading.unresolved} references could not be read.`);
-  return { text: out.join('\n'), keys, lines, inexactCounts, unknownCountKeys, carriesPropertyValues, propertyKeys, relationshipEnds, rankedValues, sentValues, titledKeys };
+  return { text: out.join('\n'), keys, lines, inexactCounts, unknownCountKeys, counts, carriesPropertyValues, propertyKeys, relationshipEnds, rankedValues, sentValues, titledKeys };
 }
