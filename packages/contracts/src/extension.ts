@@ -149,12 +149,12 @@ export interface AskRunner {
    * the property checked against the mapping's searchable list for the group (a property that is not on it is refused with nothing read) and the answer stating what it was narrowed to. It takes the search parameters and
    * the narrowing and nothing else, so no query text can be sent. Absent when the edition does not provide it.
    */
+  readonly searchNarrowed?: (asked: AskNarrowedSearchInput) => Promise<AskNarrowedSearchRun>;
   /**
    * The properties the mapping marks searchable, by entity type and group, for the source and mask of the scope, read from the live mapping: no value and no read of the source. The properties the mapping marks as personal data
    * are left out of every list when the scope is masked, and a type left with none is absent. A source that is not configured and one the caller may not read are the same `NOT_FOUND`, before anything is read. Absent when the edition does not provide it.
    */
   readonly searchableProperties?: () => Promise<AskSearchableRun>;
-  readonly searchNarrowed?: (asked: AskNarrowedSearchInput) => Promise<AskNarrowedSearchRun>;
 }
 
 export type ExtensionRouteMethod = 'GET' | 'POST';

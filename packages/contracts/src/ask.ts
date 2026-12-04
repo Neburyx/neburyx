@@ -79,7 +79,7 @@ export const askSearchNarrowSchema = z
   .strictObject({ group: z.enum(SEARCH_MATCH_MODES), property: name.optional() })
   .refine((narrow) => narrow.property === undefined || narrow.group !== 'evidence', { message: 'the evidence group is narrowed by group only' });
 
-/** What a narrowed search was narrowed to, as the answer states it: the group, the property when one, and the entity types that were searched, in the mapping's order. */
+/** What a narrowed search was narrowed to, as the answer states it: the group, the property when one, and the entity types the narrowing applies to (those of the input that hold the property, or any property of the group, in the mapping's order). A type among them whose property has no online index is not read; the first page's `disabledTypes` names it. */
 export const askNarrowedScopeSchema = z.strictObject({ group: z.enum(SEARCH_MATCH_MODES), property: name.optional(), entityTypes: z.array(name) });
 
 /**

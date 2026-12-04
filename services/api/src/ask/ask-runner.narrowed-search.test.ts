@@ -37,6 +37,10 @@ describe.each([['the first pack', PACK_A], ['a second pack with other names', PA
     expect(narrowed.templatesRun().length).toBeGreaterThan(0);
     expect(narrowed.templatesRun().every((template) => allowed.has(template))).toBe(true);
     expect(run.narrowed).toEqual({ group: 'exact', property: names.property, entityTypes: [names.type] });
+    const read = narrowed.executor.calls.find((call) => call.templateId === SEARCH_EXACT_ID);
+    expect(read?.cypher).toContain(names.property);
+    expect(read?.cypher).not.toContain(names.other);
+    expect(wide.executor.calls.find((call) => call.templateId === SEARCH_EXACT_ID)?.cypher).toContain(names.other);
     const route = await wide.searching.search({ traceId: 't', principal: LOCAL_PRINCIPAL, sourceId: 'demo', mask: false, text: NEEDLE });
     expect(route).not.toHaveProperty('narrowed');
     expect(Object.keys(run.result)).toEqual(Object.keys(route));
@@ -126,6 +130,8 @@ describe.each([['the first pack', PACK_A], ['a second pack with other names', PA
     expect(run.result.searchable).toBe(true);
     expect(run.result.disabledTypes.map((entry) => [entry.entityType, entry.property, entry.typeSearched])).toEqual([[names.type, names.property, false]]);
     expect(run.narrowed.entityTypes).toEqual([names.type, names.otherType]);
+    // the label is the types the narrowing applies to; the type with no index is named as not searched in disabledTypes
+    expect(run.result.disabledTypes.filter((entry) => !entry.typeSearched).map((entry) => entry.entityType)).toEqual([names.type]);
     expect(rigged.dataStatements().map((call) => call.templateId)).toContain('entity-search');
   });
 });

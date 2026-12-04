@@ -21,6 +21,7 @@ describe.each([['the first pack', PACK_A], ['a second pack with other names', PA
     await directOf(direct, narrow);
     expect(viaRunner.events.length).toBeGreaterThan(0);
     expect(viaRunner.events).toEqual(direct.events);
+    expect(viaRunner.events.map((event) => [event.action, event.sourceId, event.result])).toEqual(viaRunner.events.map((event) => [event.action, 'demo', 'success']));
     expect(JSON.stringify(viaRunner.events)).not.toContain(NEEDLE);
   });
 
