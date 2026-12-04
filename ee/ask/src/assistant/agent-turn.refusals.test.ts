@@ -44,6 +44,13 @@ describe('a call the loop refuses before dispatch, through the assistant route',
     expect(stepsOf(r.events).map((step) => step?.outcome === 'not-offered' ? 'not-offered' : step?.tool)).toEqual(['view', 'not-offered']);
   });
 
+  it('a read refused by the loop after the steps ceiling was reached in the same response names that ceiling, not the call limit', async () => {
+    const model = fakeModel().respondWithTools([{ name: 'view', args: {} }]).respondWithTools([{ name: 'view', args: {} }, { name: 'view', args: {} }]).respondWithTools([ANSWER]).respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, loopSteps: 1, agent: { model, maxCalls: 8 } });
+    await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    expect(stepsOf(r.events).filter((step) => step?.outcome === 'over-ceiling').map((step) => step?.ceiling)).toEqual(['steps', 'steps']);
+  });
+
   it('a refused call of the final tool writes no step event', async () => {
     const model = fakeModel().respondWithTools([{ name: 'answer', args: { blocks: 'not blocks' } }]).respondWithTools([{ name: 'view', args: {} }]).respondWithTools([ANSWER]).respond(new AIMessage('Done.'));
     const r = await rig({ reply: VIEW, agent: { model, maxCalls: 8 } });

@@ -227,7 +227,7 @@ export function createStepLedger(options: LedgerOptions) {
      * tool-call limit is `over-ceiling` naming the ceiling, a call after the turn stopped is `refused`. The final tool is not a step, so a refusal of it writes nothing. A refused call is never counted as a step. A writer that refuses
      * rejects with `AUDIT_UNAVAILABLE`, and the loop ends the turn on it.
      */
-    async recordRefusal(refusal: RefusedCall, where: { readonly finalTool: string; readonly kindOf: (name: string) => AssistantStepAuditDetail['kind'] }): Promise<void> {
+    async recordRefusal(refusal: RefusedCall, where: { readonly finalTool: string; readonly kindOf: (name: string) => AssistantStepAuditDetail['kind']; /** The ceiling that kept the calls for the answer when the host set it; the call limit when it is not given. */ readonly keptBy?: () => string | undefined }): Promise<void> {
       if (refusal.reason === 'unknown-tool' || refusal.name === undefined) {
         await write(refusedDetail(newId(), 'unknown', undefined, 'none', 'not-offered'));
         return;
@@ -244,7 +244,7 @@ export function createStepLedger(options: LedgerOptions) {
           await write(refusedDetail(newId(), name, kind, id, 'refused'));
           return;
         case 'reserved-for-answer':
-          await write(refusedDetail(newId(), name, kind, id, 'over-ceiling', { ceiling: CALL_LIMIT_CEILING }));
+          await write(refusedDetail(newId(), name, kind, id, 'over-ceiling', { ceiling: where.keptBy?.() ?? CALL_LIMIT_CEILING }));
           return;
         case 'tool-limit':
           await write(refusedDetail(newId(), name, kind, id, 'over-ceiling', { ceiling: TOOL_LIMIT_CEILING }));
@@ -300,6 +300,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
   let rows = 0;
   let reading = 0;
   let reached: string | undefined;
+  let keptForAnswerBy: string | undefined;
 
   const refusedDetail = (stepId: string, name: string, tool: HostTool | undefined, dispatchId: string, outcome: AssistantStepOutcome, extra: { readonly fields?: string[]; readonly ceiling?: string } = {}): AssistantStepAuditDetail =>
     ledger.refusedDetail(stepId, name, tool?.kind, dispatchId, outcome, extra);
@@ -345,7 +346,10 @@ export function createHostDispatch(options: HostDispatchOptions) {
     const blocked = ceilingFor(tool);
     if (blocked !== undefined) {
       reached ??= blocked;
-      if (blocked === 'steps' || blocked === 'run-steps') control.answerOnly = true;
+      if (blocked === 'steps' || blocked === 'run-steps') {
+        control.answerOnly = true;
+        keptForAnswerBy ??= blocked;
+      }
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'over-ceiling', { ceiling: blocked }));
       return { text: overCeilingText(blocked), stepId };
     }
@@ -419,6 +423,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     if (stepsReached) {
       notes.push(`Ceiling reached: steps (${ceilings.steps}); no further read runs this turn.`);
       control.answerOnly = true;
+      keptForAnswerBy ??= 'steps';
     }
     if (pagesReached) reached ??= 'pages';
     if (rowsReached) reached ??= 'rows';
@@ -443,7 +448,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
   return {
     ledger,
     /** The hook for the library's loop: the kind of a refused call is that of the tool the host dispatch holds for the offered name. */
-    onRefused: (refusal: RefusedCall, finalTool: string): Promise<void> => ledger.recordRefusal(refusal, { finalTool, kindOf: (name) => ownerOf(name)?.tool.kind }),
+    onRefused: (refusal: RefusedCall, finalTool: string): Promise<void> => ledger.recordRefusal(refusal, { finalTool, kindOf: (name) => ownerOf(name)?.tool.kind, keptBy: () => keptForAnswerBy }),
     offers: (): readonly ToolOffer[] => tools.offers(),
     entries: () => tools.entries(),
     readTool: (spec: ReadToolSpec): ToolImplementation | undefined => readDispatch.tool(spec),

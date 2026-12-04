@@ -505,7 +505,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     if (allowedCalls < 1) return { kind: 'limit', limit: 'calls', reads: entries };
     const beforeCall = (request: { readonly system: string; readonly messages: readonly string[]; readonly tools: string }): boolean => estimateTokens(request.system, `${request.messages.join('\n')}\n${request.tools}`) <= settings.maxInputTokens;
     try {
-      const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: takeBack, ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind }) }) });
+      const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: takeBack, ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind, keptBy: () => limited }) }) });
       options.onRun?.(ran);
       if (ran.stubbed > 0) noteTurn({ resultsStubbed: ran.stubbed });
       if (ran.refused || ran.trimmed) limited ??= 'input';

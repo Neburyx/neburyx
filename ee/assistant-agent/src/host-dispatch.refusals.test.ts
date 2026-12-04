@@ -41,6 +41,13 @@ describe('a call the loop refuses before dispatch writes one step event', () => 
     ]);
   });
 
+  it('a read kept back for the answer names the ceiling the host gives, and the call limit when it gives none', async () => {
+    const rig = rigWithAnalysis();
+    await rig.dispatch.ledger.recordRefusal({ reason: 'reserved-for-answer', name: rig.readName }, { finalTool: 'answer', kindOf: () => 'read', keptBy: () => 'steps' });
+    await rig.dispatch.ledger.recordRefusal({ reason: 'reserved-for-answer', name: rig.readName }, { finalTool: 'answer', kindOf: () => 'read', keptBy: () => undefined });
+    expect(rig.events.map((event) => stepOf(event)?.ceiling)).toEqual(['steps', 'calls']);
+  });
+
   it('a call after the turn stopped is refused, with the tool\'s kind', async () => {
     const rig = rigWithAnalysis();
     await refuse(rig, { reason: 'turn-stopped', name: rig.analysisName });
