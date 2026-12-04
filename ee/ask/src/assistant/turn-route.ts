@@ -531,7 +531,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   };
 
   async function turnAnswer(request: ExtensionRequest): Promise<AssistantTurnAnswer> {
-    const { sourceReadable, investigationReadable, patterns, readElements, typeDescriptions: describe } = gateClientOf(request);
+    const { sourceReadable, investigationReadable, investigationAnchor, patterns, readElements, typeDescriptions: describe } = gateClientOf(request);
     const router = options.router();
     if (sourceReadable === undefined || investigationReadable === undefined || router === undefined) throw unsupported();
     const startedAt = (options.now ?? Date.now)();
@@ -588,7 +588,16 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const selectedKeys = viewRead.ok ? selectedKeysOf(body.viewElementKeys, 'selectionKeys' in body ? body.selectionKeys : undefined) : [];
     const selectedRead = selectedKeys.length === 0 ? undefined : readViewKeys(selectedKeys, body.sourceId);
     noteTurn({ selectedElements: selectedKeys.length });
-    const routed = withView(context, viewRead.ok ? viewRead.refs : { entities: [], edges: [], aggregates: [], derived: [] }, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined);
+    // the entity the investigation was opened on, from its record: a hint for the router's view, never a gate, so a read that fails leaves the view as it was
+    let anchor: Awaited<ReturnType<NonNullable<typeof investigationAnchor>>>;
+    try {
+      anchor = await investigationAnchor?.(body.investigationId, body.sourceId);
+    } catch {
+      if (request.signal.aborted) throw new Error('the request was cancelled');
+      options.logger()?.warn({ event: 'assistant.anchor_unavailable' }, 'the entity the investigation started from could not be read, so the view carries no anchor');
+      anchor = undefined;
+    }
+    const routed = withView(context, viewRead.ok ? viewRead.refs : { entities: [], edges: [], aggregates: [], derived: [] }, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined, anchor);
     let outcome: RouterOutcome;
     try {
       outcome = await router({ sourceId: body.sourceId, investigationId: body.investigationId, message, viewElementKeys: body.viewElementKeys, ...(routed.viewText === undefined ? {} : { viewText: routed.viewText }), actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(context === undefined && summary === undefined ? {} : { context: [context?.text, summary === undefined ? undefined : ATTACHED_SUMMARY_LINE].filter((part) => part !== undefined).join('\n\n') }), accepts: (reply) => reply.route !== 'clarify' || candidatesOfReply(reply, routed, options.folder(), body.sourceId) !== undefined, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, AbortSignal.any([request.signal, deadline]));

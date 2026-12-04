@@ -102,13 +102,15 @@ export async function buildContext(options: { readonly turns: readonly Assistant
 const NO_VIEW = '(none)';
 /** What ends the line of an element in view that the analyst has selected on the canvas. */
 const SELECTED_MARK = ' (selected)';
+/** What ends the line of the entity the thread was opened on, when it is in view; it comes after the selected mark. */
+const ANCHOR_MARK = ' (anchor)';
 
 /**
  * The elements in view as the router names them: each entity not already in the thread's context gets the next key of the same table (`c4`), with its type and its id as the client sent them, and each relationship a key
  * of its own with its type and the two ends the client's key holds; at most as many as a view may name. A key resolves only to a reference that came from the view or from the thread: nothing the model writes is taken for one. No element is read, so
  * nothing here is a title. A relationship's key names nothing a role can take. The thread's own text is left as it was, for the calls that are given the elements themselves.
  */
-export function withView(context: TurnContext | undefined, view: ElementRefs, sourceId: string, selected?: ElementRefs): TurnContext {
+export function withView(context: TurnContext | undefined, view: ElementRefs, sourceId: string, selected?: ElementRefs, anchor?: EntityRef): TurnContext {
   const keys = new Map(context?.keys);
   const shown = new Map(context?.shown);
   const heldKey = new Map([...keys].map(([key, ref]) => [canonical(ref), key]));
@@ -116,6 +118,9 @@ export function withView(context: TurnContext | undefined, view: ElementRefs, so
   // the elements the analyst has selected: their lines end in the mark the router's prompt explains
   const marked = new Set([...(selected?.entities ?? []), ...(selected?.edges ?? []), ...(selected?.aggregates ?? []), ...(selected?.derived ?? [])].map((ref) => canonicalText(ref)));
   const markOf = (ref: object): string => (marked.has(canonicalText(ref)) ? SELECTED_MARK : '');
+  // the entity the thread was opened on: only an entity of this source in view can carry the mark, and nothing is added to the view for it
+  const anchorText = anchor === undefined || anchor.sourceId !== sourceId ? undefined : canonical(anchor);
+  const entityMark = (ref: EntityRef): string => `${markOf(ref)}${anchorText !== undefined && canonical(ref) === anchorText ? ANCHOR_MARK : ''}`;
   let number = Math.max(0, ...[...keys.keys()].map((key) => Number(key.slice(1))));
   const lines: string[] = [];
   const entities: string[] = [];
@@ -123,7 +128,7 @@ export function withView(context: TurnContext | undefined, view: ElementRefs, so
     if (ref.sourceId !== sourceId || lines.length + entities.length >= ASSISTANT_VIEW_KEYS_MAX) continue;
     const held = heldKey.get(canonical(ref));
     if (held !== undefined) {
-      entities.push(`${held} | ${JSON.stringify(ref.entityType)} | ${JSON.stringify(ref.stableId)} (also in the earlier turns)${markOf(ref)}`);
+      entities.push(`${held} | ${JSON.stringify(ref.entityType)} | ${JSON.stringify(ref.stableId)} (also in the earlier turns)${entityMark(ref)}`);
       continue;
     }
     number += 1;
@@ -132,7 +137,7 @@ export function withView(context: TurnContext | undefined, view: ElementRefs, so
     shown.set(key, { title: ref.stableId, type: ref.entityType });
     heldKey.set(canonical(ref), key);
     fromView.add(key);
-    entities.push(`${key} | ${JSON.stringify(ref.entityType)} | ${JSON.stringify(ref.stableId)}${markOf(ref)}`);
+    entities.push(`${key} | ${JSON.stringify(ref.entityType)} | ${JSON.stringify(ref.stableId)}${entityMark(ref)}`);
   }
   const relationship = (detail: string, ref: object): void => {
     if (lines.length + entities.length >= ASSISTANT_VIEW_KEYS_MAX) return;

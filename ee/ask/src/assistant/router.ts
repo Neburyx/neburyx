@@ -7,7 +7,7 @@ import { buildAssistantInstructions, type AssistantInstructions } from './instru
 import { readRouterReply } from './router-reply.js';
 
 export const ROUTER_PROMPT_ID = 'assistant.route';
-export const ROUTER_PROMPT_VERSION = 11;
+export const ROUTER_PROMPT_VERSION = 12;
 export const ROUTER_AUDIT_ACTION = 'assistant.route';
 
 const NO_KEYS = '(none)';

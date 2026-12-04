@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildContext } from './context.js';
+import { buildContext, withView } from './context.js';
 import type { AssistantContextTurn } from './thread-store.js';
 
 const turn = (over: Partial<AssistantContextTurn>): AssistantContextTurn => ({ route: 'ask', outcome: 'answered', intent: 'shared', entities: [], citationRefs: [], ...over });
@@ -11,5 +11,69 @@ describe('the context of the router', () => {
     expect(context?.text).toContain("ask \"shared\"; waiting for the analyst's confirmation, nothing was read for it");
     expect(context?.text).not.toContain('answered');
     expect(context?.text).not.toContain('ran for');
+  });
+});
+
+describe('the view the router is given, with the thread\'s anchor', () => {
+  const refOf = (entityType: string, stableId: string, sourceId = 'demo') => ({ sourceId, entityType, stableId });
+  const empty = { entities: [], edges: [], aggregates: [], derived: [] };
+  const viewOf = (...entities: ReturnType<typeof refOf>[]) => ({ ...empty, entities });
+  const ANCHOR = refOf('widget', 'W-1');
+  const OTHER = refOf('widget', 'W-2');
+  const lines = (text: string | undefined): string[] => (text ?? '').split('\n').slice(1);
+
+  it('adds nothing for an anchor that is not in the view or is of another source', () => {
+    const view = viewOf(OTHER);
+    const plain = withView(undefined, view, 'demo');
+    for (const anchor of [ANCHOR, refOf('widget', 'W-2', 'other')]) {
+      const marked = withView(undefined, view, 'demo', undefined, anchor);
+      expect(marked.viewText).toBe(plain.viewText);
+      expect([...marked.keys]).toEqual([...plain.keys]);
+      expect([...marked.shown]).toEqual([...plain.shown]);
+      expect([...(marked.fromView ?? [])]).toEqual([...(plain.fromView ?? [])]);
+    }
+  });
+
+  it('is the view as before when no anchor is given', () => {
+    expect(lines(withView(undefined, viewOf(ANCHOR, OTHER), 'demo').viewText)).toEqual(['c1 | "widget" | "W-1"', 'c2 | "widget" | "W-2"']);
+  });
+
+  it('ends the line of the anchor in the mark and changes nothing else of it', () => {
+    const marked = withView(undefined, viewOf(ANCHOR, OTHER), 'demo', undefined, ANCHOR);
+    expect(lines(marked.viewText)).toEqual(['c1 | "widget" | "W-1" (anchor)', 'c2 | "widget" | "W-2"']);
+    expect(marked.keys.get('c1')).toEqual(ANCHOR);
+  });
+
+  it('keeps the note of an element the earlier turns hold and puts the mark after it', async () => {
+    const readNodes = () => Promise.resolve({ nodes: [{ ref: ANCHOR, display: { title: 'Widget one', type: 'Widget' } }], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) as unknown as ReturnType<typeof read>;
+    const context = await buildContext({ turns: [turn({ entities: [{ role: 'id', ref: ANCHOR }], citationRefs: [ANCHOR] })], sourceId: 'demo', read: readNodes });
+    const marked = withView(context, viewOf(ANCHOR), 'demo', undefined, ANCHOR);
+    expect(lines(marked.viewText)).toEqual([expect.stringMatching(/^c1 \| "widget" \| "W-1" \(also in the earlier turns\) \(anchor\)$/)]);
+    expect(marked.keys.get('c1')).toEqual(ANCHOR);
+  });
+
+  it('puts the selected mark before the anchor mark on one line, and one mark each on two lines', () => {
+    const both = withView(undefined, viewOf(ANCHOR), 'demo', { ...empty, entities: [ANCHOR] }, ANCHOR);
+    expect(lines(both.viewText)).toEqual(['c1 | "widget" | "W-1" (selected) (anchor)']);
+    const apart = withView(undefined, viewOf(ANCHOR, OTHER), 'demo', { ...empty, entities: [OTHER] }, ANCHOR);
+    expect(lines(apart.viewText)).toEqual(['c1 | "widget" | "W-1" (anchor)', 'c2 | "widget" | "W-2" (selected)']);
+  });
+
+  it('never marks a relationship', () => {
+    const edge = { sourceId: 'demo', type: 'link_a', from: 'W-1', to: 'W-2', stableId: 'E-1' };
+    const aggregate = { sourceId: 'demo', aggregate: { type: 'link_a', from: ANCHOR, to: OTHER } };
+    const derived = { sourceId: 'demo', derived: { ruleId: 'rule_a', from: ANCHOR, to: OTHER } };
+    const view = { entities: [ANCHOR], edges: [edge], aggregates: [aggregate], derived: [derived] } as unknown as Parameters<typeof withView>[1];
+    const marked = lines(withView(undefined, view, 'demo', undefined, ANCHOR).viewText);
+    expect(marked.filter((line) => line.endsWith('(anchor)'))).toEqual(['c1 | "widget" | "W-1" (anchor)']);
+    expect(marked.filter((line) => line.includes('relationship')).every((line) => !line.includes('(anchor)'))).toBe(true);
+  });
+
+  it('uses one mark for every source and adds no title, type name or id to a line', () => {
+    const asked = [refOf('widget', 'W-1', 'demo'), refOf('holder', 'H-9', 'other')];
+    for (const ref of asked) {
+      const text = withView(undefined, viewOf(ref), ref.sourceId, undefined, ref).viewText ?? '';
+      expect(lines(text)).toEqual([`c1 | ${JSON.stringify(ref.entityType)} | ${JSON.stringify(ref.stableId)} (anchor)`]);
+    }
   });
 });

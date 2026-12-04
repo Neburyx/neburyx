@@ -42,7 +42,7 @@ describe('a tool-using assistant turn whose model calls are audited through the 
     const ai = { runId: 'RUN-ID', cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' };
     const agent = { ...base, action: 'assistant.agent', detail: { ai: { ...ai, modelRef: 'configured-model', promptId: 'assistant.agent', promptVersion: '1', promptSha256: 'c5a6713fb7211f19ca65b54da0224d812009944cdc076ba9eed0bfc8fe87f32b', tokensIn: 'unknown', tokensOut: 'unknown' } } };
     expect(r.events.map((event) => JSON.parse(JSON.stringify(event).split(String(runId)).join('RUN-ID')))).toEqual([
-      { ...base, action: 'assistant.route', detail: { ai: { ...ai, modelRef: 'fixture-model', promptId: 'assistant.route', promptVersion: '11', promptSha256: 'dbcbfeceb5c388c4438b1719bdf0145248c8a39bd8c6f2bd757f15a73876e564', tokensIn: 20, tokensOut: 10 } } },
+      { ...base, action: 'assistant.route', detail: { ai: { ...ai, modelRef: 'fixture-model', promptId: 'assistant.route', promptVersion: '12', promptSha256: 'dbcbfeceb5c388c4438b1719bdf0145248c8a39bd8c6f2bd757f15a73876e564', tokensIn: 20, tokensOut: 10 } } },
       agent,
       { ...base, action: 'assistant.turn.step', detail: { step: { stepId: expect.any(String), dispatchId: 'product-1', tool: 'view', kind: 'view', parameters: [], outcome: 'ok', cost: { reads: 1, pages: 0, rows: expect.any(Number), timeMs: expect.any(Number) } } } },
       agent,

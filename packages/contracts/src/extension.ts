@@ -66,6 +66,8 @@ export interface ExtensionRequest {
   readonly chatInvestigations?: (ids: readonly string[]) => Promise<readonly ChatInvestigation[]>;
   /** Resolves when the investigation is the caller's and is for the source, and the source is as the investigation left it; rejects with `NOT_FOUND`, or the source-changed refusal, otherwise. */
   readonly investigationReadable?: (investigationId: string, sourceId: string) => Promise<void>;
+  /** The entity the investigation was opened on, as the person's own investigation record holds it and as a view refers to it, or undefined when the investigation has none or is of another source than the one named; rejects as the investigation's own read does (`NOT_FOUND` for one that is not the caller's). A hint for a view, never a source read. */
+  readonly investigationAnchor?: (investigationId: string, sourceId: string) => Promise<ElementRefs['entities'][number] | undefined>;
   /** The caller's own saved patterns on a source (never the shared ones of other people), available against the mapping, newest changed first, at most as many as a catalog holds; `NOT_FOUND` for a source the caller may not read. */
   readonly askPatterns?: (sourceId: string) => Promise<AskPatternListing>;
   /** One of the caller's own saved patterns on a source, found by its id whatever the size of the listing: the same offer `askPatterns` would give, or undefined when it is not one the caller owns and may run now. */

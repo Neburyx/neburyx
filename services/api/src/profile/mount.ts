@@ -36,6 +36,8 @@ export interface ExtensionMount {
   readonly readSourceElementsFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readSourceElements'];
   /** Whether the caller still has the investigation of a view and its source, for one request; absent, a route that asks it refuses. */
   readonly investigationReadableFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationReadable'];
+  /** The entity the caller's investigation was opened on, from its record, for one request; absent, no anchor reaches a view. */
+  readonly investigationAnchorFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationAnchor'];
   /** The investigations of a set of ids that the caller's investigations list shows, as it shows them. */
   readonly chatInvestigationsFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['chatInvestigations'];
   /** The source of the caller's investigation, from its record, for one request; rejects as `NOT_FOUND` for an investigation that is not the caller's; absent, a route that declares an `investigation` refuses. */
@@ -116,6 +118,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const unmarkedSourceElements = mount.signalOf === undefined ? undefined : mount.readSourceElementsFor?.({ principal, traceId: request.id, signal: mount.signalOf(request) });
             const readSourceElements = unmarkedSourceElements === undefined ? undefined : markReadElements(unmarkedSourceElements);
             const investigationReadable = mount.investigationReadableFor?.({ principal, traceId: request.id });
+            const investigationAnchor = mount.investigationAnchorFor?.({ principal, traceId: request.id });
             const chatInvestigations = mount.chatInvestigationsFor?.({ principal, traceId: request.id });
             const aiNotes = mount.aiNotesFor?.({ principal, traceId: request.id });
             const askPatterns = mount.askPatternsFor?.({ principal, traceId: request.id });
@@ -143,6 +146,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(readElements === undefined ? {} : { readElements }),
               ...(readSourceElements === undefined ? {} : { readSourceElements }),
               ...(investigationReadable === undefined ? {} : { investigationReadable }),
+              ...(investigationAnchor === undefined ? {} : { investigationAnchor }),
               ...(chatInvestigations === undefined ? {} : { chatInvestigations }),
               ...(aiNotes === undefined ? {} : { aiNotes }),
               setResponseHeader: (name, value) => void replyOut.header(name, value),

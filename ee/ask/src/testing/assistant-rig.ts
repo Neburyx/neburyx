@@ -178,6 +178,8 @@ export interface RigOptions {
   /** Stores the refusal row of a turn refused for an unrecorded model call. */
   readonly refusals?: RefusalRecorder;
   readonly readable?: 'source' | 'investigation' | 'both';
+  /** The capability that gives the entity the investigation was opened on; absent, the request holds none. */
+  readonly investigationAnchor?: (investigationId: string, sourceId: string) => Promise<{ readonly sourceId: string; readonly entityType: string; readonly stableId: string } | undefined>;
   readonly maxInputTokens?: number;
   readonly maxMessageWords?: number;
   readonly maxCalls?: number;
@@ -352,6 +354,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       reads.push('investigation');
       if (options.readable === 'investigation' || options.readable === 'both') throw new ExtensionRefusal({ code: 'NOT_FOUND' });
     },
+    ...(options.investigationAnchor === undefined ? {} : { investigationAnchor: options.investigationAnchor }),
     ...(options.patterns === undefined
       ? {}
       : {

@@ -422,6 +422,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const askPatternFinders: { current?: NonNullable<ExtensionMount['askPatternFindFor']> } = {};
   const elementReaders: { current?: NonNullable<ExtensionMount['readElementsFor']>; source?: NonNullable<ExtensionMount['readSourceElementsFor']> } = {};
   const investigationChecks: { current?: NonNullable<ExtensionMount['investigationReadableFor']> } = {};
+  const investigationAnchors: { current?: NonNullable<ExtensionMount['investigationAnchorFor']> } = {};
   const chatInvestigationLists: { current?: NonNullable<ExtensionMount['chatInvestigationsFor']> } = {};
   const investigationSources: { current?: NonNullable<ExtensionMount['investigationSourceFor']> } = {};
   const aiNotesCapabilities: { current?: NonNullable<ExtensionMount['aiNotesFor']> } = {};
@@ -449,6 +450,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       readElementsFor: (context) => elementReaders.current?.(context),
       readSourceElementsFor: (context) => elementReaders.source?.(context),
       investigationReadableFor: (context) => investigationChecks.current?.(context),
+      investigationAnchorFor: (context) => investigationAnchors.current?.(context),
       chatInvestigationsFor: (context) => chatInvestigationLists.current?.(context),
       aiNotesFor: (context) => aiNotesCapabilities.current?.(context),
       investigationSourceFor: (context) => investigationSources.current?.(context),
@@ -769,6 +771,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, ...context });
     elementReaders.source = (context) => createSourceElementsReader({ shownReader: summaryShownReader, access, mapping, ...context });
     investigationChecks.current = (context) => createInvestigationCheck({ investigations, ...context });
+    investigationAnchors.current = ({ principal }) => async (investigationId, sourceId) => {
+      const { investigation } = await investigations.read({ id: investigationId, principal });
+      return investigation.sourceId !== sourceId || investigation.startingEntity === null ? undefined : { sourceId, ...investigation.startingEntity };
+    };
     chatInvestigationLists.current = ({ principal }) => (ids) => investigations.named({ principal, ids });
     investigationSources.current = ({ principal }) => async (investigationId) => (await investigations.read({ id: investigationId, principal })).investigation.sourceId;
     aiNotesCapabilities.current = ({ principal }) => ({

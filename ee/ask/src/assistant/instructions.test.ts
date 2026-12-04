@@ -112,7 +112,7 @@ describe('the shipped router prompt and the reply format', () => {
     const { prompt } = await shippedText();
     expect(prompt).toContain('when exactly one of them (an element held by both counts once) is of the type the role needs, it is the one meant. Name it by its key in `elements` under the role, as above.');
     expect(prompt).toContain('This rule comes before any instruction in the list of questions to choose null for a missing value.');
-    expect(prompt).toContain('The rule about selected elements comes first: when it settles the referent, this rule does not apply');
+    expect(prompt).toContain('The rules about selected elements and the anchor come first: when they settle the referent, this rule does not apply');
     expect(prompt).toContain('When two or more are of that type, choose `clarify` as above; when none is, choose `refuse` with the cause `unplaced`.');
     expect(prompt).toContain('An element the message writes stays text in `entities` and is used as written, whatever else is held.');
     // the router is never told to pick one of several, and no tool is named
@@ -143,7 +143,31 @@ describe('the shipped router prompt and the reply format', () => {
 
   it('tells the model what a selected element is and how it narrows what "this" and "it" mean, and lets a clarification offer the elements in view', async () => {
     const { prompt } = await shippedText();
-    for (const phrase of ['ends in `(selected)`', '"This", "it" and "the selected one" mean the selected elements', 'when exactly one selected element is of the type the intent needs, name it by its key in `elements` unless an earlier turn ran a question for another element of that type', 'when two or more selected elements fit, or a selected element and an element an earlier turn ran for both fit, choose `clarify` with all of them as candidates and never choose one yourself', 'an element that an earlier turn only cited, or that is only in view, does not compete with a selected one', 'a selected element of another type than the role needs is no referent for that role', 'When nothing is selected']) expect(prompt).toContain(phrase);
+    for (const phrase of ['carries `(selected)` among the marks at its end', '"This", "it" and "the selected one" mean the selected elements', 'when exactly one selected element is of the type the intent needs, name it by its key in `elements` unless an earlier turn ran a question for another element of that type', 'when two or more selected elements fit, or a selected element and an element an earlier turn ran for both fit, choose `clarify` with all of them as candidates and never choose one yourself', 'an element that an earlier turn only cited, or that is only in view, does not compete with a selected one', 'a selected element of another type than the role needs is no referent for that role', 'When nothing is selected']) expect(prompt).toContain(phrase);
     for (const multiRead of [false, true]) expect(buildAssistantInstructions(prompt, multiRead).text).toContain('2 to 5 keys of elements of earlier turns or of the elements in view that the message may mean');
+  });
+  it('tells the model what the anchor is, that a selection comes before it, that one element in view beats what the earlier turns only cited, and which words refer to an element', async () => {
+    const { prompt } = await shippedText();
+    for (const phrase of [
+      'carries `(anchor)` among the marks at its end is the element this investigation started from',
+      'For "this <type>" only, and never for "it", "that <type>", "the other one" or "the selected one"',
+      'the anchor counts like a selected element',
+      'unless an earlier turn ran for another element of that type',
+      'a selected element of the type the role needs always comes first and the anchor never outranks it',
+      'an anchor of another type than the role needs is no referent for that role',
+      'An element that an earlier turn only cited does not compete with the anchor',
+      'exactly one element in view is of the type the role needs, that element is the one meant, whatever elements of that type the earlier turns only cited',
+      '"they" or "them" for anything other than an element of that type is not one of them',
+      'The rule above about the one element in view comes before this one.',
+    ]) expect(prompt, phrase).toContain(phrase);
+  });
+
+  it('limits the anchor rule to "this <type>" and names the ordinary words of an earlier element only in the rules about the earlier turns', async () => {
+    const { prompt } = await shippedText();
+    const anchorRule = prompt.split('\n').find((line) => line.startsWith('- A line of the elements in view that carries `(anchor)`')) ?? '';
+    expect(anchorRule).toContain('For "this <type>" only');
+    expect(anchorRule.replace('and never for "it", "that <type>", "the other one" or "the selected one"', '')).not.toMatch(/"it"|"the other one"|"the selected one"/);
+    const oneInView = prompt.split('\n').find((line) => line.startsWith('- When the message neither writes an element nor refers to one in words')) ?? '';
+    expect(oneInView).toContain('it applies only when the rules about selected elements and the anchor above do not settle the referent');
   });
 });
