@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { rows } from '../testing/database.js';
 import { docker, dockerOk, dockerStream } from './docker.js';
+import { expectedKitPackages, inventoryProblems, WALK_INSTALLED } from './kit-inventory.js';
 import { configurationFilesIn, containsText, extractLayers } from './scan.js';
 
 const repository = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -427,5 +428,21 @@ describe('what the packaged product holds', () => {
     await dockerOk(['rm', '-f', name]);
     expect((await dockerOk(['ps', '-a', '--filter', `name=${name}`, '--format', '{{.Names}}']))).toBe('');
     expect((await docker(['run', '--rm', '--network', 'none', '--entrypoint', 'sh', TAG, '-c', worker])).code).toBe(0);
+  });
+});
+
+describe('the kit packages the image holds', () => {
+  const lockfile = readFileSync(join(repository, 'pnpm-lock.yaml'), 'utf8');
+  const installedIn = async (root: string): Promise<Map<string, string>> => {
+    const result = await docker(['run', '--rm', '--network', 'none', '--entrypoint', 'node', TAG, '-e', WALK_INSTALLED, root]);
+    expect(result.code).toBe(0);
+    return new Map(Object.entries(z.record(z.string(), z.string()).parse(JSON.parse(result.stdout))));
+  };
+
+  it.each([
+    ['services/api', '/app/node_modules'],
+    ['ee/ask', '/app/ee/ask/node_modules'],
+  ])('holds exactly the packages of the lockfile for %s under %s', async (importer, root) => {
+    expect(inventoryProblems(expectedKitPackages(lockfile, importer), await installedIn(root))).toEqual([]);
   });
 });
