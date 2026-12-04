@@ -31,7 +31,7 @@ const RULES: { readonly name: string; readonly mutation: Mutation; readonly scen
   },
   {
     name: 'the judgement of a kept sentence against the export\'s own reading',
-    mutation: { name: 'the judgement', from: 'const [judged] = judgeSentences([{ text: sentence.text, cites: current }], assembled).kept;', to: 'const judged = { text: sentence.text, cites: current };' },
+    mutation: { name: 'the judgement', from: 'const [judged] = withCutsSaid(judgeSentences([{ text: sentence.text, cites: current }], assembled), assembled).kept;', to: 'const judged = { text: sentence.text, cites: current };' },
     scenario: async (render) => {
       const { evidence, render: renderFor } = await view('same-text-different-addresses', true);
       return textsOf(renderFor(withMaskedValues(evidence.view), { render }));
