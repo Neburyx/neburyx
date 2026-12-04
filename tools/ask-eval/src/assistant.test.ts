@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { assistantSetHash, checkAssistantSets, readAssistantFile, unitsOf, type AssistantSet } from './assistant-questions.js';
+import { assistantQuestionsSetHash, checkAssistantSets, readAssistantFile, unitsOf, type AssistantSet } from './assistant-questions.js';
 import { loadAssistantSets } from './assistant-run.js';
 import { requestsOf, writtenIn } from './assistant-replay.js';
 import { runCli } from './cli.js';
@@ -101,9 +101,9 @@ describe('the file of labelled assistant messages', () => {
     const [first, ...rest] = sets;
     if (first === undefined) throw new Error('no set');
     const reordered = [{ ...first, messages: [...first.messages].reverse() }, ...rest];
-    expect(assistantSetHash(reordered)).toBe(assistantSetHash(sets));
+    expect(assistantQuestionsSetHash(reordered)).toBe(assistantQuestionsSetHash(sets));
     const changed = [{ ...first, messages: first.messages.map((entry, index) => (index === 0 ? { ...entry, wording: `${entry.wording}!` } : entry)) }, ...rest];
-    expect(assistantSetHash(changed)).not.toBe(assistantSetHash(sets));
+    expect(assistantQuestionsSetHash(changed)).not.toBe(assistantQuestionsSetHash(sets));
   });
 });
 

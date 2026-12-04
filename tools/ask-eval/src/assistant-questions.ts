@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { setHash } from '@neburyx-kit/evals';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { ASSISTANT_REFUSAL_CAUSES } from '@neburyx/contracts';
@@ -170,14 +170,15 @@ export function checkAssistantSets(sets: readonly AssistantSet[]): void {
   }
 }
 
-/** A hash of the labelled messages and threads, so that a baseline made for other ones is refused: stable under the order of the file. */
-export function assistantSetHash(sets: readonly AssistantSet[]): string {
-  const parts = sets.flatMap((set) => [
+/** The lines the hash of the labelled messages and threads is taken over, so that a baseline made for other ones is refused. */
+const assistantLines = (sets: readonly AssistantSet[]): string[] =>
+  sets.flatMap((set) => [
     ...set.messages.map((message) => JSON.stringify([set.label, message.id, message.wording, message.expect])),
     ...set.threads.map((thread) => JSON.stringify([set.label, thread.id, thread.turns.map((turn) => [turn.message, turn.expect])])),
-  ]).sort();
-  return createHash('sha256').update(parts.join('\n'), 'utf8').digest('hex');
-}
+  ]);
+
+/** The hash of the labelled messages and threads: stable under the order of the file. */
+export const assistantQuestionsSetHash = (sets: readonly AssistantSet[]): string => setHash(assistantLines(sets));
 
 /** The keys of the elements a request is asked over, as the product's panel sends them. */
 const nodeKeyOf = (sourceId: string, element: { readonly entityType: string; readonly stableId: string }): string => JSON.stringify(['node', sourceId, element.entityType, element.stableId]);

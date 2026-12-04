@@ -9,6 +9,7 @@
     "cli": "pnpm build && node entry/ask-eval-entry.mjs"
   },
   "dependencies": {
+    "@neburyx-kit/evals": "file:../../vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz",
     "@neburyx/contracts": "workspace:*",
     "pg": "8.23.1",
     "yaml": "2.9.1",

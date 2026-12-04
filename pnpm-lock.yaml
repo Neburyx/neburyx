@@ -508,6 +508,9 @@ importers:
 
   tools/ask-eval:
     dependencies:
+      '@neburyx-kit/evals':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz(ajv@8.20.0)
       '@neburyx/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -804,6 +807,9 @@ importers:
 
   tools/summary-suite:
     dependencies:
+      '@neburyx-kit/evals':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-evals-0.1.0.tgz(ajv@8.20.0)
       '@neburyx/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

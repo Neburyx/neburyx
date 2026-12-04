@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { assistantSetHash, checkAssistantSets, readAssistantFile, unitsOf, type AssistantSet } from './assistant-questions.js';
+import { assistantQuestionsSetHash, checkAssistantSets, readAssistantFile, unitsOf, type AssistantSet } from './assistant-questions.js';
 import { runDefaults } from './assistant-defaults.js';
 import { runLoopCost } from './assistant-loop-cost.js';
 import { recordAssistant } from './assistant-record.js';
@@ -121,7 +121,7 @@ export async function runAssistant(args: AssistantArgs, io: { readonly out: (lin
     await checkAssistantReplay(sets, replay, all);
     const result = assistantResultOf(await scoreAssistantReplay(sets, replay, all), replay.note === SCRIPTED);
     const label = `${sets.map((set) => set.label).join(', ')} (${count} requests)`;
-    const hash = assistantSetHash(sets);
+    const hash = assistantQuestionsSetHash(sets);
     let problem: string | undefined;
     if (args.baseline !== undefined) {
       const baseline = parseBaseline(readFileSync(args.baseline, 'utf8'));

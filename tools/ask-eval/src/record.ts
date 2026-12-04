@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { questionsHash } from './baseline.js';
+import { questionsSetHash } from './baseline.js';
 import { tokensOf } from './estimate.js';
 import type { EvalHooks } from './hooks.js';
 import { providerLines } from './provider-label.js';
@@ -37,7 +37,7 @@ export async function recordRun(sets: readonly SourceSet[], options: RecordOptio
         `model: ${settings.model}`,
         `effort: ${settings.effort}`,
         ...sets.map((set) => `prompt hash ${set.label}: ${set.source.classificationSha256}`),
-        `questions hash: ${questionsHash(sets)}`,
+        `questions hash: ${questionsSetHash(sets)}`,
         `largest request, estimated input tokens: ${tokensOf(largest)}`,
       ],
     };
@@ -68,7 +68,7 @@ export async function recordRun(sets: readonly SourceSet[], options: RecordOptio
   }
   const usage = recording.usage();
   const replay: Replay = { model: live.model, ...replayLabelOf(live.label), folders: Object.fromEntries(sets.map((set) => [set.source.sourceId, set.source.classificationSha256])), answers: Object.fromEntries(recording.answers()) };
-  const record = { model: live.model, provider: live.label, effort: live.effort, prompts: Object.fromEntries(sets.map((set) => [set.label, set.source.classificationSha256])), questions, questionsHash: questionsHash(sets), stoppedAtBudget: stopped, stoppedByError: failedWith !== undefined, ...usage };
+  const record = { model: live.model, provider: live.label, effort: live.effort, prompts: Object.fromEntries(sets.map((set) => [set.label, set.source.classificationSha256])), questions, questionsHash: questionsSetHash(sets), stoppedAtBudget: stopped, stoppedByError: failedWith !== undefined, ...usage };
   writePrivateFile(join(options.out, 'recording.json'), replayText(replay), options.force);
   writePrivateFile(join(options.out, 'run-record.json'), `${JSON.stringify(record, null, 2)}\n`, options.force);
   return {

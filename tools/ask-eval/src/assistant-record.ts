@@ -1,6 +1,6 @@
 import { appendFileSync, chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assistantSetHash, unitsOf, type AssistantSet } from './assistant-questions.js';
+import { assistantQuestionsSetHash, unitsOf, type AssistantSet } from './assistant-questions.js';
 import { inputOf, requestsOf, type Hooks } from './assistant-replay.js';
 import { tokensOf } from './estimate.js';
 import { checkPrivateTarget, prepareOutFolder, requireOutsideGitTree, writePrivateFile } from './paths.js';
@@ -90,7 +90,7 @@ export async function recordAssistant(sets: readonly AssistantSet[], options: As
         `effort: ${settings.effort}`,
         `output limit: ${settings.outputLimit}`,
         ...sets.map((set) => `router text hash ${set.label}: ${hashes[set.source.sourceId]}`),
-        `set hash: ${assistantSetHash(sets)}`,
+        `set hash: ${assistantQuestionsSetHash(sets)}`,
         `estimated input tokens: ${estimated.total}`,
         `largest request, estimated input tokens: ${estimated.largest}`,
       ],
@@ -117,13 +117,13 @@ export async function recordAssistant(sets: readonly AssistantSet[], options: As
   if (before !== undefined && earlier !== undefined) {
     if (before.start.model !== live.model || earlier.model !== live.model) throw new UsageError('the stopped run was made with another model; it cannot be resumed with this one');
     if (JSON.stringify(before.start.routerTextHashes) !== JSON.stringify(hashes) || JSON.stringify(earlier.folders) !== JSON.stringify(hashes)) throw new UsageError('the stopped run was made under another router text; it cannot be resumed');
-    if (before.start.setHash !== assistantSetHash(sets)) throw new UsageError('the stopped run was made over another set of questions; it cannot be resumed');
+    if (before.start.setHash !== assistantQuestionsSetHash(sets)) throw new UsageError('the stopped run was made over another set of questions; it cannot be resumed');
     if (options.budget - before.calls < MOST_CALLS) throw new UsageError(`the log already holds ${before.calls} calls: the budget ${options.budget} cannot cover another request`);
   }
   const callsBefore = before?.calls ?? 0;
   if (before === undefined) {
     if (options.force && existsSync(logPath)) writePrivateFile(logPath, '', true);
-    appendLog(logPath, { start: { model: live.model, routerTextHashes: hashes, setHash: assistantSetHash(sets) } });
+    appendLog(logPath, { start: { model: live.model, routerTextHashes: hashes, setHash: assistantQuestionsSetHash(sets) } });
   } else {
     appendLog(logPath, { resumed: { callsBefore } });
   }
@@ -179,7 +179,7 @@ export async function recordAssistant(sets: readonly AssistantSet[], options: As
     /** The limits the run measured under: the product's defaults, whatever the settings given to the run. */
     settingsUsed: { maxCalls: hooks.loopDefaults().maxCalls, maxSteps: hooks.loopDefaults().steps, contextTurns: hooks.contextTurns(), maxInputTokens: hooks.assistantLimits().inputTokens.default },
     routerTextHashes: hashes,
-    setHash: assistantSetHash(sets),
+    setHash: assistantQuestionsSetHash(sets),
     requests,
     routed: outcomes.length,
     stoppedAtBudget: stopped,

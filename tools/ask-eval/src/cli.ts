@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { belowBaseline, parseBaseline, questionsHash, updatedBaseline } from './baseline.js';
+import { belowBaseline, parseBaseline, questionsSetHash, updatedBaseline } from './baseline.js';
 import { runAssistant } from './assistant-run.js';
 import type { AssistantHooks, EvalHooks } from './hooks.js';
 import { requireOutsideGitTree, writePrivateFile } from './paths.js';
@@ -102,15 +102,15 @@ async function score(parsed: Parsed, io: CliIo, hooks: EvalHooks): Promise<numbe
   let problem: string | undefined;
   if (baselinePath !== undefined) {
     const baseline = parseBaseline(readFileSync(baselinePath, 'utf8'));
-    problem = belowBaseline(baseline, questionsHash(sets), result, replay.model);
+    problem = belowBaseline(baseline, questionsSetHash(sets), result, replay.model);
     if (parsed.switches.has('update-baseline')) {
-      const text = `${JSON.stringify(updatedBaseline(baseline, questionsHash(sets), result, replay.model), null, 2)}\n`;
+      const text = `${JSON.stringify(updatedBaseline(baseline, questionsSetHash(sets), result, replay.model), null, 2)}\n`;
       if (privateRun) writePrivateFile(baselinePath, text, true);
       else writeFileSync(baselinePath, text);
       io.out('baseline written');
     }
   } else if (parsed.switches.has('update-baseline')) throw new UsageError(USAGE);
-  if (parsed.switches.has('json')) io.out(JSON.stringify({ label, ...(replay.model === undefined ? {} : { model: replay.model }), ...(replay.provider === 'local' ? { provider: 'local', grammar: replay.grammar === true, ...(replay.thinking === 'off' ? { thinking: 'off' } : {}) } : {}), ...result, questions: questionsHash(sets), ...(problem === undefined ? {} : { baseline: problem }) }));
+  if (parsed.switches.has('json')) io.out(JSON.stringify({ label, ...(replay.model === undefined ? {} : { model: replay.model }), ...(replay.provider === 'local' ? { provider: 'local', grammar: replay.grammar === true, ...(replay.thinking === 'off' ? { thinking: 'off' } : {}) } : {}), ...result, questions: questionsSetHash(sets), ...(problem === undefined ? {} : { baseline: problem }) }));
   else {
     for (const line of reportLines(result, label, replay.model, replayProviderLines(replay))) io.out(line);
     if (problem !== undefined) io.out(`baseline: ${problem}`);

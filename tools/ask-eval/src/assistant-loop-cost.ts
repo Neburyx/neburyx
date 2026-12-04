@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { assistantSetHash, unitsOf, type AssistantSet } from './assistant-questions.js';
+import { assistantQuestionsSetHash, unitsOf, type AssistantSet } from './assistant-questions.js';
 import { type Hooks } from './assistant-replay.js';
 import type { LoopCostRun } from './hooks.js';
 import { checkPrivateTarget, prepareOutFolder, requireOutsideGitTree, writePrivateFile } from './paths.js';
@@ -111,7 +111,7 @@ export async function runLoopCost(sets: readonly AssistantSet[], options: LoopCo
   const runs = messages.length * 2;
   const settings = hooks.assistantRunSettings(env, options.model);
   if (options.dryRun) {
-    return { code: 0, lines: [`messages to run: ${messages.length}, each with the loop off and on (${runs} runs)`, `calls: at most ${runs * maxCalls} (${maxCalls} for each run)`, `model: ${settings.model}`, `effort: ${settings.effort}`, `set hash: ${assistantSetHash(sets)}`] };
+    return { code: 0, lines: [`messages to run: ${messages.length}, each with the loop off and on (${runs} runs)`, `calls: at most ${runs * maxCalls} (${maxCalls} for each run)`, `model: ${settings.model}`, `effort: ${settings.effort}`, `set hash: ${assistantQuestionsSetHash(sets)}`] };
   }
   if (options.budget === undefined || !Number.isSafeInteger(options.budget) || options.budget < 1) throw new UsageError('a loop-cost run needs --budget, a whole number of calls');
   if (options.budget < runs * maxCalls) throw new UsageError(`the budget ${options.budget} is below the ${runs * maxCalls} calls the run may need (${maxCalls} for each of ${runs} runs)`);
@@ -141,7 +141,7 @@ export async function runLoopCost(sets: readonly AssistantSet[], options: LoopCo
   }
   const usage = recording.usage();
   const summary = summarizeLoopCost(rows);
-  writePrivateFile(join(options.out, 'loop-cost-record.json'), `${JSON.stringify({ model: live.model, effort: live.effort, outputLimit: live.outputLimit, steps, maxCalls, settingsUsed: { maxCalls, maxSteps: steps, contextTurns: hooks.contextTurns(), maxInputTokens: hooks.assistantLimits().inputTokens.default }, setHash: assistantSetHash(sets), messages: messages.length, run: rows.length, stoppedAtBudget: stopped, calls: usage.calls, failedCalls: usage.failed, tokens: { input: usage.inputTokens, output: usage.outputTokens }, rows, summary }, null, 2)}\n`, options.force);
+  writePrivateFile(join(options.out, 'loop-cost-record.json'), `${JSON.stringify({ model: live.model, effort: live.effort, outputLimit: live.outputLimit, steps, maxCalls, settingsUsed: { maxCalls, maxSteps: steps, contextTurns: hooks.contextTurns(), maxInputTokens: hooks.assistantLimits().inputTokens.default }, setHash: assistantQuestionsSetHash(sets), messages: messages.length, run: rows.length, stoppedAtBudget: stopped, calls: usage.calls, failedCalls: usage.failed, tokens: { input: usage.inputTokens, output: usage.outputTokens }, rows, summary }, null, 2)}\n`, options.force);
   return {
     code: stopped || failedWith !== undefined ? 1 : 0,
     lines: [
