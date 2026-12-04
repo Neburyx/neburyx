@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { aiAuditDetailSchema, assistantTurnAuditDetailSchema, auditDetailSchema, isTokenCount, parseAiAuditDetail, parseAuditDetail, tokenCount, type AiAuditDetail, type AuditDetail, type AuditEvent, type TokenCount } from './audit.js';
+import { ASSISTANT_STEP_OUTCOMES, aiAuditDetailSchema, assistantTurnAuditDetailSchema, auditDetailSchema, isTokenCount, parseAiAuditDetail, parseAuditDetail, tokenCount, type AiAuditDetail, type AuditDetail, type AuditEvent, type TokenCount } from './audit.js';
 
 const SHA = 'a'.repeat(64);
 
@@ -295,6 +295,15 @@ describe('the detail of one step of an agent turn', () => {
     expect(parses(refusedBeforeDispatch)).toBe(true);
     expect(parses({ ...ran, checkId: 'check-1', lists: [{ listId: 'list-1', sha256: SHA }] })).toBe(true);
     expect(parses({ ...refusedBeforeDispatch, outcome: 'invalid-arguments', ceiling: undefined, fields: ['actor', 'limit'] })).toBe(true);
+  });
+
+  it('holds a step that waited for the analyst\'s decision: an outcome that read an estimate, named no ceiling and no field, and is not a refusal before dispatch', () => {
+    const waited = { ...ran, outcome: 'waited', coverage: ['lowerBound'], cost: { reads: 1, pages: 1, rows: 0, timeMs: 12 } };
+    expect(parseAuditDetail({ step: waited })).toEqual({ step: waited });
+    expect(parses({ ...waited, ceiling: 'steps' })).toBe(false);
+    expect(parses({ ...waited, fields: ['actor'] })).toBe(false);
+    expect(parses({ ...waited, kind: undefined })).toBe(false);
+    expect(ASSISTANT_STEP_OUTCOMES).toContain('waited');
   });
 
   it('names no tool kind for a tool that was not offered, and requires one for every other step', () => {

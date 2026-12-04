@@ -87,12 +87,19 @@ const parametersWithCounts = (parameters: NonNullable<AssistantStepAuditDetail['
     .map(([name, count]) => ({ name, count })),
 ].slice(0, 32);
 
-const resultOf = (outcome: AssistantStepOutcome): AuditResult => {
-  if (outcome === 'ok') return 'success';
-  if (outcome === 'partial') return 'partial';
-  if (outcome === 'failed') return 'failed';
-  return outcome === 'denied' ? 'denied' : 'refused';
+/** The audit result of each step outcome, listed in full: a new outcome fails to compile here until it is placed. A step that waited for the analyst's decision read an estimate and released nothing, so it is partial. */
+const RESULT_OF_OUTCOME: Readonly<Record<AssistantStepOutcome, AuditResult>> = {
+  ok: 'success',
+  partial: 'partial',
+  failed: 'failed',
+  denied: 'denied',
+  refused: 'refused',
+  'not-offered': 'refused',
+  'over-ceiling': 'refused',
+  'invalid-arguments': 'refused',
+  waited: 'partial',
 };
+const resultOf = (outcome: AssistantStepOutcome): AuditResult => RESULT_OF_OUTCOME[outcome];
 
 const DENIED_CODES: ReadonlySet<string> = new Set(['not-found', 'access-denied', 'source-mismatch']);
 
