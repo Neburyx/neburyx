@@ -14,7 +14,7 @@ const AI_PACKAGES: readonly AiPackage[] = [
   { folder: 'ee/ask', allowed: ['@neburyx/contracts', '@neburyx/ee-ai-runtime', '@neburyx/ee-assistant-agent', '@neburyx/ee-audit', '@neburyx-kit/grounded-answers', '@neburyx-kit/llm-runtime', 'pg', 'zod'] },
   {
     folder: 'ee/assistant-agent',
-    allowed: ['@neburyx/contracts', '@neburyx/ee-ai-runtime', '@neburyx-kit/agent-kit', '@neburyx-kit/llm-providers', '@neburyx-kit/llm-runtime', 'deepagents', 'langchain', '@langchain/anthropic', '@langchain/core', '@langchain/openai', 'zod'],
+    allowed: ['@neburyx/contracts', '@neburyx/ee-ai-runtime', '@neburyx-kit/agent-kit', '@neburyx-kit/contracts', '@neburyx-kit/llm-providers', '@neburyx-kit/llm-runtime', 'deepagents', 'langchain', '@langchain/anthropic', '@langchain/core', '@langchain/openai', 'zod'],
   },
 ];
 

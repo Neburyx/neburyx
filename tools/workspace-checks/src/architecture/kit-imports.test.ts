@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repoRoot } from '../workspace.js';
-import { checkKitImports, checkKitManifests, KIT_IMPORT_EXCLUDE, KIT_IMPORT_SCAN_ROOTS, loadManifests, STARTER_TOOL_FACTORIES, TOOL_CATALOGUE_FILES } from './kit-imports.js';
+import { checkKitImports, checkKitManifests, KIT_IMPORT_EXCLUDE, KIT_IMPORT_SCAN_ROOTS, loadManifests, STARTER_TOOL_FACTORIES, TOOL_CATALOGUE_FILES, TOOL_SET_FILES } from './kit-imports.js';
 import { loadTree } from './tree.js';
 import { formatViolations } from './violations.js';
 
@@ -52,6 +52,17 @@ describe('the imports of the vendored libraries', () => {
     expect(check('ee/ask/src/a.ts', "import { registerProfiles, DEFAULT_TOOL_NAMES, runAgent } from '@neburyx-kit/agent-kit';\nimport { z } from '@neburyx-kit/contracts';")).toEqual([]);
     expect(check('ee/ask/src/tool-templates.ts', "export const tools = [{ name: 'expand', template: 'expand' }];")).toEqual([]);
     expect(check('ee/ask/src/a.ts', "const names = ['@neburyx-kit/screening', 'createToolSet'];")).toEqual([]);
+  });
+
+  it.each(TOOL_SET_FILES)('accepts createToolSet in %s and reports every other starter-tool factory in it', (path) => {
+    expect(check(path, "import { createToolSet } from '@neburyx-kit/agent-kit';\ncreateToolSet();")).toEqual([]);
+    for (const factory of STARTER_TOOL_FACTORIES.filter((name) => name !== 'createToolSet')) {
+      expect(check(path, `import { createToolSet, ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toMatchObject([{ rule: 'kit-imports', file: path, line: 1 }]);
+    }
+  });
+
+  it('reports createToolSet in any other file', () => {
+    expect(check('ee/assistant-agent/src/other.ts', "import { createToolSet } from '@neburyx-kit/agent-kit';\ncreateToolSet();")).toMatchObject([{ rule: 'kit-imports' }]);
   });
 
   it('does not name a factory in a file that does not import agent-kit', () => {

@@ -30,8 +30,14 @@ export const STARTER_TOOL_FACTORIES: readonly string[] = [
 /** The files that list the tools Neburyx registers; they import nothing from the libraries in this change. */
 export const TOOL_CATALOGUE_FILES: readonly string[] = ['ee/ask/src/assistant/tool-registry.ts', 'ee/ask/src/assistant/tool-templates.ts'];
 
+/** The one file that may use `createToolSet`: it assembles the tools the host supplies and adopts none of the starter tools, so every other factory stays banned in it. */
+export const TOOL_SET_FILES: readonly string[] = ['ee/assistant-agent/src/host-dispatch.ts'];
+const TOOL_SET_FACTORY = 'createToolSet';
+
 const KIT_SCOPE = '@neburyx-kit/';
-const FACTORY = new RegExp(`\\b(?:${STARTER_TOOL_FACTORIES.join('|')})\\b`);
+const factoryPattern = (names: readonly string[]): RegExp => new RegExp(`\\b(?:${names.join('|')})\\b`);
+const FACTORY = factoryPattern(STARTER_TOOL_FACTORIES);
+const FACTORY_IN_TOOL_SET_FILE = factoryPattern(STARTER_TOOL_FACTORIES.filter((name) => name !== TOOL_SET_FACTORY));
 
 /**
  * Whether a file can import a kit library at all: its text holds the name of the scope, or an escape that could write a character of it (`\x40`, `\u0040`, an octal, a line continuation, or a letter or `-` that a string takes as itself).
@@ -64,7 +70,8 @@ export function checkKitImports(files: readonly SourceFile[], read: typeof readI
       } else if (catalogue && ref.specifier.startsWith(KIT_SCOPE)) {
         violations.push({ rule: 'kit-imports', file: file.path, line: ref.line, specifier: ref.specifier, reason: 'the tool catalogue lists only the product tools and imports nothing from the libraries' });
       } else if (isPackage(ref.specifier, '@neburyx-kit/agent-kit')) {
-        const line = file.text.split('\n').findIndex((text) => FACTORY.test(text));
+        const banned = TOOL_SET_FILES.includes(file.path) ? FACTORY_IN_TOOL_SET_FILE : FACTORY;
+        const line = file.text.split('\n').findIndex((text) => banned.test(text));
         if (line !== -1) violations.push({ rule: 'kit-imports', file: file.path, line: line + 1, specifier: ref.specifier, reason: 'Neburyx adopts none of the starter tools, so no starter-tool factory is used' });
       }
     }

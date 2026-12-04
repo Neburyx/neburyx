@@ -123,6 +123,8 @@ The checks read the code. The [input fuzz suite](fuzz-suite.md) tests the same r
 
 The `kit-imports` check (`tools/workspace-checks/src/architecture/kit-imports.ts`) fails when a file imports `@neburyx-kit/graph-analysis` anywhere, or `@neburyx-kit/screening` from outside `services/api/src`; it also fails on the `testing` entry of `screening` in a file that is not a test file, on a path inside either package, and on a manifest that names `graph-analysis`, or `screening` other than the manifest of `services/api`. `services/api` imports `screening` to check the lists an operator approves.
 
+No file uses a starter-tool factory of `agent-kit`, with one exception: `ee/assistant-agent/src/host-dispatch.ts` may use `createToolSet`. That file assembles the tools the host supplies and adopts none of the starter tools, so the other nine factories stay banned in it, and the check has a test for each. The AI code of `ee/ask` imports nothing from the kit libraries: it reaches the dispatch through `@neburyx/ee-assistant-agent`, whose loader clears the tracing variables first.
+
 ## What is scanned
 
 The adapter check reads files under `services/`, `packages/`, `apps/` and `ee/`. The [open-core rule](#community-code-never-imports-ee) reads `services/`, `packages/`, `apps/`, `tools/` and `deploy/`.
