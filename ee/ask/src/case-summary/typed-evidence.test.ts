@@ -1,7 +1,8 @@
-import { checkedTextOf as libraryCheckedTextOf, type HostDescription, type HostEvidence } from '@neburyx-kit/grounded-answers';
+import { checkedTextOf as libraryCheckedTextOf, type HostDescription } from '@neburyx-kit/grounded-answers';
 import type { Count, GraphEdge, GraphNode, SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { assembleResults } from '../assistant/tool-answer.js';
+import { fileQueryResult, lowerBoundResult } from '../testing/assistant-rig.js';
 import { descriptionsOf, typeLinesOf } from '../assistant/type-lines.js';
 import { assembleText, countPhrase, type AssembledText } from './assemble.js';
 import { CheckedTextRefused, checkedTextOf, evidenceOf } from './judge.js';
@@ -58,8 +59,8 @@ describe('a member count as typed evidence', () => {
     expect(libraryCheckedTextOf(evidenceOf(assembled)).ok).toBe(true);
   });
 
-  it('carries the time of an estimate and no value for an unknown count', () => {
-    expect(evidenceOf(withCount(COUNTS.estimated)).counts?.[0]?.label).toEqual({ quality: 'estimated', value: 12, scope: 'aggregate:members', observedAt: '2026-01-05T00:00:00Z' });
+  it('carries the figure of an estimate without the time it was observed, which the checks never read, and no value for an unknown count', () => {
+    expect(evidenceOf(withCount(COUNTS.estimated)).counts?.[0]?.label).toEqual({ quality: 'estimated', value: 12, scope: 'aggregate:members' });
     expect(evidenceOf(withCount(COUNTS.unknown)).counts?.[0]?.label).toEqual({ quality: 'unknown', scope: 'aggregate:members' });
   });
 
@@ -72,20 +73,22 @@ describe('a member count as typed evidence', () => {
     expect(assembled.lines.get('e1')).toContain(evidenceOf(assembled).counts?.[0]?.phrase ?? 'absent');
   });
 
-  it('gives the library the counts the assembly holds: an unknown key and the inexact phrases, for the element lines', () => {
+  it('gives the library the counts of the lines: an unknown key and the inexact phrases, for the element lines', () => {
     const assembled = assembleText(reading([ana, bo, cy], [edgeOf(ana, bo, COUNTS.lowerBound), edgeOf(bo, cy, COUNTS.unknown), edgeOf(ana, cy, COUNTS.estimated)]));
     const built = libraryCheckedTextOf(evidenceOf(assembled));
     if (!built.ok) throw new Error('refused');
-    expect([...built.value.unknownCountKeys].sort()).toEqual([...assembled.unknownCountKeys].sort());
+    const counts = assembled.counts ?? [];
+    expect([...built.value.unknownCountKeys].sort()).toEqual(counts.filter((count) => count.label.quality === 'unknown').map((count) => count.key));
     const phrases = (list: readonly { readonly phrase: string; readonly value: string }[]): string[] => list.map((item) => `${item.phrase}|${item.value}`).sort();
-    expect(phrases(built.value.inexactCounts)).toEqual(phrases(assembled.inexactCounts));
+    expect(phrases(built.value.inexactCounts)).toEqual(phrases(counts.flatMap((count) => (count.phrase === undefined || count.label.quality === 'unknown' ? [] : [{ phrase: count.phrase, value: String(count.label.value) }]))));
+    expect(built.value.inexactCounts).toHaveLength(2);
     expect(built.value.lines.get('e1')).toBe(assembled.lines.get('e1'));
   });
 
   it('keeps the checker input as it was: the count never reaches a field that counts relationships', () => {
     const assembled = withCount(COUNTS.estimated);
     const checked = checkedTextOf(assembled);
-    expect(checked.inexactCounts).toEqual(assembled.inexactCounts);
+    expect(checked.inexactCounts).toEqual([{ phrase: '~12 (estimated)', value: '12' }]);
     expect([...checked.unknownCountKeys]).toEqual([]);
   });
 });
@@ -110,6 +113,21 @@ describe('malformed counts are refused with the problem and the place', () => {
 
   it('accepts the same count when it is well formed, with the same verdict input', () => {
     expect(() => checkedTextOf(assembled)).not.toThrow();
+  });
+});
+
+describe('a remainder is no standalone count', () => {
+  it('puts no count of the scope of a remainder, and none on the key of a typed read or a coverage line, while the counts of lines that are no typed read stay', () => {
+    const { assembled } = assembleResults([{ tool: 'shared', result: lowerBoundResult() }, { tool: 'file', result: fileQueryResult() }], withCount(COUNTS.estimated));
+    const evidence = evidenceOf(assembled);
+    const typed = new Set((evidence.reads ?? []).map((read) => read.record.key));
+    expect(typed.size).toBeGreaterThan(0);
+    expect(evidence.counts?.length).toBeGreaterThan(0);
+    for (const count of evidence.counts ?? []) {
+      expect(count.label.scope).not.toBe('not-retrieved');
+      expect(typed.has(count.key)).toBe(false);
+    }
+    expect((evidence.counts ?? []).map((count) => count.key)).toContain('e1');
   });
 });
 
@@ -167,14 +185,5 @@ describe('descriptions as typed evidence', () => {
     if (first === undefined) throw new Error('no description');
     const twice: HostDescription[] = [first, { ...first, key: 'm9', line: 'm9: another' }];
     expect(refusedWith(() => checkedTextOf(described, undefined, twice)).message).toContain('ambiguous-description (entity:Widget, descriptions.1.id)');
-  });
-});
-
-describe('the builder', () => {
-  it('reads nothing from a source: it is a plain function of the assembled text', () => {
-    const assembled = withCount(COUNTS.lowerBound);
-    const evidence: HostEvidence = evidenceOf(assembled);
-    expect(evidenceOf(assembled)).toEqual(evidence);
-    expect(evidence.reads).toBeUndefined();
   });
 });

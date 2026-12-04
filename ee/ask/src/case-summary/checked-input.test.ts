@@ -72,13 +72,21 @@ const input = checkedTextOf(built.assembled, undefined, descriptionsOf(typeLines
 /** The checker input as the product built it before the library's result was the input: the elements' keys with the keys of the reads and the meaning lines added, the lines, counts and reads of the assembly as the assembly held them. */
 function before(assembled: AssembledText, readKeys: readonly string[]): { readonly keys: string[]; readonly lines: [string, string][]; readonly readKeys: string[]; readonly descriptionKeys: string[]; readonly unknown: string[]; readonly inexact: string[]; readonly readElements: [string, readonly string[]][] } {
   const sorted = <T>(list: Iterable<T>): T[] => [...list].sort();
+  const stated = [...(assembled.statedRemainders ?? [])];
   return {
     keys: sorted([...assembled.keys.keys(), ...readKeys, ...typeLines.keys]),
     lines: sorted([...assembled.lines, ...typeLines.lines].map(([key, line]) => `${key}\u0000${line}`)).map((joined) => joined.split('\u0000') as [string, string]),
     readKeys: sorted(readKeys),
     descriptionKeys: sorted(typeLines.keys),
-    unknown: sorted(assembled.unknownCountKeys),
-    inexact: sorted(assembled.inexactCounts.map((item) => `${item.phrase}|${item.value}`)),
+    unknown: sorted([...(assembled.counts ?? []).filter((count) => count.label.quality === 'unknown').map((count) => count.key), ...stated.filter(([, held]) => held.coverage.notRetrieved.quality === 'unknown').map(([key]) => key)]),
+    inexact: sorted([
+      ...(assembled.counts ?? []).flatMap((count) => (count.phrase === undefined || count.label.quality === 'unknown' ? [] : [`${count.phrase}|${count.label.value}`])),
+      ...stated.flatMap(([key, held]) => {
+        const phrase = held.phrases?.notRetrieved;
+        const label = held.coverage.notRetrieved;
+        return phrase === undefined || label.quality === 'unknown' ? [] : [`${key === 'c1' ? phrase.replace(/^~(?! )/u, '~ ') : phrase}|${label.value}`];
+      }),
+    ]),
     readElements: sorted([...(assembled.readElements ?? [])].map(([key, listed]) => [key, listed] as [string, readonly string[]])),
   };
 }
@@ -157,15 +165,6 @@ describe('every read is held by the library, as a typed read or as an applicatio
 });
 
 describe('the library result is the input', () => {
-  it('holds the library value where the assembly holds another: its counts and unknown keys are those of the evidence', () => {
-    const decoyed: AssembledText = { ...built.assembled, inexactCounts: [{ phrase: '≥ 7,777', value: '7777' }], unknownCountKeys: new Set(['zz9']) };
-    const decoyedInput = checkedTextOf(decoyed, undefined, descriptionsOf(typeLines));
-    expect(after(decoyedInput).inexact).toEqual(after(input).inexact);
-    expect([...decoyedInput.unknownCountKeys].sort()).toEqual([...input.unknownCountKeys].sort());
-    expect(decoyedInput.unknownCountKeys.has('zz9')).toBe(false);
-    expect(decoyedInput.inexactCounts.map((item) => item.phrase)).not.toContain('≥ 7,777');
-  });
-
   it('gives the view estimate in the form the checks read, and no other count', () => {
     const phrases = input.inexactCounts.map((item) => item.phrase);
     expect(phrases).toContain('~ 1,234');

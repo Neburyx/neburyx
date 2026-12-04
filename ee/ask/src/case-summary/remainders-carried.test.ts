@@ -1,4 +1,4 @@
-import { checkedTextOf as libraryCheckedTextOf } from '@neburyx-kit/grounded-answers';
+import { JUDGE_MODULE, checkedTextOf as libraryCheckedTextOf, createCheckRunner, judgeSentences as libraryJudge, parseJudged, type JudgeInput } from '@neburyx-kit/grounded-answers';
 import { type Count, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { assembleResults } from '../assistant/tool-answer.js';
@@ -51,6 +51,19 @@ describe('the library remainders reach the checker input whole', () => {
     expect(copy.remainders).toEqual(input.remainders);
     const sentences = reply('At least 149 remain.', ['s1']);
     expect(judgeSentences(sentences, copy)).toEqual(judgeSentences(sentences, input));
+  });
+});
+
+describe('the check runner of the library, in place and in a worker thread', () => {
+  it('gives the same verdict on the checker input, the remainders crossing to the worker whole', async () => {
+    let now = 0;
+    const runner = createCheckRunner({ thresholdMs: 1, clock: () => now });
+    const check = { name: 'remainder-judge', inline: (job: JudgeInput) => ((now += 100), libraryJudge(job.sentences, job.text)), module: JUDGE_MODULE, parse: parseJudged };
+    const job = { sentences: [...reply('At least 149 remain.', ['s1']), ...reply('At least 150 remain.', ['s1'])], text: checkedTextOf(lowerBound) };
+    const inPlace = await runner.run(check, job, { timeoutMs: 10_000 });
+    const inWorker = await runner.run(check, job, { timeoutMs: 10_000 });
+    expect(inPlace).toMatchObject({ status: 'done', value: { removed: 1 } });
+    expect(inWorker).toEqual(inPlace);
   });
 });
 

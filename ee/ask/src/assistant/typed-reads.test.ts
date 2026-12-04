@@ -130,45 +130,39 @@ describe('the typed reads the library takes', () => {
   ];
   it.each(cases)('accepts %s, and holds for the s line what the assembly holds', (_name, result) => {
     const assembled = assembledOf(result);
-    expect(readOfAssembled(result)).toBeDefined();
+    const held = readOfAssembled(result)?.coverage.notRetrieved;
+    if (held === undefined) throw new Error('no typed read');
+    const unknown = held.quality === 'unknown';
+    const inexact = readOfAssembled(result)?.phrases?.notRetrieved === undefined || unknown ? [] : [`${readOfAssembled(result)?.phrases?.notRetrieved}|${unknown ? '' : held.value}`];
     const built = libraryCheckedTextOf(evidenceOf(assembled));
     if (!built.ok) throw new Error(JSON.stringify(built.failure));
     expect(built.value.lines.get('s1')).toBe(assembled.lines.get('s1'));
     expect(built.value.readElements?.get('s1')).toEqual(assembled.readElements?.get('s1'));
-    expect([...built.value.unknownCountKeys].sort()).toEqual([...assembled.unknownCountKeys].sort());
-    expect(phrases(built.value.inexactCounts)).toEqual(phrases(assembled.inexactCounts));
+    expect([...built.value.unknownCountKeys]).toEqual(unknown ? ['s1'] : []);
+    expect(phrases(built.value.inexactCounts)).toEqual(inexact);
     expect(built.value.readKeys).toContain('s1');
   });
 
-  it('holds, for several reads, the same unknown keys, phrases and elements as the assembly', () => {
+  it('holds, for several reads, the unknown keys, the phrases and the elements of each', () => {
     const assembled = assembledOf(asShared({ quality: 'lowerBound', value: 1500, scope: 'test' }), expandResult(), unknownCountResult(), fileQueryResult());
     const built = libraryCheckedTextOf(evidenceOf(assembled));
     if (!built.ok) throw new Error(JSON.stringify(built.failure));
-    // the file query states no remainder: it is not a typed read, and its unknown count or phrase is the assembly's
+    // the file query states no remainder: it is an application read, and its count is the label of its line
     const typed = new Set(assembled.statedRemainders?.keys());
     expect([...typed]).toEqual(['s1', 's2', 's3']);
     expect([...built.value.unknownCountKeys].sort()).toEqual(['s3']);
-    expect(phrases(built.value.inexactCounts)).toEqual(phrases(assembled.inexactCounts.filter((item) => item.phrase.startsWith('≥ 1,4'))));
+    expect(phrases(built.value.inexactCounts)).toEqual(['≥ 1,499|1499']);
     for (const key of typed) expect(built.value.readElements?.get(key)).toEqual(assembled.readElements?.get(key));
   });
 
   it('the checker input keeps what the assembly holds, with no verdict input changed', () => {
     const assembled = assembledOf(asShared({ quality: 'estimated', value: 40, scope: 'test' }));
     const checked = checkedTextOf(assembled);
-    expect(checked.inexactCounts).toEqual(assembled.inexactCounts);
+    expect(phrases(checked.inexactCounts)).toEqual(['~ 39|39']);
     expect(checked.readElements).toEqual(assembled.readElements);
     expect(checked.lines).toEqual(assembled.lines);
   });
 
-  it('never makes a remainder a standalone count: no count has the scope of a remainder or the key of a read', () => {
-    const assembled = assembledOf(asShared(exact(148)), expandResult(), derivedRuleResult());
-    const evidence = evidenceOf(assembled);
-    expect(evidence.reads?.length).toBe(3);
-    for (const count of evidence.counts ?? []) {
-      expect(count.label.scope).not.toBe('not-retrieved');
-      expect(count.key).not.toMatch(/^[sc]\d+$/u);
-    }
-  });
 
   it('adds no read: the reads of the evidence are exactly the reads of the turn that state a remainder', () => {
     const assembled = assembledOf(asShared(exact(148)), fileQueryResult());

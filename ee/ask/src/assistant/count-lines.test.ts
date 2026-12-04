@@ -37,8 +37,8 @@ describe.each(PACKS)('the counts the server writes for the model, with the names
   });
 
   it('keeps what a sentence must copy of a count that is not exact', () => {
-    expect(viewCoverageOf(reading(), names).inexact).toEqual({ phrase: '≥ 109', value: '109' });
-    expect(viewCoverageOf(reading({ notRetrieved: { quality: 'unknown', scope: 'coverage' } }), names).inexact).toBe('unknown');
+    expect(viewCoverageOf(reading(), names).remainder.phrases?.notRetrieved).toBe('≥ 109');
+    expect(viewCoverageOf(reading({ notRetrieved: { quality: 'unknown', scope: 'coverage' } }), names).remainder.coverage.notRetrieved.quality).toBe('unknown');
   });
 
   it('states a degree read as counts of relationship ends, each with its quality', () => {

@@ -70,7 +70,7 @@ function propertiesOfElement(assembled: AssembledText, key: string): { readonly 
   return { values, ranked, ...(title === undefined ? {} : { title }) };
 }
 
-/** The typed evidence of a text for the library: its element lines, the member counts, the typology lines and the descriptions it states. The one place the product builds it. */
+/** The typed evidence of a text for the library: its element lines, the member counts, the reads that state a remainder and the coverage line as typed reads, the reads that state none as application reads, the typology lines and the descriptions. The one place the product builds it. */
 export function evidenceOf(assembled: AssembledText, instructions?: string, descriptions: readonly HostDescription[] = []): HostEvidence {
   const elements = [...assembled.keys].map(([key, held]): HostElement => {
     const line = assembled.lines.get(key) ?? '';

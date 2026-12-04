@@ -16,12 +16,6 @@ export function estimateTokens(...parts: readonly string[]): number {
 
 type ElementKey = { readonly kind: 'entity'; readonly ref: ElementRef; readonly title?: string } | { readonly kind: 'relationship'; readonly ref: GraphEdge['ref']; readonly title?: string };
 
-/** A count of an element that is not exact, as the text writes it: the sentence that states its number must copy the phrase. */
-interface InexactCount {
-  readonly phrase: string;
-  readonly value: string;
-}
-
 /** The remainder a source read states, as the library takes it: the coverage of the read's record and the phrase its line writes for a figure that is not exact. The references the read listed are those of its elements. */
 export interface TypedRemainder {
   readonly coverage: Extract<HostRead['record'], { readonly kind: 'read' }>['coverage'];
@@ -33,9 +27,6 @@ export interface AssembledText {
   readonly keys: ReadonlyMap<string, ElementKey>;
   /** The line of each element, by key. */
   readonly lines: ReadonlyMap<string, string>;
-  readonly inexactCounts: readonly InexactCount[];
-  /** The keys of the elements whose count the text gives as not known. */
-  readonly unknownCountKeys: ReadonlySet<string>;
   /** The member count each relationship line states, as the library takes it: the key of the line, the count's label and, when the count is not exact, the phrase the line wrote for it. */
   readonly counts?: readonly HostCount[];
   /** The keys of the lines the reads of a turn wrote (`s1`, …): those with no remainder stated are the application's own reads. */
@@ -105,10 +96,9 @@ export function countPhrase(count: Count): string {
   }
 }
 
-/** A count as the library's label: the same quality, value and scope, and the time of an estimate when it has one. A count with no value is an unknown one, as `countPhrase` reads it. */
+/** A count as the library's label: the same quality, value and scope. A count with no value is an unknown one, as `countPhrase` reads it. */
 export function countLabelOf(count: Count): HostCount['label'] {
   if (count.quality === 'unknown' || count.value === undefined) return { quality: 'unknown', scope: count.scope };
-  if (count.quality === 'estimated') return { quality: 'estimated', value: count.value, scope: count.scope, ...(count.observedAt === undefined ? {} : { observedAt: count.observedAt }) };
   return { quality: count.quality, value: count.value, scope: count.scope };
 }
 
@@ -134,10 +124,6 @@ const times = (edge: GraphEdge): string[] => {
 export interface EdgeDetail {
   readonly parts: readonly string[];
   readonly carriesValue: boolean;
-  /** The member count when it is not exact: the sentence that states its number must copy the phrase. */
-  readonly inexact?: InexactCount;
-  /** Whether the member count is not known. */
-  readonly unknownCount: boolean;
   /** The member count as typed evidence, without the key of its line: its label and, when it is not exact, the phrase of the line. */
   readonly count?: Omit<HostCount, 'key'>;
 }
@@ -146,17 +132,13 @@ export function edgeDetailOf(edge: GraphEdge): EdgeDetail {
   const properties = propertiesOf(edge.properties);
   const parts: string[] = [edge.semantics, ...times(edge)];
   if (edge.derivation !== undefined) parts.push(`derived by rule ${JSON.stringify(edge.derivation.ruleId)} version ${edge.derivation.ruleVersion}`);
-  let inexact: InexactCount | undefined;
-  let unknownCount = false;
   if (edge.memberCount !== undefined) {
     const phrase = countPhrase(edge.memberCount);
     parts.push(`${RELATIONSHIP_COUNT_LABEL}: ${phrase}`);
-    if (edge.memberCount.quality === 'unknown' || edge.memberCount.value === undefined) unknownCount = true;
-    else if (edge.memberCount.quality !== 'exact') inexact = { phrase, value: String(edge.memberCount.value) };
   }
   if (properties.text !== '') parts.push(properties.text);
-  const count = edge.memberCount === undefined ? undefined : { label: countLabelOf(edge.memberCount), ...(inexact === undefined ? {} : { phrase: inexact.phrase }) };
-  return { parts, carriesValue: properties.carriesValue, ...(inexact === undefined ? {} : { inexact }), unknownCount, ...(count === undefined ? {} : { count }) };
+  const count = edge.memberCount === undefined ? undefined : { label: countLabelOf(edge.memberCount), ...(edge.memberCount.quality === 'estimated' || edge.memberCount.quality === 'lowerBound' ? { phrase: countPhrase(edge.memberCount) } : {}) };
+  return { parts, carriesValue: properties.carriesValue, ...(count === undefined ? {} : { count }) };
 }
 
 /**
@@ -166,8 +148,6 @@ export function edgeDetailOf(edge: GraphEdge): EdgeDetail {
 export function assembleText(reading: SummaryReading): AssembledText {
   const keys = new Map<string, ElementKey>();
   const lines = new Map<string, string>();
-  const inexactCounts: InexactCount[] = [];
-  const unknownCountKeys = new Set<string>();
   let carriesPropertyValues = false;
   const propertyKeys = new Map<string, readonly string[]>();
   const rankedValues = new Map<string, readonly RankedProperty[]>();
@@ -205,8 +185,6 @@ export function assembleText(reading: SummaryReading): AssembledText {
     propertyKeys.set(key, valueKeysOf(edge.properties));
     rankedValues.set(key, rankedOf(edge.properties));
     sentValues.set(key, sentValuesOf(edge.properties));
-    if (detail.inexact !== undefined) inexactCounts.push(detail.inexact);
-    if (detail.unknownCount) unknownCountKeys.add(key);
     if (detail.count !== undefined) counts.push({ key, ...detail.count });
     const line = [key, JSON.stringify(edge.type), `${endOf(edge.from)} -> ${endOf(edge.to)}`, ...detail.parts].join(' | ');
     lines.set(key, line);
@@ -214,5 +192,5 @@ export function assembleText(reading: SummaryReading): AssembledText {
   });
   if (edges.length === 0) out.push('(none)');
   if (reading.unresolved > 0) out.push(`${reading.unresolved} references could not be read.`);
-  return { text: out.join('\n'), keys, lines, inexactCounts, unknownCountKeys, counts, carriesPropertyValues, propertyKeys, relationshipEnds, rankedValues, sentValues, titledKeys };
+  return { text: out.join('\n'), keys, lines, counts, carriesPropertyValues, propertyKeys, relationshipEnds, rankedValues, sentValues, titledKeys };
 }

@@ -52,8 +52,8 @@ function referenceOf(assembled: AssembledText, instructions?: string): CheckedTe
     ...(assembled.propertyKeys === undefined ? {} : { propertyKeys: assembled.propertyKeys }),
     ...(assembled.sentValues === undefined ? {} : { elementValues: assembled.sentValues }),
     lines: assembled.lines,
-    inexactCounts: assembled.inexactCounts,
-    unknownCountKeys: assembled.unknownCountKeys,
+    inexactCounts: (assembled.counts ?? []).flatMap((count) => (count.phrase === undefined || count.label.quality === 'unknown' ? [] : [{ phrase: count.phrase, value: String(count.label.value) }])),
+    unknownCountKeys: new Set((assembled.counts ?? []).filter((count) => count.label.quality === 'unknown').map((count) => count.key)),
   };
 }
 

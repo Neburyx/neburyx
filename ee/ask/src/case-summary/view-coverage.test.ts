@@ -12,13 +12,13 @@ describe('the coverage line of the view', () => {
   it('counts the entities by type, by the name the mapping gives, and the relationships, and says what is not yet retrieved', () => {
     const covered = viewCoverageOf(reading({ quality: 'exact', value: 0 }), new Map([['widget', 'Widgets']]));
     expect(covered.text).toBe('3 entities shown (exact), by type: 1 gadget (exact), 2 Widgets (exact) · 0 relationships shown (exact) · 0 not yet retrieved (exact)');
-    expect(covered.inexact).toBeUndefined();
+    expect(covered.remainder.phrases).toBeUndefined();
   });
 
   it('gives the figure of an inexact count with the phrase a sentence must copy, and an unknown one as unknown', () => {
-    expect(viewCoverageOf(reading({ quality: 'lowerBound', value: 109 }), undefined).inexact).toEqual({ phrase: '≥ 109', value: '109' });
-    expect(viewCoverageOf(reading({ quality: 'estimated', value: 1200 })).inexact).toEqual({ phrase: '~ 1,200', value: '1200' });
-    expect(viewCoverageOf(reading({ quality: 'unknown' })).inexact).toBe('unknown');
+    expect(viewCoverageOf(reading({ quality: 'lowerBound', value: 109 }), undefined).remainder.phrases?.notRetrieved).toBe('≥ 109');
+    expect(viewCoverageOf(reading({ quality: 'estimated', value: 1200 })).remainder.phrases?.notRetrieved).toBe('~1,200');
+    expect(viewCoverageOf(reading({ quality: 'unknown' })).remainder.coverage.notRetrieved.quality).toBe('unknown');
   });
 
   it('adds the references that could not be read, and the note that access may hide items', () => {
@@ -58,21 +58,20 @@ describe('the coverage line of the view as a typed coverage record', () => {
     ['a lower bound with entities not counted', { quality: 'lowerBound', value: 109 }],
     ['a lower bound of nothing', { quality: 'lowerBound', value: 0 }],
     ['an unknown count', { quality: 'unknown' }],
-  ])('is accepted by the library, which holds the line and the unknown key as the assembly does: %s', (_name, count) => {
+  ])('is accepted by the library, which holds the line, the unknown key and the phrase of the count: %s', (_name, count) => {
     const assembled = evidenceOfView(count, { uncounted: 3 });
     const built = libraryCheckedTextOf(evidenceOf(assembled));
     if (!built.ok) throw new Error(JSON.stringify(built.failure));
     expect(built.value.lines.get('c1')).toBe(assembled.lines.get('c1'));
-    expect([...built.value.unknownCountKeys].sort()).toEqual([...assembled.unknownCountKeys].sort());
+    expect([...built.value.unknownCountKeys]).toEqual(count.quality === 'unknown' ? ['c1'] : []);
     expect(built.value.readKeys).toContain('c1');
-    // the library holds the phrase as the line writes it; the checks still read the assembly's, which spaces an estimate
-    const spaced = (phrase: string): string => phrase.replace(/^~(?! )/u, '~ ');
-    expect(built.value.inexactCounts.map((item) => `${spaced(item.phrase)}|${item.value}`)).toEqual(assembled.inexactCounts.map((item) => `${item.phrase}|${item.value}`));
+    const phrased = count.quality === 'estimated' || count.quality === 'lowerBound';
+    expect(built.value.inexactCounts).toEqual(phrased ? [{ phrase: assembled.statedRemainders?.get('c1')?.phrases?.notRetrieved, value: String('value' in count ? count.value : '') }] : []);
   });
 
   it('keeps the spaced estimate and the unspaced one now that the remainder backs the figure, and removes a figure it does not back for the count', () => {
     const assembled = evidenceOfView({ quality: 'estimated', value: 1234 });
-    const checked = { ...checkedTextOf(assembled), readKeys: new Set(['c1']) };
+    const checked = checkedTextOf(assembled);
     expect(judgeSentences([{ text: 'The view left ~ 1,234 not yet retrieved.', cites: ['c1'] }], checked).kept).toHaveLength(1);
     expect(judgeSentences([{ text: 'The view left ~1,234 not yet retrieved.', cites: ['c1'] }], checked).kept).toHaveLength(1);
     const removed = judgeSentences([{ text: 'The view left ~ 1,000 not yet retrieved.', cites: ['c1'] }], checked);

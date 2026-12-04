@@ -1,8 +1,10 @@
 import type { Count, GraphEdge, GraphNode, SummaryReading, SummarySentence } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { assembleText } from './assemble.js';
+import { assembleText as assemble } from './assemble.js';
+import { checkedTextOf } from './judge.js';
 import { judgeSentences } from './checks.js';
 
+const assembleText = (reading: SummaryReading) => checkedTextOf(assemble(reading));
 const ref = (entityType: string, stableId: string) => ({ sourceId: 'demo', entityType, stableId });
 const node = (stableId: string, title: string, entityType = 'widget'): GraphNode => ({ ref: ref(entityType, stableId), display: { title, type: entityType }, properties: [{ key: 'tier', value: 'gold', dataClass: 'text', masked: false }], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
 const aggregate = (id: string, from: GraphNode['ref'], to: GraphNode['ref'], count: Count): GraphEdge => ({

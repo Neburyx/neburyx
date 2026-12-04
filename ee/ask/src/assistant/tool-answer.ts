@@ -113,8 +113,6 @@ export interface AssembledResults {
 const VIEW_COVERAGE_KEY = 'c1';
 
 export function assembleResults(reads: readonly ReadDone[], view?: AssembledText, names?: ReadonlyMap<string, string>, viewCoverage?: ReturnType<typeof viewCoverageOf>): AssembledResults {
-  const inexactCounts = [...(view?.inexactCounts ?? [])];
-  const unknownCountKeys = new Set(view?.unknownCountKeys);
   const counts: HostCount[] = [...(view?.counts ?? [])];
   const keys = new Map<string, ElementKey>(view?.keys);
   const lines = new Map<string, string>(view?.lines);
@@ -133,8 +131,6 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     if (listed.edge === undefined) return '';
     const detail = edgeDetailOf(listed.edge);
     carriesPropertyValues ||= detail.carriesValue;
-    if (detail.inexact !== undefined) inexactCounts.push(detail.inexact);
-    if (detail.unknownCount) unknownCountKeys.add(key);
     if (detail.count !== undefined) counts.push({ key, ...detail.count });
     return detail.parts.length === 0 ? '' : ` | ${detail.parts.join(' | ')}`;
   };
@@ -225,21 +221,17 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
   if (viewCoverage !== undefined) {
     lines.set(VIEW_COVERAGE_KEY, `${VIEW_COVERAGE_KEY}: view coverage: ${viewCoverage.text}`);
     statedRemainders.set(VIEW_COVERAGE_KEY, viewCoverage.remainder);
-    if (viewCoverage.inexact === 'unknown') unknownCountKeys.add(VIEW_COVERAGE_KEY);
-    else if (viewCoverage.inexact !== undefined) inexactCounts.push(viewCoverage.inexact);
   }
   const readKeys = [...coverageKeys, ...reads.map((_, index) => `s${index + 1}`), ...typologyKeys];
   reads.forEach((read, index) => {
     lines.set(`s${index + 1}`, `${readLine(`s${index + 1}`, read, names)}${noRelationship.has(index) ? ' · no relationship listed' : ''}`);
     const inexact = read.result === undefined ? undefined : inexactCountOf(read.result);
-    if (inexact === 'unknown') unknownCountKeys.add(`s${index + 1}`);
-    else if (inexact !== undefined) inexactCounts.push(inexact);
     // a file query states a count of rows and no remainder: the count is the label of its line, as the run gives it
     if (read.result?.templateId === 'file-query' && read.result.result.count.quality !== 'exact') counts.push({ key: `s${index + 1}`, label: countLabelOf(read.result.result.count), ...(inexact === undefined || inexact === 'unknown' ? {} : { phrase: inexact.phrase }) });
     const remainder = read.result === undefined ? undefined : remainderOf(read.result);
     if (remainder !== undefined) statedRemainders.set(`s${index + 1}`, remainder);
   });
-  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, inexactCounts, unknownCountKeys, counts, readLineKeys: reads.map((_, index) => `s${index + 1}`), statedRemainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
+  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, counts, readLineKeys: reads.map((_, index) => `s${index + 1}`), statedRemainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
 }
 
 const NOTES_HEADING = "Sentences written by a model: the AI notes the person copied into this investigation's draft, or an AI case summary drafted for this turn (each lists the elements it rests on; cite those elements, or its a key, and never copy a name, a figure or a claim from it that the elements do not state)";
