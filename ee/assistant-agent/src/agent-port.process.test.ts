@@ -39,37 +39,41 @@ const probe = (setting: 'off' | 'on', variables: Readonly<Record<string, string>
   const inTool = [];
   const read = { name: 'read', description: 'Reads.', schema: z.object({}), run: async () => { inTool.push(${names}); return 'one'; } };
   const answer = { name: 'answer', description: 'Answers.', schema: z.object({ text: z.string() }), run: async () => { inTool.push(${names}); return 'Checked.'; } };
-  const model = fakeModel().respondWithTools([{ name: 'read', args: {} }]).respondWithTools([{ name: 'answer', args: { text: 'x' } }]).respond(new AIMessage('Done.'));
+  const atFirstCall = [];
+  const model = fakeModel().respond(() => { atFirstCall.push(${names}); return new AIMessage({ content: '', tool_calls: [{ name: 'read', args: {}, id: 'first-call' }] }); }).respondWithTools([{ name: 'answer', args: { text: 'x' } }]).respond(new AIMessage('Done.'));
   const control = { stop: false, calls: 0, extra: 0, answerOnly: false, answered: false };
   const run = await agent.runAgent({ model, system: 's', user: 'u', tools: [read, answer], control, maxCalls: 5, finalTool: 'answer', signal: new AbortController().signal });
   const afterTurn = ${names};
-  console.log(JSON.stringify({ before, afterImport, firstEvaluated, inTool, afterTurn, called: run.called.map((entry) => entry.name) }));
+  console.log(JSON.stringify({ before, afterImport, firstEvaluated, atFirstCall, inTool, afterTurn, called: run.called.map((entry) => entry.name) }));
   // an opted-in tracing client keeps retrying its unreachable endpoint after the turn: the probe ends here
   process.exit(0);
 `;
 
-const reported = z.object({ before: z.array(z.string()), afterImport: z.array(z.string()), firstEvaluated: z.array(z.string()).nullable(), inTool: z.array(z.array(z.string())), afterTurn: z.array(z.string()), called: z.array(z.string()) });
+const reported = z.object({ before: z.array(z.string()), afterImport: z.array(z.string()), firstEvaluated: z.array(z.string()).nullable(), atFirstCall: z.array(z.array(z.string())), inTool: z.array(z.array(z.string())), afterTurn: z.array(z.string()), called: z.array(z.string()) });
 
-const runProbe = (setting: 'off' | 'on', variables: Readonly<Record<string, string>>, when: 'before' | 'after' = 'before') => {
-  const run = spawnSync(process.execPath, ['--input-type=module', '-e', probe(setting, variables, when)], { cwd: packageFolder, env: { PATH: process.env['PATH'] ?? '', ...OPERATOR }, encoding: 'utf8' });
+const runProbe = (setting: 'off' | 'on', variables: Readonly<Record<string, string>>, when: 'before' | 'after' = 'before', environment: Readonly<Record<string, string>> = OPERATOR) => {
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', probe(setting, variables, when)], { cwd: packageFolder, env: { PATH: process.env['PATH'] ?? '', ...environment }, encoding: 'utf8', timeout: 30_000 });
   return { run, seen: () => reported.parse(JSON.parse(run.stdout)) };
 };
 
 describe('a turn of the library loop through runAgent, in a fresh process whose environment turns tracing on', () => {
   it('has no tracing variable when the first module of a LangChain package is evaluated, and none in a tool or after the turn, when the operator did not opt in', () => {
     const { run, seen } = runProbe('off', {});
+    expect(run.status).toBe(0);
     expect(run.stderr).toBe('');
     expect(run.stdout).not.toContain(CANARY);
     expect(seen().before).toEqual(['LANGCHAIN_TRACING_V2', 'LANGCHAIN_VERBOSE', 'LANGSMITH_API_KEY', 'LANGSMITH_ENDPOINT', 'LANGSMITH_PROJECT', 'LANGSMITH_TRACING']);
     expect(seen().firstEvaluated).toEqual([]);
     expect(seen().afterImport).toEqual([]);
     expect(seen().called).toEqual(['read', 'answer']);
+    expect(seen().atFirstCall).toEqual([[]]);
     expect(seen().inTool).toEqual([[], []]);
     expect(seen().afterTurn).toEqual([]);
   });
 
   it('removes a variable set after the import when the operator did not opt in, before any tool runs', () => {
     const { seen } = runProbe('off', OPERATOR, 'after');
+    expect(seen().atFirstCall).toEqual([[]]);
     expect(seen().called).toEqual(['read', 'answer']);
     expect(seen().inTool).toEqual([[], []]);
     expect(seen().afterTurn).toEqual([]);
@@ -79,17 +83,24 @@ describe('a turn of the library loop through runAgent, in a fresh process whose 
     for (const when of ['before', 'after'] as const) {
       const { seen } = runProbe('on', OPERATOR, when);
       expect(seen().firstEvaluated).toEqual([]);
+      expect(seen().atFirstCall).toEqual([SUPPORTED]);
       expect(seen().called).toEqual(['read', 'answer']);
       expect(seen().inTool).toEqual([SUPPORTED, SUPPORTED]);
       expect(seen().afterTurn).toEqual(SUPPORTED);
     }
   });
 
+  it('passes on the required variables only, without the project, when the operator set none', () => {
+    const { LANGSMITH_PROJECT: _project, ...withoutProject } = OPERATOR;
+    const { seen } = runProbe('on', {}, 'before', withoutProject);
+    expect(seen().atFirstCall).toEqual([SUPPORTED.filter((name) => name !== 'LANGSMITH_PROJECT')]);
+  });
+
   it('removes every variable when the opt-in is on but a required one is missing (the endpoint): the same as the product guard alone', () => {
     const { LANGSMITH_ENDPOINT: _endpoint, ...incomplete } = OPERATOR;
-    const run = spawnSync(process.execPath, ['--input-type=module', '-e', probe('on', {}, 'before')], { cwd: packageFolder, env: { PATH: process.env['PATH'] ?? '', ...incomplete }, encoding: 'utf8' });
-    const seen = reported.parse(JSON.parse(run.stdout));
-    expect(seen.inTool).toEqual([[], []]);
-    expect(seen.afterTurn).toEqual([]);
+    const { seen } = runProbe('on', {}, 'before', incomplete);
+    expect(seen().atFirstCall).toEqual([[]]);
+    expect(seen().inTool).toEqual([[], []]);
+    expect(seen().afterTurn).toEqual([]);
   });
 });

@@ -3,6 +3,9 @@ const DIRECT_GUARDED = ['deepagents', 'langchain', '@langchain/core', '@langchai
 const PEER_GUARDED = ['@langchain/langgraph', '@langchain/langgraph-checkpoint', '@langchain/langgraph-sdk', 'langsmith'] as const;
 export const ALL_GUARDED: readonly string[] = [...DIRECT_GUARDED, ...PEER_GUARDED];
 
+/** The packages the library's agent loop pins in its own package file: the product pins the same version of each. */
+const LIBRARY_PINNED = ['deepagents', 'langchain', '@langchain/core'] as const;
+
 const EXACT = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 /** The direct dependencies of the package file that are not an exact version, each named with what the file says. */
@@ -17,6 +20,13 @@ export function pinProblems(packageJsonText: string): string[] {
 }
 
 const LOCK_ENTRY = /^ {2}'?((?:@[^/@\s']+\/)?[^@\s']+)@(\d[^'(:\s]*)'?:$/;
+
+/** The packages whose pin in the product's package file is not the version the library's package file pins, each named with both versions. */
+export function libraryPinProblems(packageJsonText: string, libraryPackageJsonText: string): string[] {
+  const own = (JSON.parse(packageJsonText) as { dependencies?: Record<string, string> }).dependencies ?? {};
+  const library = (JSON.parse(libraryPackageJsonText) as { dependencies?: Record<string, string> }).dependencies ?? {};
+  return LIBRARY_PINNED.flatMap((name) => (own[name] === library[name] ? [] : [`${name}: ee/assistant-agent pins ${own[name] ?? 'nothing'}, the library pins ${library[name] ?? 'nothing'}; move them together and run the guard's update mode`]));
+}
 
 /** The resolved versions of each package in the `packages:` block of the lockfile (a package can resolve to several). */
 export function lockVersions(lockText: string): Map<string, string[]> {
@@ -53,10 +63,12 @@ function recordText(lockText: string): string {
 }
 
 /** The update mode: the record is written from the lockfile only when every guarded package resolves to exactly one version and the guarded suites passed in this run; otherwise it is left unchanged and the reason is returned. */
-export function updateRecord(run: { readonly suitesPassed: () => boolean; readonly lockText: string; readonly write: (text: string) => void }): { readonly written: boolean; readonly problems: readonly string[] } {
+export function updateRecord(run: { readonly suitesPassed: () => boolean; readonly lockText: string; readonly libraryPins?: Readonly<Record<string, string>>; readonly write: (text: string) => void }): { readonly written: boolean; readonly problems: readonly string[] } {
   const locked = lockVersions(run.lockText);
   const unresolved = ALL_GUARDED.filter((name) => (locked.get(name) ?? []).length !== 1).map((name) => `${name} resolves to ${(locked.get(name) ?? []).join(' and ') || 'no version'} in pnpm-lock.yaml: it must resolve to exactly one version`);
   if (unresolved.length > 0) return { written: false, problems: unresolved };
+  const apart = LIBRARY_PINNED.filter((name) => run.libraryPins !== undefined && locked.get(name)?.[0] !== run.libraryPins[name]).map((name) => `${name} resolves to ${locked.get(name)?.[0] ?? 'nothing'} in pnpm-lock.yaml and the library pins ${run.libraryPins?.[name] ?? 'nothing'}: they must be the same version`);
+  if (apart.length > 0) return { written: false, problems: apart };
   if (!run.suitesPassed()) return { written: false, problems: ['a guarded suite failed: the record is left unchanged'] };
   run.write(recordText(run.lockText));
   return { written: true, problems: [] };

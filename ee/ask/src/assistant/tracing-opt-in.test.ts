@@ -13,4 +13,11 @@ describe('an assistant turn with the opt-in', () => {
     expect(sent.filter((request) => request.body.includes(MESSAGE)).length).toBeGreaterThan(0);
     expect(new Set(sent.map((request) => request.host))).toEqual(new Set(['tracing.example.test']));
   });
+
+  it('carries the application\'s own result of an accepted answer in the trace, never the library\'s acceptance text', async () => {
+    await turnWith(OPERATOR, true);
+    const bodies = sent.map((request) => request.body).join('\n');
+    expect(bodies).toContain('Checked: all 1 sentences kept');
+    expect(bodies).not.toContain('Checked.');
+  });
 });

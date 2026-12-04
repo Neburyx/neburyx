@@ -3,11 +3,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repoRoot } from './workspace.js';
-import { ALL_GUARDED, lockVersions, pinProblems, recordProblems, updateRecord } from './tool-guard-versions.js';
+import { ALL_GUARDED, libraryPinProblems, lockVersions, pinProblems, recordProblems, updateRecord } from './tool-guard-versions.js';
 
 const lockPath = join(repoRoot, 'pnpm-lock.yaml');
 const recordPath = join(repoRoot, 'ee', 'assistant-agent', 'tool-guard-versions.json');
 const packagePath = join(repoRoot, 'ee', 'assistant-agent', 'package.json');
+/** The package file of the installed agent library (its export map does not let the package name reach it). */
+const libraryPackagePath = join(repoRoot, 'ee', 'assistant-agent', 'node_modules', '@neburyx-kit', 'agent-kit', 'package.json');
 
 const lockOf = (versions: Record<string, string[]>): string =>
   `lockfileVersion: '9.0'\n\npackages:\n\n${Object.entries(versions).flatMap(([name, list]) => list.map((version) => `  ${name.startsWith('@') ? `'${name}@${version}'` : `${name}@${version}`}:\n    resolution: {integrity: x}\n`)).join('\n')}\nsnapshots:\n\n  deepagents@9.9.9(x):\n    dependencies: {}\n`;
@@ -74,7 +76,29 @@ describe('the guard of the versions of deepagents and LangChain', () => {
   it.skipIf(process.env['NBX_UPDATE_TOOL_GUARD'] !== '1')('update mode on the repository: runs the guarded suites, then writes the record', () => {
     const run = (args: string[]) => spawnSync('pnpm', args, { cwd: repoRoot, stdio: 'inherit' }).status === 0;
     const suitesPassed = () => run(['--filter', '@neburyx/ee-assistant-agent', 'test']) && run(['--filter', '@neburyx/ee-ask', 'exec', 'vitest', 'run', 'src/assistant/tool-allowlist.test.ts', 'src/assistant/answer-only.test.ts', 'src/assistant/agent-turn.test.ts', 'src/assistant/agent-turn.counters.test.ts']);
-    const result = updateRecord({ suitesPassed, lockText: readFileSync(lockPath, 'utf8'), write: (text) => writeFileSync(recordPath, text) });
+    const libraryPins = (JSON.parse(readFileSync(libraryPackagePath, 'utf8')) as { dependencies: Record<string, string> }).dependencies;
+    const result = updateRecord({ suitesPassed, lockText: readFileSync(lockPath, 'utf8'), libraryPins, write: (text) => writeFileSync(recordPath, text) });
     expect(result.problems, 'the record is left unchanged').toEqual([]);
+  });
+
+  it('names the package and both versions when the product pins another version than the library, and passes when they are the same', () => {
+    const file = (pins: Record<string, string>) => JSON.stringify({ dependencies: pins });
+    const library = file({ deepagents: '1.17.0', langchain: '1.6.7', '@langchain/core': '1.5.0', zod: '4.0.0' });
+    expect(libraryPinProblems(file({ deepagents: '1.17.0', langchain: '1.6.7', '@langchain/core': '1.5.0' }), library)).toEqual([]);
+    expect(libraryPinProblems(file({ deepagents: '1.18.0', langchain: '1.6.7', '@langchain/core': '1.5.0' }), library)).toEqual(["deepagents: ee/assistant-agent pins 1.18.0, the library pins 1.17.0; move them together and run the guard's update mode"]);
+    expect(libraryPinProblems(file({}), library)).toHaveLength(3);
+  });
+
+  it('update mode refuses to write when the lockfile resolves a package to another version than the library pins, and writes a matching upgrade over a stale record', () => {
+    const lock = lockOf(Object.fromEntries(ALL_GUARDED.map((name) => [name, ['2.0.0']])));
+    const written: string[] = [];
+    const apart = updateRecord({ suitesPassed: () => true, lockText: lock, libraryPins: { deepagents: '2.0.0', langchain: '2.0.0', '@langchain/core': '1.9.9' }, write: (text) => written.push(text) });
+    expect(apart).toEqual({ written: false, problems: ['@langchain/core resolves to 2.0.0 in pnpm-lock.yaml and the library pins 1.9.9: they must be the same version'] });
+    expect(written).toEqual([]);
+    expect(updateRecord({ suitesPassed: () => true, lockText: lock, libraryPins: { deepagents: '2.0.0', langchain: '2.0.0', '@langchain/core': '2.0.0' }, write: (text) => written.push(text) }).written).toBe(true);
+  });
+
+  it('holds on the real repository, in the update mode too: the product pins the versions the installed library pins', () => {
+    expect(libraryPinProblems(readFileSync(packagePath, 'utf8'), readFileSync(libraryPackagePath, 'utf8'))).toEqual([]);
   });
 });

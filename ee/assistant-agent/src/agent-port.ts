@@ -1,16 +1,16 @@
 import './tracing-guard-load.js';
-import { applyTracingSetting as mirrorTracingSetting, createCheckedAnswer, runAgent as runLibraryAgent, type AgentControl, type AgentRun, type AgentRunOptions as LibraryRunOptions, type AnswerCheck, type CheckedAnswer } from '@neburyx-kit/agent-kit';
+import { applyTracingSetting as mirrorTracingSetting, runAgent as runLibraryAgent, type AgentControl, type AgentRun, type AgentRunOptions as LibraryRunOptions, type ToolRequest } from '@neburyx-kit/agent-kit';
 import type { ZodObject, ZodRawShape } from 'zod';
 import { clearTracingVariables, isTracingVariable } from './tracing-guard.js';
 
-export { DEFAULT_TOOL_NAMES, SUPERSEDED_TEXT, createCheckedAnswer, type AgentControl, type AgentRun, type AnswerCheck, type CheckedAnswer } from '@neburyx-kit/agent-kit';
+export { DEFAULT_TOOL_NAMES, SUPERSEDED_TEXT, ACCEPTED_TEXT, createCheckedAnswer, type AgentControl, type AgentRun, type AnswerCheck, type ToolRequest } from '@neburyx-kit/agent-kit';
 
 export interface AgentTool {
   readonly name: string;
   readonly description: string;
   readonly schema: ZodObject<ZodRawShape>;
   /** What the model reads back. The product's gate runs behind it; an error it throws ends the run and is thrown to the caller. */
-  readonly run: (args: Readonly<Record<string, unknown>>) => Promise<string>;
+  readonly run: (args: Readonly<Record<string, unknown>>, request: ToolRequest, control: AgentControl) => Promise<string>;
 }
 
 export interface AgentRunOptions {
@@ -51,7 +51,9 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
     dispatch: async (request) => {
       const entry = byName.get(request.name);
       if (entry === undefined) throw new Error(`no tool named ${request.name} was offered`);
-      return entry.run(request.args);
+      // a cancel that came while an earlier tool of the same response ran ends the turn before this one starts
+      options.signal.throwIfAborted();
+      return entry.run(request.args, request, options.control);
     },
     control: options.control,
     maxCalls: options.maxCalls,

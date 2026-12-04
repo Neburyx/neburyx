@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, ASSISTANT_POINTERS, RELATIONSHIP_COUNT_LABEL, type AskAnswer, type AssistantLimit, type AssistantPointer, type AssistantRead, type SummaryReading, type SummarySentence } from '@neburyx/contracts';
-import { AuditedModelFailure, createCheckedAnswer, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type AnswerCheck, type ChatCallHook } from '@neburyx/ee-assistant-agent';
+import { ACCEPTED_TEXT, AuditedModelFailure, createCheckedAnswer, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type AnswerCheck, type ChatCallHook } from '@neburyx/ee-assistant-agent';
 import { removalNoteOf, type CheckRunner, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { AuditUnavailableError, type AuditedCallContext } from '@neburyx/ee-ai-runtime';
 import { assembleText, estimateTokens, type AssembledText } from '../case-summary/assemble.js';
@@ -26,6 +26,7 @@ export const AGENT_PROMPT_VERSION = 1;
 const ANSWER_TOOL = 'answer';
 const REPLY_FORMAT_HEADING = '# Reply format';
 const FINAL_TEXT = 'Done.';
+const NOT_CHECKED = 'The answer could not be checked. Reply "Done."';
 const NOT_ANSWERED = 'Nothing has been read yet. Read first, then call answer.';
 const LIMIT_TEXT = 'Not read: this turn has reached its limit. Call answer now with what you have.';
 
@@ -307,97 +308,102 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         return text;
       },
     }));
-    // set by the judging below when, and only when, the checks accepted the whole answer: nothing was removed, left out, cut or relabelled, and no verdict wording was found
-    let clean = false;
-    const judgeAnswer = async (args: Readonly<Record<string, unknown>>): Promise<string> => {
-        clean = false;
-        if (!viewAsked && mustReadViewFirst()) {
-          viewAsked = true;
-          return READ_VIEW_FIRST;
-        }
-        stepsOf(scope.request).answering();
-        // an answer written on the last call the turn allows, where no read was offered: said so in a fixed sentence, whether the model was done or not
-        const isLast = control.calls + control.extra + input.callsUsed >= settings.maxCalls;
-        const basis = answerBasisOf({ reads, ...(view === undefined ? {} : { view }), scope, message: input.message });
-        if (basis === undefined) return NOT_ANSWERED;
-        const parsed = answerSchema.safeParse(args);
-        const inputs = parsed.success ? parseBlocksInput(parsed.data.blocks, scope.form === 'table') : undefined;
-        if (!parsed.success || inputs === undefined) return NOT_VALID;
-        const named = parsed.data.noDescription === undefined ? undefined : undescribedNamesOf(parsed.data.noDescription, basis.typeLines);
-        const judgedBlocks: JudgedBlock[] = [];
-        let other: Extract<ToolAnswerOutcome, { kind: 'noDescription' | 'unsupported' }> | undefined;
-        let kept = 0;
-        let keptSentences = 0;
-        let keptItems = 0;
-        let listDropped = 0;
-        let keptRows = 0;
-        let removed = 0;
-        let verdictFound = false;
-        let droppedWithTable = 0;
-        const citesAdded = new Map<string, number>();
-        const labelNotes: string[] = [];
-        const rejected: RejectedSentence[] = [];
-        for (const block of inputs) {
-          if (block.kind === 'table') {
-            // a row that cites a relationship cites its ends too, so that a cell naming an end is judged against that end and the person sees it
-            const wider = withEndsCited(block.draft.rows, basis.assembled);
-            const draft = { ...block.draft, rows: wider.rows };
-            for (const [row, count] of wider.added) citesAdded.set(JSON.stringify([row.cells, row.cites]), count);
-            const labelNote = refusedLabelNote(draft.columns, basis.checkedText.text, [user, ...readResults]);
-            if (labelNote !== undefined) labelNotes.push(labelNote);
-            const judgedRows = await judgeTableRows({ rows: draft.rows.map(rowSentenceOf), columns: draft.columns, checks: options.checks, judge: judgeCheck, text: basis.checkedText, timeoutMs: settings.timeoutMs, signal, drop: (row) => row.cites.some((key) => !basis.assembled.keys.has(key)) });
-            if ('refused' in judgedRows) return 'The answer could not be checked. Reply "Done."';
-            kept += judgedRows.kept.length;
-            keptRows += judgedRows.kept.length;
-            rejected.push(...judgedRows.rejected);
-            removed += judgedRows.removed + draft.uncited;
-            verdictFound ||= judgedRows.verdictFound;
-            const tabled = outcomeOfDraft({ drafted: { status: 'drafted', table: draft, sentences: plainSentences(judgedRows.kept), removed: judgedRows.removed, calls: 0, verdictFound: judgedRows.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads, scope }, modelRef, keptRows: judgedRows.positions, lastNames: named });
-            if (tabled.kind === 'sentences' || tabled.kind === 'table') judgedBlocks.push(tabled);
-            else {
-              // a table with no row left is left out, and its rows are counted with those of the table that is shown
-              droppedWithTable += draft.rows.length + draft.uncited;
-              other ??= tabled.kind === 'noDescription' || tabled.kind === 'unsupported' ? tabled : undefined;
-            }
-            continue;
+    const refuse = (reply: string): AnswerCheck<string> => ({ accepted: false, reply });
+    /** Accepts an answer only when the checks kept all of it: nothing removed, left out, cut or relabelled, and no verdict wording. */
+    const judgeAnswer = async (args: Readonly<Record<string, unknown>>): Promise<AnswerCheck<string>> => {
+      if (!viewAsked && mustReadViewFirst()) {
+        viewAsked = true;
+        return refuse(READ_VIEW_FIRST);
+      }
+      stepsOf(scope.request).answering();
+      // an answer written on the last call the turn allows, where no read was offered: said so in a fixed sentence, whether the model was done or not
+      const isLast = control.calls + control.extra + input.callsUsed >= settings.maxCalls;
+      const basis = answerBasisOf({ reads, ...(view === undefined ? {} : { view }), scope, message: input.message });
+      if (basis === undefined) return refuse(NOT_ANSWERED);
+      const parsed = answerSchema.safeParse(args);
+      const inputs = parsed.success ? parseBlocksInput(parsed.data.blocks, scope.form === 'table') : undefined;
+      if (!parsed.success || inputs === undefined) return refuse(NOT_VALID);
+      const named = parsed.data.noDescription === undefined ? undefined : undescribedNamesOf(parsed.data.noDescription, basis.typeLines);
+      const judgedBlocks: JudgedBlock[] = [];
+      let other: Extract<ToolAnswerOutcome, { kind: 'noDescription' | 'unsupported' }> | undefined;
+      let kept = 0;
+      let keptSentences = 0;
+      let keptItems = 0;
+      let listDropped = 0;
+      let keptRows = 0;
+      let removed = 0;
+      let verdictFound = false;
+      let droppedWithTable = 0;
+      const citesAdded = new Map<string, number>();
+      const labelNotes: string[] = [];
+      const rejected: RejectedSentence[] = [];
+      for (const block of inputs) {
+        if (block.kind === 'table') {
+          // a row that cites a relationship cites its ends too, so that a cell naming an end is judged against that end and the person sees it
+          const wider = withEndsCited(block.draft.rows, basis.assembled);
+          const draft = { ...block.draft, rows: wider.rows };
+          for (const [row, count] of wider.added) citesAdded.set(JSON.stringify([row.cells, row.cites]), count);
+          const labelNote = refusedLabelNote(draft.columns, basis.checkedText.text, [user, ...readResults]);
+          if (labelNote !== undefined) labelNotes.push(labelNote);
+          const judgedRows = await judgeTableRows({ rows: draft.rows.map(rowSentenceOf), columns: draft.columns, checks: options.checks, judge: judgeCheck, text: basis.checkedText, timeoutMs: settings.timeoutMs, signal, drop: (row) => row.cites.some((key) => !basis.assembled.keys.has(key)) });
+          if ('refused' in judgedRows) return refuse(NOT_CHECKED);
+          kept += judgedRows.kept.length;
+          keptRows += judgedRows.kept.length;
+          rejected.push(...judgedRows.rejected);
+          removed += judgedRows.removed + draft.uncited;
+          verdictFound ||= judgedRows.verdictFound;
+          const tabled = outcomeOfDraft({ drafted: { status: 'drafted', table: draft, sentences: plainSentences(judgedRows.kept), removed: judgedRows.removed, calls: 0, verdictFound: judgedRows.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads, scope }, modelRef, keptRows: judgedRows.positions, lastNames: named });
+          if (tabled.kind === 'sentences' || tabled.kind === 'table') judgedBlocks.push(tabled);
+          else {
+            // a table with no row left is left out, and its rows are counted with those of the table that is shown
+            droppedWithTable += draft.rows.length + draft.uncited;
+            other ??= tabled.kind === 'noDescription' || tabled.kind === 'unsupported' ? tabled : undefined;
           }
-          const texts = block.kind === 'list' ? block.items : block.sentences;
-          const checked = await options.checks.run(judgeCheck, { sentences: withElementsOfNotes(texts, basis.noteElements), text: basis.checkedText }, { timeoutMs: settings.timeoutMs, signal });
-          if (checked.status === 'refused') return 'The answer could not be checked. Reply "Done."';
-          const judged = checked.value;
-          kept += judged.kept.length;
-          if (block.kind === 'list') {
-            keptItems += judged.kept.length;
-            listDropped += judged.removed;
-          } else keptSentences += judged.kept.length;
-          rejected.push(...judged.rejected);
-          removed += judged.removed;
-          verdictFound ||= judged.verdictFound;
-          const outcome = outcomeOfDraft({ drafted: { status: 'drafted', sentences: plainSentences(judged.kept), removed: judged.removed, calls: 0, verdictFound: judged.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads, scope }, modelRef, keptRows: [], lastNames: named });
-          if (outcome.kind === 'sentences' && block.kind === 'list') judgedBlocks.push({ ...outcome, list: true, ...(block.label === undefined ? {} : { label: block.label }) });
-          else if (outcome.kind === 'sentences' || outcome.kind === 'table') judgedBlocks.push(outcome);
-          else other ??= outcome.kind === 'noDescription' || outcome.kind === 'unsupported' ? outcome : undefined;
+          continue;
         }
-        const combined = verdictFound ? undefined : combineOutcomes(judgedBlocks, basis, droppedWithTable);
-        if (combined !== undefined) {
-          standing = withPointer(combined, parsed.data.pointer);
-          onLastCall = isLast;
-          const tableCitesAdded = combined.blocks.flatMap((block) => (block.kind === 'table' ? block.table.rows : [])).reduce((sum, row) => sum + (citesAdded.get(JSON.stringify([row.cells, row.cites])) ?? 0), 0);
-          noteTurn({ tableRowsLeftOut: combined.blocks.some((block) => block.kind === 'table') ? 0 : droppedWithTable, listItemsDropped: listDropped + combined.itemsCut, tableCitesAdded });
-        }
-        else standing ??= other;
-        // an answer the checks accepted whole ends the run: the model has nothing more to say that is shown, so no call acknowledges it
-        clean = combined !== undefined && removed === 0 && combined.leftOut === 0 && combined.itemsCut === 0 && combined.labelsRemoved === 0 && !verdictFound;
-        const cutItems = combined?.itemsCut ?? 0;
-        const told = feedback({ kept: kept - cutItems, removed: removed + (combined?.leftOut ?? 0) + (combined?.itemsCut ?? 0) + (combined?.labelsRemoved ?? 0), verdictFound, rejected, form: formOf(inputs), keptOf: { sentences: keptSentences, items: keptItems - cutItems, rows: keptRows }, ...((combined?.labelsRemoved ?? 0) > 0 ? { labelRemoved: true } : {}) });
-        return [told, ...new Set(labelNotes)].join('\n');
+        const texts = block.kind === 'list' ? block.items : block.sentences;
+        const checked = await options.checks.run(judgeCheck, { sentences: withElementsOfNotes(texts, basis.noteElements), text: basis.checkedText }, { timeoutMs: settings.timeoutMs, signal });
+        if (checked.status === 'refused') return refuse(NOT_CHECKED);
+        const judged = checked.value;
+        kept += judged.kept.length;
+        if (block.kind === 'list') {
+          keptItems += judged.kept.length;
+          listDropped += judged.removed;
+        } else keptSentences += judged.kept.length;
+        rejected.push(...judged.rejected);
+        removed += judged.removed;
+        verdictFound ||= judged.verdictFound;
+        const outcome = outcomeOfDraft({ drafted: { status: 'drafted', sentences: plainSentences(judged.kept), removed: judged.removed, calls: 0, verdictFound: judged.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads, scope }, modelRef, keptRows: [], lastNames: named });
+        if (outcome.kind === 'sentences' && block.kind === 'list') judgedBlocks.push({ ...outcome, list: true, ...(block.label === undefined ? {} : { label: block.label }) });
+        else if (outcome.kind === 'sentences' || outcome.kind === 'table') judgedBlocks.push(outcome);
+        else other ??= outcome.kind === 'noDescription' || outcome.kind === 'unsupported' ? outcome : undefined;
+      }
+      const combined = verdictFound ? undefined : combineOutcomes(judgedBlocks, basis, droppedWithTable);
+      if (combined !== undefined) {
+        standing = withPointer(combined, parsed.data.pointer);
+        onLastCall = isLast;
+        const tableCitesAdded = combined.blocks.flatMap((block) => (block.kind === 'table' ? block.table.rows : [])).reduce((sum, row) => sum + (citesAdded.get(JSON.stringify([row.cells, row.cites])) ?? 0), 0);
+        noteTurn({ tableRowsLeftOut: combined.blocks.some((block) => block.kind === 'table') ? 0 : droppedWithTable, listItemsDropped: listDropped + combined.itemsCut, tableCitesAdded });
+      }
+      else standing ??= other;
+      // an answer the checks accepted whole ends the run: the model has nothing more to say that is shown, so no call acknowledges it
+      const whole = combined !== undefined && removed === 0 && combined.leftOut === 0 && combined.itemsCut === 0 && combined.labelsRemoved === 0 && !verdictFound;
+      const cutItems = combined?.itemsCut ?? 0;
+      const told = feedback({ kept: kept - cutItems, removed: removed + (combined?.leftOut ?? 0) + (combined?.itemsCut ?? 0) + (combined?.labelsRemoved ?? 0), verdictFound, rejected, form: formOf(inputs), keptOf: { sentences: keptSentences, items: keptItems - cutItems, rows: keptRows }, ...((combined?.labelsRemoved ?? 0) > 0 ? { labelRemoved: true } : {}) });
+      const reply = [told, ...new Set(labelNotes)].join('\n');
+      return whole ? { accepted: true, value: reply } : refuse(reply);
     };
-    // the one way a turn produces an answer: the library's checked tool holds the first answer the checks accepted whole and ends the loop with it, and gives the model the sentence told above for every other outcome (its own "Checked." is never read)
-    const checked = createCheckedAnswer(async (args): Promise<AnswerCheck<true>> => {
-      const reply = await judgeAnswer(args);
-      return clean ? { accepted: true, value: true } : { accepted: false, reply };
+    // the library's tool holds the first accepted answer and ends the loop; the model reads the sentence told above, never the library's own
+    const checked = createCheckedAnswer(judgeAnswer);
+    tools.push({
+      name: ANSWER_TOOL,
+      description: answerDescription(scope.form === 'table'),
+      schema: answerSchema,
+      run: async (_args, request, shared) => {
+        const text = await checked.handle(request, shared);
+        return text === ACCEPTED_TEXT ? (checked.value() ?? text) : text;
+      },
     });
-    tools.push({ name: ANSWER_TOOL, description: answerDescription(scope.form === 'table'), schema: answerSchema, run: (args) => checked.handle({ callId: ANSWER_TOOL, name: ANSWER_TOOL, args }, control) });
 
     const earlier: string[] = [];
     if (input.resume !== undefined) {

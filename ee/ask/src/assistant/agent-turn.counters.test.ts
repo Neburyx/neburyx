@@ -2,7 +2,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import type { AgentRun } from '@neburyx/ee-assistant-agent';
 import { removeAskFolders } from '../testing/ask-folder.js';
+import type { CheckRunner } from '@neburyx-kit/grounded-answers';
 import { VIEW_BODY, answerOf, ok, rig, V } from '../testing/assistant-rig.js';
+import { READ_VIEW_FIRST } from './agent-turn.js';
 
 afterAll(removeAskFolders);
 
@@ -51,22 +53,86 @@ describe('the counters of a turn, kept by the application on the library loop', 
   });
 });
 
+const view = { name: 'view', args: {} };
 const ONE = { kind: 'sentences', sentences: [{ text: `${V.title} A-1 is in view.`, cites: ['n1'] }] };
-const NON_CLEAN: readonly (readonly [string, readonly { name: string; args: Record<string, unknown> }[]])[] = [
-  ['a partly removed answer', [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [...ONE.sentences, { text: `${V.title} Z-9 is in view.`, cites: ['n9'] }] }] } }]],
-  ['an answer with verdict wording', [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [...ONE.sentences, { text: `${V.title} A-2 is guilty of fraud.`, cites: ['n2'] }] }] } }]],
-  ['an answer that is not valid', [{ name: 'answer', args: { blocks: [] } }]],
-  ['an answer before any element was looked at', [{ name: 'answer', args: { blocks: [ONE] } }]],
+const CLEAN = { name: 'answer', args: { blocks: [ONE] } };
+const REMOVED = { text: `${V.title} Z-9 is in view.`, cites: ['n9'] };
+
+/** What the model read as the result of its previous call, for each model call after the first. */
+const readsOf = (reads: string[]) => (messages: readonly { readonly type: string; readonly content: unknown }[]) => {
+  reads.push(String(messages.filter((message) => message.type === 'tool').at(-1)?.content));
+  return new AIMessage('Done.');
+};
+
+interface Case {
+  readonly name: string;
+  readonly first: readonly { name: string; args: Record<string, unknown> }[];
+  readonly told: string;
+  readonly viewFirst?: false;
+}
+const NON_CLEAN: readonly Case[] = [
+  { name: 'a partly removed answer', first: [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [...ONE.sentences, REMOVED] }] } }], told: 'Checked: 1 sentences kept, 1 removed.' },
+  { name: 'an answer with verdict wording', first: [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [...ONE.sentences, { text: `${V.title} A-2 is guilty of fraud.`, cites: ['n2'] }] }] } }], told: '(verdict wording found)' },
+  { name: 'an answer that is not valid', first: [{ name: 'answer', args: { blocks: [{ kind: 'nothing' }] } }], told: 'The answer is not valid' },
+  { name: 'an answer with every sentence removed', first: [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [REMOVED] }] } }], told: 'Checked: 0 sentences kept, 1 removed.' },
+  { name: 'an answer with every sentence removed that names a type with no description', first: [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [REMOVED] }], noDescription: [V.anchor] } }], told: 'Checked: 0 sentences kept, 1 removed.' },
 ];
 
 describe('an answer the checks did not accept whole', () => {
-  it.each(NON_CLEAN)('gives the model its next call and holds nothing as the end of the turn: %s', async (_name, first) => {
+  it.each(NON_CLEAN)('is answered with the application\'s own sentence, gives the model its next call and ends only on a clean answer: $name', async ({ first, told }) => {
     let run: AgentRun | undefined;
-    // the second call is the turn's only other one: the view read after the early answer, or the clean answer after the others
-    const model = fakeModel().respondWithTools([...first]).respondWithTools([{ name: 'view', args: {} }]).respondWithTools([{ name: 'answer', args: { blocks: [ONE] } }]).respond(new AIMessage('Done.'));
+    const reads: string[] = [];
+    const model = fakeModel().respondWithTools([view]).respondWithTools([...first]).respond(readsOf(reads) as never);
     const r = await rig({ reply: VIEW, agent: { model, maxCalls: 8, onRun: (ran) => (run = ran) } });
     await answerOf(r.route.handler(r.request(VIEW_BODY)));
-    expect(run?.modelCalls).toBeGreaterThanOrEqual(3);
+    expect(run?.called.map((entry) => entry.name)).toEqual(['view', 'answer']);
+    expect(run?.modelCalls).toBe(3);
+    expect(run?.end).toBe('no-tool-call');
+    expect(reads.at(-1)).toContain(told);
+    expect(reads.at(-1)).not.toBe('Checked.');
+  });
+
+  it('refuses an answer given before any element was looked at, once, and tells the model to read first', async () => {
+    let run: AgentRun | undefined;
+    const reads: string[] = [];
+    const model = fakeModel().respondWithTools([CLEAN]).respond(readsOf(reads) as never);
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 8, onRun: (ran) => (run = ran) } });
+    await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    expect(reads).toEqual([READ_VIEW_FIRST]);
+    expect(run?.modelCalls).toBe(2);
+  });
+
+  it('gives the model another call, with the application\'s sentence, when the check cannot be run, and the answer is never counted as given', async () => {
+    let run: AgentRun | undefined;
+    const reads: string[] = [];
+    const model = fakeModel().respondWithTools([view]).respondWithTools([CLEAN]).respond(readsOf(reads) as never);
+    const refusing: CheckRunner = { run: () => Promise.resolve({ status: 'refused', reason: 'timeout' }) };
+    const r = await rig({ reply: VIEW, checks: refusing, agent: { model, maxCalls: 8, onRun: (ran) => (run = ran) } });
+    await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    expect(reads).toEqual(['The answer could not be checked. Reply "Done."']);
+    expect(run?.end).toBe('no-tool-call');
+  });
+
+  it('ends the turn with the error a check threw, as it was, and makes no further call', async () => {
+    const model = fakeModel().respondWithTools([view]).respondWithTools([CLEAN]).respond(() => {
+      throw new Error('a call after a failed check');
+    });
+    const throwing: CheckRunner = { run: () => Promise.reject(new Error('the check failed')) };
+    const r = await rig({ reply: VIEW, checks: throwing, agent: { model, maxCalls: 8 } });
+    await expect(answerOf(r.route.handler(r.request(VIEW_BODY)))).rejects.toThrow();
+  });
+});
+
+describe('an answer the checks accepted whole', () => {
+  it('ends the loop, never gives the model the library\'s own acceptance text, and ignores a second answer of the same response without checking it', async () => {
+    let run: AgentRun | undefined;
+    const model = fakeModel().respondWithTools([view]).respondWithTools([CLEAN, { name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [REMOVED] }] } }]).respond(() => {
+      throw new Error('a call after an accepted answer');
+    });
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 8, onRun: (ran) => (run = ran) } });
+    expect(await answerOf(r.route.handler(r.request(VIEW_BODY)))).toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ text: `${V.title} A-1 is in view.` }] }] });
+    expect(run?.called.map((entry) => entry.name)).toEqual(['view', 'answer']);
     expect(run?.end).toBe('answered');
+    expect(JSON.stringify(r.events)).not.toContain('Checked.');
   });
 });

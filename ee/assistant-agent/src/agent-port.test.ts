@@ -57,7 +57,7 @@ describe('a request that does not fit', () => {
   const calling = (names: string[], id: string) => new AIMessage({ content: '', tool_calls: names.map((name, index) => ({ name, args: name === 'answer' ? { text: 'from the first read' } : {}, id: `${id}-${index}` })) });
   const stopping = (control: AgentControl, log: string[]): AgentTool => {
     const final = answerTool(log);
-    return { ...final, run: (args) => ((control.stop = true), final.run(args)) };
+    return { ...final, run: (args, request, shared) => ((control.stop = true), final.run(args, request, shared)) };
   };
 
   it('is sent without the newest reads, the oldest kept, with the final tool only, and the caller is told how many reads stay before it is sent', async () => {
@@ -141,7 +141,7 @@ describe('a request that would not fit and holds earlier results the newest one 
     const read: AgentTool = { name: 'read_view', description: 'Reads.', schema: z.object({}), run: () => Promise.resolve(waiting.shift() ?? '') };
     const final = answerTool([]);
     const takenBack: number[] = [];
-    const run = await runAgent({ ...base(control), maxCalls: 8, model, tools: [read, { ...final, run: (args) => ((control.stop = true), final.run(args)) }], beforeCall: (request) => fits(request.messages.slice(1).filter((text) => text !== ''), request.tools), onTrim: (kept) => takenBack.push(kept) });
+    const run = await runAgent({ ...base(control), maxCalls: 8, model, tools: [read, { ...final, run: (args, request, shared) => ((control.stop = true), final.run(args, request, shared)) }], beforeCall: (request) => fits(request.messages.slice(1).filter((text) => text !== ''), request.tools), onTrim: (kept) => takenBack.push(kept) });
     return { run, sent, takenBack };
   };
   const size = (messages: readonly string[]): number => messages.join('').length;
@@ -295,5 +295,45 @@ describe('a request that does not fit', () => {
     expect(received).toBe(0);
     expect(run).toMatchObject({ refused: true, modelCalls: 0 });
     expect(control.calls).toBe(0);
+  });
+});
+
+describe('the port over the library loop', () => {
+  it('ends the turn before a queued tool of the same response runs when the request was cancelled meanwhile, and makes no further model call', async () => {
+    const log: string[] = [];
+    const cancel = new AbortController();
+    const canceller: AgentTool = { name: 'read_view', description: 'x', schema: z.object({}), run: () => { cancel.abort(); return Promise.resolve('cancelled'); } };
+    let received = 0;
+    const model = fakeModel()
+      .respondWithTools([{ name: 'read_view', args: {} }, { name: 'answer', args: { text: 'late' } }])
+      .respond(() => {
+        received += 1;
+        return new AIMessage('never asked');
+      });
+    await expect(runAgent({ ...base(controlOf()), signal: cancel.signal, model, tools: [canceller, answerTool(log)] })).rejects.toThrow();
+    expect(log).toEqual([]);
+    expect(received).toBe(0);
+  });
+
+  it('offers only the final tool once the extra calls a tool made use up the calls left, and shows the caller every change to its own control', async () => {
+    const control = controlOf();
+    const summarizing: AgentTool = { name: 'read_view', description: 'x', schema: z.object({}), run: () => { control.extra += 2; return Promise.resolve('drafted'); } };
+    const model = fakeModel().respondWithTools([{ name: 'read_view', args: {} }]).respondWithTools([{ name: 'answer', args: { text: 'x' } }]).respond(new AIMessage('Done.'));
+    const log: string[] = [];
+    const run = await runAgent({ ...base(control), maxCalls: 4, model, tools: [summarizing, answerTool(log)] });
+    expect(run.offered).toEqual([['answer', 'read_view'], ['answer']]);
+    expect(run.modelCalls).toBe(2);
+    expect(control).toEqual({ stop: false, calls: 2, extra: 2, answerOnly: false, answered: false });
+    expect(log).toEqual(['answer:x']);
+  });
+
+  it('reports all eight fields of a run, in the shape the callers read', async () => {
+    const log: string[] = [];
+    const model = fakeModel().respondWithTools([{ name: 'read_view', args: {} }]).respondWithTools([{ name: 'answer', args: { text: 'x' } }]).respond(new AIMessage('Done.'));
+    const run = await runAgent({ ...base(controlOf()), model, tools: [reader(log), answerTool(log)] });
+    expect(Object.keys(run).sort()).toEqual(['assembled', 'called', 'end', 'modelCalls', 'offered', 'refused', 'reserveRefused', 'stubbed', 'trimmed']);
+    expect(run).toMatchObject({ called: [{ name: 'read_view', args: {} }, { name: 'answer', args: { text: 'x' } }], modelCalls: 3, refused: false, trimmed: false, reserveRefused: false, stubbed: 0, offered: [['answer', 'read_view'], ['answer', 'read_view'], ['answer', 'read_view']] });
+    expect(run.assembled).toHaveLength(3);
+    expect(run.assembled[0]).toEqual(expect.arrayContaining(['answer', 'read_view', 'read_file', 'task']));
   });
 });

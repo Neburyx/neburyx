@@ -12,6 +12,7 @@ Modules now:
 | Folder | What it is |
 |---|---|
 | `ask/` | `@neburyx/ee-ask`: the enterprise extension (`createEnterpriseExtension`); the AI route group, with `POST /v1/ask` (a question) and `POST /v1/ask/continue` (one more bounded page of a result stopped as heavy); the provider interface (`ModelProvider`, whose request is a prompt id and version, the fixed instructions and the values) and the audited model call; the loader of the Ask folder (`<folder>/<source id>/classification.md` and `intents.json`, read and checked at start-up); the classifier, which sends the source's `classification.md` and the question to the model and reads its reply strictly; the server-built cited answer; and `configure`, which checks the AI settings of the environment at start-up (the mapping file holds only `ai.preview`) |
+| `assistant-agent/` | `@neburyx/ee-assistant-agent`: what the assistant's agent turn runs on: the thin port over the vendored agent loop (`agent-port.ts`), the chat model port that puts the audit under every model call (`chat-port.ts`), and the guard that keeps the tracing variables out of the environment (`tracing-guard-load.ts`) |
 | `migrations/` | SQL migrations of the `ee/` tables, applied by `neburyx migrate` only where the AI extension is loaded (a provider key is set, or the older preview switch is on): `0001-audit-events.sql`, `0002-ask-runs.sql`, `0003-ask-plans.sql`, `0004-drop-ask-plans.sql` and `0005-ask-runs-intent.sql` (see its [README](migrations/README.md)) |
 
 How an extension registers: Community code defines a registry and a contract (`ProfileExtension`, in `packages/contracts`) and never imports `ee/`. The image's entry script registers a loader for the extension; Community loads it only when the switch is on, mounts its route groups with the permission each route declares, and applies its migrations folder.
@@ -34,6 +35,10 @@ Rules:
 - the switches that turn one AI feature off, so that a feature that is off opens no database pool, starts no timer and spawns no thread.
 
 `ee/ask` (Ask and the AI case summary) builds on it. `docs/benchmarks/ai-runtime.md` records the measured share of read slots and the figures behind the offload.
+
+## The assistant's agent loop
+
+The loop itself (which tools the model is offered, the call limit, the last call that offers `answer` alone, the cut of a request that does not fit) is the vendored `@neburyx-kit/agent-kit` library; `ee/assistant-agent` hands it the tools and the operator's tracing opt-in and nothing else. What stays in `ee/ask` (`assistant/agent-turn.ts`): every read, which goes through the gate's step and so keeps its own step, row and input counters; the checks on an answer, which accept it only when all of it is kept; and the model call's audit. A tool is offered only if the application's registry offers it, and a call to any other name is refused before anything runs. The checks that hold this are listed in [`docs/architecture-checks.md`](../docs/architecture-checks.md#the-tools-the-assistant-offers-a-model).
 
 ## Testing the AI features without a model
 

@@ -41,7 +41,7 @@ describe('the chat model of the assistant package', () => {
   });
 
   it('holds no copy of the agent loop, no test entry of its own and no export of one: the library has them', () => {
-    for (const gone of ['agent-run.ts', 'testing.ts']) expect(existsSync(join(sourceFolder, gone))).toBe(false);
+    for (const gone of ['agent-run.ts', 'agent-run.test.ts', 'testing.ts']) expect(existsSync(join(sourceFolder, gone))).toBe(false);
     expect(Object.keys((JSON.parse(readFileSync(join(sourceFolder, '..', 'package.json'), 'utf8')) as { exports: Record<string, unknown> }).exports)).toEqual(['.']);
   });
 

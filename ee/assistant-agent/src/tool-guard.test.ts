@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -76,8 +77,9 @@ describe('canaries: a hole is found, by tool name', () => {
     const source = readFileSync(installed, 'utf8');
     const hole = "(lastCall ? nameOf(entry) === options.finalTool : allowed.has(nameOf(entry)))";
     expect(source).toContain(hole);
-    const copy = join(dirname(installed), 'zz-hole-agent-run.js');
-    writeFileSync(copy, source.replace(hole, 'true'));
+    const copy = join(dirname(installed), `zz-hole-${randomUUID()}-agent-run.js`);
+    // exclusive: an existing file is never overwritten, and only this copy is removed
+    writeFileSync(copy, source.replace(hole, 'true'), { flag: 'wx' });
     try {
       const mutant = (await import(/* @vite-ignore */ pathToFileURL(copy).href)) as { runAgent: typeof RunAgent };
       const inner = new Recording();
