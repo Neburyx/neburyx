@@ -48,6 +48,15 @@ export interface PropertyDisplayModel {
   readonly unit?: string;
 }
 
+/** An entity type that stands for a link: its two leg relationship types, in order, and the properties of its own that hold the value, the time and the unit. */
+export interface IntermediaryModel {
+  readonly firstLeg: string;
+  readonly secondLeg: string;
+  readonly valueProperty?: string;
+  readonly timeProperty?: string;
+  readonly unit?: AnalysisUnit;
+}
+
 export interface EntityModel {
   readonly type: string;
   readonly label: string;
@@ -71,8 +80,12 @@ export interface EntityModel {
   readonly sortable?: readonly string[];
   /** Present only when the mapping declares degree properties, so a mapping without them keeps its configuration hash. */
   readonly degree?: readonly DegreeDeclaration[];
-  /** Present only when the mapping declares it: values of this type are compared across records. */
-  readonly analysisRole?: 'identifier';
+  /** Present only when the mapping declares it: `identifier` for a type whose values are compared across records, `actor` for a party. */
+  readonly analysisRole?: 'identifier' | 'actor';
+  /** Present only on an identifier type whose mapping names the property that holds the identifier's value. */
+  readonly identifierValueProperty?: string;
+  /** Present only when the mapping declares this type as a link between two others. */
+  readonly intermediary?: IntermediaryModel;
   readonly link?: LinkTemplate;
   readonly display: {
     readonly name?: string;

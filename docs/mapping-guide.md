@@ -180,7 +180,9 @@ Everything else about Ask (the provider, the model, the key, the limits, prompt 
 | `link_carries_value` | no | `true` allows a link on a keyed type to carry the value itself |
 | `display` | no | How the type looks |
 | `degree` | no | A property you keep yourself that holds a node's relationship count, used above the cap; see [degree counts](../domain-packs/README.md#degree-counts-you-maintain-yourself) |
-| `analysis_role` | no | `identifier` marks a type whose values are compared across records |
+| `analysis_role` | no | `identifier` marks a type whose values are compared across records; `actor` marks a type whose records are the parties of a link |
+| `identifier_value_property` | no | on an `identifier` type: the property that holds the identifier's value; it is one the type already reads |
+| `intermediary` | no | marks a type that stands for a link between two others: `first_leg` and `second_leg` (two different stored relationship types, the first ending at this type and the second starting at it), and optionally `value_property`, `time_property` and `unit` or `unit_property`, all properties the type already reads; a type has one role, so it is not also an `identifier` or an `actor` |
 
 <!-- keys: display -->
 | Key | Required | What it does |

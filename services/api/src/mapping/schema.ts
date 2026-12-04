@@ -123,6 +123,16 @@ const degreeEntrySchema = z.strictObject({
   observed_at: quotableProperty.optional(),
 });
 
+/** An entity type that stands for a link between two others: the relationship types that are its two legs and the properties of its own that hold the value, the time and the unit. Which combinations are consistent is checked when the source is built. */
+const intermediarySchema = z.strictObject({
+  first_leg: name,
+  second_leg: name,
+  value_property: property.optional(),
+  time_property: property.optional(),
+  unit: z.string().trim().min(1).max(MAX_PROPERTY_UNIT).refine(isPlainText, { message: 'must be plain text' }).optional(),
+  unit_property: property.optional(),
+});
+
 const entitySchema = z.strictObject({
   type: name,
   label: name,
@@ -140,7 +150,9 @@ const entitySchema = z.strictObject({
   link_carries_value: z.boolean().optional(),
   display: displaySchema.optional(),
   degree: z.array(degreeEntrySchema).optional(),
-  analysis_role: z.literal('identifier').optional(),
+  analysis_role: z.enum(['identifier', 'actor']).optional(),
+  identifier_value_property: property.optional(),
+  intermediary: intermediarySchema.optional(),
 });
 
 /** The roles a relationship type plays in analysis: which property carries the amount, which carries when, and the unit as fixed text or as a property. Which combinations are consistent is checked when the source is built. */

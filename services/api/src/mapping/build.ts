@@ -14,6 +14,7 @@ import {
   type BuiltInDefinitionModel,
   type DerivedRuleModel,
   type EntityModel,
+  type IntermediaryModel,
   type MappingModel,
   type PresetModel,
   type PropertyDisplayModel,
@@ -143,9 +144,60 @@ function buildEntity(raw: RawEntity, path: readonly (string | number)[], report:
     ...((raw.sortable ?? []).length === 0 ? {} : { sortable: [...(raw.sortable ?? [])] }),
     ...((raw.degree ?? []).length === 0 ? {} : { degree: (raw.degree ?? []).map((entry) => ({ type: entry.type, direction: entry.direction, property: entry.property, ...(entry.observed_at === undefined ? {} : { observedAt: entry.observed_at }) })) }),
     ...(raw.analysis_role === undefined ? {} : { analysisRole: raw.analysis_role }),
+    ...(raw.identifier_value_property === undefined ? {} : { identifierValueProperty: raw.identifier_value_property }),
+    ...(raw.intermediary === undefined ? {} : { intermediary: intermediaryOf(raw.intermediary) }),
     ...linkOf(raw, path, report),
     display,
   };
+}
+
+function intermediaryOf(raw: NonNullable<RawEntity['intermediary']>): IntermediaryModel {
+  const unit: AnalysisUnit | undefined = raw.unit !== undefined ? { kind: 'text', text: raw.unit } : raw.unit_property !== undefined ? { kind: 'property', property: raw.unit_property } : undefined;
+  return {
+    firstLeg: raw.first_leg,
+    secondLeg: raw.second_leg,
+    ...(raw.value_property === undefined ? {} : { valueProperty: raw.value_property }),
+    ...(raw.time_property === undefined ? {} : { timeProperty: raw.time_property }),
+    ...(unit === undefined ? {} : { unit }),
+  };
+}
+
+/** The checks of the roles of an entity type that need the whole source: its legs are relationship types of the source, and its properties are ones its projection reads. */
+function checkEntityRoles(raw: RawEntity, built: EntityModel, relationships: readonly RawRelationship[], path: readonly (string | number)[], report: Report): void {
+  const declared = [raw.analysis_role, raw.intermediary === undefined ? undefined : 'intermediary'].filter((role) => role !== undefined);
+  if (declared.length > 1) report([...path, raw.intermediary === undefined ? 'analysis_role' : 'intermediary'], `entity type ${raw.type} declares more than one role (${declared.join(', ')}): give it one`);
+  const read = entityProjection(built);
+  if (raw.identifier_value_property !== undefined) {
+    if (raw.analysis_role !== 'identifier') report([...path, 'identifier_value_property'], `is set on entity type ${raw.type}, which is not an identifier: set analysis_role: identifier or remove it`);
+    else if (!read.includes(raw.identifier_value_property)) report([...path, 'identifier_value_property'], `names ${raw.identifier_value_property}, which entity type ${raw.type} does not read: add it to the entity type's search, reference, pii or filterable list`);
+  }
+  const link = raw.intermediary;
+  if (link === undefined) return;
+  const at = [...path, 'intermediary'];
+  if (link.first_leg === link.second_leg) report([...at, 'second_leg'], `is the same relationship type as first_leg (${link.first_leg}): the two legs must differ`);
+  const legs: readonly (readonly ['first_leg' | 'second_leg', string])[] = [['first_leg', link.first_leg], ['second_leg', link.second_leg]];
+  for (const [key, type] of legs) {
+    const leg = relationships.find((candidate) => candidate.type === type);
+    if (leg === undefined) report([...at, key], `names ${type}, which is not a relationship type of this source`);
+    else if (leg.stable_id === undefined) report([...at, key], `names ${type}, which has no stable_id: a leg must be a stored relationship`);
+    else if (key === 'first_leg' && leg.to !== raw.type) report([...at, key], `names ${type}, which ends at ${leg.to}, not at entity type ${raw.type}`);
+    else if (key === 'second_leg' && leg.from !== raw.type) report([...at, key], `names ${type}, which starts at ${leg.from}, not at entity type ${raw.type}`);
+  }
+  if (Object.values({ v: link.value_property, t: link.time_property, u: link.unit, p: link.unit_property }).every((member) => member === undefined)) {
+    return;
+  }
+  if (link.unit !== undefined && link.unit_property !== undefined) report([...at, 'unit'], 'is given together with unit_property: give one of them');
+  if ((link.unit !== undefined || link.unit_property !== undefined) && link.value_property === undefined) report([...at, link.unit !== undefined ? 'unit' : 'unit_property'], 'needs a value_property, because a unit belongs to a value');
+  const seen = new Map<string, string>();
+  for (const key of ANALYSIS_PROPERTY_KEYS) {
+    const named = link[key];
+    if (named === undefined) continue;
+    const earlier = seen.get(named);
+    if (named === raw.stable_id) report([...at, key], `is the stable_id property of entity type ${raw.type}, which cannot be its ${key}`);
+    else if (earlier !== undefined) report([...at, key], `is the same property as ${earlier}, so the two roles cannot share it`);
+    else if (!read.includes(named)) report([...at, key], `names ${named}, which entity type ${raw.type} does not read: add it to the entity type's search, reference, pii or filterable list`);
+    seen.set(named, key);
+  }
 }
 
 function linkOf(raw: RawEntity, path: readonly (string | number)[], report: Report): { readonly link?: EntityModel['link'] } {
@@ -401,6 +453,10 @@ function buildSource(raw: RawSource, index: number, report: Report): SourceModel
   }
 
   const entities = raw.entities.map((entity, i) => buildEntity(entity, [...base, 'entities', i], report));
+  raw.entities.forEach((entity, i) => {
+    const built = entities[i];
+    if (built !== undefined) checkEntityRoles(entity, built, rawRelationships, [...base, 'entities', i], report);
+  });
   const model: Omit<SourceModel, 'configHash'> = {
     id: raw.id,
     uri: raw.uri,
