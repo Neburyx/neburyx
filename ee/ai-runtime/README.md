@@ -26,9 +26,9 @@ built into the package.
 ## Behaviour to know
 
 - A model call whose action, actor or trace ID does not match `^[A-Za-z0-9._:/-]{1,200}$` is refused
-  before the call is made, with `AUDIT_UNAVAILABLE`, no request and no event.
+  before the call is made, with `AUDIT_UNAVAILABLE`, no request and no model-call event.
 - A model call, and an `ee/` data delivery, are refused when their audit record is not durably
-  written. The audit adapter here and the sink in `ee/audit` are Neburyx's own.
+  written. The audit adapter here and the application's durable audit writer (`services/api`), attached to the extension, are Neburyx's own.
 - A redirect from the provider's address is refused, so the credential never leaves the configured
   origin; the failure line reads `unreachable` with the reason `redirect-refused`, never the target.
 - A credential a provider echoes as an error type is recorded as `unrecognized`, and as the model of

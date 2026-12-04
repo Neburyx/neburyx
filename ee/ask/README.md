@@ -2,8 +2,8 @@
 
 The enterprise extension: the AI route group (Ask, the case summary, the assistant and its threads),
 registered through the interfaces that Community code defines. It builds on `@neburyx/ee-ai-runtime`,
-`@neburyx/ee-assistant-agent` and `@neburyx/ee-audit`, and on the vendored `@neburyx-kit/grounded-answers`,
-`@neburyx-kit/llm-runtime`, `@neburyx-kit/llm-providers` and `@neburyx-kit/agent-kit`, pinned as
+and `@neburyx/ee-assistant-agent` (which brings the loop), and on the vendored
+`@neburyx-kit/grounded-answers` and `@neburyx-kit/llm-runtime`, pinned as
 tarballs in `package.json` and checked against `vendor/neburyx-kit/checksums.txt`.
 
 ## What stays here
@@ -19,7 +19,7 @@ tarballs in `package.json` and checked against `vendor/neburyx-kit/checksums.txt
 | `src/eval/` | the product evaluation harness (see `tools/ask-eval`) |
 
 The answer check and its worker runner (`createCheckRunner`) are the `grounded-answers` library; the
-loop is `agent-kit`; the model port is `llm-runtime`. A file that did that work is gone from `ee/`.
+loop is `agent-kit` (through `ee/assistant-agent`); the model port is `llm-runtime`. A file that did that work is gone from `ee/`.
 
 ## Behaviour to know
 
@@ -30,6 +30,6 @@ loop is `agent-kit`; the model port is `llm-runtime`. A file that did that work 
   turns this off.
 - Two log lines carry no text: `audit.write_refused` (the audit writer refused a write, with the
   event's ids and a fixed code) and `ai.audit_refused` (a refused answer whose refusal row could not
-  be stored either, once per turn, with ids and token counts).
+  be stored either, once for each turn or request, with ids and token counts).
 - Every source read is a registered template or a parameterised read-only query of the operator's
   folder, run through the gate. The model never writes query text.

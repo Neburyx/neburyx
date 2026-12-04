@@ -7,14 +7,14 @@ What may live here:
 - Modules for the Enterprise scope (sign-in, policy, audit, evidence packs, and the AI features: model providers, Ask, summary and assistant), one folder per module.
 - Nothing that the Community build needs to run.
 
-Modules now (each package has its own README with the files it keeps):
+Modules now (`ai-runtime`, `ask` and `assistant-agent` each have a README with the files they keep):
 
 | Folder | What it keeps | What the libraries do |
 |---|---|---|
 | `ai-runtime/` | `@neburyx/ee-ai-runtime`: the reading of the key and the key file, the provider settings, the switches that turn one AI feature off, the failure line, the mapping of the libraries' replies onto the product's types and error table, the audit adapter (the parse of the audit detail and the product audit event), the gate client and reader, the tracing guard | `llm-runtime` and `llm-providers`: the model request, the provider clients, the audited call, recording and replay |
-| `ask/` | `@neburyx/ee-ask`: the enterprise extension (`createEnterpriseExtension`) and its routes (Ask, the case summary, the assistant and its threads), the loader of the Ask folder, the classifier, the prompts, the evidence assembly, the tool catalogue and the checked `answer` tool, the product evaluation harness | `grounded-answers`: the answer check and its worker runner; `agent-kit`: the loop; `llm-runtime`: the model port |
+| `ask/` | `@neburyx/ee-ask`: the enterprise extension (`createEnterpriseExtension`) and its routes (Ask, the case summary, the assistant and its threads), the loader of the Ask folder, the classifier, the prompts, the evidence assembly, the tool catalogue and the checked `answer` tool, the product evaluation harness | `grounded-answers`: the answer check and its worker runner; `llm-runtime`: the model port; the loop is `agent-kit`, reached through `assistant-agent` |
 | `assistant-agent/` | `@neburyx/ee-assistant-agent`: the thin port over the agent loop, the audited chat models, the tracing guard of the product | `agent-kit`: the loop, the tool set and its guard |
-| `audit/` | `@neburyx/ee-audit`: the audit sink (`createAuditSink`) that stores an audit event in `audit_events`, which the audit adapter hands the libraries' audited calls | none |
+| `audit/` | `@neburyx/ee-audit`: a Postgres audit sink (`createAuditSink`) for `audit_events`, used by the test rigs; the application's own durable audit writer in `services/api` is what the audited calls write to | none |
 | `migrations/` | SQL migrations of the `ee/` tables, applied by `neburyx migrate` only where the AI extension is loaded (a provider key is set, or the older preview switch is on); see its [README](migrations/README.md) | none |
 
 The libraries are the vendored `@neburyx-kit/*` tarballs, pinned and checked against `vendor/neburyx-kit/checksums.txt`; nothing is fetched from a registry (see [Kit artifacts](../docs/kit-artifacts.md)).
@@ -34,7 +34,7 @@ The model runtime (the request, the provider clients for Anthropic and for a loc
 
 ## Audit
 
-Neburyx keeps the audit. A model call is refused before it is made when its action, actor or trace ID does not fit the label rule of the audit event (ASCII letters, digits and `._:/-`, 1 to 200 characters), and an answer, a stream part or stored or source-derived data delivered through an `ee/` path is refused with `AUDIT_UNAVAILABLE` when its audit record was not durably written. The audit adapter (`ee/ai-runtime`) and the sink it hands to the libraries (`ee/audit`) are Neburyx's own. See [Audit events](../docs/audit-events.md).
+Neburyx keeps the audit. A model call is refused before it is made when its action, actor or trace ID does not fit the label rule of the audit event (ASCII letters, digits and `._:/-`, 1 to 200 characters), and an answer, a stream part or stored or source-derived data delivered through an `ee/` path is refused with `AUDIT_UNAVAILABLE` when its audit record was not durably written. The audit adapter (`ee/ai-runtime`) and the application's durable audit writer, which is attached to the extension and which the libraries' audited calls write to, are Neburyx's own. See [Audit events](../docs/audit-events.md).
 
 ## The assistant's agent loop
 

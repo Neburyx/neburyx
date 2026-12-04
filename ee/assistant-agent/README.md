@@ -20,10 +20,10 @@ where each read goes through the gate. Neburyx adopts none of the library's star
 ## Behaviour to know
 
 - A model call is refused when its audit record is not durably written: the answer is withheld and
-  the call answers `AUDIT_UNAVAILABLE`. The audit adapter (`ee/ai-runtime`) and the sink (`ee/audit`)
-  that the library's audited chat model writes to are Neburyx's own.
+  the call answers `AUDIT_UNAVAILABLE`. The audit adapter (`ee/ai-runtime`) and the application's
+  durable audit writer (`services/api`) that the audited chat model writes to are Neburyx's own.
 - The action, actor and trace ID of a model call must match `^[A-Za-z0-9._:/-]{1,200}$`; a call that
-  does not is refused before any request is sent, and no event is stored.
+  does not is refused before any request is sent, and no model-call event is stored.
 - The tracing variables (`LANGSMITH_*`, `LANGCHAIN_*`) are removed before the framework loads and
   again at the start of each turn. With `NEBURYX_ASSISTANT_TRACING=on` only four are passed on; the
   switch never turns on verbose output.

@@ -97,12 +97,12 @@ The table is checked against the code (`pnpm test` runs the check in `tools/work
 
 ## A model call that is refused, and the lines that say why
 
-A model call is recorded by an event of its own, stored before the answer is released. Three things refuse a call or its answer with `AUDIT_UNAVAILABLE` (`503`, retryable): its event could not be stored; the model answered a prompt other than the one sent; and, before the call is made, an action, actor or trace ID that does not match the label rule `^[A-Za-z0-9._:/-]{1,200}$` (ASCII letters A to Z and a to z, digits and `._:/-`, 1 to 200 characters). A call refused for the label rule sends no request and stores no event. Every value the product produces fits the rule; a sign-in subject that does not fit is a defect to report, not something an operator can work around. No setting turns the refusal off.
+A model call is recorded by an event of its own, stored before the answer is released. Three things refuse a call or its answer with `AUDIT_UNAVAILABLE` (`503`, retryable): its event could not be stored; the model answered a prompt other than the one sent; and, before the call is made, an action, actor or trace ID that does not match the label rule `^[A-Za-z0-9._:/-]{1,200}$` (ASCII letters A to Z and a to z, digits and `._:/-`, 1 to 200 characters). A call refused for the label rule sends no request and stores no event of the call. Every value the product produces fits the rule; a sign-in subject that does not fit is a defect to report, not something an operator can work around. No setting turns the refusal off.
 
 Two log lines tell an operator why. They are log lines, not audit events, and neither holds a question, an answer, a sentence or any other text:
 
 - `audit.write_refused`: the audit writer refused a write (the event of a read, a model call, a delivery or a privileged action). Fields: `action`, `result`, `traceId`, `actorId`, `sourceId` and `investigationId` when set, and a fixed `code` (`AUDIT_DETAIL_REFUSED` or `AUDIT_WRITE_FAILED`).
-- `ai.audit_refused`: an AI answer was refused and the record of the refusal could not be stored either; one line for each turn. Fields: `code` (`AUDIT_UNAVAILABLE`), `action`, the event's ID and the token counts when they are known, and the route and the turn ID when the answer was a turn of the assistant.
+- `ai.audit_refused`: an AI answer was refused and the record of the refusal could not be stored either; one line for each turn or request (Ask and the case summary too). Fields: `code` (`AUDIT_UNAVAILABLE`), `action`, the event's ID and the token counts when they are known, and the route and the turn ID when the answer was a turn of the assistant.
 
 Both are warnings. The count of refused writes is also in `GET /readyz`.
 
