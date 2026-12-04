@@ -13,6 +13,7 @@
     "bench:render": "vitest run --config vitest.render.config.ts",
     "bench:supernode": "vitest run --config vitest.benchmark.config.ts --reporter=verbose",
     "bench:refined": "vitest run --config vitest.refined.config.ts --reporter=verbose",
+    "bench:existing": "vitest run --config vitest.existing.config.ts --reporter=verbose",
     "test:image": "vitest run --config vitest.image.config.ts",
     "test:compose": "vitest run --config vitest.compose.config.ts"
   },

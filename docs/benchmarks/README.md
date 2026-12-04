@@ -12,6 +12,8 @@ It needs the connection of the Neo4j tests (`NBX_EE_URI`, `NBX_EE_USER`, `NBX_EE
 
 What it measures, how a position and a sample are defined, and what the figures do not cover are in the record itself. The builder and the gate wiring are in `services/api/src/testing/benchmark/` (`fixture.ts`, `rig.ts`), kept apart from the measurement so that another measurement can start from the same graphs.
 
+`pnpm bench:existing` measures the ranking on an existing database by hand, read-only. It takes the plan (anchors, neighbor type and direction, the properties to rank by, each with its size as the source's degree preview reads it), the mapping file and the file that holds the login of the source, from `NBX_EXISTING_PLAN`, `NBX_EXISTING_MAPPING` and `NBX_EXISTING_LOGIN`, and writes its record to the file `NBX_EXISTING_RECORD` names, outside the repository. See [ranked-read.md](ranked-read.md) for what it found.
+
 ## Rendering the record again
 
 `pnpm bench:refined` measures only the filtered, ranked and counted reads (rank by a relationship property and by a neighbor property, a selective and a loose filter, and the exact count) at 10,000 and at 100,000 relationships, in a database of its own, and adds them to `supernode.json` and `supernode.md` as a section that names the commit it ran on and the date. It changes nothing else in the record, and `pnpm bench:supernode` keeps that section when it rewrites the rest. It takes about 20 to 30 minutes.

@@ -147,30 +147,48 @@ A read that finished before it could be aborted has no time and is counted on it
 
 ## Filtered, ranked and counted reads
 
-Run on the code of commit 6bc4ba3 on 2026-11-08, on Neo4j 5.26.32 (enterprise), by `refined.benchmark.test.ts`, apart from the run of the rest of this record, which is as it was. The anchors are the dated relationships (`LINKED`) of the sizes below; each carries `score` (`i % 20`) and its neighbor `band` and `size`. Each cell is the first page of 25 (a page at any depth reads the same relationships), 30 timed reads after 5 untimed, through the gate; db hits are those of the server's plan for one profiled run. The count has no cap and is exact.
+Run on the code of commit 0c563610 on 2026-12-04, on Neo4j 5.26.33 (enterprise), on a machine with 18 cores and 36 GB of memory, by `refined.benchmark.test.ts`, apart from the run of the rest of this record, which is as it was. The anchors are the dated relationships (`LINKED`) of the sizes below; each carries `score` (`i % 20`) and its neighbor `band` and `size`. Each cell is the first page of 25 (a page at any depth reads the same relationships), 30 timed reads after 5 untimed, through the gate; db hits are those of the server's plan for one profiled run. The count has no cap and is exact. The neighbors are one for each relationship and each holds the integer `size` that the rank reads, so a ranked page reads one more node for each candidate; the five untimed reads warm the page cache and the timed reads are warm. A real graph has wider nodes and a colder cache, which is why its figures are measured separately.
 
-A page still matches every relationship of the type on the node before it sorts and cuts, whatever the filter or the rank; a condition reads its property on every relationship, so a filter that keeps nearly everything costs more than no filter and a selective one costs less, a rank by a neighbor property reads one more property for each candidate, and the count reads the relationships without sorting or returning rows. No index is used or needed.
+A page still matches every relationship of the type on the node before it sorts and cuts, whatever the filter or the rank; a condition reads its property on every relationship, so a filter that keeps nearly everything costs more than no filter and a selective one costs less, a rank by a neighbor property reads one more property for each candidate, and the count reads the relationships without sorting or returning rows. The statement the product runs starts at the anchor and expands from it, so an index on the ranked property is not what it reads by; the cells that follow the others measure it with the index and measure a statement ordered by the index. That statement walks the index of the neighbor type across the whole graph and keeps the nodes the anchor is joined to, so its cost depends on how many nodes with better values are not neighbors of the anchor: it is cheapest on the anchor that owns the best values (here the largest) and dearest on the smallest.
 
 | Relationships | Read | Result | p50 (ms) | p95 (ms) | max (ms) | db hits |
 |---|---|---|---|---|---|---|
-| 10,000 | no filter, most recent (baseline) | 25 rows | 81 | 145 | 365 | 110,266 |
-| 10,000 | rank by a relationship property, highest first | 25 rows | 89 | 100 | 296 | 110,266 |
-| 10,000 | rank by a relationship property, lowest first | 25 rows | 88 | 99 | 237 | 110,266 |
-| 10,000 | rank by a neighbor property, highest first | 25 rows | 94 | 105 | 245 | 130,266 |
-| 10,000 | selective filter (1 in 20) | 25 rows | 57 | 80 | 223 | 83,766 |
-| 10,000 | loose filter (all) | 25 rows | 101 | 127 | 261 | 150,266 |
-| 10,000 | selective filter, ranked by a relationship property | 25 rows | 55 | 70 | 217 | 82,766 |
-| 10,000 | count, selective filter | 500 (exact) | 42 | 63 | 65 | 21,003 |
-| 10,000 | count, loose filter | 10,000 (exact) | 46 | 62 | 66 | 40,003 |
-| 100,000 | no filter, most recent (baseline) | 25 rows | 471 | 534 | 564 | 1,100,266 |
-| 100,000 | rank by a relationship property, highest first | 25 rows | 549 | 615 | 646 | 1,100,266 |
-| 100,000 | rank by a relationship property, lowest first | 25 rows | 534 | 615 | 617 | 1,100,266 |
-| 100,000 | rank by a neighbor property, highest first | 25 rows | 581 | 649 | 661 | 1,300,266 |
-| 100,000 | selective filter (1 in 20) | 25 rows | 189 | 206 | 213 | 835,266 |
-| 100,000 | loose filter (all) | 25 rows | 614 | 718 | 720 | 1,500,266 |
-| 100,000 | selective filter, ranked by a relationship property | 25 rows | 193 | 205 | 208 | 825,266 |
-| 100,000 | count, selective filter | 5,000 (exact) | 58 | 67 | 70 | 210,003 |
-| 100,000 | count, loose filter | 100,000 (exact) | 63 | 71 | 71 | 400,003 |
+| 10,000 | no filter, most recent (baseline) | 25 rows | 79 | 143 | 335 | 110,266 |
+| 10,000 | rank by a relationship property, highest first | 25 rows | 86 | 141 | 334 | 110,266 |
+| 10,000 | rank by a relationship property, lowest first | 25 rows | 89 | 185 | 350 | 110,266 |
+| 10,000 | rank by a neighbor property, highest first | 25 rows | 95 | 150 | 323 | 130,266 |
+| 10,000 | rank by a neighbor property, lowest first | 25 rows | 94 | 113 | 308 | 130,266 |
+| 10,000 | selective filter (1 in 20) | 25 rows | 55 | 107 | 305 | 83,766 |
+| 10,000 | loose filter (all) | 25 rows | 100 | 201 | 380 | 150,266 |
+| 10,000 | selective filter, ranked by a relationship property | 25 rows | 58 | 98 | 289 | 82,766 |
+| 10,000 | count, selective filter | 500 (exact) | 48 | 67 | 80 | 21,003 |
+| 10,000 | count, loose filter | 10,000 (exact) | 48 | 64 | 67 | 40,003 |
+| 100,000 | no filter, most recent (baseline) | 25 rows | 434 | 473 | 504 | 1,100,266 |
+| 100,000 | rank by a relationship property, highest first | 25 rows | 498 | 510 | 520 | 1,100,266 |
+| 100,000 | rank by a relationship property, lowest first | 25 rows | 503 | 535 | 537 | 1,100,266 |
+| 100,000 | rank by a neighbor property, highest first | 25 rows | 560 | 821 | 858 | 1,300,266 |
+| 100,000 | rank by a neighbor property, lowest first | 25 rows | 507 | 596 | 600 | 1,300,266 |
+| 100,000 | selective filter (1 in 20) | 25 rows | 196 | 214 | 218 | 835,266 |
+| 100,000 | loose filter (all) | 25 rows | 579 | 603 | 604 | 1,500,266 |
+| 100,000 | selective filter, ranked by a relationship property | 25 rows | 201 | 225 | 243 | 825,266 |
+| 100,000 | count, selective filter | 5,000 (exact) | 59 | 71 | 92 | 210,003 |
+| 100,000 | count, loose filter | 100,000 (exact) | 67 | 106 | 180 | 400,003 |
+| 200,000 | no filter, most recent (baseline) | 25 rows | 836 | 869 | 872 | 2,200,266 |
+| 200,000 | rank by a relationship property, highest first | 25 rows | 956 | 1068 | 1172 | 2,200,266 |
+| 200,000 | rank by a relationship property, lowest first | 25 rows | 959 | 1099 | 1209 | 2,200,266 |
+| 200,000 | rank by a neighbor property, highest first | 25 rows | 1099 | 1323 | 1626 | 2,600,266 |
+| 200,000 | rank by a neighbor property, lowest first | 25 rows | 1050 | 1214 | 1222 | 2,600,266 |
+| 200,000 | selective filter (1 in 20) | 25 rows | 353 | 399 | 449 | 1,670,266 |
+| 200,000 | loose filter (all) | 25 rows | 1129 | 1309 | 1416 | 3,000,266 |
+| 200,000 | selective filter, ranked by a relationship property | 25 rows | 360 | 379 | 472 | 1,650,266 |
+| 200,000 | count, selective filter | 10,000 (exact) | 85 | 165 | 200 | 420,003 |
+| 200,000 | count, loose filter | 200,000 (exact) | 99 | 108 | 148 | 800,003 |
+| 10,000 | rank by a neighbor property, highest first, with an index on the property (the product statement) (the plan does not use the index) | 25 rows | 93 | 139 | 330 | 130,266 |
+| 10,000 | rank by a neighbor property, highest first, ordered by the index (statement for measurement only) (the plan uses the index) | 25 rows | 507 | 584 | 613 | 1,120,328 |
+| 100,000 | rank by a neighbor property, highest first, with an index on the property (the product statement) (the plan does not use the index) | 25 rows | 559 | 594 | 631 | 1,300,266 |
+| 100,000 | rank by a neighbor property, highest first, ordered by the index (statement for measurement only) (the plan uses the index) | 25 rows | 206 | 229 | 233 | 400,226 |
+| 200,000 | rank by a neighbor property, highest first, with an index on the property (the product statement) (the plan does not use the index) | 25 rows | 1070 | 1167 | 1208 | 2,600,266 |
+| 200,000 | rank by a neighbor property, highest first, ordered by the index (statement for measurement only) (the plan uses the index) | 25 rows | 25 | 30 | 30 | 126 |
 
 ## Not measured
 

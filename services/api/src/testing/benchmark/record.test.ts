@@ -190,6 +190,19 @@ describe('the section of the record on filtered, ranked and counted reads', () =
     expect(text.indexOf('## Filtered, ranked and counted reads')).toBeGreaterThan(text.indexOf('### Degree preview'));
   });
 
+  it('says that a read timed out and holds no figure for it, and states the hardware', () => {
+    const text = renderRecord({ ...data(10), refined: { ...refined, hardware: { cores: 8, memoryGb: 32 }, cells: [{ size: 200_000, name: 'rank by a neighbor property, highest first', kind: 'page', time: { samples: 1, p50: 5_100, p95: 5_100, max: 5_100 }, dbHits: 9, result: 0, timedOutAtMs: 5_000 }] } });
+    expect(text).toContain('| 200,000 | rank by a neighbor property, highest first | timed out at 5,000 ms | — | — | — | 9 |');
+    expect(text).toContain('on a machine with 8 cores and 32 GB of memory');
+  });
+
+  it('says whether the plan of a cell that reads with an index uses it', () => {
+    const cell = { size: 100_000, kind: 'page' as const, time: { samples: 30, p50: 100, p95: 120, max: 130 }, dbHits: 1, result: 25 };
+    const text = renderRecord({ ...data(10), refined: { ...refined, cells: [{ ...cell, name: 'with an index', usesIndex: false }, { ...cell, name: 'ordered by the index', usesIndex: true }] } });
+    expect(text).toContain('with an index (the plan does not use the index)');
+    expect(text).toContain('ordered by the index (the plan uses the index)');
+  });
+
   it('leaves the rest of the record exactly as it was, and is absent from a record made without it', () => {
     const plain = renderRecord(data(10));
     expect(plain).not.toContain('Filtered, ranked and counted reads');
