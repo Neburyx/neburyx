@@ -199,7 +199,7 @@ describe('the closing event of the other outcomes', () => {
     expect(turnOf(r.events).turn).toMatchObject({ route: 'view', outcome: 'refused', cause: 'not-answered' });
     const accepted = await rig();
     const wrapped = withTurnAudit(
-      { logger: () => undefined },
+      { durable: () => accepted.request().audit, logger: () => undefined },
       async () => {
         await noteTurnStarted({ sourceId: 'demo', investigationId: 'inv-1' });
         noteTurn({ route: 'view', answered: true, citedElements: 3 });
@@ -435,7 +435,7 @@ describe('turns that overlap', () => {
 });
 
 describe('the closing event that cannot be built or written', () => {
-  it('leaves the answer as it was and logs the ids of the turn only, when the event cannot be built', async () => {
+  it('withholds the answer and logs the ids of the turn only, when the event cannot be built', async () => {
     const r = await rig();
     const logs: Record<string, unknown>[] = [];
     const broken = Object.defineProperty({ ...PLACEHOLDER }, 'status', {
@@ -444,13 +444,13 @@ describe('the closing event that cannot be built or written', () => {
       },
     });
     const wrapped = withTurnAudit(
-      { logger: () => ({ warn: (fields) => void logs.push(fields) }) },
+      { durable: () => r.request().audit, logger: () => ({ warn: (fields) => void logs.push(fields) }) },
       async () => {
         await noteTurnStarted({ sourceId: 'demo', investigationId: 'inv-1' });
         return broken;
       },
     );
-    expect(await wrapped(r.request())).toBe(broken);
+    await expect(wrapped(r.request())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     await drain();
     expect(closing(r.events)).toHaveLength(0);
     expect(logs).toEqual([{ event: 'assistant-turn-event-not-built', action: TURN_CLOSED_ACTION, traceId: 'tr-1' }]);
@@ -461,51 +461,41 @@ describe('the closing event that cannot be built or written', () => {
     const failed: AuditEvent[] = [];
     const logs: Record<string, unknown>[] = [];
     const wrapped = withTurnAudit(
-      { logger: () => ({ warn: (fields) => void logs.push(fields) }) },
+      { durable: () => r.request().audit, logger: () => ({ warn: (fields) => void logs.push(fields) }) },
       async () => {
         await noteTurnStarted({ sourceId: 'demo', investigationId: 'inv-1' });
         noteTurn({ route: 'view', cause: 'a sentence that is text, not a code' });
         return PLACEHOLDER;
       },
     );
-    expect(await wrapped({ ...r.request(), audit: { record: () => Promise.resolve(), failed: (event) => void failed.push(event) } })).toBe(PLACEHOLDER);
+    await expect(wrapped({ ...r.request(), audit: { record: () => Promise.resolve(), failed: (event) => void failed.push(event) } })).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(failed).toEqual([{ actorId: 'p-1', actorRole: 'investigator', action: TURN_CLOSED_ACTION, result: 'failed', sourceId: 'demo', investigationId: 'inv-1', traceId: 'tr-1' }]);
     expect(logs).toHaveLength(0);
   });
 
-  it('queues no event for a detail that holds text, answers as before and logs the ids only', async () => {
+  it('stores no event for a detail that holds text, withholds the answer and logs the ids only', async () => {
     const r = await rig();
     const logs: Record<string, unknown>[] = [];
     const wrapped = withTurnAudit(
-      { logger: () => ({ warn: (fields) => void logs.push(fields) }) },
+      { durable: () => r.request().audit, logger: () => ({ warn: (fields) => void logs.push(fields) }) },
       async () => {
         await noteTurnStarted({ sourceId: 'demo', investigationId: 'inv-1' });
         noteTurn({ route: 'view', cause: 'a sentence that is text, not a code' });
         return PLACEHOLDER;
       },
     );
-    expect(await wrapped(r.request())).toBe(PLACEHOLDER);
+    await expect(wrapped(r.request())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     await drain();
     expect(closing(r.events)).toHaveLength(0);
     expect(JSON.stringify(logs)).not.toContain('sentence');
     expect(logs).toHaveLength(1);
   });
 
-  it('leaves the answer and the failure as they were when the closing event is thrown, rejected or never answered', async () => {
-    const bad: ((event: AuditEvent) => Promise<void>)[] = [
-      () => {
-        throw new Error('down');
-      },
-      () => Promise.reject(new Error('down')),
-      () => new Promise<void>(() => undefined),
-    ];
-    for (const fail of bad) {
-      const audit = { record: (event: AuditEvent) => (event.action === TURN_CLOSED_ACTION ? fail(event) : Promise.resolve()) };
-      const r = await rig({ reply: SHARED });
-      expect(await r.route.handler({ ...r.request(), audit })).toMatchObject({ status: 'answered', route: 'ask' });
-      const failing = await rig({ reply: SHARED, runThrows: new Error('boom') });
-      await expect(failing.route.handler({ ...failing.request(), audit })).rejects.toThrow('boom');
-    }
+  it('withholds the answer when the closing event is rejected and leaves a failure as it was', async () => {
+    const r = await rig({ reply: SHARED, sinkRejects: (event) => event.action === TURN_CLOSED_ACTION });
+    await expect(r.route.handler(r.request())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    const failing = await rig({ reply: SHARED, runThrows: new Error('boom'), sinkRejects: (event) => event.action === TURN_CLOSED_ACTION });
+    await expect(failing.route.handler(failing.request())).rejects.toThrow('boom');
   });
 });
 

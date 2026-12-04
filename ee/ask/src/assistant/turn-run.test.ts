@@ -47,13 +47,13 @@ async function turnRig(options: RigOptions = {}, failOn?: Parameters<typeof orde
   const store = ordered(order, failOn);
   const r = await rig({ ...options, runStore: store });
   Object.assign(r.fixture, { complete: ((complete) => async (request: Parameters<typeof complete>[0], signal: AbortSignal) => (order.push('provider'), complete(request, signal)))(r.fixture.complete.bind(r.fixture)) });
+  const push = r.events.push.bind(r.events);
+  Object.defineProperty(r.events, 'push', { enumerable: false, value: (...events: AuditEvent[]) => (events.forEach((event) => order.push(`event:${event.action}`)), push(...events)) });
   return { r, store, order };
 }
 
 const run = async (turn: Turn, body: unknown = BODY, over: Partial<ExtensionRequest> = {}) => {
-  const request = turn.r.request(body, over);
-  const audit = { record: (event: AuditEvent) => (turn.order.push(`event:${event.action}`), turn.r.events.push(event), Promise.resolve()) };
-  const result = await turn.r.route.handler({ ...request, audit }).then(
+  const result = await turn.r.route.handler(turn.r.request(body, over)).then(
     (value) => ({ value }),
     (error: unknown) => ({ error }),
   );
@@ -95,15 +95,15 @@ describe('the run and call records of an answered turn', () => {
     expect(turn.store.runs[0]?.start).not.toHaveProperty('investigationId');
   });
 
-  it('queues the run and the call start before the provider is asked, and the call end and the finish before the closing event', async () => {
+  it('queues the run and the call start before the provider is asked, the finish before the closing event, and the end of a call that has reply text after it', async () => {
     const turn = await turnRig({ reply: SHARED });
     await run(turn);
     const { order } = turn;
     expect(order.indexOf('begin')).toBeLessThan(order.indexOf('beginCall'));
     expect(order.indexOf('beginCall')).toBeLessThan(order.indexOf('provider'));
-    expect(order.indexOf('provider')).toBeLessThan(order.indexOf('endCall'));
-    expect(order.indexOf('endCall')).toBeLessThan(order.indexOf('finish'));
+    expect(order.indexOf('provider')).toBeLessThan(order.indexOf('finish'));
     expect(order.indexOf('finish')).toBeLessThan(order.indexOf(`event:${TURN_CLOSED_ACTION}`));
+    expect(order.indexOf(`event:${TURN_CLOSED_ACTION}`)).toBeLessThan(order.indexOf('endCall'));
   });
 
   it('puts the same run id in the model call event, the Ask event and the closing event of a turn, and in no other', async () => {
@@ -272,14 +272,14 @@ describe('the records of the other ends of a turn', () => {
     const store = ordered(order);
     const r = await rig();
     const wrapped = withTurnAudit(
-      { logger: () => undefined, runs: () => store, settings: () => undefined, now: () => 1 },
+      { durable: () => r.request().audit, logger: () => undefined, runs: () => store, settings: () => undefined, now: () => 1 },
       async () => {
         await noteTurnStarted({ sourceId: 'demo', investigationId: INVESTIGATION });
         noteTurn({ route: 'view', cause: 'a sentence that is text, not a code' });
         return PLACEHOLDER;
       },
     );
-    await wrapped(r.request());
+    await expect(wrapped(r.request())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     await drain();
     expect(store.runs[0]).toMatchObject({ outcome: 'refused', calls: 0 });
     expect(r.events.filter((event) => event.action === TURN_CLOSED_ACTION)).toEqual([]);

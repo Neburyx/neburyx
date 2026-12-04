@@ -43,6 +43,7 @@ export interface TurnRun {
   readonly id: string;
   startCall(call: CallStart): CallRecord;
   finish(outcome: string, calls: number): void;
+  settle(keep: boolean): void;
 }
 
 type CallStatus = 'answered' | 'refused' | 'failed' | 'cancelled';
@@ -104,6 +105,7 @@ export function createTurnRun(base: TurnRunDeps, request: ExtensionRequest, star
     );
   }
   let calls = 0;
+  const held: { readonly row: Parameters<AssistantRunStore['endCall']>[0]; readonly replyText: string }[] = [];
   return {
     id,
     startCall(call) {
@@ -126,21 +128,26 @@ export function createTurnRun(base: TurnRunDeps, request: ExtensionRequest, star
           const { status } = result;
           // a failure the audited model described says why; the generic kind is only for a call that threw something else
           const failureKind = result.status === 'failed' && failure !== undefined && answer === undefined ? failure.code : result.failureKind;
-          quietly(deps, { runId: id, step: 'endCall' }, () =>
-            store.endCall({
+          const row: Parameters<AssistantRunStore['endCall']>[0] = {
               runId: id,
               number,
               status,
               ...(failureKind === undefined ? {} : { failureKind }),
               ...(failure === undefined || status !== 'failed' ? {} : { errorClass: failure.errorClass, ...(failure.errorCode === undefined ? {} : { errorCode: failure.errorCode }), ...(failure.errorType === undefined ? {} : { errorType: failure.errorType }) }),
-              ...(replyText === undefined ? {} : { replyText }),
               ...(usage?.kind === 'known' ? { tokensIn: usage.inputTokens, tokensOut: usage.outputTokens } : {}),
               durationMs: durationOf(startedAt, deps.now()),
               ...(deps.guardLost === undefined ? {} : { onGuardLost: deps.guardLost }),
-            }),
-          );
+          };
+          // a call that came back with text is written once the turn's closing event is stored, with the text or without it; every other call is written at once
+          if (replyText === undefined) quietly(deps, { runId: id, step: 'endCall' }, () => store.endCall(row));
+          else held.push({ row, replyText });
         },
       };
+    },
+    settle(keep) {
+      const ended = held.splice(0, held.length);
+      if (store === undefined) return;
+      for (const { row, replyText } of ended) quietly(deps, { runId: id, step: 'endCall' }, () => store.endCall(keep ? { ...row, replyText } : row));
     },
     finish(outcome, count) {
       if (store !== undefined) quietly(deps, { runId: id, step: 'finish' }, () => store.finish(id, outcome, count, new Date(deps.now())));

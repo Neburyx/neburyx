@@ -51,6 +51,7 @@ import { checkIntentValues } from '../questions/written-values.js';
 import { candidatesFor, candidatesOfReply, clarificationAnswer, roleEntityType, type Candidate } from './clarification.js';
 import { followUpsOf, type FollowUp } from './follow-ups.js';
 import { buildContext, canonical, withView, type TurnContext } from './context.js';
+import { THREAD_CONTEXT_ACTION, storeThreadDelivery } from './thread-delivery.js';
 import { threadTextContext } from './thread-text-context.js';
 import { ATTACHED_SUMMARY_LINE, openAttachment, type SummaryAttachment } from './summary-attachment.js';
 import type { TokenKeys } from '../case-summary/token-keys.js';
@@ -299,8 +300,11 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     // a request that ended, or a time that ran out, while the elements were read ends the turn; and a mapping whose sensitivity changed while they were read gives no text, since what was presented may no longer be what the panel would show
     signal.throwIfAborted();
     if (versionNow() !== presentedUnder) return undefined;
+    if (text === undefined) return undefined;
+    // the stored text is sent to the provider with no fresh gate read: its delivery is stored first, and a turn whose event cannot be stored sends none of it
+    await storeThreadDelivery(options.durable, request, THREAD_CONTEXT_ACTION, { id: body.investigationId, sourceId: body.sourceId });
     // the text holds what the analyst was shown, which may be the value of a property
-    if (text !== undefined) notePropertyValuesSent(true);
+    notePropertyValuesSent(true);
     return text;
   }
 
@@ -517,7 +521,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     requestSchema: assistantTurnRequestSchema,
     responseSchema: assistantTurnAnswerSchema,
     stream: { events: { step: assistantStepMembersSchema }, maxMs: ASSISTANT_STREAM_MAX_MS },
-    handler: withTurnAudit({ logger: options.logger, ...(options.refusals === undefined ? {} : { refusals: options.refusals }), ...(options.runs === undefined ? {} : { runs: options.runs }), ...(options.runSettings === undefined ? {} : { settings: options.runSettings }), ...(options.threads === undefined ? {} : { threads: options.threads }), ...(options.records === undefined ? {} : { records: options.records }), ...(options.now === undefined ? {} : { now: options.now }) }, async (request: ExtensionRequest): Promise<AssistantTurnAnswer> => {
+    handler: withTurnAudit({ logger: options.logger, durable: options.durable, ...(options.refusals === undefined ? {} : { refusals: options.refusals }), ...(options.runs === undefined ? {} : { runs: options.runs }), ...(options.runSettings === undefined ? {} : { settings: options.runSettings }), ...(options.threads === undefined ? {} : { threads: options.threads }), ...(options.records === undefined ? {} : { records: options.records }), ...(options.now === undefined ? {} : { now: options.now }) }, async (request: ExtensionRequest): Promise<AssistantTurnAnswer> => {
       const { sourceReadable, investigationReadable, patterns, readElements, typeDescriptions: describe } = gateClientOf(request);
       const router = options.router();
       if (sourceReadable === undefined || investigationReadable === undefined || router === undefined) throw unsupported();

@@ -165,6 +165,8 @@ export interface RigOptions {
   readonly sinkRejects?: (event: AuditEvent) => boolean;
   /** Every model-call event waits for this before it is stored and acknowledged. */
   readonly sinkGate?: (event: AuditEvent) => Promise<void>;
+  /** The acknowledgement of an event that is not a model call is held until the promise this returns settles; an event it returns nothing for is stored at once. */
+  readonly sinkHolds?: (event: AuditEvent) => Promise<void> | undefined;
   /** Stores the refusal row of a turn refused for an unrecorded model call. */
   readonly refusals?: RefusalRecorder;
   readonly readable?: 'source' | 'investigation' | 'both';
@@ -286,6 +288,8 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       const store = () => {
         events.push(event);
       };
+      const holds = options.sinkHolds?.(event);
+      if (holds !== undefined) return holds.then(store);
       const gate = options.sinkGate;
       if (gate === undefined || event.detail === undefined || !('ai' in event.detail)) return Promise.resolve(store());
       return gate(event).then(store);

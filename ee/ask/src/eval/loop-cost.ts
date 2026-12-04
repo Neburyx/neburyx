@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { askRunResultSchema, assistantTurnAnswerSchema, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
 import { createAuditedModelCall, type ModelProvider } from '@neburyx/ee-ai-runtime';
@@ -90,7 +91,7 @@ export async function loopCostRun(source: LoadedSource, provider: ModelProvider,
     askClassifier: { availability: () => ({ available: true }), classify: () => Promise.reject(new Error('the classifier is not used by the assistant')) },
     caseSummarizer: { maxElements: 300, availability: () => ({ available: false, reason: 'not used' }), summarize: () => Promise.reject(new Error('not used')) },
     signal: new AbortController().signal,
-    signText: (text: string) => `stand-in:${text.length}`,
+    signText: (text: string) => createHmac('sha256', 'stand-in').update(text).digest('hex'),
     askSourceReadable: async () => undefined,
     investigationReadable: async () => undefined,
     readElements: async (_scope: unknown, refs: { readonly entities: readonly { readonly sourceId: string; readonly entityType: string; readonly stableId: string }[] }) => ({ nodes: viewNodes(refs), edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }) as never,

@@ -12,11 +12,13 @@ import {
   type AssistantThreadTurnWrite,
   type AuditEvent,
   type AuditResult,
+  type AuditSink,
   type ExtensionLogger,
   type ExtensionRequest,
 } from '@neburyx/contracts';
 import type { ModelAnswer } from '@neburyx/ee-ai-runtime';
 import { refusalFactsOf, refusalRowOf, type RefusalFacts, type RefusalRecorder } from '../audit-refusal.js';
+import { bookkeepingAnswerOf } from './turn-classification.js';
 import { createTurnRun, type CallRecord, type TurnRun, type TurnRunDeps } from './turn-run.js';
 import type { AssistantContextTurn } from './thread-store.js';
 import { bindingsApproved, storedAnswerOf } from './thread-answer.js';
@@ -455,9 +457,11 @@ function storeThread(request: ExtensionRequest, notes: TurnNotes, ending: Ending
   });
 }
 
-function close(request: ExtensionRequest, logger: ExtensionLogger | undefined, notes: TurnNotes, outcome: { readonly answer: AssistantTurnAnswer } | { readonly error: unknown }): void {
+/** Whether the closing event of the turn is stored on the durable writer; the turn's thread text and the reply texts of its record are written only when it is. `counted` is false when the turn's refusal row counts the loss itself. */
+async function close(request: ExtensionRequest, options: TurnAuditOptions, notes: TurnNotes, outcome: { readonly answer: AssistantTurnAnswer } | { readonly error: unknown }, counted: boolean): Promise<boolean> {
   const { started } = notes;
-  if (started === undefined) return;
+  if (started === undefined) return true;
+  const logger = options.logger();
   let ending: Ending | undefined;
   try {
     ending = endingFor(request, notes, outcome);
@@ -466,29 +470,39 @@ function close(request: ExtensionRequest, logger: ExtensionLogger | undefined, n
   }
   // the run row ends with the turn's outcome before the closing event says it
   notes.run?.finish(ending?.outcome ?? 'failed', notes.calls + (notes.summaryCalls ?? 0));
-  if (ending !== undefined) storeThread(request, notes, ending, outcome);
   let event: AuditEvent;
   try {
     if (ending === undefined) throw new Error('the turn has no ending');
-    // a detail the contract does not accept (a free string, a bad count) throws here: it is never queued
+    // a detail the contract does not accept (a free string, a bad count) throws here: it is never stored
     event = closingEvent(request, started, ending.result, detailOf(notes, ending));
   } catch {
-    // an event that cannot be built is counted as failed and logged by its ids where the application can, and never changes the turn's answer
+    // an event that cannot be built is counted as failed and logged by its ids where the application can
+    notes.run?.settle(false);
     try {
       if (request.audit.failed === undefined) logger?.warn({ event: TURN_EVENT_NOT_BUILT, action: TURN_CLOSED_ACTION, traceId: request.traceId }, 'the closing event of an assistant turn could not be built');
       else request.audit.failed({ actorId: request.principalId, actorRole: request.principalRole, action: TURN_CLOSED_ACTION, result: 'failed', sourceId: started.sourceId, investigationId: started.investigationId, traceId: request.traceId });
     } catch {
       // a logger or a counter that fails changes nothing
     }
-    return;
+    return false;
   }
-  // the application queues the event and counts and logs its own failures; the turn does not wait for it
-  void Promise.resolve()
-    .then(() => request.audit.record(event))
-    .catch(() => undefined);
+  try {
+    const writer = options.durable();
+    if (writer === undefined) throw new Error('no durable audit writer is attached');
+    await writer.record(event);
+  } catch {
+    notes.run?.settle(false);
+    if (counted) await options.refusals?.record({ facts: {}, closing: refusalRowOf(request, TURN_CLOSED_ACTION, started) });
+    return false;
+  }
+  notes.run?.settle(true);
+  if (ending !== undefined) storeThread(request, notes, ending, outcome);
+  return true;
 }
 
 export interface TurnAuditOptions {
+  /** The application's durable writer as it is at the moment of the call; the closing event is stored on it before the answer is released. */
+  readonly durable: () => AuditSink | undefined;
   readonly logger: () => ExtensionLogger | undefined;
   /** Stores the refusal row of a turn refused for an unrecorded model call. */
   readonly refusals?: RefusalRecorder;
@@ -509,13 +523,17 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
     try {
       answer = await scope.run(notes, () => handler(request));
     } catch (error) {
-      close(request, options.logger(), notes, { error });
+      // a turn that ended in an error released no data: its event is stored, or counted, and the error goes on as it was
+      await close(request, options, notes, { error }, notes.refusedCall === undefined);
       if (notes.refusedCall !== undefined && notes.started !== undefined) {
         await options.refusals?.record({ facts: notes.refusedCall, closing: refusalRowOf(request, TURN_CLOSED_ACTION, notes.started), ids: { ...(notes.route === undefined ? {} : { route: notes.route }), ...(notes.thread === undefined ? {} : { turnId: notes.thread.turnId }) } });
       }
       throw error;
     }
-    close(request, options.logger(), notes, { answer });
-    return answer;
+    if (await close(request, options, notes, { answer }, true)) return answer;
+    // the answer is released only when it is one of the classified bookkeeping answers; every other one is withheld
+    const released = bookkeepingAnswerOf(answer);
+    if (released !== undefined) return released;
+    throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
   };
 }

@@ -176,7 +176,7 @@ describe('a turn kept in the thread as references and metadata', () => {
     ];
     const r = await rig({ threadStore: threads, records: records.records });
     const wrapped = withTurnAudit(
-      { logger: () => undefined, threads: () => threads, records: () => records.records },
+      { durable: () => r.request().audit, logger: () => undefined, threads: () => threads, records: () => records.records },
       async () => {
         await noteTurnStarted({ sourceId: 'demo', investigationId: INVESTIGATION, questionHash: 'b'.repeat(64) });
         noteTurn({ route: 'view', answered: true, citedRefs: refs });
@@ -504,7 +504,7 @@ describe('the count a turn reads and the run it opens', () => {
     const order = options.order ?? [];
     const threads: AssistantThreadStore = { ...options.threads, epoch: async (id, user) => (order.push('epoch'), options.threads.epoch(id, user)) };
     const runs = { ...options.runs, begin: (start: Parameters<typeof options.runs.begin>[0]) => (order.push('begin'), options.runs.begin(start)) };
-    const wrapped = withTurnAudit({ logger: () => undefined, threads: () => threads, runs: () => runs }, async () => {
+    const wrapped = withTurnAudit({ durable: () => r.request().audit, logger: () => undefined, threads: () => threads, runs: () => runs }, async () => {
       await noteTurnStarted({ sourceId: 'demo', investigationId: INVESTIGATION, questionHash: 'b'.repeat(64) });
       return PLACEHOLDER;
     });
@@ -540,7 +540,7 @@ describe('a turn whose run record guard cannot be read', () => {
     const runs = createMemoryAssistantRunStore({ failOn: 'guard' });
     const records = queue();
     const r = await rig({ threadStore: threads, records: records.records });
-    const wrapped = withTurnAudit({ logger: () => undefined, threads: () => threads, runs: () => runs, records: () => records.records }, async () => {
+    const wrapped = withTurnAudit({ durable: () => r.request().audit, logger: () => undefined, threads: () => threads, runs: () => runs, records: () => records.records }, async () => {
       await noteTurnStarted({ sourceId: 'demo', investigationId: INVESTIGATION, questionHash: 'b'.repeat(64) });
       callOf().end({ aborted: false });
       await drain();
@@ -561,7 +561,7 @@ describe('a turn whose run record guard cannot be read', () => {
     const held: RecordQueue = { enqueue: (job) => void jobs.push(job) };
     const runs = queuedAssistantRunStore(memory, () => held);
     const r = await rig({ threadStore: threads, records: held });
-    const wrapped = withTurnAudit({ logger: () => undefined, threads: () => threads, runs: () => runs, records: () => held }, async () => {
+    const wrapped = withTurnAudit({ durable: () => r.request().audit, logger: () => undefined, threads: () => threads, runs: () => runs, records: () => held }, async () => {
       await noteTurnStarted({ sourceId: 'demo', investigationId: INVESTIGATION, questionHash: 'b'.repeat(64) });
       callOf().end({ aborted: false });
       noteTurn({ route: 'view', answered: true, citedRefs: [] });
@@ -581,7 +581,7 @@ describe('a turn whose run record guard cannot be read', () => {
     const runs = createMemoryAssistantRunStore();
     const records = queue();
     const r = await rig({ threadStore: threads, records: records.records });
-    const wrapped = withTurnAudit({ logger: () => undefined, threads: () => threads, runs: () => runs, records: () => records.records }, async () => {
+    const wrapped = withTurnAudit({ durable: () => r.request().audit, logger: () => undefined, threads: () => threads, runs: () => runs, records: () => records.records }, async () => {
       await noteTurnStarted({ sourceId: 'demo', investigationId: INVESTIGATION, questionHash: 'b'.repeat(64) });
       callOf().end({ aborted: false });
       await drain();

@@ -130,8 +130,9 @@ describe('the stored run of a view turn', () => {
     const repeated = await runOf({ view: sequence(ok('free text'), good) });
     expect(repeated.run.callEnds.map((end) => `${end.number} ${end.status}`)).toEqual(['1 answered', '2 answered', '3 answered']);
     const failed = await runOf({ view: { kind: 'failed', code: 'timeout' } });
-    expect(failed.run.callEnds[1]).toMatchObject({ number: 2, status: 'failed' });
-    expect(failed.run.callEnds[1]?.replyText).toBeUndefined();
+    const second = failed.run.callEnds.find((end) => end.number === 2);
+    expect(second).toMatchObject({ number: 2, status: 'failed' });
+    expect(second?.replyText).toBeUndefined();
   });
 
   it('names the run in the audit event of the answer call and closes the turn once, as a view turn', async () => {
