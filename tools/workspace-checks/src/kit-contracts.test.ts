@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -6,9 +7,11 @@ import { z } from 'zod';
 import { parseLockfile } from '../../kit-artifacts/resolutions.mjs';
 import { repoRoot } from './workspace.js';
 
-const step = z.object({ uses: z.string().optional(), run: z.string().optional() });
-const jobSchema = z.object({ needs: z.union([z.string(), z.array(z.string())]).optional(), steps: z.array(step) });
-const workflowSchema = z.object({ on: z.unknown(), jobs: z.record(z.string(), jobSchema) });
+// strict: a key that can switch a step or a job off (if, continue-on-error, env, timeout) is not in the schema, so a workflow that has one is refused as a whole
+const step = z.strictObject({ uses: z.string().optional(), run: z.string().optional(), with: z.unknown().optional() });
+const jobSchema = z.strictObject({ needs: z.union([z.string(), z.array(z.string())]).optional(), 'runs-on': z.string(), steps: z.array(step) });
+const unitSchema = z.strictObject({ 'runs-on': z.string(), strategy: z.strictObject({ 'fail-fast': z.boolean().optional(), matrix: z.strictObject({ group: z.array(z.string()) }) }), steps: z.array(step) });
+const workflowSchema = z.object({ on: z.unknown(), jobs: z.record(z.string(), z.unknown()) });
 
 /** The facts of the workflow and the scripts the checks of the pinned libraries rest on, read from files so that a fixture can change one. */
 interface Inputs {
@@ -24,8 +27,11 @@ const NAMES = (job: z.infer<typeof jobSchema>): (string | undefined)[] => job.st
 function jobProblems(inputs: Inputs): string[] {
   const workflow = workflowSchema.parse(parse(inputs.workflowText));
   const problems: string[] = [];
-  const job = workflow.jobs['kit-contracts'];
-  if (job === undefined) problems.push('there is no job named kit-contracts');
+  const raw = workflow.jobs['kit-contracts'];
+  const parsed = jobSchema.safeParse(raw);
+  const job = parsed.success ? parsed.data : undefined;
+  if (raw === undefined) problems.push('there is no job named kit-contracts');
+  else if (job === undefined) problems.push('the job kit-contracts has a key that can switch it or a step off (a condition, continue-on-error, env or another) or is not of the shape the check reads');
   else {
     const needs = [job.needs ?? []].flat();
     if (!needs.includes('kit-artifacts')) problems.push('the job kit-contracts does not need kit-artifacts');
@@ -34,6 +40,8 @@ function jobProblems(inputs: Inputs): string[] {
     const check = names.indexOf('pnpm check:kit-contracts');
     if (install < 0 || check < 0 || install > check) problems.push('the job kit-contracts does not run pnpm install --frozen-lockfile before pnpm check:kit-contracts');
   }
+  const unit = unitSchema.safeParse(workflow.jobs['unit']);
+  if (!unit.success || !unit.data.strategy.matrix.group.includes('rest') || unit.data.steps.at(-1)?.run !== 'pnpm test:unit:${{ matrix.group }}') problems.push('the unit job does not run the group rest through its last step, or has a key that can switch it off');
   if (JSON.stringify(workflow.on) !== JSON.stringify(TRIGGERS)) problems.push('the triggers of the workflow are not push on every branch and pull request');
   const root = inputs.rootScripts['check:kit-contracts'] ?? '';
   if (!root.startsWith('pnpm build:deps && ') || !root.includes('--filter @neburyx/kit-artifacts test:kit-contracts')) problems.push('the root script check:kit-contracts does not build the dependencies and run test:kit-contracts of @neburyx/kit-artifacts');
@@ -64,15 +72,41 @@ describe('the named job of the pinned library suites', () => {
     expect(jobProblems({ ...base, packageScripts: { ...base.packageScripts, 'test:contract': 'vitest run' } })).toEqual(['the package has a script test:contract, which the contract job would run']);
     expect(jobProblems({ ...base, packageScripts: {} })).toEqual(['the package has no script test:kit-contracts']);
   });
+
+  it.each([
+    ['a condition on the job', '    needs: kit-artifacts\n', "    needs: kit-artifacts\n    if: github.event_name == 'push'\n"],
+    ['continue-on-error on the job', '    needs: kit-artifacts\n', '    needs: kit-artifacts\n    continue-on-error: true\n'],
+    ['continue-on-error on the check step', '      - run: pnpm check:kit-contracts', '      - continue-on-error: true\n        run: pnpm check:kit-contracts'],
+    ['a condition on the install step', '      - run: pnpm install --frozen-lockfile\n      - run: pnpm check:kit-contracts', "      - if: false\n        run: pnpm install --frozen-lockfile\n      - run: pnpm check:kit-contracts"],
+  ])('fails when the job has %s', (_name, from, to) => {
+    const base = real();
+    expect(base.workflowText).toContain(from);
+    expect(jobProblems({ ...base, workflowText: base.workflowText.replace(from, to) })).toEqual(['the job kit-contracts has a key that can switch it or a step off (a condition, continue-on-error, env or another) or is not of the shape the check reads']);
+  });
+
+  it.each([
+    ['the group rest is gone from the matrix', "group: ['web', 'api', 'rest']", "group: ['web', 'api']"],
+    ['the unit job has a condition', '  unit:\n    runs-on: ubuntu-26.04\n', "  unit:\n    if: false\n    runs-on: ubuntu-26.04\n"],
+  ])('fails when %s', (_name, from, to) => {
+    const base = real();
+    expect(base.workflowText).toContain(from);
+    expect(jobProblems({ ...base, workflowText: base.workflowText.replace(from, to) })).toEqual(['the unit job does not run the group rest through its last step, or has a key that can switch it off']);
+  });
 });
 
 describe('the package that holds the suites', () => {
   const packageRoot = ['tools', 'kit-artifacts'];
 
   it('leaves the folder out of its default test and runs it in its own command', () => {
-    expect(read(...packageRoot, 'vitest.config.ts')).toContain("'contracts/**'");
-    expect(read(...packageRoot, 'contracts', 'vitest.config.ts')).toContain("include: ['contracts/**/*.test.ts']");
     expect(scriptsOf(...packageRoot)['test']).toBe('vitest run');
+    expect(scriptsOf(...packageRoot)['test:kit-contracts']).toMatch(/--config contracts\/vitest\.config\.ts/u);
+    const listed = (...args: string[]): string[] => (JSON.parse(execFileSync('pnpm', ['exec', 'vitest', 'list', '--filesOnly', ...args, '--json'], { cwd: join(repoRoot, ...packageRoot), encoding: 'utf8' })) as { file: string }[]).map((entry) => entry.file.slice(entry.file.indexOf('/tools/kit-artifacts/') + '/tools/kit-artifacts/'.length));
+    const byDefault = listed();
+    const byContracts = listed('--config', 'contracts/vitest.config.ts');
+    expect(byDefault.some((file) => file.startsWith('contracts/'))).toBe(false);
+    expect(byDefault.length).toBeGreaterThan(0);
+    expect(byContracts.length).toBeGreaterThan(0);
+    expect(byContracts.every((file) => file.startsWith('contracts/'))).toBe(true);
   });
 
   it('has the folder in its type-check and in the Knip project list', () => {
@@ -85,7 +119,11 @@ describe('the package that holds the suites', () => {
     const importer = parseLockfile(read('pnpm-lock.yaml')).importers.get('tools/kit-artifacts');
     const kit = [...(importer?.dependencies ?? [])].filter(([name]) => name.startsWith('@neburyx-kit/'));
     expect(kit.map(([name]) => name).sort()).toEqual(['@neburyx-kit/agent-kit', '@neburyx-kit/contracts', '@neburyx-kit/evals', '@neburyx-kit/grounded-answers', '@neburyx-kit/llm-providers', '@neburyx-kit/llm-runtime']);
+    const specifiers = z.object({ dependencies: z.record(z.string(), z.string()).optional(), devDependencies: z.record(z.string(), z.string()).optional() }).parse(JSON.parse(read(...packageRoot, 'package.json')));
     for (const [name, dependency] of kit) {
+      const wanted = { ...specifiers.dependencies, ...specifiers.devDependencies }[name];
+      expect(wanted, `${name} has a specifier in the package file`).toBeDefined();
+      expect(dependency.version.split('(')[0]?.endsWith(`/${(wanted ?? '').split('/').at(-1)}`), `${name}: the lockfile version agrees with the specifier`).toBe(true);
       const file = /^file:vendor\/neburyx-kit\/(neburyx-kit-[a-z-]+-\d+\.\d+\.\d+\.tgz)/u.exec(dependency.version)?.[1];
       expect(file, `${name} resolves to a vendored tarball`).toBeDefined();
       expect(listed, `${name} is in the checksums file`).toContain(file);
@@ -148,6 +186,14 @@ describe('the page about the kit artifacts', () => {
     const named = [...page.matchAll(/`pnpm (check:[a-z-]+)`/gu)].map((match) => match[1] ?? '');
     expect(named).toEqual(expect.arrayContaining(['check:kit-artifacts', 'check:kit-licences', 'check:kit-contracts']));
     for (const name of named) expect(Object.keys(scriptsOf()), name).toContain(name);
+  });
+
+  it('gives the update command of the pinned-versions record, with the env name and the test file that read that way', () => {
+    const guard = read('tools', 'workspace-checks', 'src', 'tool-guard-versions.test.ts');
+    const env = /NBX_UPDATE_TOOL_GUARD/u.exec(guard)?.[0];
+    expect(env).toBeDefined();
+    expect(page).toContain(`${env}=1 pnpm --filter @neburyx/workspace-checks exec vitest run src/tool-guard-versions.test.ts`);
+    expect(guard).toContain("process.env['NBX_UPDATE_TOOL_GUARD'] === '1'");
   });
 
   it('holds no private identifier and no run evidence', () => {

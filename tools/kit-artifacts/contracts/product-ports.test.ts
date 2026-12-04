@@ -28,7 +28,7 @@ describe('the runner of the product port files', () => {
   });
 
   it('finds no problem when the file exists, the run exits 0 and a test of the file passed', () => {
-    expect(runProductPorts({ root: tree(true), files: FILES, execute: () => run(0, report(['passed', 'skipped'])) })).toEqual([]);
+    expect(runProductPorts({ root: tree(true), files: FILES, execute: () => run(0, report(['passed', 'passed'])) })).toEqual([]);
   });
 
   it('fails and names the file when it is missing, without running it', () => {
@@ -39,6 +39,10 @@ describe('the runner of the product port files', () => {
 
   it('fails and names the file when the run exits nonzero', () => {
     expect(runProductPorts({ root: tree(true), files: FILES, execute: () => run(1, report(['passed'])) })).toEqual(['pkg/src/a.conformance.test.ts: the run exited with 1']);
+  });
+
+  it('fails and names the file when one test passed and another was skipped', () => {
+    expect(runProductPorts({ root: tree(true), files: FILES, execute: () => run(0, report(['passed', 'skipped'])) })).toEqual(['pkg/src/a.conformance.test.ts: 1 tests of the file were skipped, todo or not passed']);
   });
 
   it.each([

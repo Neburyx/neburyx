@@ -23,13 +23,14 @@ function executeVitest(cwd, file) {
   }
 }
 
-/** The tests of the file that passed, from the JSON report; a report that is not readable counts none. */
-function passedTests(report, file) {
+/** The tests of the file by status, from the JSON report; a report that is not readable counts none. */
+function testsOf(report, file) {
   try {
     const entry = JSON.parse(report).testResults.find((result) => result.name.endsWith(`/${file}`));
-    return entry === undefined ? 0 : entry.assertionResults.filter((test) => test.status === 'passed').length;
+    const statuses = entry === undefined ? [] : entry.assertionResults.map((test) => test.status);
+    return { passed: statuses.filter((status) => status === 'passed').length, other: statuses.filter((status) => status !== 'passed').length };
   } catch {
-    return 0;
+    return { passed: 0, other: 0 };
   }
 }
 
@@ -44,7 +45,11 @@ export function runProductPorts({ root, files = PRODUCT_PORT_FILES, execute = ex
     }
     const run = execute(cwd, file);
     if (run.status !== 0) problems.push(`${packageDir}/${file}: the run exited with ${String(run.status)}`);
-    else if (passedTests(run.report, file) === 0) problems.push(`${packageDir}/${file}: no test of the file passed`);
+    else {
+      const tests = testsOf(run.report, file);
+      if (tests.passed === 0) problems.push(`${packageDir}/${file}: no test of the file passed`);
+      else if (tests.other > 0) problems.push(`${packageDir}/${file}: ${tests.other} tests of the file were skipped, todo or not passed`);
+    }
   }
   return problems;
 }

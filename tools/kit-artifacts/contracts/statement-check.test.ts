@@ -34,28 +34,32 @@ function unmet(expectations: readonly Expectation[], checks: readonly StatementC
   });
 }
 
-/** What a failing contract run reports: the name of the case, and neither the error nor its cause, which can hold the text of a sentence. */
-function contractReport(check: StatementCheck): string | undefined {
+/** Runs the shipped contract and returns the number of cases; a failure is reported by the name of the case only, never the error or its cause, which can hold the text of a sentence. */
+function runContract(check: StatementCheck): number {
   try {
-    runStatementCheckContract(check);
-    return undefined;
+    return runStatementCheckContract(check);
   } catch (error) {
-    return error instanceof StatementCheckCaseError ? `the statement-check contract: case ${JSON.stringify(error.caseName)} is not met` : 'the statement-check contract: a case is not met';
+    throw new Error(error instanceof StatementCheckCaseError ? `the statement-check contract: case ${JSON.stringify(error.caseName)} is not met` : 'the statement-check contract: a case is not met');
   }
 }
 
 describe('the statement-check contract of the pinned grounded-answers', () => {
   it('runs its cases against the sample check of the package and runs at least one', () => {
-    expect(runStatementCheckContract(lengthLimitCheck(30))).toBeGreaterThan(0);
+    expect(runContract(lengthLimitCheck(30))).toBeGreaterThan(0);
   });
 
   it('cannot run without a check', () => {
-    expect(() => runStatementCheckContract(undefined as never)).toThrow();
+    expect(() => runContract(undefined as never)).toThrow();
   });
 
   it('is reported by case name only, when a check throws an error that holds the text of a sentence', () => {
     const leaking: StatementCheck = { name: 'leaking', reason: 'citation', refuses: (sentence) => { throw new Error(`refused: ${sentence.text}`); } };
-    const report = contractReport(leaking);
+    let report = '';
+    try {
+      runContract(leaking);
+    } catch (error) {
+      report = error instanceof Error ? error.message : '';
+    }
     expect(report).toMatch(/^the statement-check contract: case "[^"]+" is not met$/u);
     expect(report).not.toContain('refused:');
     expect(report).not.toMatch(/Basket/u);

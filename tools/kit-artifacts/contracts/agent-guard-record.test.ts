@@ -43,8 +43,8 @@ describe('the framework versions the installed agent kit was proved against', ()
 });
 
 describe('the imports of the folder', () => {
-  const files = readdirSync(here).filter((name) => name.endsWith('.ts'));
-  const importsOf = (name: string): string[] => [...readFileSync(join(here, name), 'utf8').matchAll(/(?:from|import\()\s*'([^']+)'/gu)].map((match) => match[1] ?? '');
+  const files = readdirSync(here).filter((name) => /\.(?:ts|mjs)$/u.test(name));
+  const importsOf = (name: string): string[] => [...readFileSync(join(here, name), 'utf8').matchAll(/(?:from|import\s*\(?|require\()\s*(['"])([^'"]+)\1/gu)].map((match) => match[2] ?? '');
 
   it('name no package of the product and no folder of it: the helpers come from the pinned libraries', () => {
     expect(files.length).toBeGreaterThan(0);
@@ -56,6 +56,6 @@ describe('the imports of the folder', () => {
   });
 
   it('never write the record: the update mode is not called', () => {
-    for (const name of files.filter((entry) => entry !== 'agent-guard-record.test.ts')) expect(readFileSync(join(here, name), 'utf8')).not.toContain('updateRecord');
+    for (const name of files.filter((entry) => entry !== 'agent-guard-record.test.ts')) expect(readFileSync(join(here, name), 'utf8')).not.toMatch(/updateRecord|UPDATE_TOOL_GUARD/u);
   });
 });
