@@ -1,5 +1,5 @@
 import { EXPORT_HIDDEN_NOTE, notRetrievedText, type SummaryReading, type SummaryResponse, type SummarySentence } from '@neburyx/contracts';
-import type { AssembledText } from './assemble.js';
+import type { AssembledText, TypedRemainder } from './assemble.js';
 
 type Draft = Extract<SummaryResponse, { status: 'ok' }>;
 
@@ -23,16 +23,35 @@ const COUNTED = ' (exact)';
  * The coverage of the view as one citable line, in the words of the export header and with no word of any domain: how many entities it shows (and of which types, by the name the mapping gives each), how many relationships, and what is not yet retrieved.
  * The not-yet-retrieved figure keeps its quality: a sentence that states it must copy it, so it is given with the phrase to copy, or as unknown.
  */
-export function viewCoverageOf(reading: SummaryReading, names: ReadonlyMap<string, string> = new Map()): { readonly text: string; readonly inexact?: { readonly phrase: string; readonly value: string } | 'unknown' } {
+/** What the line writes after the figure of the part that is not yet retrieved: the figure with its sign is what comes before it. */
+const NOT_YET_RETRIEVED = ' not yet retrieved';
+
+/**
+ * The coverage of the view as typed evidence: the entities it shows (exact, scope `input`), the reading's own not-yet-retrieved count and the entities it could not count. A count that is not exact takes the phrase as the line renders it, cut from the
+ * rendered text so that there is no second spelling of it.
+ */
+function remainderOfView(reading: SummaryReading): TypedRemainder {
+  const count = reading.notRetrieved;
+  const retrieved = { quality: 'exact', value: reading.nodes.length, scope: 'input' } as const;
+  const scope = 'not-retrieved';
+  if (count.quality === 'unknown' || count.value === undefined) return { coverage: { scope: 'input', retrieved, notRetrieved: { quality: 'unknown', scope }, uncounted: reading.uncounted } };
+  if (count.quality === 'exact') return { coverage: { scope: 'input', retrieved, notRetrieved: { quality: 'exact', value: count.value, scope }, uncounted: reading.uncounted } };
+  const rendered = notRetrievedText(count, reading.uncounted);
+  const end = rendered.indexOf(NOT_YET_RETRIEVED);
+  return { coverage: { scope: 'input', retrieved, notRetrieved: { quality: count.quality, value: count.value, scope }, uncounted: reading.uncounted }, ...(end <= 0 ? {} : { phrases: { notRetrieved: rendered.slice(0, end) } }) };
+}
+
+export function viewCoverageOf(reading: SummaryReading, names: ReadonlyMap<string, string> = new Map()): { readonly text: string; readonly remainder: TypedRemainder; readonly inexact?: { readonly phrase: string; readonly value: string } | 'unknown' } {
   const byType = new Map<string, number>();
   for (const node of reading.nodes) byType.set(node.ref.entityType, (byType.get(node.ref.entityType) ?? 0) + 1);
   const types = [...byType].map(([type, count]) => `${count.toLocaleString('en-US')} ${names.get(type) ?? type}${COUNTED}`).sort();
   const entities = `${reading.nodes.length.toLocaleString('en-US')} entities shown${COUNTED}${types.length === 0 ? '' : `, by type: ${types.join(', ')}`}`;
   const text = [entities, `${reading.edges.length.toLocaleString('en-US')} relationships shown${COUNTED}`, ...unretrievedParts(reading, COUNTED)].join(' · ');
   const count = reading.notRetrieved;
-  if (count.quality === 'unknown' || count.value === undefined) return { text, inexact: 'unknown' };
-  if (count.quality === 'exact') return { text };
-  return { text, inexact: { phrase: `${SIGNS[count.quality]}${count.value.toLocaleString('en-US')}`, value: String(count.value) } };
+  const remainder = remainderOfView(reading);
+  if (count.quality === 'unknown' || count.value === undefined) return { text, remainder, inexact: 'unknown' };
+  if (count.quality === 'exact') return { text, remainder };
+  return { text, remainder, inexact: { phrase: `${SIGNS[count.quality]}${count.value.toLocaleString('en-US')}`, value: String(count.value) } };
 }
 
 /** How much of what is shown the kept sentences cite, counted from their cites. */

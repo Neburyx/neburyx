@@ -12,6 +12,7 @@ export const plainSentences = (kept: readonly { readonly text: string; readonly 
 /** The words of a text, lower case, once each. */
 const wordsOf = (text: string): string[] => [...new Set(text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
 
+const COVERAGE_LINE = /^c\d+$/u;
 const SENT_TITLE = /\| title: ("(?:[^"\\]|\\.)*")(?: \| id: ("(?:[^"\\]|\\.)*"))?/u;
 
 type Held = AssembledText['keys'] extends ReadonlyMap<string, infer Value> ? Value : never;
@@ -89,21 +90,19 @@ export function evidenceOf(assembled: AssembledText, instructions?: string, desc
       ...(assembled.rankedValues === undefined ? {} : { properties: properties.ranked }),
     };
   });
-  const reads = [...(assembled.remainders ?? [])].map(([key, remainder], position): HostRead => ({
-    record: {
-      kind: 'read',
-      key,
-      listed: (assembled.readElements?.get(key) ?? []).map((listed, at) => {
-        const held = assembled.keys.get(listed);
-        // an element the text does not hold cannot be listed: the refusal is the library's own for it
-        if (held === undefined) throw new CheckedTextRefused({ kind: 'adapter', problem: 'unresolved-reference', key, path: `reads.${position}.record.listed.${at}` });
-        return held.kind === 'entity' ? held.ref : evidenceRefOf(held.ref);
-      }),
-      coverage: remainder.coverage,
-    },
-    line: assembled.lines.get(key) ?? '',
-    ...(remainder.phrases === undefined ? {} : { phrases: remainder.phrases }),
-  }));
+  const reads = [...(assembled.remainders ?? [])].map(([key, remainder], position): HostRead => {
+    const line = assembled.lines.get(key) ?? '';
+    const phrases = remainder.phrases === undefined ? {} : { phrases: remainder.phrases };
+    // a coverage line (`c1`) lists no element
+    if (COVERAGE_LINE.test(key)) return { record: { kind: 'coverage', key, coverage: remainder.coverage }, line, ...phrases };
+    const listed = (assembled.readElements?.get(key) ?? []).map((element, at) => {
+      const held = assembled.keys.get(element);
+      // an element the text does not hold cannot be listed: the refusal is the library's own for it
+      if (held === undefined) throw new CheckedTextRefused({ kind: 'adapter', problem: 'unresolved-reference', key, path: `reads.${position}.record.listed.${at}` });
+      return held.kind === 'entity' ? held.ref : evidenceRefOf(held.ref);
+    });
+    return { record: { kind: 'read', key, listed, coverage: remainder.coverage }, line, ...phrases };
+  });
   return {
     text: assembled.text,
     elements,

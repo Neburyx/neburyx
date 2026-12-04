@@ -220,13 +220,14 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
       noteLines.push(`${key}: ${sentence.text}${rests.length === 0 ? '' : ` (rests on ${rests.join(', ')})`}`);
     }
   }
+  const remainders = new Map<string, TypedRemainder>();
   const coverageKeys = viewCoverage === undefined ? [] : [VIEW_COVERAGE_KEY];
   if (viewCoverage !== undefined) {
     lines.set(VIEW_COVERAGE_KEY, `${VIEW_COVERAGE_KEY}: view coverage: ${viewCoverage.text}`);
+    remainders.set(VIEW_COVERAGE_KEY, viewCoverage.remainder);
     if (viewCoverage.inexact === 'unknown') unknownCountKeys.add(VIEW_COVERAGE_KEY);
     else if (viewCoverage.inexact !== undefined) inexactCounts.push(viewCoverage.inexact);
   }
-  const remainders = new Map<string, TypedRemainder>();
   const readKeys = [...coverageKeys, ...reads.map((_, index) => `s${index + 1}`), ...typologyKeys];
   reads.forEach((read, index) => {
     lines.set(`s${index + 1}`, `${readLine(`s${index + 1}`, read, names)}${noRelationship.has(index) ? ' · no relationship listed' : ''}`);
