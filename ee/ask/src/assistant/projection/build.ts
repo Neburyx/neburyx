@@ -26,6 +26,9 @@ interface ProjectionReport {
   /** Intermediaries that became no link: incomplete (with the reasons in `incompleteLinks`) or ambiguous (two or more legs of one declared type), and the legs left out with the ambiguous ones. */
   readonly skippedIntermediaries: { readonly incomplete: CountLabel; readonly ambiguous: CountLabel; readonly ambiguousLegsLeftOut: CountLabel };
   readonly identifierKeys: readonly IdentifierKeyReport[];
+  readonly coverage: Coverage;
+  /** True when the projection holds exactly as many elements or edges as a limit allows: it is then at the limit, not shown as complete. */
+  readonly limitReached: boolean;
 }
 
 /** The request the projection is built for: only the bound request names the source. */
@@ -37,14 +40,18 @@ export interface ProjectionInput {
   readonly nodes: readonly GraphNode[];
   readonly edges: readonly GraphEdge[];
   readonly roles: ProjectionRoles;
-  readonly coverage: Coverage;
+  /** What the reads the data came from say of their reach: the scope of the coverage, what the loaded entities have beyond what was retrieved (as the reads counted it, with its label) and how many loaded entities that could not be counted for. */
+  readonly read: { readonly scope: Coverage['scope']; readonly notRetrieved: CountLabel; readonly uncounted: number };
+  /** The effective limits of the analysis library; a projection over either is refused, never cut. */
+  readonly limits?: { readonly maxElements: number; readonly maxEdges: number };
   /** True when the page was stopped by its limit, so a leg missing from it may be on the next page. */
   readonly pageStopped?: boolean;
 }
 
 export type ProjectionOutcome =
   | { readonly status: 'ok'; readonly projection: Projection; readonly report: ProjectionReport }
-  | { readonly status: 'refused'; readonly code: 'invalid-projection' };
+  | { readonly status: 'refused'; readonly code: 'unexpected-error' }
+  | { readonly status: 'refused'; readonly code: 'over-limit'; readonly counts: { readonly nodes: CountLabel; readonly edges: CountLabel; readonly maxElements: number; readonly maxEdges: number } };
 
 const exact = (value: number): CountLabel => ({ quality: 'exact', value, scope: 'input' });
 const instantText = (value: string | undefined): string | undefined => (value !== undefined && /Z$/.test(value) && isValidInstant(value) ? value : undefined);
@@ -58,6 +65,30 @@ function membersLabel(count: GraphEdge['memberCount']): CountLabel {
     return { quality: 'estimated', value: count.value, scope, ...(observedAt === undefined ? {} : { observedAt }) };
   }
   return { quality: count.quality, value: count.value, scope };
+}
+
+const WEAKNESS: Record<CountLabel['quality'], number> = { exact: 0, lowerBound: 1, estimated: 2, unknown: 3 };
+
+/** The physical relationships the projection rests on, by the kit's rule: a stored edge counts 1, an aggregate its member count, a link through an intermediary its two legs, an incomplete link none. The weakest quality of any part is the quality of the whole, and an unknown part makes the whole unknown. What the loaded entities have beyond that is what the reads counted, plus the legs an incomplete link lacks, as a lower bound: never an exact total. */
+function coverageOf(read: ProjectionInput['read'], edges: readonly ProjectionEdge[], missingLegs: number): Coverage {
+  let total = 0;
+  let weakest: CountLabel['quality'] = 'exact';
+  for (const edge of edges) {
+    if (edge.ref.form === 'stored') total += 1;
+    else if (edge.ref.form === 'via') total += 2;
+    else if ('memberCount' in edge) {
+      const label = edge.memberCount;
+      total += 'value' in label ? label.value : 0;
+      if (WEAKNESS[label.quality] > WEAKNESS[weakest]) weakest = label.quality;
+    }
+  }
+  const retrieved: CountLabel = weakest === 'unknown' ? { quality: 'unknown', scope: read.scope } : { quality: weakest, value: total, scope: read.scope };
+  const beyond = read.notRetrieved;
+  const notRetrieved: CountLabel =
+    beyond.quality === 'unknown' || beyond.value === undefined
+      ? { quality: 'unknown', scope: 'not-retrieved' }
+      : { quality: beyond.quality === 'exact' && missingLegs === 0 ? 'exact' : 'lowerBound', value: beyond.value + missingLegs, scope: 'not-retrieved' };
+  return { scope: read.scope, retrieved, notRetrieved, uncounted: read.uncounted };
 }
 
 const lowerBound = (value: number): CountLabel => ({ quality: 'lowerBound', value, scope: 'input' });
@@ -229,6 +260,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
   let incomplete = 0;
   let ambiguous = 0;
   let ambiguousLegs = 0;
+  let missingLegs = 0;
   const reason = input.pageStopped === true ? 'page-partial' : 'leg-missing';
   for (const [key, { node, role }] of [...intermediaryNodes.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const legs = legsOf.get(key);
@@ -245,6 +277,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     const farSecond = secondLeg === undefined ? undefined : nodes.get(refKey(secondLeg.to));
     if (firstLeg === undefined || secondLeg === undefined || farFirst === undefined || farSecond === undefined) {
       incomplete += 1;
+      missingLegs += (firstLeg === undefined ? 1 : 0) + (secondLeg === undefined ? 1 : 0);
       incompleteLinks.push({ intermediary: node.ref, reasons: [firstLeg !== undefined && secondLeg !== undefined ? 'leg-missing' : reason] });
       continue;
     }
@@ -257,15 +290,22 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     edges.set(JSON.stringify(ref), { ref, from: firstLeg.from, to: secondLeg.to, direction: 'directed', role: EDGE_ROLE, ...(amount === undefined ? {} : { amount }), ...(observedAt === undefined ? {} : { observedAt }), values } as ProjectionEdge);
   }
 
+  const coverage = coverageOf(input.read, [...edges.values()], missingLegs);
   const byKey = <T>(items: readonly T[], keyOf: (item: T) => string): T[] => [...items].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
   const projection = {
-    coverage: input.coverage,
+    coverage,
     nodes: byKey([...nodes.values()], (n) => refKey(n.ref)),
     edges: byKey([...edges.values()], (e) => JSON.stringify(e.ref)),
     incompleteLinks: byKey(incompleteLinks, (l) => refKey(l.intermediary)),
   };
   const parsed = parseProjection(projection);
-  if (!parsed.ok) return { status: 'refused', code: 'invalid-projection' };
+  if (!parsed.ok) return { status: 'refused', code: 'unexpected-error' };
+  const { limits } = input;
+  const nodeCount = parsed.value.nodes.length;
+  const edgeCount = parsed.value.edges.length;
+  if (limits !== undefined && (nodeCount > limits.maxElements || edgeCount > limits.maxEdges)) {
+    return { status: 'refused', code: 'over-limit', counts: { nodes: exact(nodeCount), edges: exact(edgeCount), maxElements: limits.maxElements, maxEdges: limits.maxEdges } };
+  }
   return {
     status: 'ok',
     projection: parsed.value,
@@ -278,6 +318,8 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
       elementsOfOtherSource: exact(otherSource),
       notProjected: { derived: exact(derived) },
       skippedIntermediaries: { incomplete: input.pageStopped === true ? lowerBound(incomplete) : exact(incomplete), ambiguous: exact(ambiguous), ambiguousLegsLeftOut: exact(ambiguousLegs) },
+      coverage,
+      limitReached: limits !== undefined && (nodeCount === limits.maxElements || edgeCount === limits.maxEdges),
       identifierKeys: [...keyTypes.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, entry]) => ({ key, scope: entry.scope, entityTypes: [...entry.types].sort() })),
     },
   };

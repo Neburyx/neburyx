@@ -1,5 +1,4 @@
 import type { GraphEdge, GraphNode, GraphProperty } from '@neburyx/contracts';
-import type { Coverage } from '@neburyx-kit/contracts';
 import { describe, expect, it } from 'vitest';
 import { buildProjection } from './build.js';
 import type { ProjectionRoles } from './roles.js';
@@ -21,7 +20,7 @@ const SHAPES: readonly Shape[] = [
 ];
 
 const SOURCE = 'src';
-const COVERAGE: Coverage = { scope: 'input', retrieved: { quality: 'exact', value: 2, scope: 'input' }, notRetrieved: { quality: 'unknown', scope: 'not-retrieved' }, uncounted: 0 };
+const READ = { scope: 'input' as const, notRetrieved: { quality: 'unknown' as const, scope: 'not-retrieved' }, uncounted: 0 };
 
 const prop = (key: string, value: unknown, dataClass: GraphProperty['dataClass'] = 'text', masked = false): GraphProperty => ({ key, value, dataClass, masked });
 const node = (entityType: string, stableId: string, properties: GraphProperty[] = []): GraphNode => ({
@@ -52,7 +51,7 @@ const rolesOf = (s: Shape): ProjectionRoles => ({
 });
 
 const run = (s: Shape, nodes: GraphNode[], edges: GraphEdge[], over: { pageStopped?: boolean; roles?: ProjectionRoles } = {}) => {
-  const outcome = buildProjection({ sourceId: SOURCE }, { nodes, edges, roles: over.roles ?? rolesOf(s), coverage: COVERAGE, ...(over.pageStopped === undefined ? {} : { pageStopped: over.pageStopped }) });
+  const outcome = buildProjection({ sourceId: SOURCE }, { nodes, edges, roles: over.roles ?? rolesOf(s), read: READ, ...(over.pageStopped === undefined ? {} : { pageStopped: over.pageStopped }) });
   if (outcome.status !== 'ok') throw new Error('expected a projection');
   return outcome;
 };

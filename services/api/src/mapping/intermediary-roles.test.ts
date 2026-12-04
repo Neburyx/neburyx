@@ -21,7 +21,7 @@ const sourceOf = (n: Names, link: Record<string, unknown> | undefined, over: { i
   baseSource({
     entities: [
       { type: n.party, label: 'Party', stable_id: 'id', analysis_role: 'actor' },
-      { type: n.link, label: 'Link', stable_id: 'key', filterable: ['amount', 'when', 'code'], ...(link === undefined ? {} : { intermediary: link }), ...over.linkExtra },
+      { type: n.link, label: 'Link', stable_id: 'key', filterable: ['qty', 'when', 'code'], ...(link === undefined ? {} : { intermediary: link }), ...over.linkExtra },
       { type: n.ident, label: 'Ident', stable_id: 'ref', search: ['number'], pii: [{ property: 'number', class: 'phone' }], analysis_role: 'identifier', ...over.identifier },
     ],
     relationships: over.relationships ?? [
@@ -44,9 +44,9 @@ const message = (source: Record<string, unknown>): string => {
 
 describe.each(SHAPES)('intermediary and actor roles, %s', (_label, n) => {
   it('exposes the legs, properties, actors and the identifier value', () => {
-    const source = load(sourceOf(n, { ...LEGS(n), value_property: 'amount', time_property: 'when', unit_property: 'code' }, { identifier: { identifier_value_property: 'number' } }));
+    const source = load(sourceOf(n, { ...LEGS(n), value_property: 'qty', time_property: 'when', unit_property: 'code' }, { identifier: { identifier_value_property: 'number' } }));
     expect(intermediaryRoles(source ?? { entities: [] })).toEqual([
-      { entityType: n.link, firstLeg: n.first, secondLeg: n.second, valueProperty: 'amount', timeProperty: 'when', unit: { kind: 'property', property: 'code' } },
+      { entityType: n.link, firstLeg: n.first, secondLeg: n.second, valueProperty: 'qty', timeProperty: 'when', unit: { kind: 'property', property: 'code' } },
     ]);
     expect(actorEntityTypes(source ?? { entities: [] }).map((entity) => entity.type)).toEqual([n.party]);
     expect(identifierValueRoles(source ?? { entities: [] })).toEqual([{ entityType: n.ident, property: 'number', piiClass: 'phone' }]);
@@ -74,9 +74,9 @@ describe.each(SHAPES)('intermediary and actor roles, %s', (_label, n) => {
     ['a first leg that does not end at the type', (m) => sourceOf(m, LEGS(m), { relationships: [{ type: m.first, from: m.link, to: m.party, stable_id: 'legId' }, { type: m.second, from: m.link, to: m.party, stable_id: 'legId' }] }), 'intermediary.first_leg', 'not at entity type'],
     ['a second leg that does not start at the type', (m) => sourceOf(m, LEGS(m), { relationships: [{ type: m.first, from: m.party, to: m.link, stable_id: 'legId' }, { type: m.second, from: m.party, to: m.link, stable_id: 'legId' }] }), 'intermediary.second_leg', 'not at entity type'],
     ['a property the projection does not read', (m) => sourceOf(m, { ...LEGS(m), value_property: 'other' }), 'intermediary.value_property', 'does not read'],
-    ['one property for two roles', (m) => sourceOf(m, { ...LEGS(m), value_property: 'amount', time_property: 'amount' }), 'intermediary.time_property', 'same property as value_property'],
+    ['one property for two roles', (m) => sourceOf(m, { ...LEGS(m), value_property: 'qty', time_property: 'qty' }), 'intermediary.time_property', 'same property as value_property'],
     ['the stable ID as the value', (m) => sourceOf(m, { ...LEGS(m), value_property: 'key' }), 'intermediary.value_property', 'stable_id property'],
-    ['a unit given twice', (m) => sourceOf(m, { ...LEGS(m), value_property: 'amount', unit: 'XYZ', unit_property: 'code' }), 'intermediary.unit', 'give one of them'],
+    ['a unit given twice', (m) => sourceOf(m, { ...LEGS(m), value_property: 'qty', unit: 'XYZ', unit_property: 'code' }), 'intermediary.unit', 'give one of them'],
     ['a unit with no value', (m) => sourceOf(m, { ...LEGS(m), unit: 'XYZ' }), 'intermediary.unit', 'needs a value_property'],
     ['an intermediary that is also an actor', (m) => sourceOf(m, LEGS(m), { linkExtra: { analysis_role: 'actor' } }), 'intermediary', 'more than one role'],
     ['an intermediary that is also an identifier', (m) => sourceOf(m, LEGS(m), { linkExtra: { analysis_role: 'identifier' } }), 'intermediary', 'more than one role'],
@@ -91,7 +91,7 @@ describe.each(SHAPES)('intermediary and actor roles, %s', (_label, n) => {
 });
 
 describe.each(SHAPES)("an operator's copy of a mapping with intermediary roles, %s", (_label, n) => {
-  const defaults = () => sourceOf(n, { ...LEGS(n), value_property: 'amount' }, { identifier: { identifier_value_property: 'number' } });
+  const defaults = () => sourceOf(n, { ...LEGS(n), value_property: 'qty' }, { identifier: { identifier_value_property: 'number' } });
   const entityOf = (source: Record<string, unknown>, type: string): Record<string, unknown> => {
     const found = (source.entities as Record<string, unknown>[]).find((entity) => entity.type === type);
     if (found === undefined) throw new Error('expected the entity type');

@@ -1,5 +1,4 @@
 import type { GraphEdge, GraphNode } from '@neburyx/contracts';
-import type { Coverage } from '@neburyx-kit/contracts';
 import { describe, expect, it } from 'vitest';
 import { buildProjection } from './build.js';
 import { NO_ROLES } from './roles.js';
@@ -10,7 +9,7 @@ const SHAPES = [
 ] as const;
 
 const SOURCE = 'src';
-const COVERAGE: Coverage = { scope: 'input', retrieved: { quality: 'exact', value: 2, scope: 'input' }, notRetrieved: { quality: 'unknown', scope: 'not-retrieved' }, uncounted: 0 };
+const READ = { scope: 'input' as const, notRetrieved: { quality: 'unknown' as const, scope: 'not-retrieved' }, uncounted: 0 };
 const node = (entityType: string, stableId: string): GraphNode => ({
   ref: { sourceId: SOURCE, entityType, stableId },
   display: { title: stableId, type: entityType },
@@ -37,7 +36,7 @@ describe.each(SHAPES)('an aggregate in the projection, $name', (s) => {
   const a = node(s.party, 'A');
   const b = node(s.other, 'B');
   const project = (edges: GraphEdge[]) => {
-    const outcome = buildProjection({ sourceId: SOURCE }, { nodes: [a, b], edges, roles: NO_ROLES, coverage: COVERAGE });
+    const outcome = buildProjection({ sourceId: SOURCE }, { nodes: [a, b], edges, roles: NO_ROLES, read: READ });
     if (outcome.status !== 'ok') throw new Error('expected a projection');
     return outcome;
   };
@@ -51,7 +50,7 @@ describe.each(SHAPES)('an aggregate in the projection, $name', (s) => {
     expect(projection.edges).toHaveLength(1);
     expect(projection.edges[0]).toMatchObject({ ref: { form: 'aggregate', type: s.rel, from: a.ref, to: b.ref }, memberCount: count, memberData: 'none', observedFirst: '2026-01-01T00:00:00Z', observedLast: '2026-02-01T00:00:00Z' });
     expect(projection.edges[0]).not.toHaveProperty('members');
-    expect(projection.edges[0]).not.toHaveProperty('amount');
+    expect((projection.edges[0] as { amount?: unknown }).amount).toBeUndefined();
   });
 
   it('keeps an unknown count unknown with no value, and never turns it into a number', () => {

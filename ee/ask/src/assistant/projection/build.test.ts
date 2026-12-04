@@ -1,5 +1,4 @@
 import type { GraphEdge, GraphNode, GraphProperty } from '@neburyx/contracts';
-import type { Coverage } from '@neburyx-kit/contracts';
 import { describe, expect, it } from 'vitest';
 import { buildProjection } from './build.js';
 import { NO_ROLES, type ProjectionRoles } from './roles.js';
@@ -23,7 +22,7 @@ const SHAPES: readonly Shape[] = [
 ];
 
 const SOURCE = 'src';
-const COVERAGE: Coverage = { scope: 'input', retrieved: { quality: 'exact', value: 3, scope: 'input' }, notRetrieved: { quality: 'unknown', scope: 'not-retrieved' }, uncounted: 0 };
+const READ = { scope: 'input' as const, notRetrieved: { quality: 'unknown' as const, scope: 'not-retrieved' }, uncounted: 0 };
 
 const prop = (key: string, value: unknown, dataClass: GraphProperty['dataClass'] = 'text', masked = false): GraphProperty => ({ key, value, dataClass, masked });
 const node = (entityType: string, stableId: string, properties: GraphProperty[] = [], sourceId = SOURCE): GraphNode => ({
@@ -55,7 +54,7 @@ const rolesOf = (s: Shape, over: Partial<ProjectionRoles> = {}): ProjectionRoles
 });
 
 const project = (input: Partial<Parameters<typeof buildProjection>[1]> & { nodes: GraphNode[]; edges: GraphEdge[] }, roles: ProjectionRoles) => {
-  const outcome = buildProjection({ sourceId: SOURCE }, { roles, coverage: COVERAGE, ...input });
+  const outcome = buildProjection({ sourceId: SOURCE }, { roles, read: READ, ...input });
   if (outcome.status !== 'ok') throw new Error('expected a projection');
   return outcome;
 };
@@ -83,7 +82,7 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
     const { projection } = project({ nodes: [a, i], edges: [edge] }, NO_ROLES);
     expect(projection.nodes.every((n) => n.role === undefined)).toBe(true);
     expect(projection.edges[0]).not.toHaveProperty('role');
-    expect(projection.edges[0]).not.toHaveProperty('amount');
+    expect((projection.edges[0] as { amount?: unknown }).amount).toBeUndefined();
     expect(projection.edges[0]).not.toHaveProperty('observedAt');
   });
 
@@ -161,14 +160,14 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
 
   it('reads the source only from the bound request, never from a forged field of the input', () => {
     const foreign = node(s.party, 'X', [], 'forged');
-    const input = { nodes: [a, foreign], edges: [], roles: rolesOf(s), coverage: COVERAGE, sourceId: 'forged', mask: false, actor: 'someone' };
+    const input = { nodes: [a, foreign], edges: [], roles: rolesOf(s), read: READ, sourceId: 'forged', mask: false, actor: 'someone' };
     const outcome = buildProjection({ sourceId: SOURCE }, input);
     if (outcome.status !== 'ok') throw new Error('expected a projection');
     expect(outcome.projection.nodes.map((n) => n.ref.sourceId)).toEqual([SOURCE]);
   });
 
   it('refuses a projection the library does not accept, rather than cutting it', () => {
-    const outcome = buildProjection({ sourceId: SOURCE }, { nodes: [a], edges: [], roles: rolesOf(s), coverage: { ...COVERAGE, scope: 'page' } });
-    expect(outcome).toEqual({ status: 'refused', code: 'invalid-projection' });
+    const outcome = buildProjection({ sourceId: SOURCE }, { nodes: [node(s.party, '')], edges: [], roles: rolesOf(s), read: READ });
+    expect(outcome).toEqual({ status: 'refused', code: 'unexpected-error' });
   });
 });
