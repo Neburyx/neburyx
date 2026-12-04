@@ -162,8 +162,8 @@ export interface BudgetsModel {
   readonly breakerWindowMs: number;
   readonly breakerCooldownMs: number;
   readonly heavyOpThreshold: number;
-  /** The most relationships a ranking may have to match before it is read; above it the ranking is refused. */
-  readonly rankedReadMaxNeighbors: number;
+  /** The most relationships a ranking may have to match before it is read; above it the ranking is refused. Only when the mapping sets it; `RANKED_READ_MAX_NEIGHBORS` otherwise. */
+  readonly rankedReadMaxNeighbors?: number;
   readonly requestsPerMinute: number;
 }
 

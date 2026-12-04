@@ -214,6 +214,16 @@ describe('the failures of a load', () => {
     await user.click(button('Load 30 per type'));
     expect(expansions[1]?.body.limit).toBe(30);
   });
+
+  it('says nothing of a page ceiling when a ranking is refused for its cost', async () => {
+    const { open, previews, expansions } = panelRig();
+    await open();
+    await answerPreview(previews[0]);
+    const user = userEvent.setup();
+    await user.click(button('Load 25 per type'));
+    await failExpand(expansions[0], 'QUERY_BUDGET_EXCEEDED', { reason: 'ranked-read-too-costly', offer: 'unranked-expand' });
+    expect(inPanel().queryByText(/the page size is now/)).toBeNull();
+  });
 });
 
 describe('the rest of the panel', () => {

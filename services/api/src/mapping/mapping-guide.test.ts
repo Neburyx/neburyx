@@ -4,7 +4,7 @@ import { MAX_FILTER_VALUES, MAX_STYLE_LABEL, PII_CLASSES, STYLE_EFFECT_KINDS, ST
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { DOCS_FOLDER, GUIDE_PATH, guideBlocks, guideTable, guideText, unticked } from '../testing/guide.js';
-import { BUDGET_DEFAULTS, budgetsSchema } from './budgets.js';
+import { BUDGET_DEFAULTS, budgetsSchema, RANKED_READ_MAX_NEIGHBORS } from './budgets.js';
 import { MappingError } from './diagnostics.js';
 import { parseMapping } from './load.js';
 import { RETENTION_DEFAULTS, retentionSchema } from './retention.js';
@@ -148,7 +148,7 @@ describe('the retention table', () => {
 });
 
 describe('the budgets table', () => {
-  const CAMEL: Readonly<Record<string, keyof typeof BUDGET_DEFAULTS>> = {
+  const CAMEL: Readonly<Record<string, keyof typeof BUDGET_DEFAULTS | 'rankedReadMaxNeighbors'>> = {
     timeout_ms: 'timeoutMs',
     max_page: 'maxPage',
     default_page: 'defaultPage',
@@ -184,7 +184,7 @@ describe('the budgets table', () => {
     }
     const name = CAMEL[key];
     expect(name).toBeDefined();
-    expect(Number(row[3])).toBe(name === undefined ? Number.NaN : BUDGET_DEFAULTS[name]);
+    expect(Number(row[3])).toBe(name === undefined ? Number.NaN : name === 'rankedReadMaxNeighbors' ? RANKED_READ_MAX_NEIGHBORS : BUDGET_DEFAULTS[name]);
   });
 });
 

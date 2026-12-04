@@ -2,6 +2,7 @@ import neo4j from 'neo4j-driver';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_BUDGETS } from '../../gate/budgets.js';
 import { createSourceGate } from '../../gate/source-gate.js';
 import { loadMappingFile } from '../../mapping/load.js';
 import { communitySeams } from '../../seams/community-seams.js';
@@ -41,7 +42,8 @@ describe.skipIf(!configured)('the ranking measured by hand on an existing databa
         profile: async (statement: string, parameters: Record<string, unknown>): Promise<number> => {
           const opened = driver.session({ database: source.database, defaultAccessMode: neo4j.session.READ });
           try {
-            const result = await opened.run(statement, { ...parameters, limit: neo4j.int(25), cursor: null });
+            const transaction = await opened.beginTransaction({ timeout: DEFAULT_BUDGETS.timeoutMs });
+            const result = await transaction.run(statement, { ...parameters, limit: neo4j.int(25), cursor: null }).finally(() => transaction.rollback());
             const walk = (plan: { dbHits: unknown; children: readonly unknown[] }): number => Number(plan.dbHits) + plan.children.reduce<number>((sum, child) => sum + walk(child as typeof plan), 0);
             return result.summary.profile === false ? 0 : walk(result.summary.profile);
           } finally {

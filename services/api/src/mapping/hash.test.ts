@@ -185,7 +185,7 @@ describe('fixed hash vectors', () => {
   });
 
   it('gives a fixed digest for a fixed mapping, so the hash cannot change silently', () => {
-    expect(hashOf(baseSource())).toBe('e7af2629ef8c949c8c73c840b708d58006e033e11176603c1b9f82c111d5c614');
+    expect(hashOf(baseSource())).toBe('2f749361bcfd8bd49d520edf9e4bf5bdcda6b0e33c26b0ead12fce769781bb29');
   });
 });
 
@@ -213,8 +213,8 @@ describe('the demo case in the config hash', () => {
   });
 
   it('leaves the hash of a source without a demo case as it was before the key existed', () => {
-    expect(hashOf(baseSource())).toBe('e7af2629ef8c949c8c73c840b708d58006e033e11176603c1b9f82c111d5c614');
-    expect(hashOf(baseSource({ synthetic: true }))).toBe('0649737d42c7a9e8c9c5cca12c47855404b44ee15fe729b5f875c9f4cd52398f');
+    expect(hashOf(baseSource())).toBe('2f749361bcfd8bd49d520edf9e4bf5bdcda6b0e33c26b0ead12fce769781bb29');
+    expect(hashOf(baseSource({ synthetic: true }))).toBe('2f9b2eb37687ba53bf38c7b9b2474c77b1915f12330df6bffac1f07547b55c76');
   });
 });
 

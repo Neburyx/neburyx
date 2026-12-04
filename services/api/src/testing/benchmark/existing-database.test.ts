@@ -42,6 +42,15 @@ describe('the measurement of an existing database', () => {
     expect(cells.find((cell) => cell.name.startsWith('no rank'))?.timedOutAtMs).toBeUndefined();
   });
 
+  it('records a profile that does not finish as unrecorded db hits, and goes on', async () => {
+    const rig = scripted(false);
+    const lines: string[] = [];
+    const cells = await measureExisting({ gate: rig.gate, source, session: { profile: async () => { throw new Error('transaction timed out'); } } }, plan, (line) => lines.push(line));
+    expect(cells).toHaveLength(3);
+    expect(cells.every((cell) => cell.dbHits === 0 && cell.timedOutAtMs === undefined)).toBe(true);
+    expect(lines.filter((line) => line.includes('the profile did not finish'))).toHaveLength(3);
+  });
+
   it.each(['CREATE INDEX i FOR (n:X) ON (n.p)', 'MATCH (n) SET n.p = 1', 'MATCH (n) DETACH DELETE n', 'DROP DATABASE x', 'MERGE (n:X)', 'LOAD CSV FROM "f" AS r RETURN r', 'GRANT READ ON GRAPH * TO r'])('refuses to send %s', async (statement) => {
     const inner: ReadSession = { profile: async () => { throw new Error('reached the server'); } };
     await expect(checkedSession(inner).profile(statement, {})).rejects.toThrow('reads only');

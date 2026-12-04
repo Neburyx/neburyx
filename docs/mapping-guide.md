@@ -349,7 +349,7 @@ A rule that cannot be used stops the mapping from loading, naming the path of wh
 
 ### The budgets
 
-A mapping may only lower a product limit, never raise it. `default_page` is 10 to 50 and not above `max_page`; when `max_page` is below 25 and `default_page` is omitted, the default page is `max_page`.
+A mapping may only lower a product limit, never raise it; the exception is `ranked_read_max_neighbors`, which has no ceiling because a source sets it from what its own graph measures (a higher value reads more before a ranking is refused, and the read budgets still bound each read). `default_page` is 10 to 50 and not above `max_page`; when `max_page` is below 25 and `default_page` is omitted, the default page is `max_page`.
 
 <!-- budgets -->
 | Key | Minimum | Ceiling | Default | What it limits |

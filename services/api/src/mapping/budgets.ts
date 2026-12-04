@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import type { BudgetsModel } from './model.js';
 
+/** The default of `ranked_read_max_neighbors`. It is not in the resolved budgets when the mapping does not set it, so a mapping that never names it keeps the configuration hash it had. */
+export const RANKED_READ_MAX_NEIGHBORS = 100_000;
+
 export const BUDGET_DEFAULTS: BudgetsModel = {
   timeoutMs: 5000,
   maxPage: 50,
@@ -14,7 +17,6 @@ export const BUDGET_DEFAULTS: BudgetsModel = {
   breakerWindowMs: 60_000,
   breakerCooldownMs: 30_000,
   heavyOpThreshold: 500,
-  rankedReadMaxNeighbors: 100_000,
   requestsPerMinute: 120,
 };
 
@@ -75,7 +77,7 @@ export function resolveBudgets(raw: RawBudgets | undefined): BudgetsModel {
     breakerWindowMs: raw?.breaker_window_ms ?? BUDGET_DEFAULTS.breakerWindowMs,
     breakerCooldownMs: raw?.breaker_cooldown_ms ?? BUDGET_DEFAULTS.breakerCooldownMs,
     heavyOpThreshold: raw?.heavy_op_threshold ?? BUDGET_DEFAULTS.heavyOpThreshold,
-    rankedReadMaxNeighbors: raw?.ranked_read_max_neighbors ?? BUDGET_DEFAULTS.rankedReadMaxNeighbors,
     requestsPerMinute: raw?.requests_per_minute ?? BUDGET_DEFAULTS.requestsPerMinute,
+    ...(raw?.ranked_read_max_neighbors === undefined ? {} : { rankedReadMaxNeighbors: raw.ranked_read_max_neighbors }),
   };
 }

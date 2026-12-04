@@ -70,7 +70,10 @@ export async function measureExisting(deps: { readonly gate: Gate; readonly sour
       }
       const timed = await timeReads(run, 'page', Math.min(SAMPLES_PER_POSITION, 5));
       const rendered = renderTemplate(template, template.paramsSchema.parse(params) as Record<string, unknown>, allowlist, PAGE, 0);
-      const dbHits = timed.timedOut ? 0 : await session.profile(`PROFILE ${rendered.cypher}`, rendered.parameters);
+      const profiled = timed.timedOut ? 0 : await session.profile(`PROFILE ${rendered.cypher}`, rendered.parameters).catch(() => undefined);
+      // a profile that ended in the transaction timeout (or any failure) leaves the db hits unrecorded, as 0, and says so in the log
+      const dbHits = profiled ?? 0;
+      if (profiled === undefined) log(`${size} ${nameOf(rank)}: the profile did not finish; db hits not recorded`);
       const cell: RefinedCell = { size, name: nameOf(rank), kind: 'page', time: summarize(timed.times), dbHits, result: timed.result, ...(timed.timedOut ? { timedOutAtMs: DEFAULT_BUDGETS.timeoutMs } : {}) };
       cells.push(cell);
       log(`${size} ${cell.name}: ${timed.timedOut ? 'timed out' : `p95 ${cell.time.p95.toFixed(0)} ms`}`);

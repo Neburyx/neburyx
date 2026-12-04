@@ -193,7 +193,7 @@ describe('the section of the record on filtered, ranked and counted reads', () =
   it('says that a read timed out and holds no figure for it, and states the hardware', () => {
     const text = renderRecord({ ...data(10), refined: { ...refined, hardware: { cores: 8, memoryGb: 32 }, cells: [{ size: 200_000, name: 'rank by a neighbor property, highest first', kind: 'page', time: { samples: 1, p50: 5_100, p95: 5_100, max: 5_100 }, dbHits: 9, result: 0, timedOutAtMs: 5_000 }] } });
     expect(text).toContain('| 200,000 | rank by a neighbor property, highest first | timed out at 5,000 ms | — | — | — | 9 |');
-    expect(text).toContain('on a machine with 8 cores and 32 GB of memory');
+    expect(text).toContain('timed from a client machine with 8 cores and 32 GB of memory (the hardware of the Neo4j server is not recorded)');
   });
 
   it('says whether the plan of a cell that reads with an index uses it', () => {

@@ -34,7 +34,7 @@ describe('a built-in definition in the mapping', () => {
   it('has no list at all when the mapping declares none, so the hash of such a mapping is the one the loader gave before built-in definitions existed (pinned)', () => {
     const plain = firstSource(load(sourceWith([PRESET])));
     expect('builtInDefinitions' in plain).toBe(false);
-    expect(plain.configHash).toBe('c3be81b2f3a1f3554d1abc2013805788ceaee473a6eab223a96044cfd56a8db4');
+    expect(plain.configHash).toBe('7ba50c4e3e8f8b33f62f638e8d7d84adac8d6bd9dc205411d1fd1c7c83f93861');
   });
 
   it('changes the hash when a definition changes, its text or its number', () => {

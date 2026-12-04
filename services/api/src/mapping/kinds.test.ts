@@ -7,7 +7,7 @@ const relationship = (extra: Json = {}): Json => ({ type: 'LINKS', from: 'node_c
 const sourceOf = (e: Json = {}, r: Json = {}): Json => baseSource({ entities: [entity(e)], relationships: [relationship(r)] });
 
 /** The hash this source had before kinds existed (the same value on the previous image). */
-const HASH_WITHOUT_KINDS = '1e9484f034abb2f049aa3348f411e613dd1052fe07c616755ed885e6ef2d9bc2';
+const HASH_WITHOUT_KINDS = 'cf3db9e53d3bfdcf8cc0ec42be0acb41ff073ddc11656d75fe3ebb72f1e12eba';
 const legacy = (): Json => baseSource({ entities: [{ type: 'node_c', label: 'NodeC', stable_id: 'id', filterable: ['status'] }], relationships: [{ type: 'LINKS', from: 'node_c', to: 'node_c', observed_at: 'seenAt', filterable: ['kind'] }] });
 
 describe('the property kinds a mapping declares', () => {

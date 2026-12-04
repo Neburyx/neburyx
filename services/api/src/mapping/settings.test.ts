@@ -77,8 +77,8 @@ describe('budgets', () => {
     expect(firstSource(load(baseSource({ budgets: { heavy_op_threshold: 100_000 } }))).budgets.heavyOpThreshold).toBe(100_000);
   });
 
-  it('gives the largest ranking a source reads before refusing it the default of 100,000, accepts a lower or higher whole number, and refuses zero, a fraction and a string', () => {
-    expect(firstSource(load(baseSource())).budgets.rankedReadMaxNeighbors).toBe(100_000);
+  it('leaves the largest ranking a source reads before refusing it out of the budgets unless the mapping sets it, accepts a lower or higher whole number, and refuses zero, a fraction and a string', () => {
+    expect(firstSource(load(baseSource())).budgets).not.toHaveProperty('rankedReadMaxNeighbors');
     expect(firstSource(load(baseSource({ budgets: { ranked_read_max_neighbors: 20_000 } }))).budgets.rankedReadMaxNeighbors).toBe(20_000);
     expect(firstSource(load(baseSource({ budgets: { ranked_read_max_neighbors: 1_000_000 } }))).budgets.rankedReadMaxNeighbors).toBe(1_000_000);
     const field = 'sources[0].budgets.ranked_read_max_neighbors';
@@ -141,7 +141,6 @@ describe('budgets', () => {
       breakerWindowMs: 60_000,
       breakerCooldownMs: 30_000,
       heavyOpThreshold: 500,
-      rankedReadMaxNeighbors: 100_000,
       requestsPerMinute: 120,
     });
     expect(BUDGET_DEFAULTS.maxPage).toBe(50);

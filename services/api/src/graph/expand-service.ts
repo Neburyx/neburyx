@@ -10,6 +10,7 @@ import { expandBranchesOf, undeclaredFilter, undeclaredRank, type ExpandDirectio
 import type { Gate, GatePage, GateRequest, SourceAllowlist } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
+import { RANKED_READ_MAX_NEIGHBORS } from '../mapping/budgets.js';
 import type { Principal } from '../seams/seams.js';
 import { expandWindowInstantsOf } from './expand-window.js';
 import type { RankedReadGuard, RankedReadPair } from './ranked-read-guard.js';
@@ -134,7 +135,7 @@ export function createExpandService(deps: { readonly gate: Gate; readonly mappin
           reading.flatMap((plan) => expandBranchesOf(allowlist, request.entityType, plan.neighborType, plan.relTypes, request.direction).map((branch): RankedReadPair => ({ relationshipType: branch.type, direction: branch.direction }))),
           (pair) => `${pair.relationshipType}:${pair.direction}`,
         );
-        await deps.rankedReads.check({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId, mask: request.mask, pairs, maxNeighbors: source.budgets.rankedReadMaxNeighbors, cap: source.budgets.heavyOpThreshold, ...(request.signal === undefined ? {} : { signal: request.signal }) });
+        await deps.rankedReads.check({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId, mask: request.mask, pairs, maxNeighbors: source.budgets.rankedReadMaxNeighbors ?? RANKED_READ_MAX_NEIGHBORS, cap: source.budgets.heavyOpThreshold, ...(request.signal === undefined ? {} : { signal: request.signal }) });
       }
       let pages: readonly GatePage[];
       try {

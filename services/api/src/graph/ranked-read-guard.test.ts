@@ -85,8 +85,9 @@ describe('the guard of a ranking', () => {
     expect(events).toEqual([]);
   });
 
-  it('does not take a cancel or an unstorable degree event for a failed count', async () => {
+  it('does not take a cancel, a rate limit or an unstorable degree event for a failed count', async () => {
     await expect(guardOf(async () => Promise.reject(new RequestCancelled())).guard.check(request)).rejects.toBeInstanceOf(RequestCancelled);
     await expect(guardOf(async () => Promise.reject(new AppError('AUDIT_UNAVAILABLE'))).guard.check(request)).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    await expect(guardOf(async () => Promise.reject(new AppError('RATE_LIMITED'))).guard.check(request)).rejects.toMatchObject({ code: 'RATE_LIMITED' });
   });
 });

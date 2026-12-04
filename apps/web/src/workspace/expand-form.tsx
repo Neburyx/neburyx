@@ -138,7 +138,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
   const size = parsedSize(shown);
   const sizeValid = Number.isInteger(size) && size >= 1 && size <= ceiling;
   const busy = expansion.status === 'loading';
-  const budgetLowered = expansion.failure?.code === 'QUERY_BUDGET_EXCEEDED';
+  const budgetLowered = expansion.failure?.code === 'QUERY_BUDGET_EXCEEDED' && 'details' in expansion.failure && expansion.failure.details?.maxPage !== undefined;
   const refused = cursorWasRefused(expansion);
   const liveOptions = relationshipOptions(liveProfile, node.entityType);
   const liveChosen = askedTypes === undefined ? [] : liveOptions.filter((option) => askedTypes.includes(option.type));
