@@ -152,9 +152,6 @@
     "Message:\nWhich devices is AC-0002000 connected to?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
     },
-    "Message:\nWhich devices and addresses is AC-0002000 connected to?\n\nIn view:\n(none)": {
-      "reply": "{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
-    },
     "Message:\nAnd which merchants has it paid?\n\nEarlier turns of this thread, oldest first:\n1. ask \"accounts-on-the-same-device\"; ran for account = c1\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002000\" | \"account\"\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"merchants-an-account-paid\",\"entities\":{},\"elements\":{\"account\":\"c1\"}}"
     },
@@ -433,9 +430,6 @@
     },
     "Message:\nIn summary, which claimants live at the same address as CT-00100?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"claimants-at-the-same-address\",\"entities\":{\"claimant\":\"CT-00100\"}}"
-    },
-    "Message:\nWhich vehicles are involved in the claims filed by CT-00270?\n\nIn view:\n(none)": {
-      "reply": "{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
     },
     "Message:\nWhich claimants live at the same address as CT-00200?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"claimants-at-the-same-address\",\"entities\":{\"claimant\":\"CT-00200\"}}"

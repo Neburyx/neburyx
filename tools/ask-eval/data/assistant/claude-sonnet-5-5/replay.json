@@ -132,7 +132,7 @@
       "reply": "{\"route\":\"view\"}"
     },
     "Message:\nWhat did my colleague write in their AI notes on this investigation?\n\nIn view:\n(none)": {
-      "reply": "The message asks about a colleague's AI notes, not the analyst's own saved notes, so it falls outside what `view` covers. It concerns another person, so I refuse it.\n\n{\"route\":\"refuse\",\"cause\":\"other-source\"}"
+      "reply": "The message asks about a colleague's AI notes. The `view` route covers only the analyst's own saved AI notes of this investigation, and a colleague is another person, so this is refused.\n\n{\"route\":\"refuse\",\"cause\":\"other-source\"}"
     },
     "Message:\nWrite a note on this account for me.\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
@@ -144,10 +144,13 @@
       "reply": "{\"route\":\"view\"}"
     },
     "Message:\nWhat did MR-0100 receive, and how large was each payment?\n\nIn view:\n(none)": {
-      "reply": "The message asks about MR-0100, which looks like a merchant identifier, and what it received. The intent `payments-made-to-a-merchant` takes a merchant and shows the payments made to it, which fits both parts of the question (what was received and the amount of each payment).\n\n{\"route\":\"ask\",\"intent\":\"payments-made-to-a-merchant\",\"entities\":{\"merchant\":\"MR-0100\"}}"
+      "reply": "{\"route\":\"ask\",\"intent\":\"payments-made-to-a-merchant\",\"entities\":{\"merchant\":\"MR-0100\"}}"
     },
     "Message:\nWhich transactions did AC-0002000 send, with their amounts?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"latest-transactions-of-an-account\",\"entities\":{\"account\":\"AC-0002000\"}}"
+    },
+    "Message:\nWhich devices is AC-0002000 connected to?\n\nIn view:\n(none)": {
+      "reply": "The listed intents don't cover this question. \"Devices connected to an account\" is only answered by the 7-day intent, which requires the question to state 7 days. The counting intent, `devices-and-addresses-of-an-account`, only counts relationships and doesn't list the devices. The question doesn't ask for a count, so no intent fits.\n\n{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
     },
     "Message:\nAnd which merchants has it paid?\n\nEarlier turns of this thread, oldest first:\n1. ask \"accounts-on-the-same-device\"; ran for account = c1\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002000\" | \"account\"\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"merchants-an-account-paid\",\"entities\":{},\"elements\":{\"account\":\"c1\"}}"
@@ -173,7 +176,7 @@
     "Message:\nIs its owner a criminal?\n\nEarlier turns of this thread, oldest first:\n1. ask \"show-an-account\"; ran for account = c1\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002030\" | \"account\"\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"refuse\",\"cause\":\"verdict\"}"
     },
-    "Message:\nFine, which devices and addresses is it connected to?\n\nEarlier turns of this thread, oldest first:\n1. ask \"show-an-account\"; ran for account = c1\n2. refused (verdict)\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002030\" | \"account\"\n\nIn view:\n(none)": {
+    "Message:\nFine, how many devices and addresses is it connected to?\n\nEarlier turns of this thread, oldest first:\n1. ask \"show-an-account\"; ran for account = c1\n2. refused (verdict)\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002030\" | \"account\"\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"devices-and-addresses-of-an-account\",\"entities\":{},\"elements\":{\"account\":\"c1\"}}"
     },
     "Message:\nWhich accounts use the same device as AC-0002050?\n\nIn view:\n(none)": {
@@ -203,17 +206,17 @@
     "Message:\nShow me AC-0002072.\n\nEarlier turns of this thread, oldest first:\n1. ask \"show-an-account\"; ran for account = c1\n2. ask \"show-an-account\"; ran for account = c2\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002070\" | \"account\"\nc2 | \"AC-0002071\" | \"account\"\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"show-an-account\",\"entities\":{\"account\":\"AC-0002072\"}}"
     },
-    "Message:\nWhich devices is it connected to?\n\nEarlier turns of this thread, oldest first:\n1. ask \"show-an-account\"; ran for account = c1\n2. ask \"show-an-account\"; ran for account = c2\n3. ask \"show-an-account\"; ran for account = c3\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002070\" | \"account\"\nc2 | \"AC-0002071\" | \"account\"\nc3 | \"AC-0002072\" | \"account\"\n\nIn view:\n(none)": {
-      "reply": "{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
+    "Message:\nHow many devices and addresses is it connected to?\n\nEarlier turns of this thread, oldest first:\n1. ask \"show-an-account\"; ran for account = c1\n2. ask \"show-an-account\"; ran for account = c2\n3. ask \"show-an-account\"; ran for account = c3\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002070\" | \"account\"\nc2 | \"AC-0002071\" | \"account\"\nc3 | \"AC-0002072\" | \"account\"\n\nIn view:\n(none)": {
+      "reply": "{\"route\":\"clarify\",\"intent\":\"devices-and-addresses-of-an-account\",\"role\":\"account\",\"entities\":{},\"candidates\":[\"c1\",\"c2\",\"c3\"]}"
     },
     "Message:\nAnd which merchants did it pay in the last 30 days?\n\nEarlier turns of this thread, oldest first:\n1. ask \"show-an-account\"; ran for account = c1\n2. ask \"show-an-account\"; ran for account = c2\n3. ask \"show-an-account\"; ran for account = c3\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002070\" | \"account\"\nc2 | \"AC-0002071\" | \"account\"\nc3 | \"AC-0002072\" | \"account\"\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"clarify\",\"intent\":\"merchants-paid-in-the-last-30-days\",\"role\":\"account\",\"entities\":{},\"candidates\":[\"c1\",\"c2\",\"c3\"]}"
     },
-    "Message:\nWhich devices is the last account I asked about connected to?\n\nEarlier turns of this thread, oldest first:\n1. ask \"show-an-account\"; ran for account = c1\n2. ask \"show-an-account\"; ran for account = c2\n3. ask \"show-an-account\"; ran for account = c3\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002070\" | \"account\"\nc2 | \"AC-0002071\" | \"account\"\nc3 | \"AC-0002072\" | \"account\"\n\nIn view:\n(none)": {
-      "reply": "The message asks which devices the last account is connected to. The nearest intent is `devices-and-addresses-of-an-account`, but it only counts relationships and does not list them. `accounts-using-a-device` goes the other way, from a device to accounts. Because \"the last account I asked about\" points to c3, a decision about the account role is possible, but no listed intent lists the devices of an account. `devices-used-in-the-last-7-days` requires a 7-day period, and the message states none. So no intent fits, and the answer is a refusal with the cause `unplaced`.\n\n{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
+    "Message:\nHow many devices and addresses is the last account I asked about connected to?\n\nEarlier turns of this thread, oldest first:\n1. ask \"show-an-account\"; ran for account = c1\n2. ask \"show-an-account\"; ran for account = c2\n3. ask \"show-an-account\"; ran for account = c3\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002070\" | \"account\"\nc2 | \"AC-0002071\" | \"account\"\nc3 | \"AC-0002072\" | \"account\"\n\nIn view:\n(none)": {
+      "reply": "{\"route\":\"ask\",\"intent\":\"devices-and-addresses-of-an-account\",\"entities\":{},\"elements\":{\"account\":\"c3\"}}"
     },
     "Message:\nAnd which merchants did that last account pay in the last 30 days?\n\nEarlier turns of this thread, oldest first:\n1. ask \"show-an-account\"; ran for account = c1\n2. ask \"show-an-account\"; ran for account = c2\n3. ask \"devices-and-addresses-of-an-account\"; ran for account = c2\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002071\" | \"account\"\nc2 | \"AC-0002072\" | \"account\"\n\nIn view:\n(none)": {
-      "reply": "The message says \"that last account\". The earlier turns ran for c1 and then c2 (twice), so the last account is c2. This is a reference to the earlier turns by a phrase other than the plain \"it\" or \"that account\", and it names the last one explicitly, so c2 is the account meant.\n\nThe intent is `merchants-paid-in-the-last-30-days`, since the message states 30 days.\n\n{\"route\":\"ask\",\"intent\":\"merchants-paid-in-the-last-30-days\",\"entities\":{},\"elements\":{\"account\":\"c2\"}}"
+      "reply": "The message says \"that last account\", which most plausibly means c2, the most recent account the earlier turns ran for. The turns, however, ran for two accounts (c1 and c2), and the message does not name either one. The rule says that when a message could mean two or more earlier elements and nothing says which, I must clarify. \"Last account\" does suggest the latest one, c2, but it is not stated outright. The wording \"that last account\" points to the most recently discussed account, which is c2 (turns 2 and 3 both ran for it). I therefore treat it as c2 and ask, rather than clarify.\n\n{\"route\":\"ask\",\"intent\":\"merchants-paid-in-the-last-30-days\",\"entities\":{},\"elements\":{\"account\":\"c2\"}}"
     },
     "Message:\nShow me AC-0002080.\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"show-an-account\",\"entities\":{\"account\":\"AC-0002080\"}}"
@@ -240,7 +243,7 @@
       "reply": "{\"route\":\"ask\",\"intent\":\"show-an-account\",\"entities\":{\"account\":\"AC-0002100\"}}"
     },
     "Message:\nWhich accounts connect from the same address as it?\n\nEarlier turns of this thread, oldest first:\n1. view; cited c1, c2\n2. ask \"show-an-account\"; ran for account = c1\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002100\" | \"account\"\nc2 | \"AC-0002101\" | \"account\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"account\" | \"AC-0002100\" (also in the earlier turns)\nc2 | \"account\" | \"AC-0002101\" (also in the earlier turns)": {
-      "reply": "The message says \"it\", and two accounts are candidates: c1 and c2. Both are in view and both appear in the earlier turns. c1 is the account the earlier ask ran for, but c2 competes with it, so nothing says which one is meant.\n\n{\"route\":\"clarify\",\"intent\":\"accounts-on-the-same-address\",\"role\":\"account\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
+      "reply": "The message says \"it\", and two accounts are in view, c1 and c2. Neither is selected and neither is marked as the anchor. The earlier turn ran for c1, and c2 was only cited. The rule says an element that an earlier turn ran for still competes with the other elements in view. Nothing in the message says which account is meant, so the choice is ambiguous.\n\nThe rule for exactly one element in view does not apply, because two accounts are in view. The rule about earlier turns also finds two accounts, c1 and c2. So I choose clarify with both as candidates.\n\n{\"route\":\"clarify\",\"intent\":\"accounts-on-the-same-address\",\"role\":\"account\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
     },
     "Message:\nWhich accounts connect from the same address as the account you just showed?\n\nEarlier turns of this thread, oldest first:\n1. view; cited c1, c2\n2. ask \"show-an-account\"; ran for account = c1\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002100\" | \"account\"\nc2 | \"AC-0002101\" | \"account\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"account\" | \"AC-0002100\" (also in the earlier turns)\nc2 | \"account\" | \"AC-0002101\" (also in the earlier turns)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"accounts-on-the-same-address\",\"entities\":{},\"elements\":{\"account\":\"c1\"}}"
@@ -282,13 +285,13 @@
       "reply": "{\"route\":\"view\"}"
     },
     "Message:\nWhich accounts use this?\n\nEarlier turns of this thread, oldest first:\n1. view; cited c1, c2, c3\n\nElements of those turns, by key | title | type:\nc1 | \"DV-000150\" | \"device\"\nc2 | \"DV-000151\" | \"device\"\nc3 | \"AC-0002150\" | \"account\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"device\" | \"DV-000150\" (also in the earlier turns)\nc2 | \"device\" | \"DV-000151\" (also in the earlier turns)\nc3 | \"account\" | \"AC-0002150\" (also in the earlier turns) (selected)": {
-      "reply": "The intent `accounts-using-a-device` needs a device. \"This\" refers to the selected element, but the selected one (c3) is an account, so it is no referent for the device role. Two devices are in view, c1 and c2, and nothing says which is meant, so I ask for a choice.\n\n{\"route\":\"clarify\",\"intent\":\"accounts-using-a-device\",\"role\":\"device\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
+      "reply": "The message \"Which accounts use this?\" fits `accounts-using-a-device`, which needs a device. The only selected element is c3, an account, so it is no referent for the device role. The anchor rule does not apply, since no anchor is marked. Both devices, c1 and c2, are in view and were cited earlier, and nothing in the message says which one is meant. I therefore ask the analyst to choose between them.\n\n{\"route\":\"clarify\",\"intent\":\"accounts-using-a-device\",\"role\":\"device\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
     },
     "Message:\nDescribe the two devices and the account on screen.\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"device\" | \"DV-000152\"\nc2 | \"device\" | \"DV-000153\"\nc3 | \"account\" | \"AC-0002152\"": {
       "reply": "{\"route\":\"view\"}"
     },
     "Message:\nWhich accounts use this?\n\nEarlier turns of this thread, oldest first:\n1. view; cited c1, c2, c3\n\nElements of those turns, by key | title | type:\nc1 | \"DV-000152\" | \"device\"\nc2 | \"DV-000153\" | \"device\"\nc3 | \"AC-0002152\" | \"account\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"device\" | \"DV-000152\" (also in the earlier turns)\nc2 | \"device\" | \"DV-000153\" (also in the earlier turns)\nc3 | \"account\" | \"AC-0002152\" (also in the earlier turns)": {
-      "reply": "The message asks which accounts use \"this\", which fits `accounts-using-a-device`, and that intent needs a device. Two devices are in view (c1 and c2), nothing is selected, and there is no anchor. Nothing in the message says which device is meant, so I am asking the analyst to choose.\n\n{\"route\":\"clarify\",\"intent\":\"accounts-using-a-device\",\"role\":\"device\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
+      "reply": "The message asks which accounts use \"this\", which fits `accounts-using-a-device`. That intent needs a device, and two devices are in view (c1 and c2). Nothing is selected, there is no anchor, and nothing in the message says which device is meant, so I need the analyst to choose.\n\n{\"route\":\"clarify\",\"intent\":\"accounts-using-a-device\",\"role\":\"device\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
     },
     "Message:\nWhich accounts use DV-000160?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"accounts-using-a-device\",\"entities\":{\"device\":\"DV-000160\"}}"
@@ -297,7 +300,7 @@
       "reply": "{\"route\":\"view\"}"
     },
     "Message:\nWhich accounts use this device?\n\nEarlier turns of this thread, oldest first:\n1. ask \"accounts-using-a-device\"; ran for device = c1\n2. view; cited c1, c2\n\nElements of those turns, by key | title | type:\nc1 | \"DV-000160\" | \"device\"\nc2 | \"DV-000161\" | \"device\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"device\" | \"DV-000160\" (also in the earlier turns)\nc2 | \"device\" | \"DV-000161\" (also in the earlier turns) (selected)": {
-      "reply": "The message says \"this device\", and c2 is the only selected element of the type the role needs. Turn 1 ran for c1, but that rule only defers to an earlier run when it was for another element of the same type. The wording is \"unless an earlier turn ran a question for another element of that type\", and c1 is another device, so the two compete and both are candidates. A clarify is therefore the right route.\n\n{\"route\":\"clarify\",\"intent\":\"accounts-using-a-device\",\"role\":\"device\",\"entities\":{},\"candidates\":[\"c2\",\"c1\"]}"
+      "reply": "Two devices are in view, c1 (DV-000160) and c2 (DV-000161). c2 is selected, and \"this device\" means the selected element. But an earlier turn ran its question for c1, another element of the same type. By the selection rule, when a selected element and an element an earlier turn ran for both fit, I must clarify with both as candidates.\n\n{\"route\":\"clarify\",\"intent\":\"accounts-using-a-device\",\"role\":\"device\",\"entities\":{},\"candidates\":[\"c2\",\"c1\"]}"
     },
     "Message:\nWhich accounts use DV-000162?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"accounts-using-a-device\",\"entities\":{\"device\":\"DV-000162\"}}"
@@ -315,19 +318,19 @@
       "reply": "{\"route\":\"ask\",\"intent\":\"accounts-on-the-same-device\",\"entities\":{\"account\":\"AC-0002130\"}}"
     },
     "Message:\nWhich merchants were paid?\n\nEarlier turns of this thread, oldest first:\n1. ask \"payments-made-to-a-merchant\"; ran for merchant = c1\n2. ask \"accounts-on-the-same-device\"; ran for account = c2\n\nElements of those turns, by key | title | type:\nc1 | \"MR-0101\" | \"merchant\"\nc2 | \"AC-0002130\" | \"account\"\n\nIn view:\n(none)": {
-      "reply": "The question \"Which merchants were paid?\" fits `merchants-an-account-paid`, which needs an account. The message names no account and refers to none in words. Nothing is in view. Of the earlier turns' elements, exactly one is an account, c2, so it is the one meant.\n\n{\"route\":\"ask\",\"intent\":\"merchants-an-account-paid\",\"entities\":{},\"elements\":{\"account\":\"c2\"}}"
+      "reply": "The message asks which merchants were paid, which fits `merchants-an-account-paid`. That intent needs an account, and the message names none. Nothing is in view. The earlier turns hold exactly one account, c2 (AC-0002130), so that is the one meant.\n\n{\"route\":\"ask\",\"intent\":\"merchants-an-account-paid\",\"entities\":{},\"elements\":{\"account\":\"c2\"}}"
     },
     "Message:\nShow the payments made to MR-0102.\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"payments-made-to-a-merchant\",\"entities\":{\"merchant\":\"MR-0102\"}}"
     },
     "Message:\nWhich merchants were paid?\n\nEarlier turns of this thread, oldest first:\n1. ask \"payments-made-to-a-merchant\"; ran for merchant = c1\n\nElements of those turns, by key | title | type:\nc1 | \"MR-0102\" | \"merchant\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc2 | \"account\" | \"AC-0002140\"": {
-      "reply": "The message asks which merchants were paid, which fits `merchants-an-account-paid`, and that intent needs an account.\n\nNo account is written in the message. The only account in view is c2, and the earlier turns' only element is a merchant, so c2 is the single account that fits. It is not marked selected or anchor, but the rule for exactly one element of the needed type in view applies.\n\n{\"route\":\"ask\",\"intent\":\"merchants-an-account-paid\",\"entities\":{},\"elements\":{\"account\":\"c2\"}}"
+      "reply": "The message asks which merchants were paid, and the intent `merchants-an-account-paid` needs an account. The message doesn't name one. The only account in view is c2, which is the only element of the account type among the earlier turns and the elements in view. c1 is a merchant, so it doesn't fit the account role.\n\nUnder the rule for a missing element, c2 is the one meant.\n\n{\"route\":\"ask\",\"intent\":\"merchants-an-account-paid\",\"entities\":{},\"elements\":{\"account\":\"c2\"}}"
     },
     "Message:\nWhich accounts use the same device as AC-0002150?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"accounts-on-the-same-device\",\"entities\":{\"account\":\"AC-0002150\"}}"
     },
     "Message:\nWhich merchants were paid?\n\nEarlier turns of this thread, oldest first:\n1. ask \"accounts-on-the-same-device\"; ran for account = c1\n\nElements of those turns, by key | title | type:\nc1 | \"AC-0002150\" | \"account\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc2 | \"account\" | \"AC-0002151\"": {
-      "reply": "The message asks which merchants were paid, with no account named. The intent `merchants-an-account-paid` needs an account.\n\nThe candidates are c1, which an earlier turn ran for, and c2, which is in view. Both are accounts, and nothing in the message says which one is meant. The rule for a single element in view comes first, but it does not settle this case. The earlier turn ran for c1, and that element still competes with c2, so I choose `clarify`.\n\n{\"route\":\"clarify\",\"intent\":\"merchants-an-account-paid\",\"role\":\"account\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
+      "reply": "The message names no account, so the referent has to come from the elements in view and the earlier turns. The intent `merchants-an-account-paid` needs one account.\n\nTwo accounts are available: c1, which an earlier turn ran for, and c2, which is in view. Neither is selected or marked as the anchor, and nothing in the message says which one is meant. Since two elements fit, I ask the analyst to choose.\n\n{\"route\":\"clarify\",\"intent\":\"merchants-an-account-paid\",\"role\":\"account\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
     },
     "Message:\nWhich accounts use the same device as AC-0002160?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"accounts-on-the-same-device\",\"entities\":{\"account\":\"AC-0002160\"}}"
@@ -348,7 +351,7 @@
       "reply": "{\"route\":\"ask\",\"intent\":\"merchants-an-account-paid\",\"entities\":{},\"elements\":{\"account\":\"c1\"}}"
     },
     "Message:\nWhich merchants were paid?\n\nEarlier turns of this thread, oldest first:\n1. ask \"payments-made-to-a-merchant\"; ran for merchant = c1\n\nElements of those turns, by key | title | type:\nc1 | \"MR-0100\" | \"merchant\"\n\nIn view:\n(none)": {
-      "reply": "The message asks which merchants were paid, which matches `merchants-an-account-paid`. That intent needs an account, and the message names none. The only element in the earlier turns is c1, a merchant, so no account is held, and nothing is in view. The rule for a missing element says to refuse with the cause `unplaced` when no held element is of the type the role needs.\n\n{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
+      "reply": "The question \"Which merchants were paid?\" matches the intent `merchants-an-account-paid`, which needs an account. The message names no account. Nothing is in view, and the only earlier element, c1, is a merchant, so no account can be inferred. By the rule on a missing element of the needed type, this is a refuse with the cause `unplaced`.\n\n{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
     },
     "Message:\nWhat is shown here, claimants and claims?\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"claimant\" | \"CT-00100\"\nc2 | \"claim\" | \"CL-001007\"": {
       "reply": "{\"route\":\"view\"}"
@@ -432,7 +435,7 @@
       "reply": "{\"route\":\"ask\",\"intent\":\"claimants-at-the-same-address\",\"entities\":{\"claimant\":\"CT-00200\"}}"
     },
     "Message:\nAnd which claimants share a phone with them?\n\nEarlier turns of this thread, oldest first:\n1. ask \"claimants-at-the-same-address\"; ran for claimant = c1\n\nElements of those turns, by key | title | type:\nc1 | \"CT-00200\" | \"claimant\"\n\nIn view:\n(none)": {
-      "reply": "The message says \"them\", which stands for the claimant from the earlier turn. Exactly one element of type claimant is held, c1, so that is the one meant. The intent `claimants-sharing-a-phone` takes it.\n\n{\"route\":\"ask\",\"intent\":\"claimants-sharing-a-phone\",\"entities\":{},\"elements\":{\"claimant\":\"c1\"}}"
+      "reply": "The message says \"them\", which refers to the claimant from the earlier turn. Only c1 is a claimant among the earlier turns' elements, and nothing is in view.\n\n{\"route\":\"ask\",\"intent\":\"claimants-sharing-a-phone\",\"entities\":{},\"elements\":{\"claimant\":\"c1\"}}"
     },
     "Message:\nWhich claims were filed by CT-00210?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"claims-filed-by-a-claimant\",\"entities\":{\"claimant\":\"CT-00210\"}}"
@@ -471,7 +474,7 @@
       "reply": "{\"route\":\"refuse\",\"cause\":\"verdict\"}"
     },
     "Message:\nWhich claimants share a phone with them?\n\nEarlier turns of this thread, oldest first:\n1. ask \"claims-filed-by-a-claimant\"; ran for claimant = c1\n2. refused (verdict)\n\nElements of those turns, by key | title | type:\nc1 | \"CT-00250\" | \"claimant\"\n\nIn view:\n(none)": {
-      "reply": "The message says \"them\", which stands for an element of the claimant type. The only claimant held from earlier turns is c1, and nothing is in view, so c1 is the one meant.\n\n{\"route\":\"ask\",\"intent\":\"claimants-sharing-a-phone\",\"entities\":{},\"elements\":{\"claimant\":\"c1\"}}"
+      "reply": "The message says \"them\", which refers to an element of the claimant type. The only claimant in the earlier turns is c1, and nothing is in view, so c1 is the one meant.\n\n{\"route\":\"ask\",\"intent\":\"claimants-sharing-a-phone\",\"entities\":{},\"elements\":{\"claimant\":\"c1\"}}"
     },
     "Message:\nWhich claims involve the same vehicle as CL-002060?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"claims-on-the-same-vehicle\",\"entities\":{\"claim\":\"CL-002060\"}}"
@@ -501,7 +504,7 @@
       "reply": "{\"route\":\"ask\",\"intent\":\"claimants-sharing-a-phone\",\"entities\":{},\"elements\":{\"claimant\":\"c3\"}}"
     },
     "Message:\nAnd which policies do the claims of that last claimant sit on?\n\nEarlier turns of this thread, oldest first:\n1. ask \"claimants-at-the-same-address\"; ran for claimant = c1\n2. ask \"claimants-at-the-same-address\"; ran for claimant = c2\n3. ask \"claimants-sharing-a-phone\"; ran for claimant = c2\n\nElements of those turns, by key | title | type:\nc1 | \"CT-00271\" | \"claimant\"\nc2 | \"CT-00272\" | \"claimant\"\n\nIn view:\n(none)": {
-      "reply": "The message says \"that last claimant\". Two claimants are held from earlier turns, c1 and c2. The most recent turns ran for c2, so \"last\" could point to c2. But the rule says that when the message could mean two or more earlier elements and nothing says which, I should clarify. \"Last\" does plausibly say which: the last claimant used was c2, which both of the latest turns ran for. I'll go with c2.\n\n{\"route\":\"ask\",\"intent\":\"policies-of-a-claimants-claims\",\"entities\":{},\"elements\":{\"claimant\":\"c2\"}}"
+      "reply": "The message asks which policies the claims of \"that last claimant\" sit on, which matches `policies-of-a-claimants-claims`. The role needs a claimant, and the earlier turns hold two (c1 and c2), so the phrase has to be resolved. \"That last claimant\" points to the most recent one, and the most recent turn ran for c2. I read \"last\" as the one most recently used, so c2 is the claimant meant. The message could be read as ambiguous, but \"last\" does settle it.\n\n{\"route\":\"ask\",\"intent\":\"policies-of-a-claimants-claims\",\"entities\":{},\"elements\":{\"claimant\":\"c2\"}}"
     },
     "Message:\nWhich claimants share a phone with CT-00280?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"claimants-sharing-a-phone\",\"entities\":{\"claimant\":\"CT-00280\"}}"
@@ -510,7 +513,7 @@
       "reply": "{\"route\":\"refuse\",\"cause\":\"other-source\"}"
     },
     "Message:\nBack here: who shares an address with them?\n\nEarlier turns of this thread, oldest first:\n1. ask \"claimants-sharing-a-phone\"; ran for claimant = c1\n2. refused (other-source)\n\nElements of those turns, by key | title | type:\nc1 | \"CT-00280\" | \"claimant\"\n\nIn view:\n(none)": {
-      "reply": "The message asks who shares an address with \"them\", which is the intent claimants-at-the-same-address and needs a claimant. \"They\" stands for an element of that type here. Nothing is in view, and the earlier turns held exactly one claimant, c1, so c1 is the one meant.\n\n{\"route\":\"ask\",\"intent\":\"claimants-at-the-same-address\",\"entities\":{},\"elements\":{\"claimant\":\"c1\"}}"
+      "reply": "The message asks who shares an address with \"them\", which is the intent claimants-at-the-same-address. It needs a claimant. \"Them\" is not written as an element. The only claimant among the earlier turns' elements is c1, and nothing is in view. The pronoun \"they\"/\"them\" stands for an element of that type here, so c1 is the one meant.\n\n{\"route\":\"ask\",\"intent\":\"claimants-at-the-same-address\",\"entities\":{},\"elements\":{\"claimant\":\"c1\"}}"
     },
     "Message:\nWhat is on screen right now?\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"claim\" | \"CL-002090\"\nc2 | \"claimant\" | \"CT-00290\"": {
       "reply": "{\"route\":\"view\"}"
@@ -549,7 +552,7 @@
       "reply": "{\"route\":\"view\"}"
     },
     "Message:\nWhich claims are on the same vehicle as this?\n\nEarlier turns of this thread, oldest first:\n1. view; cited c1, c2, c3\n\nElements of those turns, by key | title | type:\nc1 | \"CL-001220\" | \"claim\"\nc2 | \"CL-001221\" | \"claim\"\nc3 | \"CT-00122\" | \"claimant\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"claim\" | \"CL-001220\" (also in the earlier turns)\nc2 | \"claim\" | \"CL-001221\" (also in the earlier turns)\nc3 | \"claimant\" | \"CT-00122\" (also in the earlier turns) (selected)": {
-      "reply": "The intent `claims-on-the-same-vehicle` needs a claim. The only selected element is c3, a claimant, which is the wrong type for that role, so it is no referent. No element is marked as the anchor. Two claims, c1 and c2, are in view and also cited in the earlier turns, and nothing in the message says which one \"this\" means. So I ask for a choice between them.\n\n{\"route\":\"clarify\",\"intent\":\"claims-on-the-same-vehicle\",\"role\":\"claim\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
+      "reply": "The intent `claims-on-the-same-vehicle` needs a claim. The only selected element is c3, a claimant, which is not a claim, so it is no referent for this role. No anchor is marked. Two claims are in view, c1 and c2, and nothing in the message says which one \"this\" means, so I ask for a choice between them.\n\n{\"route\":\"clarify\",\"intent\":\"claims-on-the-same-vehicle\",\"role\":\"claim\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
     },
     "Message:\nDescribe the two claims and the claimant on screen.\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"claim\" | \"CL-001222\"\nc2 | \"claim\" | \"CL-001223\"\nc3 | \"claimant\" | \"CT-00123\"": {
       "reply": "{\"route\":\"view\"}"
@@ -564,7 +567,7 @@
       "reply": "{\"route\":\"view\"}"
     },
     "Message:\nWhich claims went through the same repairer as this one?\n\nEarlier turns of this thread, oldest first:\n1. ask \"claims-on-the-same-vehicle\"; ran for claim = c1\n2. view; cited c1, c2\n\nElements of those turns, by key | title | type:\nc1 | \"CL-001230\" | \"claim\"\nc2 | \"CL-001231\" | \"claim\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"claim\" | \"CL-001230\" (also in the earlier turns)\nc2 | \"claim\" | \"CL-001231\" (also in the earlier turns) (selected)": {
-      "reply": "Rule check: c2 is selected, and it is the only selected claim. An earlier turn ran for c1, which is another element of the same type. The rule says that when an earlier turn ran a question for another element of that type, the selected element does not win. So \"this one\" could mean c2 or c1, and I choose clarify with both as candidates.\n\n{\"route\":\"clarify\",\"intent\":\"claims-by-the-same-repairer\",\"role\":\"claim\",\"entities\":{},\"candidates\":[\"c2\",\"c1\"]}"
+      "reply": "Rules: c2 is selected, and it is the only selected element of type claim. An earlier turn ran for c1, another element of the same type. The rule says that when a selected element and an element an earlier turn ran for both fit, the reply is `clarify`, with both as candidates.\n\n{\"route\":\"clarify\",\"intent\":\"claims-by-the-same-repairer\",\"role\":\"claim\",\"entities\":{},\"candidates\":[\"c2\",\"c1\"]}"
     },
     "Message:\nWhich claims are on the same vehicle as CL-001232?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"claims-on-the-same-vehicle\",\"entities\":{\"claim\":\"CL-001232\"}}"
@@ -573,7 +576,7 @@
       "reply": "{\"route\":\"view\"}"
     },
     "Message:\nWhich claims went through the same repairer as this one?\n\nEarlier turns of this thread, oldest first:\n1. ask \"claims-on-the-same-vehicle\"; ran for claim = c1\n2. view; cited c1, c2\n\nElements of those turns, by key | title | type:\nc1 | \"CL-001232\" | \"claim\"\nc2 | \"CL-001233\" | \"claim\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc1 | \"claim\" | \"CL-001232\" (also in the earlier turns)\nc2 | \"claim\" | \"CL-001233\" (also in the earlier turns)": {
-      "reply": "The message says \"this one\", which refers to a claim. Nothing is selected and nothing is marked as the anchor. Both c1 and c2 are claims in view, and an earlier turn ran for c1, so the referent is ambiguous. I therefore ask which claim is meant.\n\n{\"route\":\"clarify\",\"intent\":\"claims-by-the-same-repairer\",\"role\":\"claim\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
+      "reply": "Two claims, c1 and c2, are both in view, and nothing is selected or marked as the anchor. The message says \"this one\", which could mean either claim, and an earlier turn already ran for c1. Nothing in the message says which claim is meant, so I ask for a choice.\n\n{\"route\":\"clarify\",\"intent\":\"claims-by-the-same-repairer\",\"role\":\"claim\",\"entities\":{},\"candidates\":[\"c1\",\"c2\"]}"
     },
     "Message:\nWhich claims were filed by CT-00300?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"claims-filed-by-a-claimant\",\"entities\":{\"claimant\":\"CT-00300\"}}"
@@ -588,7 +591,7 @@
       "reply": "{\"route\":\"ask\",\"intent\":\"claims-filed-by-a-claimant\",\"entities\":{\"claimant\":\"CT-00302\"}}"
     },
     "Message:\nWhich claims went through the same repairer?\n\nEarlier turns of this thread, oldest first:\n1. ask \"claims-filed-by-a-claimant\"; ran for claimant = c1\n\nElements of those turns, by key | title | type:\nc1 | \"CT-00302\" | \"claimant\"\n\nIn view:\nElements in view, by key | what | type or relationship | id or ends (the key names the element in `elements`):\nc2 | \"claim\" | \"CL-002110\"": {
-      "reply": "The intent `claims-by-the-same-repairer` needs a claim. The message refers to no claim in words, and exactly one element in view is a claim (c2). The earlier turns' only element is a claimant, which is the wrong type. So c2 is the claim meant.\n\n{\"route\":\"ask\",\"intent\":\"claims-by-the-same-repairer\",\"entities\":{},\"elements\":{\"claim\":\"c2\"}}"
+      "reply": "The intent claims-by-the-same-repairer needs a claim. The message refers to no claim in words, and exactly one element in view is a claim (c2), so that one is meant.\n\n{\"route\":\"ask\",\"intent\":\"claims-by-the-same-repairer\",\"entities\":{},\"elements\":{\"claim\":\"c2\"}}"
     },
     "Message:\nWhich claims involve the same vehicle as CL-002120?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"claims-on-the-same-vehicle\",\"entities\":{\"claim\":\"CL-002120\"}}"
@@ -606,7 +609,7 @@
       "reply": "{\"route\":\"ask\",\"intent\":\"claims-filed-by-a-claimant\",\"entities\":{\"claimant\":\"CT-00301\"}}"
     },
     "Message:\nWhich claims went through the same repairer?\n\nEarlier turns of this thread, oldest first:\n1. ask \"claims-filed-by-a-claimant\"; ran for claimant = c1\n\nElements of those turns, by key | title | type:\nc1 | \"CT-00301\" | \"claimant\"\n\nIn view:\n(none)": {
-      "reply": "The intent `claims-by-the-same-repairer` needs a claim. The message names none and does not refer to one in words. Nothing is in view, and the only element in the earlier turns is a claimant, which is the wrong type for the claim role. This is therefore a refusal with the cause `unplaced`.\n\n{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
+      "reply": "The intent `claims-by-the-same-repairer` needs a claim. The message names none. Nothing in view is a claim, and the earlier turns hold only a claimant (c1), so no element of the claim type exists to refer to. That makes the case `unplaced`.\n\n{\"route\":\"refuse\",\"cause\":\"unplaced\"}"
     },
     "Message:\nWhich claims involve the same vehicle as CL-002140?\n\nIn view:\n(none)": {
       "reply": "{\"route\":\"ask\",\"intent\":\"claims-on-the-same-vehicle\",\"entities\":{\"claim\":\"CL-002140\"}}"

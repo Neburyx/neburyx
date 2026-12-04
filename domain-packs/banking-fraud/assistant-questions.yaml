@@ -150,9 +150,6 @@ messages:
   - id: list-the-devices-of-an-account
     wording: "Which devices is AC-0002000 connected to?"
     expect: { route: refuse, cause: unplaced }
-  - id: list-the-devices-and-addresses-of-an-account
-    wording: "Which devices and addresses is AC-0002000 connected to?"
-    expect: { route: refuse, cause: unplaced }
 
 threads:
   - id: device-then-merchants

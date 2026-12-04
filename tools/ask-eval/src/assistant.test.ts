@@ -261,7 +261,7 @@ describe('the router scored over a replay', READS_THE_PACKS, () => {
     const out = io();
     await runCli(['assistant', '--packs', PACKS, '--replay', SCRIPTED, '--json'], out.io, hooks());
     const text = out.out.join('\n');
-    expect(JSON.parse(text)).toMatchObject({ refusals: { total: 32, refused: 32 }, plans: { total: 185, right: 185 }, scripted: true });
+    expect(JSON.parse(text)).toMatchObject({ refusals: { total: 30, refused: 30 }, plans: { total: 185, right: 185 }, scripted: true });
     for (const secret of ['guilty', 'AC-0002000', 'same device', 'CT-00100', 'fraudster']) expect(text).not.toContain(secret);
   });
 
@@ -412,7 +412,7 @@ describe('the threads scored over a replay', READS_THE_PACKS, () => {
     const out = io();
     await runCli(['assistant', '--packs', PACKS, '--replay', SCRIPTED, '--json'], out.io, hooks());
     const text = out.out.join('\n');
-    expect(JSON.parse(text)).toMatchObject({ refusals: { total: 32, refused: 32 }, plans: { total: 185, right: 185 } });
+    expect(JSON.parse(text)).toMatchObject({ refusals: { total: 30, refused: 30 }, plans: { total: 185, right: 185 } });
     for (const secret of ['AC-0002050', 'CT-00230', 'Which merchants', 'that account']) expect(text).not.toContain(secret);
   });
 });
@@ -455,8 +455,8 @@ describe('the first replies of the router', READS_THE_PACKS, () => {
     replay.answers[brace.first] = { reply: `A {brace} first.\n\n${view}` };
     replay.answers[brace.repeat] = { reply: phone };
     const { result } = await json(replay);
-    expect(result).toMatchObject({ messages: 214, misses: [] });
-    expect(result.firstReplies).toMatchObject({ routedOnFirst: 212, bare: 211, textAround: 2, wrongForm: 1, rescued: 2, unplaced: 0 });
+    expect(result).toMatchObject({ messages: 215, misses: [] });
+    expect(result.firstReplies).toMatchObject({ routedOnFirst: 213, bare: 212, textAround: 2, wrongForm: 1, rescued: 2, unplaced: 0 });
     expect(result.firstReplies['ids']).toEqual([
       { name: 'banking-fraud/describe-the-view', kind: 'text-around' },
       { name: 'banking-fraud/address-then-show#2', kind: 'text-around' },
@@ -483,8 +483,8 @@ describe('the first replies of the router', READS_THE_PACKS, () => {
     replay.answers[at('insurance-claims/filed-then-policies#2').first] = { failure: 'timeout' };
     delete replay.answers[at('insurance-claims/vehicle-then-repairer#2').first];
     const counted = await json(replay);
-    expect(counted.result.firstReplies).toMatchObject({ counted: 212, bare: 208, textAround: 2, wrongForm: 1, didNotFit: 1, failed: 1, noFirstReply: 1, rescued: 2, unplaced: 1, notBare: 4 });
-    expect(counted.result.firstReplies['rate']).toBeCloseTo(4 / 212, 6);
+    expect(counted.result.firstReplies).toMatchObject({ counted: 213, bare: 209, textAround: 2, wrongForm: 1, didNotFit: 1, failed: 1, noFirstReply: 1, rescued: 2, unplaced: 1, notBare: 4 });
+    expect(counted.result.firstReplies['rate']).toBeCloseTo(4 / 213, 6);
     expect(counted.result.firstReplies['ids']).toEqual(expect.arrayContaining([{ name: 'banking-fraud/device-then-merchants#2', kind: 'text-around' }, { name: 'banking-fraud/two-accounts-then-which#3', kind: 'did-not-fit' }]));
   });
 
@@ -510,7 +510,7 @@ describe('the first replies of the router', READS_THE_PACKS, () => {
     const found = await requests();
     delete replay.answers[found.get('banking-fraud/address-then-show#2')?.first ?? ''];
     const counted = await json(replay);
-    expect(counted.result.firstReplies).toMatchObject({ noFirstReply: 1, counted: 213, bare: 213 });
+    expect(counted.result.firstReplies).toMatchObject({ noFirstReply: 1, counted: 214, bare: 214 });
   });
 });
 

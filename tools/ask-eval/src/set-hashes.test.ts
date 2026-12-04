@@ -18,7 +18,7 @@ const hooks = () => hooksWith(() => ({ failure: 'timeout' }));
 
 /** Taken from the hash functions as they were before the library's `setHash` took over, over these committed sets. */
 const ASK_HASH = '5eaa26d595330e2236691432d2fe071668dfb6526a09de38b5b231f554b2b90b';
-const ROUTER_HASH = '3996c82e304fcb2a188047796e2edf948f2e5d6e4c79373a3c93c7018ce6f78c';
+const ROUTER_HASH = 'c04d7e362b0028907b6bf48b512f34b0e7aeb3379d4070d0fba943b347ae3606';
 const EMPTY_HASH = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 const READS_THE_PACKS = { timeout: 30_000 };
 
