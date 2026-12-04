@@ -24,8 +24,8 @@ const check = (extra: { path: string; text: string }[] = [], inventory = INVENTO
 describe('the audit inventory', () => {
   it('is read as rows of an action, a path and the files that write it', () => {
     expect(readInventory(INVENTORY)).toEqual([
-      { action: 'graph.expand', result: 'any', path: 'queued', files: ['services/api/src/gate/templates/a.ts'] },
-      { action: 'export.create', result: 'success', path: 'privileged', files: ['services/api/src/exports/export-service.ts'] },
+      { action: 'graph.expand', result: 'any', path: 'queued', files: ['services/api/src/gate/templates/a.ts'], why: 'a read' },
+      { action: 'export.create', result: 'success', path: 'privileged', files: ['services/api/src/exports/export-service.ts'], why: 'privileged' },
     ]);
   });
 
@@ -169,6 +169,54 @@ describe('the call that records a privileged event', () => {
   });
 });
 
+describe('the rows of the extension', () => {
+  const DURABLE_PATH = 'ee/ask/src/notes/delivery.ts';
+  const QUEUED_PATH = 'ee/ask/src/notes/outcome.ts';
+  const rows = (path: string, kind: 'durable' | 'queued', why = 'a reason'): string => `${INVENTORY}\n| \`notes.read\` | any | ${kind} | \`${path}\` | ${why} |`;
+  const durableFile = (body: string) => ({ path: DURABLE_PATH, text: `const NOTES_READ_ACTION = 'notes.read';\n${body}` });
+  const queuedFile = (body: string) => ({ path: QUEUED_PATH, text: `const NOTES_READ_ACTION = 'notes.read';\n${body}` });
+  const run = (file: { path: string; text: string }, inventory: string) => checkAuditRouting([...base, file], inventory);
+
+  it('accepts a durable row written on the durable writer, awaited, and a queued row written on the queued handle with a reason', () => {
+    expect(run(durableFile('await writer.record(event);'), rows(DURABLE_PATH, 'durable'))).toEqual([]);
+    expect(run(durableFile('return storeThreadDelivery(durable, request, NOTES_READ_ACTION);'), rows(DURABLE_PATH, 'durable'))).toEqual([]);
+    expect(run(queuedFile('await request.audit.record(event).catch(() => undefined);'), rows(QUEUED_PATH, 'queued'))).toEqual([]);
+  });
+
+  it('reports a durable row whose writer uses the queued sink', () => {
+    expect(run(durableFile('await request.audit.record(event);'), rows(DURABLE_PATH, 'durable'))).toMatchObject([
+      { file: DURABLE_PATH, specifier: 'notes.read', reason: expect.stringContaining('durable writer') },
+      { file: DURABLE_PATH, specifier: 'request.audit', reason: expect.stringContaining('queued handle') },
+    ]);
+  });
+
+  it('reports a queued row whose file writes on the durable writer', () => {
+    expect(run(queuedFile('await writer.record(event);'), rows(QUEUED_PATH, 'queued'))).toMatchObject([
+      { file: QUEUED_PATH, specifier: 'notes.read', reason: expect.stringContaining('queued handle') },
+      { file: QUEUED_PATH, specifier: 'writer', reason: expect.stringContaining('writes on the durable writer') },
+    ]);
+  });
+
+  it('reports a queued row that has no reason', () => {
+    expect(run(queuedFile('await request.audit.record(event);'), rows(QUEUED_PATH, 'queued', ''))).toMatchObject([{ specifier: 'notes.read', reason: expect.stringContaining('states why') }]);
+  });
+
+  it('reports a write on the durable writer that is not awaited, and one followed by a catch that swallows it', () => {
+    expect(run(durableFile('writer.record(event);'), rows(DURABLE_PATH, 'durable'))).toMatchObject([{ specifier: 'writer', reason: expect.stringContaining('awaited') }]);
+    expect(run(durableFile('await writer.record(event).catch(() => undefined);'), rows(DURABLE_PATH, 'durable'))).toMatchObject([{ specifier: 'writer', reason: expect.stringContaining('swallows') }]);
+  });
+
+  it('reports a delivery helper that is not awaited, and one followed by a catch', () => {
+    expect(run(durableFile('storeThreadDelivery(durable, request, NOTES_READ_ACTION);'), rows(DURABLE_PATH, 'durable'))).toMatchObject([{ specifier: 'storeThreadDelivery', reason: expect.stringContaining('awaited or returned') }]);
+    expect(run(durableFile('await storeNotesRead(durable, request, scope).catch(() => undefined);'), rows(DURABLE_PATH, 'durable'))).toMatchObject([{ specifier: 'storeNotesRead', reason: expect.stringContaining('swallows') }]);
+  });
+
+  it('reports an event of the extension that has no row, and a row whose file is not the one that writes it', () => {
+    expect(run(durableFile('await writer.record(event);'), INVENTORY)).toMatchObject([{ file: DURABLE_PATH, specifier: 'notes.read', reason: expect.stringContaining('not in docs/audit-events.md') }]);
+    expect(run(durableFile('await writer.record(event);'), rows('ee/ask/src/notes/other.ts', 'durable'))).toMatchObject([{ file: AUDIT_INVENTORY_PATH, specifier: 'notes.read' }, { file: DURABLE_PATH, reason: expect.stringContaining('not among the writers') }]);
+  });
+});
+
 describe('the repository', () => {
   it('writes every audit event on the path the inventory says, builds sinks and queues only where it may, and calls no sink', () => {
     const files = loadTree(repoRoot, { include: AUDIT_ROUTING_SCAN_ROOTS });
@@ -182,7 +230,7 @@ describe('the documentation of the check', () => {
     const text = readFileSync(join(repoRoot, 'docs/architecture-checks.md'), 'utf8');
     const section = text.slice(text.indexOf('## Audit routing'));
     expect(section).toContain('tools/workspace-checks/src/architecture/audit-routing.ts');
-    for (const word of ['`services/`', '`createAuditSink`', '`createAuditStore`', '`mounted.sink`', '`readAudit`', '`docs/audit-events.md`', 'transaction']) expect(section).toContain(word);
+    for (const word of ['`services/`', '`createAuditSink`', '`createAuditStore`', '`mounted.sink`', '`readAudit`', '`docs/audit-events.md`', 'transaction', 'durable writer', 'swallows']) expect(section).toContain(word);
     expect(text).toContain('A sixth, [audit routing](#audit-routing)');
   });
 });

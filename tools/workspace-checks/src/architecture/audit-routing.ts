@@ -50,9 +50,11 @@ export interface InventoryRow {
   readonly result: string;
   readonly path: 'queued' | 'durable' | 'privileged';
   readonly files: readonly string[];
+  /** The reason the row gives for its path. */
+  readonly why: string;
 }
 
-const ROW = /^\|\s*`([^`]+)`\s*\|\s*([a-z]+)\s*\|\s*(queued|durable|privileged)\s*\|\s*([^|]*)\|/;
+const ROW = /^\|\s*`([^`]+)`\s*\|\s*([a-z]+)\s*\|\s*(queued|durable|privileged)\s*\|\s*([^|]*)\|([^\n]*)$/;
 
 /** The rows of the table in the inventory document: the action, the result, the path and the files that write it. */
 export function readInventory(text: string): readonly InventoryRow[] {
@@ -60,9 +62,9 @@ export function readInventory(text: string): readonly InventoryRow[] {
   for (const line of text.split('\n')) {
     const match = ROW.exec(line);
     if (match === null) continue;
-    const [, action, result, path, cell] = match;
+    const [, action, result, path, cell, reason] = match;
     if (action === undefined || result === undefined || (path !== 'queued' && path !== 'durable' && path !== 'privileged') || cell === undefined) continue;
-    rows.push({ action, result, path, files: [...cell.matchAll(/`([^`]+)`/g)].flatMap((file) => (file[1] === undefined ? [] : [file[1]])) });
+    rows.push({ action, result, path, files: [...cell.matchAll(/`([^`]+)`/g)].flatMap((file) => (file[1] === undefined ? [] : [file[1]])), why: (reason ?? '').replace(/\|\s*$/, '').trim() });
   }
   return rows;
 }
@@ -109,6 +111,97 @@ function recordCalls(text: string): readonly RecordCall[] {
 function writesInTransaction(product: readonly SourceFile[], path: string): boolean {
   const folder = path.slice(0, path.lastIndexOf('/') + 1);
   return product.some((file) => file.path.startsWith(folder) && !file.path.slice(folder.length).includes('/') && /\{\s*transaction\s*\}/.test(file.text));
+}
+
+const EXTENSION_PREFIX = 'ee/';
+/** The helpers of the extension that store a delivery event on the durable writer and reject when it cannot be stored. */
+const DELIVERY_HELPERS: readonly string[] = ['storeThreadDelivery', 'storeNotesRead', 'storeCopyAttempt'];
+const DURABLE_RECEIVER = /(?:writer|durable)\w*$/i;
+const QUEUED_RECEIVER = /(?:^|\.)(?:audit|sink)$/;
+/** What shows that a file writes through the durable writer: a call on it, a delivery helper, the closing-event writers of the question routes and the turn, the audited model call whose sink the extension points at the durable writer, or the refusal of a call whose event could not be stored. */
+const DURABLE_EVIDENCE = /\b(?:writer|durable)\w*\??\.record\(|\b(?:storeThreadDelivery|storeNotesRead|storeCopyAttempt|writeEvent|bookkeepEvent|withTurnAudit|startModelCall|AuditedModelCall|isAuditUnavailableError|durable)\b|\boptions\.model\(/;
+
+interface WriteCall {
+  readonly index: number;
+  readonly receiver: string;
+  readonly awaited: boolean;
+  readonly caught: boolean;
+}
+
+function callEnd(text: string, from: number): number {
+  let depth = 1;
+  let end = from;
+  while (end < text.length && depth > 0) {
+    const char = text[end];
+    if (char === '(') depth += 1;
+    else if (char === ')') depth -= 1;
+    end += 1;
+  }
+  return end;
+}
+
+/** The calls of `.record(` in a file of the extension: the receiver, whether the call is awaited or returned, and whether a `.catch` follows it. */
+function extensionRecordCalls(text: string): readonly WriteCall[] {
+  const calls: WriteCall[] = [];
+  for (const match of text.matchAll(/\.record\(/g)) {
+    const index = match.index ?? 0;
+    const before = text.slice(0, index).trimEnd().replace(/\?$/, '');
+    const receiver = /([A-Za-z_][\w?.]*)$/.exec(before)?.[1] ?? '';
+    const head = before.slice(0, before.length - receiver.length).trimEnd();
+    calls.push({ index, receiver, awaited: /\b(?:await|return)$/.test(head), caught: /^\s*\.catch\(/.test(text.slice(callEnd(text, index + match[0].length))) });
+  }
+  return calls;
+}
+
+/** The calls of a delivery helper (its own definition is not one). */
+function helperCalls(text: string): readonly (WriteCall & { readonly name: string })[] {
+  const calls: (WriteCall & { readonly name: string })[] = [];
+  for (const match of text.matchAll(new RegExp(String.raw`(?<!function\s)\b(${DELIVERY_HELPERS.join('|')})\(`, 'g'))) {
+    const index = match.index ?? 0;
+    const head = text.slice(0, index).trimEnd();
+    calls.push({ name: match[1] ?? '', index, receiver: '', awaited: /\b(?:await|return)$/.test(head) && !/\b(?:import|export)\b[^;]*$/.test(head), caught: /^\s*\.catch\(/.test(text.slice(callEnd(text, index + match[0].length))) });
+  }
+  return calls;
+}
+
+/** Holds the rows for events written under `ee/` to their path, file by file. A file that carries only durable rows queues nothing; one that carries only queued rows writes nothing on the durable writer; a durable row shows durable evidence in its file, and every write on the durable writer, or through a delivery helper, is awaited and not swallowed. A queued row has a reason. */
+function checkExtensionRows(inventory: readonly InventoryRow[], byPath: ReadonlyMap<string, SourceFile>, report: (file: string, line: number, specifier: string, reason: string) => void): void {
+  const rowsOfFile = new Map<string, InventoryRow[]>();
+  for (const row of inventory) {
+    for (const path of row.files) {
+      if (path.startsWith(EXTENSION_PREFIX)) rowsOfFile.set(path, [...(rowsOfFile.get(path) ?? []), row]);
+    }
+  }
+  for (const [path, rows] of rowsOfFile) {
+    const file = byPath.get(path);
+    if (file === undefined) continue;
+    const durable = rows.filter((row) => row.path === 'durable');
+    const queued = rows.filter((row) => row.path === 'queued');
+    const calls = extensionRecordCalls(file.text);
+    for (const row of queued) {
+      if (row.why === '') report(AUDIT_INVENTORY_PATH, 1, row.action, 'a queued row of the extension states why the event may be lost');
+    }
+    if (durable.length > 0) {
+      const row = durable[0];
+      if (row !== undefined && !DURABLE_EVIDENCE.test(file.text)) report(path, 1, row.action, 'the row says durable but the file does not write through the attached durable writer');
+      for (const call of calls.filter((entry) => DURABLE_RECEIVER.test(entry.receiver))) {
+        if (!call.awaited) report(path, lineOf(file.text, call.index), call.receiver, 'a write on the durable writer is awaited: a write that is not awaited releases the delivery before its event is stored');
+        if (call.caught) report(path, lineOf(file.text, call.index), call.receiver, 'a write on the durable writer is not followed by a `.catch` that swallows its rejection');
+      }
+      for (const call of helperCalls(file.text)) {
+        if (!call.awaited) report(path, lineOf(file.text, call.index), call.name, 'a delivery helper is awaited or returned: a call that is not awaited releases the delivery before its event is stored');
+        if (call.caught) report(path, lineOf(file.text, call.index), call.name, 'a delivery helper is not followed by a `.catch` that swallows its rejection');
+      }
+    }
+    if (queued.length > 0 && durable.length === 0) {
+      const row = queued[0];
+      if (row !== undefined && !calls.some((call) => QUEUED_RECEIVER.test(call.receiver)) && !/\bauditConfirmation\(/.test(file.text)) report(path, 1, row.action, 'the row says queued but the file does not write through the queued handle');
+      for (const call of calls.filter((entry) => DURABLE_RECEIVER.test(entry.receiver))) report(path, lineOf(file.text, call.index), call.receiver, 'the row says queued but the file writes on the durable writer');
+    }
+    if (durable.length > 0 && queued.length === 0) {
+      for (const call of calls.filter((entry) => QUEUED_RECEIVER.test(entry.receiver))) report(path, lineOf(file.text, call.index), call.receiver, 'the row says durable but the file writes through the queued handle');
+    }
+  }
 }
 
 export function checkAuditRouting(files: readonly SourceFile[], inventoryText: string): Violation[] {
@@ -167,5 +260,6 @@ export function checkAuditRouting(files: readonly SourceFile[], inventoryText: s
       } else if (row.result === 'refused' && !/\brefusalAudit\.record\(/.test(file?.text ?? '')) report(path, 1, row.action, 'a refusal is recorded through the queued member `refusalAudit`');
     }
   }
+  checkExtensionRows(inventory, byPath, report);
   return violations.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.specifier.localeCompare(b.specifier));
 }
