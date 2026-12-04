@@ -15,7 +15,6 @@ function rig(options: { readonly query?: (text: string) => Promise<unknown>; rea
   const released: boolean[] = [];
   let ended = 0;
   let errorListener: (() => void) | undefined;
-  let connectListener: ((client: { query(text: string): Promise<unknown>; end?(): unknown }) => void) | undefined;
   const pool: StorePool = {
     query: (text, values) => (calls.push({ via: 'pool', text, values }), options.query?.(text) ?? Promise.resolve()),
     connect: async () => {
@@ -28,13 +27,12 @@ function rig(options: { readonly query?: (text: string) => Promise<unknown>; rea
     end: () => (ended += 1, Promise.resolve()),
     on: (event: string, listener: unknown) => {
       if (event === 'error') errorListener = listener as () => void;
-      if (event === 'connect') connectListener = listener as typeof connectListener;
     },
   };
   const context: AuditSinkContext = { databaseUrl: 'postgres://app@db.example.test/neburyx', poolSize: 4, connectionTimeoutMs: 100, statementTimeoutMs: 200, queryTimeoutMs: 300, newId: () => 'id-1', onConnectionError: () => undefined, batchWaitMs: options.batch?.waitMs ?? 0, batchMaxRows: options.batch?.maxRows ?? 1 };
   const configs: unknown[] = [];
   const store = createAuditStore(context, { createPool: (config) => (configs.push(config), pool) });
-  return { store, calls, released, configs, ended: () => ended, errorListener: () => errorListener, connectListener: () => connectListener };
+  return { store, calls, released, configs, ended: () => ended, errorListener: () => errorListener, onConnect: () => (configs[0] as { onConnect: (client: { query(text: string): Promise<unknown> }) => Promise<void> }).onConnect };
 }
 
 const driverError = (code: string): Error => Object.assign(new Error('INSERT INTO audit_events failed for W-1'), { code });
@@ -188,14 +186,12 @@ describe('the audit store', () => {
     expect(inTransaction[1]).toContain('INSERT INTO audit_events');
   });
 
-  it('sets synchronous commit on every session the pool opens, after any option of the connection string, and closes a session that cannot be set', async () => {
-    const { connectListener } = rig();
+  it('sets synchronous commit on every session before the pool hands it out, and rejects a session that cannot be set', async () => {
+    const { onConnect } = rig();
     const sent: string[] = [];
-    connectListener()?.({ query: (text) => (sent.push(text), Promise.resolve()) });
+    await onConnect()({ query: (text) => (sent.push(text), Promise.resolve()) });
     expect(sent).toEqual(['SET synchronous_commit = on']);
-    let ended = false;
-    connectListener()?.({ query: () => Promise.reject(new Error('no')), end: () => void (ended = true) });
-    await vi.waitFor(() => expect(ended).toBe(true));
+    await expect(onConnect()({ query: () => Promise.reject(new Error('no')) })).rejects.toThrow('no');
   });
 
   it('refuses a detail that is not a known shape, and writes nothing', async () => {

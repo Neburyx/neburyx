@@ -54,11 +54,13 @@ describe('the event of the index read a data read makes for itself', () => {
     await app.close();
   });
 
-  it('refuses the read when the index read failed and the loss of its failed event is the only fault', async () => {
+  it('keeps the source error of an index read that failed for a reason other than a refused listing, when its failed event is lost too', async () => {
     const readAudit = { record: (event: AuditEvent) => (event.action === INDEX_ACTION ? Promise.reject(new Error('down')) : Promise.resolve()) };
     const { app } = await startSearchApp({ rows: [widget(1)], readAudit, ownSchema: true, respond: (call) => Promise.resolve(call.templateId === 'schema-indexes' ? { status: 'unavailable' as const, reason: 'unreachable' as const } : { status: 'rows' as const, rows: [] }) });
     const response = await app.inject({ method: 'GET', url: URL });
     expect(response.statusCode).not.toBe(200);
+    expect(response.body).toContain('SOURCE_UNAVAILABLE');
+    expect(response.body).not.toContain('AUDIT_UNAVAILABLE');
     await app.close();
   });
 

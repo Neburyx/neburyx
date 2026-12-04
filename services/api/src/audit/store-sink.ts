@@ -54,13 +54,6 @@ export interface StorePool {
   connect(): Promise<ProbeClient>;
   end(): Promise<void>;
   on(event: 'error', listener: () => void): unknown;
-  on(event: 'connect', listener: (client: SessionClient) => void): unknown;
-}
-
-/** A session the pool has just opened. */
-interface SessionClient {
-  query(text: string): Promise<unknown>;
-  end?(): unknown;
 }
 
 export interface StoreSinkDeps {
@@ -153,12 +146,12 @@ export function createAuditStore(context: AuditSinkContext, deps: StoreSinkDeps 
     query_timeout: context.queryTimeoutMs,
     // every connection of the pool waits for the log before it acknowledges a commit, whatever the login's default says
     options: '-c synchronous_commit=on',
+    // the setting is made on the session itself, after any option of the connection string, which would take precedence over the pool's own; the pool waits for it before it hands the session out, and closes a session that cannot be set, so no write is ever sent on one
+    onConnect: async (client) => {
+      await client.query('SET synchronous_commit = on');
+    },
   });
   pool.on('error', context.onConnectionError);
-  // the setting is made on the session itself, after any option of the connection string, which would take precedence over the pool's own; a session that cannot be set is closed, so its writes fail
-  pool.on('connect', (client) => {
-    void Promise.resolve(client.query('SET synchronous_commit = on')).catch(() => void client.end?.());
-  });
   const deadlineMs = context.queryTimeoutMs;
   const bound = Math.max(1, context.poolSize) * WAIT_QUEUE_FACTOR;
   const counted = { written: 0, refused: 0, saturated: 0, timedOut: 0, lateAcknowledged: 0, unknownCommit: 0, outstanding: 0, batches: 0 };
