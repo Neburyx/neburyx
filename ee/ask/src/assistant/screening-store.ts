@@ -4,6 +4,7 @@ import type { ScreeningRun } from './screen-list.js';
 /** How long a finished screening is kept: long enough to read it in the panel, short enough that it is not a record. */
 const SCREENING_TTL_MS = 60 * 60 * 1000;
 /** The most screenings held at once; the oldest goes first. */
+/** Runs held in all, by every user together (one user's runs can push out another's oldest). Each holds up to 100 elements and, for each element, up to the matchCap of matches, so the bound is on runs, not on memory in matches. */
 const SCREENING_MAX_HELD = 500;
 
 /** Who a screening is for and where: the actor who ran it, the investigation and source it ran in, and whether their mask was on. Nothing else about the person. */
