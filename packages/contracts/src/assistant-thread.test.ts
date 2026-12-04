@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SCREENING_LINE } from './screenings.js';
 import { ASK_FOLDER_LIMITS } from './ask-folder.js';
 import { ASK_SUMMARY_MAX_CITATIONS } from './ask.js';
 import { ASSISTANT_VIEW_KEYS_MAX, assistantTurnRequestSchema } from './assistant-turn.js';
@@ -176,5 +177,28 @@ describe('the list of chats', () => {
     expect(assistantThreadListQuerySchema.parse({ limit: '25', q: 'beta', cursor: 'abc' })).toEqual({ limit: 25, q: 'beta', cursor: 'abc' });
     for (const bad of [{ limit: '-1' }, { limit: '1.5' }, { limit: 'x' }, { cursor: '' }, { cursor: 'c'.repeat(2049) }, { q: 'a' }, { q: 'x'.repeat(201) }, { q: 'a\u0000b' }, { extra: '1' }]) expect(assistantThreadListQuerySchema.safeParse(bad).success).toBe(false);
     expect([CHAT_LIST_DEFAULT_LIMIT, CHAT_LIST_MAX_LIMIT, CHAT_LIST_SCAN_CAP, CHAT_LAST_QUESTION_MAX]).toEqual([25, 100, 1000, 200]);
+  });
+});
+
+describe('the screening a stored turn keeps', () => {
+  const written = (answer: unknown) => assistantThreadTurnWriteSchema.safeParse(turn({ route: 'view', question: 'Q?', maskOn: true, answer })).success;
+  const blocks = [{ kind: 'sentences', items: [{ form: 'frozen', text: 'One.', cites: [REF] }] }];
+  const id = '0192f000-0000-7000-8000-0000000000d1';
+
+  it('is the ID alone, and an older answer with none is read as before', () => {
+    expect(written({ blocks })).toBe(true);
+    expect(written({ blocks, screening: { screeningId: id } })).toBe(true);
+  });
+
+  it('refuses an ID that is not an ID, the line itself, and any value beside the ID', () => {
+    for (const bad of [{ screeningId: 'x' }, { screeningId: id, line: SCREENING_LINE }, { screeningId: id, matches: 1 }, { screeningId: id, names: ['A'] }, {}]) expect(written({ blocks, screening: bad }), JSON.stringify(bad)).toBe(false);
+  });
+
+  it('is told to the panel with the fixed line, and only with it', () => {
+    const read = { blocks: [{ kind: 'sentences', items: [{ item: { state: 'text', text: 'One.' }, cites: [REF] }] }] };
+    expect(readAnswerSchema.safeParse({ ...read, screening: { screeningId: id, line: SCREENING_LINE } }).success).toBe(true);
+    expect(readAnswerSchema.safeParse({ ...read, screening: { screeningId: id } }).success).toBe(false);
+    expect(readAnswerSchema.safeParse({ ...read, screening: { screeningId: id, line: 'x' } }).success).toBe(false);
+    expect(readAnswerSchema.safeParse(read).success).toBe(true);
   });
 });

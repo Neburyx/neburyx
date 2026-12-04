@@ -3,6 +3,7 @@ import { SUMMARY_DEFAULTS } from './ai.js';
 import { askAnswerSchema, askContinueRequestSchema } from './ask-question.js';
 import { edgeRefSchema, elementRefSchema } from './graph.js';
 import { summarySentenceSchema } from './summary.js';
+import { screeningNoteSchema } from './screenings.js';
 
 const text = z.string().min(1);
 
@@ -414,6 +415,8 @@ export const assistantTurnAnswerSchema = z.union([
     reads: z.array(assistantReadSchema).min(1).max(20),
     /** The limit that ended the reading of the turn, when it did. */
     stoppedAt: z.enum(ASSISTANT_LIMITS).optional(),
+    /** The line the server wrote when screening ran in this turn, with the ID of the screening: fixed text and an opaque ID, nothing the screening found. */
+    screening: screeningNoteSchema.optional(),
     /** For the `ask` route, when the answer rests on a read of one of the folder's questions: the same follow-ups as Ask's own answer to that read. */
     followUps: z.array(z.strictObject({ titles: z.array(text).min(1).max(20), choice: assistantChoiceSchema })).max(ASSISTANT_FOLLOW_UPS_MAX).optional(),
   }),
@@ -450,6 +453,8 @@ export const assistantTurnAnswerSchema = z.union([
     steps: z.number().int().min(1),
     reads: z.array(assistantReadSchema).min(1).max(20),
     stoppedAt: z.enum(ASSISTANT_LIMITS).optional(),
+    /** The line the server wrote when screening ran in this turn, with the ID of the screening: fixed text and an opaque ID, nothing the screening found. */
+    screening: screeningNoteSchema.optional(),
   }),
   /** A message over the limit of words: nothing was sent to a model and nothing was read. */
   z.strictObject({ status: z.literal('too-long'), words: z.number().int().positive(), limit: z.number().int().positive() }),

@@ -68,5 +68,15 @@ export const screeningResponseSchema = z.strictObject({
   coverage: screeningCoverageSchema,
 });
 
+/** The line the server writes in the Assistant when screening ran: fixed text, never a model's, and nothing of what the screening found. */
+export const SCREENING_LINE = 'Screening ran against the operator\'s lists. The results are in Screening.';
+
+/** What a turn carries of a screening that ran in it: the fixed line and the opaque ID the results are read by (`GET /v1/investigations/:id/screenings/:screeningId`). No match, count, list name or value. */
+export const screeningNoteSchema = z.strictObject({ screeningId: z.uuid(), line: z.literal(SCREENING_LINE) });
+
+/** What a stored turn keeps of it: the ID alone; the line is said again from the constant when the thread is read. */
+export const storedScreeningSchema = z.strictObject({ screeningId: z.uuid() });
+
+export type ScreeningNote = z.infer<typeof screeningNoteSchema>;
 export type ScreeningResponse = z.infer<typeof screeningResponseSchema>;
 export type ScreeningElement = z.infer<typeof screeningElementSchema>;

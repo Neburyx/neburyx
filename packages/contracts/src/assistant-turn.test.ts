@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SCREENING_LINE } from './screenings.js';
 import { sentencesOfBlocks, tablesOfBlocks, listsOfBlocks, ASSISTANT_LIST_ITEMS_MAX, ASSISTANT_LIST_LABEL_MAX, ASSISTANT_OVERVIEW_SENTENCES_MAX, ASSISTANT_CHOICE_INVALID_SENTENCE, ASSISTANT_CLARIFICATION_MAX_CANDIDATES, ASSISTANT_CONFIRMATION_INVALID_SENTENCE, ASSISTANT_LIMITS, ASSISTANT_LIMIT_SENTENCES, ASSISTANT_PLAN_MAX_CHARACTERS, ASSISTANT_REFUSAL_CAUSES, ASSISTANT_REFUSAL_SENTENCES, ASSISTANT_SUMMARY_INVALID_SENTENCE, ASSISTANT_VIEW_KEYS_MAX, assistantClarificationQuestion, assistantTurnAnswerSchema, assistantTurnRequestSchema } from './assistant-turn.js';
 
 const body = { sourceId: 'banking', investigationId: 'inv-1', message: 'Which accounts share a device?', viewElementKeys: ['n1', 'n2'] };
@@ -574,3 +575,27 @@ describe('the words of a table that a stored answer writes again', () => {
   });
 });
 
+
+describe('the line the server writes when screening ran in a turn', () => {
+  const read = { tool: 'a', kind: 'intent', read: true, rows: 1, quality: 'exact', partial: false };
+  const answer = { status: 'answered', route: 'view', blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-1 is listed.', cites: ['s1'] }] }], citations: [], coverage: { retrieval: 'x', summary: 'y' }, model: 'm', calls: 4, steps: 2, reads: [read, read] };
+  const note = { screeningId: '0192f000-0000-7000-8000-0000000000d1', line: SCREENING_LINE };
+  const accepts = (value: unknown): boolean => assistantTurnAnswerSchema.safeParse(value).success;
+
+  it('is carried, with its ID, by an answer after tool steps and by a table after tool steps, and an answer without it parses as before', () => {
+    expect(accepts({ ...answer, screening: note })).toBe(true);
+    expect(accepts({ ...answer, route: 'ask', screening: note })).toBe(true);
+    expect(accepts(answer)).toBe(true);
+    expect(SCREENING_LINE).toBe('Screening ran against the operator\'s lists. The results are in Screening.');
+  });
+
+  it('refuses an ID that is not an ID, a line that is not the fixed one, and any member beside them', () => {
+    for (const bad of [{ ...note, screeningId: 'x' }, { ...note, screeningId: '' }, { ...note, line: 'Two names matched.' }, { ...note, line: `${SCREENING_LINE} 3 matched.` }, { screeningId: note.screeningId }, { line: SCREENING_LINE }, { ...note, matches: 3 }, { ...note, names: ['A'] }, { ...note, listId: 'list-one' }]) expect(accepts({ ...answer, screening: bad }), JSON.stringify(bad)).toBe(false);
+  });
+
+  it('is refused where it does not belong: on a refusal, a meaning and a failure', () => {
+    expect(accepts({ status: 'answered', route: 'refuse', cause: 'unplaced', sentence: ASSISTANT_REFUSAL_SENTENCES.unplaced, screening: note })).toBe(false);
+    expect(accepts({ status: 'not-answered', route: 'view', sentence: 'x', screening: note })).toBe(false);
+    expect(accepts({ status: 'unavailable', kind: 'timeout', readStarted: true, screening: note })).toBe(false);
+  });
+});

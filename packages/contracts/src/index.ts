@@ -20,8 +20,8 @@ export type { Preferences, PreferencesResponse, PreferencesWriteRequest } from '
 export { healthResponseSchema } from './health.js';
 export { watchlistSummarySchema, watchlistsResponseSchema } from './watchlists.js';
 export type { WatchlistInfo, WatchlistMatch, WatchlistScreenOutcome, WatchlistScreenRefusal, WatchlistScreenRequest, WatchlistScreenResult, WatchlistsCapability, WatchlistSummary, WatchlistsResponse } from './watchlists.js';
-export { SCREENING_ELEMENT_STATES, SCREENING_NOT_COMPARED_REASONS, SCREENING_SKIP_REASONS, screeningCoverageSchema, screeningElementSchema, screeningMatchSchema, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema } from './screenings.js';
-export type { ScreeningElement, ScreeningResponse } from './screenings.js';
+export { SCREENING_LINE, screeningNoteSchema, storedScreeningSchema, SCREENING_ELEMENT_STATES, SCREENING_NOT_COMPARED_REASONS, SCREENING_SKIP_REASONS, screeningCoverageSchema, screeningElementSchema, screeningMatchSchema, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema } from './screenings.js';
+export type { ScreeningElement, ScreeningNote, ScreeningResponse } from './screenings.js';
 export type { HealthResponse } from './health.js';
 export { auditCountsSchema, databaseCheckSchema, migrationsCheckSchema, readyResponseSchema, sourceReachabilitySchema } from './ready.js';
 export type { AuditCounts, ReadyChecks, ReadyResponse, SourceReachability } from './ready.js';
