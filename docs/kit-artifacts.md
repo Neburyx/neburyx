@@ -15,7 +15,7 @@ Three ways to fetch them were considered:
 | Checksummed tarballs in this repository | Chosen for now. |
 
 The project owner decided on 2026-12-02: tarballs now, the public npm registry once the libraries
-repository is public. The tarballs live in `vendor/neburyx-kit/`, next to `checksums.txt`, which
+repository is public. Nothing is published to a registry by this project: the vendored tarballs, each checked against its SHA-256, are the only way the product obtains the libraries. The tarballs live in `vendor/neburyx-kit/`, next to `checksums.txt`, which
 lists each file, its SHA-256, its package name and version and its licence.
 
 Eight tarballs are vendored: `contracts`, `llm-runtime`, `llm-providers`, `grounded-answers`,

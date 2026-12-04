@@ -40,7 +40,7 @@ The scripted source used to answer a batched read (`entity-load-many`) with the 
 
 ## The check offload
 
-The shared reply check on the largest view (300 elements, 30 sentences) measured a 95th percentile of 11.806 ms over 200 runs on a development machine. A check that measures over four times that, rounded up to 5 ms (50 ms), runs in a worker thread from then on. The measurement is per check, kept for the life of the process, and a check that measures under the threshold again runs in place again.
+The shared reply check on the largest view (300 elements, 30 sentences) measured a 95th percentile of 11.806 ms over 200 runs on a development machine. A check that measures over four times that, rounded up to 5 ms (50 ms), runs in a worker thread from then on. The runner is the `createCheckRunner` of the vendored `@neburyx-kit/grounded-answers` library, whose default threshold is that 50 ms (`DEFAULT_OFFLOAD_THRESHOLD_MS`); the product adds no runner of its own, and a worker that fails or times out gives a refused check, never a hang. The figures are measured in `tools/concurrency-suite`. The measurement is per check, kept for the life of the process, and a check that measures under the threshold again runs in place again.
 
 ## What this does not cover
 
