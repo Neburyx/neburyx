@@ -113,13 +113,22 @@ describe('an answer the checks did not accept whole', () => {
     expect(run?.end).toBe('no-tool-call');
   });
 
-  it('ends the turn with the error a check threw, as it was, and makes no further call', async () => {
-    const model = fakeModel().respondWithTools([view]).respondWithTools([CLEAN]).respond(() => {
-      throw new Error('a call after a failed check');
+  it('ends the turn with the error a check threw, as it was, and makes no further call, so the model never reads it', async () => {
+    let calls = 0;
+    const seen: string[] = [];
+    const model = fakeModel().respondWithTools([view]).respond((messages: readonly { readonly content: unknown }[]) => {
+      calls += 1;
+      seen.push(JSON.stringify(messages.map((message) => message.content)));
+      return new AIMessage({ content: '', tool_calls: [{ name: 'answer', args: { blocks: [ONE] }, id: 'answer-call' }] });
+    }).respond(() => {
+      calls += 1;
+      return new AIMessage('a call after a failed check');
     });
     const throwing: CheckRunner = { run: () => Promise.reject(new Error('the check failed')) };
     const r = await rig({ reply: VIEW, checks: throwing, agent: { model, maxCalls: 8 } });
-    await expect(answerOf(r.route.handler(r.request(VIEW_BODY)))).rejects.toThrow();
+    await expect(answerOf(r.route.handler(r.request(VIEW_BODY)))).rejects.toThrow('the check failed');
+    expect(calls).toBe(1);
+    expect(seen.join('')).not.toContain('the check failed');
   });
 });
 

@@ -40,7 +40,11 @@ describe('the chat model of the assistant package', () => {
     }
   });
 
-  it('holds no copy of the agent loop, no test entry of its own and no export of one: the library has them', () => {
+  it('holds no copy of the agent loop, no test entry of its own and no export of one, and no module of `ee/` holds a file of those names: the library has them', () => {
+    const eeFolder = join(sourceFolder, '..', '..');
+    const sourceOf = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? sourceOf(join(folder, entry.name)) : [entry.name]));
+    const named = readdirSync(eeFolder, { withFileTypes: true }).filter((entry) => entry.isDirectory() && existsSync(join(eeFolder, entry.name, 'src'))).flatMap((entry) => sourceOf(join(eeFolder, entry.name, 'src')).filter((file) => ['agent-run.ts', 'agent-run.test.ts'].includes(file)).map((file) => `${entry.name}/${file}`));
+    expect(named).toEqual([]);
     for (const gone of ['agent-run.ts', 'agent-run.test.ts', 'testing.ts']) expect(existsSync(join(sourceFolder, gone))).toBe(false);
     expect(Object.keys((JSON.parse(readFileSync(join(sourceFolder, '..', 'package.json'), 'utf8')) as { exports: Record<string, unknown> }).exports)).toEqual(['.']);
   });
