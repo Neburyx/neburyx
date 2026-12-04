@@ -6,7 +6,7 @@ const CONTEXT: PolicyContext = { operations: ['find_paths_between'], ceilings: {
 const TYPES = ['link-a', 'link-b'];
 
 function findPaths(): HostTool {
-  const starter = findPathsTool({ sourceId: 'src-1', relationshipTypes: TYPES, record: () => 'c1' });
+  const starter = findPathsTool({ sourceId: 'src-1', relationshipTypes: TYPES, limits: { maxHops: 4, maxPaths: 25 }, record: () => 'c1' });
   const dispatch = createHostDispatch({
     request: { principalId: 'p-1', principalRole: 'investigator', previewOn: true, traceId: 't-1', signal: new AbortController().signal } as never, // the dispatch is built to read the tool and never used to read
     scope: { sourceId: 'src-1', investigationId: 'inv-1', mask: true },
@@ -18,7 +18,7 @@ function findPaths(): HostTool {
   });
   const implementation = dispatch.readTool(starter.spec);
   if (implementation === undefined) throw new Error('the tool was not built');
-  return { implementation: starter.wrap(implementation), kind: 'read', operation: starter.operation, counts: starter.counts };
+  return { implementation: starter.wrap(implementation), kind: 'read', operation: starter.operation, counts: starter.counts, clamps: starter.clamps, describe: starter.describe };
 }
 
 describe('the policy check on find_paths', () => {

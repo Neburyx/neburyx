@@ -1,8 +1,9 @@
 import './tracing-guard-load.js';
-import { PATHS_MAX_HOPS_CEILING, PATHS_MAX_PATHS_CEILING, pathsOperationFor, type ToolImplementation } from '@neburyx-kit/agent-kit';
+import { PATHS_DEFAULT_MAX_HOPS, PATHS_DEFAULT_MAX_PATHS, pathsOperationFor, type ToolImplementation } from '@neburyx-kit/agent-kit';
 import type { ElementRef, ReadResult, ToolResult } from '@neburyx-kit/contracts';
 import { PATHS_HOPS_MAX, PATHS_RESULTS_MAX, type GraphEdge, type GraphNode, type PathsResponse } from '@neburyx/contracts';
 import type { GateOperation } from '@neburyx/ee-ai-runtime';
+import type { HostTool } from './host-dispatch.js';
 import { edgeElement, edgeKeyOf, entityKey, nodeElement } from './starter-get-elements.js';
 import { pathToolSpec } from './starter-specs.js';
 
@@ -78,26 +79,39 @@ export function findPathsOperation(relationshipTypes: readonly string[]): GateOp
   };
 }
 
+/** The limits of one source, as the host holds them: `max_hops`, and the lower of `path_results_cap` and `max_page` (already taken by the caller). Whatever they are, the search never exceeds the gate's own ceilings. */
+export interface PathLimits {
+  readonly maxHops: number;
+  readonly maxPaths: number;
+}
+
+const effective = (limits: PathLimits): PathLimits => ({ maxHops: Math.min(limits.maxHops, PATHS_HOPS_MAX), maxPaths: Math.min(limits.maxPaths, PATHS_RESULTS_MAX) });
+
 /**
- * The `find_paths` tool of one turn for one source: the library's spec built with the source's relationship types, and a check that runs before any read. The two ends must be of the bound source, and the hops and
- * paths may not exceed what the gate can search (the ceilings of the contracts): an argument above them is refused as invalid, with no read, until the host clamps it.
+ * The `find_paths` tool of one turn for one source: the library's spec built with the source's relationship types, the clamps to the source's limits (a request above them runs at the limit and the result says so;
+ * a request without bounds gets the library's defaults, clamped the same way), and a check that runs before any read. The two ends must be of the bound source, and a `continuation` is refused: the template is not paged.
  */
-export function findPathsTool(options: { readonly sourceId: string; readonly relationshipTypes: readonly string[]; readonly record: (coverage: Parameters<NonNullable<Parameters<typeof pathToolSpec>[0]>['recordCoverage']>[0]) => string }) {
+export function findPathsTool(options: { readonly sourceId: string; readonly relationshipTypes: readonly string[]; readonly limits: PathLimits; readonly record: (coverage: Parameters<NonNullable<Parameters<typeof pathToolSpec>[0]>['recordCoverage']>[0]) => string }) {
   const { sourceId, relationshipTypes } = options;
+  const limits = effective(options.limits);
+  const used = (args: Readonly<Record<string, unknown>>): readonly string[] => (Array.isArray(args.relationshipTypes) && args.relationshipTypes.length > 0 ? (args.relationshipTypes as string[]) : relationshipTypes);
   return {
     spec: pathToolSpec({ recordCoverage: options.record, relationshipTypes }),
     operation: 'find_paths_between',
+    clamps: [
+      { argument: 'maxHops', ceiling: 'hops', max: limits.maxHops },
+      { argument: 'maxPaths', ceiling: 'paths', max: limits.maxPaths },
+    ] as const,
     wrap: (inner: ToolImplementation): ToolImplementation => ({
       ...inner,
       run: (args, ...rest) => {
-        const ends = [args.from, args.to];
-        const inSource = ends.every((end) => isRecord(end) && end.sourceId === sourceId);
-        const hops = typeof args.maxHops === 'number' ? args.maxHops : 0;
-        const paths = typeof args.maxPaths === 'number' ? args.maxPaths : 0;
-        if (!inSource || hops > Math.min(PATHS_HOPS_MAX, PATHS_MAX_HOPS_CEILING) || paths > Math.min(PATHS_RESULTS_MAX, PATHS_MAX_PATHS_CEILING) || typeof args.continuation === 'string') return Promise.resolve(INVALID_ARGUMENTS);
-        return inner.run(args, ...rest);
+        const inSource = [args.from, args.to].every((end) => isRecord(end) && end.sourceId === sourceId);
+        if (!inSource || typeof args.continuation === 'string') return Promise.resolve(INVALID_ARGUMENTS);
+        const bounded = { ...args, maxHops: args.maxHops ?? Math.min(PATHS_DEFAULT_MAX_HOPS, limits.maxHops), maxPaths: args.maxPaths ?? Math.min(PATHS_DEFAULT_MAX_PATHS, limits.maxPaths) };
+        return inner.run(bounded, ...rest);
       },
     }),
-    counts: ((args) => ({ relationshipTypes: Array.isArray(args.relationshipTypes) ? args.relationshipTypes.length : relationshipTypes.length })) satisfies (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, number>>,
+    describe: ((args) => [`Relationship types searched: ${used(args).join(', ')}.`]) satisfies NonNullable<HostTool['describe']>,
+    counts: ((args) => ({ relationshipTypes: used(args).length })) satisfies NonNullable<HostTool['counts']>,
   };
 }

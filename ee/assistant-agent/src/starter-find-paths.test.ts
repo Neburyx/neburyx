@@ -27,6 +27,7 @@ function packOf(name: string): Pack {
   return { name, entity, rels: types, key };
 }
 
+const LIMITS = { maxHops: 4, maxPaths: 25 };
 const PACKS = ['banking-fraud', 'insurance-claims'].map(packOf);
 
 const ref = (pack: Pack, id: string, sourceId = SOURCE) => ({ sourceId, entityType: pack.entity, stableId: id });
@@ -63,9 +64,9 @@ const world = (pack: Pack, masked: readonly string[] = []): AskRun => {
   return answered(ids.map((id) => gNode(pack, id, masked.includes(id))), [gEdge(pack, 'l-1', 'a-1', 'm-1'), gEdge(pack, 'l-2', 'm-1', 'a-2')], [{ steps: [step(pack, 'a-1', 'm-1'), step(pack, 'm-1', 'a-2')] }]);
 };
 
-function rig(pack: Pack, run: NonNullable<Parameters<typeof hostRig>[0]>['run'] = () => world(pack), writer: 'ok' | 'rejects' | 'none' = 'ok', types: readonly string[] = pack.rels) {
-  const starter = findPathsTool({ sourceId: SOURCE, relationshipTypes: types, record: () => 'c1' });
-  const made = hostRig({ run }, { operations: [findPathsOperation(types)], bindings: { find_paths: { operation: 'find_paths_between' } } }, writer, starter);
+function rig(pack: Pack, run: NonNullable<Parameters<typeof hostRig>[0]>['run'] = () => world(pack), writer: 'ok' | 'rejects' | 'none' = 'ok', types: readonly string[] = pack.rels, limits = LIMITS, over: Parameters<typeof hostRig>[1] = {}) {
+  const starter = findPathsTool({ sourceId: SOURCE, relationshipTypes: types, limits, record: () => 'c1' });
+  const made = hostRig({ run }, { operations: [findPathsOperation(types)], bindings: { find_paths: { operation: 'find_paths_between' } }, ...over }, writer, starter);
   return { ...made, starter };
 }
 
@@ -74,9 +75,10 @@ interface Out {
   readonly code?: string;
   readonly output: { readonly paths?: readonly { readonly nodes: readonly { readonly stableId: string }[]; readonly edges: readonly Record<string, unknown>[] }[]; readonly nodes: readonly { readonly ref: { readonly stableId: string }; readonly values?: readonly unknown[] }[]; readonly edges: readonly Record<string, unknown>[] };
   readonly omitted?: readonly { readonly code: string; readonly count?: unknown }[];
+  readonly text?: string;
   readonly citations: readonly { readonly kind: string }[];
 }
-const result = async (dispatch: ReturnType<typeof rig>['dispatch'], args: Record<string, unknown>) => JSON.parse(await dispatch.dispatch(call(args), control())) as Out;
+const result = async (dispatch: ReturnType<typeof rig>['dispatch'], args: Record<string, unknown>) => JSON.parse((await dispatch.dispatch(call(args), control())).split('\n')[0] ?? '') as Out;
 const ENDS = (pack: Pack) => ({ from: ref(pack, 'a-1'), to: ref(pack, 'a-2') });
 
 describe.each(PACKS)('find_paths on the $name pack', (pack) => {
@@ -126,7 +128,7 @@ describe.each(PACKS)('find_paths on the $name pack', (pack) => {
     });
 
     it('(e) a source that maps no relationship type gets no tool', () => {
-      expect(() => findPathsTool({ sourceId: SOURCE, relationshipTypes: [], record: () => 'c1' })).toThrow(/invalid-relationship-types/u);
+      expect(() => findPathsTool({ sourceId: SOURCE, relationshipTypes: [], limits: LIMITS, record: () => 'c1' })).toThrow(/invalid-relationship-types/u);
     });
   });
 
@@ -157,8 +159,8 @@ describe.each(PACKS)('find_paths on the $name pack', (pack) => {
     expect(out.omitted).toContainEqual({ code: PATHS_NOT_SHOWN_CODE, count: { quality: 'exact', value: 1, scope: 'page' } });
   });
 
-  it('refuses the same entity twice, an end of another source and a bound above what the gate searches, with no read', async () => {
-    for (const args of [{ from: ref(pack, 'a-1'), to: ref(pack, 'a-1') }, { from: ref(pack, 'a-1'), to: ref(pack, 'a-2', 'src-other') }, { from: ref(pack, 'a-1', 'src-other'), to: ref(pack, 'a-2', 'src-other') }, { ...ENDS(pack), maxHops: 8 }, { ...ENDS(pack), maxPaths: 50 }]) {
+  it('refuses the same entity twice and an end of another source, with no read', async () => {
+    for (const args of [{ from: ref(pack, 'a-1'), to: ref(pack, 'a-1') }, { from: ref(pack, 'a-1'), to: ref(pack, 'a-2', 'src-other') }, { from: ref(pack, 'a-1', 'src-other'), to: ref(pack, 'a-2', 'src-other') }]) {
       const { dispatch, calls } = rig(pack);
       expect((await result(dispatch, args)).status).toBe('failed');
       expect(calls.runs).toHaveLength(0);
@@ -196,5 +198,69 @@ describe.each(PACKS)('find_paths on the $name pack', (pack) => {
     const implementation = hostRig({ run: () => world(pack) }, { operations: [findPathsOperation(pack.rels)], bindings: { find_paths: { operation: 'find_paths_between' } } }, 'ok', starter).dispatch.readTool(starter.spec);
     expect(implementation).toBeDefined();
     if (implementation !== undefined) expect(await toolContractFailures(implementation, pathContractCasesFor(pack.rels))).toEqual([]);
+  });
+});
+
+const textOf = (dispatch: ReturnType<typeof rig>['dispatch'], args: Record<string, unknown>) => dispatch.dispatch(call(args), control());
+const sentParams = (calls: ReturnType<typeof rig>['calls']) => (calls.runs[0] as { params: { maxHops: number; limit: number; relTypes: string[] } }).params;
+
+describe.each(PACKS)('find_paths limits on the $name pack', (pack) => {
+  it('clamps a request above the source\'s limits to them, says what was clamped from and to what, and reads once at the limit', async () => {
+    const { dispatch, calls } = rig(pack, undefined, 'ok', pack.rels, { maxHops: 4, maxPaths: 25 });
+    const text = await textOf(dispatch, { ...ENDS(pack), maxHops: 7, maxPaths: 40 });
+    expect(calls.runs).toHaveLength(1);
+    expect(sentParams(calls)).toMatchObject({ maxHops: 4, limit: 25 });
+    expect(text).toContain('Limit clamped: maxHops 7 to 4 (the hops ceiling); maxPaths 40 to 25 (the paths ceiling).');
+  });
+
+  it('does not clamp, and says nothing of clamping, a request at or below the limits', async () => {
+    const { dispatch, calls } = rig(pack);
+    const text = await textOf(dispatch, { ...ENDS(pack), maxHops: 3, maxPaths: 25 });
+    expect(sentParams(calls)).toMatchObject({ maxHops: 3, limit: 25 });
+    expect(text).not.toContain('clamped');
+  });
+
+  it.each([{ maxHops: 9 }, { maxPaths: 51 }, { maxHops: 2.5 }, { maxPaths: 0 }, { maxHops: '4' }])('refuses %j as invalid arguments before any read, never clamps it', async (bad) => {
+    const { dispatch, calls } = rig(pack);
+    expect(await result(dispatch, { ...ENDS(pack), ...bad })).toMatchObject({ status: 'failed', code: 'invalid-arguments' });
+    expect(calls.runs).toHaveLength(0);
+  });
+
+  it('clamps the library\'s defaults to limits that are lower than they are, so the library builds its request from the clamped figures', async () => {
+    const { dispatch, calls } = rig(pack, undefined, 'ok', pack.rels, { maxHops: 2, maxPaths: 3 });
+    expect((await result(dispatch, ENDS(pack))).status).toBe('ok');
+    expect(sentParams(calls)).toMatchObject({ maxHops: 2, limit: 3 });
+  });
+
+  it('never searches beyond the gate\'s own ceilings, whatever the source reports', async () => {
+    const { dispatch, calls } = rig(pack, undefined, 'ok', pack.rels, { maxHops: 99, maxPaths: 999 });
+    await result(dispatch, { ...ENDS(pack), maxHops: 8, maxPaths: 50 });
+    expect(sentParams(calls)).toMatchObject({ maxHops: 4, limit: 25 });
+  });
+
+  it('refuses a further call over the read ceiling with no gate call, charges the one read once, and answers it as the budget refusal with no path claim', async () => {
+    const { dispatch, calls } = rig(pack, undefined, 'ok', pack.rels, LIMITS, { ceilings: { steps: 4, reads: 1, pages: 5, concurrentReads: 1, references: 100, hops: 4 } });
+    expect((await result(dispatch, ENDS(pack))).status).toBe('ok');
+    const second = await result(dispatch, ENDS(pack));
+    expect(calls.runs).toHaveLength(1);
+    expect(second).toMatchObject({ status: 'refused', code: 'budget' });
+    expect(second.output).toBeUndefined();
+  });
+
+  it('answers a gate refusal for a lowered limit in the gate\'s words, not as a path claim', async () => {
+    const { dispatch } = rig(pack, () => ({ status: 'refused', refusal: { code: 'QUERY_BUDGET_EXCEEDED' } }) as unknown as AskRun);
+    const out = await result(dispatch, ENDS(pack));
+    expect(out.status).not.toBe('ok');
+    expect(out.output).toBeUndefined();
+    expect(JSON.stringify(out)).toMatch(/QUERY_BUDGET_EXCEEDED|budget/iu);
+  });
+
+  it('names the relationship types searched, the subset or all of them, and records how many in the step event', async () => {
+    const subset = rig(pack);
+    const named = await textOf(subset.dispatch, { ...ENDS(pack), relationshipTypes: [pack.rels[1] ?? ''] });
+    expect(named).toContain(`Relationship types searched: ${pack.rels[1]}.`);
+    expect(JSON.stringify(subset.events)).toContain('"relationshipTypes"');
+    const all = rig(pack);
+    expect(await textOf(all.dispatch, ENDS(pack))).toContain(`Relationship types searched: ${pack.rels.join(', ')}.`);
   });
 });
