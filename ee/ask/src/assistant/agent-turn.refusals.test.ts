@@ -33,8 +33,15 @@ describe('a call the loop refuses before dispatch, through the assistant route',
   it('a read asked for with the answer, on the last call, is over-ceiling on `calls`', async () => {
     const model = fakeModel().respondWithTools([{ name: 'view', args: {} }]).respondWithTools([{ name: 'view', args: {} }, ANSWER]);
     const r = await rig({ reply: VIEW, agent: { model, maxCalls: 3 } });
-    await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    expect(await answerOf(r.route.handler(r.request(VIEW_BODY)))).toMatchObject({ steps: 1 });
     expect(stepsOf(r.events).filter((step) => step?.outcome === 'over-ceiling')).toMatchObject([{ tool: 'view', kind: 'view', ceiling: 'calls' }]);
+  });
+
+  it('writes the step event of a read before the not-offered event of the unknown name that followed it in the response', async () => {
+    const model = fakeModel().respondWithTools([{ name: 'view', args: {} }, { name: 'ghost_tool', args: {} }]).respondWithTools([ANSWER]).respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 8 } });
+    await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    expect(stepsOf(r.events).map((step) => step?.outcome === 'not-offered' ? 'not-offered' : step?.tool)).toEqual(['view', 'not-offered']);
   });
 
   it('a refused call of the final tool writes no step event', async () => {
@@ -55,5 +62,7 @@ describe('a call the loop refuses before dispatch, through the assistant route',
     const r = await rig({ reply: VIEW, agent: { model, maxCalls: 8 }, sinkRejects: (event) => event.action === 'assistant.turn.step' });
     await expect(r.route.handler(r.request(VIEW_BODY))).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(afterRefusal).toBe(0);
+    expect(r.events.filter((event) => event.action === 'assistant.turn.closed').map((event) => event.result)).toEqual(['failed']);
+    expect(r.events.filter((event) => event.action === 'assistant.turn.step')).toEqual([]);
   });
 });

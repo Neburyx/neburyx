@@ -1,7 +1,7 @@
 import './tracing-guard-load.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { createReadDispatch, createToolSet, createTurnBudget, READS, type AgentControl, type Budget, type ReadToolSpec, type StarterOptions, type ToolImplementation, type ToolOffer, type ToolRequest } from '@neburyx-kit/agent-kit';
+import { createReadDispatch, createToolSet, createTurnBudget, READS, type AgentControl, type Budget, type ReadToolSpec, type StarterOptions, type ToolImplementation, type ToolOffer, type ToolRefusal, type ToolRequest } from '@neburyx-kit/agent-kit';
 import { parseToolResult, type Reader, type ToolResult } from '@neburyx-kit/contracts';
 import { ExtensionRefusal, assistantStepAuditDetailSchema, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import { createGateReader, gateClientOf, type GateOperation } from '@neburyx/ee-ai-runtime';
@@ -119,11 +119,8 @@ export interface LedgerOptions {
   readonly now?: () => number;
 }
 
-/** A call the library's loop refused before it asked the host: the reason, and the name only when it was an offered one. Structurally the library's own report; nothing of the call's text or arguments is in it. */
-export interface RefusedCall {
-  readonly reason: 'unknown-tool' | 'invalid-arguments' | 'reserved-for-answer' | 'tool-limit' | 'turn-stopped';
-  readonly name?: string;
-}
+/** A call the library's loop refused before it asked the host: the reason, and the name only when it was an offered one. Nothing of the call's text or arguments is in it. */
+export type RefusedCall = Pick<ToolRefusal, 'reason' | 'name'>;
 
 /** The ceiling a refusal of the library's tool-call limit names: a label of the host's own, never taken from the call. */
 const TOOL_LIMIT_CEILING = 'tool-calls';
@@ -236,11 +233,27 @@ export function createStepLedger(options: LedgerOptions) {
         return;
       }
       if (refusal.name === where.finalTool) return;
-      const kind = where.kindOf(refusal.name);
-      const id = dispatchIdOf(refusal.name);
-      if (refusal.reason === 'invalid-arguments') await write(refusedDetail(newId(), refusal.name, kind, id, 'invalid-arguments', { fields: ['arguments'] }));
-      else if (refusal.reason === 'turn-stopped') await write(refusedDetail(newId(), refusal.name, kind, id, 'refused'));
-      else await write(refusedDetail(newId(), refusal.name, kind, id, 'over-ceiling', { ceiling: refusal.reason === 'tool-limit' ? TOOL_LIMIT_CEILING : CALL_LIMIT_CEILING }));
+      const { name, reason } = refusal;
+      const kind = where.kindOf(name);
+      const id = dispatchIdOf(name);
+      switch (reason) {
+        case 'invalid-arguments':
+          await write(refusedDetail(newId(), name, kind, id, 'invalid-arguments', { fields: ['arguments'] }));
+          return;
+        case 'turn-stopped':
+          await write(refusedDetail(newId(), name, kind, id, 'refused'));
+          return;
+        case 'reserved-for-answer':
+          await write(refusedDetail(newId(), name, kind, id, 'over-ceiling', { ceiling: CALL_LIMIT_CEILING }));
+          return;
+        case 'tool-limit':
+          await write(refusedDetail(newId(), name, kind, id, 'over-ceiling', { ceiling: TOOL_LIMIT_CEILING }));
+          return;
+        default: {
+          const unhandled: never = reason;
+          throw new Error(`a refusal of the library has no step event: ${String(unhandled)}`);
+        }
+      }
     },
   };
 }
