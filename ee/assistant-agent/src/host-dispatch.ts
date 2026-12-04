@@ -41,8 +41,8 @@ export interface HostTool {
   readonly lists?: readonly { readonly listId: string; readonly sha256: string }[];
   /** Counts the step's event records beside the hashed arguments, by name (a count of the references, never a value). */
   readonly counts?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, number>>;
-  /** Plain sentences the host adds to each result of the tool, from the arguments the tool ran with (after the clamps): what a result alone does not say, such as the relationship types a path search followed. */
-  readonly describe?: (args: Readonly<Record<string, unknown>>) => readonly string[];
+  /** Plain sentences the host adds to each result of the tool, from the arguments the tool ran with (after the clamps) and the result it gave: what the result alone does not say, such as the relationship types a path search followed. */
+  readonly describe?: (args: Readonly<Record<string, unknown>>, result: ToolResult | undefined) => readonly string[];
   /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. */
   readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number };
 }
@@ -416,7 +416,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     const pagesReached = tool.kind === 'read' && step.reads >= ceilings.pages && result !== undefined && result.status !== 'refused' && result.status !== 'failed' && result.coverage?.notRetrieved.quality !== undefined && !(result.coverage.notRetrieved.quality === 'exact' && result.coverage.notRetrieved.value === 0);
     const notes = [
       ...(clamped.length === 0 ? [] : [`Limit clamped: ${clamped.join('; ')}.`]),
-      ...(tool.describe?.(args) ?? []),
+      ...(tool.describe?.(args, result) ?? []),
       ...unresolved,
       ...(pagesReached ? [`Ceiling reached: pages (${ceilings.pages}); what was not read is a lower bound, never everything.`] : []),
     ];

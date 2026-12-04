@@ -264,3 +264,70 @@ describe.each(PACKS)('find_paths limits on the $name pack', (pack) => {
     expect(await textOf(all.dispatch, ENDS(pack))).toContain(`Relationship types searched: ${pack.rels.join(', ')}.`);
   });
 });
+
+const heavyPaths = (): AskRun => ({ status: 'ok', result: { templateId: 'shortest-paths', result: { status: 'heavy', estimate: { quality: 'lowerBound', value: 1000, scope: 'matches' }, threshold: 1000, continueLimit: 100, warnings: [] } } } as unknown as AskRun);
+const empty = (pack: Pack, extra: Record<string, unknown> = {}): AskRun => answered([gNode(pack, 'a-1'), gNode(pack, 'a-2')], [], [], extra);
+
+describe.each(PACKS)('find_paths labels on the $name pack', (pack) => {
+  it('says none were found within the hops actually searched, after clamping, and never says there is no path', async () => {
+    const { dispatch, starter } = rig(pack, () => empty(pack), 'ok', pack.rels, { maxHops: 2, maxPaths: 25 });
+    const text = await textOf(dispatch, { ...ENDS(pack), maxHops: 4 });
+    expect(text).toContain('None found within 2 hops.');
+    expect(text.toLowerCase()).not.toContain('no path');
+    expect(starter.spec.description.toLowerCase()).not.toContain('no path');
+    expect(JSON.parse(text.split('\n')[0] ?? '').coverage.notRetrieved.quality).toBe('unknown');
+  });
+
+  it('says only the shortest paths were listed and that longer ones were not searched, with no number for them, and calls the tool one of shortest paths', async () => {
+    const { dispatch, starter } = rig(pack);
+    const text = await textOf(dispatch, ENDS(pack));
+    expect(text).toContain('Only paths of the shortest length were listed; longer paths were not searched (how many exist is unknown).');
+    expect(text).toContain('1 path listed, searched up to 4 hops.');
+    expect(JSON.parse(text.split('\n')[0] ?? '').coverage.notRetrieved.quality).toBe('unknown');
+    const description = (findPathsTool({ sourceId: SOURCE, relationshipTypes: pack.rels, limits: LIMITS, record: () => 'c1' }).wrap(starter.spec as never as Parameters<ReturnType<typeof findPathsTool>['wrap']>[0]) as { description: string }).description;
+    expect(description).toContain('shortest paths');
+    expect(description).not.toContain('simple paths');
+  });
+
+  it('keeps the first paths, says more exist with the lower bound the loop counted, never exact, and offers no continuation', async () => {
+    const { dispatch } = rig(pack, () => ({ ...world(pack), result: { templateId: 'shortest-paths', result: { ...(world(pack) as unknown as { result: { result: object } }).result.result, capReached: true } } }) as unknown as AskRun);
+    const text = await textOf(dispatch, ENDS(pack));
+    const out = JSON.parse(text.split('\n')[0] ?? '') as Out & { output: { continuation?: unknown } };
+    expect(out.status).toBe('partial');
+    expect(out.output.paths).toHaveLength(1);
+    expect(out.output).not.toHaveProperty('continuation');
+    expect(out.omitted).toContainEqual({ code: 'more-paths', count: { quality: 'lowerBound', value: 2, scope: 'page' } });
+    expect(text).toContain('at least 2 exist (a lower bound, never exact)');
+    expect(JSON.stringify(out.omitted)).not.toContain('"exact"');
+  });
+
+  it('says a timeout that kept paths is partial and keeps them, and one that kept none says it timed out and not that none were found', async () => {
+    const kept = rig(pack, () => ({ ...world(pack), result: { templateId: 'shortest-paths', result: { ...(world(pack) as unknown as { result: { result: object } }).result.result, partial: true, retained: 1, requested: 5 } } }) as unknown as AskRun);
+    const withPaths = await textOf(kept.dispatch, ENDS(pack));
+    expect(JSON.parse(withPaths.split('\n')[0] ?? '')).toMatchObject({ status: 'partial', omitted: [{ code: 'timeout' }] });
+    expect(withPaths).toContain('The search timed out: these are the paths found before it stopped.');
+    expect(JSON.parse(withPaths.split('\n')[0] ?? '').output.paths).toHaveLength(1);
+    const none = rig(pack, () => empty(pack, { partial: true, retained: 1, requested: 5 }));
+    const nothing = await textOf(none.dispatch, ENDS(pack));
+    expect(nothing).toContain('The search timed out before it finished; none were found so far, which does not say that none exist.');
+    expect(nothing).not.toContain('None found within');
+  });
+
+  it('holds the size and coverage with labels, every figure one the gate or the loop counted', async () => {
+    const { dispatch } = rig(pack);
+    const out = JSON.parse((await textOf(dispatch, ENDS(pack))).split('\n')[0] ?? '') as { coverage: { retrieved: { quality: string; value: number }; notRetrieved: { quality: string } }; output: { paths: unknown[]; edges: unknown[] } };
+    expect(out.coverage.retrieved).toMatchObject({ quality: 'exact', value: out.output.edges.length });
+    expect(out.coverage.notRetrieved.quality).toBe('unknown');
+    expect(out.output.paths).toHaveLength(1);
+  });
+
+  it('never shows a heavy outcome as an empty result or as none found', async () => {
+    const { dispatch } = rig(pack, heavyPaths);
+    const text = await textOf(dispatch, ENDS(pack));
+    const out = JSON.parse(text.split('\n')[0] ?? '') as Out;
+    expect(out.status).toBe('partial');
+    expect(out.omitted).toContainEqual({ code: 'heavy' });
+    expect(out.output.paths ?? []).toHaveLength(0);
+    expect(text.toLowerCase()).not.toContain('none found');
+  });
+});

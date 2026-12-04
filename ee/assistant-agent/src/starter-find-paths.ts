@@ -1,6 +1,6 @@
 import './tracing-guard-load.js';
 import { PATHS_DEFAULT_MAX_HOPS, PATHS_DEFAULT_MAX_PATHS, pathsOperationFor, type ToolImplementation } from '@neburyx-kit/agent-kit';
-import type { ElementRef, ReadResult, ToolResult } from '@neburyx-kit/contracts';
+import { type ElementRef, type ReadResult, type ToolResult } from '@neburyx-kit/contracts';
 import { PATHS_HOPS_MAX, PATHS_RESULTS_MAX, type GraphEdge, type GraphNode, type PathsResponse } from '@neburyx/contracts';
 import type { GateOperation } from '@neburyx/ee-ai-runtime';
 import type { HostTool } from './host-dispatch.js';
@@ -14,6 +14,9 @@ type EdgeRef = Extract<Element, { from: unknown }>['ref'];
 export const PATHS_NOT_SHOWN_CODE = 'paths-not-shown';
 const INVALID_ARGUMENTS: ToolResult = { status: 'failed', code: 'invalid-arguments' };
 const DEFAULT_PATHS = 10;
+/** The code of the omission when more shortest paths exist than the limit; its count is a lower bound the loop counted (the paths returned and one more). */
+export const MORE_PATHS_CODE = 'more-paths';
+const DESCRIPTION = 'Finds the shortest paths between two entities of one source, over the relationship types of the source, within a hop limit and a path limit. Only paths of the shortest length are searched; longer paths are not, and a result with none says only that none were found within the hops searched. The result says what was clamped and what was not searched.';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isPathsOk = (value: unknown): value is Extract<PathsResponse, { status: 'ok' }> => isRecord(value) && value.status === 'ok' && Array.isArray(value.paths);
@@ -70,13 +73,41 @@ export function findPathsOperation(relationshipTypes: readonly string[]): GateOp
         for (const edge of links) elements.set(edgeKeyOf(edge), edgeElement(edge));
         paths.push({ nodes: chain, edges: links.map((edge) => edgeElement(edge).ref as EdgeRef) });
       }
+      const notRead = [
+        ...(dropped > 0 ? [{ code: PATHS_NOT_SHOWN_CODE, count: { quality: 'exact' as const, value: dropped, scope: 'page' } }] : []),
+        ...(found.capReached ? [{ code: MORE_PATHS_CODE, count: { quality: 'lowerBound' as const, value: paths.length + 1, scope: 'page' } }] : []),
+      ];
       return {
         elements: [...elements.values()],
+        retrieved: { quality: 'exact', value: [...elements.values()].filter((element) => 'from' in element).length, scope: 'page' },
+        scope: 'page',
         data: { paths },
-        ...(dropped > 0 ? { notRead: [{ code: PATHS_NOT_SHOWN_CODE, count: { quality: 'exact' as const, value: dropped, scope: 'page' } }] } : {}),
+        ...(notRead.length > 0 ? { notRead } : {}),
       };
     },
   };
+}
+
+const omittedOf = (result: ToolResult): readonly { readonly code: string; readonly count?: { readonly quality: string; readonly value?: number } }[] => (result.status === 'partial' ? result.omitted : []);
+
+/** What a result says in words, from what the gate and the loop counted: the hops searched, the paths returned, a stop at the limit or the time, and never "no path": a bounded search that found none says none were found within the hops. */
+function sentencesOf(result: ToolResult | undefined, hops: number, limit: number): readonly string[] {
+  if (result === undefined || (result.status !== 'ok' && result.status !== 'partial')) return [];
+  const omitted = omittedOf(result);
+  if (omitted.some((entry) => entry.code === 'heavy')) return [];
+  const listed = Array.isArray(result.output.paths) ? result.output.paths.length : 0;
+  const timedOut = omitted.some((entry) => entry.code === 'timeout');
+  const more = omitted.find((entry) => entry.code === MORE_PATHS_CODE);
+  if (listed === 0) {
+    return timedOut
+      ? ['The search timed out before it finished; none were found so far, which does not say that none exist.']
+      : [`None found within ${hops} hops. Only paths of the shortest length are searched, so a longer connection is not ruled out.`];
+  }
+  return [
+    `${listed} path${listed === 1 ? '' : 's'} listed, searched up to ${hops} hops. Only paths of the shortest length were listed; longer paths were not searched (how many exist is unknown).`,
+    ...(timedOut ? ['The search timed out: these are the paths found before it stopped.'] : []),
+    ...(more === undefined ? [] : [`More shortest paths exist than the limit of ${limit}; at least ${more.count?.value ?? listed + 1} exist (a lower bound, never exact).`]),
+  ];
 }
 
 /** The limits of one source, as the host holds them: `max_hops`, and the lower of `path_results_cap` and `max_page` (already taken by the caller). Whatever they are, the search never exceeds the gate's own ceilings. */
@@ -104,14 +135,19 @@ export function findPathsTool(options: { readonly sourceId: string; readonly rel
     ] as const,
     wrap: (inner: ToolImplementation): ToolImplementation => ({
       ...inner,
-      run: (args, ...rest) => {
+      description: DESCRIPTION,
+      run: async (args, ...rest) => {
         const inSource = [args.from, args.to].every((end) => isRecord(end) && end.sourceId === sourceId);
-        if (!inSource || typeof args.continuation === 'string') return Promise.resolve(INVALID_ARGUMENTS);
+        if (!inSource || typeof args.continuation === 'string') return INVALID_ARGUMENTS;
         const bounded = { ...args, maxHops: args.maxHops ?? Math.min(PATHS_DEFAULT_MAX_HOPS, limits.maxHops), maxPaths: args.maxPaths ?? Math.min(PATHS_DEFAULT_MAX_PATHS, limits.maxPaths) };
         return inner.run(bounded, ...rest);
       },
     }),
-    describe: ((args) => [`Relationship types searched: ${used(args).join(', ')}.`]) satisfies NonNullable<HostTool['describe']>,
+    describe: ((args, result) => {
+      const hops = typeof args.maxHops === 'number' ? args.maxHops : Math.min(PATHS_DEFAULT_MAX_HOPS, limits.maxHops);
+      const paths = typeof args.maxPaths === 'number' ? args.maxPaths : Math.min(PATHS_DEFAULT_MAX_PATHS, limits.maxPaths);
+      return [`Relationship types searched: ${used(args).join(', ')}.`, ...sentencesOf(result, hops, paths)];
+    }) satisfies NonNullable<HostTool['describe']>,
     counts: ((args) => ({ relationshipTypes: used(args).length })) satisfies NonNullable<HostTool['counts']>,
   };
 }
