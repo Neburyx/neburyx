@@ -201,6 +201,18 @@ describe('the audit store', () => {
     expect(calls).toEqual([]);
   });
 
+  it('stores the detail of a read that cut values at the bound, alone and inside the detail of a file query, and refuses one with a value', async () => {
+    const { store, calls } = rig();
+    const cut = { values: 3, limit: 4096 };
+    await store.sink.record({ ...EVENT, detail: { cut } });
+    await store.sink.record({ ...EVENT, detail: { fileQuery: { intent: 'who-knows', queryHash: 'a'.repeat(64), cut } } });
+    const written = calls.filter((call) => call.text.includes('INSERT INTO audit_events')).map((call) => (call.values ?? []).flat());
+    expect(written.map((values) => values.includes(JSON.stringify({ cut })))).toEqual([true, false]);
+    expect(written.map((values) => values.includes(JSON.stringify({ fileQuery: { intent: 'who-knows', queryHash: 'a'.repeat(64), cut } })))).toEqual([false, true]);
+    await expect(store.sink.record({ ...EVENT, detail: { cut: { values: 3, limit: 4096, note: 'x' } } as never })).rejects.toMatchObject({ code: 'AUDIT_DETAIL_REFUSED' });
+    expect(calls.filter((call) => call.text.includes('INSERT INTO audit_events'))).toHaveLength(2);
+  });
+
   it('says only a fixed code when the driver fails, never the driver\'s text, the row or a value', async () => {
     const { store } = rig({ query: () => Promise.reject(driverError('08006')) });
     const failure = await store.sink.record(EVENT).catch((error: unknown) => error);

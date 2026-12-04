@@ -236,6 +236,10 @@ type ThreadClearAuditDetail = z.infer<typeof threadClearAuditDetailSchema>;
 /** Why a call to an AI route was refused, as the event `ai.route_refused` records it: the feature is switched off, or the routes are mounted while no AI provider is configured. */
 const AI_ROUTE_REFUSAL_REASONS = ['ai-off', 'no-provider'] as const;
 
+/** How many property values and titles a read returned cut or left out, and the byte limit that applied (the source's `max_value_bytes`); never a key, a value or a text. A read that cut nothing has none. */
+const valuesCutSchema = z.strictObject({ values: z.number().int().positive(), limit: z.number().int().positive() });
+type ValuesCut = z.infer<typeof valuesCutSchema>;
+
 /** The per-action fields of an audit event, one shape at a time: every shape holds counts and codes only. */
 export const auditDetailSchema = z.union([
   z.strictObject({ reason: z.enum(['cancelled', 'timeout', ...AI_ROUTE_REFUSAL_REASONS]) }),
@@ -264,7 +268,8 @@ export const auditDetailSchema = z.union([
   z.strictObject({ turn: assistantTurnAuditDetailSchema }),
   z.strictObject({ threadClear: threadClearAuditDetailSchema }),
   z.strictObject({ step: assistantStepAuditDetailSchema }),
-  z.strictObject({ fileQuery: z.strictObject({ intent: z.string().regex(ASK_INTENT_NAME).optional(), queryHash: z.string().regex(/^[0-9a-f]{64}$/).optional() }), reason: z.enum(['cancelled', 'timeout', 'file-query-masked']).optional() }),
+  z.strictObject({ fileQuery: z.strictObject({ intent: z.string().regex(ASK_INTENT_NAME).optional(), queryHash: z.string().regex(/^[0-9a-f]{64}$/).optional(), cut: valuesCutSchema.optional() }), reason: z.enum(['cancelled', 'timeout', 'file-query-masked']).optional() }),
+  z.strictObject({ cut: valuesCutSchema }),
 ]);
 
 export type AuditDetail =
@@ -286,7 +291,7 @@ export type AuditDetail =
     }
   | { readonly step?: never; readonly ai: AiAuditDetail; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** A run of a file query of the Ask folder: the intent's name and the SHA-256 of its query (each present only when the folder holds the intent) and, for a read that was cancelled, timed out or refused for the mask, the reason; never an entity value, a query text, a property name or a row. */
-  | { readonly step?: never; readonly fileQuery: { readonly intent?: string; readonly queryHash?: string }; readonly reason?: 'cancelled' | 'timeout' | 'file-query-masked'; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly target?: never; readonly type?: never; readonly askRun?: never }
+  | { readonly step?: never; readonly fileQuery: { readonly intent?: string; readonly queryHash?: string; readonly cut?: ValuesCut }; readonly reason?: 'cancelled' | 'timeout' | 'file-query-masked'; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly target?: never; readonly type?: never; readonly askRun?: never }
   /** What a question of Ask was: the intent, the outcome or cause, and hashes and counts only. */
   | { readonly step?: never; readonly askRun: AskRunAuditDetail; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never }
 
@@ -300,6 +305,8 @@ export type AuditDetail =
   | { readonly step?: never; readonly notes: NotesAuditDetail; readonly summary?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What a click of the case summary was: counts, hashes, the model and prompt used and the outcome. */
   | { readonly step?: never; readonly summary: CaseSummaryAuditDetail; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  /** A read of the gate that returned values cut or left out at the bound: how many, and the limit; counts only. */
+  | { readonly step?: never; readonly cut: ValuesCut; readonly summary?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
 
 export function parseAuditDetail(value: unknown): AuditDetail {
   return auditDetailSchema.parse(value);

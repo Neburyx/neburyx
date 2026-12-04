@@ -24,8 +24,8 @@ interface Progress {
   detail?: FileQueryAuditDetail;
   /** Set when the read timed out and the page holds the rows it had streamed: the event's result is then `partial`. */
   partial?: boolean;
-  /** The values and titles the bound step cut or left out, over the pages this read returned; absent when it cut none. */
-  valuesCut?: number;
+  /** The values and titles the bound step cut or left out, over the pages this read returned, and the limit that applied; absent when it cut none. */
+  valuesCut?: { values: number; readonly limit: number };
   /** The events of the index reads this read made for itself, started and not awaited: their rows commit while the data read runs, and the read is released only when they and its own event are stored. */
   deferred?: Promise<void>[];
 }
@@ -105,7 +105,7 @@ async function finishPage(deps: GateDeps, progress: Progress, request: GateReque
     const signed = mapped === undefined || withheld ? undefined : { ...mapped, ...(held === undefined ? {} : { [HELD_FIELD]: held }) };
     if (result.timedOut === true) progress.partial = true;
     const page = { items: bounded.items, hasMore: result.hasMore, ...(result.timedOut === true ? { partial: true as const } : {}), ...(signed === undefined ? {} : { nextCursor: deps.cursors.mint(binding, signed) }), ...(withheld ? { cursorWithheld: true as const } : {}), ...(held === undefined ? {} : { held }) };
-    if (bounded.cut > 0) progress.valuesCut = (progress.valuesCut ?? 0) + bounded.cut;
+    if (bound !== undefined && bounded.cut > 0) progress.valuesCut = { values: (progress.valuesCut?.values ?? 0) + bounded.cut, limit: bound };
     return page;
   });
 }
@@ -191,10 +191,15 @@ const stopReason = (failure: AppError | RequestCancelled | undefined): 'cancelle
 
 const refusedForMask = (failure: AppError | RequestCancelled | undefined): boolean => failure instanceof AppError && failure.code === 'INVALID_REQUEST' && Object.getOwnPropertyDescriptor(detailsOf(failure) ?? {}, 'reason')?.value === 'file-query-masked';
 
-/** The detail of the event: the reason of a read that was cancelled or timed out, and what the template added (a run of a file query: its intent, the hash of its query and, when the mask refused it, that reason). */
+/**
+ * The detail of the event: the reason of a read that was cancelled or timed out, what the template added (a run of a file query: its intent, the hash of its query and, when the mask refused it, that reason) and, for a
+ * read that returned its pages, how many values they hold cut and the limit; a read that failed returned nothing, so it claims no cut.
+ */
 function detailOf(progress: Progress, failure: AppError | RequestCancelled | undefined): { readonly detail?: AuditDetail } {
   const reason = stopReason(failure);
-  if (progress.detail === undefined) return reason === undefined ? {} : { detail: { reason } };
+  const cut = failure === undefined ? progress.valuesCut : undefined;
+  if (progress.detail === undefined) return cut !== undefined ? { detail: { cut: { values: cut.values, limit: cut.limit } } } : reason === undefined ? {} : { detail: { reason } };
+  if (cut !== undefined) return { detail: { fileQuery: { ...progress.detail.fileQuery, cut: { values: cut.values, limit: cut.limit } } } };
   const said = refusedForMask(failure) ? ('file-query-masked' as const) : reason;
   return { detail: { ...progress.detail, ...(said === undefined ? {} : { reason: said }) } };
 }

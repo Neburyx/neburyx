@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
-import type { AskFolder, AskIntent, AskRun, ExtensionRequest, GraphProperty, ProfileExtension } from '@neburyx/contracts';
+import { auditDetailSchema, type AskFolder, type AskIntent, type AskRun, type ExtensionRequest, type GraphProperty, type ProfileExtension } from '@neburyx/contracts';
 import { z } from 'zod';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -9,7 +9,7 @@ import type { ExecuteOutcome } from '../gate/executor.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
-import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
+import { auditing, mappingOf, sourceWith } from '../testing/gate-fixtures.js';
 import { LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -34,8 +34,8 @@ const answer = (): Promise<ExecuteOutcome> => Promise.resolve({ status: 'rows', 
 const signal = new AbortController().signal;
 const cut: GraphProperty = { key: 'note', value: 'ü'.repeat(BOUND / 2), dataClass: 'text', masked: false, truncated: { limit: BOUND } };
 
-function gateParts() {
-  return testSourceGate(mapping, { executor: new TestExecutor(answer), fileQueries: fileQueryDepsOf(() => folder) });
+function gateParts(seams?: ReturnType<typeof auditing>['seams']) {
+  return testSourceGate(mapping, { executor: new TestExecutor(answer), fileQueries: fileQueryDepsOf(() => folder), ...(seams === undefined ? {} : { seams }) });
 }
 
 /** What a file query answered with, read the way a host tool reads it: every node's and edge's properties and every title. */
@@ -63,6 +63,18 @@ describe('a file query read through the runner of Ask', () => {
     const services = { fileQueries: createFileQueryRunner({ gate: parts.gate }), mapping } as unknown as AskRunnerServices;
     const runner = createAskRunnerFactory(services)({ principal: LOCAL_PRINCIPAL, traceId: 'tr-bound', signal })({ sourceId: 'alpha', mask: false });
     expectBounded(await runner.run({ fileQuery: { intent: 'who-knows', values: { id: 'p-1' } } }));
+  });
+});
+
+describe('the audit event of a file query that cut values', () => {
+  // each of the two people: its name, its note and its title; the relationship: its memo
+  it('carries the count and the limit inside the detail of the file query: one detail, counts only', async () => {
+    const record = auditing();
+    const parts = gateParts(record.seams);
+    await parts.gate.fileQuery({ traceId: 'tr-bound', principal: LOCAL_PRINCIPAL, sourceId: 'alpha', intent: 'who-knows', values: { id: 'p-1' } });
+    expect(record.events.map((event) => event.detail)).toEqual([{ fileQuery: { intent: 'who-knows', queryHash: intent.query.sha256, cut: { values: 7, limit: BOUND } } }]);
+    expect(auditDetailSchema.safeParse(record.events[0]?.detail).success).toBe(true);
+    expect(JSON.stringify(record.events)).not.toContain('ü');
   });
 });
 

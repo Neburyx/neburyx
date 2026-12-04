@@ -82,7 +82,7 @@ describe('a text value at the edge of the bound', () => {
 
 describe('a value of another class over the bound', () => {
   it.each([
-    ['number', property('amount', '9'.repeat(BOUND), 'number')],
+    ['number', property('figure', '9'.repeat(BOUND), 'number')],
     ['dateTime', property('seenAt', `2026-03-01T12:00:00.123456789+01:00[${'Zone/'.repeat(4)}]`, 'dateTime')],
     ['date', property('day', '1'.repeat(BOUND + 1), 'date')],
     ['duration', property('took', `P${'1'.repeat(BOUND)}D`, 'duration')],
@@ -94,9 +94,9 @@ describe('a value of another class over the bound', () => {
   });
 
   it('measures a number read as text by its compact JSON, as any value that is not text', () => {
-    const atBound = property('amount', '9'.repeat(BOUND - 2), 'number');
+    const atBound = property('figure', '9'.repeat(BOUND - 2), 'number');
     expect(onlyProperty([atBound])).toBe(atBound);
-    expect(onlyProperty([property('amount', '9'.repeat(BOUND - 1), 'number')])).toEqual({ key: 'amount', dataClass: 'number', masked: false, truncated: { limit: BOUND } });
+    expect(onlyProperty([property('figure', '9'.repeat(BOUND - 1), 'number')])).toEqual({ key: 'figure', dataClass: 'number', masked: false, truncated: { limit: BOUND } });
   });
 
   it('measures a value that is not text by its compact JSON, so a list of exactly the bound is returned whole', () => {
@@ -125,8 +125,8 @@ describe('a masked value over the bound', () => {
     const name = Array.from({ length: 8 }, (_unused, index) => `Name${index}`).join(' ');
     const mask = maskValue(name, 'name');
     expect(bytes(mask)).toBeGreaterThan(BOUND);
-    const { node, cut } = boundOne([property('owner', mask, 'name', { masked: true, maskedBy: 'request' })]);
-    expect(node?.properties[0]).toEqual(property('owner', FULL_MASK, 'name', { masked: true, maskedBy: 'request' }));
+    const { node, cut } = boundOne([property('holder', mask, 'name', { masked: true, maskedBy: 'request' })]);
+    expect(node?.properties[0]).toEqual(property('holder', FULL_MASK, 'name', { masked: true, maskedBy: 'request' }));
     expect(cut).toBe(0);
   });
 
@@ -172,7 +172,7 @@ describe('an edge property over the bound', () => {
 
 describe('the bound step over a page', () => {
   it('returns every item, node, edge and hit with nothing over the bound as the same object, with no label', () => {
-    const node = nodeOf([property('note', 'a'.repeat(BOUND), 'text'), property('amount', '12', 'number')]);
+    const node = nodeOf([property('note', 'a'.repeat(BOUND), 'text'), property('figure', '12', 'number')]);
     const edge = edgeOf([property('memo', 'short', 'text')]);
     const result = resultOf({ nodes: [node], edges: [edge], unreferenced: [{ entityType: 'widget', title: 'widget', properties: [], reason: 'no-stable-id' }] });
     const other = { title: 'x'.repeat(BOUND * 4) };
@@ -185,7 +185,7 @@ describe('the bound step over a page', () => {
 
   it('counts each value and title it cut or left out, over every item of the page, and no masked value', () => {
     const over = 'o'.repeat(BOUND + 1);
-    const first = resultOf({ nodes: [nodeOf([property('note', over, 'text'), property('tags', [over], 'list'), property('owner', FULL_MASK.repeat(3), 'name', { masked: true, maskedBy: 'request' })], over)] });
+    const first = resultOf({ nodes: [nodeOf([property('note', over, 'text'), property('tags', [over], 'list'), property('holder', FULL_MASK.repeat(3), 'name', { masked: true, maskedBy: 'request' })], over)] });
     const second = resultOf({ edges: [edgeOf([property('memo', over, 'text')])], unreferenced: [{ entityType: 'widget', title: over, properties: [property('note', over, 'text')], reason: 'no-stable-id' }] });
     expect(boundItems([first, second], BOUND).cut).toBe(6);
   });

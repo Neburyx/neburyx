@@ -53,3 +53,23 @@ describe('a stream that fails', () => {
     await expect(sink.record(event('entity.load'))).rejects.toThrow('the audit line could not be written');
   });
 });
+
+describe('the detail of a read that cut values at the bound', () => {
+  it('is written as it is, alone or inside the detail of a file query', async () => {
+    const out = capture();
+    const sink = createStdoutSink({ write: out.write, clock: CLOCK });
+    const cut = { values: 3, limit: 4096 };
+    const queryHash = 'a'.repeat(64);
+    await sink.record(event('gate.read', { detail: { cut } }));
+    await sink.record(event('ask.file_query', { detail: { fileQuery: { intent: 'who-knows', queryHash, cut } } }));
+    expect(out.lines.map((line) => (JSON.parse(line) as { detail: unknown }).detail)).toEqual([{ cut }, { fileQuery: { intent: 'who-knows', queryHash, cut } }]);
+  });
+
+  it('is refused with a key the shape does not name, or a value in place of a count', async () => {
+    const out = capture();
+    const sink = createStdoutSink({ write: out.write, clock: CLOCK });
+    await expect(sink.record(event('a', { detail: { cut: { values: 3, limit: 4096, key: 'note' } } as never }))).rejects.toThrow('not one of the known shapes');
+    await expect(sink.record(event('a', { detail: { fileQuery: { cut: { values: 'CANARY', limit: 4096 } } } as never }))).rejects.toThrow('not one of the known shapes');
+    expect(out.lines).toEqual([]);
+  });
+});
