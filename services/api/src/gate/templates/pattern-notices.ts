@@ -1,4 +1,5 @@
 import type { Count, TemplateRunNotice } from '@neburyx/contracts';
+import { anyDropped } from '../normalize/drops.js';
 import type { NormalizedPattern } from '../normalize/pattern.js';
 import type { PatternRequest } from './pattern-request.js';
 
@@ -17,7 +18,7 @@ export function patternNoticesOf(item: Pick<NormalizedPattern, 'stopListed' | 's
   ];
 }
 
-/** How the count of a pattern run is labelled: exact only when nothing bounded or skipped in the read and the page was not cut; otherwise a lower bound, since the entities behind a bound or a skipped entity were not read. */
-export function patternCountQualityOf(item: Pick<NormalizedPattern, 'stopListed' | 'supernodes' | 'bounded'>, hasMore: boolean): Count['quality'] {
-  return hasMore || item.bounded || item.supernodes.length > 0 || item.stopListed ? 'lowerBound' : 'exact';
+/** How the count of a pattern run is labelled: exact only when nothing bounded, skipped or left out in the read and the page was not cut; otherwise a lower bound, since the entities behind a bound or a skipped entity were not read. */
+export function patternCountQualityOf(item: Pick<NormalizedPattern, 'stopListed' | 'supernodes' | 'bounded' | 'dropped'>, hasMore: boolean): Count['quality'] {
+  return hasMore || item.bounded || anyDropped(item.dropped) || item.supernodes.length > 0 || item.stopListed ? 'lowerBound' : 'exact';
 }

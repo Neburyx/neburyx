@@ -7,6 +7,8 @@ export type DropReason = (typeof DROP_REASONS)[number];
 /** The rows left out, by reason. A derived relationship the redact stage drops is not counted here: nothing of what is hidden from a person is counted for them. */
 export type Dropped = Record<'not-mapped' | 'ambiguous-type' | 'no-stable-id', number> & Partial<Record<'end-not-shown' | 'end-missing' | 'no-mapping-row' | 'stable-id-over-bound', number>>;
 
+export const anyDropped = (dropped: Dropped): boolean => Object.values(dropped).some((count) => count > 0);
+
 export const noDrops = (): Dropped => ({ 'not-mapped': 0, 'ambiguous-type': 0, 'no-stable-id': 0 });
 
 const REASON_TEXT: Readonly<Record<DropReason, string>> = {

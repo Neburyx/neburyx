@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parsedPatternParams, patternAllowlist, patternMappingOf, step } from '../testing/pattern-fixtures.js';
 import { linkedMappingOf } from '../testing/linked-entities-fixtures.js';
 import { PATTERN_ENTITIES, PATTERN_RELATIONSHIPS } from '../testing/pattern-fixtures.js';
+import { noDrops } from './normalize/drops.js';
 import { patternCountQualityOf, patternNoticesOf } from './templates/pattern-notices.js';
 import { patternRequestOf } from './templates/pattern-request.js';
 
@@ -9,7 +10,7 @@ const WINDOW = { windowFrom: '2026-01-01T00:00:00Z', windowTo: '2026-02-01T00:00
 const TOOL = step({ relationshipTypes: ['USES_TOOL'], arrivesAt: 'tool' });
 const BACK = step({ relationshipTypes: ['USES_TOOL'], direction: 'in', arrivesAt: 'maker' });
 const requestOf = (steps: Record<string, unknown>[], mapping = patternMappingOf()) => patternRequestOf(patternAllowlist(mapping), parsedPatternParams(steps));
-const QUIET = { stopListed: false, supernodes: [], bounded: false };
+const QUIET = { stopListed: false, supernodes: [], bounded: false, dropped: noDrops() };
 const codes = (notices: readonly { code: string }[]) => notices.map((notice) => notice.code);
 
 describe('the notices of a pattern run', () => {
@@ -51,11 +52,13 @@ describe('the notices of a pattern run', () => {
 
 describe('the quality of the count of a pattern run', () => {
   const entity = { sourceId: 'demo', entityType: 'tool', stableId: 'T-9' };
-  it('is exact when nothing bounded or skipped the read, and a lower bound otherwise', () => {
+  it('is exact when nothing bounded, skipped or left out the read, and a lower bound otherwise', () => {
     expect(patternCountQualityOf(QUIET, false)).toBe('exact');
     expect(patternCountQualityOf(QUIET, true)).toBe('lowerBound');
     expect(patternCountQualityOf({ ...QUIET, bounded: true }, false)).toBe('lowerBound');
     expect(patternCountQualityOf({ ...QUIET, supernodes: [entity] }, false)).toBe('lowerBound');
     expect(patternCountQualityOf({ ...QUIET, stopListed: true }, false)).toBe('lowerBound');
+    expect(patternCountQualityOf({ ...QUIET, dropped: { ...noDrops(), 'stable-id-over-bound': 1 } }, false)).toBe('lowerBound');
+    expect(patternCountQualityOf({ ...QUIET, dropped: { ...noDrops(), 'no-stable-id': 2 } }, false)).toBe('lowerBound');
   });
 });

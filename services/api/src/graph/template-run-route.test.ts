@@ -92,6 +92,13 @@ describe('POST /v1/templates/:id/run for a preset of the shared-attribute templa
     await app.close();
   });
 
+  it('answers a lower bound when a match was left out of the read, never an exact count', async () => {
+    const { app } = await started({ rows: [sharedRow({ match: 'O-1' }), sharedRow({ match: 'O'.repeat(5000) })] });
+    const body = templateRunOkSchema.parse((await post(app, SHARED_PRESET.id, preset())).json());
+    expect(body.count).toMatchObject({ value: 1, quality: 'lowerBound' });
+    await app.close();
+  });
+
   it('answers an exact zero for an anchor that exists and has no match, and NOT_FOUND for one that does not', async () => {
     const found = await started({ rows: [noMatchRow()] });
     expect(templateRunOkSchema.parse((await post(found.app, SHARED_PRESET.id, preset())).json())).toMatchObject({ matchIds: [], count: { value: 0, quality: 'exact' } });

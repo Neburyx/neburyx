@@ -11,6 +11,7 @@ import type { Gate, GatePage, GateRequest, Params, SourceAllowlist } from '../ga
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel, PresetModel, SourceModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
+import { anyDropped } from '../gate/normalize/drops.js';
 import { defaultTemplateProbes, estimateOf, type TemplateProbe } from './template-probes.js';
 import { windowInstantsOf } from './template-window.js';
 
@@ -160,7 +161,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
     if (item === undefined || !isNormalizedLinked(item) || !item.anchorFound) throw new AppError(item === undefined || isNormalizedLinked(item) ? 'NOT_FOUND' : 'INTERNAL_ERROR');
     const shown = new Set(item.nodes.map((node) => `${node.ref.entityType}\u0000${node.ref.stableId}`));
     const matches = item.matches.filter((entry) => shown.has(`${entry.match.entityType}\u0000${entry.match.stableId}`));
-    const cut = page.hasMore || item.bounded || item.supernodes.length > 0 || item.stopListed;
+    const cut = page.hasMore || item.bounded || item.supernodes.length > 0 || item.stopListed || anyDropped(item.dropped);
     const count: Count = { value: matches.length, quality: cut ? 'lowerBound' : 'exact', scope: LINKED_SCOPE };
     return {
       status: 'ok',
@@ -204,7 +205,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
       if (item === undefined || !isNormalizedShared(item) || !item.anchorFound) throw new AppError(item === undefined || isNormalizedShared(item) ? 'NOT_FOUND' : 'INTERNAL_ERROR');
       const shown = new Set(item.nodes.map((node) => `${node.ref.entityType}\u0000${node.ref.stableId}`));
       const matches = item.matches.filter((ref) => shown.has(`${ref.entityType}\u0000${ref.stableId}`));
-      const cut = page.hasMore || item.bounded;
+      const cut = page.hasMore || item.bounded || anyDropped(item.dropped);
       const count: Count = { value: matches.length, quality: cut ? 'lowerBound' : 'exact', scope: SCOPE };
       const mapped = sharedAttributeRequestOf(allowlist, params);
       return {
