@@ -145,6 +145,8 @@ function Banner({ title, children, tone = 'neutral' }: { readonly title: string;
 function Results({ view, onSelect }: { readonly view: ScreeningView; readonly onSelect: (entry: ScreeningEntry) => void }) {
   const { coverage } = view;
   const reached = coverage.matchesNotShown.value > 0;
+  // the heading counts the possible matches drawn under it, and says so when the run was stopped and the count is a lower bound; a run whose matches all sit under Partly screened has no such section
+  const shownMatches = view.matched.reduce((shown, entry) => shown + entry.element.matches.length, 0);
   const anyCard = view.matched.length > 0 || view.partly.some((entry) => entry.element.matches.length > 0);
   const stoppedIn = coverage.stoppedIn;
   return (
@@ -155,11 +157,11 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
       {view.nothingScreened === 'no-list' ? <Banner title={SCREENING_COPY.nothingScreenedTitle}>{`${SCREENING_COPY.nothingScreenedNoList} ${SCREENING_COPY.nothingScreenedLoad}`}</Banner> : null}
       {view.nothingScreened === 'all-skipped' ? <Banner title={SCREENING_COPY.nothingScreenedTitle}>{SCREENING_COPY.nothingScreenedAllSkipped}</Banner> : null}
       <ListsUsed lists={view.lists} />
-      {coverage.matches.value > 0 || reached ? (
+      {shownMatches > 0 ? (
         <section>
           <Heading
             title={SCREENING_COPY.possibleMatches}
-            count={String(view.matched.reduce((shown, entry) => shown + entry.element.matches.length, 0))}
+            count={`${coverage.matches.quality === 'lowerBound' ? '≥ ' : ''}${shownMatches}`}
             note={SCREENING_COPY.capNote(capLabel(coverage.matches.quality), coverage.matchCap, reached)}
           />
           <ul className="screening-cards">
@@ -239,7 +241,8 @@ function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { re
   const request = useScreening(investigationId, screeningId ?? '', mask);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // the page body holds the focus when the control that opened the panel has gone (the Assistant closes as it opens this): that is no opener
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     title.current?.focus();
     return () => {
       if (document.activeElement !== document.body && document.activeElement !== null) return;

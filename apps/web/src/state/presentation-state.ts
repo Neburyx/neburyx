@@ -966,7 +966,7 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       return { layout, layoutDirection, physics, selection, positions, pins, hidden, groups, typeFilter, neighborhoodFocus, focusReturn, viewport };
     },
     restore(snapshot) {
-      store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false, tableDrill: undefined, tableSort: NO_TABLE_SORTS, tableNarrowing: NO_TABLE_NARROWINGS, tableGrouping: NO_TABLE_GROUPINGS });
+      store.setState({ ...store.getState(), ...snapshot, screeningId: undefined, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false, tableDrill: undefined, tableSort: NO_TABLE_SORTS, tableNarrowing: NO_TABLE_NARROWINGS, tableGrouping: NO_TABLE_GROUPINGS });
     },
     reset() {
       const { tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, mappedTypes } = store.getState();

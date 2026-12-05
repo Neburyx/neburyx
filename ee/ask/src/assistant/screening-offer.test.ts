@@ -222,9 +222,19 @@ describe('the line the server writes when screening ran in the turn', () => {
     expect(stepsOf(r.events).map((step) => [step?.tool, step?.outcome])).toEqual([['view', 'ok'], [SCREEN_LIST_TOOL, 'ok'], [SCREEN_LIST_TOOL, 'refused']]);
   });
 
-  it('names the elements of the result the model saw, though a call of the same reply read the view again before it', async () => {
+  it('names only the keys of the result the model saw: the keys a view read of the same reply gives are not yet known to it', async () => {
+    const { store, calls } = watched();
+    const { r } = await turn((model) => model.respondWithTools([{ name: 'byId', args: { id: 'A-2' } }]).respondWithTools([view, { name: SCREEN_LIST_TOOL, args: { elements: ['n2'] } }]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store) });
+    expect(stepsOf(r.events).map((step) => [step?.tool, step?.outcome])).toEqual([['byId', 'ok'], ['view', 'ok'], [SCREEN_LIST_TOOL, 'refused']]);
+    expect(calls).toEqual([]);
+  });
+
+  it('screens the element of an earlier read by the key the model saw for it, though a view read of the same reply renumbers the keys', async () => {
     const { store } = watched();
-    const { r } = await turn((model) => model.respondWithTools([view]).respondWithTools([view, screen]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store) });
-    expect(stepsOf(r.events).map((step) => [step?.tool, step?.outcome])).toEqual([['view', 'ok'], ['view', 'ok'], [SCREEN_LIST_TOOL, 'ok']]);
+    const put: { elements: readonly { readonly key: string }[] }[] = [];
+    const recording: ScreeningStore = { ...store, put: (binding, run, options) => (put.push(run), store.put(binding, run, options)) };
+    const { r } = await turn((model) => model.respondWithTools([{ name: 'byId', args: { id: 'A-2' } }]).respondWithTools([view, { name: SCREEN_LIST_TOOL, args: { elements: ['r1'] } }]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(recording) });
+    expect(stepsOf(r.events).map((step) => step?.outcome)).toEqual(['ok', 'ok', 'ok']);
+    expect(put).toHaveLength(1);
   });
 });

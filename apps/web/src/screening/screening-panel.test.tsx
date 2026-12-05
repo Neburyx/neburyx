@@ -136,7 +136,7 @@ describe('the Screening panel: the results of a stored screening', () => {
     render(h.tree);
     expect(await screen.findByText(SCREENING_COPY.stoppedTitle)).toBeTruthy();
     expect(screen.getByText(/It stopped in list-two v14\./)).toBeTruthy();
-    expect(screen.getByText('Possible matches · 1')).toBeTruthy();
+    expect(screen.getByText('Possible matches · ≥ 1')).toBeTruthy();
     expect(screen.getByText('lower bound · configured cap: 10 per run')).toBeTruthy();
     expect(screen.getByText('Not reached · 1')).toBeTruthy();
     expect(screen.getByText('9 entities · 2 operator lists · no network · stopped'.replace('9', '2'))).toBeTruthy();
@@ -284,5 +284,14 @@ describe('the Screening panel: the results of a stored screening', () => {
     await waitFor(() => expect(h.state.presentation.view.getState().screeningId).toBeUndefined());
     expect(h.reads).toHaveLength(0);
     expect(screen.queryByText(SCREENING_COPY.listsUsed)).toBeNull();
+  });
+
+  it('draws no Possible matches heading above matches that all sit under Partly screened', async () => {
+    const partly = element('ent-1', { state: 'partly-screened', matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1, notCompared: [{ reason: 'masked', count: 1 }] });
+    const h = harness(async () => ok(result([partly])));
+    render(h.tree);
+    await screen.findByText('Partly screened · 1');
+    expect(screen.queryByText(/^Possible matches/)).toBeNull();
+    expect(screen.getByText('Same name · entry IR-0042')).toBeTruthy();
   });
 });

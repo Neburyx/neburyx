@@ -58,7 +58,7 @@ export interface HostTool {
   /** The parameters the tool sends for its arguments, to bind a wait's continuation to exactly what was probed. */
   readonly parametersOf?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
   /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. `silent` keeps the notes of what did not resolve out of the text the model reads: a tool whose results the model may not count sets it. */
-  readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number; readonly silent?: boolean; /** Turns a name the model was given for an element of this turn (its key in the text it read) into the view key the gate resolves; undefined for a name it does not hold. With a translation, only a name it holds counts: any other string, a raw view key included, is refused as any other unresolved reference. */ readonly translate?: (name: string) => string | undefined };
+  readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number; readonly silent?: boolean; /** Turns a name the model was given for an element of this turn (its key in the text it read) into the view key the gate resolves; undefined for a name it does not hold. With a translation, only a name it holds counts: any other string, a raw view key included, is left out before the references resolve, and a call left with none is refused as unresolved. */ readonly translate?: (name: string) => string | undefined };
   /** Called once for each step of the tool that ran, after the step's event was stored (`true`) or when the step could not be recorded or ended in an error (`false`): a tool that keeps a result for the person holds it back until then. */
   readonly settled?: (recorded: boolean) => void;
 }
@@ -519,7 +519,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
       text = await stepStore.run(step, async () => {
         const { references } = tool;
         const given = references === undefined ? undefined : args[references.argument];
-        const keys = Array.isArray(given) ? given.map((key) => (typeof key === 'string' ? (references?.translate === undefined ? key : (references.translate(key) ?? '')) : key)) : given;
+        // with a translation, a name it does not hold is no reference at all: it is left out before the references are resolved, and when none is left the call is refused as unresolved
+        const keys = Array.isArray(given) ? (references?.translate === undefined ? given : given.flatMap((key) => (typeof key === 'string' ? (references.translate?.(key) ?? []) : [key]))) : given;
         if (references !== undefined && Array.isArray(keys)) {
           const resolution = scope.investigationId === undefined
             ? undefined

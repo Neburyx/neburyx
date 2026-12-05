@@ -37,4 +37,26 @@ describe('the Screening panel in the registered panel host', () => {
     opener.remove();
     unbind();
   });
+
+  it('puts the focus on the workspace when the control that opened it has gone, and Escape closes it', async () => {
+    const state = createClientState();
+    const client = fakeClient({ getMe: async () => ({ ok: true, value: me({}) }), getSources: async () => ({ ok: true, value: { items: [source('a')], nextCursor: null } }), readScreening: async () => gone });
+    const { panels } = renderApp('/explore', client, state);
+    const unbind = bindScreeningPanel(state, panels);
+    await screen.findByText('Local workspace');
+    act(() => {
+      state.bindSource('a');
+      state.show({ id: 'inv-1', sourceId: 'a', record: { title: 'Linked accounts', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
+    });
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    opener.remove();
+    act(() => state.presentation.openScreening(ID));
+    await screen.findByText(SCREENING_COPY.expiredTitle);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(state.presentation.view.getState().screeningId).toBeUndefined());
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('MAIN'));
+    unbind();
+  });
 });
