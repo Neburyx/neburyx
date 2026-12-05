@@ -76,6 +76,13 @@ describe('the forms of a read', () => {
     expect(readsOf(makeRoot(files))).toEqual([]);
   });
 
+  it('accepts the credential name a lookup destination gives, in the lookup transport only', () => {
+    const read = 'export const x = (destination: { credentialEnv: string }) => process.env[destination.credentialEnv];\n';
+    const base = { 'services/api/src/b.ts': "export const y = process.env['ALPHA'];\n" };
+    expect(checkEnvExample(root('# One.\nALPHA=', { ...base, 'services/api/src/lookup/transport.ts': read }))).toEqual([]);
+    expect(checkEnvExample(root('# One.\nALPHA=', { ...base, 'services/api/src/lookup/other.ts': read }))).toEqual([{ kind: 'unresolved', file: 'services/api/src/lookup/other.ts', line: 1 }]);
+  });
+
   it('fail the check when the key cannot be resolved, naming the file', () => {
     const files = { 'services/api/src/a.ts': 'export const x = (name: string) => process.env[name];\n' };
     const violations = checkEnvExample(root('# One.\nALPHA=', { ...files, 'services/api/src/b.ts': "export const y = process.env['ALPHA'];\n" }));

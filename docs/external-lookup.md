@@ -36,9 +36,20 @@ A `fields` entry names a property of the mapping and the parameter name it is se
 
 ## What a destination receives
 
-One HTTPS POST with a JSON body: the destination `kind`, and an object of the parameters the analyst confirmed. The exact payload the analyst saw is the exact payload sent; a payload that has changed since confirmation is refused. When `credentialEnv` is set, the value of that variable is sent in an `Authorization` header and nowhere else. The answer must be JSON within `maxResultBytes`; anything else is refused.
+One HTTPS POST to the configured URL. The body is the object of the parameters the analyst confirmed, such as `{"subject_code":"...","subject_name":"..."}`, with keys in order and no spacing; nothing else leaves: not the destination's `kind`, the approval, the entity reference or any identifier. No value is ever in the path or the query. The headers are `Content-Type: application/json`, `Content-Length`, `Host`, `Accept-Encoding: identity`, `Connection: close`, `User-Agent: neburyx-lookup` and, when `credentialEnv` is set, `Authorization: Bearer <value of that variable>`; there is no cookie and no Referer. The variable is read when the request is sent, and a request is never sent without it. Certificates are always verified, no redirect is followed, nothing is retried and no proxy is taken from the environment (an egress proxy is not supported).
 
-The answer is shown as outside material. It is never treated as an instruction, never triggers another action and is never read by the assistant as one.
+The name of the destination is resolved when the request is sent, every address is checked, and the connection goes to one checked address with the name as SNI and `Host`, so an answer that changes between check and connection cannot redirect it. An IP address written as the host has no SNI and its certificate is checked against that IP.
+
+The answer must be JSON (`application/json` or `+json`), at most `maxResultBytes` after any decompression, and one of:
+
+```json
+{"status":"found","items":[{"data":{"any":"object"}}]}
+{"status":"not-found"}
+```
+
+An item holds its `data` object; `origin` and `provenance` are set by Neburyx (the destination's `id` and the time of the answer) and whatever the destination sends for them is dropped. Any other answer is an outside lookup that is `unavailable` with one stable code, and the destination's own text is never shown, kept or logged: `credential-missing`, `address-refused`, `resolve-failed`, `connect-failed`, `timeout`, `too-large`, `not-json`, `invalid-answer`, `bad-status` (not a 2xx answer), `destination-unavailable` (the destination said so). One lookup at a time per person per process: a second is refused (`lookup-running`) while the first runs, and a cancel stops the request and is never reported as not found.
+
+The result is shown as outside material. It is never treated as an instruction, never triggers another action and is never read by the assistant as one.
 
 ## Preparing a lookup
 

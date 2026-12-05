@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@fastify/static": "10.1.8",
+    "@neburyx-kit/contracts": "file:../../vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz",
     "@neburyx-kit/screening": "file:../../vendor/neburyx-kit/neburyx-kit-screening-0.1.1.tgz",
     "@neburyx/contracts": "workspace:*",
     "fastify": "5.12.7",

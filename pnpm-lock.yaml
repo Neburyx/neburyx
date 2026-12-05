@@ -447,6 +447,9 @@ importers:
       '@fastify/static':
         specifier: 10.1.8
         version: 10.1.8
+      '@neburyx-kit/contracts':
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz(ajv@8.20.0)
       '@neburyx-kit/screening':
         specifier: file:../../vendor/neburyx-kit/neburyx-kit-screening-0.1.1.tgz
         version: file:vendor/neburyx-kit/neburyx-kit-screening-0.1.1.tgz(ajv@8.20.0)

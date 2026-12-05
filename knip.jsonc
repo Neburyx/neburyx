@@ -10,7 +10,9 @@
     "ee/audit": {},
     "services/api": {
       // Mounted into the built image and run by node there, by the image test; no source imports it.
-      "ignore": ["src/image/library-smoke.mjs"]
+      "ignore": ["src/image/library-smoke.mjs"],
+      // The lookup stand-in makes its self-signed certificate with the system's openssl at test time.
+      "ignoreBinaries": ["openssl"]
     },
     "packages/test-containers": {},
     "tools/cancellation-suite": {

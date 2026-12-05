@@ -9,6 +9,9 @@ const ENV_SCAN_EXCLUDED: readonly string[] = ['services/api/src/testing', 'servi
 /** The one file, and the two reads in it, that take the variable names a mapping gives for a source's login; a scan cannot resolve them, by design. */
 const CREDENTIAL_RESOLVER = 'services/api/src/sources/credentials.ts';
 const CREDENTIAL_KEYS: readonly string[] = ['source.auth.usernameEnv', 'source.auth.passwordEnv'];
+/** The one file, and the one read in it, that takes the variable name the operator's lookup file gives for a destination's credential; it is read when a request is sent. */
+const LOOKUP_CREDENTIAL_RESOLVER = 'services/api/src/lookup/transport.ts';
+const LOOKUP_CREDENTIAL_KEY = 'destination.credentialEnv';
 const SECRET_VARIABLES: readonly string[] = ['DATABASE_URL', 'DATABASE_MIGRATION_URL', 'NEBURYX_CURSOR_KEY'];
 
 export interface EnvViolation {
@@ -42,7 +45,7 @@ export function checkEnvExample(root: string): EnvViolation[] {
   const read = new Set<string>();
   for (const entry of reads) {
     if (entry.name !== undefined) read.add(entry.name);
-    else if (entry.file !== CREDENTIAL_RESOLVER || !CREDENTIAL_KEYS.includes(entry.key)) violations.push({ kind: 'unresolved', file: entry.file, line: entry.line });
+    else if (!((entry.file === CREDENTIAL_RESOLVER && CREDENTIAL_KEYS.includes(entry.key)) || (entry.file === LOOKUP_CREDENTIAL_RESOLVER && entry.key === LOOKUP_CREDENTIAL_KEY))) violations.push({ kind: 'unresolved', file: entry.file, line: entry.line });
   }
   const listed = listedVariables(root);
   const names = new Set(listed.map((entry) => entry.name));

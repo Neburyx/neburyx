@@ -13,7 +13,7 @@ export interface BuiltPayload {
   readonly entries: readonly PayloadEntry[];
   /** The parameter names of the listed fields that are not sent; one reason covers all of them, so the list says nothing of why. */
   readonly notSent: readonly string[];
-  /** The canonical bytes of the request body: the destination's kind and the parameters, keys in order, no spacing. These exact bytes are what is hashed and what is sent. */
+  /** The canonical bytes of the request body: the parameters object alone (never the kind, the approval or the subject), keys in order, no spacing. These exact bytes are what is hashed and what is sent. */
   readonly body: string;
   /** SHA-256 of `body`, 64 lowercase hex characters. */
   readonly hash: string;
@@ -40,6 +40,6 @@ export function buildPayload(destination: LookupDestinationConfig, node: GraphNo
     if (value === undefined) notSent.push(field.parameter);
     else entries.push({ parameter: field.parameter, value });
   }
-  const body = canonicalJson({ kind: destination.kind, parameters: Object.fromEntries(entries.map((entry) => [entry.parameter, entry.value])) });
+  const body = canonicalJson(Object.fromEntries(entries.map((entry) => [entry.parameter, entry.value])));
   return { entries, notSent, body, hash: hashOf(body) };
 }
