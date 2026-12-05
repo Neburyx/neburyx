@@ -1,6 +1,12 @@
 /** How often the server's list of running transactions is looked at, both while waiting for the read to appear in it and while waiting for it to leave it. */
 export const LIST_INTERVAL_MS = 25;
 
+/**
+ * How long after an abort or a deadline the source may still list the read's transaction, in a test: ten times the largest stop time observed over 20 aborted reads of a read slow by design on `neo4j:5.26`
+ * (see the "Cancel" section of `docs/benchmarks/supernode.md`; 35 ms in the run that fixed this), rounded up to the next 250 ms. It is an observed time with room for a slower runner, not a promise: the guarantee is the source's transaction timeout.
+ */
+export const CANCEL_GRACE_MS = 500;
+
 /** How a read ended: as cancelled by the abort, or any other way (answered, or failed). */
 export type ReadEnd = 'cancelled' | 'other';
 
