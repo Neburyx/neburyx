@@ -192,9 +192,10 @@ function knownOutcomeOf(result: AskRunResult): { readonly stop?: 'page' | 'timeo
  * caller may read the source and the investigation. The registered operation, its typed parameters, its size bound, the source, the investigation and the mask are checked or fixed before that call; a request
  * that fails any of them makes no source call. The adapter has no meter of its own: it is charged by the typed dispatch above it.
  *
- * Cancellation is narrower than the port's wording, by decision: the adapter rejects when the signal aborts and makes no call after that, an element read gets the signal, and `deadlineMs` ends only the caller's wait.
- * A run already in flight cannot be stopped per call (the runner holds the signal of the request that built it): it still completes inside the gate's own bounds and is still audited there, and its result is never
- * handed back or used. Stopping it needs a gate-side change.
+ * Cancellation: the adapter rejects when the signal aborts, or when the call's deadline passes (it rejects with the signal's reason for both), and makes no call after that. The signal it builds (the caller's, and the
+ * deadline's timer when there is one, started before the access checks) goes to every read that has a gate call: an element read gets it, and a run, a resumed page and a narrowed search pass it to the runner as the call's
+ * `signal`, so the read stops on the source when either fires, is audited there as a cancelled read, and its result, if one still arrives, is never handed back or used. No `deadlineMs` is sent to the runner; the
+ * deadline is the adapter's own.
  */
 export function createGateReader(options: GateReaderOptions): Reader {
   const { gate, binding } = options;
@@ -275,7 +276,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
       const { runner } = gate;
       if (runner === undefined) return undefined;
       return async () => {
-        const answered = await raceAbort(runner({ sourceId: binding.sourceId, mask: binding.mask }).run(read.input, continuing ? { continue: true } : undefined), signal);
+        const answered = await raceAbort(runner({ sourceId: binding.sourceId, mask: binding.mask }).run(read.input, continuing ? { signal, continue: true } : { signal }), signal);
         if (signal.aborted) throw signal.reason;
         return resultOfRun(operation, answered);
       };
@@ -286,7 +287,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
       return async () => {
         const { resume } = runner({ sourceId: binding.sourceId, mask: binding.mask });
         if (resume === undefined) return refused('unavailable');
-        const answered = await raceAbort(resume(read.input), signal);
+        const answered = await raceAbort(resume(read.input, { signal }), signal);
         if (signal.aborted) throw signal.reason;
         return resultOfResume(operation, answered);
       };
@@ -297,7 +298,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
       return async () => {
         const { searchNarrowed } = runner({ sourceId: binding.sourceId, mask: binding.mask });
         if (searchNarrowed === undefined) return refused('unavailable');
-        const answered = await raceAbort(searchNarrowed(read.input), signal);
+        const answered = await raceAbort(searchNarrowed(read.input, { signal }), signal);
         if (signal.aborted) throw signal.reason;
         return resultOfNarrowedSearch(operation, answered);
       };
