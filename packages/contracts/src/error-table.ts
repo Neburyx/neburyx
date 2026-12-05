@@ -32,6 +32,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'pattern-name-taken': { message: 'You already have a pattern with this name on this source. Choose another name.', retryable: false },
   'pattern-changed': { message: 'The saved pattern changed after this question was classified, so it was not run. Ask the question again to run the pattern as it is now.', retryable: false },
   'pattern-unavailable': { message: 'The saved pattern can no longer run against the source. Ask the question again.', retryable: false },
+  'lookup-running': { message: 'Another outside lookup of yours is still running. Wait for it to finish, then try again.', retryable: true },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */
@@ -57,6 +58,8 @@ export const INVALID_REQUEST_ENTRIES: Readonly<Record<InvalidRequestReason, Omit
   'ai-notes-entry-too-large': { message: 'This summary is too large to keep as AI notes.', retryable: false },
   'continue-invalid': { message: 'This continue is no longer valid. Ask the question again.', retryable: false },
   'pattern-personal-condition': { message: 'A saved pattern cannot hold a condition on personal data. Remove it, then save again.', retryable: false },
+  'lookup-entity-not-taken': { message: 'This destination does not take this kind of entity.', retryable: false },
+  'lookup-nothing-to-send': { message: 'None of the values this destination takes is available to send for this item, so there is nothing to confirm.', retryable: false },
   'file-query-text': { message: 'This query is not allowed to run.', retryable: false },
   'file-query-intent': { message: 'This question has no query for this source.', retryable: false },
   'file-query-values': { message: 'The values of this question do not match its query.', retryable: false },

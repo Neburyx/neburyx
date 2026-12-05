@@ -40,6 +40,16 @@ One HTTPS POST with a JSON body: the destination `kind`, and an object of the pa
 
 The answer is shown as outside material. It is never treated as an instruction, never triggers another action and is never read by the assistant as one.
 
+## Preparing a lookup
+
+`POST /v1/lookup/prepare` takes the investigation, the destination and the entity (`ref`, as the API returned it) and the viewer's `mask`. It reads the entity through the gate as that person may see it, builds the payload from the destination's fields for that entity type and answers exactly what would be sent where: the destination, the entity's label, the parameter names and values, the fields not sent, an `approvalToken`, its `approvalId` and `approvalMinutes` (15). No request leaves the product, and the answer is never cached.
+
+- A field that is masked, partly masked (it starts with the mask character), unreadable or empty is not sent, and one identical reason (`not-available`) covers all of them. When no field can be sent the request is refused (`lookup-nothing-to-send`); when the destination has no fields for the entity type it is refused (`lookup-entity-not-taken`).
+- An entity the person may not read, one that does not exist and an investigation that is not theirs give one identical `NOT_FOUND`. A closed or archived investigation, or one whose source changed, says so (`CONFLICT`).
+- Another lookup of the same person running in this process is refused with `lookup-running`.
+- The approval holds no value. The signed token holds the entity reference, the destination, the SHA-256 of the exact bytes of the payload and the SHA-256 of the destination's configuration entry; the row in the application database (`lookup_approvals`) holds only its identifier, the person, the investigation, the source, its state and its expiry. It is signed under a label of its own, is single-use, expires after 15 minutes, works on any copy of the API and after a restart, and at most five are outstanding per person: a sixth uses up the oldest. Changing a destination's entry (its URL, fields, credential name, limits or address flag) and restarting invalidates every open approval of it.
+- Values appear only in the response to the person who asked. No log, error, audit record or approval holds one.
+
 ## Audit and the list
 
 The audit record holds metadata only (the destination, the kind, the field names, sizes and the outcome), never a value. `GET /v1/lookup/destinations` returns the destinations the operator authorized, with their label, host, kind, whether the address is on an internal network, the entity types and the parameter names. It never returns a URL path, a credential or a value.

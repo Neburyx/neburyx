@@ -1,0 +1,198 @@
+import { rmSync } from 'node:fs';
+import { lookupPrepareResponseSchema } from '@neburyx/contracts';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { buildApp } from '../app.js';
+import type { InvestigationRow } from '../db/investigations-repository.js';
+import { contentHashOf, initialDraftDocuments } from '../investigations/draft.js';
+import { createLogger } from '../logger.js';
+import { parseMapping } from '../mapping/load.js';
+import { identityHashOf } from '../registry/identity-hash.js';
+import type { AuditEvent, AuditSink } from '../seams/seams.js';
+import { communitySeams } from '../seams/community-seams.js';
+import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
+import { entityRows, plainNode } from '../testing/entity-fixtures.js';
+import { TestExecutor } from '../testing/gate.js';
+import { LOOKUP_HOST, destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { testSourceGate } from '../testing/source-gate.js';
+import { withOnlineIndexes } from '../testing/search-fixtures.js';
+import { makeWebRoot } from '../testing/web-root.js';
+import { loadLookupConfig } from './load.js';
+import { createLookupRunning } from './running.js';
+
+const webRoot = makeWebRoot();
+afterAll(() => {
+  rmSync(webRoot, { recursive: true, force: true });
+  removeLookupFolders();
+});
+afterEach(() => vi.restoreAllMocks());
+
+const mapping = parseMapping(
+  fileOf(
+    baseSource({
+      id: 'demo',
+      entities: [
+        { type: 'node_a', label: 'NodeA', stable_id: 'id', title: 'NodeA {id}', search: ['code'], filterable: ['status'], pii: [{ property: 'name', class: 'name' }] },
+        { type: 'node_b', label: 'NodeB', stable_id: 'key' },
+      ],
+    }),
+  ),
+  'neburyx.yaml',
+);
+const [demo] = mapping.sources;
+if (demo === undefined) throw new Error('the fixture has a source');
+
+const ME = LOCAL_IDENTITY.principal.id;
+const OTHER = '0192f000-0000-7000-8000-0000000000aa';
+const ID = '0192f000-0000-7000-8000-0000000000c1';
+const NAME = 'Ana Distinct Value';
+const CODE = 'CODE-91357';
+const SECRET_VALUES = [NAME, CODE];
+
+const registry = (...destinations: Record<string, unknown>[]) => loadLookupConfig(makeLookupFile(lookupFileText(...destinations)), mapping);
+const withThree = () => destinationOf({ fields: [
+  { entityType: 'node_a', property: 'name', parameter: 'subject_name' },
+  { entityType: 'node_a', property: 'code', parameter: 'subject_code' },
+  { entityType: 'node_a', property: 'status', parameter: 'subject_status' },
+] });
+
+function row(over: Partial<InvestigationRow> = {}): InvestigationRow {
+  return { id: ID, sourceId: 'demo', sourceIdentityHash: identityHashOf(demo as NonNullable<typeof demo>), ownerId: ME, title: 'NodeA A-1', caseRef: null, startingEntityType: 'node_a', startingStableId: 'A-1', status: 'open', createdAt: '2026-11-05T10:00:00.000Z', lastEditedAt: '2026-11-05T10:00:00.000Z', closedAt: null, archivedAt: null, version: 1, ...over };
+}
+
+function seeded(over: Partial<InvestigationRow> = {}): MemoryAppStore {
+  const store = memoryAppStore();
+  const documents = initialDraftDocuments({ entityType: 'node_a', stableId: 'A-1' });
+  store.investigations.push(row(over));
+  store.drafts.push({ id: '0192f000-0000-7000-8000-0000000000d1', version: 1, notes: null, basedOnViewId: null, layout: documents.layout, queryContext: documents.queryContext, mappingHash: 'm', investigationId: ID, contentHash: contentHashOf(documents) });
+  return store;
+}
+
+const NODE = plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' });
+
+async function started(options: { store?: MemoryAppStore; answer?: ReturnType<typeof entityRows>; destinations?: Record<string, unknown>[]; running?: ReturnType<typeof createLookupRunning> } = {}) {
+  const lines: string[] = [];
+  const events: AuditEvent[] = [];
+  const audit: AuditSink = { record: (event) => { events.push(event); return Promise.resolve(); } };
+  const executor = new TestExecutor(withOnlineIndexes(demo as NonNullable<typeof demo>, () => Promise.resolve(options.answer ?? entityRows(NODE))));
+  const gate = testSourceGate(mapping, { executor, seams: { ...communitySeams(), audit, readAudit: audit } }).gate;
+  const store = options.store ?? seeded();
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, seams: { ...communitySeams(), audit }, lookup: registry(...(options.destinations ?? [withThree()])), ...(options.running === undefined ? {} : { lookupRunning: options.running }) });
+  return { app, store, executor, events, lines };
+}
+
+type Rig = Awaited<ReturnType<typeof started>>;
+const prepare = (rig: Rig, over: Record<string, unknown> = {}) =>
+  rig.app.inject({ method: 'POST', url: '/v1/lookup/prepare', payload: { investigationId: ID, destinationId: 'outside-one', ref: { entityType: 'node_a', stableId: 'A-1' }, mask: false, ...over } });
+const bodyOf = (response: { body: string }) => JSON.parse(response.body) as { error?: { code: string; message: string; details?: { reason?: string } } } & Record<string, unknown>;
+const withoutTrace = (response: { body: string }) => JSON.stringify({ ...bodyOf(response), error: { ...(bodyOf(response).error ?? {}), traceId: '' } });
+
+describe('POST /v1/lookup/prepare', () => {
+  it('answers the exact payload, the destination, the unsent fields and an approval, makes no outbound call and sends no query text', async () => {
+    const fetched = vi.spyOn(globalThis, 'fetch');
+    const rig = await started();
+    const response = await prepare(rig);
+    expect(response.statusCode).toBe(200);
+    const body = lookupPrepareResponseSchema.parse(bodyOf(response));
+    expect(body.destination).toEqual({ id: 'outside-one', label: 'Outside one', host: LOOKUP_HOST });
+    expect(body.subject.label.length).toBeGreaterThan(0);
+    expect(body.payload).toEqual([{ parameter: 'subject_name', value: NAME }, { parameter: 'subject_code', value: CODE }, { parameter: 'subject_status', value: 'open' }]);
+    expect(body.notSent).toEqual([]);
+    expect(body.approvalMinutes).toBe(15);
+    expect(body.approvalId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(fetched).not.toHaveBeenCalled();
+    expect(rig.executor.calls.filter((call) => call.templateId === 'entity-load')).toHaveLength(1);
+    expect(rig.executor.calls.map((call) => call.templateId).filter((id) => id !== 'entity-load' && id !== 'schema-indexes')).toEqual([]);
+  });
+
+  it('lists a masked, a partly masked and an empty field as not sent with one identical reason, and sends the rest', async () => {
+    const masked = await prepare(await started(), { mask: true });
+    const maskedBody = lookupPrepareResponseSchema.parse(bodyOf(masked));
+    expect(maskedBody.notSent).toEqual([{ parameter: 'subject_name', reason: 'not-available' }]);
+    expect(maskedBody.payload.map((entry) => entry.parameter)).toEqual(['subject_code', 'subject_status']);
+    const mixed = await started({ answer: entityRows(plainNode(['NodeA'], { id: 'A-1', name: NAME, code: '***1234', status: '' })) });
+    const answer = lookupPrepareResponseSchema.parse(bodyOf(await prepare(mixed)));
+    expect(answer.payload).toEqual([{ parameter: 'subject_name', value: NAME }]);
+    expect(answer.notSent).toEqual([{ parameter: 'subject_code', reason: 'not-available' }, { parameter: 'subject_status', reason: 'not-available' }]);
+  });
+
+  it('refuses a payload with no sendable field, and one for an entity type the destination has no fields for', async () => {
+    const none = await started({ answer: entityRows(plainNode(['NodeA'], { id: 'A-1', name: NAME, code: '', status: '***' })) });
+    const refused = await prepare(none, { mask: true });
+    expect(refused.statusCode).toBe(400);
+    expect(bodyOf(refused).error?.details?.reason).toBe('lookup-nothing-to-send');
+    const other = await prepare(await started(), { ref: { entityType: 'node_b', stableId: 'beta-1' } });
+    expect(other.statusCode).toBe(400);
+    expect(bodyOf(other).error?.details?.reason).toBe('lookup-entity-not-taken');
+    expect(bodyOf(other).error?.message).toBe('This destination does not take this kind of entity.');
+  });
+
+  it('gives one answer for a subject that is missing, unreadable or outside, and plain reasons for the rest', async () => {
+    const missing = await prepare(await started({ answer: { status: 'rows', rows: [] } }));
+    const notMine = await prepare(await started({ store: seeded({ ownerId: OTHER }) }));
+    const unknown = await prepare(await started(), { investigationId: '0192f000-0000-7000-8000-0000000000ff' });
+    expect([missing.statusCode, notMine.statusCode, unknown.statusCode]).toEqual([404, 404, 404]);
+    expect(withoutTrace(missing)).toBe(withoutTrace(notMine));
+    expect(withoutTrace(notMine)).toBe(withoutTrace(unknown));
+    for (const status of ['closed', 'archived'] as const) {
+      const refused = await prepare(await started({ store: seeded({ status }) }));
+      expect(refused.statusCode).toBe(409);
+      expect(bodyOf(refused).error?.details?.reason).toBe('investigation-read-only');
+    }
+    const changed = await prepare(await started({ store: seeded({ sourceIdentityHash: 'another' }) }));
+    expect(changed.statusCode).toBe(409);
+    expect(bodyOf(changed).error?.details?.reason).toBe('source-changed');
+    const nowhere = await prepare(await started(), { destinationId: 'not-configured' });
+    expect(nowhere.statusCode).toBe(404);
+    const none = await prepare(await started({ destinations: [] }));
+    expect(none.statusCode).toBe(404);
+  });
+
+  it('refuses a relationship, a query string and an extra key as an invalid request, and builds nothing', async () => {
+    const rig = await started();
+    expect((await prepare(rig, { ref: { edgeRef: 'x' } })).statusCode).toBe(400);
+    expect((await prepare(rig, { extra: 1 })).statusCode).toBe(400);
+    expect((await rig.app.inject({ method: 'POST', url: '/v1/lookup/prepare?x=1', payload: { investigationId: ID, destinationId: 'outside-one', ref: { entityType: 'node_a', stableId: 'A-1' } } })).statusCode).toBe(400);
+    expect(rig.executor.calls).toHaveLength(0);
+  });
+
+  it('holds no value in the approval, the logs, the audit events or an error', async () => {
+    const rig = await started();
+    const response = await prepare(rig);
+    const body = lookupPrepareResponseSchema.parse(bodyOf(response));
+    const payloadPart = body.approvalToken.split('.')[1] ?? '';
+    const decoded = Buffer.from(payloadPart, 'base64url').toString('utf8');
+    for (const value of SECRET_VALUES) {
+      expect(decoded).not.toContain(value);
+      expect(rig.lines.join('\n')).not.toContain(value);
+      expect(JSON.stringify(rig.events)).not.toContain(value);
+    }
+    const errors = await Promise.all([prepare(rig, { investigationId: '0192f000-0000-7000-8000-0000000000ff' }), prepare(rig, { ref: { entityType: 'node_b', stableId: 'beta-1' } })]);
+    for (const value of SECRET_VALUES) for (const error of errors) expect(error.body).not.toContain(value);
+  });
+
+  it('refuses with lookup-running while a lookup of the same person is in flight, builds nothing, and works again when it ends', async () => {
+    const running = createLookupRunning();
+    const rig = await started({ running });
+    const end = running.begin(ME);
+    expect(running.begin(ME)).toBeUndefined();
+    const refused = await prepare(rig);
+    expect(refused.statusCode).toBe(409);
+    expect(bodyOf(refused).error?.details?.reason).toBe('lookup-running');
+    expect(rig.executor.calls).toHaveLength(0);
+    end?.();
+    expect((await prepare(rig)).statusCode).toBe(200);
+  });
+
+  it('uses up the oldest approval when a sixth is made and queues one expiry event for it', async () => {
+    const rig = await started();
+    for (let index = 0; index < 5; index += 1) expect((await prepare(rig)).statusCode).toBe(200);
+    expect(rig.events.filter((event) => event.action === 'lookup.approval')).toHaveLength(0);
+    expect((await prepare(rig)).statusCode).toBe(200);
+    const queued = rig.events.filter((event) => event.action === 'lookup.approval');
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({ result: 'refused', resourceType: 'lookup-approval' });
+    expect(queued[0]?.detail).toBeUndefined();
+  });
+});

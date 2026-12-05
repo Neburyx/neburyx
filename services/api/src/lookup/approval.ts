@@ -1,0 +1,58 @@
+import { timingSafeEqual } from 'node:crypto';
+import { LOOKUP_APPROVAL_MINUTES } from '@neburyx/contracts';
+import { canonicalJson } from '../gate/cursor/binding.js';
+
+/** The label the signature covers. It is this approval's own, so the token is never valid as an assistant confirmation, a choice or a continue token, and none of those is valid here. */
+const LABEL = 'lookup-approval';
+export const APPROVAL_LIFETIME_MS = LOOKUP_APPROVAL_MINUTES * 60_000;
+/** Approvals one person may have outstanding; a further one uses up the oldest. */
+export const MAX_OUTSTANDING_APPROVALS = 5;
+const SEGMENT = /^[A-Za-z0-9_-]+$/;
+const HEX = /^[0-9a-f]{64}$/;
+
+/** What an approval is bound to. It holds no looked-up value: the payload is in it only as its hash, the destination only as its identifier and the hash of its configuration entry. */
+export interface Approval {
+  readonly approvalId: string;
+  readonly actorId: string;
+  readonly investigationId: string;
+  readonly sourceId: string;
+  readonly entityType: string;
+  /** The reference of the subject exactly as the lookup was prepared for it. */
+  readonly stableId: string;
+  readonly destinationId: string;
+  readonly mask: boolean;
+  readonly payloadHash: string;
+  readonly destinationDigest: string;
+}
+
+const signedText = (expiresAtMs: number, payload: string): string => canonicalJson([LABEL, 1, expiresAtMs, payload]);
+
+/** The token the person holds: when it expires, the approval as plain text of its own alphabet, and the signature of both. */
+export function issueApproval(sign: (text: string) => string, approval: Approval, now: number): { readonly token: string; readonly expiresAtMs: number } {
+  const expiresAtMs = now + APPROVAL_LIFETIME_MS;
+  const payload = Buffer.from(JSON.stringify(approval), 'utf8').toString('base64url');
+  return { token: `${expiresAtMs}.${payload}.${sign(signedText(expiresAtMs, payload))}`, expiresAtMs };
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/** The approval of a token that is the signature of exactly its text and has not expired; an expiry further ahead than the lifetime was not issued here. Anything else is undefined. The signature is compared in constant time. */
+export function readApproval(sign: (text: string) => string, token: string, now: number): Approval | undefined {
+  const [expiry = '', payload = '', signature = '', ...rest] = token.split('.');
+  const expiresAtMs = Number(expiry);
+  if (rest.length > 0 || !Number.isSafeInteger(expiresAtMs) || expiresAtMs <= now || expiresAtMs > now + APPROVAL_LIFETIME_MS || !SEGMENT.test(payload)) return undefined;
+  const expected = Buffer.from(sign(signedText(expiresAtMs, payload)), 'utf8');
+  const given = Buffer.from(signature, 'utf8');
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (typeof parsed !== 'object' || parsed === null) return undefined;
+    const record = parsed as Record<string, unknown>;
+    const { approvalId, actorId, investigationId, sourceId, entityType, stableId, destinationId, mask, payloadHash, destinationDigest } = record;
+    if (![approvalId, actorId, investigationId, sourceId, entityType, stableId, destinationId].every(isText) || typeof mask !== 'boolean') return undefined;
+    if (typeof payloadHash !== 'string' || !HEX.test(payloadHash) || typeof destinationDigest !== 'string' || !HEX.test(destinationDigest)) return undefined;
+    return { approvalId: approvalId as string, actorId: actorId as string, investigationId: investigationId as string, sourceId: sourceId as string, entityType: entityType as string, stableId: stableId as string, destinationId: destinationId as string, mask, payloadHash, destinationDigest };
+  } catch {
+    return undefined;
+  }
+}

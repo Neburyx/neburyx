@@ -7,7 +7,7 @@ export interface LookupField {
   readonly parameter: string;
 }
 
-interface LookupDestinationConfig {
+export interface LookupDestinationConfig {
   readonly id: string;
   readonly label: string;
   readonly url: string;

@@ -253,6 +253,95 @@
         }
       }
     },
+    "/v1/lookup/prepare": {
+      "post": {
+        "operationId": "prepareLookup",
+        "summary": "Prepare one outside lookup for confirmation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupPrepareRequest"
+              }
+            }
+          }
+        },
+        "description": "Reads one entity of the investigation, as the caller may see it, and answers exactly what would be sent to which destination: the destination, the entity label, the parameter names and values as they would be sent, the fields not sent (one reason for a value that is masked, unreadable or empty) and a signed approval that holds no value, is single-use and expires after approvalMinutes. Nothing is sent: no network call is made. An entity the caller may not read, one outside the investigation and one that does not exist are one answer (NOT_FOUND). The response is never cached. Values appear only in this response.",
+        "responses": {
+          "200": {
+            "description": "The payload as it would be sent, and the approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupPrepareResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid, the destination does not take this kind of entity (lookup-entity-not-taken), or no field is sendable (lookup-nothing-to-send)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such investigation, destination or entity, or the entity may not be read (one answer for all)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The investigation is closed or archived, its source changed, or another lookup of the caller is running (lookup-running)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/ask": {
       "post": {
         "operationId": "askQuestion",
@@ -6220,6 +6309,152 @@
         "required": [
           "configured",
           "destinations"
+        ],
+        "additionalProperties": false
+      },
+      "LookupPrepareRequest": {
+        "type": "object",
+        "properties": {
+          "investigationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "destinationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ref": {
+            "type": "object",
+            "properties": {
+              "entityType": {
+                "type": "string",
+                "minLength": 1
+              },
+              "stableId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 266691
+              }
+            },
+            "required": [
+              "entityType",
+              "stableId"
+            ],
+            "additionalProperties": false
+          },
+          "mask": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "investigationId",
+          "destinationId",
+          "ref"
+        ],
+        "additionalProperties": false
+      },
+      "LookupPrepareResponse": {
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "approvalToken": {
+            "type": "string",
+            "minLength": 1
+          },
+          "approvalMinutes": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "destination": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "host": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "host"
+            ],
+            "additionalProperties": false
+          },
+          "subject": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "payload": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "parameter": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "parameter",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "notSent": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "parameter": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "not-available"
+                }
+              },
+              "required": [
+                "parameter",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "approvalId",
+          "approvalToken",
+          "approvalMinutes",
+          "destination",
+          "subject",
+          "payload",
+          "notSent"
         ],
         "additionalProperties": false
       },
@@ -27218,6 +27453,48 @@
                 "properties": {
                   "code": {
                     "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Another outside lookup of yours is still running. Wait for it to finish, then try again."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "lookup-running"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
                     "const": "ACCESS_DENIED"
                   },
                   "message": {
@@ -27937,6 +28214,90 @@
                       "reason": {
                         "type": "string",
                         "const": "ai-notes-entry-too-large"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "INVALID_REQUEST"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "This destination does not take this kind of entity."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "lookup-entity-not-taken"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "INVALID_REQUEST"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "None of the values this destination takes is available to send for this item, so there is nothing to confirm."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "lookup-nothing-to-send"
                       }
                     },
                     "required": [

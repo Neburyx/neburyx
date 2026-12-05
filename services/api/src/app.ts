@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Socket } from 'node:net';
 import fastifyStatic from '@fastify/static';
-import { type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, lookupDestinationsResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
+import { type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, lookupDestinationsResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, investigationListQuerySchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, nodeSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreResultSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
 import { z } from 'zod';
 import Fastify, {
   type FastifyBaseLogger,
@@ -18,6 +18,8 @@ import { canonicalLookup, canonicalOpen } from './reference/resolve.js';
 import { createCoverageService } from './graph/coverage-service.js';
 import { createReadRefsService } from './graph/read-refs-service.js';
 import { createExportService } from './exports/export-service.js';
+import { createLookupPreparer } from './lookup/prepare.js';
+import { createLookupRunning, type LookupRunning } from './lookup/running.js';
 import { createWatchlistsCapability } from './watchlists/capability.js';
 import { EMPTY_WATCHLISTS, type WatchlistRegistry } from './watchlists/registry.js';
 import { EMPTY_LOOKUP, type LookupRegistry } from './lookup/registry.js';
@@ -100,6 +102,8 @@ export interface AppOptions {
   readonly mapping?: MappingModel | undefined;
   /** The lists the operator approved, loaded at start; absent, none. */
   readonly watchlists?: WatchlistRegistry | undefined;
+  /** The outside lookups in flight, one per person; absent, one made for this application. */
+  readonly lookupRunning?: LookupRunning | undefined;
   /** The outside lookup destinations the operator authorized, loaded at start; absent, none. */
   readonly lookup?: LookupRegistry | undefined;
   readonly sourceTester?: SourceTester | undefined;
@@ -479,6 +483,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys), nextCursor: null });
   });
 
+  const lookupRunning = options.lookupRunning ?? createLookupRunning();
   app.get('/v1/lookup/destinations', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request, reply) => {
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
     const lookup = options.lookup ?? EMPTY_LOOKUP;
@@ -523,6 +528,24 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const identity = await options.store.current();
       const node = await entities.read({ traceId: request.id, principal: identity.principal, ...path.data, mask: query.data.mask === 'true', rate: 'count', signal: signalOf(request) });
       return nodeSchema.parse(node);
+    });
+
+    const lookupPreparer = createLookupPreparer({
+      registry: options.lookup ?? EMPTY_LOOKUP,
+      mapping,
+      store: options.store,
+      entities,
+      running: lookupRunning,
+      sign: createSigner(options.signingKey ?? deriveSigningKey(fallbackKeyMaterial)),
+      refusalAudit: (options.seams ?? communitySeams()).audit,
+    });
+    app.post('/v1/lookup/prepare', { config: { permission: 'principal' } }, async (request, reply) => {
+      const body = lookupPrepareRequestSchema.safeParse(request.body);
+      if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
+      const identity = await options.store.current();
+      const prepared = await lookupPreparer.prepare({ traceId: request.id, principal: identity.principal, request: body.data, signal: signalOf(request) });
+      void reply.header('Cache-Control', 'no-store');
+      return lookupPrepareResponseSchema.parse(prepared);
     });
 
     const edges = createEdgeReader({ gate: options.gate, mapping, access });

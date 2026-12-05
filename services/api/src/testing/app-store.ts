@@ -1,3 +1,4 @@
+import type { LookupApprovalEntry } from '../db/lookup-approvals-repository.js';
 import { randomBytes } from 'node:crypto';
 import type { AppStore } from '../app-store.js';
 import { layoutDocumentSchema, queryContextDocumentSchema, sourceTestReportSchema, storedAiNotesSchema, type LayoutDocument, type Preferences, type QueryContextDocument } from '@neburyx/contracts';
@@ -97,7 +98,28 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
   const { rows: _rows, keys: _keys, clock: _clock, ...exportStore } = exports;
   const { patternRows, patternEvents, deletedPatterns, ...patternStore } = memoryPatterns(options.failPatternEvent === undefined ? {} : { failPatternEvent: options.failPatternEvent });
   const preferences = new Map<string, Preferences>();
+  const approvals = new Map<string, LookupApprovalEntry & { status: 'waiting' | 'used'; createdAtMs: number }>();
   return {
+    async addLookupApproval(entry, now, limit) {
+      for (const [id, held] of approvals) if (held.actorId === entry.actorId && (held.status === 'used' || held.expiresAtMs <= now)) approvals.delete(id);
+      const waiting = [...approvals.values()].filter((held) => held.actorId === entry.actorId).sort((a, b) => a.createdAtMs - b.createdAtMs);
+      const usedUp = waiting.length >= limit ? waiting.slice(0, waiting.length - limit + 1) : [];
+      for (const held of usedUp) held.status = 'used';
+      approvals.set(entry.id, { ...entry, status: 'waiting', createdAtMs: now });
+      return { usedUp: usedUp.map((held) => held.id) };
+    },
+    async claimLookupApproval(id, binding, now) {
+      const held = approvals.get(id);
+      if (held === undefined) return 'unknown';
+      if (held.actorId !== binding.actorId || held.investigationId !== binding.investigationId || held.sourceId !== binding.sourceId) return 'other';
+      if (held.status === 'used') return 'used';
+      if (held.expiresAtMs <= now) {
+        approvals.delete(id);
+        return 'expired';
+      }
+      held.status = 'used';
+      return 'claimed';
+    },
     async readPreferences(userId) {
       return preferences.get(userId) ?? {};
     },

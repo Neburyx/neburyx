@@ -244,6 +244,7 @@ describe('the rate flag', () => {
 const COUNTED_ROUTES = [
   'GET /v1/entities/:sourceId/:entityType/:stableId',
   'POST /v1/entities/lookup',
+  'POST /v1/lookup/prepare',
   'GET /v1/edges/:ref',
   'GET /v1/source-links/:ref',
   'POST /v1/search/entities',
