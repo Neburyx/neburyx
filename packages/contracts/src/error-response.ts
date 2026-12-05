@@ -5,7 +5,7 @@ import { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES, CONFLICT_ENTRIES, ERROR
 
 function variantFor(code: ErrorCode): z.ZodObject {
   const { message, retryable } = ERROR_TABLE[code];
-  const keys = code === 'QUERY_BUDGET_EXCEEDED' ? ERROR_DETAIL_KEYS[code].filter((key) => key !== 'reason' && key !== 'offer') : code === 'CONFLICT' || code === 'ACCESS_DENIED' || code === 'INVALID_REQUEST' || code === 'ASK_UNSUPPORTED' ? [] : ERROR_DETAIL_KEYS[code];
+  const keys = code === 'QUERY_BUDGET_EXCEEDED' ? ERROR_DETAIL_KEYS[code].filter((key) => key !== 'reason' && key !== 'offer') : code === 'CONFLICT' || code === 'ACCESS_DENIED' || code === 'INVALID_REQUEST' || code === 'ASK_UNSUPPORTED' || code === 'AUDIT_UNAVAILABLE' ? [] : ERROR_DETAIL_KEYS[code];
   const fields = Object.fromEntries(keys.map((key) => [key, errorDetailsSchema.shape[key]]));
   const shape = {
     code: z.literal(code),
@@ -18,6 +18,15 @@ function variantFor(code: ErrorCode): z.ZodObject {
     keys.length > 0 ? { ...shape, details: z.strictObject(fields).optional() } : shape,
   );
 }
+
+/** An outside lookup whose record could not be stored says whether the request left; it is never retried with the same approval, so it is not retryable. */
+const lookupAuditVariant = z.strictObject({
+  code: z.literal('AUDIT_UNAVAILABLE'),
+  message: z.literal(ERROR_TABLE.AUDIT_UNAVAILABLE.message),
+  retryable: z.literal(false),
+  traceId: z.string().min(1),
+  details: z.strictObject({ sent: errorDetailsSchema.shape.sent.unwrap() }),
+});
 
 /** A ranking refused before the read says why, with that reason's sentence, and always carries the read it offers instead. */
 const budgetVariants = QUERY_BUDGET_EXCEEDED_REASONS.map((reason) =>
@@ -91,5 +100,5 @@ const invalidRequestVariants = INVALID_REQUEST_REASONS.map((reason) =>
 );
 
 export const errorResponseSchema = z.object({
-  error: z.union([...ERROR_CODES.filter((code) => code !== 'SOURCE_UNAVAILABLE').map(variantFor), ...unavailableVariants, ...budgetVariants, ...conflictVariants, ...accessDeniedVariants, ...invalidRequestVariants, ...askUnsupportedVariants]),
+  error: z.union([...ERROR_CODES.filter((code) => code !== 'SOURCE_UNAVAILABLE').map(variantFor), ...unavailableVariants, ...budgetVariants, ...conflictVariants, ...accessDeniedVariants, ...invalidRequestVariants, ...askUnsupportedVariants, lookupAuditVariant]),
 });

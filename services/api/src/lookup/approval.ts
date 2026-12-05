@@ -56,9 +56,3 @@ export function openApproval(sign: (text: string) => string, token: string, now:
     return undefined;
   }
 }
-
-/** The approval of a token that is the signature of exactly its text and has not expired. */
-export function readApproval(sign: (text: string) => string, token: string, now: number): Approval | undefined {
-  const opened = openApproval(sign, token, now);
-  return opened === undefined || opened.expiresAtMs <= now ? undefined : opened.approval;
-}

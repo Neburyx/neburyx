@@ -202,8 +202,12 @@ export function createLookupTransport(deps: TransportDeps = {}): LookupTransport
       const timer = setTimeout(() => limit.abort(new Unavailable('timeout')), call.destination.timeoutMs);
       const cancelled = (): void => limit.abort(new LookupCancelled());
       call.signal.addEventListener('abort', cancelled, { once: true });
+      const stopped = new Promise<never>((_resolve, reject) => limit.signal.addEventListener('abort', () => reject(limit.signal.reason), { once: true }));
+      stopped.catch(() => undefined);
       try {
-        return await run(call, limit.signal);
+        const running = run(call, limit.signal);
+        running.catch(() => undefined);
+        return await Promise.race([running, stopped]);
       } catch (error) {
         // whichever ended the request first is what it was: a cancel by the person, the destination's own timeout, or a refusal
         if (call.signal.aborted) throw new LookupCancelled();

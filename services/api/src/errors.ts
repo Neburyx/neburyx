@@ -84,6 +84,7 @@ export function errorResponse(code: ErrorCode, traceId: string, details?: unknow
     return { error: { code, ...INVALID_REQUEST_ENTRIES[invalidReason], traceId, details: allowed } };
   }
   const { message, retryable } = ERROR_TABLE[code];
+  if (code === 'AUDIT_UNAVAILABLE' && allowed?.sent !== undefined) return { error: { code, message, retryable: false, traceId, details: allowed } };
   return { error: { code, message, retryable, traceId, ...(allowed ? { details: allowed } : {}) } };
 }
 

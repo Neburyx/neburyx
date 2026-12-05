@@ -24,7 +24,7 @@ destinations:
 
 Only these keys are allowed, and a repeated key is refused. The file may be at most 64 KiB, with at most 8 destinations and 12 fields each. A YAML alias is refused. A destination's limits may be lower than the ceilings above and never higher.
 
-A `fields` entry names a property of the mapping and the parameter name it is sent under. The parameter name is the operator's own label; it is never a property name read from the data. A property that the mapping marks as masked is never sent: the request is refused with one identical answer whatever the value.
+A `fields` entry names a property of the mapping and the parameter name it is sent under. The parameter name is the operator's own label; it is never a property name read from the data. A property that the mapping marks as masked is left out of the payload when the viewer's mask is on and listed as not sent with one identical reason (`not-available`); the request is refused only when no field is left to send.
 
 ## The address policy
 
@@ -55,9 +55,9 @@ The result is shown as outside material. It is never treated as an instruction, 
 
 `POST /v1/lookup/send` takes the `approvalToken` and the viewer's `mask`. It opens the token, checks that the destination, the investigation, the person's access and every value are as they were approved (otherwise one `CONFLICT` with `lookup-changed`, and nothing is sent), uses the approval up, stores the first record (`lookup.send`), sends the exact payload to the exact destination, stores the second record (`lookup.outcome`) and only then answers. Its answer holds the outcome (`found`, `not-found`, `unavailable` with a code, `timed-out`, `cancelled` or `too-large`), the destination, the retrieval time, the size and the result as outside text lines. `POST /v1/lookup/deny` uses an approval up without sending.
 
-- When the first record cannot be stored nothing is sent: `AUDIT_UNAVAILABLE` with `sent: false`. When the second cannot be stored the result is withheld: `AUDIT_UNAVAILABLE` with `sent: true`, and a `lookup.unconfirmed` record is queued. A send is unconfirmed when its `lookup.send` record has no `lookup.outcome` record with the same send identifier after 40 seconds, or has a `lookup.unconfirmed` one. No route reads the audit log; the pairing is a query on it by send identifier.
+- When the first record cannot be stored nothing is sent: `AUDIT_UNAVAILABLE` with `sent: false`; the approval is used up either way, so the person prepares again, and neither answer is retryable. When the second cannot be stored the result is withheld: `AUDIT_UNAVAILABLE` with `sent: true`, and a `lookup.unconfirmed` record is queued. A send is unconfirmed when its `lookup.send` record has no `lookup.outcome` record with the same send identifier after 90 seconds (the destination timeout ceiling, 30, plus the audit write timeout ceiling, 60), or has a `lookup.unconfirmed` one. No route reads the audit log; the pairing is a query on it by send identifier.
 - An approval that is forged, altered or another person's gives one `INVALID_REQUEST` (`lookup-approval-invalid`); an expired one `CONFLICT` (`lookup-approval-expired`, with `approvalMinutes`); one already used or declined `lookup-approval-used`.
-- The result is shown as plain text lines (indent kept to six levels, each line cut at 2000 characters, control and direction characters removed). No value of the payload or the result is in a log or an audit record.
+- The result is shown as plain text lines (indent kept to six levels, each value cut at 2000 characters, the cut ones named, control and direction characters removed). No value of the payload or the result is in a log or an audit record.
 
 ## Preparing a lookup
 
@@ -71,7 +71,7 @@ The result is shown as outside material. It is never treated as an instruction, 
 
 ## Audit and the list
 
-The audit record holds metadata only (the destination, the kind, the field names, sizes and the outcome), never a value. `GET /v1/lookup/destinations` returns the destinations the operator authorized, with their label, host, kind, whether the address is on an internal network, the entity types and the parameter names. It never returns a URL path, a credential or a value.
+The audit record holds metadata only (the destination, the field names, the payload hash, sizes and the outcome), never a value. `GET /v1/lookup/destinations` returns the destinations the operator authorized, with their label, host, kind, whether the address is on an internal network, the entity types and the parameter names. It never returns a URL path, a credential or a value.
 
 ## Other vendors
 

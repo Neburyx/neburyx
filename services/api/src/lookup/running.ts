@@ -1,8 +1,6 @@
 /** The outside lookups in flight in this process, one per person: a second is refused while one runs. */
 export interface LookupRunning {
-  /** True while a lookup of the person is in flight. */
   isRunning(userId: string): boolean;
-  /** Marks the person's lookup as running and returns the call that ends it, or undefined when one is already running. */
   begin(userId: string): (() => void) | undefined;
 }
 

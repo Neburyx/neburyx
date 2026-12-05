@@ -1,7 +1,9 @@
 import type { AuditEvent } from '@neburyx/contracts';
+import { AUDIT_WRITE_TIMEOUT_BOUNDS } from '../audit/settings.js';
+import { MAX_TIMEOUT_MS } from '../lookup/limits.js';
 
-/** How long after its first event a send is still in flight: the destination timeout ceiling (30 s) and the audit write timeout (10 s by default) both have to pass. */
-const UNCONFIRMED_AFTER_MS = 30_000 + 10_000;
+/** How long after its first event a send is still in flight: the destination timeout ceiling and the audit write timeout ceiling both have to pass. */
+const UNCONFIRMED_AFTER_MS = MAX_TIMEOUT_MS + AUDIT_WRITE_TIMEOUT_BOUNDS.max;
 
 export type SendState = 'complete' | 'in-flight' | 'unconfirmed';
 

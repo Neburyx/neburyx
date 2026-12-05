@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createSigner } from '../ask/signing-key.js';
-import { APPROVAL_LIFETIME_MS, issueApproval, readApproval, type Approval } from './approval.js';
+import { APPROVAL_LIFETIME_MS, issueApproval, openApproval, type Approval } from './approval.js';
 
 const sign = createSigner(Buffer.alloc(32, 7));
 const approval: Approval = { approvalId: 'a-1', actorId: 'u-1', investigationId: 'i-1', sourceId: 's-1', entityType: 'node_a', stableId: 'ref-1', destinationId: 'outside-one', mask: false, payloadHash: 'a'.repeat(64), destinationDigest: 'b'.repeat(64) };
 const NOW = 1_000_000;
+
+const readApproval = (sign: (text: string) => string, token: string, now: number): Approval | undefined => {
+  const opened = openApproval(sign, token, now);
+  return opened === undefined || opened.expiresAtMs <= now ? undefined : opened.approval;
+};
 
 describe('the lookup approval token', () => {
   it('reads back what was issued, on another copy with the same key, until it expires', () => {

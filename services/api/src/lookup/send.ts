@@ -1,4 +1,4 @@
-import { LOOKUP_APPROVAL_MINUTES, type AuditEvent, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode } from '@neburyx/contracts';
+import { LOOKUP_APPROVAL_MINUTES, type AuditEvent, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode, LOOKUP_UNAVAILABLE_CODES } from '@neburyx/contracts';
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
@@ -18,7 +18,7 @@ const SEND_AUDIT_ACTION = 'lookup.send';
 const OUTCOME_AUDIT_ACTION = 'lookup.outcome';
 const UNCONFIRMED_AUDIT_ACTION = 'lookup.unconfirmed';
 const APPROVAL_AUDIT_ACTION = 'lookup.approval';
-const UNAVAILABLE_CODES: readonly string[] = ['credential-missing', 'address-refused', 'resolve-failed', 'connect-failed', 'not-json', 'invalid-answer', 'bad-status', 'destination-unavailable'];
+const unavailableCodeOf = (code: string): LookupUnavailableCode => LOOKUP_UNAVAILABLE_CODES.find((known) => known === code) ?? 'destination-unavailable';
 
 interface Call {
   readonly traceId: string;
@@ -58,7 +58,9 @@ export function createLookupSender(deps: Deps): LookupSender {
   const now = deps.now ?? Date.now;
 
   async function queued(call: { readonly traceId: string; readonly principal: Principal }, approval: Pick<Approval, 'sourceId' | 'investigationId' | 'approvalId' | 'destinationId'>, reason: 'denied' | 'expired'): Promise<void> {
-    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: APPROVAL_AUDIT_ACTION, result: 'refused', sourceId: approval.sourceId, investigationId: approval.investigationId, resourceType: 'lookup-approval', resourceRef: approval.approvalId, traceId: call.traceId, detail: { lookup: { phase: 'approval', reason, destinationId: approval.destinationId } } }).catch(() => undefined);
+    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: APPROVAL_AUDIT_ACTION, result: 'refused', sourceId: approval.sourceId, investigationId: approval.investigationId, resourceType: 'lookup-approval', resourceRef: approval.approvalId, traceId: call.traceId, detail: { lookup: { phase: 'approval', reason, destinationId: approval.destinationId } } }).catch(() => {
+      deps.logger.warn({ event: 'lookup.audit_failed', action: APPROVAL_AUDIT_ACTION, traceId: call.traceId }, 'the record of an outside lookup could not be queued');
+    });
   }
 
   function opened(call: { readonly principal: Principal }, token: string): { readonly approval: Approval; readonly expiresAtMs: number } {
@@ -82,8 +84,9 @@ export function createLookupSender(deps: Deps): LookupSender {
       const { approval, expiresAtMs } = opened(call, call.approvalToken);
       const claim = await deps.store.claimLookupApproval(approval.approvalId, { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId }, now());
       if (claim === 'other') throw invalid();
-      // an approval already used or past its time is told the same as a fresh one: the person's decision stands
-      if (claim === 'claimed') await queued(call, approval, expiresAtMs <= now() ? 'expired' : 'denied');
+      if (claim === 'used') throw new AppError('CONFLICT', { reason: 'lookup-approval-used' });
+      if (claim === 'expired' || expiresAtMs <= now()) await queued(call, approval, 'expired');
+      else if (claim === 'claimed') await queued(call, approval, 'denied');
     },
 
     async send(call) {
@@ -91,8 +94,7 @@ export function createLookupSender(deps: Deps): LookupSender {
       const { approval, expiresAtMs } = opened(call, request.approvalToken);
       const binding = { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId };
       if (expiresAtMs <= now()) {
-        // an expiry found when the approval is used: it is used up, nothing leaves
-        const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
+          const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
         if (claim === 'expired' || claim === 'claimed') await queued(call, approval, 'expired');
         throw new AppError('CONFLICT', { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES });
       }
@@ -117,10 +119,12 @@ export function createLookupSender(deps: Deps): LookupSender {
       const end = deps.running.begin(principal.id);
       if (end === undefined) throw new AppError('CONFLICT', { reason: 'lookup-running' });
       try {
-        // exactly one claim of an approval wins, before anything is recorded or sent
-        const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
+          const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
         if (claim === 'other') throw invalid();
-        if (claim === 'expired') throw new AppError('CONFLICT', { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES });
+        if (claim === 'expired') {
+          await queued(call, approval, 'expired');
+          throw new AppError('CONFLICT', { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES });
+        }
         if (claim !== 'claimed') throw new AppError('CONFLICT', { reason: 'lookup-approval-used' });
 
         const sendId = approval.approvalId;
@@ -135,8 +139,7 @@ export function createLookupSender(deps: Deps): LookupSender {
         let code: LookupUnavailableCode | undefined;
         let shown: ReturnType<typeof shownItems> | undefined;
         try {
-          // the bytes sent are the canonical bytes that were hashed: the parameters of the rebuilt payload
-          const result = await provider.lookup({ approvalId: sendId, kind: destination.kind, subject: { sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId }, parameters: Object.fromEntries(built.entries.map((entry) => [entry.parameter, entry.value])) }, call.signal);
+            const result = await provider.lookup({ approvalId: sendId, kind: destination.kind, subject: { sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId }, parameters: Object.fromEntries(built.entries.map((entry) => [entry.parameter, entry.value])) }, call.signal);
           if (result.status === 'found') {
             outcome = 'found';
             shown = shownItems(result);
@@ -145,7 +148,7 @@ export function createLookupSender(deps: Deps): LookupSender {
           else if (result.code === 'too-large') outcome = 'too-large';
           else {
             outcome = 'unavailable';
-            code = UNAVAILABLE_CODES.includes(result.code) ? (result.code as LookupUnavailableCode) : 'connect-failed';
+            code = unavailableCodeOf(result.code);
           }
         } catch (error) {
           if (!(error instanceof LookupCancelled)) throw error;
@@ -155,7 +158,9 @@ export function createLookupSender(deps: Deps): LookupSender {
         // the second record is stored before the answer is shown or used; when it cannot be, the answer is withheld and the send is unconfirmed
         const stored2 = await store({ ...base, action: OUTCOME_AUDIT_ACTION, result: outcome === 'found' || outcome === 'not-found' ? 'success' : 'failed', detail: { lookup: { phase: 'outcome', sendId, outcome, ...(code === undefined ? {} : { code }), sizeBytes: read.bytes } } });
         if (!stored2) {
-          await deps.refusalAudit.record({ ...base, action: UNCONFIRMED_AUDIT_ACTION, result: 'failed', detail: { lookup: { phase: 'unconfirmed', sendId, outcome } } }).catch(() => undefined);
+          await deps.refusalAudit.record({ ...base, action: UNCONFIRMED_AUDIT_ACTION, result: 'failed', detail: { lookup: { phase: 'unconfirmed', sendId, outcome } } }).catch(() => {
+            deps.logger.warn({ event: 'lookup.audit_failed', action: UNCONFIRMED_AUDIT_ACTION, traceId: call.traceId }, 'the record of an outside lookup could not be queued');
+          });
           throw new AppError('AUDIT_UNAVAILABLE', { sent: true });
         }
         return {
@@ -166,7 +171,7 @@ export function createLookupSender(deps: Deps): LookupSender {
           sizeBytes: read.bytes,
           parameterNames: parameters,
           ...(outcome === 'timed-out' ? { timeoutSeconds: Math.max(1, Math.round(destination.timeoutMs / 1000)) } : {}),
-          ...(outcome === 'too-large' ? { maxResultKiB: Math.max(1, Math.round(destination.maxResultBytes / 1024)) } : {}),
+          ...(outcome === 'too-large' ? { maxResultKiB: Math.max(1, Math.ceil(destination.maxResultBytes / 1024)) } : {}),
           ...(shown === undefined ? {} : { items: shown }),
         };
       } finally {

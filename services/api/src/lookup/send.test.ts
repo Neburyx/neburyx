@@ -16,6 +16,7 @@ import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
 import { TestExecutor } from '../testing/gate.js';
 import { LOOKUP_HOST, destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
+import { sendStates } from '../testing/lookup-send-states.js';
 import { startStandin, type Handler, type Standin } from '../testing/lookup-standin.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -23,7 +24,6 @@ import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { issueApproval } from './approval.js';
 import { loadLookupConfig } from './load.js';
-import { sendStates } from './unconfirmed.js';
 import { createLookupTransport } from './transport.js';
 
 const webRoot = makeWebRoot();
@@ -111,7 +111,7 @@ const prepare = async (rig: Rig, over: Record<string, unknown> = {}) => {
   return lookupPrepareResponseSchema.parse(response.json());
 };
 const sendOf = (rig: Rig, approvalToken: string, extra: Record<string, unknown> = {}) => rig.app.inject({ method: 'POST', url: '/v1/lookup/send', payload: { approvalToken, ...extra } });
-const errorOf = (response: { json(): unknown }) => (response.json() as { error: { code: string; details?: Record<string, unknown> } }).error;
+const errorOf = (response: { json(): unknown }) => (response.json() as { error: { code: string; retryable: boolean; details?: Record<string, unknown> } }).error;
 const requestsToStandin = (): number => standin.requests.length;
 const BODY = JSON.stringify({ subject_code: CODE, subject_name: NAME });
 
@@ -195,6 +195,22 @@ describe('POST /v1/lookup/send', () => {
     expect((await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: 'garbage' } })).statusCode).toBe(400);
   });
 
+  it('refuses to decline an approval that was already sent, and queues an expiry event when a decline finds the approval expired', async () => {
+    reset();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const rig = await started();
+    const sent = await prepare(rig);
+    expect((await sendOf(rig, sent.approvalToken)).statusCode).toBe(200);
+    const late = await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: sent.approvalToken } });
+    expect(late.statusCode).toBe(409);
+    expect(errorOf(late).details).toEqual({ reason: 'lookup-approval-used' });
+    const waiting = await prepare(rig);
+    vi.setSystemTime(Date.now() + 16 * 60_000);
+    const expired = await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: waiting.approvalToken } });
+    expect(expired.statusCode).toBe(200);
+    expect(rig.queued.filter((event) => event.action === 'lookup.approval').map((event) => event.detail)).toEqual([{ lookup: { phase: 'approval', reason: 'expired', destinationId: 'outside-one' } }]);
+  });
+
   describe('refuses with one answer, before any request and with no value, when what was approved changed', () => {
     const changedAnswer = (response: { json(): unknown; statusCode: number }, rig: Rig) => {
       expect(response.statusCode).toBe(409);
@@ -251,7 +267,7 @@ describe('POST /v1/lookup/send', () => {
     const prepared = await prepare(rig);
     const response = await sendOf(rig, prepared.approvalToken);
     expect(response.statusCode).toBe(503);
-    expect(errorOf(response)).toMatchObject({ code: 'AUDIT_UNAVAILABLE', details: { sent: false } });
+    expect(errorOf(response)).toMatchObject({ code: 'AUDIT_UNAVAILABLE', retryable: false, details: { sent: false } });
     expect(standin.requests).toHaveLength(0);
     // the approval is used up: the person prepares again
     expect(errorOf(await sendOf(rig, prepared.approvalToken)).details).toEqual({ reason: 'lookup-approval-used' });
@@ -263,7 +279,7 @@ describe('POST /v1/lookup/send', () => {
     const prepared = await prepare(rig);
     const response = await sendOf(rig, prepared.approvalToken);
     expect(response.statusCode).toBe(503);
-    expect(errorOf(response)).toMatchObject({ code: 'AUDIT_UNAVAILABLE', details: { sent: true } });
+    expect(errorOf(response)).toMatchObject({ code: 'AUDIT_UNAVAILABLE', retryable: false, details: { sent: true } });
     expect(standin.requests).toHaveLength(1);
     expect(response.body).not.toContain(RESULT_TEXT);
     expect(rig.lines.join('\n')).not.toContain(RESULT_TEXT);
@@ -275,8 +291,8 @@ describe('POST /v1/lookup/send', () => {
     // the audit log pairs the events by send identifier: in flight, then unconfirmed
     const log = rig.durable.filter((event) => event.action.startsWith('lookup.')).map((event) => ({ at: 1_000, event }));
     expect(sendStates(log, 1_000 + 5_000).get(prepared.approvalId)).toBe('in-flight');
-    expect(sendStates(log, 1_000 + 41_000).get(prepared.approvalId)).toBe('unconfirmed');
-    expect(sendStates([...log, { at: 2_000, event: { ...(log[0]?.event as AuditEvent), action: 'lookup.outcome', detail: { lookup: { phase: 'outcome', sendId: prepared.approvalId, outcome: 'found', sizeBytes: 1 } } } }], 1_000 + 41_000).get(prepared.approvalId)).toBe('complete');
+    expect(sendStates(log, 1_000 + 91_000).get(prepared.approvalId)).toBe('unconfirmed');
+    expect(sendStates([...log, { at: 2_000, event: { ...(log[0]?.event as AuditEvent), action: 'lookup.outcome', detail: { lookup: { phase: 'outcome', sendId: prepared.approvalId, outcome: 'found', sizeBytes: 1 } } } }], 1_000 + 91_000).get(prepared.approvalId)).toBe('complete');
   });
 
   it.each([

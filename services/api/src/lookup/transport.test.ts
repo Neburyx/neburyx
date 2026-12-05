@@ -230,4 +230,15 @@ describe('the provider of one person', () => {
     await expect(provider.lookup(request, early.signal)).rejects.toBeInstanceOf(LookupCancelled);
     expect(standin.requests).toHaveLength(1);
   });
+
+  it('ends at the destination timeout and at a cancel while the name is still being resolved', async () => {
+    reset();
+    const never = standinDeps({ resolve: () => new Promise<readonly string[]>(() => undefined) });
+    expect(await send({ destination: destination({ timeoutMs: 1000 }), deps: never })).toEqual({ status: 'unavailable', code: 'timeout' });
+    const controller = new AbortController();
+    const pending = send({ signal: controller.signal, deps: never });
+    controller.abort();
+    await expect(pending).rejects.toBeInstanceOf(LookupCancelled);
+    expect(standin.requests).toHaveLength(0);
+  });
 });
