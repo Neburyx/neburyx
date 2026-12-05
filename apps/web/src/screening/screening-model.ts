@@ -36,6 +36,7 @@ export interface ScreeningView {
   readonly maskedNow: boolean;
 }
 
+/** The matches of an element the cap left out. */
 const hiddenCount = (element: ScreeningElement): number => Math.max(0, element.matchedCount - element.matches.length);
 
 /** The sections of the panel from a result and the way the canvas names each element. Every element lands in exactly one of the sections that say what was done with it; "no match" is only a count of fully screened elements. */
@@ -55,7 +56,7 @@ export function screeningViewOf(response: ScreeningResponse, subjectOf: (element
     notReached: by((entry) => entry.element.state === 'not-reached'),
     notShown: by((entry) => hiddenCount(entry.element) > 0),
     noMatch: screened.filter((entry) => entry.element.matchedCount === 0).length,
-    nothingScreened: response.lists.length === 0 ? 'no-list' : compared === 0 ? 'all-skipped' : undefined,
+    nothingScreened: response.lists.length === 0 ? 'no-list' : compared === 0 && entries.every((entry) => entry.element.state === 'skipped') ? 'all-skipped' : undefined,
     stopped: !response.coverage.complete,
     maskedNow: masked && entries.some((entry) => entry.element.skipReason === 'masked'),
   };

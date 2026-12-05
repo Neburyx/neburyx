@@ -6,7 +6,7 @@ import { FailureBox } from '../failure-box.js';
 import { useClientState, useSessionMask, useVisibleGraph } from '../state/context.js';
 import { elementKey } from '../state/keys.js';
 import { useStoreSelector } from '../state/store.js';
-import { SCREENING_COPY, capLabel, entitiesText, entriesText, listsText, matchesNotShown, notComparedPhrase } from './copy.js';
+import { SCREENING_COPY, capLabel, capNote, entitiesText, entriesText, listsText, matchesNotShown, notComparedPhrase } from './copy.js';
 import { listsLine, screeningViewOf, shortDate, type ScreeningEntry, type ScreeningMatch, type ScreeningSubject, type ScreeningView } from './screening-model.js';
 import { useScreening } from './use-screening.js';
 
@@ -78,7 +78,7 @@ function Card({ entry, match, onSelect, partly }: { readonly entry: ScreeningEnt
         <SelectButton entry={entry} onSelect={onSelect} />
       </div>
       <p className="screening-reason">{`${match.explanation} · entry ${match.entryId}`}</p>
-      {partly === undefined || partly.length === 0 ? null : <p className="screening-reason">{`Partly screened · not compared: ${partly.join(', ')}`}</p>}
+      {partly === undefined || partly.length === 0 ? null : <p className="screening-reason">{`${SCREENING_COPY.partlyNotCompared} ${partly.join(', ')}`}</p>}
     </li>
   );
 }
@@ -101,8 +101,8 @@ function PartlyCard({ entry, onSelect }: { readonly entry: ScreeningEntry; reado
     return (
       <>
         <Card entry={entry} match={first} onSelect={onSelect} partly={phrases} />
-        {more.map((match) => (
-          <Card key={`${match.listId}\u0000${match.entryId}\u0000${match.term.kind}`} entry={entry} match={match} onSelect={onSelect} />
+        {more.map((match, index) => (
+          <Card key={`${match.listId}\u0000${match.entryId}\u0000${match.term.kind}\u0000${index}`} entry={entry} match={match} onSelect={onSelect} />
         ))}
       </>
     );
@@ -113,8 +113,8 @@ function PartlyCard({ entry, onSelect }: { readonly entry: ScreeningEntry; reado
         <Subject entry={entry} />
         <Chip text={SCREENING_COPY.partlyScreenedChip} />
       </div>
-      <p className="screening-reason">{SCREENING_COPY.noMatchAmongCompared}</p>
-      {phrases.length === 0 ? null : <p className="screening-reason">{`Not compared: ${phrases.join(', ')}`}</p>}
+      {entry.element.matchedCount > 0 ? null : <p className="screening-reason">{SCREENING_COPY.noMatchAmongCompared}</p>}
+      {phrases.length === 0 ? null : <p className="screening-reason">{`${SCREENING_COPY.notComparedLabel} ${phrases.join(', ')}`}</p>}
     </li>
   );
 }
@@ -148,9 +148,9 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
   const stoppedIn = coverage.stoppedIn;
   return (
     <>
-      <p className="screening-summary">{`${entitiesText(view.total)} · ${listsText(view.lists.length)} · ${SCREENING_COPY.noNetwork}${view.stopped ? ` · ${SCREENING_COPY.stopped}` : ''}`}</p>
       {view.maskedNow ? <Banner title={SCREENING_COPY.maskingTitle}>{SCREENING_COPY.maskingBody}</Banner> : null}
-      {view.stopped ? <Banner title={SCREENING_COPY.stoppedTitle} tone="caution">{`${stoppedIn === undefined ? 'It stopped before the last list. ' : `It stopped in ${stoppedIn}. `}Entities not reached were not screened, so they are not “no match”.`}</Banner> : null}
+      <p className="screening-summary">{`${entitiesText(view.total)} · ${listsText(view.lists.length)} · ${SCREENING_COPY.noNetwork}${view.stopped ? ` · ${SCREENING_COPY.stopped}` : ''}`}</p>
+      {view.stopped ? <Banner title={SCREENING_COPY.stoppedTitle} tone="caution">{`${stoppedIn === undefined ? SCREENING_COPY.stoppedEarly : SCREENING_COPY.stoppedIn(stoppedIn)} ${SCREENING_COPY.stoppedBody}`}</Banner> : null}
       {view.nothingScreened === 'no-list' ? <Banner title={SCREENING_COPY.nothingScreenedTitle}>{`${SCREENING_COPY.nothingScreenedNoList} ${SCREENING_COPY.nothingScreenedLoad}`}</Banner> : null}
       {view.nothingScreened === 'all-skipped' ? <Banner title={SCREENING_COPY.nothingScreenedTitle}>{SCREENING_COPY.nothingScreenedAllSkipped}</Banner> : null}
       <ListsUsed lists={view.lists} />
@@ -162,7 +162,7 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
             note={`${capLabel(coverage.matches.quality)} · configured cap: ${coverage.matchCap} per run${reached ? ', reached' : ''}`}
           />
           <ul className="screening-cards">
-            {view.matched.flatMap((entry) => entry.element.matches.map((match) => <Card key={`${entry.element.key}\u0000${match.listId}\u0000${match.entryId}\u0000${match.term.kind}`} entry={entry} match={match} onSelect={onSelect} />))}
+            {view.matched.flatMap((entry) => entry.element.matches.map((match, index) => <Card key={`${entry.element.key}\u0000${match.listId}\u0000${match.entryId}\u0000${match.term.kind}\u0000${index}`} entry={entry} match={match} onSelect={onSelect} />))}
           </ul>
         </section>
       ) : null}
@@ -179,7 +179,7 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
       {anyCard ? <p className="screening-rule">{SCREENING_COPY.notAFinding}</p> : null}
       {view.notShown.length > 0 ? (
         <section>
-          <Heading title={SCREENING_COPY.notShown} count={entitiesText(view.notShown.length)} note="cap reached · counts exact" />
+          <Heading title={SCREENING_COPY.notShown} count={entitiesText(view.notShown.length)} note={capNote(coverage.matchesNotShown.quality)} />
           <ul className="screening-cards">
             {view.notShown.map((entry) => (
               <li key={entry.element.key} className="screening-card">
@@ -196,6 +196,7 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
       {view.skipped.length > 0 ? (
         <section>
           <Heading title={SCREENING_COPY.skipped} count={String(view.skipped.length)} note={SCREENING_COPY.notScreened} />
+          {view.skipped.some((entry) => entry.element.skipReason === 'unavailable') ? <p className="screening-reason">{SCREENING_COPY.unavailableNote}</p> : null}
           <Rows entries={view.skipped} chip={(entry) => SCREENING_COPY.reasons[entry.element.skipReason ?? 'unavailable']} />
         </section>
       ) : null}
@@ -210,27 +211,37 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
   );
 }
 
+/** The panel is keyed by what a result is read for, so a result is never kept past a change of investigation, screening or masking. */
 export function ScreeningPanel({ onClose }: { readonly onClose: () => void }) {
   const state = useClientState();
   const screeningId = useStoreSelector(state.presentation.view, (presentation) => presentation.screeningId);
   const investigationId = useStoreSelector(state.investigation, (investigation) => investigation.id);
-  const investigationTitle = useStoreSelector(state.investigation, (investigation) => investigation.record?.title ?? '');
   const mask = useSessionMask();
+  return <ScreeningPanelFor key={`${investigationId ?? ''}\u0000${screeningId ?? ''}\u0000${String(mask)}`} investigationId={investigationId} screeningId={screeningId} mask={mask} onClose={onClose} />;
+}
+
+function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { readonly investigationId: string | null; readonly screeningId: string | undefined; readonly mask: boolean; readonly onClose: () => void }) {
+  const state = useClientState();
+  const investigationTitle = useStoreSelector(state.investigation, (investigation) => investigation.record?.title ?? '');
   const graph = useVisibleGraph();
   const profile = useProfileWhenProvided();
   const canvas = useCanvasCommands();
   const request = useScreening(investigationId, screeningId ?? '', mask);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     title.current?.focus();
-  }, [screeningId]);
+    return () => {
+      if (opener !== null && opener.isConnected && (document.activeElement === document.body || document.activeElement === null)) opener.focus();
+    };
+  }, []);
 
   const nodes = new Map(graph.nodes.map((node) => [elementKey(node.ref), node]));
   const subjectOf = (element: ScreeningElement): ScreeningSubject => {
     const node = nodes.get(element.key);
     const type = element.entityType ?? node?.ref.entityType;
     const typeName = type === undefined ? '' : (profile?.entityTypes.find((entry) => entry.type === type)?.displayName ?? type);
-    return { key: element.key, caption: node === undefined ? undefined : node.display.title === '' ? node.ref.stableId : node.display.title, typeName, drawn: node !== undefined };
+    return { key: element.key, caption: node?.display.title, typeName, drawn: node !== undefined };
   };
   const select = (entry: ScreeningEntry): void => {
     if (!entry.subject.drawn) return;
@@ -238,8 +249,8 @@ export function ScreeningPanel({ onClose }: { readonly onClose: () => void }) {
     canvas?.centerOn(entry.element.key);
   };
 
-  const data = request.state.phase === 'ready' ? request.state.data : undefined;
-  const failure = request.state.phase === 'failed' ? request.state.failure : undefined;
+  const failure = request.state.phase === 'failed' || request.state.phase === 'ready' ? request.state.failure : undefined;
+  const data = request.state.phase === 'ready' && failure === undefined ? request.state.data : undefined;
   const expired = failure?.code === 'NOT_FOUND';
   const view = data === undefined ? undefined : screeningViewOf(data, subjectOf, mask);
   const announced = request.state.phase === 'loading' || request.state.phase === 'idle' ? SCREENING_COPY.loading : '';
@@ -271,13 +282,13 @@ export function ScreeningPanel({ onClose }: { readonly onClose: () => void }) {
       </p>
       <div className="screening-body">
         {expired ? (
-          <section className="screening-banner screening-banner-neutral">
+          <section className="screening-banner screening-banner-neutral" role="status">
             <h3 className="screening-banner-title">{SCREENING_COPY.expiredTitle}</h3>
             <p>{SCREENING_COPY.expiredBody}</p>
             <p>{SCREENING_COPY.expiredAction}</p>
           </section>
         ) : null}
-        {failure !== undefined && !expired ? <FailureBox failure={failure} retry={{ name: `Read the screening result again`, run: request.reload }} /> : null}
+        {failure !== undefined && !expired ? <FailureBox failure={failure} retry={{ name: SCREENING_COPY.readAgain, run: request.reload }} /> : null}
         {view === undefined ? null : <Results view={view} onSelect={select} />}
       </div>
       <Foot />

@@ -30,6 +30,13 @@ export const SCREENING_COPY = {
   nothingScreenedTitle: 'Nothing was screened',
   nothingScreenedNoList: 'No operator list is loaded on this server, so there was nothing to compare against. This is not “no match”.',
   nothingScreenedLoad: 'An operator loads lists on this server.',
+  stoppedBody: 'Entities not reached were not screened, so they are not “no match”.',
+  stoppedIn: (listId: string): string => `It stopped in ${listId}.`,
+  stoppedEarly: 'The run stopped early.',
+  unavailableNote: 'The entity is gone or you cannot read it. The two are not told apart.',
+  notComparedLabel: 'Not compared:',
+  partlyNotCompared: 'Partly screened · not compared:',
+  readAgain: 'Read the screening result again',
   nothingScreenedAllSkipped: 'Every entity was skipped, so nothing was compared. This is not “no match”. The reasons are listed below.',
   noListLoaded: 'no operator list loaded',
   stoppedTitle: 'Screening stopped at its comparison limit',
@@ -54,6 +61,7 @@ export const SCREENING_COPY = {
 export const entitiesText = (count: number): string => plural(count, 'entity', 'entities');
 export const listsText = (count: number): string => `${count.toLocaleString('en-US')} operator ${count === 1 ? 'list' : 'lists'}`;
 export const entriesText = (count: number, quality: 'exact'): string => `${plural(count, 'entry', 'entries')} · ${quality}`;
+export const capNote = (quality: 'exact' | 'lowerBound'): string => `cap reached · counts ${quality === 'exact' ? 'exact' : 'a lower bound'}`;
 export const matchesNotShown = (count: number): string => `${plural(count, 'match', 'matches')} not shown, cap reached`;
 
 /** One phrase of "Not compared:" for a reason and a count; the words of frame I. */

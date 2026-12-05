@@ -209,4 +209,45 @@ describe('the Screening panel: the results of a stored screening', () => {
     expect(LIST_ONE.listId).not.toBe(LIST_TWO.listId);
     vi.restoreAllMocks();
   });
+  it('never keeps a result past a failed read: an expired ID after a reload shows the expiry and no earlier match', async () => {
+    let calls = 0;
+    const h = harness(async () => (++calls === 1 ? ok(result([element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1 })])) : notFound()));
+    render(h.tree);
+    await screen.findByText('Possible matches · 1');
+    await act(async () => {
+      setMaskKeepingView(h.state, true);
+    });
+    expect(await screen.findByText(SCREENING_COPY.expiredTitle)).toBeTruthy();
+    expect(screen.queryByText('Possible matches · 1')).toBeNull();
+  });
+
+  it('does not say "No match" for a partly screened element whose matches the cap left out, and keeps the lower-bound label', async () => {
+    const partly = element('ent-1', { state: 'partly-screened', matchedCount: 2, notCompared: [{ reason: 'masked', count: 1 }] });
+    const base = result([partly]);
+    const h = harness(async () => ok({ ...base, coverage: { ...base.coverage, matchesNotShown: { quality: 'lowerBound', value: 2, scope: 'matches' } } }));
+    render(h.tree);
+    await screen.findByText('Partly screened · 1');
+    expect(screen.queryByText(SCREENING_COPY.noMatchAmongCompared)).toBeNull();
+    expect(screen.getByText('cap reached · counts a lower bound')).toBeTruthy();
+  });
+
+  it('keeps two matches of one entry on the same kind apart, and explains the not available skip once', async () => {
+    const h = harness(async () => ok(result([element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name'), match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 2 }), element('ent-2', { state: 'skipped', skipReason: 'unavailable' })])));
+    render(h.tree);
+    await screen.findByText('Possible matches · 2');
+    expect(screen.getAllByText('Same name · entry IR-0042')).toHaveLength(2);
+    expect(screen.getAllByText(SCREENING_COPY.unavailableNote)).toHaveLength(1);
+  });
+
+  it('gives the focus back to the control that opened it when it closes', async () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const h = harness(async () => ok(result([element('ent-1')])));
+    const view = render(h.tree);
+    await screen.findByText('No match · 1');
+    view.unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
 });

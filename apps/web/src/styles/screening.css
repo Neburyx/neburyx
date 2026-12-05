@@ -114,13 +114,13 @@
 }
 
 .screening-heading-title {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .screening-heading-note {
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
-  font-weight: 400;
+  font-weight: var(--font-weight-regular);
 }
 
 .screening-cards,
@@ -165,7 +165,7 @@
 
 .screening-caption {
   overflow-wrap: anywhere;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 
 .screening-type {
