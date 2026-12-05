@@ -229,7 +229,7 @@ describe('the Screening panel: the results of a stored screening', () => {
     render(h.tree);
     await screen.findByText('Partly screened · 1');
     expect(screen.queryByText(SCREENING_COPY.noMatchAmongCompared)).toBeNull();
-    expect(screen.getByText('cap reached · counts a lower bound')).toBeTruthy();
+    expect(screen.getByText('lower bound · configured cap: 10 per run, reached')).toBeTruthy();
   });
 
   it('keeps two matches of one entry on the same kind apart, and explains the not available skip once', async () => {
@@ -293,5 +293,15 @@ describe('the Screening panel: the results of a stored screening', () => {
     await screen.findByText('Partly screened · 1');
     expect(screen.queryByText(/^Possible matches/)).toBeNull();
     expect(screen.getByText('Same name · entry IR-0042')).toBeTruthy();
+  });
+
+  it('puts the configured cap beside Not shown when the cap was reached and every match drawn sits under Partly screened', async () => {
+    const partly = element('ent-1', { state: 'partly-screened', matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1, notCompared: [{ reason: 'masked', count: 1 }] });
+    const left = element('ent-2', { matchedCount: 4 });
+    const h = harness(async () => ok(result([partly, left])));
+    render(h.tree);
+    await screen.findByText('Not shown · 1 entity');
+    expect(screen.queryByText(/^Possible matches/)).toBeNull();
+    expect(screen.getByText('exact · configured cap: 10 per run, reached')).toBeTruthy();
   });
 });
