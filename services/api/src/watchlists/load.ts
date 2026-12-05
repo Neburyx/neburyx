@@ -15,10 +15,10 @@ export interface LoadedWatchlists {
 
 const LIBRARY_CODES = ['invalid-shape', 'too-many-entries', 'too-many-values', 'value-too-long', 'duplicate-entry', 'empty-normalized-value'] as const;
 
-type ReadOutcome = { readonly status: 'read'; readonly bytes: Buffer } | { readonly status: 'absent' } | { readonly status: 'not-a-file' } | { readonly status: 'unreadable' } | { readonly status: 'too-large' };
+export type ReadOutcome = { readonly status: 'read'; readonly bytes: Buffer } | { readonly status: 'absent' } | { readonly status: 'not-a-file' } | { readonly status: 'unreadable' } | { readonly status: 'too-large' };
 
 /** Reads a regular file of at most `limit` bytes without following a link; the size is checked on the open file before any byte is read. A link or any other kind of file is `not-a-file`, and only a name that does not exist is `absent`. */
-function readBounded(path: string, limit: number): ReadOutcome {
+export function readBounded(path: string, limit: number): ReadOutcome {
   let descriptor: number;
   try {
     // O_NONBLOCK: opening a named pipe would otherwise wait for a writer before the file type is checked

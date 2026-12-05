@@ -1,0 +1,49 @@
+# External lookup
+
+An analyst can ask for one outside check of a value in an investigation. This is off by default: nothing can be sent until the operator names a destination here, and nothing is sent until the analyst confirms the exact payload and the exact destination.
+
+`NEBURYX_LOOKUP_CONFIG` is an absolute path to a YAML file the API can read. Unset (or empty), no destination is offered. A relative path, a missing or unreadable file, or a fault in the file is refused when the API starts, with one line that names the destination (by its `id`, or by its number in the list) and the problem, never a value, and exit code 1. The file is read once, at start; to change it, restart the API.
+
+## The file
+
+```yaml
+destinations:
+  - id: outside-one            # lowercase letters, digits and hyphens
+    label: Outside one         # shown to the analyst, at most 80 characters
+    url: https://lookup.example.test/v1/check
+    kind: check                # a label the operator chooses
+    fields:
+      - entityType: node_a     # an entity type of the mapping
+        property: name         # a property of that type
+        parameter: subject_name
+    timeoutMs: 10000           # optional, 1000 to 30000
+    maxResultBytes: 16384      # optional, 256 to 65536
+    credentialEnv: LOOKUP_ONE_KEY   # optional, the name of a variable; the value is never in the file
+    allowPrivateAddress: false # optional, see below
+```
+
+Only these keys are allowed, and a repeated key is refused. The file may be at most 64 KiB, with at most 8 destinations and 12 fields each. A YAML alias is refused. A destination's limits may be lower than the ceilings above and never higher.
+
+A `fields` entry names a property of the mapping and the parameter name it is sent under. The parameter name is the operator's own label; it is never a property name read from the data. A property that the mapping marks as masked is never sent: the request is refused with one identical answer whatever the value.
+
+## The address policy
+
+- The `url` is https, with no credentials, no query and no fragment.
+- The destination's name is resolved when the lookup is sent, the addresses are checked, and the request goes to the checked address, so a name that changes between the check and the send cannot redirect it.
+- Public addresses are allowed. Private ranges (10/8, 172.16/12, 192.168/16, fc00::/7) are allowed only when the destination sets `allowPrivateAddress: true`; the API then logs a warning at start naming the destination.
+- These are never allowed, whatever the setting: loopback, link-local, the cloud metadata addresses, multicast, reserved, documentation and carrier-grade ranges, and the IPv6 forms that embed an IPv4 address. An IP address written as the host needs `allowPrivateAddress: true` and must be a private one.
+- A redirect is not followed.
+
+## What a destination receives
+
+One HTTPS POST with a JSON body: the destination `kind`, and an object of the parameters the analyst confirmed. The exact payload the analyst saw is the exact payload sent; a payload that has changed since confirmation is refused. When `credentialEnv` is set, the value of that variable is sent in an `Authorization` header and nowhere else. The answer must be JSON within `maxResultBytes`; anything else is refused.
+
+The answer is shown as outside material. It is never treated as an instruction, never triggers another action and is never read by the assistant as one.
+
+## Audit and the list
+
+The audit record holds metadata only (the destination, the kind, the field names, sizes and the outcome), never a value. `GET /v1/lookup/destinations` returns the destinations the operator authorized, with their label, host, kind, whether the address is on an internal network, the entity types and the parameter names. It never returns a URL path, a credential or a value.
+
+## Other vendors
+
+A destination for a particular service is a thin adapter that speaks this wire format; it is not built into the API.

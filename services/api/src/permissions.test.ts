@@ -90,12 +90,13 @@ describe('the routes of the app', () => {
     expect(routesWithoutPermission(registeredRoutesOf(await app()))).toEqual([]);
   });
 
-  it('declare public for the probes and principal for /v1/me and /v1/watchlists', async () => {
+  it('declare public for the probes and principal for /v1/me, /v1/watchlists and /v1/lookup/destinations', async () => {
     const declared = new Map(registeredRoutesOf(await app()).map((route) => [`${route.method} ${route.url}`, route.permission]));
     expect(declared.get('GET /healthz')).toBe('public');
     expect(declared.get('GET /readyz')).toBe('public');
     expect(declared.get('GET /v1/me')).toBe('principal');
     expect(declared.get('GET /v1/watchlists')).toBe('principal');
+    expect(declared.get('GET /v1/lookup/destinations')).toBe('principal');
     expect(declared.get('POST /v1/sources/:id/test')).toBe('principal');
   });
 

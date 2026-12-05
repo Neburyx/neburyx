@@ -12,6 +12,10 @@ A setting that is out of range, of the wrong type or not known is refused when t
 
 `NEBURYX_WATCHLISTS_FOLDER` names the folder of the lists the operator approves for screening. It is read once, at start, and an invalid approved list stops the API. The folder, the approval file, the checksum, the limits and the update steps are on [the watchlists page](watchlists.md).
 
+## External lookup
+
+`NEBURYX_LOOKUP_CONFIG` names the file of outside destinations the operator authorizes for lookups. It is read once, at start, and a fault in it stops the API. Unset, nothing can be sent outside. The format, the address policy, the limits and the wire protocol are on [the external lookup page](external-lookup.md).
+
 ## Retention
 
 How long deleted things are kept. The block is optional, and so is each key in it.

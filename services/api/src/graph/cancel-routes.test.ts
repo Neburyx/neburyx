@@ -267,6 +267,7 @@ const OTHER_CASES: Readonly<Record<string, string>> = {
   'GET /v1/ai/status': 'reads no source',
   'GET /v1/sources': 'reads no source',
   'GET /v1/watchlists': 'reads no source',
+  'GET /v1/lookup/destinations': 'reads no source',
   'GET /v1/sources/:id/profile': 'reads no source',
   'GET /v1/templates': 'reads no source',
   'POST /v1/sources/:id/test': 'the tester is called with no signal (below)',
