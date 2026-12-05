@@ -229,7 +229,7 @@ describe('the Screening panel: the results of a stored screening', () => {
     render(h.tree);
     await screen.findByText('Partly screened · 1');
     expect(screen.queryByText(SCREENING_COPY.noMatchAmongCompared)).toBeNull();
-    expect(screen.getByText('lower bound · configured cap: 10 per run, reached')).toBeTruthy();
+    expect(screen.getByText('configured cap: 10 per run, reached · counts a lower bound')).toBeTruthy();
   });
 
   it('keeps two matches of one entry on the same kind apart, and explains the not available skip once', async () => {
@@ -303,6 +303,6 @@ describe('the Screening panel: the results of a stored screening', () => {
     render(h.tree);
     await screen.findByText('Not shown · 1 entity');
     expect(screen.queryByText(/^Possible matches/)).toBeNull();
-    expect(screen.getByText('exact · configured cap: 1 per run, reached')).toBeTruthy();
+    expect(screen.getByText('configured cap: 1 per run, reached · counts exact')).toBeTruthy();
   });
 });

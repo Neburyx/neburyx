@@ -18,6 +18,8 @@ export const SCREENING_COPY = {
   noNetwork: 'no network',
   listsUsed: 'Lists used',
   possibleMatches: 'Possible matches',
+  /** The note of Not shown when no Possible matches heading is drawn (every shown match is partly screened): the cap as the design words it, with how the counts are known. */
+  capStated: (cap: number, reached: boolean, quality: 'exact' | 'lowerBound'): string => `configured cap: ${cap} per run${reached ? ', reached' : ''} · counts ${quality === 'exact' ? 'exact' : 'a lower bound'}`,
   partlyScreened: 'Partly screened',
   partlyScreenedNote: 'some values were not compared',
   skipped: 'Skipped',

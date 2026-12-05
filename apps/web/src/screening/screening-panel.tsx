@@ -182,7 +182,7 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
       {anyCard ? <p className="screening-rule">{SCREENING_COPY.notAFinding}</p> : null}
       {view.notShown.length > 0 ? (
         <section>
-          <Heading title={SCREENING_COPY.notShown} count={entitiesText(view.notShown.length)} note={shownMatches > 0 ? capNote(coverage.matchesNotShown.quality) : SCREENING_COPY.capNote(capLabel(coverage.matchesNotShown.quality), coverage.matchCap, reached)} />
+          <Heading title={SCREENING_COPY.notShown} count={entitiesText(view.notShown.length)} note={shownMatches > 0 ? capNote(coverage.matchesNotShown.quality) : SCREENING_COPY.capStated(coverage.matchCap, reached, coverage.matchesNotShown.quality)} />
           <ul className="screening-cards">
             {view.notShown.map((entry) => (
               <li key={entry.element.key} className="screening-card">
