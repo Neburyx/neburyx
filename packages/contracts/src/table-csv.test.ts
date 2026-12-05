@@ -117,6 +117,8 @@ describe('a value or title over the byte limit in a table cell', () => {
   it('never opens a formula with the marker, and guards a cut text that starts with one', () => {
     expect(guardedText(cutCellText(undefined, 32))).toBe(cutCellText(undefined, 32));
     expect(guardedText(cutCellText('plain', 32))).toBe('plain [cut at 32 bytes]');
+    expect(cutCellText('plain', 1024)).toBe('plain [cut at 1,024 bytes]');
+    expect(cutCellText(undefined, 16384)).toBe('[left out: over 16,384 bytes]');
     expect(tableCsvLines(['note'], [[{ kind: 'text', text: cutCellText('=1+1', 32) }]])[1]).toBe('"\'=1+1 [cut at 32 bytes]"');
   });
 });
