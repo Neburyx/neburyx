@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ScreeningResponse } from '@neburyx/contracts';
@@ -304,5 +304,28 @@ describe('the Screening panel: the results of a stored screening', () => {
     await screen.findByText('Not shown · 1 entity');
     expect(screen.queryByText(/^Possible matches/)).toBeNull();
     expect(screen.getByText('configured cap: 1 per run, reached · counts exact')).toBeTruthy();
+  });
+
+  it('collapses a long Partly screened group after its first two cards into one row that says how many more, and opens them', async () => {
+    const partly = (id: string) => element(id, { state: 'partly-screened', notCompared: [{ reason: 'masked', count: 1 }] });
+    const h = harness(async () => ok(result(['ent-1', 'ent-2', 'ent-3', 'ent-4', 'ent-5'].map(partly))));
+    render(h.tree);
+    await screen.findByText('Partly screened · 5');
+    expect(screen.getAllByText('Not compared: 1 value masked')).toHaveLength(2);
+    const more = screen.getByRole('button', { name: '··· 3 more partly screened ···' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(more);
+    expect(screen.getAllByText('Not compared: 1 value masked')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: '··· show fewer ···' }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '··· show fewer ···' }));
+    expect(screen.getAllByText('Not compared: 1 value masked')).toHaveLength(2);
+  });
+
+  it('draws no collapse row for a group of three cards or fewer, which would hide one card at most', async () => {
+    const partly = (id: string) => element(id, { state: 'partly-screened', notCompared: [{ reason: 'masked', count: 1 }] });
+    const h = harness(async () => ok(result(['ent-1', 'ent-2', 'ent-3'].map(partly))));
+    render(h.tree);
+    await screen.findByText('Partly screened · 3');
+    expect(screen.queryByText(/more partly screened/)).toBeNull();
   });
 });

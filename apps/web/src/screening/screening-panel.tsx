@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ScreeningElement, ScreeningResponse } from '@neburyx/contracts';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
@@ -142,6 +142,30 @@ function Banner({ title, children, tone = 'neutral' }: { readonly title: string;
   );
 }
 
+/** Frame O: the first cards of a long group, then one row that says how many more there are and opens them; every card stays reachable. */
+const PARTLY_SHOWN_FIRST = 2;
+
+function PartlyScreened({ entries, count, onSelect }: { readonly entries: readonly ScreeningEntry[]; readonly count: number; readonly onSelect: (entry: ScreeningEntry) => void }) {
+  const [open, setOpen] = useState(false);
+  const collapsible = entries.length > PARTLY_SHOWN_FIRST + 1; // a row that hides one card would only cost a click
+  const drawn = collapsible && !open ? entries.slice(0, PARTLY_SHOWN_FIRST) : entries;
+  return (
+    <section>
+      <Heading title={SCREENING_COPY.partlyScreened} count={String(count)} note={SCREENING_COPY.partlyScreenedNote} />
+      <ul className="screening-cards">
+        {drawn.map((entry) => (
+          <PartlyCard key={entry.element.key} entry={entry} onSelect={onSelect} />
+        ))}
+      </ul>
+      {collapsible ? (
+        <button type="button" className="screening-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? SCREENING_COPY.showFewerPartly : SCREENING_COPY.morePartly(entries.length - PARTLY_SHOWN_FIRST)}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
 function Results({ view, onSelect }: { readonly view: ScreeningView; readonly onSelect: (entry: ScreeningEntry) => void }) {
   const { coverage } = view;
   const reached = coverage.matchesNotShown.value > 0;
@@ -169,16 +193,7 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
           </ul>
         </section>
       ) : null}
-      {view.partly.length > 0 ? (
-        <section>
-          <Heading title={SCREENING_COPY.partlyScreened} count={String(coverage.partlyScreened.value)} note={SCREENING_COPY.partlyScreenedNote} />
-          <ul className="screening-cards">
-            {view.partly.map((entry) => (
-              <PartlyCard key={entry.element.key} entry={entry} onSelect={onSelect} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      {view.partly.length > 0 ? <PartlyScreened entries={view.partly} count={coverage.partlyScreened.value} onSelect={onSelect} /> : null}
       {anyCard ? <p className="screening-rule">{SCREENING_COPY.notAFinding}</p> : null}
       {view.notShown.length > 0 ? (
         <section>

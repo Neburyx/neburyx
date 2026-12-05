@@ -21,6 +21,9 @@ export const SCREENING_COPY = {
   /** The note of Not shown when no Possible matches heading is drawn (every shown match is partly screened): the cap as the design words it, with how the counts are known. */
   capStated: (cap: number, reached: boolean, quality: 'exact' | 'lowerBound'): string => `configured cap: ${cap} per run${reached ? ', reached' : ''} · counts ${quality === 'exact' ? 'exact' : 'a lower bound'}`,
   partlyScreened: 'Partly screened',
+  /** The collapse row of frame O under the first cards of a long Partly screened group; "show fewer" is not drawn and is the product's. */
+  morePartly: (count: number): string => `··· ${count.toLocaleString('en-US')} more partly screened ···`,
+  showFewerPartly: '··· show fewer ···',
   partlyScreenedNote: 'some values were not compared',
   skipped: 'Skipped',
   notReached: 'Not reached',
