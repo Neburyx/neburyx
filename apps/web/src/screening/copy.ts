@@ -1,0 +1,79 @@
+import type { ScreeningElement } from '@neburyx/contracts';
+
+type SkipReason = NonNullable<ScreeningElement['skipReason']>;
+type NotComparedReason = ScreeningElement['notCompared'][number]['reason'];
+
+const plural = (count: number, one: string, many: string): string => `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
+
+/** The words of the Screening panel, as the frames FR-5 and FR-5f draw them. No domain word: the names of types and lists come from the source profile and the response. */
+export const SCREENING_COPY = {
+  title: 'Screening',
+  close: 'Close',
+  loading: 'Reading the screening result',
+  noNetwork: 'no network',
+  listsUsed: 'Lists used',
+  possibleMatches: 'Possible matches',
+  partlyScreened: 'Partly screened',
+  partlyScreenedNote: 'some values were not compared',
+  skipped: 'Skipped',
+  notReached: 'Not reached',
+  notShown: 'Not shown',
+  noMatch: 'No match',
+  notScreened: 'not screened, so not “no match”',
+  possibleMatch: 'Possible match',
+  notAFinding: 'A possible match is not a finding. Check it against the source before you rely on it.',
+  selectOnCanvas: 'Select on canvas',
+  outsideView: 'Outside the current view',
+  foot: 'Local lists only. Nothing left this server.',
+  partlyScreenedChip: 'Partly screened',
+  noMatchAmongCompared: 'No match among the values compared',
+  nothingScreenedTitle: 'Nothing was screened',
+  nothingScreenedNoList: 'No operator list is loaded on this server, so there was nothing to compare against. This is not “no match”.',
+  nothingScreenedLoad: 'An operator loads lists on this server.',
+  nothingScreenedAllSkipped: 'Every entity was skipped, so nothing was compared. This is not “no match”. The reasons are listed below.',
+  noListLoaded: 'no operator list loaded',
+  stoppedTitle: 'Screening stopped at its comparison limit',
+  stopped: 'stopped',
+  expiredTitle: 'This result has expired',
+  expiredBody: 'Screening results are kept for a short time and are checked again each time they are opened.',
+  expiredAction: 'Run the screening again for a current result.',
+  maskingTitle: 'Masking is on in your view',
+  maskingBody: 'This result was recorded before masking was turned on. Entities whose values are masked now are shown as skipped.',
+  /** The reading failed for a reason other than expiry; there is no frame for it, so the app's own failure box is used. */
+  readSubject: 'The screening result',
+  reasons: {
+    masked: 'Skipped · masked',
+    unavailable: 'Skipped · not available',
+    'no-roles': 'Skipped · no name mapped',
+    'nothing-to-compare': 'Skipped · nothing to compare',
+    'no-list-for-kind': 'Skipped · no list for kind',
+  } satisfies Record<SkipReason, string>,
+  notReachedChip: 'Not reached',
+} as const;
+
+export const entitiesText = (count: number): string => plural(count, 'entity', 'entities');
+export const listsText = (count: number): string => `${count.toLocaleString('en-US')} operator ${count === 1 ? 'list' : 'lists'}`;
+export const entriesText = (count: number, quality: 'exact'): string => `${plural(count, 'entry', 'entries')} · ${quality}`;
+export const matchesNotShown = (count: number): string => `${plural(count, 'match', 'matches')} not shown, cap reached`;
+
+/** One phrase of "Not compared:" for a reason and a count; the words of frame I. */
+export function notComparedPhrase(reason: NotComparedReason, count: number): string {
+  switch (reason) {
+    case 'masked':
+      return plural(count, 'value masked', 'values masked');
+    case 'empty-or-too-long':
+      return plural(count, 'value empty or too long', 'values empty or too long');
+    case 'past-the-first-ten':
+      return `${plural(count, 'value', 'values')} past the first 10 of their kind`;
+    case 'no-list-for-kind':
+      return `${plural(count, 'identifier', 'identifiers')} of a kind no list carries`;
+    case 'names-not-mapped':
+      return 'names (none mapped)';
+    case 'identifiers-not-mapped':
+      return 'identifiers (none mapped)';
+    case 'budget-spent':
+      return plural(count, 'value not compared, comparison limit spent', 'values not compared, comparison limit spent');
+  }
+}
+
+export const capLabel = (quality: 'exact' | 'lowerBound'): string => (quality === 'exact' ? 'exact' : 'lower bound');

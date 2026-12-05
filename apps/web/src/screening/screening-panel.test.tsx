@@ -1,0 +1,212 @@
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ScreeningResponse } from '@neburyx/contracts';
+import { ApiClientProvider } from '../api/client-context.js';
+import { CanvasCommandsProvider } from '../canvas/canvas-commands.js';
+import type { ApiResult } from '../api/client.js';
+import { fakeClient } from '../api/fake-client.js';
+import { createClientState } from '../state/client-state.js';
+import { ClientStateProvider } from '../state/context.js';
+import { setMaskKeepingView, key as queryKey, node, ref } from '../state/test-data.js';
+import { SCREENING_COPY } from './copy.js';
+import { ScreeningPanel } from './screening-panel.js';
+import { element, ID, keyOf, LIST_ONE, LIST_TWO, match, result } from './screening-fixtures.js';
+
+afterEach(cleanup);
+
+const RECORD = { title: 'Linked accounts', caseRef: null, status: 'open' as const, readOnly: false, version: 1, save: { kind: 'unsaved' as const } };
+const A = ref('a', 'type-a', 'ent-1');
+
+function harness(answer: (mask: boolean) => Promise<ApiResult<ScreeningResponse>>) {
+  const state = createClientState();
+  state.bindSource('a');
+  state.show({ id: 'inv-1', sourceId: 'a', record: RECORD, resultKeys: [queryKey('a')], nodeRefs: [A], edgeRefs: [] }, [{ key: queryKey('a'), result: { sourceId: 'a', nodes: [node('a', 'ent-1'), node('a', 'ent-2')], edges: [] } }]);
+  state.presentation.openScreening(ID);
+  const reads: { investigationId: string; screeningId: string; mask: boolean }[] = [];
+  const client = fakeClient({
+    readScreening: async (investigationId, screeningId, mask) => {
+      reads.push({ investigationId, screeningId, mask });
+      return answer(mask);
+    },
+  });
+  let closed = 0;
+  const tree = (
+    <ApiClientProvider client={client}>
+      <ClientStateProvider state={state}>
+        <CanvasCommandsProvider>
+          <ScreeningPanel onClose={() => (closed += 1)} />
+        </CanvasCommandsProvider>
+      </ClientStateProvider>
+    </ApiClientProvider>
+  );
+  return { tree, state, reads, closed: () => closed };
+}
+
+const ok = (value: ScreeningResponse): ApiResult<ScreeningResponse> => ({ ok: true, value });
+const notFound = (): ApiResult<ScreeningResponse> => ({ ok: false, failure: { code: 'NOT_FOUND', message: 'x', retryable: false, traceId: 't' } });
+
+const page = () => screen.getByText(SCREENING_COPY.foot).closest('.screening-panel') as HTMLElement;
+
+describe('the Screening panel: the results of a stored screening', () => {
+  it('reads the result by its ID for this investigation with the session masking, and draws FR-5: lists, matches, skipped and no match', async () => {
+    const elements = [
+      element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1 }),
+      element('ent-9', { matches: [match('list-two', 'v14', 'SL-1187', 'Same words in another order')], matchedCount: 1 }),
+      element('ent-3', { state: 'skipped', skipReason: 'masked' }),
+      element('ent-4', { state: 'skipped', skipReason: 'unavailable' }),
+      element('ent-5', { state: 'skipped', skipReason: 'no-roles' }),
+      element('ent-6'),
+      element('ent-7'),
+    ];
+    const h = harness(async () => ok(result(elements)));
+    render(h.tree);
+    expect(await screen.findByText('Possible matches · 2')).toBeTruthy();
+    expect(h.reads).toEqual([{ investigationId: 'inv-1', screeningId: ID, mask: false }]);
+    const panel = page();
+    expect(within(panel).getByText('7 entities · 2 operator lists · no network')).toBeTruthy();
+    expect(within(panel).getAllByText('list-one').length).toBeGreaterThanOrEqual(2);
+    expect(within(panel).getByText('Source: An invented export · published 12 Nov 2026')).toBeTruthy();
+    expect(within(panel).getByText('1,204 entries · exact')).toBeTruthy();
+    expect(within(panel).getByText('loaded 20 Nov 2026')).toBeTruthy();
+    expect(within(panel).getByText('exact · configured cap: 10 per run')).toBeTruthy();
+    expect(within(panel).getByText('Same name · entry IR-0042')).toBeTruthy();
+    expect(within(panel).getByText('Same words in another order · entry SL-1187')).toBeTruthy();
+    expect(within(panel).getAllByText('Possible match')).toHaveLength(2);
+    expect(within(panel).getByText(SCREENING_COPY.notAFinding)).toBeTruthy();
+    expect(within(panel).getByText('Skipped · 3')).toBeTruthy();
+    expect(within(panel).getByText('Skipped · masked')).toBeTruthy();
+    expect(within(panel).getByText('Skipped · not available')).toBeTruthy();
+    expect(within(panel).getByText('Skipped · no name mapped')).toBeTruthy();
+    expect(within(panel).getByText('No match · 2')).toBeTruthy();
+    expect(within(panel).getByText('screened against list-one v3 and list-two v14, nothing close')).toBeTruthy();
+  });
+
+  it('names an element by its caption as the canvas shows it and its type, and selects it on the canvas', async () => {
+    const user = userEvent.setup();
+    const h = harness(async () => ok(result([element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1 })])));
+    render(h.tree);
+    await screen.findByText('Possible matches · 1');
+    expect(screen.getByText('ent-1')).toBeTruthy();
+    expect(screen.getByText('type-a')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Select on canvas' }));
+    expect([...h.state.presentation.view.getState().selection]).toEqual([keyOf('ent-1')]);
+  });
+
+  it('draws an element the canvas does not hold with no caption and no select action, never naming it from the result', async () => {
+    const h = harness(async () => ok(result([element('ent-far', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1 })])));
+    render(h.tree);
+    await screen.findByText('Possible matches · 1');
+    expect(screen.queryByText('ent-far')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Select on canvas' })).toBeNull();
+    expect(screen.getByText(SCREENING_COPY.outsideView)).toBeTruthy();
+  });
+
+  it('says nothing was screened when no list is loaded, and never "no match" or "clear"', async () => {
+    const h = harness(async () => ok(result([element('ent-1', { state: 'skipped', skipReason: 'no-roles' })], { lists: [] })));
+    render(h.tree);
+    expect(await screen.findByText(SCREENING_COPY.nothingScreenedTitle)).toBeTruthy();
+    expect(screen.getByText(/nothing to compare against/)).toBeTruthy();
+    const text = page().textContent ?? '';
+    expect(text).not.toMatch(/No match ·/);
+    expect(text).not.toMatch(/clear/i);
+  });
+
+  it('says nothing was compared when every element was skipped', async () => {
+    const h = harness(async () => ok(result([element('ent-1', { state: 'skipped', skipReason: 'nothing-to-compare' }), element('ent-2', { state: 'skipped', skipReason: 'no-list-for-kind' })])));
+    render(h.tree);
+    expect(await screen.findByText(SCREENING_COPY.nothingScreenedTitle)).toBeTruthy();
+    expect(screen.getByText('Skipped · nothing to compare')).toBeTruthy();
+    expect(screen.getByText('Skipped · no list for kind')).toBeTruthy();
+    expect(page().textContent).not.toMatch(/No match ·/);
+  });
+
+  it('shows an expired or unknown result as expired and nothing else', async () => {
+    const h = harness(async () => notFound());
+    render(h.tree);
+    expect(await screen.findByText(SCREENING_COPY.expiredTitle)).toBeTruthy();
+    expect(screen.getByText(SCREENING_COPY.expiredAction)).toBeTruthy();
+    expect(screen.queryByText(/Possible matches/)).toBeNull();
+    expect(screen.queryByText(SCREENING_COPY.listsUsed)).toBeNull();
+  });
+
+  it('shows a stopped run as stopped, with the list where it stopped and a lower bound count, and not reached entities as not screened', async () => {
+    const base = result([element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1 }), element('ent-2', { state: 'not-reached' })]);
+    const h = harness(async () => ok({ ...base, coverage: { ...base.coverage, complete: false, stoppedIn: 'list-two v14', matches: { quality: 'lowerBound', value: 1, scope: 'matches' } } }));
+    render(h.tree);
+    expect(await screen.findByText(SCREENING_COPY.stoppedTitle)).toBeTruthy();
+    expect(screen.getByText(/It stopped in list-two v14\./)).toBeTruthy();
+    expect(screen.getByText('Possible matches · ≥ 1')).toBeTruthy();
+    expect(screen.getByText('lower bound · configured cap: 10 per run')).toBeTruthy();
+    expect(screen.getByText('Not reached · 1')).toBeTruthy();
+    expect(screen.getByText('9 entities · 2 operator lists · no network · stopped'.replace('9', '2'))).toBeTruthy();
+  });
+
+  it('draws a partly screened element with what was not compared, and never says "no match" without "among the values compared"', async () => {
+    const elements = [
+      element('ent-1', { state: 'partly-screened', matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1, notCompared: [{ reason: 'masked', count: 1 }] }),
+      element('ent-2', { state: 'partly-screened', notCompared: [{ reason: 'empty-or-too-long', count: 1 }, { reason: 'past-the-first-ten', count: 2 }] }),
+      element('ent-3', { state: 'partly-screened', notCompared: [{ reason: 'identifiers-not-mapped', count: 1 }] }),
+    ];
+    const h = harness(async () => ok(result(elements)));
+    render(h.tree);
+    expect(await screen.findByText('Partly screened · 3')).toBeTruthy();
+    expect(screen.getByText('Partly screened · not compared: 1 value masked')).toBeTruthy();
+    expect(screen.getAllByText(SCREENING_COPY.noMatchAmongCompared)).toHaveLength(2);
+    expect(screen.getByText('Not compared: 1 value empty or too long, 2 values past the first 10 of their kind')).toBeTruthy();
+    expect(screen.getByText('Not compared: identifiers (none mapped)')).toBeTruthy();
+    expect(page().textContent).not.toMatch(/No match ·/);
+  });
+
+  it('draws the cap reached: matches left out are counted as possible matches, never as no match', async () => {
+    const base = result([element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1 }), element('ent-2', { matchedCount: 4 })]);
+    const h = harness(async () => ok(base));
+    render(h.tree);
+    expect(await screen.findByText('Possible matches · 5')).toBeTruthy();
+    expect(screen.getByText('exact · configured cap: 10 per run, reached')).toBeTruthy();
+    expect(screen.getByText('Not shown · 1 entity')).toBeTruthy();
+    expect(screen.getByText('4 matches not shown, cap reached')).toBeTruthy();
+    expect(page().textContent).not.toMatch(/No match ·/);
+  });
+
+  it('says that masking is on only when it is on in the session and an element is masked now, and reads again when masking changes', async () => {
+    const h = harness(async (mask) => ok(result([element('ent-1', mask ? { state: 'skipped', skipReason: 'masked' } : {}), element('ent-2')])));
+    render(h.tree);
+    await screen.findByText('No match · 2');
+    expect(screen.queryByText(SCREENING_COPY.maskingTitle)).toBeNull();
+    act(() => setMaskKeepingView(h.state, true));
+    expect(await screen.findByText(SCREENING_COPY.maskingTitle)).toBeTruthy();
+    expect(h.reads.map((read) => read.mask)).toEqual([false, true]);
+    expect(screen.getByText('Skipped · masked')).toBeTruthy();
+    expect(screen.getByText('No match · 1')).toBeTruthy();
+  });
+
+  it('shows no result until it is read, then says why a read failed with the app\'s own failure box and no invented state', async () => {
+    const h = harness(async () => ({ ok: false, failure: { code: 'SOURCE_UNAVAILABLE', message: 'x', retryable: true, traceId: 't' } }));
+    render(h.tree);
+    await waitFor(() => expect(h.reads).toHaveLength(1));
+    expect(screen.queryByText(SCREENING_COPY.expiredTitle)).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Read the screening result again' })).toBeTruthy();
+  });
+
+  it('closes on its close control and on Escape, and puts the focus in its heading when it opens', async () => {
+    const user = userEvent.setup();
+    const h = harness(async () => ok(result([element('ent-1')])));
+    render(h.tree);
+    await screen.findByText('No match · 1');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: SCREENING_COPY.title }));
+    await user.click(screen.getByRole('button', { name: SCREENING_COPY.close }));
+    await user.keyboard('{Escape}');
+    expect(h.closed()).toBe(2);
+  });
+
+  it('names every chip in text, not in colour alone, and shows the rule line once cards exist', async () => {
+    const h = harness(async () => ok(result([element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1 }), element('ent-2', { state: 'skipped', skipReason: 'unavailable' })])));
+    render(h.tree);
+    await screen.findByText('Possible matches · 1');
+    for (const chip of document.querySelectorAll('.screening-chip')) expect((chip.textContent ?? '').trim()).not.toBe('');
+    expect(screen.getAllByText(SCREENING_COPY.notAFinding)).toHaveLength(1);
+    expect(LIST_ONE.listId).not.toBe(LIST_TWO.listId);
+    vi.restoreAllMocks();
+  });
+});

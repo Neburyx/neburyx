@@ -1,7 +1,7 @@
 import { browserClearNotice, type ClearNotice } from './clear-notice.js';
 import type { TurnStep } from '../api/turn-stream.js';
 import { createContext, useContext } from 'react';
-import type { AssistantChoice, AssistantFailureKind, AssistantLimit, AssistantRead, AssistantRefusalCause, AssistantTurnAnswer, AskAnswer } from '@neburyx/contracts';
+import type { AssistantChoice, AssistantFailureKind, AssistantLimit, AssistantRead, AssistantRefusalCause, AssistantTurnAnswer, AskAnswer, ScreeningNote } from '@neburyx/contracts';
 import type { CitationEntry } from '../summary/summary-model.js';
 import type { ApiFailure } from '../api/client.js';
 import type { AddedOutcome } from '../patterns/add-to-graph.js';
@@ -85,6 +85,8 @@ export interface Turn {
   readonly unverified?: true;
   readonly message: string;
   readonly outcome: Outcome;
+  /** The screenings that ran in this turn, as the server told them: its fixed line and the ID the results are read by, nothing of what they found. */
+  readonly screenings?: readonly ScreeningNote[];
   /** The turn was started by pressing a follow-up, so its message is the follow-up's label and is not the analyst's to type again. */
   readonly chip?: true;
 }

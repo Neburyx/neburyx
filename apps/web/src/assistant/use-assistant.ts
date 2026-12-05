@@ -1,6 +1,6 @@
 import type { TurnStep } from '../api/turn-stream.js';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ASSISTANT_VIEW_KEYS_MAX, type AssistantTurnAnswer, type AssistantTurnRequest } from '@neburyx/contracts';
+import { ASSISTANT_VIEW_KEYS_MAX, type AssistantTurnAnswer, type AssistantTurnRequest, type ScreeningNote } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import type { ApiFailure, ApiResult } from '../api/client.js';
 import { addResultToGraph } from '../patterns/add-to-graph.js';
@@ -158,6 +158,20 @@ export function useAssistant(): AssistantModel {
     [store],
   );
 
+  /** The screenings the turn's answer points to, replacing what an earlier answer of the same turn pointed to (a confirmed turn ends with the screenings of both its parts). */
+  const setScreenings = useCallback(
+    (turnId: number, screenings: readonly ScreeningNote[] | undefined): void =>
+      store.setState({
+        ...store.getState(),
+        turns: store.getState().turns.map((turn) => {
+          if (turn.id !== turnId) return turn;
+          const { screenings: _earlier, ...rest } = turn;
+          return screenings === undefined ? rest : { ...rest, screenings };
+        }),
+      }),
+    [store],
+  );
+
   /** Sends a request for a turn that is already in the thread as pending, and settles the turn with its answer; an answer of an earlier epoch is dropped. */
   const settle = useCallback(
     (turnId: number, request: AssistantTurnRequest, retry: Retry): void => {
@@ -220,6 +234,7 @@ export function useAssistant(): AssistantModel {
           return;
         }
         setOutcome(turnId, afterFailure(outcome, retry));
+        setScreenings(turnId, 'screenings' in result.value ? result.value.screenings : undefined);
         // a summary the server refused is not attached again: the chip goes and the block says so
         const held = store.getState().summary;
         if (outcome.kind === 'failed' && outcome.failure.kind === 'summary-invalid' && held !== undefined) patch({ summary: { ...held, status: 'invalid' } });
@@ -227,7 +242,7 @@ export function useAssistant(): AssistantModel {
         setFocus(turnId);
       });
     },
-    [clear, client, known, open, patch, profile, requests, restoreInput, setFocus, setOutcome, sourceId, state, store],
+    [clear, client, known, open, patch, profile, requests, restoreInput, setFocus, setOutcome, setScreenings, sourceId, state, store],
   );
 
   const base = useCallback((): Pick<AssistantTurnRequest, 'sourceId' | 'investigationId' | 'viewElementKeys' | 'mask'> | undefined => {

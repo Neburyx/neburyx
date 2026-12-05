@@ -1,4 +1,5 @@
 import type { AssistantThreadResponse } from '@neburyx/contracts';
+import { ScreeningNotes } from './screening-notes.js';
 import { ASSISTANT_COPY, causeText, earlierText, sourcesText } from './copy.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
 import { storedViewOf, valueFromReads, type ValueOf } from './stored-answer.js';
@@ -85,7 +86,10 @@ export function StoredTurns({ turns, earlier, reads, drawsValues }: { readonly t
                   <RowParts turn={turn} />
                 </p>
               ) : (
-                <StoredAnswer answer={turn.answer} valueFor={valueFor} intent={turn.intent} reads={reads} />
+                <>
+                  <StoredAnswer answer={turn.answer} valueFor={valueFor} intent={turn.intent} reads={reads} />
+                  <ScreeningNotes notes={turn.answer.screenings} />
+                </>
               )}
             </li>
           ),

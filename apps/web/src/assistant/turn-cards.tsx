@@ -15,6 +15,7 @@ import { ClarificationCard } from './clarification-card.js';
 import { FollowUps } from './follow-ups.js';
 import { ViewAnswerCard } from './view-answer-card.js';
 import { RefusalCard } from './refusal-card.js';
+import { ScreeningNotes } from './screening-notes.js';
 
 export interface TurnActions {
   readonly sourceId: string;
@@ -332,6 +333,7 @@ export function TurnView({ turn, actions }: { readonly turn: Turn; readonly acti
         {turn.message}
       </p>
       <Outcome turn={turn} actions={actions} />
+      <ScreeningNotes notes={turn.screenings} />
     </li>
   );
 }

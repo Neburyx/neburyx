@@ -130,6 +130,8 @@ export const ASSISTANT_COPY = {
   sentences: 'Answer from the view',
   sentencesFromReads: 'Answer from the reads',
   coverage: 'Server-authored coverage',
+  serverAuthored: 'Server-authored',
+  openScreening: 'Open screening',
   citeColumn: 'Source',
   copyTable: 'Copy table',
   tableCopied: 'Copied',

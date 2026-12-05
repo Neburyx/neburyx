@@ -1,0 +1,286 @@
+import { useEffect, useRef } from 'react';
+import type { ScreeningElement, ScreeningResponse } from '@neburyx/contracts';
+import { useCanvasCommands } from '../canvas/canvas-commands.js';
+import { useProfileWhenProvided } from '../canvas/profile-context.js';
+import { FailureBox } from '../failure-box.js';
+import { useClientState, useSessionMask, useVisibleGraph } from '../state/context.js';
+import { elementKey } from '../state/keys.js';
+import { useStoreSelector } from '../state/store.js';
+import { SCREENING_COPY, capLabel, entitiesText, entriesText, listsText, matchesNotShown, notComparedPhrase } from './copy.js';
+import { listsLine, screeningViewOf, shortDate, type ScreeningEntry, type ScreeningMatch, type ScreeningSubject, type ScreeningView } from './screening-model.js';
+import { useScreening } from './use-screening.js';
+
+function Magnifier() {
+  return (
+    <svg aria-hidden="true" className="screening-mark" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4">
+      <circle cx="5" cy="5" r="3.2" />
+      <path d="M7.5 7.5L10.5 10.5" />
+    </svg>
+  );
+}
+
+function Foot() {
+  return <footer className="screening-foot">{SCREENING_COPY.foot}</footer>;
+}
+
+function Chip({ text, tone = 'neutral' }: { readonly text: string; readonly tone?: 'neutral' | 'caution' }) {
+  return <span className={`screening-chip screening-chip-${tone}`}>{text}</span>;
+}
+
+function Subject({ entry }: { readonly entry: ScreeningEntry }) {
+  const { caption, typeName } = entry.subject;
+  return (
+    <span className="screening-subject">
+      {caption === undefined ? null : <span className="screening-caption">{caption}</span>}
+      {typeName === '' ? null : <span className="screening-type">{typeName}</span>}
+    </span>
+  );
+}
+
+function ListsUsed({ lists }: { readonly lists: ScreeningResponse['lists'] }) {
+  if (lists.length === 0) return null;
+  return (
+    <section className="screening-lists" aria-label={SCREENING_COPY.listsUsed}>
+      {lists.map((list) => (
+        <div key={`${list.listId}\u0000${list.version}`} className="screening-list">
+          <p className="screening-list-head">
+            <code className="screening-list-id">{list.listId}</code>
+            <span className="screening-version">{list.version}</span>
+            <span className="screening-loaded">{`loaded ${shortDate(list.loadedAt)}`}</span>
+          </p>
+          <p className="screening-list-line">{`Source: ${list.provenance.source}${list.provenance.publishedAt === undefined ? '' : ` · published ${shortDate(list.provenance.publishedAt)}`}`}</p>
+          <p className="screening-list-line">{entriesText(list.entryCount.value, list.entryCount.quality)}</p>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Heading({ title, count, note }: { readonly title: string; readonly count: string; readonly note?: string }) {
+  return (
+    <h3 className="screening-heading">
+      <span className="screening-heading-title">{`${title} · ${count}`}</span>
+      {note === undefined ? null : <span className="screening-heading-note">{note}</span>}
+    </h3>
+  );
+}
+
+function Card({ entry, match, onSelect, partly }: { readonly entry: ScreeningEntry; readonly match: ScreeningMatch; readonly onSelect: (entry: ScreeningEntry) => void; readonly partly?: readonly string[] }) {
+  return (
+    <li className="screening-card">
+      <div className="screening-card-head">
+        <Subject entry={entry} />
+        <Chip text={SCREENING_COPY.possibleMatch} tone="caution" />
+      </div>
+      <div className="screening-card-list">
+        <code className="screening-list-id">{match.listId}</code>
+        <span className="screening-version">{match.version}</span>
+        <SelectButton entry={entry} onSelect={onSelect} />
+      </div>
+      <p className="screening-reason">{`${match.explanation} · entry ${match.entryId}`}</p>
+      {partly === undefined || partly.length === 0 ? null : <p className="screening-reason">{`Partly screened · not compared: ${partly.join(', ')}`}</p>}
+    </li>
+  );
+}
+
+function SelectButton({ entry, onSelect }: { readonly entry: ScreeningEntry; readonly onSelect: (entry: ScreeningEntry) => void }) {
+  if (!entry.subject.drawn) return <span className="screening-outside">{SCREENING_COPY.outsideView}</span>;
+  return (
+    <button type="button" className="screening-select" onClick={() => onSelect(entry)}>
+      {SCREENING_COPY.selectOnCanvas}
+    </button>
+  );
+}
+
+const notComparedOf = (element: ScreeningElement): readonly string[] => element.notCompared.map((entry) => notComparedPhrase(entry.reason, entry.count));
+
+function PartlyCard({ entry, onSelect }: { readonly entry: ScreeningEntry; readonly onSelect: (entry: ScreeningEntry) => void }) {
+  const [first, ...more] = entry.element.matches;
+  const phrases = notComparedOf(entry.element);
+  if (first !== undefined) {
+    return (
+      <>
+        <Card entry={entry} match={first} onSelect={onSelect} partly={phrases} />
+        {more.map((match) => (
+          <Card key={`${match.listId}\u0000${match.entryId}\u0000${match.term.kind}`} entry={entry} match={match} onSelect={onSelect} />
+        ))}
+      </>
+    );
+  }
+  return (
+    <li className="screening-card">
+      <div className="screening-card-head">
+        <Subject entry={entry} />
+        <Chip text={SCREENING_COPY.partlyScreenedChip} />
+      </div>
+      <p className="screening-reason">{SCREENING_COPY.noMatchAmongCompared}</p>
+      {phrases.length === 0 ? null : <p className="screening-reason">{`Not compared: ${phrases.join(', ')}`}</p>}
+    </li>
+  );
+}
+
+function Rows({ entries, chip }: { readonly entries: readonly ScreeningEntry[]; readonly chip: (entry: ScreeningEntry) => string }) {
+  return (
+    <ul className="screening-rows">
+      {entries.map((entry) => (
+        <li key={entry.element.key} className="screening-row">
+          <Subject entry={entry} />
+          <Chip text={chip(entry)} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Banner({ title, children, tone = 'neutral' }: { readonly title: string; readonly children?: string; readonly tone?: 'neutral' | 'caution' }) {
+  return (
+    <section className={`screening-banner screening-banner-${tone}`}>
+      <h3 className="screening-banner-title">{title}</h3>
+      {children === undefined ? null : <p>{children}</p>}
+    </section>
+  );
+}
+
+function Results({ view, onSelect }: { readonly view: ScreeningView; readonly onSelect: (entry: ScreeningEntry) => void }) {
+  const { coverage } = view;
+  const reached = coverage.matchesNotShown.value > 0;
+  const anyCard = view.matched.length > 0 || view.partly.some((entry) => entry.element.matches.length > 0);
+  const stoppedIn = coverage.stoppedIn;
+  return (
+    <>
+      <p className="screening-summary">{`${entitiesText(view.total)} · ${listsText(view.lists.length)} · ${SCREENING_COPY.noNetwork}${view.stopped ? ` · ${SCREENING_COPY.stopped}` : ''}`}</p>
+      {view.maskedNow ? <Banner title={SCREENING_COPY.maskingTitle}>{SCREENING_COPY.maskingBody}</Banner> : null}
+      {view.stopped ? <Banner title={SCREENING_COPY.stoppedTitle} tone="caution">{`${stoppedIn === undefined ? 'It stopped before the last list. ' : `It stopped in ${stoppedIn}. `}Entities not reached were not screened, so they are not “no match”.`}</Banner> : null}
+      {view.nothingScreened === 'no-list' ? <Banner title={SCREENING_COPY.nothingScreenedTitle}>{`${SCREENING_COPY.nothingScreenedNoList} ${SCREENING_COPY.nothingScreenedLoad}`}</Banner> : null}
+      {view.nothingScreened === 'all-skipped' ? <Banner title={SCREENING_COPY.nothingScreenedTitle}>{SCREENING_COPY.nothingScreenedAllSkipped}</Banner> : null}
+      <ListsUsed lists={view.lists} />
+      {coverage.matches.value > 0 || reached ? (
+        <section>
+          <Heading
+            title={SCREENING_COPY.possibleMatches}
+            count={`${coverage.matches.quality === 'lowerBound' ? '≥ ' : ''}${coverage.matches.value}`}
+            note={`${capLabel(coverage.matches.quality)} · configured cap: ${coverage.matchCap} per run${reached ? ', reached' : ''}`}
+          />
+          <ul className="screening-cards">
+            {view.matched.flatMap((entry) => entry.element.matches.map((match) => <Card key={`${entry.element.key}\u0000${match.listId}\u0000${match.entryId}\u0000${match.term.kind}`} entry={entry} match={match} onSelect={onSelect} />))}
+          </ul>
+        </section>
+      ) : null}
+      {view.partly.length > 0 ? (
+        <section>
+          <Heading title={SCREENING_COPY.partlyScreened} count={String(view.partly.length)} note={SCREENING_COPY.partlyScreenedNote} />
+          <ul className="screening-cards">
+            {view.partly.map((entry) => (
+              <PartlyCard key={entry.element.key} entry={entry} onSelect={onSelect} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {anyCard ? <p className="screening-rule">{SCREENING_COPY.notAFinding}</p> : null}
+      {view.notShown.length > 0 ? (
+        <section>
+          <Heading title={SCREENING_COPY.notShown} count={entitiesText(view.notShown.length)} note="cap reached · counts exact" />
+          <ul className="screening-cards">
+            {view.notShown.map((entry) => (
+              <li key={entry.element.key} className="screening-card">
+                <div className="screening-card-head">
+                  <Subject entry={entry} />
+                  <Chip text={SCREENING_COPY.possibleMatch} tone="caution" />
+                </div>
+                <p className="screening-reason">{matchesNotShown(entry.element.matchedCount - entry.element.matches.length)}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {view.skipped.length > 0 ? (
+        <section>
+          <Heading title={SCREENING_COPY.skipped} count={String(view.skipped.length)} note={SCREENING_COPY.notScreened} />
+          <Rows entries={view.skipped} chip={(entry) => SCREENING_COPY.reasons[entry.element.skipReason ?? 'unavailable']} />
+        </section>
+      ) : null}
+      {view.notReached.length > 0 ? (
+        <section>
+          <Heading title={SCREENING_COPY.notReached} count={String(view.notReached.length)} note={SCREENING_COPY.notScreened} />
+          <Rows entries={view.notReached} chip={() => SCREENING_COPY.notReachedChip} />
+        </section>
+      ) : null}
+      {view.noMatch > 0 && view.lists.length > 0 ? <Heading title={SCREENING_COPY.noMatch} count={String(view.noMatch)} note={`screened against ${listsLine(view.lists)}, nothing close`} /> : null}
+    </>
+  );
+}
+
+export function ScreeningPanel({ onClose }: { readonly onClose: () => void }) {
+  const state = useClientState();
+  const screeningId = useStoreSelector(state.presentation.view, (presentation) => presentation.screeningId);
+  const investigationId = useStoreSelector(state.investigation, (investigation) => investigation.id);
+  const investigationTitle = useStoreSelector(state.investigation, (investigation) => investigation.record?.title ?? '');
+  const mask = useSessionMask();
+  const graph = useVisibleGraph();
+  const profile = useProfileWhenProvided();
+  const canvas = useCanvasCommands();
+  const request = useScreening(investigationId, screeningId ?? '', mask);
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    title.current?.focus();
+  }, [screeningId]);
+
+  const nodes = new Map(graph.nodes.map((node) => [elementKey(node.ref), node]));
+  const subjectOf = (element: ScreeningElement): ScreeningSubject => {
+    const node = nodes.get(element.key);
+    const type = element.entityType ?? node?.ref.entityType;
+    const typeName = type === undefined ? '' : (profile?.entityTypes.find((entry) => entry.type === type)?.displayName ?? type);
+    return { key: element.key, caption: node === undefined ? undefined : node.display.title === '' ? node.ref.stableId : node.display.title, typeName, drawn: node !== undefined };
+  };
+  const select = (entry: ScreeningEntry): void => {
+    if (!entry.subject.drawn) return;
+    state.presentation.select([entry.element.key]);
+    canvas?.centerOn(entry.element.key);
+  };
+
+  const data = request.state.phase === 'ready' ? request.state.data : undefined;
+  const failure = request.state.phase === 'failed' ? request.state.failure : undefined;
+  const expired = failure?.code === 'NOT_FOUND';
+  const view = data === undefined ? undefined : screeningViewOf(data, subjectOf, mask);
+  const announced = request.state.phase === 'loading' || request.state.phase === 'idle' ? SCREENING_COPY.loading : '';
+
+  return (
+    <div
+      className="screening-panel"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      <header className="screening-head">
+        <Magnifier />
+        <div className="screening-head-text">
+          <h2 id="screening-panel-title" ref={title} tabIndex={-1}>
+            {SCREENING_COPY.title}
+          </h2>
+          <p>{investigationTitle}</p>
+        </div>
+        <button type="button" className="screening-close" aria-label={SCREENING_COPY.close} onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <p className="visually-hidden" role="status" aria-live="polite">
+        {announced}
+      </p>
+      <div className="screening-body">
+        {expired ? (
+          <section className="screening-banner screening-banner-neutral">
+            <h3 className="screening-banner-title">{SCREENING_COPY.expiredTitle}</h3>
+            <p>{SCREENING_COPY.expiredBody}</p>
+            <p>{SCREENING_COPY.expiredAction}</p>
+          </section>
+        ) : null}
+        {failure !== undefined && !expired ? <FailureBox failure={failure} retry={{ name: `Read the screening result again`, run: request.reload }} /> : null}
+        {view === undefined ? null : <Results view={view} onSelect={select} />}
+      </div>
+      <Foot />
+    </div>
+  );
+}

@@ -222,6 +222,8 @@ export interface PresentationState {
   readonly summaryOpen: boolean;
   /** The summary panel was opened to read the AI notes of the view, so it makes no draft by itself. */
   readonly summaryNotesOnly: boolean;
+  /** The screening whose results the Screening panel shows, by its opaque ID; the panel is open while this is set, and opening it closes the Ask, assistant and summary panels. Never holds a result. */
+  readonly screeningId: string | undefined;
   /** How many times the AI notes were asked for from the workspace, so that a panel that is open already opens its section again. */
   readonly summaryNotesRequests: number;
   /** The preset the Patterns panel selects when it next shows its list: handed over by the way into the panel from Home, read once and cleared by the panel, and cleared when the panel closes. Not saved with a view, and not kept when another source is bound. */
@@ -318,6 +320,7 @@ export const INITIAL_PRESENTATION: PresentationState = {
   assistantOpen: false,
   summaryOpen: false,
   summaryNotesOnly: false,
+  screeningId: undefined,
   summaryNotesRequests: 0,
   patternsPreset: undefined,
   patternsSaved: undefined,
@@ -412,6 +415,9 @@ export interface PresentationActions {
   setAskOpen(open: boolean): void;
   setAssistantOpen(open: boolean): void;
   setSummaryOpen(open: boolean): void;
+  /** Opens the Screening panel for one screening ID, closing the Ask, assistant and summary panels. */
+  openScreening(screeningId: string): void;
+  closeScreening(): void;
   /** Opens the summary panel for the AI notes alone: no draft is made until the person asks for one. */
   openSummaryNotes(): void;
   setSummaryNotesOnly(notesOnly: boolean): void;
@@ -754,10 +760,10 @@ export function createPresentationStore(known: KnownElements): PresentationStore
     },
     setSummaryOpen(summaryOpen) {
       if (store.getState().summaryOpen === summaryOpen && !store.getState().summaryNotesOnly) return;
-      store.setState({ ...store.getState(), summaryOpen, summaryNotesOnly: false, ...(summaryOpen ? { assistantOpen: false } : {}) });
+      store.setState({ ...store.getState(), summaryOpen, summaryNotesOnly: false, ...(summaryOpen ? { assistantOpen: false, screeningId: undefined } : {}) });
     },
     openSummaryNotes() {
-      store.setState({ ...store.getState(), summaryOpen: true, assistantOpen: false, summaryNotesOnly: true, summaryNotesRequests: store.getState().summaryNotesRequests + 1 });
+      store.setState({ ...store.getState(), summaryOpen: true, assistantOpen: false, screeningId: undefined, summaryNotesOnly: true, summaryNotesRequests: store.getState().summaryNotesRequests + 1 });
     },
     setSummaryNotesOnly(summaryNotesOnly) {
       if (store.getState().summaryNotesOnly === summaryNotesOnly) return;
@@ -765,11 +771,19 @@ export function createPresentationStore(known: KnownElements): PresentationStore
     },
     setAskOpen(askOpen) {
       if (store.getState().askOpen === askOpen) return;
-      store.setState({ ...store.getState(), askOpen, ...(askOpen ? { assistantOpen: false } : {}) });
+      store.setState({ ...store.getState(), askOpen, ...(askOpen ? { assistantOpen: false, screeningId: undefined } : {}) });
     },
     setAssistantOpen(assistantOpen) {
       if (store.getState().assistantOpen === assistantOpen) return;
-      store.setState({ ...store.getState(), assistantOpen, ...(assistantOpen ? { askOpen: false, summaryOpen: false, summaryNotesOnly: false } : {}) });
+      store.setState({ ...store.getState(), assistantOpen, ...(assistantOpen ? { askOpen: false, summaryOpen: false, summaryNotesOnly: false, screeningId: undefined } : {}) });
+    },
+    openScreening(screeningId) {
+      if (store.getState().screeningId === screeningId) return;
+      store.setState({ ...store.getState(), screeningId, askOpen: false, assistantOpen: false, summaryOpen: false, summaryNotesOnly: false });
+    },
+    closeScreening() {
+      if (store.getState().screeningId === undefined) return;
+      store.setState({ ...store.getState(), screeningId: undefined });
     },
     setPatternsPreset(patternsPreset) {
       if (store.getState().patternsPreset === patternsPreset) return;
@@ -955,8 +969,8 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false, tableDrill: undefined, tableSort: NO_TABLE_SORTS, tableNarrowing: NO_TABLE_NARROWINGS, tableGrouping: NO_TABLE_GROUPINGS });
     },
     reset() {
-      const { tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, mappedTypes } = store.getState();
-      store.setState({ ...INITIAL_PRESENTATION, tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, mappedTypes });
+      const { tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, screeningId, mappedTypes } = store.getState();
+      store.setState({ ...INITIAL_PRESENTATION, tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, screeningId, mappedTypes });
     },
   };
 }

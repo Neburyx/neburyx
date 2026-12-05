@@ -1,0 +1,62 @@
+import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ASSISTANT_NOT_ANSWERED_SENTENCE, SCREENING_LINE, type AssistantThreadResponse, type AssistantTurnAnswer } from '@neburyx/contracts';
+import type { ApiResult } from '../api/client.js';
+import { harness, REFUSE, typeAndSend } from './assistant-kit.js';
+import { ASSISTANT_COPY } from './copy.js';
+
+afterEach(cleanup);
+
+const ok = <T,>(value: T): ApiResult<T> => ({ ok: true, value });
+const FIRST = '11111111-1111-4111-8111-111111111111';
+const SECOND = '22222222-2222-4222-8222-222222222222';
+const note = (screeningId: string) => ({ screeningId, line: SCREENING_LINE });
+const NOT_ANSWERED: AssistantTurnAnswer = { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
+
+describe('the Assistant message of a turn in which screening ran (story .9)', () => {
+  it('shows the Server-authored chip, the server\'s fixed line and Open screening, and opens the panel for that ID', async () => {
+    const user = userEvent.setup();
+    const h = harness(async () => ok({ ...REFUSE, screenings: [note(FIRST)] } as AssistantTurnAnswer));
+    render(h.tree());
+    await typeAndSend('did you screen these entities?');
+    expect(await screen.findByText(SCREENING_LINE)).toBeTruthy();
+    expect(screen.getByText(ASSISTANT_COPY.serverAuthored)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: ASSISTANT_COPY.openScreening }));
+    expect(h.state.presentation.view.getState().screeningId).toBe(FIRST);
+    expect(h.state.presentation.view.getState().assistantOpen).toBe(false);
+  });
+
+  it('shows no message and no action for a turn that carries no screening ID', async () => {
+    const h = harness(async () => ok(NOT_ANSWERED));
+    render(h.tree());
+    await typeAndSend('who is this?');
+    expect(await screen.findByText(ASSISTANT_NOT_ANSWERED_SENTENCE)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ASSISTANT_COPY.openScreening })).toBeNull();
+    expect(screen.queryByText(SCREENING_LINE)).toBeNull();
+  });
+
+  it('points to every screening a turn ran, each by its own ID', async () => {
+    const user = userEvent.setup();
+    const h = harness(async () => ok({ ...NOT_ANSWERED, screenings: [note(FIRST), note(SECOND)] } as AssistantTurnAnswer));
+    render(h.tree());
+    await typeAndSend('screen both');
+    const buttons = await screen.findAllByRole('button', { name: ASSISTANT_COPY.openScreening });
+    expect(buttons).toHaveLength(2);
+    await user.click(buttons[1] as HTMLElement);
+    expect(h.state.presentation.view.getState().screeningId).toBe(SECOND);
+  });
+
+  it('shows the message again for a turn read back from the stored thread', async () => {
+    const stored: AssistantThreadResponse = {
+      turns: [{ id: '0192f000-0000-7000-8000-000000000001', seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'view', outcome: 'answered', question: 'Did you screen these entities?', citedElements: 0, steps: 0, answer: { screenings: [note(FIRST)], blocks: [{ kind: 'refusal', sentence: { state: 'text', text: 'A stored sentence.' } }] } }],
+      earlierTurns: 0,
+      previousThreadClearedAt: null,
+    } as AssistantThreadResponse;
+    const h = harness(async () => ok(REFUSE), 1000, async () => ok(stored));
+    render(h.tree());
+    expect(await screen.findByText(SCREENING_LINE)).toBeTruthy();
+    await act(async () => userEvent.click(screen.getByRole('button', { name: ASSISTANT_COPY.openScreening })));
+    expect(h.state.presentation.view.getState().screeningId).toBe(FIRST);
+  });
+});
