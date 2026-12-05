@@ -41,7 +41,7 @@ describe('the kit packages an image deployment must hold', () => {
   });
 
   it('lists the direct kit dependencies of an importer, without its development dependencies', () => {
-    expect(directKitDependencies(lockfile, 'services/api')).toEqual([`${SCOPE}screening`]);
+    expect(directKitDependencies(lockfile, 'services/api')).toEqual([`${SCOPE}contracts`, `${SCOPE}screening`]);
     expect(directKitDependencies(lockfile, 'ee/ask')).toEqual([`${SCOPE}contracts`, `${SCOPE}grounded-answers`, `${SCOPE}llm-runtime`]);
   });
 });

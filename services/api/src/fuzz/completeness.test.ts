@@ -10,6 +10,10 @@ const closed = await closedSetOf(rig);
 export const NOT_IN_THE_CLOSED_SET: Readonly<Record<string, string>> = {
   'GET /v1/me': 'reads no source',
   'GET /v1/ai/status': 'reads no source',
+  'GET /v1/lookup/destinations': 'reads no source: the destinations the operator configured, held in memory',
+  'POST /v1/lookup/prepare': 'reads one entity by reference through the gate; the same one read as the entity lookup, whose cases cover it, and a body with a signed approval and no value of the person',
+  'POST /v1/lookup/send': 'carries a signed approval and no value of the person; the source read is the same entity read',
+  'POST /v1/lookup/deny': 'reads no source: it carries a signed approval only',
   'GET /v1/watchlists': 'reads no source: the operator\'s approved lists held in memory',
   'GET /v1/me/preferences': 'reads no source',
   'PUT /v1/me/preferences': 'reads no source',
