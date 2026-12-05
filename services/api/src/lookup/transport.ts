@@ -203,6 +203,7 @@ export function createLookupTransport(deps: TransportDeps = {}): LookupTransport
       const cancelled = (): void => limit.abort(new LookupCancelled());
       call.signal.addEventListener('abort', cancelled, { once: true });
       const stopped = new Promise<never>((_resolve, reject) => limit.signal.addEventListener('abort', () => reject(limit.signal.reason), { once: true }));
+      // the loser of the race would otherwise be an unhandled rejection; the winner's error is handled by the catch below
       stopped.catch(() => undefined);
       try {
         const running = run(call, limit.signal);

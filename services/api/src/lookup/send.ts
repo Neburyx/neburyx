@@ -86,7 +86,8 @@ export function createLookupSender(deps: Deps): LookupSender {
       if (claim === 'other') throw invalid();
       if (claim === 'used') throw new AppError('CONFLICT', { reason: 'lookup-approval-used' });
       if (claim === 'expired' || expiresAtMs <= now()) await queued(call, approval, 'expired');
-      else if (claim === 'claimed') await queued(call, approval, 'denied');
+      else if (claim === 'unknown') throw new AppError('CONFLICT', { reason: 'lookup-approval-used' });
+      else await queued(call, approval, 'denied');
     },
 
     async send(call) {
@@ -94,7 +95,7 @@ export function createLookupSender(deps: Deps): LookupSender {
       const { approval, expiresAtMs } = opened(call, request.approvalToken);
       const binding = { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId };
       if (expiresAtMs <= now()) {
-          const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
+        const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
         if (claim === 'expired' || claim === 'claimed') await queued(call, approval, 'expired');
         throw new AppError('CONFLICT', { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES });
       }
@@ -119,7 +120,7 @@ export function createLookupSender(deps: Deps): LookupSender {
       const end = deps.running.begin(principal.id);
       if (end === undefined) throw new AppError('CONFLICT', { reason: 'lookup-running' });
       try {
-          const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
+        const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
         if (claim === 'other') throw invalid();
         if (claim === 'expired') {
           await queued(call, approval, 'expired');
@@ -139,7 +140,7 @@ export function createLookupSender(deps: Deps): LookupSender {
         let code: LookupUnavailableCode | undefined;
         let shown: ReturnType<typeof shownItems> | undefined;
         try {
-            const result = await provider.lookup({ approvalId: sendId, kind: destination.kind, subject: { sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId }, parameters: Object.fromEntries(built.entries.map((entry) => [entry.parameter, entry.value])) }, call.signal);
+          const result = await provider.lookup({ approvalId: sendId, kind: destination.kind, subject: { sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId }, parameters: Object.fromEntries(built.entries.map((entry) => [entry.parameter, entry.value])) }, call.signal);
           if (result.status === 'found') {
             outcome = 'found';
             shown = shownItems(result);

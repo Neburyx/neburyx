@@ -211,6 +211,29 @@ describe('POST /v1/lookup/send', () => {
     expect(rig.queued.filter((event) => event.action === 'lookup.approval').map((event) => event.detail)).toEqual([{ lookup: { phase: 'approval', reason: 'expired', destinationId: 'outside-one' } }]);
   });
 
+  it('refuses to decline a sent approval whose row was cleaned up, and refuses a send whose claim finds the approval expired', async () => {
+    reset();
+    const rig = await started();
+    const first = await prepare(rig);
+    expect((await sendOf(rig, first.approvalToken)).statusCode).toBe(200);
+    await prepare(rig);
+    const late = await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: first.approvalToken } });
+    expect(errorOf(late).details).toEqual({ reason: 'lookup-approval-used' });
+
+    const waiting = await prepare(rig);
+    standin.requests.length = 0;
+    const durableBefore = rig.durable.length;
+    const claim = rig.store.claimLookupApproval.bind(rig.store);
+    rig.store.claimLookupApproval = () => Promise.resolve('expired' as const);
+    const response = await sendOf(rig, waiting.approvalToken);
+    rig.store.claimLookupApproval = claim;
+    expect(response.statusCode).toBe(409);
+    expect(errorOf(response).details).toEqual({ reason: 'lookup-approval-expired', approvalMinutes: 15 });
+    expect(rig.queued.filter((event) => event.action === 'lookup.approval').map((event) => event.detail)).toEqual([{ lookup: { phase: 'approval', reason: 'expired', destinationId: 'outside-one' } }]);
+    expect(rig.durable.slice(durableBefore).filter((event) => event.action === 'lookup.send')).toHaveLength(0);
+    expect(standin.requests).toHaveLength(0);
+  });
+
   describe('refuses with one answer, before any request and with no value, when what was approved changed', () => {
     const changedAnswer = (response: { json(): unknown; statusCode: number }, rig: Rig) => {
       expect(response.statusCode).toBe(409);
