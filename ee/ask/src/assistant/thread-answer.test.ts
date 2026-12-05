@@ -336,6 +336,11 @@ describe('the screenings a turn ran', () => {
     }
   });
 
+  it('keeps the variant of the line with the ID, and no other text of it', () => {
+    const variant = viewAnswer({ sentences: [{ text: 'Ana is listed.', cites: ['n1'] }], screenings: [{ screeningId, line, variant: 'nothing-compared' }, { screeningId: second, line }] });
+    expect(written(variant, false).answer?.screenings).toEqual([{ screeningId, variant: 'nothing-compared' }, { screeningId: second }]);
+  });
+
   it('is not stored for a turn that did not screen', () => {
     expect(written(viewAnswer({ sentences: [{ text: 'Ana is listed.', cites: ['n1'] }] }), false).answer?.screenings).toBeUndefined();
   });

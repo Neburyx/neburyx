@@ -1,3 +1,4 @@
+import { ScreeningHostContext } from './screening-notes.js';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -25,6 +26,22 @@ describe('the Assistant message of a turn in which screening ran (story .9)', ()
     await user.click(screen.getByRole('button', { name: ASSISTANT_COPY.openScreening }));
     expect(h.state.presentation.view.getState().screeningId).toBe(FIRST);
     expect(h.state.presentation.view.getState().assistantOpen).toBe(false);
+  });
+
+  it('says the fixed copy of the variant the server names, in place of the plain line', async () => {
+    const h = harness(async () => ok({ ...REFUSE, screenings: [{ ...note(FIRST), variant: 'nothing-compared' }] } as AssistantTurnAnswer));
+    render(h.tree());
+    await typeAndSend('did you screen these entities?');
+    expect(await screen.findByText(ASSISTANT_COPY.screeningNothingCompared)).toBeTruthy();
+    expect(screen.queryByText(SCREENING_LINE)).toBeNull();
+  });
+
+  it('keeps the line but draws no Open screening where there is no panel to open it in (the full-page Assistant)', async () => {
+    const h = harness(async () => ok({ ...REFUSE, screenings: [note(FIRST)] } as AssistantTurnAnswer));
+    render(<ScreeningHostContext.Provider value={false}>{h.tree()}</ScreeningHostContext.Provider>);
+    await typeAndSend('did you screen these entities?');
+    expect(await screen.findByText(SCREENING_LINE)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ASSISTANT_COPY.openScreening })).toBeNull();
   });
 
   it('shows no message and no action for a turn that carries no screening ID', async () => {

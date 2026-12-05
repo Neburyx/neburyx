@@ -22,8 +22,8 @@ export { LOOKUP_APPROVAL_MINUTES, LOOKUP_NOT_SENT_REASON, LOOKUP_OUTCOMES, LOOKU
 export type { LookupDestination, LookupDestinationsResponse, LookupOutcome, LookupPrepareRequest, LookupPrepareResponse, LookupSendRequest, LookupSendResponse, LookupUnavailableCode } from './lookup-destinations.js';
 export { watchlistSummarySchema, watchlistsResponseSchema } from './watchlists.js';
 export type { WatchlistInfo, WatchlistMatch, WatchlistScreenOutcome, WatchlistScreenRefusal, WatchlistScreenRequest, WatchlistScreenResult, WatchlistsCapability, WatchlistSummary, WatchlistsResponse } from './watchlists.js';
-export { SCREENING_LINE, screeningNotesSchema, storedScreeningsSchema, SCREENING_ELEMENT_STATES, SCREENING_NOT_COMPARED_REASONS, SCREENING_SKIP_REASONS, screeningCoverageSchema, screeningElementSchema, screeningMatchSchema, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema } from './screenings.js';
-export type { ScreeningElement, ScreeningNote, ScreeningResponse } from './screenings.js';
+export { SCREENING_LINE, SCREENING_VARIANTS, screeningNotesSchema, storedScreeningsSchema, SCREENING_ELEMENT_STATES, SCREENING_NOT_COMPARED_REASONS, SCREENING_SKIP_REASONS, screeningCoverageSchema, screeningElementSchema, screeningMatchSchema, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema } from './screenings.js';
+export type { ScreeningElement, ScreeningNote, ScreeningResponse, ScreeningVariant } from './screenings.js';
 export type { HealthResponse } from './health.js';
 export { auditCountsSchema, databaseCheckSchema, migrationsCheckSchema, readyResponseSchema, sourceReachabilitySchema } from './ready.js';
 export type { AuditCounts, ReadyChecks, ReadyResponse, SourceReachability } from './ready.js';

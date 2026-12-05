@@ -32,7 +32,7 @@ const element = (id: string): GraphNode => ({ ref: { sourceId: SOURCE, entityTyp
 function watched(): { readonly store: ScreeningStore; readonly calls: string[] } {
   const store = createScreeningStore();
   const calls: string[] = [];
-  return { calls, store: { put: (binding, run, options) => (calls.push('put'), store.put(binding, run, options)), release: (id) => (calls.push('release'), store.release(id)), drop: (id) => (calls.push('drop'), store.drop(id)), find: (id, asked) => store.find(id, asked) } };
+  return { calls, store: { put: (binding, run, options) => (calls.push('put'), store.put(binding, run, options)), release: (id) => (calls.push('release'), store.release(id)), variantOf: (id) => store.variantOf(id), drop: (id) => (calls.push('drop'), store.drop(id)), find: (id, asked) => store.find(id, asked) } };
 }
 
 const defaults = (() => {

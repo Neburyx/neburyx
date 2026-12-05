@@ -6,7 +6,7 @@ import { FailureBox } from '../failure-box.js';
 import { useClientState, useSessionMask, useVisibleGraph } from '../state/context.js';
 import { elementKey } from '../state/keys.js';
 import { useStoreSelector } from '../state/store.js';
-import { SCREENING_COPY, capLabel, capNote, entitiesText, entriesText, listsText, matchesNotShown, notComparedPhrase } from './copy.js';
+import { SCREENING_COPY, capLabel, capNote, entitiesText, reasonPhrase, entriesText, listsText, matchesNotShown, notComparedPhrase } from './copy.js';
 import { listsLine, screeningViewOf, shortDate, type ScreeningEntry, type ScreeningMatch, type ScreeningSubject, type ScreeningView } from './screening-model.js';
 import { useScreening } from './use-screening.js';
 
@@ -77,7 +77,7 @@ function Card({ entry, match, onSelect, partly }: { readonly entry: ScreeningEnt
         <span className="screening-version">{match.version}</span>
         <SelectButton entry={entry} onSelect={onSelect} />
       </div>
-      <p className="screening-reason">{`${match.explanation} · entry ${match.entryId}`}</p>
+      <p className="screening-reason">{`${reasonPhrase(match)} · entry ${match.entryId}`}</p>
       {partly === undefined || partly.length === 0 ? null : <p className="screening-reason">{`${SCREENING_COPY.partlyNotCompared} ${partly.join(', ')}`}</p>}
     </li>
   );

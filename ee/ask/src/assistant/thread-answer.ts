@@ -241,7 +241,7 @@ function askAnswerStored(ask: Extract<AssistantTurnAnswer, { answer: unknown }>[
 export function storedAnswerOf(answer: AssistantTurnAnswer, maskOn: boolean, classify?: ClassifyItem): StoredAnswerResult | undefined {
   const stored = storedFormOf(answer, maskOn, classify);
   // every screening the turn ran is kept by its ID, whatever form the answer took
-  return stored !== undefined && 'screenings' in answer && answer.screenings !== undefined ? { ...stored, answer: { ...stored.answer, screenings: answer.screenings.map(({ screeningId }) => ({ screeningId })) } } : stored;
+  return stored !== undefined && 'screenings' in answer && answer.screenings !== undefined ? { ...stored, answer: { ...stored.answer, screenings: answer.screenings.map(({ screeningId, variant }) => ({ screeningId, ...(variant === undefined ? {} : { variant }) })) } } : stored;
 }
 
 function storedFormOf(answer: AssistantTurnAnswer, maskOn: boolean, classify?: ClassifyItem): StoredAnswerResult | undefined {

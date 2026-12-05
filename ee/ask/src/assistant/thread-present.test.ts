@@ -158,4 +158,9 @@ describe('the screenings of a stored turn when the thread is read', () => {
   it('is absent when the turn kept none', () => {
     expect(presentThread(read(turn(writtenOff())), false, 'sv1:a').turns[0]?.answer?.screenings).toBeUndefined();
   });
+
+  it('says the variant of the line a stored screening was kept with, and nothing for one kept without', () => {
+    const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId, variant: 'nothing-compared' }, { screeningId: second }] } }))), false, 'sv1:a');
+    expect(shown.turns[0]?.answer?.screenings).toEqual([{ screeningId, line: SCREENING_LINE, variant: 'nothing-compared' }, { screeningId: second, line: SCREENING_LINE }]);
+  });
 });

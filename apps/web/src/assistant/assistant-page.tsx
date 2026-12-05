@@ -1,25 +1,50 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router';
-import type { ApiClient } from '../api/client.js';
-import { offersRetry, FailureNotice } from '../failure-notice.js';
-import { AttemptedSource } from '../investigations/attempted-source.js';
-import { BACK_TO_HOME, NOT_FOUND_TEXT, NOT_FOUND_TITLE, TRY_AGAIN } from '../investigations/messages.js';
-import { useOpenInvestigation } from '../investigations/use-open-investigation.js';
-import { PageFrame } from '../shell/page-shell.js';
-import { PageHeading } from '../shell/page-heading.js';
-import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
-import { ASSISTANT_PATH, EXPLORE_PATH, INVESTIGATIONS_PATH } from '../shell/navigation.js';
-import { useClientState } from '../state/context.js';
-import { useStoreSelector } from '../state/store.js';
-import { AssistantSurface } from './assistant-panel.js';
-import { ChatListColumn } from './chat-list/chat-list-column.js';
-import { NewChatPicker } from './new-chat/new-chat-picker.js';
-import { assistantSessionOf, AssistantSessionProvider } from './assistant-session.js';
-import { ASSISTANT_COPY } from './copy.js';
-import { useAssistantPageWindow } from '../windows/assistant-window.js';
-import { SourceSelectionProvider } from './source-selection-context.js';
+import { ScreeningHostContext } from "./screening-notes.js";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
+import type { ApiClient } from "../api/client.js";
+import { offersRetry, FailureNotice } from "../failure-notice.js";
+import { AttemptedSource } from "../investigations/attempted-source.js";
+import {
+  BACK_TO_HOME,
+  NOT_FOUND_TEXT,
+  NOT_FOUND_TITLE,
+  TRY_AGAIN,
+} from "../investigations/messages.js";
+import { useOpenInvestigation } from "../investigations/use-open-investigation.js";
+import { PageFrame } from "../shell/page-shell.js";
+import { PageHeading } from "../shell/page-heading.js";
+import {
+  answeredData,
+  retainedFailure,
+  useShellData,
+} from "../shell/shell-data.js";
+import {
+  ASSISTANT_PATH,
+  EXPLORE_PATH,
+  INVESTIGATIONS_PATH,
+} from "../shell/navigation.js";
+import { useClientState } from "../state/context.js";
+import { useStoreSelector } from "../state/store.js";
+import { AssistantSurface } from "./assistant-panel.js";
+import { ChatListColumn } from "./chat-list/chat-list-column.js";
+import { NewChatPicker } from "./new-chat/new-chat-picker.js";
+import {
+  assistantSessionOf,
+  AssistantSessionProvider,
+} from "./assistant-session.js";
+import { ASSISTANT_COPY } from "./copy.js";
+import { useAssistantPageWindow } from "../windows/assistant-window.js";
+import { SourceSelectionProvider } from "./source-selection-context.js";
 
-function Message({ title, text, children }: { readonly title: string; readonly text?: string; readonly children?: React.ReactNode }) {
+function Message({
+  title,
+  text,
+  children,
+}: {
+  readonly title: string;
+  readonly text?: string;
+  readonly children?: React.ReactNode;
+}) {
   return (
     <PageFrame>
       <section>
@@ -36,14 +61,26 @@ function Message({ title, text, children }: { readonly title: string; readonly t
 /** `/assistant`: with an investigation held in this window the page of that investigation; with none, the way to open one. */
 export function AssistantEntry() {
   const state = useClientState();
-  const held = useStoreSelector(state.investigation, (investigation) => investigation.id);
-  if (held !== null) return <Navigate to={`${ASSISTANT_PATH}/${encodeURIComponent(held)}`} replace />;
+  const held = useStoreSelector(
+    state.investigation,
+    (investigation) => investigation.id,
+  );
+  if (held !== null)
+    return (
+      <Navigate to={`${ASSISTANT_PATH}/${encodeURIComponent(held)}`} replace />
+    );
   return (
     <PageFrame>
       <section>
-        <PageHeading title={ASSISTANT_COPY.pageNeedsInvestigationTitle} description={ASSISTANT_COPY.pageNeedsInvestigation} source={null} />
+        <PageHeading
+          title={ASSISTANT_COPY.pageNeedsInvestigationTitle}
+          description={ASSISTANT_COPY.pageNeedsInvestigation}
+          source={null}
+        />
         <p>
-          <Link to={INVESTIGATIONS_PATH}>{ASSISTANT_COPY.toInvestigations}</Link>
+          <Link to={INVESTIGATIONS_PATH}>
+            {ASSISTANT_COPY.toInvestigations}
+          </Link>
         </p>
       </section>
     </PageFrame>
@@ -57,9 +94,21 @@ export function AssistantPage({ client }: { readonly client: ApiClient }) {
   const state = useClientState();
   const shell = useShellData();
   const principalId = answeredData(shell.me)?.principal.id;
-  const principalFailure = principalId === undefined ? retainedFailure(shell.me) : undefined;
-  const { status, again } = useOpenInvestigation(client, investigationId, principalId, (shownId) => (shownId === null ? '/' : `${ASSISTANT_PATH}/${encodeURIComponent(shownId)}`));
-  const shownId = useStoreSelector(state.investigation, (investigation) => investigation.id);
+  const principalFailure =
+    principalId === undefined ? retainedFailure(shell.me) : undefined;
+  const { status, again } = useOpenInvestigation(
+    client,
+    investigationId,
+    principalId,
+    (shownId) =>
+      shownId === null
+        ? "/"
+        : `${ASSISTANT_PATH}/${encodeURIComponent(shownId)}`,
+  );
+  const shownId = useStoreSelector(
+    state.investigation,
+    (investigation) => investigation.id,
+  );
   const session = assistantSessionOf(state);
   const newChat = useRef<HTMLButtonElement | null>(null);
   const [picking, setPicking] = useState(false);
@@ -69,16 +118,28 @@ export function AssistantPage({ client }: { readonly client: ApiClient }) {
   useLayoutEffect(() => {
     const button = newChat.current;
     if (button === null) return undefined;
-    button.setAttribute('aria-haspopup', 'dialog');
-    button.setAttribute('aria-expanded', picking ? 'true' : 'false');
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-expanded", picking ? "true" : "false");
     return () => {
-      button.removeAttribute('aria-expanded');
-      button.removeAttribute('aria-haspopup');
+      button.removeAttribute("aria-expanded");
+      button.removeAttribute("aria-haspopup");
     };
   });
   useAssistantPageWindow();
-  if (status.kind === 'not-found') return <Message title={NOT_FOUND_TITLE} text={NOT_FOUND_TEXT}>{status.sourceId === undefined ? null : <AttemptedSource sourceId={status.sourceId} />}</Message>;
-  const failure = status.kind === 'failed' ? status.failure : status.kind === 'loading' ? principalFailure : undefined;
+  if (status.kind === "not-found")
+    return (
+      <Message title={NOT_FOUND_TITLE} text={NOT_FOUND_TEXT}>
+        {status.sourceId === undefined ? null : (
+          <AttemptedSource sourceId={status.sourceId} />
+        )}
+      </Message>
+    );
+  const failure =
+    status.kind === "failed"
+      ? status.failure
+      : status.kind === "loading"
+        ? principalFailure
+        : undefined;
   if (failure !== undefined) {
     const retry = (): void => {
       if (principalId === undefined) shell.reload();
@@ -88,7 +149,9 @@ export function AssistantPage({ client }: { readonly client: ApiClient }) {
       <Message title={ASSISTANT_COPY.title}>
         <div role="group" aria-label="Opening failed">
           <FailureNotice failure={failure} />
-          {status.kind === 'failed' && status.sourceId !== undefined ? <AttemptedSource sourceId={status.sourceId} /> : null}
+          {status.kind === "failed" && status.sourceId !== undefined ? (
+            <AttemptedSource sourceId={status.sourceId} />
+          ) : null}
           {offersRetry(failure) ? (
             <button type="button" className="secondary" onClick={retry}>
               {TRY_AGAIN}
@@ -98,7 +161,11 @@ export function AssistantPage({ client }: { readonly client: ApiClient }) {
       </Message>
     );
   }
-  if (status.kind === 'loading' || shownId !== investigationId || session === undefined) {
+  if (
+    status.kind === "loading" ||
+    shownId !== investigationId ||
+    session === undefined
+  ) {
     return (
       <PageFrame>
         <p role="status">{ASSISTANT_COPY.pageOpening}</p>
@@ -109,11 +176,25 @@ export function AssistantPage({ client }: { readonly client: ApiClient }) {
     <PageFrame bare>
       <div className="assistant-page">
         <AssistantSessionProvider value={session}>
-          <ChatListColumn onNewChat={() => setPicking((held) => !held)} newChatRef={newChat} />
-          {picking ? <NewChatPicker anchor={newChat} onClose={() => setPicking(false)} /> : null}
+          <ChatListColumn
+            onNewChat={() => setPicking((held) => !held)}
+            newChatRef={newChat}
+          />
+          {picking ? (
+            <NewChatPicker anchor={newChat} onClose={() => setPicking(false)} />
+          ) : null}
           <div className="assistant-page-thread">
-            <SourceSelectionProvider openGraph={(key) => void navigate(`${EXPLORE_PATH}/${encodeURIComponent(shownId)}`, { state: { select: key } })}>
-              <AssistantSurface variant="page" />
+            <SourceSelectionProvider
+              openGraph={(key) =>
+                void navigate(
+                  `${EXPLORE_PATH}/${encodeURIComponent(shownId)}`,
+                  { state: { select: key } },
+                )
+              }
+            >
+              <ScreeningHostContext.Provider value={false}>
+                <AssistantSurface variant="page" />
+              </ScreeningHostContext.Provider>
             </SourceSelectionProvider>
           </div>
         </AssistantSessionProvider>

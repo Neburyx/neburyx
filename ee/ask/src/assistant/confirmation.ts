@@ -1,5 +1,5 @@
 import { ASSISTANT_CONFIRMATION_INVALID_SENTENCE, type AssistantTurnAnswer, type AssistantTurnRequest, type ExtensionRequest } from '@neburyx/contracts';
-import { screeningNotesOf } from './screening-notes.js';
+import { screeningNotesOf, type VariantOf } from './screening-notes.js';
 import { ASK_CONTINUE_LIFETIME_MS } from '@neburyx/contracts';
 import type { LoopOutcome, ResumeState } from './turn-outcome.js';
 import { newPendingId, type AssistantPendingStore, type ClaimResult } from './pending-store.js';
@@ -45,6 +45,8 @@ export interface WaitContext {
   readonly startedAt: number;
   readonly now: () => number;
   readonly store: AssistantPendingStore;
+  /** The variant of the line of a held screening, so the confirmation says it with the line. */
+  readonly variantOf?: VariantOf;
   /** The fingerprint of the definition of a tool, as the continue of Ask binds it; absent when the tool is not found. */
   readonly definitionOf: (tool: string, values: Readonly<Record<string, string>>) => Promise<string | undefined>;
 }
@@ -97,7 +99,7 @@ export async function waitingAnswer(ctx: WaitContext, outcome: Waiting): Promise
     plan,
     step: { tool: wait.request.tool.name, ...(wait.request.tool.kind === 'intent' && wait.request.tool.label !== undefined ? { label: wait.request.tool.label } : {}), kind: wait.request.tool.kind, ...(subject === undefined ? {} : { subject }), count: { quality: 'lowerBound', value: heavy.value }, page: heavy.page },
     reads: [...outcome.reads],
-    ...screeningNotesOf(outcome.screenings),
+    ...screeningNotesOf(outcome.screenings, ctx.variantOf),
   };
 }
 

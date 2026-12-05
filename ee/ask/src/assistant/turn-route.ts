@@ -31,7 +31,7 @@ import {
   type ExtensionRoute,
   type RecordQueue,
 } from '@neburyx/contracts';
-import { screeningNotesOf } from './screening-notes.js';
+import { screeningNotesOf, type VariantOf } from './screening-notes.js';
 import { withTemplateTools } from './tool-templates.js';
 import { gateClientOf, type FailureCode } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
@@ -88,6 +88,8 @@ export interface TurnRouteOptions {
   readonly viewAnswer?: () => ((input: ViewInput) => Promise<ViewOutcome>) | undefined;
   /** The view's own path under the overview's prompt: what a refusal of a verdict shows beside its fixed sentence. Absent, the refusal stands alone. */
   readonly overview?: () => ((input: ViewInput) => Promise<ViewOutcome>) | undefined;
+  /** The variant of the line of a held screening, so the turn that ran it says it; absent, the plain line. */
+  readonly screeningVariant?: VariantOf | undefined;
   readonly agentTurn?: () => ((input: AgentTurnInput) => Promise<LoopOutcome | undefined>) | undefined;
   readonly logger: () => ExtensionLogger | undefined;
   /** The store of the records of the turns' model calls; absent, nothing is recorded. */
@@ -217,9 +219,9 @@ function othersOfClarify(reply: Extract<AssistantRouterReply, { route: 'clarify'
 }
 
 /** What a loop that ran steps answers: the answer of its last read, the confirmation a heavy step waits for, the stop of a limit, or the fixed sentence of a request that did not fit. A turn that went on after a decision always has an answer. */
-async function loopAnswer(outcome: LoopOutcome, route: 'ask' | 'view', onWaiting: (waiting: Extract<LoopOutcome, { kind: 'waiting' }>) => Promise<AssistantTurnAnswer>, resumed = false): Promise<AssistantTurnAnswer | undefined> {
+async function loopAnswer(outcome: LoopOutcome, route: 'ask' | 'view', onWaiting: (waiting: Extract<LoopOutcome, { kind: 'waiting' }>) => Promise<AssistantTurnAnswer>, variantOf: VariantOf | undefined, resumed = false): Promise<AssistantTurnAnswer | undefined> {
   const answer = await loopAnswerOf(outcome, route, onWaiting, resumed);
-  const notes = 'screenings' in outcome ? screeningNotesOf(outcome.screenings) : {};
+  const notes = 'screenings' in outcome ? screeningNotesOf(outcome.screenings, variantOf) : {};
   // the turn points to every screening it ran: an answer that cites a read, and a limit, carry them; a confirmation carries them itself
   return answer !== undefined && 'screenings' in notes && (answer.status === 'limit' || answer.status === 'not-answered' || answer.status === 'no-description' || (answer.status === 'answered' && ('blocks' in answer || 'answer' in answer || answer.route === 'refuse'))) ? carryProvenance(answer, { ...answer, ...notes } as AssistantTurnAnswer) : answer;
 }
@@ -438,7 +440,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     return (waiting) => {
       const store = options.pending?.();
       if (store === undefined) return Promise.resolve(answeredAsk({ answered: waiting.wait.answer }));
-      const ctx: WaitContext = { ...(form === undefined ? {} : { form }), request, sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, message, viewElementKeys: body.viewElementKeys, startedAt, now: options.now ?? Date.now, store, definitionOf: (tool, values) => definitionOfTool(request, body.sourceId, tool, values) };
+      const ctx: WaitContext = { ...(form === undefined ? {} : { form }), request, sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, message, viewElementKeys: body.viewElementKeys, startedAt, now: options.now ?? Date.now, store, ...(options.screeningVariant === undefined ? {} : { variantOf: options.screeningVariant }), definitionOf: (tool, values) => definitionOfTool(request, body.sourceId, tool, values) };
       return waitingAnswer(ctx, waiting);
     };
   }
@@ -455,7 +457,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const context = run.context === undefined ? stored : stored === undefined ? contextForAgent(run.context) : `${contextForAgent(run.context)}\n\n${stored}`;
       const looped = await agent({ scope, route: run.route, message: body.message, deadline: run.deadline, startedAt: run.startedAt, callsUsed: run.callsUsed, ...(context === undefined ? {} : { context }) });
       if (looped === undefined) return undefined;
-      const turn = await loopAnswer(looped, run.route, waitingOf(request, body, body.message, run.startedAt, run.form));
+      const turn = await loopAnswer(looped, run.route, waitingOf(request, body, body.message, run.startedAt, run.form), options.screeningVariant);
       // an answer of the ask route that rests on a read of one of the folder's questions carries the follow-ups of Ask's own answer to that read
       if (turn?.status === 'answered' && turn.route === 'ask' && 'blocks' in turn && run.route === 'ask' && looped.kind === 'blocks' && looped.askAnswer !== undefined) {
         const chips = followUpsFor(request, body)({ answered: looped.askAnswer });
@@ -513,7 +515,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const resumed = { scope: resumeScope, route, message: body.message, deadline: AbortSignal.any([deadline, signal]), startedAt, callsUsed: plan.counters.calls, resume: decided.resume };
       const looped = await agent(resumed);
       if (looped === undefined) return { status: 'unavailable', kind: 'service', readStarted: true };
-      return (await loopAnswer(looped, route, waitingOf(request, body, body.message, startedAt, plan.form), true)) ?? { status: 'unavailable', kind: 'service', readStarted: true };
+      return (await loopAnswer(looped, route, waitingOf(request, body, body.message, startedAt, plan.form), options.screeningVariant, true)) ?? { status: 'unavailable', kind: 'service', readStarted: true };
     } catch (error) {
       if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
       if (request.signal.aborted) throw new Error('the request was cancelled');

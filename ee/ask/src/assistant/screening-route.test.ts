@@ -239,3 +239,16 @@ describe('the store of finished screenings', () => {
     expect(store.find(id, asked)).toBeUndefined();
   });
 });
+
+describe('the variant of the fixed line a held screening has', () => {
+  it('is nothing-compared only when no element of the run was screened, in whole or in part, and nothing for an ID the store does not hold', () => {
+    const store = createScreeningStore();
+    const none = store.put(OWNER, runOf([element('a', { state: 'skipped', skipReason: 'masked' }), element('b', { state: 'not-reached' })]));
+    const some = store.put(OWNER, runOf([element('a', { state: 'skipped', skipReason: 'masked' }), element('b')]));
+    const partly = store.put(OWNER, runOf([element('a', { state: 'partly-screened' })]));
+    expect(store.variantOf(none)).toBe('nothing-compared');
+    expect(store.variantOf(some)).toBeUndefined();
+    expect(store.variantOf(partly)).toBeUndefined();
+    expect(store.variantOf('0192f000-0000-4000-8000-000000000000')).toBeUndefined();
+  });
+});

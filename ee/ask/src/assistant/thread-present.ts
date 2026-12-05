@@ -47,7 +47,7 @@ function presentAnswer(stored: StoredTurnText, maskNow: boolean, verified: boole
   return {
     ...(answer.model === undefined ? {} : { model: answer.model }),
     ...(answer.coverage === undefined ? {} : { coverage: answer.coverage }),
-    ...(answer.screenings === undefined ? {} : { screenings: answer.screenings.map(({ screeningId }) => ({ screeningId, line: SCREENING_LINE })) }),
+    ...(answer.screenings === undefined ? {} : { screenings: answer.screenings.map(({ screeningId, variant }) => ({ screeningId, line: SCREENING_LINE, ...(variant === undefined ? {} : { variant }) })) }),
     blocks: answer.blocks.map((block): ReadAnswer['blocks'][number] => {
       if (block.kind === 'sentences') return { kind: 'sentences', items: block.items.map((sentence: StoredItem & { readonly cites: readonly unknown[] }) => ({ item: item(sentence), cites: sentence.cites as never })) };
       if (block.kind === 'ask-result') return presentAskResult(block, maskNow && !verified);

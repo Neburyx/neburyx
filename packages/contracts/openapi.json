@@ -8756,6 +8756,12 @@
                     "line": {
                       "type": "string",
                       "const": "Screening ran against the operator's lists. The results are in Screening."
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "nothing-compared"
+                      ]
                     }
                   },
                   "required": [
@@ -8807,6 +8813,12 @@
                     "line": {
                       "type": "string",
                       "const": "Screening ran against the operator's lists. The results are in Screening."
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "nothing-compared"
+                      ]
                     }
                   },
                   "required": [
@@ -8937,6 +8949,12 @@
                     "line": {
                       "type": "string",
                       "const": "Screening ran against the operator's lists. The results are in Screening."
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "nothing-compared"
+                      ]
                     }
                   },
                   "required": [
@@ -9153,6 +9171,12 @@
                     "line": {
                       "type": "string",
                       "const": "Screening ran against the operator's lists. The results are in Screening."
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "nothing-compared"
+                      ]
                     }
                   },
                   "required": [
@@ -9390,6 +9414,12 @@
                     "line": {
                       "type": "string",
                       "const": "Screening ran against the operator's lists. The results are in Screening."
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "nothing-compared"
+                      ]
                     }
                   },
                   "required": [
@@ -9702,6 +9732,12 @@
                     "line": {
                       "type": "string",
                       "const": "Screening ran against the operator's lists. The results are in Screening."
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "nothing-compared"
+                      ]
                     }
                   },
                   "required": [
@@ -11133,6 +11169,12 @@
                     "line": {
                       "type": "string",
                       "const": "Screening ran against the operator's lists. The results are in Screening."
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "nothing-compared"
+                      ]
                     }
                   },
                   "required": [
@@ -12531,6 +12573,12 @@
                     "line": {
                       "type": "string",
                       "const": "Screening ran against the operator's lists. The results are in Screening."
+                    },
+                    "variant": {
+                      "type": "string",
+                      "enum": [
+                        "nothing-compared"
+                      ]
                     }
                   },
                   "required": [
@@ -12917,6 +12965,12 @@
                           "line": {
                             "type": "string",
                             "const": "Screening ran against the operator's lists. The results are in Screening."
+                          },
+                          "variant": {
+                            "type": "string",
+                            "enum": [
+                              "nothing-compared"
+                            ]
                           }
                         },
                         "required": [

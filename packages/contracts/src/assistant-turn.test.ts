@@ -590,6 +590,12 @@ describe('the line the server writes for each screening that ran in a turn', () 
     expect(SCREENING_LINE).toBe('Screening ran against the operator\'s lists. The results are in Screening.');
   });
 
+  it('may name a variant of the line from a closed set, and refuses any other code or a line of another text', () => {
+    expect(accepts({ ...answer, screenings: [{ ...note, variant: 'nothing-compared' }] })).toBe(true);
+    expect(accepts({ ...answer, screenings: [{ ...note, variant: 'something-else' }] })).toBe(false);
+    expect(accepts({ ...answer, screenings: [{ ...note, line: 'Nothing matched.' }] })).toBe(false);
+  });
+
   it('is carried too by a turn that reached a limit, by Ask\'s own answer after tool steps and by a confirmation that waits', () => {
     expect(accepts({ status: 'limit', limit: 'time', sentence: 'x', reads: [read], screenings: [note, second] })).toBe(true);
     expect(accepts({ status: 'answered', route: 'ask', answer: { refused: { cause: 'no-intent', sentence: 'x' } }, screenings: [note] })).toBe(true);

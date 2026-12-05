@@ -45,7 +45,7 @@ export const SCREENING_COPY = {
   expiredBody: 'Screening results are kept for a short time and are checked again each time they are opened.',
   expiredAction: 'Run the screening again for a current result.',
   maskingTitle: 'Masking is on in your view',
-  maskingBody: 'This result was recorded before masking was turned on. Entities whose values are masked now are shown as skipped.',
+  maskingBody: 'Some values are masked in your view and were not shown.',
   /** The reading failed for a reason other than expiry; there is no frame for it, so the app's own failure box is used. */
   readSubject: 'The screening result',
   reasons: {
@@ -60,7 +60,31 @@ export const SCREENING_COPY = {
 
 export const entitiesText = (count: number): string => plural(count, 'entity', 'entities');
 export const listsText = (count: number): string => `${count.toLocaleString('en-US')} operator ${count === 1 ? 'list' : 'lists'}`;
-export const entriesText = (count: number, quality: 'exact'): string => `${plural(count, 'entry', 'entries')} · ${quality}`;
+type CountQuality = 'exact' | 'estimated' | 'lowerBound' | 'unknown';
+
+/** A list's entry count with its label, in the words of the frames; every quality is drawn so that a wider contract needs no change here. */
+export function entriesText(count: number, quality: CountQuality): string {
+  switch (quality) {
+    case 'exact':
+      return `${plural(count, 'entry', 'entries')} · exact`;
+    case 'estimated':
+      return `~${plural(count, 'entry', 'entries')} · estimated`;
+    case 'lowerBound':
+      return `≥ ${plural(count, 'entry', 'entries')} · lower bound`;
+    case 'unknown':
+      return 'number of entries not known';
+  }
+}
+
+/** The frame's phrase for why a match was found, from the reason's code and the kind of term; an unknown code keeps the server's own text. */
+export function reasonPhrase(match: { readonly reasons: readonly { readonly code: string }[]; readonly term: { readonly kind: 'name' | 'identifier' }; readonly explanation: string }): string {
+  const [first] = match.reasons;
+  if (match.reasons.length !== 1 || first === undefined) return match.explanation;
+  if (first.code === 'exact') return match.term.kind === 'name' ? 'Same name' : 'Same identifier';
+  if (first.code === 'token-order') return 'Same words in another order';
+  if (first.code === 'edit-distance') return 'Close spelling';
+  return match.explanation;
+}
 export const capNote = (quality: 'exact' | 'lowerBound'): string => `cap reached · counts ${quality === 'exact' ? 'exact' : 'a lower bound'}`;
 export const matchesNotShown = (count: number): string => `${plural(count, 'match', 'matches')} not shown, cap reached`;
 

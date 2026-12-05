@@ -1,0 +1,23 @@
+import { describe, expect, it } from 'vitest';
+import { entriesText, reasonPhrase } from './copy.js';
+import { match } from './screening-fixtures.js';
+
+const withReason = (code: string, kind: 'name' | 'identifier') => ({ ...match('l', 'v1', 'e1', 'the server text', kind), reasons: [{ code }] });
+
+describe('the words of the Screening panel', () => {
+  it('draws the frame phrase for each reason code the library gives, and the server text for a code it does not know', () => {
+    expect(reasonPhrase(withReason('exact', 'name'))).toBe('Same name');
+    expect(reasonPhrase(withReason('exact', 'identifier'))).toBe('Same identifier');
+    expect(reasonPhrase(withReason('token-order', 'name'))).toBe('Same words in another order');
+    expect(reasonPhrase(withReason('edit-distance', 'name'))).toBe('Close spelling');
+    expect(reasonPhrase(withReason('another-code', 'name'))).toBe('the server text');
+    expect(reasonPhrase({ ...withReason('exact', 'name'), reasons: [{ code: 'exact' }, { code: 'edit-distance' }] })).toBe('the server text');
+  });
+
+  it('draws every label of a list entry count, so a wider contract needs no change here', () => {
+    expect(entriesText(1204, 'exact')).toBe('1,204 entries · exact');
+    expect(entriesText(1200, 'estimated')).toBe('~1,200 entries · estimated');
+    expect(entriesText(1200, 'lowerBound')).toBe('≥ 1,200 entries · lower bound');
+    expect(entriesText(0, 'unknown')).toBe('number of entries not known');
+  });
+});
