@@ -326,14 +326,16 @@ export function stepSentenceOf(step: TurnStep): string {
 }
 
 export function TurnView({ turn, actions }: { readonly turn: Turn; readonly actions: TurnActions }) {
+  // a turn in which screening ran and no answer was kept is drawn as the server's message alone: no "Not answered" card and none of its words
+  const alone = turn.outcome.kind === 'not-answered' && (turn.screenings?.length ?? 0) > 0;
   return (
     <li className="assistant-turn" data-assistant-turn={turn.id}>
       <p className="assistant-message">
         <span className="visually-hidden">{ASSISTANT_COPY.you}: </span>
         {turn.message}
       </p>
-      <Outcome turn={turn} actions={actions} />
-      <ScreeningNotes notes={turn.screenings} />
+      {alone ? null : <Outcome turn={turn} actions={actions} />}
+      <ScreeningNotes notes={turn.screenings} alone={alone} />
     </li>
   );
 }

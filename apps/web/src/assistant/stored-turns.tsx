@@ -1,4 +1,4 @@
-import type { AssistantThreadResponse } from '@neburyx/contracts';
+import { ASSISTANT_NOT_ANSWERED_SENTENCE, type AssistantThreadResponse } from '@neburyx/contracts';
 import { ScreeningNotes } from './screening-notes.js';
 import { ASSISTANT_COPY, causeText, earlierText, sourcesText } from './copy.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
@@ -24,6 +24,13 @@ function RowParts({ turn }: { readonly turn: Turn }) {
       <span className="assistant-stored-count">{sourcesText(turn.citedElements)}</span>
     </>
   );
+}
+
+/** A turn that ran screening and kept no answer was stored with the one fixed not-answered refusal and the screening notes: it is drawn as the notes alone, as it was live. */
+function notAnsweredAlone(answer: NonNullable<Turn['answer']>): boolean {
+  const blocks = answer.blocks ?? [];
+  const only = blocks[0];
+  return (answer.screenings?.length ?? 0) > 0 && blocks.length === 1 && only?.kind === 'refusal' && 'text' in only.sentence && only.sentence.text === ASSISTANT_NOT_ANSWERED_SENTENCE;
 }
 
 function StoredAnswer({ answer, valueFor, intent, reads }: { readonly answer: NonNullable<Turn['answer']>; readonly valueFor: ValueOf; readonly intent: string | undefined; readonly reads: RefReads }) {
@@ -87,7 +94,7 @@ export function StoredTurns({ turns, earlier, reads, drawsValues }: { readonly t
                 </p>
               ) : (
                 <>
-                  <StoredAnswer answer={turn.answer} valueFor={valueFor} intent={turn.intent} reads={reads} />
+                  {notAnsweredAlone(turn.answer) ? null : <StoredAnswer answer={turn.answer} valueFor={valueFor} intent={turn.intent} reads={reads} />}
                   <ScreeningNotes notes={turn.answer.screenings} />
                 </>
               )}
