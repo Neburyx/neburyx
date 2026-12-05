@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { edgeSchema, nodeSchema } from '@neburyx/contracts';
+import { edgeSchema, MAX_STABLE_ID_BYTES, nodeSchema } from '@neburyx/contracts';
 import { PACKS, packSource, readFixture } from '../../testing/pack-fixtures.js';
 import { countOf } from './count.js';
 import { withDerivedEdges } from './derived.js';
@@ -124,6 +124,25 @@ describe.each(PACKS)('the Normalization suite on the %s pack', (pack) => {
     if (row === undefined) throw new Error('the pack has no such relationship');
     return normalizeExpansion({ ...context, params: { entityType: row.from, neighborType: row.to } }, rows(name));
   };
+
+  it('expansion: a relationship whose neighbor has a stable ID over the identifier cap is left out and counted in endsOverBound, exactly, and one whose neighbor is whole is not', () => {
+    for (const name of ['expansionStored', 'expansionAggregate'] as const) {
+      const row = source.relationships.find((candidate) => (name === 'expansionStored') === (candidate.stableId !== undefined));
+      const neighborEntity = source.entities.find((candidate) => candidate.type === row?.to);
+      if (row === undefined || neighborEntity === undefined) throw new Error('the pack has no such relationship');
+      const whole = expanded(name);
+      expect(whole.endsOverBound).toBe(0);
+      const over = 'x'.repeat(MAX_STABLE_ID_BYTES + 1);
+      const mutated = rows(name).map((entry) => {
+        const neighbor = (entry as { m?: { properties?: Record<string, unknown> } }).m;
+        return neighbor?.properties === undefined ? entry : { ...entry, m: { ...neighbor, properties: { ...neighbor.properties, [neighborEntity.stableId]: over } } };
+      });
+      const page = normalizeExpansion({ ...context, params: { entityType: row.from, neighborType: row.to } }, mutated);
+      expect(page.edges).toEqual([]);
+      expect(page.endsOverBound).toBe(whole.edges.reduce((sum, edge) => sum + (edge.memberCount?.value ?? 1), 0));
+      expect(page.endsOverBound).toBeGreaterThan(0);
+    }
+  });
 
   it('expansion: the rows of the real statement, read from the demo graph, give edges and neighbors the contracts accept, and no relationship is left out', () => {
     for (const name of ['expansionStored', 'expansionAggregate'] as const) {

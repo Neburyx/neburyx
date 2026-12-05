@@ -64,6 +64,7 @@ function totalOf(page: ExpansionPage, first: boolean, hasMore: boolean, scope = 
 }
 
 const COUNT_SCOPE = 'expand:count';
+const ENDS_OVER_BOUND_SCOPE = 'expand:ends-over-bound';
 /** The scope of every count that comes from a read a window applied to: a number for the window, never the degree of the entity. */
 const WINDOW_SCOPE = 'expand:window';
 
@@ -200,7 +201,7 @@ export function createExpandService(deps: { readonly gate: Gate; readonly mappin
         const refined = request.filters !== undefined || windowed;
         const matchingTotal = refined && first ? (counting?.count ?? relationshipsOn(item, hasMore, scope ?? COUNT_SCOPE)) : totalOf(item, first, hasMore, scope ?? SCOPE);
         const windowPage: ExpandPageWindow | undefined = request.window === undefined || windowInfo === undefined ? undefined : { ...windowInfo, ...(counting?.undated === undefined ? {} : { undatedLeftOut: counting.undated }) };
-        return { neighborType: plan.neighborType, returned: item.returned, hasMore, matchingTotal, ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }), ...(page.cursorWithheld === true ? { nextPageWithheld: true as const } : {}), ...(windowPage === undefined ? {} : { window: windowPage }) };
+        return { neighborType: plan.neighborType, returned: item.returned, hasMore, matchingTotal, ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }), ...(page.cursorWithheld === true ? { nextPageWithheld: true as const } : {}), ...(item.endsOverBound > 0 ? { endsOverBound: { value: item.endsOverBound, quality: 'exact' as const, scope: ENDS_OVER_BOUND_SCOPE } } : {}), ...(windowPage === undefined ? {} : { window: windowPage }) };
       });
       const nodes = distinct([...anchor, ...items.flatMap((item) => item.nodes)], (node) => canonicalJson(node.ref));
       const edges = distinct<GraphEdge>(items.flatMap((item) => item.edges), (edge) => canonicalJson(edge.ref));

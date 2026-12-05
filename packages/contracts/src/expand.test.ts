@@ -89,3 +89,17 @@ describe('a page whose next page was withheld', () => {
     expect(expandPageSchema.safeParse({ ...page, hasMore: true, nextPageWithheld: false }).success).toBe(false);
   });
 });
+
+describe('a page that left out relationships whose end has a stable ID over the cap', () => {
+  const count = { value: 3, quality: 'exact', scope: 'expand:ends-over-bound' };
+
+  it('says how many, as a count, and a page without it still parses', () => {
+    expect(expandPageSchema.safeParse({ ...page, endsOverBound: count }).success).toBe(true);
+    expect(expandPageSchema.safeParse(page).success).toBe(true);
+  });
+
+  it('takes no other shape than a count', () => {
+    expect(expandPageSchema.safeParse({ ...page, endsOverBound: 3 }).success).toBe(false);
+    expect(expandPageSchema.safeParse({ ...page, endsOverBound: { ...count, quality: 'maybe' } }).success).toBe(false);
+  });
+});

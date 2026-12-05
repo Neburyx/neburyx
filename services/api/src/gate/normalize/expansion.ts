@@ -17,6 +17,8 @@ export interface ExpansionPage extends Normalized {
   readonly anchorFound: boolean;
   /** The edges of the page. */
   readonly returned: number;
+  /** The relationships of the page left out because an end's stable ID is over the fixed identifier cap (an aggregate counts its members): exact for the rows read. */
+  readonly endsOverBound: number;
 }
 
 interface ExpansionRow {
@@ -102,6 +104,14 @@ export function normalizeExpansion(context: NormalizeContext, rows: readonly Rea
     const ends: { readonly from: ElementRef; readonly to: ElementRef } = row.dir === 'out' ? { from: anchorOutcome.ref, to: neighbor.ref } : { from: neighbor.ref, to: anchorOutcome.ref };
     ranked.push({ rank, edge: summarizedAggregate(context, { type: row.rtype, ...ends, members: row.members, first: row.first, last: row.last, direction: row.dir, flags: row.flag === null ? [] : [row.flag] }) });
   });
+  let endsOverBound = 0;
+  const overBound = (outcome: NodeOutcome | undefined): boolean => outcome !== undefined && 'dropped' in outcome && outcome.dropped === 'stable-id-over-bound';
+  for (const row of data) {
+    if (!AGGREGATE_PHASES.has(row.phase) && row.relationship === undefined) continue;
+    const members = AGGREGATE_PHASES.has(row.phase) ? memberCountOf(row.members) : 1;
+    const [start, end] = row.relationship === undefined ? [anchorOutcome, outcomes.get(row.neighbor.elementId)] : [outcomes.get(row.relationship.startElementId), outcomes.get(row.relationship.endElementId)];
+    if (overBound(start) || overBound(end)) endsOverBound += members;
+  }
   const edges = ranked.sort((left, right) => left.rank - right.rank).map((entry) => entry.edge);
-  return { nodes, unreferenced: [], edges, dropped, warnings: warningsOf(dropped), anchorFound: anchor !== undefined && isObject(anchor), returned: edges.length };
+  return { nodes, unreferenced: [], edges, dropped, warnings: warningsOf(dropped), endsOverBound, anchorFound: anchor !== undefined && isObject(anchor), returned: edges.length };
 }
