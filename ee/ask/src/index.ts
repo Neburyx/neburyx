@@ -40,6 +40,7 @@ import { guardAiRouteGroup } from './route-guard.js';
 import { assistantProviderConfiguration } from './assistant/provider-configuration.js';
 import { createAssistantRouter } from './assistant/router.js';
 import { createViewAnswer } from './assistant/view-answer.js';
+import { productStarterOffer } from './assistant/starter-production.js';
 import { AGENT_PROMPT_ID, AGENT_PROMPT_VERSION, createAgentTurn } from './assistant/agent-turn.js';
 import { applyTracingSetting, createAuditedChatModel, readTracingOptIn, tracingNotice } from '@neburyx/ee-assistant-agent';
 import { loadViewInstructions, type ViewInstructions } from './assistant/view-instructions.js';
@@ -239,6 +240,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       },
       checks,
       durable: () => durableAudit,
+      starter: productStarterOffer({ settings: () => assistantSettings, durable: () => durableAudit, rowsAllowed: (own, sourceId) => { const maxPage = sourceBudgets?.[sourceId]?.maxPage; return maxPage === undefined ? own.maxRows : rowsAllowed(own, maxPage); } }),
     });
   };
   const guarded = [

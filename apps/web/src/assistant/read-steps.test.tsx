@@ -34,6 +34,12 @@ describe('the tags of the application\'s reads', () => {
     render(<ReadSteps reads={entries} />);
     for (const tag of ['Typology', 'Your AI notes', 'AI case summary']) expect(screen.getByText(tag)).toBeTruthy();
   });
+
+  it('tag a starter tool of the host dispatch as a built-in read, with its rows and quality as any read', () => {
+    render(<ReadSteps reads={[read({ tool: 'get_elements', kind: 'starter', subject: undefined, rows: 3 })]} open />);
+    expect(screen.getByText('Built-in read')).toBeTruthy();
+    expect(document.querySelector('.assistant-read')?.textContent).toBe('Ran Get elementsBuilt-in read3 rows · completeExact');
+  });
 });
 
 describe('the steps of a turn', () => {

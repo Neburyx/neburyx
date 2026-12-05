@@ -12,7 +12,8 @@ import { parseBlocksInput } from './blocks.js';
 import { viewCoverageOf } from '../case-summary/coverage.js';
 import { assembleResults, answerBasisOf, failureOf, outcomeOfDraft, typeNamesOf, withElementsOfNotes, type ReadDone, type ToolAnswerOutcome } from './tool-answer.js';
 import { readNotRead, readOfAnswer, readOfNothing, readOfNotes, readOfSummary, readOfTypology, readOfView } from './reads.js';
-import { createStarterTurn, type StarterOffer } from './starter-turn.js';
+import { createStarterTurn, elementsOfKeys, KEYED_ELEMENTS_DESCRIPTION, KEYED_ELEMENTS_SCHEMA, KEYED_ELEMENTS_TOOL, STARTER_LABELS, type StarterOffer } from './starter-turn.js';
+import { starterReadOf } from './starter-read.js';
 import { afterReads, toolRegistryOf, type LoopOutcome, type ResumeState } from './turn-outcome.js';
 import type { PlanStep } from './plan-token.js';
 import type { Tool } from './tool-registry.js';
@@ -289,7 +290,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const mustReadViewFirst = (): boolean =>
       readable.some((tool) => tool.kind === 'view') &&
       !done.some((step) => registry.find(step.tool)?.kind === 'view') &&
-      !reads.some((read) => read.result !== undefined && assembleResults([read]).assembled.keys.size > 0) &&
+      !reads.some((read) => (read.result !== undefined || read.starter !== undefined) && assembleResults([read]).assembled.keys.size > 0) &&
       limited === undefined &&
       stepsUsed() < settings.maxSteps &&
       (settings.rowsAllowed === undefined || rowsUsed() < settings.rowsAllowed) &&
@@ -358,24 +359,39 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     // the dispatch's own steps: each runs through the one host dispatch, which refuses, counts and writes the one event of the step; the turn keeps the snapshot of a product read so that a trim takes the read back as well
     const starterKinds = new Map((starter?.offered ?? []).map((offered) => [offered.agent.name, offered.kind] as const));
     for (const { agent } of starter?.offered ?? []) {
+      const byKeys = agent.name === KEYED_ELEMENTS_TOOL;
       tools.push({
         ...agent,
-        run: async (_args, toolRequest, control) => {
+        ...(byKeys ? { description: KEYED_ELEMENTS_DESCRIPTION, schema: KEYED_ELEMENTS_SCHEMA } : {}),
+        run: async (args, toolRequest, control) => {
           snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, steps, rows, limited });
           const before = starterSpent();
-          const text = await starter?.dispatch.dispatch(toolRequest, control);
-          if (text === undefined) return LIMIT_TEXT;
+          // the model names elements by the keys of the latest lines; the references the keys stand for are the turn's, never the model's
+          const named = byKeys ? { ...toolRequest, args: elementsOfKeys(args.keys, assembleResults(reads, view?.assembled).assembled.keys) } : toolRequest;
+          const ran = await starter?.dispatch.run(named, control);
+          if (ran === undefined) return LIMIT_TEXT;
           const after = starterSpent();
           const reached = starter?.dispatch.counts().reached;
           // a call the dispatch refused at a ceiling of the turn's steps or rows ends the reading as a refused product read does
           if (after.steps === before.steps && (reached === 'steps' || reached === 'run-steps')) limited ??= 'steps';
           else if (after.steps === before.steps && (reached === 'rows' || reached === 'run-rows')) limited ??= 'rows';
+          // the result is read into the product's terms and the model is given lines of keys: never the result's own text, which holds no key the check knows
+          const [resultText = '', ...notes] = ran.text.split('\n');
+          const read = starterReadOf(resultText);
+          let text: string;
+          if (read === undefined) text = resultText;
+          else {
+            reads.push({ tool: agent.name, label: STARTER_LABELS[agent.name] ?? agent.name, starter: read });
+            put({ tool: agent.name, kind: 'starter', read: true, rows: read.listed.size, quality: 'exact', partial: read.partial });
+            text = `${render()}${notes.length === 0 ? '' : `\n${notes.join('\n')}`}`;
+          }
           if (estimateTokens(system, text) > settings.maxInputTokens) {
             takeBack(snapshots.length - 1);
             limited ??= 'input';
             control.answerOnly = true;
             return LIMIT_TEXT;
           }
+          if (read !== undefined) notePropertyValuesSent(assembleResults(reads, view?.assembled, typeNamesOf(scope.request, scope.sourceId), view === undefined ? undefined : viewCoverageOf(view.reading, typeNamesOf(scope.request, scope.sourceId))).assembled.carriesPropertyValues);
           readResults.push(text);
           return text;
         },
@@ -497,6 +513,8 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       steps = resume.steps.length === 0 ? 0 : resume.counters.steps;
       // the earlier reads are made again through the gate, as of now: their results were never kept
       noteReplaying(true);
+      // a read of a starter tool is never kept in the plan or made again: what it returned before the wait cannot be cited, and the tool may be called again
+      if (starter !== undefined) earlier.push(`${starter.offered.map((offered) => offered.agent.name).join(', ')}: not read again after the wait; call ${starter.offered.length === 1 ? 'it' : 'them'} again if needed, and nothing an earlier read returned can be cited`);
       try {
         for (const before of resume.steps) {
           if (scope.request.signal.aborted) throw new Error('the request was cancelled');

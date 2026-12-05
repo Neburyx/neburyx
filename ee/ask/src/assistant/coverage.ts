@@ -2,12 +2,12 @@ import type { AskRunResult, Count } from '@neburyx/contracts';
 import { summarizeRun } from '../questions/run-summary.js';
 import type { TypedRemainder } from '../case-summary/assemble.js';
 
-const QUALITY_WORDS = { exact: 'exact', estimated: 'estimated', lowerBound: 'lower bound', unknown: 'count unknown' } as const;
+export const QUALITY_WORDS = { exact: 'exact', estimated: 'estimated', lowerBound: 'lower bound', unknown: 'count unknown' } as const;
 const SIGNS = { exact: '', estimated: '~ ', lowerBound: '≥ ', unknown: '' } as const;
 
-const figure = (value: number): string => value.toLocaleString('en-US');
+export const figure = (value: number): string => value.toLocaleString('en-US');
 /** What a line writes before the figure of a count that is not exact: the one spelling of the phrase, for the line and for the evidence alike. */
-const phraseOf = (quality: Count['quality'], value: number): string => `${SIGNS[quality]}${figure(value)}`;
+export const phraseOf = (quality: Count['quality'], value: number): string => `${SIGNS[quality]}${figure(value)}`;
 const NOUNS = { match: ['match', 'matches'], row: ['row', 'rows'] } as const;
 const plural = (value: number, noun: keyof typeof NOUNS): string => `${figure(value)} ${NOUNS[noun][value === 1 ? 0 : 1]}`;
 

@@ -9149,7 +9149,8 @@
                             "view",
                             "typology",
                             "ai-notes",
-                            "ai-summary"
+                            "ai-summary",
+                            "starter"
                           ]
                         },
                         "subject": {
@@ -9215,7 +9216,8 @@
                             "view",
                             "typology",
                             "ai-notes",
-                            "ai-summary"
+                            "ai-summary",
+                            "starter"
                           ]
                         },
                         "read": {
@@ -9314,7 +9316,8 @@
                             "view",
                             "typology",
                             "ai-notes",
-                            "ai-summary"
+                            "ai-summary",
+                            "starter"
                           ]
                         },
                         "subject": {
@@ -9380,7 +9383,8 @@
                             "view",
                             "typology",
                             "ai-notes",
-                            "ai-summary"
+                            "ai-summary",
+                            "starter"
                           ]
                         },
                         "read": {
@@ -9638,7 +9642,8 @@
                       "view",
                       "typology",
                       "ai-notes",
-                      "ai-summary"
+                      "ai-summary",
+                      "starter"
                     ]
                   },
                   "subject": {
@@ -9710,7 +9715,8 @@
                             "view",
                             "typology",
                             "ai-notes",
-                            "ai-summary"
+                            "ai-summary",
+                            "starter"
                           ]
                         },
                         "subject": {
@@ -9776,7 +9782,8 @@
                             "view",
                             "typology",
                             "ai-notes",
-                            "ai-summary"
+                            "ai-summary",
+                            "starter"
                           ]
                         },
                         "read": {
@@ -11137,7 +11144,8 @@
                             "view",
                             "typology",
                             "ai-notes",
-                            "ai-summary"
+                            "ai-summary",
+                            "starter"
                           ]
                         },
                         "subject": {
@@ -11203,7 +11211,8 @@
                             "view",
                             "typology",
                             "ai-notes",
-                            "ai-summary"
+                            "ai-summary",
+                            "starter"
                           ]
                         },
                         "read": {
@@ -12541,7 +12550,8 @@
                             "view",
                             "typology",
                             "ai-notes",
-                            "ai-summary"
+                            "ai-summary",
+                            "starter"
                           ]
                         },
                         "subject": {
@@ -12607,7 +12617,8 @@
                             "view",
                             "typology",
                             "ai-notes",
-                            "ai-summary"
+                            "ai-summary",
+                            "starter"
                           ]
                         },
                         "read": {
@@ -12750,7 +12761,8 @@
                   "view",
                   "typology",
                   "ai-notes",
-                  "ai-summary"
+                  "ai-summary",
+                  "starter"
                 ]
               },
               "read": {
@@ -12777,7 +12789,8 @@
                           "view",
                           "typology",
                           "ai-notes",
-                          "ai-summary"
+                          "ai-summary",
+                          "starter"
                         ]
                       },
                       "subject": {
@@ -12843,7 +12856,8 @@
                           "view",
                           "typology",
                           "ai-notes",
-                          "ai-summary"
+                          "ai-summary",
+                          "starter"
                         ]
                       },
                       "read": {

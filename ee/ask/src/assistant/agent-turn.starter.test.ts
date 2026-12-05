@@ -137,16 +137,11 @@ describe('a starter tool of the host dispatch in the live turn', () => {
     expect(stepsOf(rigged.events)[0]).toMatchObject({ cost: { rows: 0 } });
   });
 
-  it('is not offered by the application as built for production until the starter tools are wired in', () => {
-    const wiring = readFileSync(new URL('../index.ts', import.meta.url), 'utf8');
-    expect(wiring).not.toMatch(/\bstarter:/);
-  });
-
   it('keeps the same answer, events and model calls as before when no starter tool is offered, and when starter tools are offered but never called', async () => {
     const plain = await turnOf({ calls: [[view]], tools: [] });
     const offered = await turnOf({ calls: [[view]] });
     expect(offered.outcome).toEqual(plain.outcome);
-    const bare = (events: readonly AuditEvent[]) => stepsOf(events).map((step) => ({ ...step, stepId: undefined }));
+    const bare = (events: readonly AuditEvent[]) => stepsOf(events).map((step) => ({ ...step, stepId: undefined, cost: { ...step?.cost, timeMs: undefined } }));
     expect(bare(offered.r.events)).toEqual(bare(plain.r.events));
     expect(offered.run?.modelCalls).toBe(plain.run?.modelCalls);
     expect(closedOf(offered.r.events)).toMatchObject({ modelCalls: closedOf(plain.r.events).modelCalls });

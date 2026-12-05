@@ -12,6 +12,7 @@ import { noteOfTable, unitsOfTable } from './blocks.js';
 import type { NoteSentence, StepScope } from './tool-step.js';
 import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
 import { refId } from '../summary/title.js';
+import { starterFinding, starterRemainder, type StarterRead } from './starter-read.js';
 
 export interface ReadDone {
   readonly tool: string;
@@ -22,6 +23,8 @@ export interface ReadDone {
   readonly typology?: readonly string[];
   /** The model-written sentences of an application read (the person's AI notes, or the AI case summary), with the elements each rests on, and how many entries of the notes were not read. */
   readonly written?: { readonly sentences: readonly NoteSentence[]; readonly notRead: number };
+  /** What a starter tool of the host dispatch returned, in the product's own terms; the tool's result is never an Ask run result. */
+  readonly starter?: StarterRead;
 }
 
 export interface ToolAnswerInput {
@@ -91,7 +94,7 @@ const withDegreeCounts = (run: AskRunResult, names?: ReadonlyMap<string, string>
   const counts = degreeCountsOf(run, names);
   return counts === undefined ? coverageOf(run) : `${coverageOf(run)} · ${counts}`;
 };
-const findingOf = (read: ReadDone, names?: ReadonlyMap<string, string>): string => (read.typology !== undefined ? linesPhrase(read.typology.length) : read.written !== undefined ? `${sentencesPhrase(read.written.sentences.length)}${read.written.notRead > 0 ? `, ${read.written.notRead} ${read.written.notRead === 1 ? 'entry' : 'entries'} not read` : ''}` : read.result === undefined ? 'found nothing' : withDegreeCounts(read.result, names));
+const findingOf = (read: ReadDone, names?: ReadonlyMap<string, string>): string => (read.typology !== undefined ? linesPhrase(read.typology.length) : read.starter !== undefined ? starterFinding(read.starter) : read.written !== undefined ? `${sentencesPhrase(read.written.sentences.length)}${read.written.notRead > 0 ? `, ${read.written.notRead} ${read.written.notRead === 1 ? 'entry' : 'entries'} not read` : ''}` : read.result === undefined ? 'found nothing' : withDegreeCounts(read.result, names));
 const readLine = (key: string, read: ReadDone, names?: ReadonlyMap<string, string>): string => `${key}: read of ${read.label ?? read.tool}: ${findingOf(read, names)}`;
 
 /**
@@ -157,7 +160,8 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     return key;
   };
   reads.forEach((read, readIndex) => {
-    const listedOfRead = read.result === undefined ? undefined : listedElements(read.result);
+    const listedOfRead = read.result === undefined ? read.starter?.listed : listedElements(read.result);
+    if (read.starter !== undefined && listedOfRead !== undefined && listedOfRead.size > 0 && ![...listedOfRead.values()].some((item) => !('entityType' in item.element))) noRelationship.add(readIndex);
     if (read.result?.templateId !== 'degree-preview' && listedOfRead !== undefined && listedOfRead.size > 0 && ![...listedOfRead.values()].some((item) => !('entityType' in item.element))) noRelationship.add(readIndex);
     const listedKeys: string[] = [];
     readElements.set(`s${readIndex + 1}`, listedKeys);
@@ -230,6 +234,11 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     if (read.result?.templateId === 'file-query' && read.result.result.count.quality !== 'exact') counts.push({ key: `s${index + 1}`, label: countLabelOf(read.result.result.count), ...(inexact === undefined || inexact === 'unknown' ? {} : { phrase: inexact.phrase }) });
     const remainder = read.result === undefined ? undefined : remainderOf(read.result);
     if (remainder !== undefined) statedRemainders.set(`s${index + 1}`, remainder);
+    if (read.starter !== undefined) {
+      const stated = starterRemainder(read.starter, `s${index + 1}`);
+      if (stated.remainder !== undefined) statedRemainders.set(`s${index + 1}`, stated.remainder);
+      if (stated.count !== undefined) counts.push(stated.count);
+    }
   });
   return { assembled: { text: [...lines.values()].join('\n'), keys, lines, counts, readLineKeys: reads.map((_, index) => `s${index + 1}`), statedRemainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
 }

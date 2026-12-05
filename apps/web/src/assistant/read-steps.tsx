@@ -5,8 +5,8 @@ import { ASSISTANT_COPY } from './copy.js';
 const figure = (value: number): string => value.toLocaleString('en-US');
 const rowsOf = (value: number): string => `${figure(value)} ${value === 1 ? 'row' : 'rows'}`;
 
-/** The tag of a kind, as the registry names it: a folder intent, a catalog template, a pattern of the person, the view, or one of the application's own reads. */
-export const READ_KIND_TAGS: Readonly<Record<AssistantRead['kind'], string>> = { intent: 'Folder intent', template: 'Template', pattern: 'Your pattern', view: 'View', typology: 'Typology', 'ai-notes': 'Your AI notes', 'ai-summary': 'AI case summary' };
+/** The tag of a kind, as the registry names it: a folder intent, a catalog template, a pattern of the person, the view, or one of the application's own reads; a starter tool is tagged for what it is, a read the product ships. */
+export const READ_KIND_TAGS: Readonly<Record<AssistantRead['kind'], string>> = { intent: 'Folder intent', template: 'Template', pattern: 'Your pattern', view: 'View', typology: 'Typology', 'ai-notes': 'Your AI notes', 'ai-summary': 'AI case summary', starter: 'Built-in read' };
 
 const linesOf = (value: number): string => `${figure(value)} ${value === 1 ? 'line' : 'lines'}`;
 

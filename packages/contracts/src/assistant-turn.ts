@@ -158,8 +158,8 @@ export const ASSISTANT_READ_FINDING_MAX = 600;
 const assistantReadCitationSchema = z.strictObject({ key: text, kind: z.literal('read'), label: text.max(ASSISTANT_CITATION_TITLE_MAX), finding: text.max(ASSISTANT_READ_FINDING_MAX) });
 const assistantDescriptionCitationSchema = z.strictObject({ key: text, kind: z.literal('description'), typeKind: z.enum(['entity', 'relationship']), type: text.max(ASSISTANT_CITATION_TITLE_MAX), description: text.max(300) });
 
-/** What kind of tool a read was, as the registry names it: an intent of the source's folder, a catalog template, a pattern, the view, or one of the application's own reads: the typology, the person's AI notes and the AI case summary. */
-export const ASSISTANT_READ_KINDS = ['intent', 'template', 'pattern', 'view', 'typology', 'ai-notes', 'ai-summary'] as const;
+/** What kind of tool a read was, as the registry names it: an intent of the source's folder, a catalog template, a pattern, the view, or one of the application's own reads: the typology, the person's AI notes and the AI case summary; or a starter tool of the host dispatch. */
+export const ASSISTANT_READ_KINDS = ['intent', 'template', 'pattern', 'view', 'typology', 'ai-notes', 'ai-summary', 'starter'] as const;
 export type AssistantReadKind = (typeof ASSISTANT_READ_KINDS)[number];
 
 /** How sure the number of rows of a read is: the quality of its count. */
