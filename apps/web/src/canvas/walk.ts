@@ -1,4 +1,5 @@
-import type { SourceProfile } from '@neburyx/contracts';
+import type { GraphNode, SourceProfile } from '@neburyx/contracts';
+import { cutText, titleCutLabel } from '../cut/cut-label.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { partitionEdges, type LoadedGraph } from '../state/loaded-graph.js';
 import { isNotReadEdge, isNotReadNode, isUnmappedEdge, isUnmappedNode, NO_LONGER_MAPPED, SAVED_LAYOUT_NOT_READ, UNMAPPED_TITLE } from '../draft/unmapped.js';
@@ -22,18 +23,21 @@ export function stepWalk(order: readonly string[], at: string | undefined, direc
   return order[(index + direction + order.length) % order.length];
 }
 
+/** A title the gate cut is spoken as the start it is, with its label, never as a whole title. */
+const spokenTitle = (node: GraphNode): string => (node.display.truncated === undefined ? node.display.title : `${cutText(node.display.title)}, ${titleCutLabel(node.display.truncated).toLowerCase()}`);
+
 /** What a screen reader is told when the walk reaches an element: an entity by its title and its type's display name, and "pinned" when it is; a relationship by its label as the canvas reads it and its two ends. */
 export function describeWalked(graph: LoadedGraph, profile: SourceProfile | undefined, pins: ReadonlySet<string>, key: string, spoken: ReadonlyMap<string, string> = new Map()): string | undefined {
   const aggregate = spoken.get(key);
   if (aggregate !== undefined) return aggregate;
-  const titles = new Map(graph.nodes.map((node) => [elementKey(node.ref), node.display.title]));
+  const titles = new Map(graph.nodes.map((node) => [elementKey(node.ref), spokenTitle(node)]));
   const node = graph.nodes.find((candidate) => elementKey(candidate.ref) === key);
   if (node !== undefined) {
     if (isNotReadNode(node)) return [`${profile?.entityTypes.find((entry) => entry.type === node.ref.entityType)?.displayName ?? UNMAPPED_TITLE}, ${SAVED_LAYOUT_NOT_READ}`, ...(pins.has(key) ? ['pinned'] : [])].join(', ');
     if (isUnmappedNode(node)) return [`${UNMAPPED_TITLE}, ${NO_LONGER_MAPPED.toLowerCase()}`, ...(pins.has(key) ? ['pinned'] : [])].join(', ');
     const typeName = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType)?.displayName ?? node.ref.entityType;
     const style = styleLookOf(node, profile);
-    return [node.display.title, typeName, ...(pins.has(key) ? ['pinned'] : []), ...(style === undefined ? [] : [`${STYLE_TIP_LABEL.toLowerCase()}: ${style.labels.join(', ')}`])].join(', ');
+    return [spokenTitle(node), typeName, ...(pins.has(key) ? ['pinned'] : []), ...(style === undefined ? [] : [`${STYLE_TIP_LABEL.toLowerCase()}: ${style.labels.join(', ')}`])].join(', ');
   }
   const edge = graph.edges.find((candidate) => edgeKey(candidate.ref) === key);
   if (edge === undefined) return undefined;

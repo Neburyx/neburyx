@@ -28,6 +28,7 @@ type Scalar = string | number | boolean;
 const scalarOf = (value: unknown): Scalar | undefined => (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : undefined);
 /** A value the gate cut or left out is a start, not a value: it is never grouped by, as it is never equal to another. */
 const valueOf = (property: GraphProperty | undefined): unknown => (property?.truncated === undefined ? property?.value : undefined);
+const isCut = (property: GraphProperty | undefined): boolean => property?.truncated !== undefined;
 const sameValueKey = (value: Scalar): string => `${typeof value}:${String(value)}`;
 
 /** One group for each entity type among the nodes, in the order the types first appear. */
@@ -41,22 +42,27 @@ export interface Grouping {
   readonly groups: Group[];
   /** How many of the nodes are in no group. */
   readonly left: number;
+  /** How many of those are in no group because their value is cut or left out, which is not the same as having none. */
+  readonly cut?: number;
 }
 
 /** One group for each distinct scalar value of the property among the nodes that carry it; the group's id holds the order the values first appear in, never a value. */
 export function groupsByProperty(nodes: readonly GraphNode[], key: string): Grouping {
   const byValue = new Map<string, string[]>();
   let left = 0;
+  let cut = 0;
   for (const node of nodes) {
-    const value = scalarOf(valueOf(node.properties.find((property) => property.key === key)));
+    const property = node.properties.find((candidate) => candidate.key === key);
+    const value = scalarOf(valueOf(property));
     if (value === undefined) {
-      left += 1;
+      if (isCut(property)) cut += 1;
+      else left += 1;
       continue;
     }
     const valueKey = sameValueKey(value);
     byValue.set(valueKey, [...(byValue.get(valueKey) ?? []), elementKey(node.ref)]);
   }
-  return { groups: [...byValue.values()].map((keys, index) => ({ id: `${PROPERTY_ID_PREFIX}${key}:${index + 1}`, by: propertyBy(key), members: keys, collapsed: false })), left };
+  return { groups: [...byValue.values()].map((keys, index) => ({ id: `${PROPERTY_ID_PREFIX}${key}:${index + 1}`, by: propertyBy(key), members: keys, collapsed: false })), left, ...(cut === 0 ? {} : { cut }) };
 }
 
 /** The order of keys by code unit, the same on every machine. */

@@ -58,4 +58,9 @@ describe('a cut property in the Properties tab', () => {
     await open([cut('note', 'abc')]);
     expect(screen.queryByText(/show full value/i)).toBeNull();
   });
+  it('says under the copy actions what Copy all properties adds after a cut value, and says nothing for a whole one', async () => {
+    await open([cut('note', 'Dear claims team'), property('holder', 'Jordan')]);
+    expect(screen.getByText('Copy all properties adds "[cut at 1,024 bytes]" after the note value.')).toBeTruthy();
+    expect(document.querySelectorAll('.inspector-properties > .cut-line')).toHaveLength(1);
+  });
 });

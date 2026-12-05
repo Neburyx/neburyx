@@ -4,14 +4,14 @@ import { elementKey, nodeRefOfKey } from '../state/keys.js';
 import { eligibleProperties, groupsByComponent, groupsByEntityType, groupsByProperty, withMoved, type Grouping } from './group-model.js';
 
 /** What a grouping left out, for the panel to say. */
-export type Applied = { readonly applied: true; readonly left: number } | { readonly applied: false; readonly reason: 'nothing-loaded' | 'no-group' | 'ineligible' };
+export type Applied = { readonly applied: true; readonly left: number; readonly cut?: number } | { readonly applied: false; readonly reason: 'nothing-loaded' | 'no-group' | 'ineligible' };
 
 const loadedNodes = (state: ClientState) => state.loadedGraph().nodes;
 
 function apply(state: ClientState, grouping: Grouping): Applied {
   if (grouping.groups.length === 0) return { applied: false, reason: 'no-group' };
   state.presentation.setGroups(grouping.groups);
-  return { applied: true, left: grouping.left };
+  return { applied: true, left: grouping.left, ...(grouping.cut === undefined || grouping.cut === 0 ? {} : { cut: grouping.cut }) };
 }
 
 /** Groups every loaded entity by its entity type, replacing every group; each group starts expanded. */

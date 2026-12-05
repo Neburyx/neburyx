@@ -25,6 +25,7 @@ export const GROUP_PANEL_COPY = {
 export const groupsHeading = (loaded: number): string => `GROUPS · ${loaded} LOADED ITEMS`;
 export const loadedText = (count: number): string => `${count} loaded`;
 export const leftOutValue = (count: number): string => `${count} loaded ${count === 1 ? 'item has' : 'items have'} no value.`;
+export const leftOutCutValue = (count: number): string => `${count} loaded ${count === 1 ? 'item has' : 'items have'} a cut value, so ${count === 1 ? 'it is' : 'they are'} in no group.`;
 export const leftOutRelationship = (count: number): string => `${count} loaded ${count === 1 ? 'item has' : 'items have'} no relationship.`;
 export const MASKED_GROUPING_REMOVED = 'Grouping by a masked property was removed.';
 export const PROFILE_GROUPING_REMOVED = 'Grouping by a property was removed: the mapping could not be read.';

@@ -14,6 +14,7 @@ describe('grouping the canvas by a property that holds cut values', () => {
   it('groups only the whole values and leaves every cut or left-out value in no group, never merged with another or with a whole value', () => {
     expect(grouping.groups).toHaveLength(1);
     expect(grouping.groups[0]?.members).toHaveLength(2);
-    expect(grouping.left).toBe(3);
+    expect(grouping.left).toBe(0);
+    expect(grouping.cut).toBe(3);
   });
 });

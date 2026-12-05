@@ -5,7 +5,7 @@ import { drawnKeys } from '../state/loaded-graph.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { useStoreSelector } from '../state/store.js';
 import { SUMMARY_COPY } from '../summary/copy.js';
-import { pressOf, type CitationEntry } from '../summary/summary-model.js';
+import { cutOf, pressOf, type CitationEntry } from '../summary/summary-model.js';
 import { ASSISTANT_COPY } from './copy.js';
 import type { SourcesControl } from './view-answer-card.js';
 import { SourcesList } from './sources-list.js';
@@ -17,10 +17,6 @@ import { UiIcon } from '../shell/ui-icon.js';
 type Ref = Parameters<typeof useRefReads>[0][number];
 
 /** The cut a node holds, in its title or in a property that is not masked: the gate never labels a masked value. */
-function cutOf(node: GraphNode): { readonly limit: number } | undefined {
-  return node.display.truncated ?? node.properties.find((property) => !property.masked && property.truncated !== undefined)?.truncated;
-}
-
 const titleOf = (node: GraphNode | undefined, ref: ElementRef): string => (node === undefined || node.display.title === '' ? ref.stableId : node.display.title);
 
 /** The entry of a cited element as the read just made gives it: the label and the shape of a relationship come from the elements read now, never from the thread; an element the read did not return has no label. */

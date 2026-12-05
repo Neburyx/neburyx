@@ -127,9 +127,18 @@ export function detailsOf(
   return { shown, more: [...own.filter((row) => !shown.includes(row)), ...relationships] };
 }
 
-/** How many of the matches held have a cut or left-out value, in the title of an entity of the path or in a property shown; masked values carry no label. Counted from the matches held, so exact for them. */
-export function cutMatchCount(answer: PatternRunOk): number {
-  const held = (node: GraphNode | undefined): boolean => node !== undefined && (node.display.truncated !== undefined || node.properties.some((property) => property.truncated !== undefined && !property.masked));
+/** How many of the matches held show a cut or left-out value: in the title of an entity of the path, or in a row the match shows (its entity's properties and its relationships'), so the count never disagrees with the chips; masked values and personal data hidden by the masking carry no label. Counted from the matches held, so exact for them. */
+export function cutMatchCount(
+  answer: PatternRunOk,
+  mask: boolean,
+  personal: (entityType: string) => readonly string[],
+  keyProperties: (entityType: string) => readonly string[],
+): number {
   const byKey = new Map(answer.nodes.map((node) => [elementKey(node.ref), node] as const));
-  return answer.matches.filter((match) => [match.match, ...match.through].some((ref) => ref !== null && ref !== undefined && held(byKey.get(elementKey(ref))))).length;
+  const titleCut = (match: PatternMatch): boolean => [match.match, ...match.through].some((ref) => ref !== null && ref !== undefined && byKey.get(elementKey(ref))?.display.truncated !== undefined);
+  const rowCut = (match: PatternMatch): boolean => {
+    const { shown, more } = detailsOf(match, answer, mask, personal, keyProperties);
+    return [...shown, ...more].some((row) => row.cut !== undefined);
+  };
+  return answer.matches.filter((match) => titleCut(match) || rowCut(match)).length;
 }

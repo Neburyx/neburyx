@@ -38,7 +38,10 @@ describe('a pattern match that holds a cut value', () => {
   });
 
   it('counts the matches held that have a cut value, and a masked cut value counts for none', () => {
-    expect(cutMatchCount(answer)).toBe(1);
-    expect(cutMatchCount(answerOf([held('m1', {}, [prop('note', 'J•••', { masked: true, truncated: { limit: 1024 } })])], ['m1']))).toBe(0);
+    expect(cutMatchCount(answer, false, () => [], () => [])).toBe(1);
+    expect(cutMatchCount(answerOf([held('m1', {}, [prop('note', 'J•••', { masked: true, truncated: { limit: 1024 } })])], ['m1']), false, () => [], () => [])).toBe(0);
+    const personalOnly = answerOf([held('m1', {}, [prop('note', 'Dear', { truncated: { limit: 1024 } })])], ['m1']);
+    expect(cutMatchCount(personalOnly, false, () => ['note'], () => [])).toBe(1);
+    expect(cutMatchCount(personalOnly, true, () => ['note'], () => [])).toBe(0);
   });
 });

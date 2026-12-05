@@ -103,7 +103,7 @@ function useNarrowed<Row>(rows: readonly Row[], columns: readonly Column<Row>[],
   }, [readers]);
   const ids = useMemo(() => [...readers.keys()], [readers]);
   const narrowed = useMemo(() => narrowRows(rows, narrowing, ids, readCell), [rows, narrowing, ids, readCell]);
-  return { narrowed, readCell, ids };
+  return useMemo(() => ({ narrowed, readCell, ids }), [narrowed, readCell, ids]);
 }
 
 /** Whether a search word is in a cell of personal data of the tab's rows, read before the mask is turned on. */

@@ -68,7 +68,7 @@ function summaryOf(count: Count, returned: number, before: number, at: Date, pag
 export function ResultScreen({ answer, at, page, before, hasNext, reading, mask, personal, keyProperties, keyed, startName, typeName, add, evidenceOpener, notice, saveLink, onEdit, editLabel, onRunAnother, onPrevious, onNext }: Props) {
   const returned = answer.matches.length;
   const summary = summaryOf(answer.count, returned, before, at, page);
-  const cutMatches = cutMatchCount(answer);
+  const cutMatches = cutMatchCount(answer, mask, personal, keyProperties);
   const heading = useRef<HTMLHeadingElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { within } from '@testing-library/react';
 import { answerExpand, answerPreview, inPanel, panelRig, response } from './supernode-kit.js';
 
 afterEach(() => cleanup());
@@ -56,5 +57,13 @@ describe('the expansion form for a type whose next page was withheld', () => {
     await userEvent.setup().click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
     await answerExpand(rig.expansions[0], response());
     expect(screen.queryByText('Next page withheld')).toBeNull();
+  });
+
+  it('says so on the node card too, and the card asks for nothing for that type, narrowed or not', async () => {
+    const rig = await loaded();
+    const card = within(inPanel().getByRole('region', { name: 'Node' }));
+    expect(card.getByText('The next page would go over the size limit of this read, so it was not returned. Nothing from it is shown.')).toBeTruthy();
+    expect(card.queryByRole('button', { name: /: kind-b$/ })).toBeNull();
+    expect(rig.expansions).toHaveLength(1);
   });
 });

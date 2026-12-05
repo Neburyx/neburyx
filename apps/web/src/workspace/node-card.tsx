@@ -6,6 +6,7 @@ import { useClientState, useLoadedGraph, useSessionMask } from '../state/context
 import { useStoreSelector } from '../state/store.js';
 import { degreeCountText } from './degree-text.js';
 import { COLLAPSE, COLLAPSE_LOADING, COLLAPSE_NOTHING, LEFT_OUT_NOTE, NOT_LOADED_ALL_TIME, SEPARATE_READS, START_OVER, SUPERNODE, TOTAL_NO_COUNT, loadMoreLabel, loadMoreOverAllLabel } from './expand-copy.js';
+import { WITHHELD_LINE } from './expand-copy.js';
 import { WINDOW_SHOW_ALL_TIME, windowAllTimeText, windowEmptyText } from './expand-copy.js';
 import { showAllTime, windowStatusOf } from './window-status.js';
 import { neighborTypesOf, useExpandStore } from './expand-context.js';
@@ -67,7 +68,9 @@ export function NodeCard({ node }: { readonly node: ElementRef }) {
           const windowed = windowStatus !== undefined;
           const finished = left !== undefined && left.value === 0 && left.quality === 'exact';
           const exhausted = progress !== undefined && !progress.hasMore && !progress.restartNeeded && !narrowed && !windowed && left !== undefined && left.value !== 0;
-          const action = finished
+          // a type whose next page was withheld has no cursor, and a first read would only bring page 1 again: it asks for nothing until it is narrowed differently
+          const withheld = progress?.withheld === true;
+          const action = finished || withheld
             ? undefined
             : progress?.restartNeeded
               ? ('restart' as const)
@@ -122,6 +125,11 @@ export function NodeCard({ node }: { readonly node: ElementRef }) {
                   {action === 'restart' ? START_OVER : action === 'more' ? loadMoreLabel(pageSize) : narrowed ? loadMoreOverAllLabel(pageSize) : loadMoreLabel(pageSize)}
                 </button>
               )}
+              {withheld ? (
+                <span className="neighbor-types-note supernode-withheld" role="status">
+                  {WITHHELD_LINE}
+                </span>
+              ) : null}
               {exhausted ? (
                 <span className="neighbor-types-note">
                   {SEPARATE_READS} {LEFT_OUT_NOTE}

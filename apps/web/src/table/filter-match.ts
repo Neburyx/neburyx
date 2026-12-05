@@ -7,7 +7,8 @@ const fold = (text: string): string => text.normalize('NFKC').toLowerCase();
 /** The text a cell shows that may be matched: its values, joined as the table joins key properties; nothing for a blank or a masked value. */
 function matchableText(cell: CellReading): string | undefined {
   if ('blank' in cell) return undefined;
-  if ('cut' in cell) return cell.text === '' ? undefined : cell.text;
+  // the "…" ends a cut start by the web, not by the source: it is never matched
+  if ('cut' in cell) return cell.text === '' ? undefined : cell.text.replace(/…$/, '');
   if ('parts' in cell) {
     const texts = cell.parts.map(matchableText).filter((text): text is string => text !== undefined);
     return texts.length === 0 ? undefined : texts.join(' · ');

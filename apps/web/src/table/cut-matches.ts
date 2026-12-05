@@ -27,17 +27,15 @@ export function cutNarrowing<Row extends { readonly key: string }>(rows: readonl
   let untested = 0;
   for (const row of rows) {
     const inside = keptKeys.has(row.key);
-    let missed = false;
     for (const column of shown) {
       const cell = readCell(row, column);
       if (!isCut(cell)) continue;
       const own = tests.find((test) => test.column === column);
       const holds = own?.test(cell) === true || (searching && holdsSearchWord(narrowing.search, cell));
       if (inside && holds && cell.text !== '') matched.set(matchedAt(row.key, column), cell.limit);
-      if (!inside && own !== undefined && !own.test(cell)) missed = true;
-      if (!inside && own === undefined && searching && !holds) missed = true;
+      if (!inside && own !== undefined && !own.test(cell)) untested += 1;
+      if (!inside && own === undefined && searching && !holds) untested += 1;
     }
-    if (missed) untested += 1;
   }
   return { matched, untested };
 }

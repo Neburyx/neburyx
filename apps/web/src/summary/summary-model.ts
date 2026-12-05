@@ -53,6 +53,11 @@ function shapeOf(edge: GraphEdge, nodes: ReadonlyMap<string, GraphNode>, typeNam
   return { relationshipType: edge.type, from: end(from), to: end(to) };
 }
 
+/** The limit of the read when an element's title, or a property an answer may quote, was cut; a masked property shows no label. */
+export function cutOf(element: { readonly display?: { readonly truncated?: { readonly limit: number } | undefined } | undefined; readonly properties: readonly { readonly masked: boolean; readonly truncated?: { readonly limit: number } | undefined }[] }): { readonly limit: number } | undefined {
+  return element.display?.truncated ?? element.properties.find((property) => !property.masked && property.truncated !== undefined)?.truncated;
+}
+
 function relationshipLabel(edge: GraphEdge, nodes: ReadonlyMap<string, GraphNode>): string {
   const end = (ref: ElementRef): string => nodes.get(elementKey(ref))?.display.title || ref.stableId;
   return `${end(edge.from)} → ${end(edge.to)} · ${edge.type}`;
@@ -72,11 +77,11 @@ export function citationEntries(response: { readonly sentences: readonly { reado
     const { ref } = citation;
     if ('entityType' in ref) {
       const node = nodes.get(elementKey(ref));
-      return [{ key, number: index + 1, kind: citation.kind, graphKey: elementKey(ref), label: node === undefined ? citation.title : titleOf(node) }];
+      return [{ key, number: index + 1, kind: citation.kind, graphKey: elementKey(ref), label: node === undefined ? citation.title : titleOf(node), ...(node === undefined || cutOf(node) === undefined ? {} : { cut: cutOf(node) }) }];
     }
     const edge = edges.get(edgeKey(ref));
     const shape = edge === undefined ? undefined : shapeOf(edge, nodes, typeName);
-    return [{ key, number: index + 1, kind: citation.kind, graphKey: edgeKey(ref), label: edge === undefined ? citation.title : relationshipLabel(edge, nodes), ...(shape === undefined ? {} : { shape }) }];
+    return [{ key, number: index + 1, kind: citation.kind, graphKey: edgeKey(ref), label: edge === undefined ? citation.title : relationshipLabel(edge, nodes), ...(shape === undefined ? {} : { shape }), ...(edge === undefined || cutOf(edge) === undefined ? {} : { cut: cutOf(edge) }) }];
   });
 }
 

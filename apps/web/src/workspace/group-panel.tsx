@@ -5,7 +5,7 @@ import { BY_COMPONENT, BY_ENTITY_TYPE, eligibleProperties, groupName, panelList,
 import { elementKey } from '../state/keys.js';
 import { useClientState, useLoadedGraph, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
-import { GROUP_PANEL_COPY, groupsHeading, leftOutRelationship, leftOutValue, loadedText } from './group-copy.js';
+import { GROUP_PANEL_COPY, groupsHeading, leftOutCutValue, leftOutRelationship, leftOutValue, loadedText } from './group-copy.js';
 import { focusGroupTool } from './group-tool.js';
 import { legendGlyph } from './legend-panel.js';
 
@@ -83,13 +83,15 @@ export function GroupPanel() {
       : outcome === undefined
         ? undefined
         : outcome.applied
-          ? outcome.left > 0
-            ? mode === 'component'
-              ? leftOutRelationship(outcome.left)
-              : mode === 'property'
-                ? leftOutValue(outcome.left)
-                : undefined
-            : undefined
+          ? mode === 'property' && (outcome.cut ?? 0) > 0
+            ? [outcome.left > 0 ? leftOutValue(outcome.left) : undefined, leftOutCutValue(outcome.cut ?? 0)].filter((line) => line !== undefined).join(' ')
+            : outcome.left > 0
+              ? mode === 'component'
+                ? leftOutRelationship(outcome.left)
+                : mode === 'property'
+                  ? leftOutValue(outcome.left)
+                  : undefined
+              : undefined
           : outcome.reason === 'no-group'
             ? mode === 'property'
               ? GROUP_PANEL_COPY.noPropertyValue
