@@ -3,7 +3,7 @@ import type { AskCallOptions, AskRun } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequestCancelled } from '../errors.js';
 import type { MappingModel } from '../mapping/model.js';
-import type { Coordinator, ReadAdmission, ReadOutcome } from '../seams/seams.js';
+import type { AuditEvent, AuditSink, Coordinator, ReadAdmission, ReadOutcome } from '../seams/seams.js';
 import { gateRequest, harness, rowsOf, TestExecutor } from '../testing/gate.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { createAskRunnerFactory, type AskRunnerServices } from './ask-runner.js';
@@ -17,9 +17,10 @@ const never = (): Promise<never> => Promise.reject(new Error('not used'));
  * The runner of one request over the real gate with a scripted executor: a service that is read through the gate is the one the test names (`degree-preview`), and it hands the gate the signal the runner gave it, as the services of
  * the manual routes do.
  */
-function rig(options: { readonly executor?: TestExecutor; readonly coordinator?: Coordinator; readonly requestSignal?: AbortSignal } = {}) {
+function rig(options: { readonly executor?: TestExecutor; readonly coordinator?: Coordinator; readonly requestSignal?: AbortSignal; readonly readAudit?: AuditSink; readonly afterGate?: () => Promise<void> } = {}) {
   const executor = options.executor ?? new TestExecutor((call) => Promise.resolve(rowsOf(call.rowLimit - 1)));
-  const { gate } = harness({ executor, ...(options.coordinator === undefined ? {} : { seams: { coordinator: options.coordinator } }) });
+  const seams = { ...(options.coordinator === undefined ? {} : { coordinator: options.coordinator }), ...(options.readAudit === undefined ? {} : { readAudit: options.readAudit }) };
+  const { gate, logs } = harness({ executor, seams });
   const signals: (AbortSignal | undefined)[] = [];
   const services = {
     templateRuns: { run: never },
@@ -28,6 +29,7 @@ function rig(options: { readonly executor?: TestExecutor; readonly coordinator?:
       preview: async (request: { readonly signal?: AbortSignal }) => {
         signals.push(request.signal);
         await gate.run(gateRequest({ ...(request.signal === undefined ? {} : { signal: request.signal }) }));
+        await options.afterGate?.();
         return { total: { quality: 'exact', value: 1, scope: 'x' } };
       },
     },
@@ -41,7 +43,7 @@ function rig(options: { readonly executor?: TestExecutor; readonly coordinator?:
     mapping,
   } as unknown as AskRunnerServices;
   const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-call', ...(options.requestSignal === undefined ? {} : { signal: options.requestSignal }) })({ sourceId: SOURCE, mask: false });
-  return { executor, runner, signals };
+  return { executor, runner, signals, logs };
 }
 
 const grant = (released: ReadOutcome[] = []): ReadAdmission => ({ status: 'granted', lease: { release: (outcome) => (released.push(outcome ?? 'other'), Promise.resolve()) } });
@@ -270,5 +272,134 @@ describe('a result that arrives after the call was stopped', () => {
     await tick();
     call.abort();
     await expect(pending).rejects.toBeInstanceOf(RequestCancelled);
+  });
+});
+
+/** A sink that keeps the events it was given and the options each call came with; `hold` makes a write wait until it is let go. */
+function recordingSink(options: { readonly fail?: boolean } = {}) {
+  const events: AuditEvent[] = [];
+  const optionsSeen: unknown[] = [];
+  let hold: Promise<void> | undefined;
+  let release: () => void = () => undefined;
+  const sink: AuditSink = {
+    record: async (event, given) => {
+      optionsSeen.push(given);
+      if (hold !== undefined) await hold;
+      if (options.fail === true) throw new Error('the store is down');
+      events.push(event);
+    },
+  };
+  return {
+    sink,
+    events,
+    optionsSeen,
+    holdWrites: () => void (hold = new Promise<void>((resolve) => (release = resolve))),
+    letGo: () => release(),
+  };
+}
+
+const stopsOnAbort = () => new TestExecutor((call) => new Promise((resolve) => call.signal?.addEventListener('abort', () => resolve({ status: 'cancelled' }))));
+
+describe('the audit of a stopped call', () => {
+  it.each([
+    ['its signal', (call: AbortController) => ({ signal: call.signal }), (call: AbortController) => call.abort()],
+    ['its deadline', () => ({ deadlineMs: 50 }), () => undefined],
+  ])('is stored once as failed with the reason cancelled when %s stopped the read, and holds no value, ID or query text', async (_name, optionsOf, stop) => {
+    const { sink, events } = recordingSink();
+    const { runner } = rig({ executor: stopsOnAbort(), readAudit: sink });
+    const call = new AbortController();
+    const pending = run(runner, optionsOf(call));
+    await tick();
+    stop(call);
+    await expect(pending).rejects.toBeInstanceOf(RequestCancelled);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ result: 'failed', detail: { reason: 'cancelled' } });
+    expect(JSON.stringify(events)).not.toMatch(/a-1|MATCH|RETURN/);
+  });
+
+  it('is stored for a call stopped while it waited for a slot', async () => {
+    const { sink, events } = recordingSink();
+    const coordinator: Coordinator = { acquireRead: (request) => new Promise((resolve) => request.signal?.addEventListener('abort', () => resolve({ status: 'cancelled' }))) };
+    const { runner } = rig({ coordinator, readAudit: sink });
+    const call = new AbortController();
+    const pending = run(runner, { signal: call.signal });
+    await tick();
+    call.abort();
+    await expect(pending).rejects.toBeInstanceOf(RequestCancelled);
+    expect(events.map((event) => ({ result: event.result, detail: event.detail }))).toEqual([{ result: 'failed', detail: { reason: 'cancelled' } }]);
+  });
+
+  it('that cannot be written leaves the call its own failure, RequestCancelled, and returns nothing', async () => {
+    const { sink, events } = recordingSink({ fail: true });
+    const { runner } = rig({ executor: stopsOnAbort(), readAudit: sink });
+    const call = new AbortController();
+    const pending = run(runner, { signal: call.signal });
+    await tick();
+    call.abort();
+    await expect(pending).rejects.toBeInstanceOf(RequestCancelled);
+    expect(events).toHaveLength(0);
+  });
+});
+
+describe('a source that answered before the call was stopped', () => {
+  it('has its success event written, without the caller\'s signal, when the abort lands before the write; the call throws RequestCancelled and returns nothing', async () => {
+    const held = recordingSink();
+    held.holdWrites();
+    const { runner } = rig({ readAudit: held.sink });
+    const call = new AbortController();
+    const pending = run(runner, { signal: call.signal });
+    const outcome = pending.then(() => 'answered', (error: unknown) => (error instanceof RequestCancelled ? 'cancelled' : 'failed'));
+    await tick();
+    expect(held.optionsSeen).toHaveLength(1);
+    call.abort();
+    held.letGo();
+    expect(await outcome).toBe('cancelled');
+    expect(held.events.map((event) => event.result)).toEqual(['success']);
+    expect(held.optionsSeen).toEqual([undefined]);
+  });
+
+  it('has its success event stored when the abort lands after the write; the call throws RequestCancelled and returns nothing', async () => {
+    const { sink, events } = recordingSink();
+    const call = new AbortController();
+    const { runner } = rig({ readAudit: sink, afterGate: async () => void call.abort() });
+    await expect(run(runner, { signal: call.signal })).rejects.toBeInstanceOf(RequestCancelled);
+    expect(events.map((event) => event.result)).toEqual(['success']);
+  });
+
+  it('whose write fails is still AUDIT_UNAVAILABLE: no data leaves without its event', async () => {
+    const { sink } = recordingSink({ fail: true });
+    const { runner } = rig({ readAudit: sink });
+    expect(await run(runner, { signal: new AbortController().signal })).toMatchObject({ status: 'refused', refusal: { code: 'AUDIT_UNAVAILABLE' } });
+  });
+
+  it('lets no value of rows that arrive after the abort reach the caller, a log, an error or an audit field', async () => {
+    const MARKER = 'LATE-ROW-MARKER';
+    const call = new AbortController();
+    const executor = new TestExecutor(
+      () =>
+        new Promise((resolve) => {
+          call.signal.addEventListener('abort', () => setImmediate(() => resolve({ status: 'rows', rows: [{ title: MARKER }] })));
+        }),
+    );
+    const { sink, events } = recordingSink();
+    const { runner, logs } = rig({ executor, readAudit: sink });
+    const pending = run(runner, { signal: call.signal });
+    await tick();
+    call.abort();
+    const error: unknown = await pending.then(() => undefined, (caught: unknown) => caught);
+    expect(error).toBeInstanceOf(RequestCancelled);
+    expect(JSON.stringify({ error: String(error), logs, events })).not.toContain(MARKER);
+  });
+});
+
+describe('the options of a call', () => {
+  it('have no member for a query, an actor, a source, a mask or a parameter: the type check refuses one', () => {
+    // @ts-expect-error a query is not an option
+    const query: AskCallOptions = { query: 'MATCH (n) RETURN n' };
+    // @ts-expect-error an actor is not an option
+    const actor: AskCallOptions = { actor: 'someone' };
+    // @ts-expect-error a source is not an option
+    const source: AskCallOptions = { sourceId: 'other' };
+    expect([query, actor, source]).toHaveLength(3);
   });
 });

@@ -216,8 +216,8 @@ async function recordAudit(deps: GateDeps, request: GateRequest, progress: Progr
     ...detailOf(progress, failure),
   };
   try {
-    // a caller that has gone is not waited for, and no answer is written for it; the event of a read that failed is still written, the cancellation included
-    await readAuditOf(deps.seams).record(event, failure !== undefined || request.signal === undefined ? undefined : { signal: request.signal });
+    // the event of every read is written without the caller's signal: a read that ran on the source is always recorded, whether the caller is still there or not, and what a caller that has gone is told is its own matter
+    await readAuditOf(deps.seams).record(event);
   } catch {
     deps.observer?.stage('audit', 'failed');
     // fixed fields only: the sink's error can hold the row
