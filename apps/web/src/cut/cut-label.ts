@@ -25,9 +25,6 @@ export const MATCHED_IN_START = (cut: Truncation): string => `Matched in the fir
 export const NO_REFERENCE = 'No reference';
 export const NO_REFERENCE_LINE = `Its ID is longer than ${MAX_STABLE_ID_BYTES} bytes, so it has no reference. It cannot be opened, selected or cited.`;
 
-/** What an element or a row the read did not return says; never "No reference", which is for an ID over the cap. */
-export const NOT_AVAILABLE = 'Not available';
-
 export const TITLE_CUT_LINE = 'Only the start of this title was read. The canvas shows the start only.';
 
 /** The chip a source row of an answer carries when the element it cites holds a value that was cut. */
