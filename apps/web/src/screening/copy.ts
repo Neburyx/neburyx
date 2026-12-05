@@ -80,9 +80,9 @@ export function entriesText(count: number, quality: CountQuality): string {
 export function reasonPhrase(match: { readonly reasons: readonly { readonly code: string }[]; readonly term: { readonly kind: 'name' | 'identifier' }; readonly explanation: string }): string {
   const [first] = match.reasons;
   if (match.reasons.length !== 1 || first === undefined) return match.explanation;
-  if (first.code === 'exact') return match.term.kind === 'name' ? 'Same name' : 'Same identifier';
+  if (first.code === 'exact') return match.term.kind === 'name' ? 'Same name' : 'Identifier of the same kind and value';
   if (first.code === 'token-order') return 'Same words in another order';
-  if (first.code === 'edit-distance') return 'Close spelling';
+  if (first.code === 'edit-distance' && match.term.kind === 'name') return 'Name differs by one or two characters';
   return match.explanation;
 }
 export const capNote = (quality: 'exact' | 'lowerBound'): string => `cap reached · counts ${quality === 'exact' ? 'exact' : 'a lower bound'}`;

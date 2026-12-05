@@ -133,7 +133,7 @@ export const ASSISTANT_COPY = {
   serverAuthored: 'Server-authored',
   openScreening: 'Open screening',
   /** The line of a screening in which nothing could be compared, said for the server's variant `nothing-compared`. */
-  screeningNothingCompared: 'Screening ran, but nothing could be compared. The results are in Screening.',
+  screeningNothingCompared: 'Screening ran, but nothing could be compared. The reasons are in Screening.',
   citeColumn: 'Source',
   copyTable: 'Copy table',
   tableCopied: 'Copied',
