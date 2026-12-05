@@ -92,10 +92,11 @@ describe('the environments of the children', () => {
   });
 
   it('passes the assistant settings, and nothing else, to the API; the AI file may hold only the AI settings', () => {
-    const given = { NEBURYX_ASSISTANT_MODEL: 'm', NEBURYX_ASSISTANT_MAX_CALLS: '5', NEBURYX_ASSISTANT_THREAD_RETENTION: 'close' };
+    const given = { NEBURYX_ASSISTANT_MODEL: 'm', NEBURYX_ASSISTANT_MAX_CALLS: '5', NEBURYX_ASSISTANT_THREAD_RETENTION: 'close', NEBURYX_WATCHLISTS_FOLDER: '/lists' };
     expect(assistantEnvironment({ ...given, NEBURYX_PORT: '1', NEBURYX_ASK_PROVIDER: 'not passed' })).toEqual(given);
     expect(AI_FILE_VARIABLES).toContain('NEBURYX_ASK_API_KEY_FILE');
     expect(AI_FILE_VARIABLES).toContain('NEBURYX_ASSISTANT_ENABLED');
+    expect(AI_FILE_VARIABLES).toContain('NEBURYX_WATCHLISTS_FOLDER');
     expect(AI_FILE_VARIABLES.filter((name) => !name.startsWith('NEBURYX_') || /^NEBURYX_(DEV_|DATABASE|CONFIG|HOST|PORT|CURSOR|EXPORT|WEB)/.test(name) && name !== 'NEBURYX_DEV')).toEqual([]);
   });
 });
