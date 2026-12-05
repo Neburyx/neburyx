@@ -2653,3 +2653,32 @@ button.primary.status-banner-danger:not(:disabled) {
 .canvas-region[data-no-room-notice] .expansion-status {
   display: none;
 }
+
+.cut-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+.cut-value-text,
+.cut-value-left-out {
+  overflow-wrap: anywhere;
+}
+
+.cut-value-text {
+  padding: var(--space-4) var(--space-8);
+  border: var(--border-width) dashed var(--color-border);
+  border-radius: var(--radius-badge);
+}
+
+.cut-value-left-out {
+  padding: var(--space-4) var(--space-8);
+  border: var(--border-width) dashed var(--color-border);
+  border-radius: var(--radius-badge);
+}
+
+.cut-line {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
