@@ -56,9 +56,9 @@ describe('the references a step resolved, for the tool of that step', () => {
     const named = await run(['n1']);
     expect(JSON.parse(named.text.split('\n')[0] ?? '').output).toEqual({ count: 1 });
     expect(named.seen[0]?.requested).toEqual([key('a-1')]);
-    // a key of another turn or of a relationship (nothing held), a stable ID and a label stay as given and resolve to nothing
+    // a key of another turn or of a relationship (nothing held), a stable ID and a label resolve to nothing
     for (const other of ['n7', 'e1', 'a-1', 'Item a-1']) expect((await run([other])).text, other).toContain('references-not-resolved');
-    // the raw view key still resolves as before
-    expect(JSON.parse((await run([key('a-1')])).text.split('\n')[0] ?? '').output).toEqual({ count: 1 });
+    // with a translation, the raw view key is no name the model was given, so it is refused as well
+    expect((await run([key('a-1')])).text).toContain('references-not-resolved');
   });
 });

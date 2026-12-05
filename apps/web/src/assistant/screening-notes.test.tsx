@@ -15,7 +15,7 @@ const SECOND = '22222222-2222-4222-8222-222222222222';
 const note = (screeningId: string) => ({ screeningId, line: SCREENING_LINE });
 const NOT_ANSWERED: AssistantTurnAnswer = { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
 
-describe('the Assistant message of a turn in which screening ran (story .9)', () => {
+describe('the Assistant message of a turn in which screening ran', () => {
   it('shows the Server-authored chip, the server\'s fixed line and Open screening, and opens the panel for that ID', async () => {
     const user = userEvent.setup();
     const h = harness(async () => ok({ ...REFUSE, screenings: [note(FIRST)] } as AssistantTurnAnswer));

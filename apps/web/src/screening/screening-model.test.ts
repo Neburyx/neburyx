@@ -3,7 +3,7 @@ import { element, keyOf, LIST_ONE, LIST_TWO, match, result } from './screening-f
 import { listsLine, screeningViewOf, shortDate, type ScreeningSubject } from './screening-model.js';
 import { notComparedPhrase } from './copy.js';
 
-const subjectOf = (item: { readonly key: string }): ScreeningSubject => ({ key: item.key, caption: item.key, typeName: 'Type A', drawn: true });
+const subjectOf = (item: { readonly key: string }): ScreeningSubject => ({ caption: item.key, typeName: 'Type A', drawn: true });
 
 describe('the sections of a screening result', () => {
   it('puts every element in exactly one section, and says "no match" only of fully screened elements with no match', () => {

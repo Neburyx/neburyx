@@ -969,8 +969,8 @@ export function createPresentationStore(known: KnownElements): PresentationStore
       store.setState({ ...store.getState(), ...snapshot, walking: false, focused: undefined, moveNote: undefined, openMenu: undefined, tableOpen: false, tableTab: 'entities', tableColumnsOpen: false, tableDrill: undefined, tableSort: NO_TABLE_SORTS, tableNarrowing: NO_TABLE_NARROWINGS, tableGrouping: NO_TABLE_GROUPINGS });
     },
     reset() {
-      const { tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, screeningId, mappedTypes } = store.getState();
-      store.setState({ ...INITIAL_PRESENTATION, tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, screeningId, mappedTypes });
+      const { tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, mappedTypes } = store.getState();
+      store.setState({ ...INITIAL_PRESENTATION, tool, panelSizes, collapsedPanels, legendOpen, searchOpen, searchTab, searchFocus, sheetOpen, filtersOpen, patternsOpen, pathsOpen, groupOpen, askOpen, assistantOpen, summaryOpen, summaryNotesOnly, summaryNotesRequests, mappedTypes });
     },
   };
 }

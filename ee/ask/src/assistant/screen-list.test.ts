@@ -2,7 +2,7 @@ import { createHostDispatch, type HostCeilings, type CeilingLimits } from '@nebu
 import { parseAuditDetail, type AuditEvent, type ElementRefs, type ExtensionRequest, type GraphNode, type ScreeningRoles, type SummaryReading, type WatchlistInfo, type WatchlistMatch, type WatchlistsCapability } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { checkToolPolicy, policyToolOf } from './tool-policy.js';
-import { SCREEN_LIST_SENTENCE, SCREEN_LIST_TOOL, screenListTool, type ScreeningRun } from './screen-list.js';
+import { SCREEN_LIST_SENTENCE, SCREEN_LIST_TOOL, screenListTool, type ScreenListOptions, type ScreeningRun } from './screen-list.js';
 
 const SOURCE = 'src-1';
 const INVESTIGATION = 'inv-1';
@@ -70,7 +70,7 @@ interface Setup {
   /** Whether the durable writer stores the events or refuses them. */
   readonly writer?: 'ok' | 'rejects';
   readonly ceilings?: HostCeilings;
-  readonly tokens?: ReadonlyMap<string, { readonly kind: string; readonly ref: unknown }>;
+  readonly tokens?: ReturnType<NonNullable<ScreenListOptions['tokens']>>;
 }
 
 const ROLES_A = new Map<string, ScreeningRoles>([['alpha', { names: ['nm'], identifiers: [{ property: 'tg', kind: 'serialtag' }] }]]);
@@ -456,14 +456,14 @@ describe('the event of a screening step', () => {
 
 describe('the elements may be named by the tokens of this turn\'s result', () => {
   const ref = { sourceId: SOURCE, entityType: 'alpha', stableId: 'a1' };
-  const tokens = new Map([
+  const tokens = new Map<string, unknown>([
     ['n1', { kind: 'entity', ref }],
     ['e1', { kind: 'relationship', ref: { sourceId: SOURCE, relationshipType: 'R', stableId: 'r1', from: ref, to: ref } }],
   ]);
   const nodes = () => [alpha('a1', [prop('nm', LISTED_NAME)])];
 
   it('screens the entity a token of this turn names', async () => {
-    const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens });
+    const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens: tokens as NonNullable<Setup['tokens']> });
     const text = await dispatch.dispatch(call({ elements: ['n1'] }), control());
     expect(JSON.parse(text)).toMatchObject({ status: 'ok' });
     expect(reads[0]?.entities).toEqual([ref]);
@@ -471,7 +471,7 @@ describe('the elements may be named by the tokens of this turn\'s result', () =>
   });
 
   it.each(['n9', 'a1', 'Quillon Marrow', '{"forged":true}'])('refuses %s, which is no token of this turn', async (given) => {
-    const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens });
+    const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens: tokens as NonNullable<Setup['tokens']> });
     const text = await dispatch.dispatch(call({ elements: [given] }), control());
     expect(JSON.parse(text)).toMatchObject({ status: 'refused', code: 'references-not-resolved' });
     expect(reads).toHaveLength(0);
@@ -479,7 +479,7 @@ describe('the elements may be named by the tokens of this turn\'s result', () =>
   });
 
   it('refuses a token that names a relationship', async () => {
-    const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens });
+    const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens: tokens as NonNullable<Setup['tokens']> });
     const text = await dispatch.dispatch(call({ elements: ['e1'] }), control());
     expect(JSON.parse(text)).toMatchObject({ status: 'refused', code: 'references-not-resolved' });
     expect(reads).toHaveLength(0);

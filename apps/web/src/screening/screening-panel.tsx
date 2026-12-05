@@ -7,6 +7,7 @@ import { useClientState, useSessionMask, useVisibleGraph } from '../state/contex
 import { elementKey } from '../state/keys.js';
 import { useStoreSelector } from '../state/store.js';
 import { SCREENING_COPY, capLabel, capNote, entitiesText, reasonPhrase, entriesText, listsText, matchesNotShown, notComparedPhrase } from './copy.js';
+import { isSourceChanged } from '../state/investigation-state.js';
 import { listsLine, screeningViewOf, shortDate, type ScreeningEntry, type ScreeningMatch, type ScreeningSubject, type ScreeningView } from './screening-model.js';
 import { useScreening } from './use-screening.js';
 
@@ -158,7 +159,7 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
         <section>
           <Heading
             title={SCREENING_COPY.possibleMatches}
-            count={`${coverage.matches.quality === 'lowerBound' ? '≥ ' : ''}${coverage.matches.value}`}
+            count={String(view.matched.reduce((shown, entry) => shown + entry.element.matches.length, 0))}
             note={SCREENING_COPY.capNote(capLabel(coverage.matches.quality), coverage.matchCap, reached)}
           />
           <ul className="screening-cards">
@@ -219,10 +220,13 @@ export function ScreeningPanel({ onClose }: { readonly onClose: () => void }) {
   const mask = useSessionMask();
   const openedIn = useRef(investigationId);
   const elsewhere = investigationId !== openedIn.current;
+  // a source that was re-pointed or removed: no read of it is sent, so the panel closes instead of waiting for an answer that never comes
+  const changed = useStoreSelector(state.investigation, (investigation) => isSourceChanged(investigation.record?.sourceState));
+  const leave = elsewhere || changed;
   useEffect(() => {
-    if (elsewhere) state.presentation.closeScreening();
-  }, [elsewhere, state]);
-  if (elsewhere) return null;
+    if (leave) state.presentation.closeScreening();
+  }, [leave, state]);
+  if (leave) return null;
   return <ScreeningPanelFor key={`${investigationId ?? ''}\u0000${screeningId ?? ''}\u0000${String(mask)}`} investigationId={investigationId} screeningId={screeningId} mask={mask} onClose={onClose} />;
 }
 
@@ -251,7 +255,7 @@ function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { re
     const node = nodes.get(element.key);
     const type = element.entityType ?? node?.ref.entityType;
     const typeName = type === undefined ? '' : (profile?.entityTypes.find((entry) => entry.type === type)?.displayName ?? type);
-    return { key: element.key, caption: node?.display.title, typeName, drawn: node !== undefined };
+    return { caption: node?.display.title, typeName, drawn: node !== undefined };
   };
   const select = (entry: ScreeningEntry): void => {
     if (!entry.subject.drawn) return;

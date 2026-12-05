@@ -43,7 +43,7 @@ const defaults = (() => {
 const screenings = (store: ScreeningStore, loopSteps = 4): ScreeningTurnOptions => ({ store: () => store, settings: () => ({ ceilings: ceilingsOf({ ...defaults, maxSteps: loopSteps }), comparisons: 1_000_000, matchCap: 10 }) });
 
 const view = { name: 'view', args: {} };
-const screen = { name: SCREEN_LIST_TOOL, args: { elements: VIEW_KEYS } };
+const screen = { name: SCREEN_LIST_TOOL, args: { elements: ['n1', 'n2'] } };
 const answer = { name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `${V.title} A-1 is in view.`, cites: ['n1'] }] }] } };
 const stepsOf = (events: readonly AuditEvent[]) => events.filter((event) => event.action === STEP_ACTION).map((event) => parseAuditDetail(event.detail).step);
 
@@ -126,7 +126,7 @@ describe('a turn in which the model screens elements', () => {
 
   it('writes the event of a call the loop refused for its arguments, as a screening step with the fields named and no read', async () => {
     const { store, calls } = watched();
-    const { r } = await turn((model) => model.respondWithTools([view]).respondWithTools([{ name: SCREEN_LIST_TOOL, args: { elements: VIEW_KEYS, listIds: ['x'] } }]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store) });
+    const { r } = await turn((model) => model.respondWithTools([view]).respondWithTools([{ name: SCREEN_LIST_TOOL, args: { elements: ['n1', 'n2'], listIds: ['x'] } }]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store) });
     const refused = stepsOf(r.events).find((step) => step?.tool === SCREEN_LIST_TOOL);
     expect(refused).toMatchObject({ kind: 'screening', outcome: 'invalid-arguments', fields: ['arguments'] });
     expect(calls).toEqual([]);
@@ -214,5 +214,17 @@ describe('the line the server writes when screening ran in the turn', () => {
     const { store } = watched();
     const { outcome } = await turn((model) => model.respondWithTools([view]).respondWithTools([screen]).respond(new AIMessage('I looked.')), { screening: screenings(store) });
     expect(outcome).toMatchObject({ value: { status: 'not-answered', screenings: [{ line: SCREENING_LINE }] } });
+  });
+
+  it('screens the elements the tokens of the result the model read name, and refuses a raw view key', async () => {
+    const { store } = watched();
+    const { r } = await turn((model) => model.respondWithTools([view]).respondWithTools([screen]).respondWithTools([{ name: SCREEN_LIST_TOOL, args: { elements: VIEW_KEYS } }]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store) });
+    expect(stepsOf(r.events).map((step) => [step?.tool, step?.outcome])).toEqual([['view', 'ok'], [SCREEN_LIST_TOOL, 'ok'], [SCREEN_LIST_TOOL, 'refused']]);
+  });
+
+  it('names the elements of the result the model saw, though a call of the same reply read the view again before it', async () => {
+    const { store } = watched();
+    const { r } = await turn((model) => model.respondWithTools([view]).respondWithTools([view, screen]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(store) });
+    expect(stepsOf(r.events).map((step) => [step?.tool, step?.outcome])).toEqual([['view', 'ok'], ['view', 'ok'], [SCREEN_LIST_TOOL, 'ok']]);
   });
 });

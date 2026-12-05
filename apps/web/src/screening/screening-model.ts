@@ -2,7 +2,6 @@ import type { ScreeningElement, ScreeningResponse } from '@neburyx/contracts';
 
 /** What the panel shows of one element: its caption as the canvas shows it (masked as the canvas masks it) and its type's name. An element the canvas does not hold has no caption: it is never named from the result. */
 export interface ScreeningSubject {
-  readonly key: string;
   readonly caption: string | undefined;
   readonly typeName: string;
   readonly drawn: boolean;

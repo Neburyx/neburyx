@@ -1,6 +1,9 @@
 import { entityViewKey, MAX_READ_REFS, type ElementRef, type GraphNode, type ScreeningRoles, type WatchlistInfo, type WatchlistMatch, type WatchlistsCapability } from '@neburyx/contracts';
 import { recordStepCounts, stepReferences, type HostTool, type ResolvedReference } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
+import type { AssembledText } from '../case-summary/assemble.js';
+
+type ElementKey = NonNullable<ReturnType<AssembledText['keys']['get']>>;
 
 export const SCREEN_LIST_TOOL = 'screen_list';
 /** The one sentence the model reads of a screening: it says that screening ran and where to read the results, and nothing of them. */
@@ -59,7 +62,7 @@ interface ScreeningCoverage {
   readonly stoppedIn?: string;
 }
 
-/** One finished screening, as the store of story 5 keeps it: element keys, reasons and matches, no value of a list entry or of an element. */
+/** One finished screening, as the screening store keeps it: element keys, reasons and matches, no value of a list entry or of an element. */
 export interface ScreeningRun {
   readonly lists: readonly Pick<WatchlistInfo, 'listId' | 'version' | 'provenance' | 'sha256' | 'loadedAt' | 'entryCount'>[];
   readonly elements: readonly ScreenedElement[];
@@ -81,7 +84,7 @@ export interface ScreenListOptions {
   /** Matches one screening keeps. */
   readonly matchCap: number;
   /** The entities of the latest result the model read, by the key the model was given for each (`n1`), so that a key it names is the element it was shown. */
-  readonly tokens?: () => ReadonlyMap<string, { readonly kind: string; readonly ref: unknown }>;
+  readonly tokens?: () => ReadonlyMap<string, ElementKey>;
 }
 
 const schema = z.strictObject({ elements: z.array(z.string().min(1).max(1024)).min(1).max(MAX_READ_REFS) });
@@ -300,7 +303,7 @@ function labelsOf(coverage: ScreeningCoverage): Record<string, 'exact' | 'lowerB
 const qualitiesOf = (coverage: ScreeningCoverage): readonly ('exact' | 'lowerBound')[] => [...new Set([coverage.screened, coverage.partlyScreened, coverage.matched, coverage.skipped, coverage.notReached, coverage.matches, coverage.matchesNotShown].map((count) => count.quality))];
 
 /** The view key of an entity the model was given a key for; none for a relationship or a key it was not given. */
-const entityKeyOf = (held: { readonly kind: string; readonly ref: unknown } | undefined): string | undefined => (held?.kind === 'entity' ? entityViewKey(held.ref as ElementRef) : undefined);
+const entityKeyOf = (held: ElementKey | undefined): string | undefined => (held?.kind === 'entity' ? entityViewKey(held.ref) : undefined);
 
 /**
  * `screen_list` as Neburyx builds it (no starter factory): the model names elements by reference, and the host has resolved them through the gate with the request's mask before this runs. Only the mapped name and identifier
@@ -318,7 +321,7 @@ export function screenListTool(options: ScreenListOptions): HostTool {
       for (const id of pending.splice(0)) options.settle(id, recorded);
     },
     lists: lists.map((list) => ({ listId: list.listId, sha256: list.sha256 })),
-    references: { argument: 'elements', maxReferences: MAX_READ_REFS, silent: true, translate: (name) => entityKeyOf(options.tokens?.().get(name)) },
+    references: { argument: 'elements', maxReferences: MAX_READ_REFS, silent: true, ...(options.tokens === undefined ? {} : { translate: (name: string) => entityKeyOf(options.tokens?.().get(name)) }) },
     counts: (args) => ({ references: Array.isArray(args.elements) ? args.elements.length : 0 }),
     implementation: {
       descriptor: DESCRIPTOR,

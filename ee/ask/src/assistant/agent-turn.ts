@@ -288,7 +288,10 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       settings.maxCalls - input.callsUsed - control.calls - control.extra >= 2;
     /** What each read of the turn returned to the model: with the message and its context, everything of the source and the person that the model holds. */
     const readResults: string[] = [];
-    const offered = screeningOfferOf({ options: options.screening, scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => steps, maxSteps: settings.maxSteps, tokens: () => assembleResults(reads, view?.assembled, typeNamesOf(scope.request, scope.sourceId), view === undefined ? undefined : viewCoverageOf(view.reading, typeNamesOf(scope.request, scope.sourceId))).assembled.keys });
+    /** The element keys of the result the model last saw, taken as each request is made: the keys of a reply's calls name what the model read, even when an earlier call of the same reply renumbered them. */
+    let shownTokens: AssembledText['keys'] = new Map();
+    const keysShown = (): AssembledText['keys'] => assembleResults(reads, view?.assembled, typeNamesOf(scope.request, scope.sourceId), view === undefined ? undefined : viewCoverageOf(view.reading, typeNamesOf(scope.request, scope.sourceId))).assembled.keys;
+    const offered = screeningOfferOf({ options: options.screening, scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => steps, maxSteps: settings.maxSteps, tokens: () => shownTokens });
     track.ids = () => [...(input.resume?.screenings ?? []), ...(offered?.releasedIds() ?? [])];
     const tools: AgentTool[] = readable.map((tool) => ({
       name: tool.name,
@@ -524,7 +527,10 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     if (estimateTokens(system, user) > settings.maxInputTokens) return { kind: 'limit', limit: 'input', reads: entries };
     const allowedCalls = settings.maxCalls - input.callsUsed;
     if (allowedCalls < 1) return { kind: 'limit', limit: 'calls', reads: entries };
-    const beforeCall = (request: { readonly system: string; readonly messages: readonly string[]; readonly tools: string }): boolean => estimateTokens(request.system, `${request.messages.join('\n')}\n${request.tools}`) <= settings.maxInputTokens;
+    const beforeCall = (request: { readonly system: string; readonly messages: readonly string[]; readonly tools: string }): boolean => {
+      shownTokens = new Map(keysShown());
+      return estimateTokens(request.system, `${request.messages.join('\n')}\n${request.tools}`) <= settings.maxInputTokens;
+    };
     try {
       const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: takeBack, ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind ?? (offered !== undefined && name === offered.tool.name ? 'screening' : undefined), keptBy: () => limited }) }) });
       options.onRun?.(ran);

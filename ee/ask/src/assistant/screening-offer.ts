@@ -1,7 +1,7 @@
 import type { AuditSink } from '@neburyx/contracts';
 import { createHostDispatch, type AgentTool, type HostCeilings, type createStepLedger } from '@neburyx/ee-assistant-agent';
 import { CEILING_LIMITS } from './host-ceilings.js';
-import { SCREEN_LIST_TOOL, screenListTool } from './screen-list.js';
+import { SCREEN_LIST_TOOL, screenListTool, type ScreenListOptions } from './screen-list.js';
 import type { ScreeningStore } from './screening-store.js';
 import { checkToolPolicy, policyToolOf } from './tool-policy.js';
 import type { StepScope } from './tool-step.js';
@@ -40,7 +40,7 @@ export interface ScreeningOfferInput {
   readonly stepsTaken: () => number;
   readonly maxSteps: number;
   /** The elements of the latest result the model read, by the key it was given for each. */
-  readonly tokens?: () => ReadonlyMap<string, { readonly kind: string; readonly ref: unknown }>;
+  readonly tokens?: ScreenListOptions['tokens'];
 }
 
 /**

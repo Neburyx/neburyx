@@ -5,7 +5,7 @@ type NotComparedReason = ScreeningElement['notCompared'][number]['reason'];
 
 const plural = (count: number, one: string, many: string): string => `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
 
-/** The words of the Screening panel, as the frames FR-5 and FR-5f draw them. No domain word: the names of types and lists come from the source profile and the response. */
+/** The words of the Screening panel, as the approved design draws them. No domain word: the names of types and lists come from the source profile and the response. */
 export const SCREENING_COPY = {
   title: 'Screening',
   loadedOn: (date: string): string => `loaded ${date}`,
@@ -90,7 +90,7 @@ export function reasonPhrase(match: { readonly reasons: readonly { readonly code
 export const capNote = (quality: 'exact' | 'lowerBound'): string => `cap reached · counts ${quality === 'exact' ? 'exact' : 'a lower bound'}`;
 export const matchesNotShown = (count: number, quality: 'exact' | 'lowerBound'): string => `${quality === 'lowerBound' ? '≥ ' : ''}${plural(count, 'match', 'matches')} not shown, cap reached`;
 
-/** One phrase of "Not compared:" for a reason and a count; the words of frame I. */
+/** One phrase of "Not compared:" for a reason and a count; the words of the design. */
 export function notComparedPhrase(reason: NotComparedReason, count: number): string {
   switch (reason) {
     case 'masked':

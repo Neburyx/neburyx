@@ -18,10 +18,10 @@ afterEach(cleanup);
 const RECORD = { title: 'Linked accounts', caseRef: null, status: 'open' as const, readOnly: false, version: 1, save: { kind: 'unsaved' as const } };
 const A = ref('a', 'type-a', 'ent-1');
 
-function harness(answer: (mask: boolean) => Promise<ApiResult<ScreeningResponse>>) {
+function harness(answer: (mask: boolean) => Promise<ApiResult<ScreeningResponse>>, record: typeof RECORD & { readonly sourceState?: 'available' | 'repointed' | 'removed' } = RECORD) {
   const state = createClientState();
   state.bindSource('a');
-  state.show({ id: 'inv-1', sourceId: 'a', record: RECORD, resultKeys: [queryKey('a')], nodeRefs: [A], edgeRefs: [] }, [{ key: queryKey('a'), result: { sourceId: 'a', nodes: [node('a', 'ent-1'), node('a', 'ent-2')], edges: [] } }]);
+  state.show({ id: 'inv-1', sourceId: 'a', record, resultKeys: [queryKey('a')], nodeRefs: [A], edgeRefs: [] }, [{ key: queryKey('a'), result: { sourceId: 'a', nodes: [node('a', 'ent-1'), node('a', 'ent-2')], edges: [] } }]);
   state.presentation.openScreening(ID);
   const reads: { investigationId: string; screeningId: string; mask: boolean }[] = [];
   const client = fakeClient({
@@ -49,7 +49,7 @@ const notFound = (): ApiResult<ScreeningResponse> => ({ ok: false, failure: { co
 const page = () => screen.getByText(SCREENING_COPY.foot).closest('.screening-panel') as HTMLElement;
 
 describe('the Screening panel: the results of a stored screening', () => {
-  it('reads the result by its ID for this investigation with the session masking, and draws FR-5: lists, matches, skipped and no match', async () => {
+  it('reads the result by its ID for this investigation with the session masking, and draws lists, matches, skipped and no match', async () => {
     const elements = [
       element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1 }),
       element('ent-9', { matches: [match('list-two', 'v14', 'SL-1187', 'Same words in another order')], matchedCount: 1 }),
@@ -136,7 +136,7 @@ describe('the Screening panel: the results of a stored screening', () => {
     render(h.tree);
     expect(await screen.findByText(SCREENING_COPY.stoppedTitle)).toBeTruthy();
     expect(screen.getByText(/It stopped in list-two v14\./)).toBeTruthy();
-    expect(screen.getByText('Possible matches · ≥ 1')).toBeTruthy();
+    expect(screen.getByText('Possible matches · 1')).toBeTruthy();
     expect(screen.getByText('lower bound · configured cap: 10 per run')).toBeTruthy();
     expect(screen.getByText('Not reached · 1')).toBeTruthy();
     expect(screen.getByText('9 entities · 2 operator lists · no network · stopped'.replace('9', '2'))).toBeTruthy();
@@ -159,10 +159,11 @@ describe('the Screening panel: the results of a stored screening', () => {
   });
 
   it('draws the cap reached: matches left out are counted as possible matches, never as no match', async () => {
-    const base = result([element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1 }), element('ent-2', { matchedCount: 4 })]);
+    const ten = Array.from({ length: 10 }, (_, index) => match('list-one', 'v3', `IR-${String(index).padStart(4, '0')}`, 'Same name'));
+    const base = result([element('ent-1', { matches: ten, matchedCount: 10 }), element('ent-2', { matchedCount: 4 })]);
     const h = harness(async () => ok(base));
     render(h.tree);
-    expect(await screen.findByText('Possible matches · 5')).toBeTruthy();
+    expect(await screen.findByText('Possible matches · 10')).toBeTruthy();
     expect(screen.getByText('exact · configured cap: 10 per run, reached')).toBeTruthy();
     expect(screen.getByText('Not shown · 1 entity')).toBeTruthy();
     expect(screen.getByText('4 matches not shown, cap reached')).toBeTruthy();
@@ -275,5 +276,13 @@ describe('the Screening panel: the results of a stored screening', () => {
     expect(h.state.presentation.view.getState().screeningId).toBeUndefined();
     expect(h.reads.every((read) => read.investigationId === 'inv-1')).toBe(true);
     view.unmount();
+  });
+
+  it('closes and sends no read when the source of the investigation was re-pointed or removed', async () => {
+    const h = harness(async () => ok(result([element('ent-1')])), { ...RECORD, sourceState: 'removed' });
+    render(h.tree);
+    await waitFor(() => expect(h.state.presentation.view.getState().screeningId).toBeUndefined());
+    expect(h.reads).toHaveLength(0);
+    expect(screen.queryByText(SCREENING_COPY.listsUsed)).toBeNull();
   });
 });
