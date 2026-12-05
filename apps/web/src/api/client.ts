@@ -368,6 +368,8 @@ function refusalOf(status: number, text: string): { readonly ok: false; readonly
 interface RequestExtras {
   readonly headers?: Readonly<Record<string, string>>;
   readonly keepalive?: boolean;
+  /** The browser's cache is not used, so each read reaches the server's checks. */
+  readonly noStore?: boolean;
   /** Reads the body of a response that is a stream, in place of reading it as one JSON text. */
   readonly readStream?: (response: Response) => Promise<unknown>;
   /** Hears the headers of a response that came back, before its body is read. */
@@ -381,7 +383,7 @@ async function request<T>(fetcher: Fetcher, path: string, schema: z.ZodType<T>, 
   let text: string;
   let response: Response;
   try {
-    response = await fetcher(path, signal === undefined && method === undefined ? undefined : { ...(signal === undefined ? {} : { signal }), ...(method === undefined ? {} : { method }), ...(extras.keepalive === true ? { keepalive: true } : {}), ...(body === undefined ? (extras.headers === undefined ? {} : { headers: extras.headers }) : { headers: { 'content-type': 'application/json', ...extras.headers }, body: JSON.stringify(body) }) });
+    response = await fetcher(path, signal === undefined && method === undefined && extras.noStore !== true ? undefined : { ...(signal === undefined ? {} : { signal }), ...(extras.noStore === true ? { cache: 'no-store' as const } : {}), ...(method === undefined ? {} : { method }), ...(extras.keepalive === true ? { keepalive: true } : {}), ...(body === undefined ? (extras.headers === undefined ? {} : { headers: extras.headers }) : { headers: { 'content-type': 'application/json', ...extras.headers }, body: JSON.stringify(body) }) });
     if (response.ok) extras.onHeaders?.(response.headers);
     else extras.onErrorHeaders?.(response.headers);
     if (extras.readStream !== undefined && response.ok && (response.headers.get('content-type') ?? '').toLowerCase().startsWith('application/x-ndjson')) return (await extras.readStream(response)) as ApiResult<T>;
@@ -465,7 +467,7 @@ export function createApiClient(fetcher: Fetcher = (input, init) => fetch(input,
     assistantThread: (investigationId, mask, signal) => request(fetcher, `/v1/assistant/investigations/${encodeURIComponent(investigationId)}/thread${mask ? '?mask=true' : ''}`, assistantThreadResponseSchema, signal),
     copyToNotes: (investigationId, body, signal) => request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/draft/ai-notes`, copyToNotesResponseSchema, signal, 'POST', body),
     readAiNotes: (investigationId, mask, signal) => request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/draft/ai-notes?mask=${mask ? 'true' : 'false'}`, aiNotesResponseSchema, signal),
-    readScreening: (investigationId, screeningId, mask, signal) => request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/screenings/${encodeURIComponent(screeningId)}${mask ? '?mask=true' : ''}`, screeningResponseSchema, signal),
+    readScreening: (investigationId, screeningId, mask, signal) => request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/screenings/${encodeURIComponent(screeningId)}${mask ? '?mask=true' : ''}`, screeningResponseSchema, signal, undefined, undefined, { noStore: true }),
     summarize: (body, key, signal) => request(fetcher, '/v1/summary', summaryResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } }),
     runSavedPattern: (id, body, key, signal) => request(fetcher, `/v1/patterns/${encodeURIComponent(id)}/run`, savedPatternRunResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } }),
     runTemplate: (id, body, key, signal) => request(fetcher, `/v1/templates/${encodeURIComponent(id)}/run`, templateRunResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } }),

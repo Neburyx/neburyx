@@ -241,14 +241,34 @@ describe('the store of finished screenings', () => {
 });
 
 describe('the variant of the fixed line a held screening has', () => {
-  it('is nothing-compared only when no element of the run was screened, in whole or in part, and nothing for an ID the store does not hold', () => {
+  const skippedOnly = [element('a', { state: 'skipped', skipReason: 'masked' }), element('b', { state: 'not-reached' })];
+  const noneSpent = (elements: readonly Element[]): ScreeningRun => ({ ...runOf(elements), coverage: { ...runOf(elements).coverage, comparisons: { spent: 0, budget: 1000 } } });
+
+  it('is nothing-compared only when no comparison ran and no element was screened, in whole or in part', () => {
     const store = createScreeningStore();
-    const none = store.put(OWNER, runOf([element('a', { state: 'skipped', skipReason: 'masked' }), element('b', { state: 'not-reached' })]));
-    const some = store.put(OWNER, runOf([element('a', { state: 'skipped', skipReason: 'masked' }), element('b')]));
-    const partly = store.put(OWNER, runOf([element('a', { state: 'partly-screened' })]));
+    const none = store.put(OWNER, noneSpent(skippedOnly));
+    const stopped = store.put(OWNER, runOf(skippedOnly));
+    const some = store.put(OWNER, noneSpent([element('a', { state: 'skipped', skipReason: 'masked' }), element('b')]));
+    const partly = store.put(OWNER, noneSpent([element('a', { state: 'partly-screened' })]));
     expect(store.variantOf(none)).toBe('nothing-compared');
+    // comparisons were spent (and a budget then stopped the run): that is not a run in which nothing could be compared
+    expect(store.variantOf(stopped)).toBeUndefined();
     expect(store.variantOf(some)).toBeUndefined();
     expect(store.variantOf(partly)).toBeUndefined();
+  });
+
+  it('is none for an ID that is pending, dropped, expired or unknown, and given once the ID is released', () => {
+    let at = 0;
+    const store = createScreeningStore({ ttlMs: 1000, now: () => at });
+    const pending = store.put(OWNER, noneSpent(skippedOnly), { pending: true });
+    expect(store.variantOf(pending)).toBeUndefined();
+    store.release(pending);
+    expect(store.variantOf(pending)).toBe('nothing-compared');
+    const dropped = store.put(OWNER, noneSpent(skippedOnly));
+    store.drop(dropped);
+    expect(store.variantOf(dropped)).toBeUndefined();
+    at = 2000;
+    expect(store.variantOf(pending)).toBeUndefined();
     expect(store.variantOf('0192f000-0000-4000-8000-000000000000')).toBeUndefined();
   });
 });

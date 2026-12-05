@@ -46,9 +46,9 @@ function ListsUsed({ lists }: { readonly lists: ScreeningResponse['lists'] }) {
           <p className="screening-list-head">
             <code className="screening-list-id">{list.listId}</code>
             <span className="screening-version">{list.version}</span>
-            <span className="screening-loaded">{`loaded ${shortDate(list.loadedAt)}`}</span>
+            <span className="screening-loaded">{SCREENING_COPY.loadedOn(shortDate(list.loadedAt))}</span>
           </p>
-          <p className="screening-list-line">{`Source: ${list.provenance.source}${list.provenance.publishedAt === undefined ? '' : ` · published ${shortDate(list.provenance.publishedAt)}`}`}</p>
+          <p className="screening-list-line">{SCREENING_COPY.sourceLine(list.provenance.source, list.provenance.publishedAt === undefined ? undefined : shortDate(list.provenance.publishedAt))}</p>
           <p className="screening-list-line">{entriesText(list.entryCount.value, list.entryCount.quality)}</p>
         </div>
       ))}
@@ -77,7 +77,7 @@ function Card({ entry, match, onSelect, partly }: { readonly entry: ScreeningEnt
         <span className="screening-version">{match.version}</span>
         <SelectButton entry={entry} onSelect={onSelect} />
       </div>
-      <p className="screening-reason">{`${reasonPhrase(match)} · entry ${match.entryId}`}</p>
+      <p className="screening-reason">{SCREENING_COPY.reasonLine(reasonPhrase(match), match.entryId)}</p>
       {partly === undefined || partly.length === 0 ? null : <p className="screening-reason">{`${SCREENING_COPY.partlyNotCompared} ${partly.join(', ')}`}</p>}
     </li>
   );
@@ -159,7 +159,7 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
           <Heading
             title={SCREENING_COPY.possibleMatches}
             count={`${coverage.matches.quality === 'lowerBound' ? '≥ ' : ''}${coverage.matches.value}`}
-            note={`${capLabel(coverage.matches.quality)} · configured cap: ${coverage.matchCap} per run${reached ? ', reached' : ''}`}
+            note={SCREENING_COPY.capNote(capLabel(coverage.matches.quality), coverage.matchCap, reached)}
           />
           <ul className="screening-cards">
             {view.matched.flatMap((entry) => entry.element.matches.map((match, index) => <Card key={`${entry.element.key}\u0000${match.listId}\u0000${match.entryId}\u0000${match.term.kind}\u0000${index}`} entry={entry} match={match} onSelect={onSelect} />))}
@@ -168,7 +168,7 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
       ) : null}
       {view.partly.length > 0 ? (
         <section>
-          <Heading title={SCREENING_COPY.partlyScreened} count={String(view.partly.length)} note={SCREENING_COPY.partlyScreenedNote} />
+          <Heading title={SCREENING_COPY.partlyScreened} count={String(coverage.partlyScreened.value)} note={SCREENING_COPY.partlyScreenedNote} />
           <ul className="screening-cards">
             {view.partly.map((entry) => (
               <PartlyCard key={entry.element.key} entry={entry} onSelect={onSelect} />
@@ -187,7 +187,7 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
                   <Subject entry={entry} />
                   <Chip text={SCREENING_COPY.possibleMatch} tone="caution" />
                 </div>
-                <p className="screening-reason">{matchesNotShown(entry.element.matchedCount - entry.element.matches.length)}</p>
+                <p className="screening-reason">{matchesNotShown(entry.element.matchedCount - entry.element.matches.length, coverage.matchesNotShown.quality)}</p>
               </li>
             ))}
           </ul>
@@ -195,18 +195,18 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
       ) : null}
       {view.skipped.length > 0 ? (
         <section>
-          <Heading title={SCREENING_COPY.skipped} count={String(view.skipped.length)} note={SCREENING_COPY.notScreened} />
+          <Heading title={SCREENING_COPY.skipped} count={String(coverage.skipped.value)} note={SCREENING_COPY.notScreened} />
           {view.skipped.some((entry) => entry.element.skipReason === 'unavailable') ? <p className="screening-reason">{SCREENING_COPY.unavailableNote}</p> : null}
           <Rows entries={view.skipped} chip={(entry) => SCREENING_COPY.reasons[entry.element.skipReason ?? 'unavailable']} />
         </section>
       ) : null}
       {view.notReached.length > 0 ? (
         <section>
-          <Heading title={SCREENING_COPY.notReached} count={String(view.notReached.length)} note={SCREENING_COPY.notScreened} />
+          <Heading title={SCREENING_COPY.notReached} count={String(coverage.notReached.value)} note={SCREENING_COPY.notScreened} />
           <Rows entries={view.notReached} chip={() => SCREENING_COPY.notReachedChip} />
         </section>
       ) : null}
-      {view.noMatch > 0 && view.lists.length > 0 ? <Heading title={SCREENING_COPY.noMatch} count={String(view.noMatch)} note={`screened against ${listsLine(view.lists)}, nothing close`} /> : null}
+      {view.noMatch > 0 && view.lists.length > 0 ? <Heading title={SCREENING_COPY.noMatch} count={String(view.noMatch)} note={SCREENING_COPY.noMatchNote(listsLine(view.lists))} /> : null}
     </>
   );
 }
@@ -217,6 +217,12 @@ export function ScreeningPanel({ onClose }: { readonly onClose: () => void }) {
   const screeningId = useStoreSelector(state.presentation.view, (presentation) => presentation.screeningId);
   const investigationId = useStoreSelector(state.investigation, (investigation) => investigation.id);
   const mask = useSessionMask();
+  const openedIn = useRef(investigationId);
+  const elsewhere = investigationId !== openedIn.current;
+  useEffect(() => {
+    if (elsewhere) state.presentation.closeScreening();
+  }, [elsewhere, state]);
+  if (elsewhere) return null;
   return <ScreeningPanelFor key={`${investigationId ?? ''}\u0000${screeningId ?? ''}\u0000${String(mask)}`} investigationId={investigationId} screeningId={screeningId} mask={mask} onClose={onClose} />;
 }
 
@@ -232,7 +238,11 @@ function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { re
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     title.current?.focus();
     return () => {
-      if (opener !== null && opener.isConnected && (document.activeElement === document.body || document.activeElement === null)) opener.focus();
+      if (document.activeElement !== document.body && document.activeElement !== null) return;
+      const target = opener !== null && opener.isConnected ? opener : document.querySelector<HTMLElement>('main');
+      if (target === null) return;
+      if (!target.hasAttribute('tabindex') && target.tagName === 'MAIN') target.setAttribute('tabindex', '-1');
+      target.focus();
     };
   }, []);
 
@@ -253,7 +263,7 @@ function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { re
   const data = request.state.phase === 'ready' && failure === undefined ? request.state.data : undefined;
   const expired = failure?.code === 'NOT_FOUND';
   const view = data === undefined ? undefined : screeningViewOf(data, subjectOf, mask);
-  const announced = request.state.phase === 'loading' || request.state.phase === 'idle' ? SCREENING_COPY.loading : '';
+  const announced = expired ? `${SCREENING_COPY.expiredTitle}. ${SCREENING_COPY.expiredBody}` : request.state.phase === 'loading' || request.state.phase === 'idle' ? SCREENING_COPY.loading : '';
 
   return (
     <div
@@ -282,7 +292,7 @@ function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { re
       </p>
       <div className="screening-body">
         {expired ? (
-          <section className="screening-banner screening-banner-neutral" role="status">
+          <section className="screening-banner screening-banner-neutral">
             <h3 className="screening-banner-title">{SCREENING_COPY.expiredTitle}</h3>
             <p>{SCREENING_COPY.expiredBody}</p>
             <p>{SCREENING_COPY.expiredAction}</p>

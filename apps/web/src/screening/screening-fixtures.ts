@@ -17,7 +17,7 @@ export const match = (listId: string, version: string, entryId: string, explanat
   entryId,
   term: kind === 'name' ? { kind } : { kind, identifierKind: 'kind-a' },
   score: 1,
-  reasons: [{ code: 'same-name' }],
+  reasons: [{ code: explanation.includes('words') ? 'token-order' : 'exact' }],
   explanation,
 });
 

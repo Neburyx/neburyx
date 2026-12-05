@@ -19,6 +19,13 @@ describe('readScreening', () => {
     expect(masked.asked).toEqual([`/v1/investigations/inv-1/screenings/${ID}?mask=true`]);
   });
 
+  it('does not use the browser\'s cache, so each read reaches the server\'s checks', async () => {
+    let init: RequestInit | undefined;
+    const fetcher: Fetcher = async (_path, given) => ((init = given), new Response(JSON.stringify(result([element('a')])), { status: 200, headers: { 'content-type': 'application/json' } }));
+    await createApiClient(fetcher).readScreening('inv-1', ID, false);
+    expect(init?.cache).toBe('no-store');
+  });
+
   it('refuses a result that does not parse, such as one that holds a value of a list entry', async () => {
     const body = result([element('a')]);
     const bad = { ...body, elements: [{ ...body.elements[0], value: 'a name' }] };

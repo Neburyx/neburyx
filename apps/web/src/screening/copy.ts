@@ -8,6 +8,11 @@ const plural = (count: number, one: string, many: string): string => `${count.to
 /** The words of the Screening panel, as the frames FR-5 and FR-5f draw them. No domain word: the names of types and lists come from the source profile and the response. */
 export const SCREENING_COPY = {
   title: 'Screening',
+  loadedOn: (date: string): string => `loaded ${date}`,
+  sourceLine: (source: string, published: string | undefined): string => `Source: ${source}${published === undefined ? '' : ` · published ${published}`}`,
+  reasonLine: (phrase: string, entryId: string): string => `${phrase} · entry ${entryId}`,
+  capNote: (label: string, cap: number, reached: boolean): string => `${label} · configured cap: ${cap} per run${reached ? ', reached' : ''}`,
+  noMatchNote: (lists: string): string => `screened against ${lists}, nothing close`,
   close: 'Close',
   loading: 'Reading the screening result',
   noNetwork: 'no network',
@@ -38,7 +43,6 @@ export const SCREENING_COPY = {
   partlyNotCompared: 'Partly screened · not compared:',
   readAgain: 'Read the screening result again',
   nothingScreenedAllSkipped: 'Every entity was skipped, so nothing was compared. This is not “no match”. The reasons are listed below.',
-  noListLoaded: 'no operator list loaded',
   stoppedTitle: 'Screening stopped at its comparison limit',
   stopped: 'stopped',
   expiredTitle: 'This result has expired',
@@ -46,8 +50,6 @@ export const SCREENING_COPY = {
   expiredAction: 'Run the screening again for a current result.',
   maskingTitle: 'Masking is on in your view',
   maskingBody: 'Some values are masked in your view and were not shown.',
-  /** The reading failed for a reason other than expiry; there is no frame for it, so the app's own failure box is used. */
-  readSubject: 'The screening result',
   reasons: {
     masked: 'Skipped · masked',
     unavailable: 'Skipped · not available',
@@ -86,7 +88,7 @@ export function reasonPhrase(match: { readonly reasons: readonly { readonly code
   return match.explanation;
 }
 export const capNote = (quality: 'exact' | 'lowerBound'): string => `cap reached · counts ${quality === 'exact' ? 'exact' : 'a lower bound'}`;
-export const matchesNotShown = (count: number): string => `${plural(count, 'match', 'matches')} not shown, cap reached`;
+export const matchesNotShown = (count: number, quality: 'exact' | 'lowerBound'): string => `${quality === 'lowerBound' ? '≥ ' : ''}${plural(count, 'match', 'matches')} not shown, cap reached`;
 
 /** One phrase of "Not compared:" for a reason and a count; the words of frame I. */
 export function notComparedPhrase(reason: NotComparedReason, count: number): string {

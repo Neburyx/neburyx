@@ -250,4 +250,30 @@ describe('the Screening panel: the results of a stored screening', () => {
     expect(document.activeElement).toBe(opener);
     opener.remove();
   });
+  it('says the expiry in the live region that is already there, and puts a lower-bound sign on the matches the cap left out', async () => {
+    const h = harness(async () => notFound());
+    render(h.tree);
+    await screen.findByText(SCREENING_COPY.expiredTitle);
+    expect(page().querySelector('[role="status"]')?.textContent).toContain(SCREENING_COPY.expiredTitle);
+  });
+
+  it('shows a lower bound on the matches not shown when the server only knows a lower bound', async () => {
+    const capped = element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 4 });
+    const base = result([capped]);
+    const h = harness(async () => ok({ ...base, coverage: { ...base.coverage, matchCap: 1, matchesNotShown: { quality: 'lowerBound', value: 3, scope: 'matches' } } }));
+    render(h.tree);
+    expect(await screen.findByText('≥ 3 matches not shown, cap reached')).toBeTruthy();
+  });
+
+  it('closes when the investigation changes, and does not read the screening under the other investigation', async () => {
+    const h = harness(async () => ok(result([element('ent-1')])));
+    const view = render(h.tree);
+    await screen.findByText('No match · 1');
+    await act(async () => {
+      h.state.show({ id: 'inv-2', sourceId: 'a', record: RECORD, resultKeys: [queryKey('a')], nodeRefs: [A], edgeRefs: [] }, [{ key: queryKey('a'), result: { sourceId: 'a', nodes: [node('a', 'ent-1')], edges: [] } }]);
+    });
+    expect(h.state.presentation.view.getState().screeningId).toBeUndefined();
+    expect(h.reads.every((read) => read.investigationId === 'inv-1')).toBe(true);
+    view.unmount();
+  });
 });

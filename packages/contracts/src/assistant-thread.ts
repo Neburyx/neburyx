@@ -69,7 +69,7 @@ const storedCoverage = z.strictObject({ retrieval: z.string().min(1).max(2000), 
 export const storedAnswerSchema = z.strictObject({
   model: storedModel.optional(),
   coverage: storedCoverage.optional(),
-  /** The screenings that ran in the turn, by their IDs: the IDs alone; the line is the constant's. */
+  /** The screenings that ran in the turn, by their IDs and variants; the line is the constant's. */
   screenings: storedScreeningsSchema.optional(),
   blocks: z
     .array(

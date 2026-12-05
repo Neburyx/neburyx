@@ -25,12 +25,13 @@ export interface ScreeningStore {
   drop(id: string): void;
   /** The screening, only for the person, investigation and source it is bound to and only before it expires; an ID that is not theirs, is another investigation's, has expired or never existed is the same `undefined`. */
   find(id: string, asked: Omit<ScreeningBinding, 'mask'>): ScreeningRun | undefined;
-  /** The variant of the fixed line of a held, released screening, for the turn that ran it to say; never given to a client by ID alone. */
+  /** The variant of the fixed line of a held, released screening (a pending, dropped or expired one has none), for the turn that ran it to say; never given to a client by ID alone. */
   variantOf(id: string): ScreeningVariant | undefined;
 }
 
-/** `nothing-compared` when no element of the run was screened, in whole or in part. */
-const variantOfRun = (run: ScreeningRun): ScreeningVariant | undefined => (run.elements.some((element) => element.state === 'screened' || element.state === 'partly-screened') ? undefined : 'nothing-compared');
+/** `nothing-compared` when no comparison ran at all and no element was screened, in whole or in part: a run that spent comparisons and then stopped is not that. */
+const variantOfRun = (run: ScreeningRun): ScreeningVariant | undefined =>
+  run.coverage.comparisons.spent === 0 && !run.elements.some((element) => element.state === 'screened' || element.state === 'partly-screened') ? 'nothing-compared' : undefined;
 
 interface Held {
   readonly binding: ScreeningBinding;
@@ -73,7 +74,7 @@ export function createScreeningStore(options: { readonly ttlMs?: number; readonl
     },
     variantOf(id) {
       const entry = held.get(id);
-      return entry === undefined || entry.expiresAtMs <= now() ? undefined : variantOfRun(entry.run);
+      return entry === undefined || !entry.released || entry.expiresAtMs <= now() ? undefined : variantOfRun(entry.run);
     },
     find(id, asked) {
       const entry = held.get(id);

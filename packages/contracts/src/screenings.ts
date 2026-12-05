@@ -90,7 +90,7 @@ const MAX_SCREENINGS_PER_TURN = 32;
 /** Every screening that ran in a turn, in order: the line and the ID of each, so that no screening a turn cites is out of reach. */
 export const screeningNotesSchema = z.array(screeningNoteSchema).min(1).max(MAX_SCREENINGS_PER_TURN);
 
-/** What a stored turn keeps of them: the IDs alone. */
+/** What a stored turn keeps of them: the IDs and the variants, if any. */
 export const storedScreeningsSchema = z.array(storedScreeningSchema).min(1).max(MAX_SCREENINGS_PER_TURN);
 
 /** The IDs a waiting turn keeps in its signed plan, so that the turn that goes on points to the screenings of both parts. */
