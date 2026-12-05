@@ -149,21 +149,36 @@ export type AskNarrowedSearchRun = { readonly status: 'ok'; readonly result: Ask
 /** The searchable properties of a source for the request's mask, or the refusal of the access check (`NOT_FOUND` for a source that is not configured or not the caller's). */
 export type AskSearchableRun = { readonly status: 'ok'; readonly types: readonly AskSearchableType[] } | { readonly status: 'refused'; readonly refusal: ExtensionRefusalFields };
 
+/**
+ * What a call of the runner may carry besides its input: a signal that stops this call's read on the source (the request's own signal stops it too), and a deadline in milliseconds, a positive safe integer of at most
+ * 2^31-1, that stops it when it passes; a deadline only shortens a read, never extends the gate's own. Nothing else is a member, so no query text, actor, source, mask or parameter can be sent. A malformed member is refused
+ * as invalid input with nothing read, and a call stopped by either is cancelled, with no result.
+ */
+export interface AskCallOptions {
+  readonly signal?: AbortSignal;
+  readonly deadlineMs?: number;
+}
+
+/** The options of `run`: those of every call, and `continue`, which only a verified token sets. */
+export interface AskRunOptions extends AskCallOptions {
+  readonly continue?: boolean;
+}
+
 export interface AskRunner {
   /** Runs a template with the parameters of the input, or a file query of the Ask folder with its values, as the service of the manual route would; `continue` is set only by a verified token and lets a heavy run read its bounded page. */
-  run(asked: AskRunInput, options?: { readonly continue?: boolean }): Promise<AskRun>;
+  run(asked: AskRunInput, options?: AskRunOptions): Promise<AskRun>;
   /**
    * Reads the next page of an expansion or of a group of a search with the cursor the core issued for the page before it, as the manual route's next page does: the core's cursor binding verifies it (source, caller,
    * policy version, operation, mask and parameters), a cursor that does not verify is refused with nothing read, and the page is bounded and audited as a first page is. It takes the input and the cursor and nothing
    * else, so no query text can be sent. Absent when the edition does not provide it.
    */
-  readonly resume?: (asked: AskResumeInput) => Promise<AskResumeRun>;
+  readonly resume?: (asked: AskResumeInput, options?: AskCallOptions) => Promise<AskResumeRun>;
   /**
    * Runs a search narrowed to one group, or to one property of the `exact` or `related` group, as the manual route's search would for that group: through the same search service and templates, bounded and audited, with
    * the property checked against the mapping's searchable list for the group (a property that is not on it is refused with nothing read) and the answer stating what it was narrowed to. It takes the search parameters and
    * the narrowing and nothing else, so no query text can be sent. Absent when the edition does not provide it.
    */
-  readonly searchNarrowed?: (asked: AskNarrowedSearchInput) => Promise<AskNarrowedSearchRun>;
+  readonly searchNarrowed?: (asked: AskNarrowedSearchInput, options?: AskCallOptions) => Promise<AskNarrowedSearchRun>;
   /**
    * The properties the mapping marks searchable, by entity type and group, for the source and mask of the scope, read from the live mapping: no value and no read of the source. The properties the mapping marks as personal data
    * are left out of every list when the scope is masked, and a type left with none is absent. A source that is not configured and one the caller may not read are the same `NOT_FOUND`, before anything is read. Absent when the edition does not provide it.

@@ -1,0 +1,274 @@
+import { getEventListeners } from 'node:events';
+import type { AskCallOptions, AskRun } from '@neburyx/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RequestCancelled } from '../errors.js';
+import type { MappingModel } from '../mapping/model.js';
+import type { Coordinator, ReadAdmission, ReadOutcome } from '../seams/seams.js';
+import { gateRequest, harness, rowsOf, TestExecutor } from '../testing/gate.js';
+import { principalFixture } from '../testing/principal-fixture.js';
+import { createAskRunnerFactory, type AskRunnerServices } from './ask-runner.js';
+
+const SOURCE = 'demo';
+const PREVIEW = { templateId: 'degree-preview' as const, params: { ref: { entityType: 'node_a', stableId: 'a-1' } } };
+const mapping = { sources: [{ id: SOURCE, derived: [] }] } as unknown as MappingModel;
+const never = (): Promise<never> => Promise.reject(new Error('not used'));
+
+/**
+ * The runner of one request over the real gate with a scripted executor: a service that is read through the gate is the one the test names (`degree-preview`), and it hands the gate the signal the runner gave it, as the services of
+ * the manual routes do.
+ */
+function rig(options: { readonly executor?: TestExecutor; readonly coordinator?: Coordinator; readonly requestSignal?: AbortSignal } = {}) {
+  const executor = options.executor ?? new TestExecutor((call) => Promise.resolve(rowsOf(call.rowLimit - 1)));
+  const { gate } = harness({ executor, ...(options.coordinator === undefined ? {} : { seams: { coordinator: options.coordinator } }) });
+  const signals: (AbortSignal | undefined)[] = [];
+  const services = {
+    templateRuns: { run: never },
+    entities: { read: never },
+    degrees: {
+      preview: async (request: { readonly signal?: AbortSignal }) => {
+        signals.push(request.signal);
+        await gate.run(gateRequest({ ...(request.signal === undefined ? {} : { signal: request.signal }) }));
+        return { total: { quality: 'exact', value: 1, scope: 'x' } };
+      },
+    },
+    expansions: { expand: never },
+    derivedNeighbors: { derive: never },
+    edges: { read: never },
+    searching: { search: never, more: never },
+    paths: { find: never },
+    savedRuns: { find: never, run: never },
+    fileQueries: { run: never },
+    mapping,
+  } as unknown as AskRunnerServices;
+  const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-call', ...(options.requestSignal === undefined ? {} : { signal: options.requestSignal }) })({ sourceId: SOURCE, mask: false });
+  return { executor, runner, signals };
+}
+
+const grant = (released: ReadOutcome[] = []): ReadAdmission => ({ status: 'granted', lease: { release: (outcome) => (released.push(outcome ?? 'other'), Promise.resolve()) } });
+const run = (runner: ReturnType<typeof rig>['runner'], options?: AskCallOptions): Promise<AskRun> => runner.run(PREVIEW, options);
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+describe('a call with a signal of its own', () => {
+  it('that is already aborted takes no slot, makes no read and throws RequestCancelled', async () => {
+    let acquired = 0;
+    const coordinator: Coordinator = { acquireRead: () => (acquired++, Promise.resolve(grant())) };
+    const { runner, executor } = rig({ coordinator });
+    const call = new AbortController();
+    call.abort();
+    await expect(run(runner, { signal: call.signal })).rejects.toBeInstanceOf(RequestCancelled);
+    expect(acquired).toBe(0);
+    expect(executor.calls).toHaveLength(0);
+  });
+
+  it('that aborts while the call waits for a slot leaves the queue holding nothing and throws RequestCancelled', async () => {
+    let waiting = 0;
+    let left = 0;
+    const coordinator: Coordinator = {
+      acquireRead: (request) =>
+        new Promise<ReadAdmission>((resolve) => {
+          waiting += 1;
+          request.signal?.addEventListener('abort', () => {
+            waiting -= 1;
+            left += 1;
+            resolve({ status: 'cancelled' });
+          });
+        }),
+    };
+    const { runner, executor } = rig({ coordinator });
+    const call = new AbortController();
+    const pending = run(runner, { signal: call.signal });
+    await tick();
+    expect(waiting).toBe(1);
+    call.abort();
+    await expect(pending).rejects.toBeInstanceOf(RequestCancelled);
+    expect(waiting).toBe(0);
+    expect(left).toBe(1);
+    expect(executor.calls).toHaveLength(0);
+  });
+
+  it('that aborts while the read runs stops the read through the signal the executor was given, throws RequestCancelled and returns no result', async () => {
+    const released: ReadOutcome[] = [];
+    const coordinator: Coordinator = { acquireRead: () => Promise.resolve(grant(released)) };
+    const executor = new TestExecutor(
+      (call) =>
+        new Promise((resolve) => {
+          call.signal?.addEventListener('abort', () => resolve({ status: 'cancelled' }));
+        }),
+    );
+    const { runner } = rig({ executor, coordinator });
+    const call = new AbortController();
+    const pending = run(runner, { signal: call.signal });
+    await tick();
+    call.abort();
+    await expect(pending).rejects.toBeInstanceOf(RequestCancelled);
+    expect(executor.calls).toHaveLength(1);
+    expect(executor.calls[0]?.signal?.aborted).toBe(true);
+    await tick();
+    expect(released).toEqual(['other']);
+  });
+
+  it('releases the lease once, after the source connection is back, and the next read is answered', async () => {
+    const released: ReadOutcome[] = [];
+    const coordinator: Coordinator = { acquireRead: () => Promise.resolve(grant(released)) };
+    let closeSession: () => void = () => undefined;
+    let first = true;
+    const executor = new TestExecutor((call) => {
+      if (!first) return Promise.resolve(rowsOf(call.rowLimit - 1));
+      first = false;
+      call.onClosed?.(new Promise<void>((resolve) => (closeSession = resolve)));
+      return new Promise((resolve) => call.signal?.addEventListener('abort', () => resolve({ status: 'cancelled' })));
+    });
+    const { runner } = rig({ executor, coordinator });
+    const call = new AbortController();
+    const pending = run(runner, { signal: call.signal });
+    await tick();
+    call.abort();
+    await expect(pending).rejects.toBeInstanceOf(RequestCancelled);
+    await tick();
+    expect(released).toEqual([]);
+    closeSession();
+    await tick();
+    expect(released).toEqual(['other']);
+    expect(await run(runner)).toMatchObject({ status: 'ok' });
+  });
+
+  it('stops only its own call: a second call of the runner is answered, and the request\'s own signal stops both', async () => {
+    const executor = new TestExecutor((call) => new Promise((resolve) => call.signal?.addEventListener('abort', () => resolve({ status: 'cancelled' }))));
+    const request = new AbortController();
+    const { runner } = rig({ executor, requestSignal: request.signal });
+    const firstCall = new AbortController();
+    const first = run(runner, { signal: firstCall.signal });
+    const second = run(runner, { signal: new AbortController().signal });
+    await tick();
+    firstCall.abort();
+    await expect(first).rejects.toBeInstanceOf(RequestCancelled);
+    await tick();
+    expect(executor.calls[1]?.signal?.aborted).toBe(false);
+    request.abort();
+    await expect(second).rejects.toBeInstanceOf(RequestCancelled);
+  });
+});
+
+describe('a call with no option', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('is given the request\'s own signal as it is, builds no timer and no listener', async () => {
+    const request = new AbortController();
+    const { runner, signals } = rig({ requestSignal: request.signal });
+    expect(await run(runner)).toMatchObject({ status: 'ok' });
+    expect(await run(runner, {})).toMatchObject({ status: 'ok' });
+    expect(signals).toEqual([request.signal, request.signal]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(getEventListeners(request.signal, 'abort')).toHaveLength(0);
+  });
+});
+
+describe('listeners and timers of finished calls', () => {
+  it('leave nothing on the request\'s signal or on any call\'s signal after N calls', async () => {
+    const request = new AbortController();
+    const { runner } = rig({ requestSignal: request.signal });
+    const calls: AbortController[] = [];
+    for (let index = 0; index < 50; index += 1) {
+      const call = new AbortController();
+      calls.push(call);
+      expect(await run(runner, { signal: call.signal, deadlineMs: 60_000 })).toMatchObject({ status: 'ok' });
+    }
+    expect(getEventListeners(request.signal, 'abort')).toHaveLength(0);
+    for (const call of calls) expect(getEventListeners(call.signal, 'abort')).toHaveLength(0);
+  });
+
+  it('leave no timer after a call that ended before its deadline, or one that was stopped', async () => {
+    vi.useFakeTimers();
+    try {
+      const { runner } = rig();
+      expect(await run(runner, { deadlineMs: 60_000 })).toMatchObject({ status: 'ok' });
+      expect(vi.getTimerCount()).toBe(0);
+      const call = new AbortController();
+      call.abort();
+      await expect(run(runner, { signal: call.signal, deadlineMs: 60_000 })).rejects.toBeInstanceOf(RequestCancelled);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('a call with a deadline', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('is stopped when the deadline passes while the read runs: RequestCancelled, no result, and the breaker is told `other`', async () => {
+    const released: ReadOutcome[] = [];
+    const coordinator: Coordinator = { acquireRead: () => Promise.resolve(grant(released)) };
+    const executor = new TestExecutor((call) => new Promise((resolve) => call.signal?.addEventListener('abort', () => resolve({ status: 'cancelled' }))));
+    const { runner } = rig({ executor, coordinator });
+    const pending = run(runner, { deadlineMs: 500 });
+    const settled = pending.then(() => 'answered', (error: unknown) => (error instanceof RequestCancelled ? 'cancelled' : 'other'));
+    await vi.advanceTimersByTimeAsync(499);
+    expect(executor.calls[0]?.signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(await settled).toBe('cancelled');
+    expect(released).toEqual(['other']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('never extends the gate\'s own bound: a deadline of 2^31-1 leaves the source\'s timeout to decide, as before', async () => {
+    const executor = new TestExecutor(() => Promise.resolve({ status: 'timeout' as const }));
+    const { runner } = rig({ executor });
+    expect(await run(runner, { deadlineMs: 2 ** 31 - 1 })).toMatchObject({ status: 'refused', refusal: { code: 'QUERY_TIMEOUT' } });
+  });
+
+  it.each([[0], [-1], [1.5], [Number.NaN], [2 ** 31], [Number.POSITIVE_INFINITY], [Number.MAX_SAFE_INTEGER + 1], ['5'], [null]])('refuses a deadline of %s as invalid, with no slot taken and no read made', async (deadlineMs) => {
+    let acquired = 0;
+    const coordinator: Coordinator = { acquireRead: () => (acquired++, Promise.resolve(grant())) };
+    const { runner, executor } = rig({ coordinator });
+    const answer = await run(runner, { deadlineMs } as unknown as AskCallOptions);
+    expect(answer).toEqual({ status: 'refused', refusal: { code: 'ASK_INTENT_INVALID' } });
+    expect(acquired).toBe(0);
+    expect(executor.calls).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('options that are not the call\'s', () => {
+  it.each([
+    ['a field other than the three', { query: 'MATCH (n) RETURN n' }],
+    ['an actor', { actor: 'someone' }],
+    ['a source', { sourceId: 'other' }],
+    ['a signal that is not a signal', { signal: { aborted: false } }],
+  ])('refuses %s as invalid before any read', async (_name, options) => {
+    let acquired = 0;
+    const coordinator: Coordinator = { acquireRead: () => (acquired++, Promise.resolve(grant())) };
+    const { runner, executor } = rig({ coordinator });
+    expect(await run(runner, options as unknown as AskCallOptions)).toEqual({ status: 'refused', refusal: { code: 'ASK_INTENT_INVALID' } });
+    expect(acquired).toBe(0);
+    expect(executor.calls).toHaveLength(0);
+  });
+
+  it('takes `continue` on a run, and refuses it on a resume or a narrowed search, which have no such option', async () => {
+    const { runner } = rig();
+    expect(await runner.run(PREVIEW, { continue: true })).toMatchObject({ status: 'ok' });
+    const { resume, searchNarrowed } = runner;
+    expect(await resume?.({} as never, { continue: true } as AskCallOptions)).toEqual({ status: 'refused', refusal: { code: 'ASK_INTENT_INVALID' } });
+    expect(await searchNarrowed?.({} as never, { deadlineMs: 0 })).toEqual({ status: 'refused', refusal: { code: 'ASK_INTENT_INVALID' } });
+  });
+});
+
+describe('a result that arrives after the call was stopped', () => {
+  it('is dropped: the call throws RequestCancelled and nothing of the read reaches the caller', async () => {
+    const call = new AbortController();
+    const executor = new TestExecutor(
+      (given) =>
+        new Promise((resolve) => {
+          // a source that answers although the read was aborted, in the tick after it
+          call.signal.addEventListener('abort', () => setImmediate(() => resolve(rowsOf(given.rowLimit - 1))));
+        }),
+    );
+    const { runner } = rig({ executor });
+    const pending = run(runner, { signal: call.signal });
+    await tick();
+    call.abort();
+    await expect(pending).rejects.toBeInstanceOf(RequestCancelled);
+  });
+});

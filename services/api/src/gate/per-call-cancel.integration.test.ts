@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { Neo4jContainer, type StartedNeo4jContainer } from '@testcontainers/neo4j';
 import { startWithRetry } from '@neburyx/test-containers';
-import type { AskFolder, AskIntent, AskRun } from '@neburyx/contracts';
+import type { AskFolder, AskIntent, AskRun, AskRunOptions } from '@neburyx/contracts';
 import neo4j, { type Driver } from 'neo4j-driver';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFileQueryRunner } from '../ask/file-query-run.js';
@@ -24,8 +24,6 @@ const TIMEOUT_MS = 5000;
 const ITEMS = 3000;
 /** Aborted reads of the stop-time measurement. */
 const ATTEMPTS = 20;
-/** Long enough after the abort for a read that the abort had stopped to be gone, short of the source's timeout. */
-const AFTER_ABORT_MS = 1500;
 const POLL_MS = LIST_INTERVAL_MS;
 
 const sha = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -82,7 +80,7 @@ function runnerFor(traceId: string, signal?: AbortSignal) {
   return createAskRunnerFactory(services)({ principal: LOCAL_PRINCIPAL, traceId, ...(signal === undefined ? {} : { signal }) })({ sourceId: 'graph', mask: false });
 }
 
-const slowRun = (traceId: string, signal?: AbortSignal): Promise<AskRun> => runnerFor(traceId, signal).run({ fileQuery: { intent: SLOW.name, values: { total: '-1' } } });
+const slowRun = (traceId: string, signal?: AbortSignal, options?: AskRunOptions): Promise<AskRun> => runnerFor(traceId, signal).run({ fileQuery: { intent: SLOW.name, values: { total: '-1' } } }, options);
 
 beforeAll(async () => {
   container = await startWithRetry((labels) => new Neo4jContainer(IMAGE).withPassword(PASSWORD).withStartupTimeout(STARTUP_LIMIT_MS).withLabels(labels).start());
@@ -109,51 +107,51 @@ afterAll(async () => {
   await container?.stop();
 });
 
-/** What a caller does with a read it will not wait for: it is released at its own abort, and the runner is left running (the shape of the adapter's `raceAbort`). */
-async function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  let onAbort: () => void = () => undefined;
-  const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => reject(signal.reason);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([work, aborted]);
-  } finally {
-    signal.removeEventListener('abort', onAbort);
-    work.catch(() => undefined);
+/** Looks at the source's list until the read's transaction is gone, and returns the time from `since`, or undefined when it is still listed at the end of the source's own timeout. */
+async function goneAfter(traceId: string, since: number): Promise<number | undefined> {
+  while (performance.now() - since < TIMEOUT_MS) {
+    if (!(await listed(traceId))) return performance.now() - since;
+    await wait(POLL_MS);
   }
+  return undefined;
 }
 
-/** The recorded reproduction: replaced by the target-behaviour tests of the stories that follow, not kept. */
-describe('the finding on the head as it is: a caller that stops waiting leaves the read running on the source', () => {
-  it('releases the caller at its abort, and the source still lists the read after it, until the source\'s own timeout ends it', async () => {
-    const traceId = `trace-race-${++sequence}`;
-    const caller = new AbortController();
-    const reading = slowRun(traceId);
-    const released = raceAbort(reading, caller.signal).then(() => 'answered', () => 'released');
+describe('a call of the runner with its own signal or deadline, on a read the source would run until its timeout', () => {
+  it('ends the read on the source within the grace of the call\'s abort, throws RequestCancelled and returns nothing', async () => {
+    const traceId = `trace-call-signal-${++sequence}`;
+    const call = new AbortController();
+    const reading = slowRun(traceId, undefined, { signal: call.signal });
+    const outcome = reading.then(() => 'answered', (error: unknown) => (error instanceof RequestCancelled ? 'cancelled' : 'failed'));
     expect(await untilListed(traceId, 10_000)).toBe(true);
     const abortedAt = performance.now();
-    caller.abort();
-    expect(await released).toBe('released');
-    await wait(AFTER_ABORT_MS);
-    expect(await listed(traceId)).toBe(true);
-    const run = await reading;
-    // only the gate's own bound ended it, and what it ended with was not returned to the caller
-    expect(run).toMatchObject({ status: 'refused', refusal: { code: 'QUERY_TIMEOUT' } });
-    expect(performance.now() - abortedAt).toBeGreaterThanOrEqual(AFTER_ABORT_MS);
-    expect(await listed(traceId)).toBe(false);
+    call.abort();
+    const gone = await goneAfter(traceId, abortedAt);
+    expect(gone).toBeDefined();
+    expect(gone ?? Number.POSITIVE_INFINITY).toBeLessThan(CANCEL_GRACE_MS);
+    expect(await outcome).toBe('cancelled');
   });
 
-  it('does the same for a caller whose own timer passes a deadline: it is released at the deadline and the source goes on reading', async () => {
-    const traceId = `trace-deadline-${++sequence}`;
-    const reading = slowRun(traceId);
+  it('ends the read on the source within the grace of its deadline, throws RequestCancelled and returns nothing', async () => {
+    const traceId = `trace-call-deadline-${++sequence}`;
+    const startedAt = performance.now();
+    const reading = slowRun(traceId, undefined, { deadlineMs: 1500 });
+    const outcome = reading.then(() => 'answered', (error: unknown) => (error instanceof RequestCancelled ? 'cancelled' : 'failed'));
     expect(await untilListed(traceId, 10_000)).toBe(true);
-    const timer = new AbortController();
-    setTimeout(() => timer.abort(new Error('deadline')), 200);
-    expect(await raceAbort(reading, timer.signal).then(() => 'answered', () => 'released')).toBe('released');
-    await wait(AFTER_ABORT_MS);
-    expect(await listed(traceId)).toBe(true);
-    expect(await reading).toMatchObject({ status: 'refused', refusal: { code: 'QUERY_TIMEOUT' } });
+    const gone = await goneAfter(traceId, startedAt + 1500);
+    expect(gone).toBeDefined();
+    expect(gone ?? Number.POSITIVE_INFINITY).toBeLessThan(CANCEL_GRACE_MS + 1000);
+    expect(await outcome).toBe('cancelled');
+  });
+
+  it('serves the next read after the stops', async () => {
+    const traceId = `trace-after-${++sequence}`;
+    const call = new AbortController();
+    const reading = slowRun(traceId, undefined, { signal: call.signal }).catch(() => undefined);
+    expect(await untilListed(traceId, 10_000)).toBe(true);
+    call.abort();
+    await reading;
+    await wait(CANCEL_GRACE_MS);
+    expect(await slowRun(`trace-quick-${++sequence}`, undefined, { deadlineMs: 300 }).catch((error: unknown) => error)).toBeInstanceOf(RequestCancelled);
   });
 });
 

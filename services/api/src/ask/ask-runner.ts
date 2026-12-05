@@ -1,8 +1,8 @@
 import { searchExactTemplate } from '../gate/templates/search-exact.js';
-import { askNarrowedSearchInputSchema, askResumeInputSchema, ASK_TEMPLATE_PARAMS, FILE_QUERY_RESULT_ID, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskNarrowedScope, type AskNarrowedSearchRun, type AskSearchableRun, type AskResumeInput, type AskResumeResult, type AskSearchNarrow, type AskResumeRun, type AskRun, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
+import { askNarrowedSearchInputSchema, askResumeInputSchema, ASK_TEMPLATE_PARAMS, FILE_QUERY_RESULT_ID, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskCallOptions, type AskNarrowedScope, type AskNarrowedSearchRun, type AskSearchableRun, type AskResumeInput, type AskResumeResult, type AskSearchNarrow, type AskResumeRun, type AskRun, type AskRunOptions, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
 import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
-import { AppError, detailsOf, errorResponse } from '../errors.js';
+import { AppError, detailsOf, errorResponse, RequestCancelled } from '../errors.js';
 import type { DegreePreviewService } from '../graph/degree-preview-service.js';
 import type { DerivedNeighborsService } from '../graph/derived-neighbors-service.js';
 import type { ExpandService } from '../graph/expand-service.js';
@@ -44,6 +44,60 @@ export interface AskRunContext {
 
 const invalidRun: ExtensionRefusalFields = { code: 'ASK_INTENT_INVALID' };
 
+/** The largest delay a timer takes, and so the largest deadline a call may carry. */
+const MAX_DEADLINE_MS = 2 ** 31 - 1;
+
+/** What one call stops on: the signal the services get, whether it has fired, and the release of its timer and of the listeners it put on the signals it joined. */
+interface Call {
+  readonly signal: AbortSignal | undefined;
+  readonly stopped: () => boolean;
+  readonly close: () => void;
+}
+
+const uncalled = (context: AskRunContext): Call => ({ signal: context.signal, stopped: () => false, close: () => undefined });
+
+/**
+ * The signal one call's read stops on: the request's own signal, the call's `signal`, and a timer of the call's `deadlineMs`, whichever fires first. A call with neither gets the request's signal as it is, with no timer and no
+ * listener. Only `signal`, `deadlineMs` and the members the call is allowed (`continue` for a run) may be present, so nothing else of the options reaches a service. `undefined` when an option is not what it should be (an
+ * unknown member, a `signal` that is not an `AbortSignal`, a deadline that is not a positive safe integer of at most 2^31-1), before anything is taken or read.
+ */
+function callOf(context: AskRunContext, options: object | undefined, allowed: readonly string[]): Call | undefined {
+  if (options === undefined) return uncalled(context);
+  if (typeof options !== 'object' || options === null || Object.keys(options).some((key) => key !== 'signal' && key !== 'deadlineMs' && !allowed.includes(key))) return undefined;
+  const signal: unknown = Object.getOwnPropertyDescriptor(options, 'signal')?.value;
+  const deadlineMs: unknown = Object.getOwnPropertyDescriptor(options, 'deadlineMs')?.value;
+  if (signal !== undefined && !(signal instanceof AbortSignal)) return undefined;
+  if (deadlineMs !== undefined && (typeof deadlineMs !== 'number' || !Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > MAX_DEADLINE_MS)) return undefined;
+  if (signal === undefined && deadlineMs === undefined) return uncalled(context);
+  const combined = new AbortController();
+  const joined: { readonly source: AbortSignal; readonly onAbort: () => void }[] = [];
+  for (const source of [context.signal, signal]) {
+    if (source === undefined) continue;
+    if (source.aborted) {
+      combined.abort(source.reason);
+      continue;
+    }
+    const onAbort = (): void => combined.abort(source.reason);
+    source.addEventListener('abort', onAbort, { once: true });
+    joined.push({ source, onAbort });
+  }
+  const timer = deadlineMs === undefined ? undefined : setTimeout(() => combined.abort(new Error('deadline')), deadlineMs);
+  return {
+    signal: combined.signal,
+    stopped: () => combined.signal.aborted,
+    close: () => {
+      if (timer !== undefined) clearTimeout(timer);
+      for (const { source, onAbort } of joined) source.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+/** What a call came to, unless its signal or deadline fired first: a result that arrives after that is dropped, so nothing of a read the caller was told was stopped reaches it. */
+function settled<T>(call: Call, answer: T): T {
+  if (call.stopped()) throw new RequestCancelled();
+  return answer;
+}
+
 /**
  * The refusal an error of a service is, with the code and the details the manual route answers it with: only the errors of the gate and of the access check are, and `INVALID_REQUEST` (the service
  * refused the parameters of the run) is invalid parameters. Any other error is not a refusal and is not given back.
@@ -70,15 +124,19 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
   const more = services.searching?.more;
   const { access } = services;
   return (context) => (scope) => ({
-    async run(asked, options): Promise<AskRun> {
-      const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(context.signal === undefined ? {} : { signal: context.signal }) };
+    async run(asked, options?: AskRunOptions): Promise<AskRun> {
+      const call = callOf(context, options, ['continue']);
+      if (call === undefined) return { status: 'refused', refusal: invalidRun };
+      const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(call.signal === undefined ? {} : { signal: call.signal }) };
       try {
         const result = await runOf(services, base, asked, options?.continue === true);
-        return result === undefined ? { status: 'refused', refusal: invalidRun } : { status: 'ok', result };
+        return settled<AskRun>(call, result === undefined ? { status: 'refused', refusal: invalidRun } : { status: 'ok', result });
       } catch (error) {
         const refusal = refusalOfError(error);
         if (refusal === undefined) throw error;
-        return { status: 'refused', refusal };
+        return settled<AskRun>(call, { status: 'refused', refusal });
+      } finally {
+        call.close();
       }
     },
     ...(access === undefined ? {} : { searchableProperties: async (): Promise<AskSearchableRun> => {
@@ -93,9 +151,14 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
         return { status: 'refused', refusal };
       }
     } }),
-    async searchNarrowed(asked): Promise<AskNarrowedSearchRun> {
+    async searchNarrowed(asked, options?: AskCallOptions): Promise<AskNarrowedSearchRun> {
+      const call = callOf(context, options, []);
+      if (call === undefined) return { status: 'refused', refusal: invalidRun };
       const parsed = askNarrowedSearchInputSchema.safeParse(asked);
-      if (!parsed.success) return { status: 'refused', refusal: invalidRun };
+      if (!parsed.success) {
+        call.close();
+        return { status: 'refused', refusal: invalidRun };
+      }
       const { params, narrow } = parsed.data;
       try {
         const result = await services.searching.search({
@@ -108,26 +171,35 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
           matchModes: [narrow.group],
           narrowed: true,
           ...(narrow.property === undefined ? {} : { property: narrow.property }),
-          ...(context.signal === undefined ? {} : { signal: context.signal }),
+          ...(call.signal === undefined ? {} : { signal: call.signal }),
         });
-        return { status: 'ok', result: { narrowed: narrowedScopeOf(services.mapping, scope, params.entityTypes, narrow), result } };
+        return settled<AskNarrowedSearchRun>(call, { status: 'ok', result: { narrowed: narrowedScopeOf(services.mapping, scope, params.entityTypes, narrow), result } });
       } catch (error) {
         const refusal = refusalOfError(error);
         if (refusal === undefined) throw error;
-        return { status: 'refused', refusal };
+        return settled<AskNarrowedSearchRun>(call, { status: 'refused', refusal });
+      } finally {
+        call.close();
       }
     },
     // a set of services without the next page of a search group has no resume at all, so the runner never offers one it cannot answer
-    ...(more === undefined ? {} : { resume: async (asked: AskResumeInput): Promise<AskResumeRun> => {
-      const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(context.signal === undefined ? {} : { signal: context.signal }) };
+    ...(more === undefined ? {} : { resume: async (asked: AskResumeInput, options?: AskCallOptions): Promise<AskResumeRun> => {
+      const call = callOf(context, options, []);
+      if (call === undefined) return { status: 'refused', refusal: invalidRun };
+      const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(call.signal === undefined ? {} : { signal: call.signal }) };
       const parsed = askResumeInputSchema.safeParse(asked);
-      if (!parsed.success) return { status: 'refused', refusal: invalidRun };
+      if (!parsed.success) {
+        call.close();
+        return { status: 'refused', refusal: invalidRun };
+      }
       try {
-        return { status: 'ok', result: await resumeOf(services, more, base, parsed.data) };
+        return settled<AskResumeRun>(call, { status: 'ok', result: await resumeOf(services, more, base, parsed.data) });
       } catch (error) {
         const refusal = refusalOfError(error);
         if (refusal === undefined) throw error;
-        return { status: 'refused', refusal };
+        return settled<AskResumeRun>(call, { status: 'refused', refusal });
+      } finally {
+        call.close();
       }
     } }),
   });
