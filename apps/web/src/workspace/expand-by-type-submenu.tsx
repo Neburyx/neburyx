@@ -7,7 +7,7 @@ import { elementKey, nodeRefOfKey } from '../state/keys.js';
 import { useClientState, useLoadedGraph, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { degreeCountText } from './degree-text.js';
-import { COUNTS_ARE_OF_RELATIONSHIP_ENDS, CLEAR, DUPLICATE_IDS, EXPAND_HEADING, INVERT_SELECTION, LOADING_NEIGHBORS, NO_LONGER_IN_SOURCE, NO_RELATIONSHIPS, NO_RELATIONSHIPS_FOUND, NO_STABLE_ID, RETRY, SELECT_ALL, SEPARATE_READS, START_OVER, PAGED_NOTE, expandLabel, loadMoreLabel, pageNote } from './expand-copy.js';
+import { COUNTS_ARE_OF_RELATIONSHIP_ENDS, CLEAR, DUPLICATE_IDS, EXPAND_HEADING, INVERT_SELECTION, LOADING_NEIGHBORS, NO_LONGER_IN_SOURCE, NO_RELATIONSHIPS, NO_RELATIONSHIPS_FOUND, NO_STABLE_ID, RETRY, SELECT_ALL, SEPARATE_READS, START_OVER, PAGED_NOTE, WITHHELD_LINE, WITHHELD_TITLE, expandLabel, loadMoreLabel, pageNote } from './expand-copy.js';
 import { loadedCountText, loadedOf } from './node-counts.js';
 import { neighborTypesOf, relTypesToSend, startUntickedTypes, useExpandStore } from './expand-context.js';
 import { FILTERS_LEAVE_NOTHING } from './expand-copy.js';
@@ -58,6 +58,10 @@ function TypeRow({ name, count, paged, checked, onToggle, progress, loaded, page
             <button type="button" className="neighbor-types-link" disabled={busy} onClick={onStartOver}>
               {START_OVER}
             </button>
+          ) : progress.withheld === true ? (
+            <span className="neighbor-types-note neighbor-types-withheld">
+              <strong>{WITHHELD_TITLE}</strong> {WITHHELD_LINE}
+            </span>
           ) : progress.hasMore ? (
             <button type="button" className="neighbor-types-link" disabled={busy} onClick={onMore}>
               {loadMoreLabel(pageSize)}

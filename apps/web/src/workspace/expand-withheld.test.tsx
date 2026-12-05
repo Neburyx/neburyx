@@ -1,0 +1,60 @@
+import { cleanup, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { answerExpand, answerPreview, inPanel, panelRig, response } from './supernode-kit.js';
+
+afterEach(() => cleanup());
+
+const withheld = () => response({ pages: [{ neighborType: 'kind-b', returned: 1, hasMore: true, nextPageWithheld: true, matchingTotal: { quality: 'unknown', scope: 'x' } }] });
+
+async function loaded() {
+  const rig = panelRig();
+  await rig.open();
+  await answerPreview(rig.previews[0]);
+  await userEvent.setup().click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
+  await answerExpand(rig.expansions[0], withheld());
+  return rig;
+}
+
+describe('the expansion form for a type whose next page was withheld', () => {
+  it('says "Next page withheld" with its sentence and the narrowing hint, since the form offers narrowing', async () => {
+    await loaded();
+    const note = inPanel().getByText('Next page withheld').closest('div');
+    expect(note?.textContent).toContain('The next page would go over the size limit of this read, so it was not returned. Nothing from it is shown.');
+    expect(note?.textContent).toContain('Narrow the expansion by relationship type or by entity type to read fewer at a time.');
+  });
+
+  it('asks nothing for the withheld type when the same load is asked again, and still asks the others', async () => {
+    const { expansions } = await loaded();
+    await userEvent.setup().click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
+    expect(expansions).toHaveLength(2);
+    expect(expansions[1]?.body.neighborTypes).not.toContain('kind-b');
+    expect(expansions[1]?.body.cursors).toBeUndefined();
+  });
+
+  it('sends nothing at all when the withheld type is the only one ticked', async () => {
+    const { expansions } = await loaded();
+    const user = userEvent.setup();
+    for (const name of ['type-c', 'type-d']) await user.click(inPanel().getByRole('checkbox', { name: new RegExp(name) }));
+    await user.click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
+    expect(expansions).toHaveLength(1);
+  });
+
+  it('starts a new first read, with no cursor, once the relationship type is narrowed', async () => {
+    const { expansions } = await loaded();
+    const user = userEvent.setup();
+    await user.selectOptions(inPanel().getByRole('combobox', { name: 'Relationship type' }), 'link-a');
+    await user.click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
+    expect(expansions).toHaveLength(2);
+    expect(expansions[1]?.body.cursors).toBeUndefined();
+  });
+
+  it('shows no notice for a page that is not withheld', async () => {
+    const rig = panelRig();
+    await rig.open();
+    await answerPreview(rig.previews[0]);
+    await userEvent.setup().click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
+    await answerExpand(rig.expansions[0], response());
+    expect(screen.queryByText('Next page withheld')).toBeNull();
+  });
+});

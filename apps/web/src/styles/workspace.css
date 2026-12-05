@@ -2691,3 +2691,17 @@ button.primary.status-banner-danger:not(:disabled) {
   background: var(--color-danger-surface);
   color: var(--color-danger);
 }
+
+.supernode-withheld {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-8);
+  border-radius: var(--radius-badge);
+  background: var(--color-caution-surface);
+  color: var(--color-caution-text);
+}
+
+.neighbor-types-withheld {
+  color: var(--color-caution-text);
+}

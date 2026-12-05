@@ -18,6 +18,9 @@ export const pageNote = (pageSize: number | undefined): string => `Counts show t
 export const expandLabel = (count: number, pageSize: number | undefined): string => `Expand ${count} ${count === 1 ? 'type' : 'types'}${pageSize === undefined ? '' : ` (up to ${pageSize} each)`}`;
 export const loadMoreLabel = (pageSize: number | undefined): string => `Load ${pageSize === undefined ? 'more' : `${pageSize} more`}`;
 export const PAGED_NOTE = 'More can be loaded page by page.';
+export const WITHHELD_TITLE = 'Next page withheld';
+export const WITHHELD_LINE = 'The next page would go over the size limit of this read, so it was not returned. Nothing from it is shown.';
+export const WITHHELD_HINT = 'Narrow the expansion by relationship type or by entity type to read fewer at a time.';
 /** What the notes line says when the filters narrowed an expansion: how many of the node's neighbor types were asked, and of its relationship types when those were narrowed. */
 export const narrowedExpansionText = (asked: number, neighborTotal: number, relationships: { readonly asked: number; readonly total: number } | undefined): string =>
   `Expanded with filters: ${asked} of ${neighborTotal} neighbor types${relationships === undefined ? '' : `, ${relationships.asked} of ${relationships.total} relationship types`}.`;

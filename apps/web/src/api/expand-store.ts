@@ -32,6 +32,8 @@ export interface TypeProgress {
   readonly cursor: string | undefined;
   /** The server refused the cursor (it expired, or the policy changed): the type continues only from its first page. */
   readonly restartNeeded: boolean;
+  /** The next page would go over the size limit of the read, so the source gave no cursor and none exists: the type continues only by narrowing, with a new first read. */
+  readonly withheld?: true | undefined;
   /** How many relationships match the filters of the chain, as the first page of the chain counted them; none when the chain has no filter. It is kept for the later pages, which do not count again. */
   readonly matching?: Count | undefined;
   /** How many relationships the pages of the chain now running brought, whether or not they were already on the canvas. */
@@ -333,6 +335,8 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
 
   async function run(ref: ElementRef, given: ExpansionAction): Promise<ExpandOutcome> {
     const nodeKey = elementKey(ref);
+    // a withheld page has no cursor to send: nothing is requested, not even a first read that would bring page 1 again
+    if (given.kind === 'more' && read(nodeKey).types.get(given.type)?.withheld === true) return 'held';
     const epoch = epochOf();
     // an ask that names no window takes the node's own choice, and the chain it begins keeps it: every entry sends the window the person sees
     let action: ExpansionAction = given.kind === 'first' || given.kind === 'pages' ? { ...given, refinement: { filters: given.refinement?.filters ?? [], rank: given.refinement?.rank, window: given.refinement?.window ?? choices.getState().get(nodeKey) ?? startingWindow() } } : given;
@@ -471,7 +475,7 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
       const refined = (refinement?.filters.length ?? 0) > 0 || (result.value.window !== undefined && page.window !== undefined && page.window.applied !== 'none');
       const counted = refined ? (firstTypesOf(action).includes(page.neighborType) ? page.matchingTotal : before.types.get(page.neighborType)?.matching) : undefined;
       const first = firstTypesOf(action).includes(page.neighborType);
-      progress.set(page.neighborType, { loaded: chain?.all.size ?? 0, hasMore: page.hasMore, cursor: page.nextCursor, restartNeeded: false, matching: counted, inChain: chain?.chain.size ?? 0, window: first ? page.window : before.types.get(page.neighborType)?.window, range: first ? result.value.window : before.types.get(page.neighborType)?.range });
+      progress.set(page.neighborType, { loaded: chain?.all.size ?? 0, hasMore: page.hasMore, cursor: page.nextCursor, restartNeeded: false, ...(page.nextPageWithheld === true ? { withheld: true as const } : {}), matching: counted, inChain: chain?.chain.size ?? 0, window: first ? page.window : before.types.get(page.neighborType)?.window, range: first ? result.value.window : before.types.get(page.neighborType)?.range });
     }
     write(nodeKey, { epoch, status: 'idle', failure: undefined, types: progress, pageSize: result.value.pageSize, chosenPageSize: before.chosenPageSize, duplicates: before.duplicates || duplicates.length > 0, warnings: result.value.warnings, failedAction: undefined });
     return 'sent';

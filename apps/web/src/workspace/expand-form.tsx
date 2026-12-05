@@ -43,6 +43,9 @@ import {
   loadPerTypeLabel,
   pageSizeRange,
   summaryText,
+  WITHHELD_HINT,
+  WITHHELD_LINE,
+  WITHHELD_TITLE,
 } from './expand-copy.js';
 import { neighborTypesOf, startUntickedTypes, useExpandStore } from './expand-context.js';
 import { allNeighborTypes, neighborCount, relationshipCounts, relationshipOptions, sameTypes, type DirectionCount } from './supernode-options.js';
@@ -191,11 +194,15 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
   const load = (): void => {
     if (sourceChanged || !sizeValid || ticked.length === 0 || busy || read.problems.size > 0) return;
     expansions.setPageSize(node, size);
-    const more = ticked.filter((type) => {
+    // a type whose next page was withheld asks for nothing while its chain is unchanged: it has no cursor, and a first read would only bring page 1 again
+    const stalled = (type: string): boolean => expansion.types.get(type)?.withheld === true && sameTypes(expansions.relTypesOf(node, type), asked) && refinementKey(expansions.refinementOf(node, type)) === refinementKey(refinement);
+    const live = ticked.filter((type) => !stalled(type));
+    if (live.length === 0) return;
+    const more = live.filter((type) => {
       const progress = expansion.types.get(type);
       return progress !== undefined && progress.hasMore && !progress.restartNeeded && progress.cursor !== undefined && sameTypes(expansions.relTypesOf(node, type), asked) && refinementKey(expansions.refinementOf(node, type)) === refinementKey(refinement);
     });
-    void expansions.load(node, { first: ticked.filter((type) => !more.includes(type)), more, relTypes: asked, refinement });
+    void expansions.load(node, { first: live.filter((type) => !more.includes(type)), more, relTypes: asked, refinement });
   };
 
   return (
@@ -260,6 +267,11 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
             })}
           </ul>
         )}
+        {listed.filter((type) => expansion.types.get(type)?.withheld === true).map((type) => (
+          <div key={type} className="neighbor-types-note supernode-withheld" role="status">
+            <strong>{WITHHELD_TITLE}</strong> <span>{displayNameOf(liveProfile, type)}: {WITHHELD_LINE}</span> <span>{WITHHELD_HINT}</span>
+          </div>
+        ))}
         {listed.length === 0 ? null : (
           <div className="supernode-links">
             <button type="button" className="neighbor-types-link" disabled={sourceChanged} aria-describedby={offBecause} onClick={() => setUnticked(new Set([...[...cleared].filter((type) => !listed.includes(type)), ...ticked]))}>
