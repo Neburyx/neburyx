@@ -1,6 +1,6 @@
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { stringify } from 'yaml';
@@ -49,11 +49,11 @@ afterAll(async () => {
 const environment = (database: TestDatabase) => ({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole });
 const previewOn = (database: TestDatabase) => ({ ...environment(database), NEBURYX_CONFIG: PREVIEW_FILE, NEBURYX_PROFILE: 'enterprise' });
 
-/** The shipped community migrations without the one that adopts the audit table, as a database made by the build before it had them. */
+/** The shipped community migrations before the one that adopts the audit table, as a database made by the build before it had them: a later migration is left out too, so the order of the applied ones holds. */
 function communityBeforeAuditStore(): string {
   const folder = mkdtempSync(join(tmpdir(), 'audit-core-'));
   folders.push(folder);
-  cpSync(SHIPPED, folder, { recursive: true, filter: (source) => !source.includes(CORE_AUDIT_MIGRATION) });
+  cpSync(SHIPPED, folder, { recursive: true, filter: (source) => !/^\d{4}-/u.test(basename(source)) || basename(source) < CORE_AUDIT_MIGRATION });
   return folder;
 }
 
