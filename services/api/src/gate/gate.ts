@@ -15,7 +15,7 @@ import { boundItems, positionFitsBound } from './bound.js';
 import { SYSTEM_PRINCIPAL } from './system-principal.js';
 import { FILE_QUERY_ID, fileQueryAuditDetail, type FileQueryAuditDetail } from './file-query.js';
 import type { FileQueryRequest, Gate, GateContext, IndexReader, GatePage, GateRequest, GateStage, Params, SystemRunner, Template } from './types.js';
-import { findTemplate, HELD_FIELD, validateRequest, type Validated } from './validate.js';
+import { findTemplate, HELD_FIELD, namedStableIds, validateRequest, type Validated } from './validate.js';
 
 interface Progress {
   stage: GateStage;
@@ -90,7 +90,7 @@ async function finishPage(deps: GateDeps, progress: Progress, request: GateReque
   // a system template returns names, counts and flags and never a value (catalog test), so it is not bounded
   const bound = template.scope === 'system' ? undefined : context.budgets.maxValueBytes;
   const items = await inStage(deps, progress, 'normalize', () =>
-    template.normalize(result.rows, result.plan, { sourceId: context.sourceId, hasMore: result.hasMore, model: context.model, limit: request.limit, countCap: context.budgets.countCap, params, references: deps.references, ...(bound === undefined ? {} : { maxValueBytes: bound }) }),
+    template.normalize(result.rows, result.plan, { sourceId: context.sourceId, hasMore: result.hasMore, model: context.model, limit: request.limit, countCap: context.budgets.countCap, params, references: deps.references, suppliedIds: new Set(namedStableIds(template, params, context)), ...(bound === undefined ? {} : { maxValueBytes: bound }) }),
   );
   return inStage(deps, progress, 'redact', () => {
     const styled = styledItems(deps.redact(items, context), context);

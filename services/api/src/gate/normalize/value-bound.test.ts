@@ -45,6 +45,11 @@ describe('a record whose stable ID is over the identifier cap', () => {
     expect(normalizeNode(bounded(), person(AT_CAP), 'person')).toHaveProperty('node');
   });
 
+  it('keeps its reference when the request itself named that ID (an echo of the caller), and loses it when only the source returned it', () => {
+    expect(normalizeNode(bounded({ suppliedIds: new Set([OVER_CAP]) }), person(OVER_CAP), 'person')).toHaveProperty('node');
+    expect(normalizeNode(bounded({ suppliedIds: new Set([AT_CAP]) }), person(OVER_CAP), 'person')).toEqual({ dropped: 'stable-id-over-bound' });
+  });
+
   it('is left out with no value bound too, as a system read has none', () => {
     expect(normalizeNode(context(), person(OVER_CAP), 'person')).toEqual({ dropped: 'stable-id-over-bound' });
   });

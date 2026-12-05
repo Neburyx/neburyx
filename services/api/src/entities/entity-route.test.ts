@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { MAX_STABLE_ID_BYTES, nodeSchema, pathSegmentOf } from '@neburyx/contracts';
+import { nodeSchema, pathSegmentOf } from '@neburyx/contracts';
 import neo4j from 'neo4j-driver';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -161,19 +161,12 @@ describe('GET /v1/entities/{sourceId}/{entityType}/{stableId}', () => {
     await app.close();
   });
 
-  it('takes a stable ID of exactly 400 bytes and refuses one byte more with the reason, whatever the characters', async () => {
+  it('takes a stable ID of exactly 400 characters, counted as characters and not bytes', async () => {
     const { app, executor } = await started(entityRows());
-    const ascii = 'a'.repeat(MAX_STABLE_ID_BYTES);
-    expect((await get(app, `/v1/entities/demo/widget/${ascii}`)).statusCode).toBe(404);
-    expect(entityCalls(executor.calls)[0]?.parameters['stableId']).toBe(ascii);
-    // 133 characters of three bytes are 399 bytes, and one more character is 402
-    const fits = '€'.repeat(Math.floor(MAX_STABLE_ID_BYTES / 3));
-    expect((await get(app, `/v1/entities/demo/widget/${encodeURIComponent(fits)}`)).statusCode).toBe(404);
-    expect(entityCalls(executor.calls)[1]?.parameters['stableId']).toBe(fits);
-    const over = await get(app, `/v1/entities/demo/widget/${encodeURIComponent(`${fits}€`)}`);
-    expect(over.statusCode).toBe(400);
-    expect(over.json().error).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'stable-id-over-bound' } });
-    expect(entityCalls(executor.calls)).toHaveLength(2);
+    const id = '€'.repeat(400);
+    expect((await get(app, `/v1/entities/demo/widget/${encodeURIComponent(id)}`)).statusCode).toBe(404);
+    expect(entityCalls(executor.calls)[0]?.parameters['stableId']).toBe(id);
+    expect((await get(app, `/v1/entities/demo/widget/${encodeURIComponent(`${id}€`)}`)).statusCode).toBe(400);
     await app.close();
   });
 

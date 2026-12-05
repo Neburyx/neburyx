@@ -118,10 +118,10 @@ describe('an identifier of the largest length the product gives a record', () =>
 });
 
 describe('an identifier of a type that is not keyed', () => {
-  it('one byte over the product cap is given no reference and is not opened', async () => {
+  it('one byte over the product cap, which the caller supplies, is still opened exact (the cap holds only for an ID the source returns on its own)', async () => {
     const overCap = 'z'.repeat(MAX_STABLE_ID_BYTES + 1);
     suite = await startSuite({ world: new World().entity('part', overCap) });
-    expect(await suite.tab().open(ref('part', overCap))).not.toMatchObject({ kind: 'shown' });
+    expect(await suite.tab().open(ref('part', overCap))).toMatchObject({ kind: 'shown' });
   });
 });
 

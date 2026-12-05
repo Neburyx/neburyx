@@ -73,6 +73,8 @@ export interface NormalizeContext {
   readonly params?: Readonly<Record<string, unknown>>;
   /** The source's `max_value_bytes`: a time or another text that stands for a value, longer than it, is never cut but left out; absent for a system read, which returns no value. Identifiers follow the fixed cap instead, see `fitsIdentifierCap`. */
   readonly maxValueBytes?: number;
+  /** The stable IDs of types that are not keyed which the request itself named: the caller supplied them, so a read that returns one only echoes it, and the request's own size bounds that. */
+  readonly suppliedIds?: ReadonlySet<string>;
 }
 
 /** A text that stands for a value (a time) is never cut: one over the bound is left out, since a part of it would read as another value. */
@@ -83,6 +85,11 @@ export function fitsValueBound(context: Pick<NormalizeContext, 'maxValueBytes'>,
 /** Identifiers are never cut: one over the fixed cap of the product (`MAX_STABLE_ID_BYTES`, whatever the source's value bound) is left out, since a part of it would name another record. */
 export function fitsIdentifierCap(text: string): boolean {
   return Buffer.byteLength(text, 'utf8') <= MAX_STABLE_ID_BYTES;
+}
+
+/** Whether a stable ID a read returned can stand for its record: one within the fixed cap, or one the caller supplied in the request (an echo is bounded by the request, up to the largest value the contracts carry). An ID the source returned on its own, over the cap, never can. */
+export function fitsIdentifier(context: Pick<NormalizeContext, 'suppliedIds'>, text: string): boolean {
+  return fitsIdentifierCap(text) || context.suppliedIds?.has(text) === true;
 }
 
 const unique = (values: readonly string[]): string[] => [...new Set(values)];

@@ -460,7 +460,7 @@ Each kind of item that carries a value of the source counts in the figure, and e
 
 ##### Identifiers have a fixed cap
 
-An identifier (the stable ID of a record or a relationship, an evidence reference, the stable ID in a cursor position) is capped at a fixed 400 bytes, counted as UTF-8, whatever `max_value_bytes` is: the same limit as a stable ID carried in the path of a request. Lowering `max_value_bytes` never drops a record or a reference, so any ID the product returns can be asked for again; even at the minimum of 18 bytes a 36-byte ID such as a UUID keeps its reference. A time is a value and follows `max_value_bytes`.
+An identifier (the stable ID of a record or a relationship, an evidence reference, the stable ID in a cursor position) is capped at a fixed 400 bytes, counted as UTF-8, whatever `max_value_bytes` is, for an ID that a read returns from the source on its own. Lowering `max_value_bytes` never drops a record or a reference, so any ID the product returns can be asked for again; even at the minimum of 18 bytes a 36-byte ID such as a UUID keeps its reference. A time is a value and follows `max_value_bytes`.
 
 The identifier rule applies to the types whose references are not keyed, since a keyed reference is a token of fixed length:
 
@@ -469,7 +469,7 @@ The identifier rule applies to the types whose references are not keyed, since a
 - A pattern hop or a path step whose stable ID is over the cap is shown without it, and the path is kept.
 - An evidence reference over the cap is shown as unreadable.
 - A time over the bound is left out.
-- A request that names, as a reference, a stable ID over the cap (of an entity type that is not keyed, or of a relationship) is refused with `INVALID_REQUEST` and the detail `reason: stable-id-over-bound` before anything is read, as a reference too long for the product is; a read of saved references lists it as missing and reads the others.
+- An ID the caller supplies in a request (to look up, open, read saved references, load a relationship) is not held to the cap: the read only echoes it, so its size is bounded by the request itself, up to the longest value the API accepts (100,000 UTF-16 code units). A long reference that a person or a saved investigation holds is still looked up, opened and read exact; it is a record the source returns on its own with an ID over the cap that gets no reference, and so is added to no result. The per-read figure above counts the identifiers a read discovers; an echo of the request adds at most the request's own size for each ID it names.
 - None of these is counted as a cut value.
 
 When a cursor is withheld, the read still says that there is more. A pattern run shows the `readBounded` notice. An expansion's page carries `nextPageWithheld`, and its count is the one read for the count, or unknown. A search cursor holds no value of the source, so it is never withheld.

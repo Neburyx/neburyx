@@ -55,7 +55,6 @@ export const INVALID_REQUEST_ENTRIES: Readonly<Record<InvalidRequestReason, Omit
   'pattern-limit': { message: 'You have saved as many patterns on this source as are allowed. Delete one, then save again.', retryable: false },
   'ai-notes-full': { message: 'The AI notes of this view cannot take another summary.', retryable: false },
   'ai-notes-entry-too-large': { message: 'This summary is too large to keep as AI notes.', retryable: false },
-  'stable-id-over-bound': { message: 'This reference is too long for the product to read.', retryable: false },
   'continue-invalid': { message: 'This continue is no longer valid. Ask the question again.', retryable: false },
   'pattern-personal-condition': { message: 'A saved pattern cannot hold a condition on personal data. Remove it, then save again.', retryable: false },
   'file-query-text': { message: 'This query is not allowed to run.', retryable: false },

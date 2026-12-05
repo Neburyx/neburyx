@@ -5,7 +5,6 @@ import { AppError, RequestCancelled } from '../errors.js';
 import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import type { SourceAccess } from '../investigations/source-access.js';
-import { fitsIdentifierCap } from '../gate/normalize/model.js';
 import { buildLinkAddress } from '../mapping/link-address.js';
 import { isKeyed, type MappingModel } from '../mapping/model.js';
 import type { ReferenceKeys } from '../reference/keys.js';
@@ -90,7 +89,6 @@ export function createSourceLinkService(deps: Deps): SourceLinkService {
     const node = await deps.entities.read({ traceId: request.traceId, principal: request.principal, sourceId: ref.sourceId, entityType: ref.entityType, stableId: ref.stableId, mask: request.mask, ...(request.signal === undefined ? {} : { signal: request.signal }) });
     if (keyed && node.properties.some((property) => property.key === entity.stableId && property.masked)) throw refused();
     const value = keyed ? readToken(deps.references, { sourceId: ref.sourceId, entityType: ref.entityType }, ref.stableId) : node.ref.stableId;
-    if (!fitsIdentifierCap(value)) throw refused();
     const address = buildLinkAddress(entity.link, value);
     if (address === undefined) throw refused();
     return address;

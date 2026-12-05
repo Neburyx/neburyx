@@ -5,7 +5,6 @@ import { mapPositionReferences } from './cursor/references.js';
 import type { CursorPosition } from './cursor/codec.js';
 import { canonicalJson, filterHashOf } from './cursor/binding.js';
 import { hopCap } from './hops.js';
-import { fitsIdentifierCap } from './normalize/model.js';
 import type { CursorBinding, CursorCodec } from './cursor/codec.js';
 import { refuseMaskedFileQuery, renderFileQuery, type FileQueryDeps } from './file-query.js';
 import { renderTemplate, type Rendered } from './render.js';
@@ -83,7 +82,7 @@ function readReferences(template: Template, params: unknown, context: GateContex
 const textAt = (holder: unknown, name: string): unknown => (typeof holder === 'object' && holder !== null ? Object.getOwnPropertyDescriptor(holder, name)?.value : undefined);
 
 /** Each stable ID a request names as a reference of a type that is not keyed, and each stable ID of a relationship it reads by one, as text; a keyed type's stable ID is the value a token stood for, never a reference. */
-function namedStableIds(template: Template, params: Params, context: GateContext): string[] {
+export function namedStableIds(template: Template, params: Params, context: GateContext): string[] {
   const unkeyed = (entityType: unknown): boolean => typeof entityType === 'string' && context.model.entitiesByType.get(entityType)?.keyed === false;
   const names = template.referenceParams;
   const single = names !== undefined && unkeyed(params[names.entityType]) ? [params[names.stableId]] : [];
@@ -97,16 +96,10 @@ function namedStableIds(template: Template, params: Params, context: GateContext
   return [...single, ...listed, ...edges].filter((id): id is string => typeof id === 'string');
 }
 
-/** A record whose stable ID is over the fixed identifier cap (`MAX_STABLE_ID_BYTES`, whatever the source's value bound) is given no reference, so a request that names one as a reference is refused before anything is read, as a reference too long for the product is. */
-function refuseOverBound(template: Template, params: Params, context: GateContext): void {
-  if (namedStableIds(template, params, context).some((id) => !fitsIdentifierCap(id))) throw new AppError('INVALID_REQUEST', { reason: 'stable-id-over-bound' });
-}
-
 export function validateRequest(catalog: TemplateCatalog, template: Template, request: Pick<GateRequest, 'params' | 'limit' | 'cursor'>, context: GateContext, cursors: CursorCodec, references: ReferenceKeys, fileQueries?: FileQueryDeps): Validated {
   if (!catalog.isEnabled(template.id, context.sourceId)) throw new AppError('INVALID_REQUEST');
   const parsed = template.paramsSchema.safeParse(readReferences(template, request.params, context, references));
   if (!parsed.success) throw new AppError('INVALID_REQUEST');
-  refuseOverBound(template, parsed.data, context);
   if (!Number.isInteger(request.limit) || request.limit < 1) throw new AppError('INVALID_REQUEST');
   if (template.pathResults === true && request.limit > context.budgets.pathResultsCap && context.budgets.pathResultsCap <= context.budgets.maxPage) throw new AppError('QUERY_BUDGET_EXCEEDED', { pathResultsCap: context.budgets.pathResultsCap });
   if (request.limit > context.budgets.maxPage) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: context.budgets.maxPage });

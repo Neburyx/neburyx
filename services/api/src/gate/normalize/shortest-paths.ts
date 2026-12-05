@@ -1,6 +1,6 @@
 import type { ElementRef, GraphEdge } from '@neburyx/contracts';
 import { normalizeRows, type Normalized, type NormalizeContext } from './index.js';
-import { fitsIdentifierCap } from './model.js';
+import { fitsIdentifier } from './model.js';
 import { isPlainRelationship, type PlainRelationship } from './edge.js';
 import { isPlainNode, normalizeNodeAs, type PlainNode } from './node.js';
 
@@ -65,7 +65,7 @@ function stepOf(context: NormalizeContext, edges: readonly GraphEdge[], relation
   if (row === undefined) return undefined;
   const read = row.stableId === undefined || !Object.hasOwn(relationship.properties, row.stableId) ? undefined : textOf(relationship.properties[row.stableId]);
   if (row.stableId !== undefined && read === undefined) return undefined;
-  const stableId = read === undefined || !fitsIdentifierCap(read) ? undefined : read;
+  const stableId = read === undefined || !fitsIdentifier(context, read) ? undefined : read;
   return { from: near.ref, to: far.ref, relationshipType: relationship.type, ...(stableId === undefined ? {} : { stableId }), evidenceRefs: evidenceOf(edges, relationship.type, start, end, stableId) };
 }
 

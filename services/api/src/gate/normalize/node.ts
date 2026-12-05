@@ -1,7 +1,7 @@
 import { makeToken } from '../../reference/token.js';
 import type { DataClass, GraphNode, GraphProperty, UnreferencedHit } from '@neburyx/contracts';
 import type { DropReason } from './drops.js';
-import { fitsIdentifierCap, type EntityNormalizer, type NormalizeContext } from './model.js';
+import { fitsIdentifier, type EntityNormalizer, type NormalizeContext } from './model.js';
 
 /** A node as the adapter hands it over (sources/plain-values.ts). */
 export interface PlainNode {
@@ -127,7 +127,7 @@ function asEntity(context: NormalizeContext, plain: PlainNode, entity: EntityNor
   const stableId = stableIdText(ownValue(plain.properties, entity.stableId));
   if (stableId === undefined) return { unreferenced: { entityType: entity.type, title: title ?? entity.type, properties, reason: 'no-stable-id' } };
   // the stable ID of a type that is not keyed is its reference itself, which edges and paths join on, so one over the fixed identifier cap is never cut: the record gets no reference
-  if (!entity.keyed && !fitsIdentifierCap(stableId)) return { unreferenced: { entityType: entity.type, title: title ?? entity.type, properties, reason: 'stable-id-over-bound' } };
+  if (!entity.keyed && !fitsIdentifier(context, stableId)) return { unreferenced: { entityType: entity.type, title: title ?? entity.type, properties, reason: 'stable-id-over-bound' } };
   const flags = [...(missing ? ['missing-property'] : []), ...(title === undefined ? ['title-incomplete'] : [])];
   return {
     node: {

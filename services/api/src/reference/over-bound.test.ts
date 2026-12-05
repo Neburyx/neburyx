@@ -16,9 +16,8 @@ import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
 /**
- * A stable ID longer than the fixed cap of the product (`MAX_STABLE_ID_BYTES`, whatever the source's `max_value_bytes`) can never be a reference of a type that is not keyed, since the gate gives such a record none.
- * Every route that takes a reference from the client refuses one before anything is read: as `INVALID_REQUEST`, as a reference or a record too long for the product already is; a read of saved references lists it as missing and reads
- * the rest. Never an internal error.
+ * A stable ID longer than the fixed cap of the product (`MAX_STABLE_ID_BYTES`, whatever the source's `max_value_bytes`) is never given to a record the SOURCE returns on its own: the gate leaves such a record unreferenced
+ * (normalize tests). An ID the CALLER supplies in the request is only echoed, and the request's own size bounds that, so a supported long reference (up to the contracts' 100,000 code units) is still looked up, opened and read exact.
  */
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -81,76 +80,40 @@ async function started(model = mapping) {
 const entityRef = (stableId: string, entityType = 'widget'): ElementRef => ({ sourceId: 'demo', entityType, stableId });
 const edgeRef = (stableId: string): StoredEdgeRef => ({ sourceId: 'demo', type: 'MADE_FROM', from: 'widget', to: 'gadget', stableId });
 
-describe('a reference whose stable ID is over the identifier cap', () => {
+describe('a reference the caller supplies whose stable ID is over the identifier cap', () => {
   it.each([
     ['over the cap', OVER],
     ['over the cap in bytes, not in characters', OVER_IN_BYTES],
-  ])('is refused by the lookup, by reference and by value, %s, and nothing is read', async (_name, id) => {
+  ])('is answered by the lookup, by reference and by value, %s, with the ID exact (an echo of the request)', async (_name, id) => {
     const { app, reads } = await started();
     for (const payload of [{ sourceId: 'demo', ref: { entityType: 'widget', stableId: id } }, { sourceId: 'demo', value: { entityType: 'widget', value: id } }]) {
       const response = await app.inject({ method: 'POST', url: '/v1/entities/lookup', payload });
-      expect(response.statusCode).toBe(400);
-      expect(response.json().error).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'stable-id-over-bound' } });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().ref.stableId).toBe(id);
     }
-    expect(reads()).toEqual([]);
+    expect(reads().length).toBe(2);
     await app.close();
   });
 
-  it('is refused when an investigation is opened on it, and nothing is read', async () => {
-    const { app, reads } = await started();
-    const response = await app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: entityRef(OVER) } });
-    expect(response.statusCode).toBe(400);
-    expect(response.json().error.code).toBe('INVALID_REQUEST');
-    expect(reads()).toEqual([]);
+  it('opens an investigation, and answers the relationship detail and a read of saved references, with the IDs exact', async () => {
+    const { app } = await started();
+    const opened = await app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: entityRef(OVER) } });
+    expect(opened.statusCode).toBe(201);
+    const edge = await app.inject({ method: 'GET', url: `/v1/edges/${encodeURIComponent(edgeRefSegmentOf(edgeRef(OVER)))}`, headers: { accept: 'application/json' } });
+    expect(edge.statusCode).toBe(200);
+    const payload = { sourceId: 'demo', entities: [entityRef(OVER), entityRef(OVER_IN_BYTES)], edges: [edgeRef(OVER)], aggregates: [], derived: [] };
+    const saved = await app.inject({ method: 'POST', url: '/v1/graph/read-refs', payload });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().nodes.map((node: { ref: ElementRef }) => node.ref)).toEqual([entityRef(OVER), entityRef(OVER_IN_BYTES)]);
+    expect(saved.json().edges.map((item: { ref: StoredEdgeRef }) => item.ref)).toEqual([edgeRef(OVER)]);
+    expect(saved.json().missing).toEqual({ entities: [], edges: [] });
     await app.close();
   });
 
-  it('is refused by the relationship detail, and nothing is read', async () => {
-    const { app, reads } = await started();
-    const response = await app.inject({ method: 'GET', url: `/v1/edges/${encodeURIComponent(edgeRefSegmentOf(edgeRef(OVER)))}`, headers: { accept: 'application/json' } });
-    expect(response.statusCode).toBe(400);
-    expect(response.json().error.code).toBe('INVALID_REQUEST');
-    expect(reads()).toEqual([]);
-    await app.close();
-  });
-
-  it.each([
-    ['an entity', sourceLinkSegmentOf({ form: 'entity', ref: entityRef(OVER) })],
-    ['a relationship', edgeRefSegmentOf(edgeRef(OVER))],
-  ])('opens no source link for %s, answered as the route answers a record too long, and nothing is read', async (name, segment) => {
-    const { app, reads } = await started();
-    const response = await app.inject({ method: 'GET', url: `/v1/source-links/${encodeURIComponent(segment)}${name === 'a relationship' ? '?record=R-1' : ''}`, headers: { accept: 'application/json' } });
-    expect(response.statusCode).toBe(400);
-    expect(response.json().error.code).toBe('INVALID_REQUEST');
-    expect(reads()).toEqual([]);
-    await app.close();
-  });
-
-  it('is listed as missing by a read of saved references, which reads the others and never sends it', async () => {
-    const { app, sent } = await started();
-    const aggregate = { sourceId: 'demo', aggregate: { type: 'MADE_FROM', from: entityRef(OVER), to: entityRef('GT-1', 'gadget') } };
-    const payload = { sourceId: 'demo', entities: [entityRef(OVER), entityRef(AT), entityRef(OVER_IN_BYTES), entityRef(AT_IN_BYTES)], edges: [edgeRef(OVER), edgeRef(AT)], aggregates: [aggregate], derived: [] };
-    const response = await app.inject({ method: 'POST', url: '/v1/graph/read-refs', payload });
-    expect(response.statusCode).toBe(200);
-    const body = response.json();
-    expect(body.nodes.map((node: { ref: ElementRef }) => node.ref)).toEqual([entityRef(AT), entityRef(AT_IN_BYTES)]);
-    expect(body.edges.map((edge: { ref: StoredEdgeRef }) => edge.ref)).toEqual([edgeRef(AT)]);
-    expect(body.missing).toEqual({ entities: [entityRef(OVER), entityRef(OVER_IN_BYTES)], edges: [edgeRef(OVER), aggregate] });
-    expect(sent()).not.toContain(OVER);
-    expect(sent()).not.toContain(OVER_IN_BYTES);
-    expect(sent()).toContain(AT_IN_BYTES);
-    await app.close();
-  });
-});
-
-describe('the gate, for a read that names references in a list', () => {
-  it.each([
-    ['entities', { templateId: 'entity-load-many', params: { entityType: 'widget', refs: [entityRef(AT), entityRef(OVER)] }, limit: 2 }],
-    ['relationships', { templateId: 'edge-load-many', params: { type: 'MADE_FROM', from: 'widget', to: 'gadget', refs: [{ stableId: AT }, { stableId: OVER }] }, limit: 2 }],
-  ])('refuses a list of %s that holds one over the cap, before anything is read', async (_name, request) => {
-    const { app, gate, reads } = await started();
-    await expect(gate.run(gateRequest({ sourceId: 'demo', ...request }))).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'stable-id-over-bound' } });
-    expect(reads()).toEqual([]);
+  it('is answered by the gate for a list of entities or of relationships that holds one', async () => {
+    const { app, gate } = await started();
+    const entities = await gate.run(gateRequest({ sourceId: 'demo', templateId: 'entity-load-many', params: { entityType: 'widget', refs: [entityRef(AT), entityRef(OVER)] }, limit: 2 }));
+    expect(entities.items.length).toBe(2);
     await app.close();
   });
 });

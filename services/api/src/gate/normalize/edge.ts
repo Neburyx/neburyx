@@ -1,7 +1,7 @@
 import type { ElementRef, EvidenceRecord, GraphEdge, GraphProperty, StoredEdgeRef } from '@neburyx/contracts';
 import { countOf, MEMBERS } from './count.js';
 import type { DropReason } from './drops.js';
-import { fitsIdentifierCap, fitsValueBound, type NormalizeContext, type RelationshipNormalizer } from './model.js';
+import { fitsIdentifier, fitsIdentifierCap, fitsValueBound, type NormalizeContext, type RelationshipNormalizer } from './model.js';
 import { describeValue, ownValue, stableIdText } from './node.js';
 import { firstAndLast } from './observed.js';
 
@@ -192,7 +192,7 @@ export function normalizeEdges(
       continue;
     }
     const read = row.stableId === undefined ? undefined : stableIdText(ownValue(relationship.properties, row.stableId));
-    const stableId = read === undefined || !fitsIdentifierCap(read) ? undefined : read;
+    const stableId = read === undefined || !fitsIdentifier(context, read) ? undefined : read;
     if (row.stableId !== undefined && stableId !== undefined) {
       const key = JSON.stringify(['stored', row.type, start.ref.entityType, end.ref.entityType, stableId]);
       const known = slots.get(key);
