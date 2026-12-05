@@ -1,4 +1,4 @@
-import type { GraphNode, SourceProfile } from '@neburyx/contracts';
+import type { GraphNode, GraphProperty, SourceProfile } from '@neburyx/contracts';
 import { elementKey } from '../state/keys.js';
 import { partitionEdges, type LoadedGraph } from '../state/loaded-graph.js';
 
@@ -26,6 +26,8 @@ export const propertyKeyOf = (by: string): string | undefined => (by.startsWith(
 
 type Scalar = string | number | boolean;
 const scalarOf = (value: unknown): Scalar | undefined => (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : undefined);
+/** A value the gate cut or left out is a start, not a value: it is never grouped by, as it is never equal to another. */
+const valueOf = (property: GraphProperty | undefined): unknown => (property?.truncated === undefined ? property?.value : undefined);
 const sameValueKey = (value: Scalar): string => `${typeof value}:${String(value)}`;
 
 /** One group for each entity type among the nodes, in the order the types first appear. */
@@ -46,7 +48,7 @@ export function groupsByProperty(nodes: readonly GraphNode[], key: string): Grou
   const byValue = new Map<string, string[]>();
   let left = 0;
   for (const node of nodes) {
-    const value = scalarOf(node.properties.find((property) => property.key === key)?.value);
+    const value = scalarOf(valueOf(node.properties.find((property) => property.key === key)));
     if (value === undefined) {
       left += 1;
       continue;
@@ -103,9 +105,9 @@ export function groupName(group: Group, nodes: ReadonlyMap<string, GraphNode>, p
   if (group.by === BY_COMPONENT) return `Component ${group.id.slice(COMPONENT_ID_PREFIX.length)}`;
   const key = propertyKeyOf(group.by);
   if (key === undefined) return undefined;
-  const values = new Set(group.members.map((member) => scalarOf(nodes.get(member)?.properties.find((property) => property.key === key)?.value)).map((value) => (value === undefined ? undefined : sameValueKey(value))));
+  const values = new Set(group.members.map((member) => scalarOf(valueOf(nodes.get(member)?.properties.find((property) => property.key === key)))).map((value) => (value === undefined ? undefined : sameValueKey(value))));
   if (values.size !== 1 || values.has(undefined)) return undefined;
-  return String(scalarOf(nodes.get(group.members[0] ?? '')?.properties.find((property) => property.key === key)?.value));
+  return String(scalarOf(valueOf(nodes.get(group.members[0] ?? '')?.properties.find((property) => property.key === key))));
 }
 
 export interface PanelRow {

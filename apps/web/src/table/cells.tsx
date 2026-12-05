@@ -1,5 +1,7 @@
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { TABLE_COPY } from './copy.js';
+import { useMatchedLimit } from './cut-match-context.js';
+import { matchedInStart } from './narrowing-copy.js';
 import { leftOutCell } from './cut-copy.js';
 import { CutMark } from './cut-mark.js';
 import type { PropertyCell } from './property-cells.js';
@@ -25,8 +27,15 @@ export function Value({ value }: { readonly value: CellValue }) {
 }
 
 /** A property column's cell: the value with its mask chip, or the grey word that says why there is none. */
-export function PropertyValue({ cell }: { readonly cell: PropertyCell }) {
-  return cell.kind === 'value' ? <Value value={cell.value} /> : <span className="table-word">{cell.text}</span>;
+export function PropertyValue({ cell, row, column }: { readonly cell: PropertyCell; readonly row?: string; readonly column?: string }) {
+  const matched = useMatchedLimit(row ?? '', column ?? '');
+  if (cell.kind !== 'value') return <span className="table-word">{cell.text}</span>;
+  return (
+    <>
+      <Value value={cell.value} />
+      {matched === undefined ? null : <span className="table-cut-matched">{matchedInStart(matched)}</span>}
+    </>
+  );
 }
 
 export function ObservedTime({ instant }: { readonly instant: number | undefined }) {

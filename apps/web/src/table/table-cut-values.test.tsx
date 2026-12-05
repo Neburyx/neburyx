@@ -65,4 +65,21 @@ describe('cut values in the table', () => {
     fireEvent.keyDown(mark, { key: 'Escape' });
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
+
+  it('matches a search on the kept start, says so on the row, and counts the cut values it could not test', async () => {
+    await setup();
+    fireEvent.change(within(screen.getByRole('region', { name: 'Table' })).getByRole('textbox', { name: 'Search rows' }), { target: { value: 'Bravo' } });
+    expect(noteCells()).toEqual(['Bravo…CutMatched in the first 1,024 bytes']);
+    const counts = [...document.querySelectorAll('.table-count')].map((count) => count.textContent);
+    expect(counts).toEqual(['1 of 4 loaded rows', '1 cut value not tested']);
+  });
+
+  it('shows no cut wording while nothing narrows, and none for a search whose word no cut start holds', async () => {
+    await setup();
+    expect(document.querySelector('.table-cut-matched')).toBeNull();
+    expect(document.querySelector('.table-cut-untested')).toBeNull();
+    fireEvent.change(within(screen.getByRole('region', { name: 'Table' })).getByRole('textbox', { name: 'Search rows' }), { target: { value: 'Zulu' } });
+    expect(document.querySelector('.table-cut-matched')).toBeNull();
+    expect(document.querySelector('.table-cut-untested')?.textContent).toBe('2 cut values not tested');
+  });
 });

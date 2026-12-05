@@ -66,7 +66,8 @@ export const conditionKey = (condition: Pick<PropertyCondition, 'on' | 'type' | 
 
 /** A loaded value as the text a choice lists and a condition stores; nothing for a masked value, one a choice cannot be made on, or a text the stored document would refuse (empty, over 256 characters, a NUL or a lone surrogate). */
 export function choiceTextOf(property: GraphProperty | undefined): string | undefined {
-  if (property === undefined || property.masked) return undefined;
+  // a cut or left-out value is a start, never the value: it is not offered and never equals a choice
+  if (property === undefined || property.masked || property.truncated !== undefined) return undefined;
   const { value } = property;
   switch (property.dataClass) {
     case 'text':
@@ -82,7 +83,7 @@ export function choiceTextOf(property: GraphProperty | undefined): string | unde
 
 /** Whether an item's property satisfies a condition: its value must be of the condition's kind and one of the chosen ones; a masked, missing or other-class value never does. */
 export function satisfies(condition: PropertyCondition, property: GraphProperty | undefined): boolean {
-  if (property === undefined || property.masked || property.dataClass !== condition.kind) return false;
+  if (property === undefined || property.masked || property.truncated !== undefined || property.dataClass !== condition.kind) return false;
   if (condition.op === 'between') {
     const { kind, from, to } = condition;
     const below = from === undefined ? 0 : compareStyleValue({ class: kind, value: from }, kind, property.value);
@@ -107,6 +108,8 @@ export interface PropertyChoices {
   readonly missing: number;
   /** Loaded values a choice cannot offer because the stored document would refuse them. */
   readonly unusable: number;
+  /** How many of the loaded items hold a cut or left-out value, not tested by a choice; counted from the loaded items, so exact. Absent when none. */
+  readonly cut?: number;
   /** The loaded entities of the type. */
   readonly loaded: number;
 }
@@ -131,12 +134,17 @@ export function choicesOf(items: readonly Filterable[], property: string, kind?:
   let masked = false;
   let missing = 0;
   let unusable = 0;
+  let cut = 0;
   let loaded = 0;
   for (const item of items) {
     loaded += 1;
     const held = propertyOf(item, property);
     if (held?.masked === true) {
       masked = true;
+      continue;
+    }
+    if (held?.truncated !== undefined) {
+      cut += 1;
       continue;
     }
     if (held === undefined || held.value === undefined || held.value === null) {
@@ -151,7 +159,7 @@ export function choicesOf(items: readonly Filterable[], property: string, kind?:
   }
   const [only, ...rest] = [...classes];
   const observed = rest.length === 0 && only !== undefined && CHOICE_CLASSES.includes(only) ? (only as ChoiceKind) : undefined;
-  return { values: [...values].sort(orderOf(kind ?? observed)), observed, masked, missing, unusable, loaded };
+  return { values: [...values].sort(orderOf(kind ?? observed)), observed, masked, missing, unusable, loaded, ...(cut > 0 ? { cut } : {}) };
 }
 
 /** The lowest and highest loaded value of a ranged property of one entity type, as text; nothing when any loaded value is masked or none is comparable. */

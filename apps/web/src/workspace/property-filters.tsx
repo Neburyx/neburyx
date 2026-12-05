@@ -115,6 +115,7 @@ function ChoiceBlock({ on, items, typeName, type, property, declared, condition,
         </div>
       ) : null}
       {condition !== undefined && choices.missing > 0 ? <p className="neighbor-types-note">{PROPERTY_FILTER_COPY.noValueFor(choices.missing, property)}</p> : null}
+      {choices.cut !== undefined && choices.cut > 0 ? <p className="neighbor-types-note">{PROPERTY_FILTER_COPY.cutNotTested(choices.cut)}</p> : null}
       {choices.unusable > 0 ? <p className="neighbor-types-note">{PROPERTY_FILTER_COPY.unusable(choices.unusable)}</p> : null}
     </div>
   );

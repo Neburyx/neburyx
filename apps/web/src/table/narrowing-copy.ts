@@ -1,3 +1,4 @@
+import { bytesText } from '../cut/cut-label.js';
 import { formatNumber } from '../workspace/scope-text.js';
 
 export const NARROWING_COPY = {
@@ -22,6 +23,9 @@ export const NARROWING_COPY = {
 } as const;
 
 export const matchingRows = (listed: number, shown: number): string => `${formatNumber(listed)} of ${formatNumber(shown)} loaded rows`;
+
+export const cutNotTested = (count: number): string => `${count} ${count === 1 ? 'cut value' : 'cut values'} not tested`;
+export const matchedInStart = (limit: number): string => `Matched in the first ${bytesText(limit)}`;
 
 export const filterName = (column: string, active: boolean): string => `Filter ${column}${active ? ', active' : ''}`;
 

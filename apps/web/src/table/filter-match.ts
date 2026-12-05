@@ -16,6 +16,8 @@ function matchableText(cell: CellReading): string | undefined {
 }
 
 export function cellChoice(cell: CellReading): ValueChoice | undefined {
+  // a cut start is not a value: no choice lists it, and two cut values are never the same choice
+  if ('cut' in cell) return undefined;
   if ('blank' in cell) return cell.blank === 'empty' || cell.blank === 'notMapped' ? { blank: cell.blank } : undefined;
   if (!('parts' in cell) && !('cut' in cell) && cell.choice !== undefined) return { value: cell.choice };
   const text = matchableText(cell);

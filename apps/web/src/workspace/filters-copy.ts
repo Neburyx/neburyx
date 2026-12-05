@@ -33,6 +33,7 @@ export const PROPERTY_FILTER_COPY = {
   tooMany: (limit: number): string => `Up to ${limit} values can be chosen.`,
   unjudged: (count: number): string => `${count} ${count === 1 ? 'relationship carries' : 'relationships carry'} no properties to judge and ${count === 1 ? 'stays' : 'stay'} shown`,
   unusable: (count: number): string => `${count} ${count === 1 ? 'value cannot' : 'values cannot'} be chosen: ${count === 1 ? 'it is' : 'they are'} empty, too long or not storable`,
+  cutNotTested: (count: number): string => `${count} ${count === 1 ? 'cut value' : 'cut values'} not tested`,
   noValueFor: (count: number, property: string): string => `${count} ${count === 1 ? 'has' : 'have'} no value for ${property}`,
 } as const;
 

@@ -73,7 +73,7 @@ function propertyColumn(spec: ColumnSpec, key: string, context: EntityColumnsCon
       const node = context.byKey.get(row.key);
       if (node === undefined) return null;
       const cell = entityPropertyCell(node, context.profile, key);
-      return <PropertyValue cell={amount ? amountCell(cell, node.properties.find((property) => property.key === key)) : cell} />;
+      return <PropertyValue cell={amount ? amountCell(cell, node.properties.find((property) => property.key === key)) : cell} row={row.key} column={spec.id} />;
     },
     sortKey: (row) => {
       const node = context.byKey.get(row.key);

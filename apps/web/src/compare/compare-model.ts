@@ -1,8 +1,8 @@
 import type { GraphProperty } from '@neburyx/contracts';
-import { propertyText } from '../inspector/property-text.js';
+import { propertyText, propertyView } from '../inspector/property-text.js';
 import { EMPTY, NOT_MAPPED, NOT_STATED, UNAVAILABLE, VARIES_BY_MEMBER } from './copy.js';
 
-type CellKind = 'value' | 'empty' | 'unavailable' | 'masked' | 'not-mapped' | 'not-stated' | 'varies';
+type CellKind = 'cut' | 'value' | 'empty' | 'unavailable' | 'masked' | 'not-mapped' | 'not-stated' | 'varies';
 
 export interface Cell {
   readonly kind: CellKind;
@@ -11,6 +11,8 @@ export interface Cell {
   readonly same?: string;
   /** Cells of different families are never compared with each other (an aggregate's range of times and a single time); none means the ordinary family. */
   readonly family?: string;
+  /** What a copy of the cell holds when it differs from what is drawn: a cut value's start with its marker. */
+  readonly copy?: string;
 }
 
 export type RowStatus = 'differs' | 'same' | 'cannot';
@@ -65,6 +67,9 @@ const UNAVAILABLE_CELL: Cell = { kind: 'unavailable', text: UNAVAILABLE, same: '
 export function propertyCell(property: GraphProperty | undefined): Cell {
   if (property === undefined) return UNAVAILABLE_CELL;
   if (property.masked) return { kind: 'masked', text: propertyText(property) };
+  const view = propertyView(property);
+  if (view.kind === 'cut') return { kind: 'cut', text: view.text, copy: propertyText(property) };
+  if (view.kind === 'left-out') return { kind: 'cut', text: '', copy: propertyText(property) };
   if (property.value === undefined || property.value === null) return UNAVAILABLE_CELL;
   if (property.value === '') return { kind: 'empty', text: EMPTY, same: 'e' };
   return { kind: 'value', text: propertyText(property), same: sameKey(property) };
@@ -91,6 +96,8 @@ const COMPARED: ReadonlySet<CellKind> = new Set(['value', 'empty', 'unavailable'
 export function statusOf(cells: readonly Cell[]): RowStatus {
   const families = new Map<string, Cell[]>();
   for (const cell of cells.filter((own) => COMPARED.has(own.kind))) families.set(cell.family ?? '', [...(families.get(cell.family ?? '') ?? []), cell]);
+  // a cut value is a start, never the whole: nothing about the row is the same or different
+  if (cells.some((cell) => cell.kind === 'cut')) return 'cannot';
   const groups = [...families.values()];
   if (groups.some((group) => new Set(group.map((cell) => cell.same)).size > 1)) return 'differs';
   if (groups.some((group) => group.length >= 2) && !cells.some((cell) => cell.kind === 'masked')) return 'same';
@@ -121,7 +128,7 @@ export function buildRows(elements: readonly CompareElement[]): readonly Row[] {
  * A row with a masked cell is never left out, because a masked value could differ.
  */
 export function isQuiet(row: Row): boolean {
-  if (row.includesMasked) return false;
+  if (row.includesMasked || row.cells.some((cell) => cell.kind === 'cut')) return false;
   return row.status === 'same' || row.cells.filter((cell) => COMPARED.has(cell.kind)).length <= 1;
 }
 

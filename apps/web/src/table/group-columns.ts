@@ -11,7 +11,7 @@ import { propertySortKind } from './sort-keys.js';
 
 /** How a tab's rows read a property: each row's cell and value, what the listing types declare its kind to be, and its loaded values. */
 export interface PropertyReader {
-  cell(key: string, item: string): { readonly cell: PropertyCell; readonly property: GraphProperty | undefined } | undefined;
+  cell(key: string, item: string): { readonly cell: PropertyCell; readonly property: GraphProperty | undefined; readonly id?: string | undefined } | undefined;
   declared(key: string): readonly (string | undefined)[];
   values(key: string): readonly (GraphProperty | undefined)[];
 }
@@ -21,7 +21,7 @@ export function entityReader(profile: SourceProfile | undefined, byKey: Readonly
   return {
     cell(key, item) {
       const node = byKey.get(item);
-      return node === undefined ? undefined : { cell: entityPropertyCell(node, profile, key), property: node.properties.find((property) => property.key === key) };
+      return node === undefined ? undefined : { cell: entityPropertyCell(node, profile, key), property: node.properties.find((property) => property.key === key), id: node.ref.stableId };
     },
     declared: (key) => (profile?.entityTypes ?? []).filter((type) => type.properties.includes(key)).map((type) => type.filterKinds?.[key]),
     values: (key) => [...byKey.values()].map((node) => node.properties.find((property) => property.key === key)),
@@ -63,7 +63,7 @@ export function propertyGrouper(reader: PropertyReader, property: PropertyColumn
   const amount = property.unit !== undefined && isNumericColumn(reader.declared(key), reader.values(key));
   return (item) => {
     const read = reader.cell(key, item);
-    return read === undefined ? { kind: 'blank', blank: 'unavailable' } : propertyGroupCell(read.cell, read.property, kind, amount);
+    return read === undefined ? { kind: 'blank', blank: 'unavailable' } : propertyGroupCell(read.cell, read.property, kind, amount, { item, id: read.id });
   };
 }
 

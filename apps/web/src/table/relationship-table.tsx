@@ -71,7 +71,7 @@ function propertyColumn(spec: ColumnSpec, key: string, context: RelationshipColu
       const edge = context.byKey.get(row.key);
       if (edge === undefined) return null;
       const cell = relationshipPropertyCell(edge, profile, key);
-      return <PropertyValue cell={amount ? amountCell(cell, edge.properties.find((property) => property.key === key)) : cell} />;
+      return <PropertyValue cell={amount ? amountCell(cell, edge.properties.find((property) => property.key === key)) : cell} row={row.key} column={spec.id} />;
     },
     sortKey: (row) => {
       const edge = context.byKey.get(row.key);

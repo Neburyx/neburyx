@@ -35,6 +35,8 @@ import { notListed, rowNames } from './selected-rows.js';
 import { NoteBar } from './note-bar.js';
 import { cutBand, withCutValue } from './cut-copy.js';
 import { cutCountsOf } from './cut-counts.js';
+import { CutMatchContext } from './cut-match-context.js';
+import { cutNarrowing } from './cut-matches.js';
 import { RowNoteContext, ShowRowContext, type ShowRow } from './row-openers.js';
 import { useRowNote } from './use-row-note.js';
 import { edgeKey, elementKey } from '../state/keys.js';
@@ -280,6 +282,13 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
   const drill = useTableDrill({ ready: phase.kind === 'ready', tab, rows, links, drawer, scroller, showRow, announcer });
   const relationshipNarrowing = useNarrowed(drill.listed, relationshipColumnList, relationshipShown, narrowings.relationships);
   const orderedLinks = useMemo(() => sortedRows(relationshipNarrowing.narrowed, relationshipColumnList, sorts.relationships), [relationshipNarrowing.narrowed, relationshipColumnList, sorts.relationships]);
+  const cutMatches = useMemo(
+    () =>
+      tab === 'entities'
+        ? cutNarrowing(rows, entityNarrowing.narrowed, narrowings.entities, entityNarrowing.ids, entityNarrowing.readCell)
+        : cutNarrowing(drill.listed, relationshipNarrowing.narrowed, narrowings.relationships, relationshipNarrowing.ids, relationshipNarrowing.readCell),
+    [tab, rows, drill.listed, entityNarrowing, relationshipNarrowing, narrowings],
+  );
   const cutCounts = useMemo(
     () => (tab === 'entities' ? cutCountsOf(orderedRows, entityColumnList, entityShown, sorts.entities) : cutCountsOf(orderedLinks, relationshipColumnList, relationshipShown, sorts.relationships)),
     [tab, orderedRows, orderedLinks, entityColumnList, relationshipColumnList, entityShown, relationshipShown, sorts],
@@ -412,7 +421,7 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
   const controls = phase.kind === 'failed' ? null : (
     <div className={narrow ? 'table-controls table-controls-row' : 'table-controls'} data-width={width}>
       {/* while the rows are read again the tabs count "…", so no figure stands here */}
-      {narrowed && phase.kind === 'ready' ? <NarrowingCount listed={matching} shown={listed} onClearAll={clearAll} /> : null}
+      {narrowed && phase.kind === 'ready' ? <NarrowingCount listed={matching} shown={listed} onClearAll={clearAll} untested={cutMatches.untested} /> : null}
       <GroupBy choices={groupChoices} chosen={choiceOf(groupings[tab]?.grouping)} onChoose={groupBy} />
       <SearchRows text={narrowing.search} onText={(text) => narrowTo(withSearch(narrowing, text))} fieldRef={searchField} />
     </div>
@@ -490,6 +499,7 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
         tabIndex={-1}
         data-sideways={sideways ? '' : undefined}
       >
+        <CutMatchContext value={cutMatches.matched}>
         <ShowRowContext value={showRow}>
           <RowNoteContext value={note.say}>
             {tab === 'entities' ? (
@@ -499,6 +509,7 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
             )}
           </RowNoteContext>
         </ShowRowContext>
+        </CutMatchContext>
         {phase.kind !== 'ready' ? (
           <UnreadView phase={phase} shown={tab === 'entities' ? entityShown : relationshipShown} />
         ) : tab === 'relationships' && drill.noneOf !== undefined ? (

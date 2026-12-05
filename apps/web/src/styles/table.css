@@ -1072,3 +1072,15 @@
   color: var(--color-neutral-text);
   font-size: var(--font-size-small);
 }
+
+.table-cut-matched {
+  display: inline;
+  margin-left: var(--space-8);
+  color: var(--color-text-muted);
+  font-family: var(--font-family);
+  font-size: var(--font-size-small);
+}
+
+.table-cut-untested {
+  margin-left: var(--space-8);
+}

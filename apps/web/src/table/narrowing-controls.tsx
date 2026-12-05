@@ -1,5 +1,5 @@
 import { useRef, type RefObject } from 'react';
-import { matchingRows, NARROWING_COPY } from './narrowing-copy.js';
+import { cutNotTested, matchingRows, NARROWING_COPY } from './narrowing-copy.js';
 
 interface SearchProps {
   readonly text: string;
@@ -46,13 +46,16 @@ interface CountProps {
   readonly listed: number;
   readonly shown: number;
   readonly onClearAll: () => void;
+  /** How many rows a cut or left-out value kept from being tested; none when 0. */
+  readonly untested?: number;
 }
 
 /** "n of m loaded rows" and **Clear all**, shown while the tab's search or a filter narrows its rows. */
-export function NarrowingCount({ listed, shown, onClearAll }: CountProps) {
+export function NarrowingCount({ listed, shown, onClearAll, untested = 0 }: CountProps) {
   return (
     <>
       <span className="table-count">{matchingRows(listed, shown)}</span>
+      {untested > 0 ? <span className="table-count table-cut-untested">{cutNotTested(untested)}</span> : null}
       <button type="button" className="table-clear-all" aria-label={NARROWING_COPY.clearAllName} onClick={onClearAll}>
         {NARROWING_COPY.clearAll}
       </button>

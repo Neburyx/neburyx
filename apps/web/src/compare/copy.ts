@@ -11,6 +11,7 @@ export const FEWER_THAN_TWO = 'Fewer than two compared elements remain in the vi
 export const NOT_COMPARED = 'Not compared';
 export const INCLUDES_MASKED = 'includes masked values';
 export const MASKED = 'masked';
+export const CUT_NOT_COMPARED = 'Cut · not compared';
 export const NOT_MAPPED = 'not mapped';
 export const NOT_STATED = 'not stated';
 export const VARIES_BY_MEMBER = 'varies by member';

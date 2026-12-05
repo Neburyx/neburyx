@@ -22,6 +22,7 @@ import {
   NOT_COMPARED,
   NOTHING_TO_COMPARE,
   NO_DIFFERENCES,
+  CUT_NOT_COMPARED,
   STATUS_CANNOT,
   STATUS_DIFFERS,
   STATUS_SAME,
@@ -38,6 +39,7 @@ function CellView({ cell }: { readonly cell: Cell }) {
     <td className="compare-cell" data-kind={cell.kind}>
       <span className="compare-cell-text">{cell.text}</span>
       {cell.kind === 'masked' ? <span className="compare-flag">{MASKED}</span> : null}
+      {cell.kind === 'cut' ? <span className="compare-flag">{CUT_NOT_COMPARED}</span> : null}
     </td>
   );
 }
