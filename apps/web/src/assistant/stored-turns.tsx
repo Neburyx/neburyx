@@ -1,4 +1,4 @@
-import { ASSISTANT_NOT_ANSWERED_SENTENCE, type AssistantThreadResponse } from '@neburyx/contracts';
+import type { AssistantThreadResponse } from '@neburyx/contracts';
 import { ScreeningNotes } from './screening-notes.js';
 import { ASSISTANT_COPY, causeText, earlierText, sourcesText } from './copy.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
@@ -26,12 +26,8 @@ function RowParts({ turn }: { readonly turn: Turn }) {
   );
 }
 
-/** A turn that ran screening and kept no answer was stored with the one fixed not-answered refusal and the screening notes: it is drawn as the notes alone, as it was live. */
-function notAnsweredAlone(answer: NonNullable<Turn['answer']>): boolean {
-  const blocks = answer.blocks ?? [];
-  const only = blocks[0];
-  return (answer.screenings?.length ?? 0) > 0 && blocks.length === 1 && only?.kind === 'refusal' && 'text' in only.sentence && only.sentence.text === ASSISTANT_NOT_ANSWERED_SENTENCE;
-}
+/** A turn that ran screening and kept no sentence of the model: the server says so on the stored answer, before any masking, and the turn is drawn as the screening notes alone, as it was live. An answer stored without the field is drawn as it was stored. */
+const notAnsweredAlone = (answer: NonNullable<Turn['answer']>): boolean => answer.screeningOnly === true && (answer.screenings?.length ?? 0) > 0;
 
 function StoredAnswer({ answer, valueFor, intent, reads }: { readonly answer: NonNullable<Turn['answer']>; readonly valueFor: ValueOf; readonly intent: string | undefined; readonly reads: RefReads }) {
   const view = storedViewOf(answer, valueFor, useProfileWhenProvided());

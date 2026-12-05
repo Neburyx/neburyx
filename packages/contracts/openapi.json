@@ -12980,6 +12980,10 @@
                         "additionalProperties": false
                       }
                     },
+                    "screeningOnly": {
+                      "type": "boolean",
+                      "const": true
+                    },
                     "blocks": {
                       "minItems": 1,
                       "maxItems": 8,

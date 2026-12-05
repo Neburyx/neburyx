@@ -94,14 +94,20 @@ describe('the Assistant message of a turn in which screening ran', () => {
     expect(h.state.presentation.view.getState().screeningId).toBe(SECOND);
   });
 
-  it('draws a stored not-answered turn that ran a screening as the message alone, and keeps another stored refusal beside it', async () => {
-    const turn = (seq: number, text: string, screenings: boolean) => ({ id: `0192f000-0000-7000-8000-00000000000${seq}`, seq, at: '2026-11-18T10:00:00.000Z', route: 'view', outcome: 'refused', question: `Question ${seq}`, citedElements: 0, steps: 0, answer: { ...(screenings ? { screenings: [note(FIRST)] } : {}), blocks: [{ kind: 'refusal', sentence: { state: 'text', text } }] } });
-    const stored = { turns: [turn(1, ASSISTANT_NOT_ANSWERED_SENTENCE, true), turn(2, 'Another stored sentence.', true)], earlierTurns: 0, previousThreadClearedAt: null } as unknown as AssistantThreadResponse;
+  it('draws a stored turn the server marked as the screening message alone as the notes alone, even when the stored sentence is withheld, and draws an old stored turn without the mark as stored', async () => {
+    const turn = (seq: number, sentence: object, extra: object) => ({ id: `0192f000-0000-7000-8000-00000000000${seq}`, seq, at: '2026-11-18T10:00:00.000Z', route: 'view', outcome: 'refused', question: `Question ${seq}`, citedElements: 0, steps: 0, answer: { screenings: [note(FIRST)], ...extra, blocks: [{ kind: 'refusal', sentence }] } });
+    const stored = {
+      turns: [turn(1, { state: 'withheld' }, { screeningOnly: true }), turn(2, { state: 'text', text: ASSISTANT_NOT_ANSWERED_SENTENCE }, {}), turn(3, { state: 'text', text: 'Another stored sentence.' }, {})],
+      earlierTurns: 0,
+      previousThreadClearedAt: null,
+    } as unknown as AssistantThreadResponse;
     const h = harness(async () => ok(REFUSE), 1000, async () => ok(stored));
     render(h.tree());
     expect(await screen.findByText('Another stored sentence.')).toBeTruthy();
-    expect(screen.queryByText(ASSISTANT_NOT_ANSWERED_SENTENCE)).toBeNull();
-    expect(screen.getAllByText(SCREENING_LINE)).toHaveLength(2);
+    // the old turn without the mark keeps its sentence; the marked one draws no withheld notice
+    expect(screen.getAllByText(ASSISTANT_NOT_ANSWERED_SENTENCE)).toHaveLength(1);
+    expect(screen.queryByText(/not shown/)).toBeNull();
+    expect(screen.getAllByText(SCREENING_LINE)).toHaveLength(3);
   });
 
   it('shows the message again for a turn read back from the stored thread', async () => {

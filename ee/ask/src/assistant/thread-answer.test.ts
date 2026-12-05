@@ -345,6 +345,15 @@ describe('the screenings a turn ran', () => {
     expect(written(viewAnswer({ sentences: [{ text: 'Ana is listed.', cites: ['n1'] }] }), false).answer?.screenings).toBeUndefined();
   });
 
+  it('marks a turn the screening message alone only when no answer was kept: a not-answered turn that screened, never an answered one nor one that did not screen', () => {
+    const notes = [{ screeningId, line }];
+    const alone = storedAnswerOf({ status: 'not-answered', route: 'view', sentence: 'No.', screenings: notes } as AssistantTurnAnswer, false)?.answer;
+    expect(alone?.screeningOnly).toBe(true);
+    expect(written(withScreening, false).answer?.screeningOnly).toBeUndefined();
+    expect(storedAnswerOf({ status: 'not-answered', route: 'view', sentence: 'No.' } as AssistantTurnAnswer, false)?.answer.screeningOnly).toBeUndefined();
+    expect(storedAnswerOf({ status: 'answered', route: 'refuse', cause: 'unplaced', sentence: 'No.', screenings: notes } as AssistantTurnAnswer, false)?.answer.screeningOnly).toBeUndefined();
+  });
+
   it('are stored for every form of answer that carries them: Ask\'s own answer, a refusal that came after the screening and a sentence that says nothing could be answered', () => {
     const notes = [{ screeningId, line }, { screeningId: second, line }];
     const forms: AssistantTurnAnswer[] = [

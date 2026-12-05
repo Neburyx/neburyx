@@ -163,4 +163,14 @@ describe('the screenings of a stored turn when the thread is read', () => {
     const shown = presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId, variant: 'nothing-compared' }, { screeningId: second }] } }))), false, 'sv1:a');
     expect(shown.turns[0]?.answer?.screenings).toEqual([{ screeningId, line: SCREENING_LINE, variant: 'nothing-compared' }, { screeningId: second, line: SCREENING_LINE }]);
   });
+
+  it('carries the mark of a turn that is the screening message alone whether or not the stored sentence can be shown, and nothing for an old turn without it', () => {
+    const marked = writtenOff({ answer: { ...answer, screenings: [{ screeningId }], screeningOnly: true } });
+    for (const [mask, verified] of [[false, 'sv1:a'], [true, 'sv1:a'], [true, 'sv1:other']] as const) {
+      const shown = presentThread(read(turn(marked)), mask, verified);
+      expect(shown.turns[0]?.answer?.screeningOnly, `${mask} ${verified}`).toBe(true);
+      expect(assistantThreadResponseSchema.safeParse(shown).success).toBe(true);
+    }
+    expect(presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId }] } }))), false, 'sv1:a').turns[0]?.answer?.screeningOnly).toBeUndefined();
+  });
 });

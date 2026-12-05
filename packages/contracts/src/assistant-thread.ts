@@ -71,6 +71,8 @@ export const storedAnswerSchema = z.strictObject({
   coverage: storedCoverage.optional(),
   /** The screenings that ran in the turn, by their IDs and variants; the line is the constant's. */
   screenings: storedScreeningsSchema.optional(),
+  /** Set by the server when screening ran in the turn and no sentence of the model was kept: the turn is the screening message alone, whatever the stored blocks say. */
+  screeningOnly: z.literal(true).optional(),
   blocks: z
     .array(
       z.discriminatedUnion('kind', [
@@ -149,6 +151,8 @@ export const readAnswerSchema = z.strictObject({
   coverage: storedCoverage.optional(),
   /** The line the server wrote for each screening that ran in the turn, with its ID. */
   screenings: screeningNotesSchema.optional(),
+  /** As stored: the turn is the screening message alone. Decided before masking, so it holds whether or not the stored sentences can be shown. */
+  screeningOnly: z.literal(true).optional(),
   blocks: z
     .array(
       z.discriminatedUnion('kind', [
