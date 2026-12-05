@@ -197,7 +197,7 @@ export { fileQueryResultSchema } from './file-query.js';
 export type { FileQueryResult } from './file-query.js';
 export { bindQueryIntent, bindTemplateIntent, checkTemplateSettings, placeholderNames } from './ask-bind.js';
 export type { AskTemplateId, BindResult } from './ask-bind.js';
-export { readViewKeys } from './view-keys.js';
+export { entityViewKey, readViewKeys } from './view-keys.js';
 export type { ReadViewKeys } from './view-keys.js';
 export { readAssistantRoute } from './assistant-route.js';
 export type { AssistantRouterReply, ReadAssistantRoute } from './assistant-route.js';

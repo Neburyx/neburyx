@@ -57,6 +57,9 @@ function readOne(key: string): Reading | undefined {
   return undefined;
 }
 
+/** The key the client writes for an entity of the view: the form `readViewKeys` reads back. */
+export const entityViewKey = (ref: ElementRef): string => JSON.stringify(['node', ref.sourceId, ref.entityType, ref.stableId]);
+
 /**
  * Reads the keys of the elements in view back into references, all or none: a key that is not one of the four forms the client writes, whose source (or the source of an end nested in it) is not the given one, or that repeats a reference refuses every key.
  * A key is data of the client and nothing here reads the source.

@@ -39,6 +39,8 @@ export interface ScreeningOfferInput {
   /** The steps the turn has taken, screening's own included. */
   readonly stepsTaken: () => number;
   readonly maxSteps: number;
+  /** The elements of the latest result the model read, by the key it was given for each. */
+  readonly tokens?: () => ReadonlyMap<string, { readonly kind: string; readonly ref: unknown }>;
 }
 
 /**
@@ -70,6 +72,7 @@ export function screeningOfferOf(input: ScreeningOfferInput): ScreeningOffer | u
     signal: input.signal,
     comparisons: configured.comparisons,
     matchCap: configured.matchCap,
+    ...(input.tokens === undefined ? {} : { tokens: input.tokens }),
   });
   if (!checkToolPolicy(policyToolOf(SCREEN_LIST_TOOL, tool), { operations: [], ceilings: configured.ceilings }).ok) return undefined;
   let screeningSteps = 0;

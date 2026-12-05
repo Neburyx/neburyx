@@ -1,4 +1,4 @@
-import { MAX_READ_REFS, type GraphNode, type ScreeningRoles, type WatchlistInfo, type WatchlistMatch, type WatchlistsCapability } from '@neburyx/contracts';
+import { entityViewKey, MAX_READ_REFS, type ElementRef, type GraphNode, type ScreeningRoles, type WatchlistInfo, type WatchlistMatch, type WatchlistsCapability } from '@neburyx/contracts';
 import { recordStepCounts, stepReferences, type HostTool, type ResolvedReference } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 
@@ -80,20 +80,22 @@ export interface ScreenListOptions {
   readonly comparisons: number;
   /** Matches one screening keeps. */
   readonly matchCap: number;
+  /** The entities of the latest result the model read, by the key the model was given for each (`n1`), so that a key it names is the element it was shown. */
+  readonly tokens?: () => ReadonlyMap<string, { readonly kind: string; readonly ref: unknown }>;
 }
 
 const schema = z.strictObject({ elements: z.array(z.string().min(1).max(1024)).min(1).max(MAX_READ_REFS) });
 
 const DESCRIPTOR = {
   name: SCREEN_LIST_TOOL,
-  version: '1.0.0',
+  version: '1.0.1',
   kind: 'screening',
   costClass: 'medium',
   inputSchema: { type: 'object', properties: { elements: { type: 'array', minItems: 1, maxItems: MAX_READ_REFS, items: { type: 'string', minLength: 1, maxLength: 1024 } } }, required: ['elements'], additionalProperties: false },
   outputSchema: { type: 'object', properties: { message: { type: 'string' }, screeningId: { type: 'string' } }, required: ['message', 'screeningId'], additionalProperties: false },
 } as const;
 
-const DESCRIPTION = 'Screens the elements you name, by reference, against the operator\'s lists. It returns only that screening ran and an ID; the investigator reads the results in Screening.';
+const DESCRIPTION = 'Screens entities of the view against the operator\'s lists: name them by their keys in the result you read, such as n1, n2 (entities only, not relationships). It returns only that screening ran and an ID; the investigator reads the results in Screening.';
 
 interface Term {
   readonly kind: 'name' | 'identifier';
@@ -297,6 +299,9 @@ function labelsOf(coverage: ScreeningCoverage): Record<string, 'exact' | 'lowerB
 /** The count labels the event carries: every figure above is exact or a lower bound. */
 const qualitiesOf = (coverage: ScreeningCoverage): readonly ('exact' | 'lowerBound')[] => [...new Set([coverage.screened, coverage.partlyScreened, coverage.matched, coverage.skipped, coverage.notReached, coverage.matches, coverage.matchesNotShown].map((count) => count.quality))];
 
+/** The view key of an entity the model was given a key for; none for a relationship or a key it was not given. */
+const entityKeyOf = (held: { readonly kind: string; readonly ref: unknown } | undefined): string | undefined => (held?.kind === 'entity' ? entityViewKey(held.ref as ElementRef) : undefined);
+
 /**
  * `screen_list` as Neburyx builds it (no starter factory): the model names elements by reference, and the host has resolved them through the gate with the request's mask before this runs. Only the mapped name and identifier
  * properties the gate returned unmasked are compared, with every approved list. An element that cannot be screened is skipped with its reason and is never "no match". The full result goes to the store; the model gets one fixed
@@ -313,7 +318,7 @@ export function screenListTool(options: ScreenListOptions): HostTool {
       for (const id of pending.splice(0)) options.settle(id, recorded);
     },
     lists: lists.map((list) => ({ listId: list.listId, sha256: list.sha256 })),
-    references: { argument: 'elements', maxReferences: MAX_READ_REFS, silent: true },
+    references: { argument: 'elements', maxReferences: MAX_READ_REFS, silent: true, translate: (name) => entityKeyOf(options.tokens?.().get(name)) },
     counts: (args) => ({ references: Array.isArray(args.elements) ? args.elements.length : 0 }),
     implementation: {
       descriptor: DESCRIPTOR,

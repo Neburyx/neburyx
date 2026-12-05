@@ -70,6 +70,7 @@ interface Setup {
   /** Whether the durable writer stores the events or refuses them. */
   readonly writer?: 'ok' | 'rejects';
   readonly ceilings?: HostCeilings;
+  readonly tokens?: ReadonlyMap<string, { readonly kind: string; readonly ref: unknown }>;
 }
 
 const ROLES_A = new Map<string, ScreeningRoles>([['alpha', { names: ['nm'], identifiers: [{ property: 'tg', kind: 'serialtag' }] }]]);
@@ -104,7 +105,7 @@ function rig(setup: Setup) {
     limits: LIMITS,
     newId: () => 'id-1',
   });
-  dispatch.addTool(screenListTool({ watchlists, roles: setup.roles ?? ROLES_A, record: (run) => (recorded.push(run), `scr-${recorded.length}`), settle: (id, ok) => void settled.push([id, ok]), signal: setup.signal ?? request.signal, comparisons: setup.comparisons ?? 1_000_000, matchCap: setup.matchCap ?? 10 }));
+  dispatch.addTool(screenListTool({ watchlists, roles: setup.roles ?? ROLES_A, record: (run) => (recorded.push(run), `scr-${recorded.length}`), settle: (id, ok) => void settled.push([id, ok]), signal: setup.signal ?? request.signal, comparisons: setup.comparisons ?? 1_000_000, matchCap: setup.matchCap ?? 10, ...(setup.tokens === undefined ? {} : { tokens: () => setup.tokens as NonNullable<Setup['tokens']> }) }));
   return { dispatch, events, reads, recorded, settled, watchlists };
 }
 
@@ -450,5 +451,38 @@ describe('the event of a screening step', () => {
     expect(rigged.recorded).toHaveLength(1);
     expect(rigged.settled).toEqual([['scr-1', true]]);
     expect((rigged.watchlists as ReturnType<typeof capability>).seen).toHaveLength(seen);
+  });
+});
+
+describe('the elements may be named by the tokens of this turn\'s result', () => {
+  const ref = { sourceId: SOURCE, entityType: 'alpha', stableId: 'a1' };
+  const tokens = new Map([
+    ['n1', { kind: 'entity', ref }],
+    ['e1', { kind: 'relationship', ref: { sourceId: SOURCE, relationshipType: 'R', stableId: 'r1', from: ref, to: ref } }],
+  ]);
+  const nodes = () => [alpha('a1', [prop('nm', LISTED_NAME)])];
+
+  it('screens the entity a token of this turn names', async () => {
+    const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens });
+    const text = await dispatch.dispatch(call({ elements: ['n1'] }), control());
+    expect(JSON.parse(text)).toMatchObject({ status: 'ok' });
+    expect(reads[0]?.entities).toEqual([ref]);
+    expect(recorded).toHaveLength(1);
+  });
+
+  it.each(['n9', 'a1', 'Quillon Marrow', '{"forged":true}'])('refuses %s, which is no token of this turn', async (given) => {
+    const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens });
+    const text = await dispatch.dispatch(call({ elements: [given] }), control());
+    expect(JSON.parse(text)).toMatchObject({ status: 'refused', code: 'references-not-resolved' });
+    expect(reads).toHaveLength(0);
+    expect(recorded).toHaveLength(0);
+  });
+
+  it('refuses a token that names a relationship', async () => {
+    const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens });
+    const text = await dispatch.dispatch(call({ elements: ['e1'] }), control());
+    expect(JSON.parse(text)).toMatchObject({ status: 'refused', code: 'references-not-resolved' });
+    expect(reads).toHaveLength(0);
+    expect(recorded).toHaveLength(0);
   });
 });

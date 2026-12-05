@@ -288,7 +288,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       settings.maxCalls - input.callsUsed - control.calls - control.extra >= 2;
     /** What each read of the turn returned to the model: with the message and its context, everything of the source and the person that the model holds. */
     const readResults: string[] = [];
-    const offered = screeningOfferOf({ options: options.screening, scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => steps, maxSteps: settings.maxSteps });
+    const offered = screeningOfferOf({ options: options.screening, scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => steps, maxSteps: settings.maxSteps, tokens: () => assembleResults(reads, view?.assembled, typeNamesOf(scope.request, scope.sourceId), view === undefined ? undefined : viewCoverageOf(view.reading, typeNamesOf(scope.request, scope.sourceId))).assembled.keys });
     track.ids = () => [...(input.resume?.screenings ?? []), ...(offered?.releasedIds() ?? [])];
     const tools: AgentTool[] = readable.map((tool) => ({
       name: tool.name,

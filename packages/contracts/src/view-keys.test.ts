@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readViewKeys } from './view-keys.js';
+import { entityViewKey, readViewKeys } from './view-keys.js';
 
 const node = (source: string, type: string, id: string): string => JSON.stringify(['node', source, type, id]);
 
@@ -68,5 +68,13 @@ describe('the keys of the view read back as references', () => {
   it('refuses a relationship that is named twice, even when one key is written with other spacing', () => {
     expect(readViewKeys([aggregate('demo'), JSON.stringify(JSON.parse(aggregate('demo')), null, 1)], 'demo')).toEqual({ ok: false });
     expect(readViewKeys([stored('demo', 'link-1'), stored('demo', 'link-1')], 'demo')).toEqual({ ok: false });
+  });
+});
+
+describe('the key of an entity written from its reference', () => {
+  it('is the key the view reads back to the same reference', () => {
+    const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'widget-1' };
+    expect(entityViewKey(ref)).toBe(node('demo', 'widget', 'widget-1'));
+    expect(readViewKeys([entityViewKey(ref)], 'demo')).toMatchObject({ ok: true, refs: { entities: [ref] } });
   });
 });

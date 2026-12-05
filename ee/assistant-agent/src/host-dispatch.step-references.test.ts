@@ -6,10 +6,10 @@ import { SOURCE, hostRig, node, reading } from './testing/host-rig.js';
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
 const key = (id: string): string => JSON.stringify(['node', SOURCE, 'Item', id]);
 
-function referringTool(seen: (StepReferences | undefined)[], silent: boolean): HostTool {
+function referringTool(seen: (StepReferences | undefined)[], silent: boolean, translate?: (name: string) => string | undefined): HostTool {
   return {
     kind: 'analysis',
-    references: { argument: 'keys', ...(silent ? { silent: true } : {}) },
+    references: { argument: 'keys', ...(silent ? { silent: true } : {}), ...(translate === undefined ? {} : { translate }) },
     implementation: {
       descriptor: { name: 'refer', version: '1.0.0', kind: 'analysis', costClass: 'low', inputSchema: { type: 'object', properties: { keys: { type: 'array', items: { type: 'string', minLength: 1 }, maxItems: 100 } }, required: ['keys'], additionalProperties: false }, outputSchema: { type: 'object', properties: { count: { type: 'integer' } }, required: ['count'], additionalProperties: false } },
       description: 'Counts the keys that resolved.',
@@ -42,5 +42,23 @@ describe('the references a step resolved, for the tool of that step', () => {
     const text = await dispatch.dispatch({ callId: 'c-1', name: 'refer', args: { keys: [key('a-1'), key('gone')] } }, control());
     expect(text).not.toContain('Not resolved');
     expect(seen[0]?.requested).toHaveLength(2);
+  });
+
+  it('resolves a name the tool turns into a view key, and refuses a name it does not hold exactly as any other key', async () => {
+    const tokens = new Map([['n1', key('a-1')]]);
+    const run = async (names: string[]) => {
+      const seen: (StepReferences | undefined)[] = [];
+      const { dispatch } = hostRig({ reading: () => reading([node('a-1')]) });
+      dispatch.addTool(referringTool(seen, true, (name) => tokens.get(name)));
+      const text = await dispatch.dispatch({ callId: 'c-1', name: 'refer', args: { keys: names } }, control());
+      return { text, seen };
+    };
+    const named = await run(['n1']);
+    expect(JSON.parse(named.text.split('\n')[0] ?? '').output).toEqual({ count: 1 });
+    expect(named.seen[0]?.requested).toEqual([key('a-1')]);
+    // a key of another turn or of a relationship (nothing held), a stable ID and a label stay as given and resolve to nothing
+    for (const other of ['n7', 'e1', 'a-1', 'Item a-1']) expect((await run([other])).text, other).toContain('references-not-resolved');
+    // the raw view key still resolves as before
+    expect(JSON.parse((await run([key('a-1')])).text.split('\n')[0] ?? '').output).toEqual({ count: 1 });
   });
 });
