@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Count, DegreePreview } from '@neburyx/contracts';
+import type { Count, DegreePreview, ElementRef } from '@neburyx/contracts';
 import type { RequestState } from '../api/use-request.js';
-import { FALLBACK_PAGE_SIZE } from '../api/expand-store.js';
+import { FALLBACK_PAGE_SIZE, type NodeExpansion } from '../api/expand-store.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
 import { FailureNotice, offersRetry } from '../failure-notice.js';
 import { useClientState, useLoadedGraph, useSessionMask, useVisibleGraph } from '../state/context.js';
@@ -13,8 +13,11 @@ import { usePreviewStoreWhenProvided } from '../workspace/preview-context.js';
 import { COUNTING_RELATIONSHIP_ENDS, FROM_THIS_ENTITY, NO_RELATIONSHIPS_DRAWN, ORIGIN_NOT_STATED_GROUP, RULE_DERIVED, RULE_DERIVED_GROUP, SHOW_MORE, TO_THIS_ENTITY, leftOutText } from './copy.js';
 import type { InspectorTabProps } from './inspector-tabs.js';
 import { relationshipList, type RelationshipRow } from './relationship-rows.js';
+import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
+import { NO_REFERENCE, NO_REFERENCE_LINE } from '../cut/cut-label.js';
 import { BlocksShape, LoadingBlock } from '../waiting.js';
 
+const NO_EXPANSIONS = readable(createStore<ReadonlyMap<string, NodeExpansion>>(new Map()));
 const NO_REQUEST = readable(createStore<RequestState<DegreePreview>>({ phase: 'idle' }));
 /** An aggregate of exactly one member reads as the plain relationship it is. */
 const isOneExact = (count: Count): boolean => count.value === 1 && count.quality === 'exact';
@@ -79,6 +82,35 @@ function Rows({ title, count, rows, pageSize, showType }: { readonly title: stri
   );
 }
 
+/** The links whose far end has no reference, one line each, told by type, direction and far entity type: plain text, with nothing to open, select or cite, and no ID. */
+function UnreferencedLinks({ entity }: { readonly entity: ElementRef }) {
+  const expansions = useExpandStoreWhenProvided();
+  const profile = useProfileWhenProvided();
+  const held = useStoreSelector(expansions?.view ?? NO_EXPANSIONS, () => (expansions === undefined ? undefined : expansions.of(entity)));
+  const links = [...(held?.types.values() ?? [])].flatMap((progress) => progress.unreferencedLinks ?? []);
+  if (links.length === 0) return null;
+  const typeName = (type: string): string => profile?.entityTypes.find((entry) => entry.type === type)?.displayName ?? type;
+  return (
+    <section className="relationship-group" aria-label={NO_REFERENCE}>
+      <h3 className="inspector-section-title">
+        <span>{NO_REFERENCE}</span>
+      </h3>
+      <ul className="relationship-rows unreferenced-links" aria-label={NO_REFERENCE}>
+        {links.map((link) => {
+          const members = link.members === undefined ? '' : ` · ${link.members}`;
+          const line = `${link.type} ${link.direction === 'out' ? FROM_THIS_ENTITY : TO_THIS_ENTITY} ${typeName(link.farEntityType)}${members}`;
+          return (
+            <li key={JSON.stringify([link.type, link.direction, link.farEntityType])} className="unreferenced-link" aria-label={`${line}: ${NO_REFERENCE}. ${NO_REFERENCE_LINE}`}>
+              <span>{line}</span>
+              <span className="badge cut-chip cut-chip-no-reference">{NO_REFERENCE}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function RelationshipsTab({ entity }: InspectorTabProps) {
   const previews = usePreviewStoreWhenProvided();
   const mask = useSessionMask();
@@ -119,6 +151,7 @@ export function RelationshipsTab({ entity }: InspectorTabProps) {
       })}
       {list.derived.length === 0 ? null : <Rows title={RULE_DERIVED_GROUP} count={undefined} rows={list.derived} pageSize={pageSize} showType />}
       {list.unknownOrigin.length === 0 ? null : <Rows title={ORIGIN_NOT_STATED_GROUP} count={undefined} rows={list.unknownOrigin} pageSize={pageSize} showType />}
+      <UnreferencedLinks entity={entity} />
       {list.leftOut === 0 ? null : <p className="inspector-scope">{leftOutText(list.leftOut)}</p>}
       <p className="inspector-scope">{scopeLineText(preview?.total, total)}</p>
     </div>

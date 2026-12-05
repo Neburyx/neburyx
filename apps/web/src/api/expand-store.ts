@@ -1,4 +1,4 @@
-import type { Count, ElementRef, ExpandFilter, ExpandPageWindow, ExpandRank, ExpandRequest, ExpandResponse, GraphEdge } from '@neburyx/contracts';
+import type { Count, ElementRef, ExpandFilter, ExpandPageWindow, ExpandRank, ExpandRequest, ExpandResponse, GraphEdge, UnreferencedLink } from '@neburyx/contracts';
 import type { ClientState } from '../state/client-state.js';
 import { heldKeysOf, mergeIntoLoaded } from './merge-into-loaded.js';
 import { DEFAULT_FILTER_HASH, DEFAULT_POLICY_VERSION, edgeKey, elementKey, queryKeyText, type QueryKey } from '../state/keys.js';
@@ -34,6 +34,8 @@ export interface TypeProgress {
   readonly restartNeeded: boolean;
   /** The next page would go over the size limit of the read, so the source gave no cursor and none exists: the type continues only by narrowing, with a new first read. */
   readonly withheld?: true | undefined;
+  /** The links of this type whose far end has no reference, as the pages of the chain told them: by type, direction and far entity type only. */
+  readonly unreferencedLinks?: readonly UnreferencedLink[] | undefined;
   /** How many relationships match the filters of the chain, as the first page of the chain counted them; none when the chain has no filter. It is kept for the later pages, which do not count again. */
   readonly matching?: Count | undefined;
   /** How many relationships the pages of the chain now running brought, whether or not they were already on the canvas. */
@@ -41,6 +43,19 @@ export interface TypeProgress {
   /** How the window of the chain's first page applied to this type, and the two UTC instants it resolved to; kept for the later pages. None when the chain had no window. */
   readonly window?: ExpandPageWindow | undefined;
   readonly range?: { readonly from: string; readonly to: string } | undefined;
+}
+
+/** The unreferenced links of a chain: what its pages told, a link of the same type, direction and far type counted once with its members added. */
+function unreferencedOf(page: { readonly unreferencedLinks?: readonly UnreferencedLink[] | undefined }, held: TypeProgress | undefined): readonly UnreferencedLink[] | undefined {
+  const all = [...(held?.unreferencedLinks ?? []), ...(page.unreferencedLinks ?? [])];
+  if (all.length === 0) return undefined;
+  const merged = new Map<string, UnreferencedLink>();
+  for (const link of all) {
+    const key = JSON.stringify([link.type, link.direction, link.farEntityType]);
+    const had = merged.get(key);
+    merged.set(key, had === undefined ? link : { ...had, members: (had.members ?? 1) + (link.members ?? 1) });
+  }
+  return [...merged.values()];
 }
 
 const notAskedAfterFailure = (count: number): string => `${count} selected ${count === 1 ? 'node was' : 'nodes were'} not asked after the failure.`;
@@ -475,7 +490,7 @@ export function createExpandStore(client: ApiClient, state: ClientState, person:
       const refined = (refinement?.filters.length ?? 0) > 0 || (result.value.window !== undefined && page.window !== undefined && page.window.applied !== 'none');
       const counted = refined ? (firstTypesOf(action).includes(page.neighborType) ? page.matchingTotal : before.types.get(page.neighborType)?.matching) : undefined;
       const first = firstTypesOf(action).includes(page.neighborType);
-      progress.set(page.neighborType, { loaded: chain?.all.size ?? 0, hasMore: page.hasMore, cursor: page.nextCursor, restartNeeded: false, ...(page.nextPageWithheld === true ? { withheld: true as const } : {}), matching: counted, inChain: chain?.chain.size ?? 0, window: first ? page.window : before.types.get(page.neighborType)?.window, range: first ? result.value.window : before.types.get(page.neighborType)?.range });
+      progress.set(page.neighborType, { loaded: chain?.all.size ?? 0, hasMore: page.hasMore, cursor: page.nextCursor, restartNeeded: false, ...(page.nextPageWithheld === true ? { withheld: true as const } : {}), matching: counted, inChain: chain?.chain.size ?? 0, ...(unreferencedOf(page, first ? undefined : before.types.get(page.neighborType)) === undefined ? {} : { unreferencedLinks: unreferencedOf(page, first ? undefined : before.types.get(page.neighborType)) }), window: first ? page.window : before.types.get(page.neighborType)?.window, range: first ? result.value.window : before.types.get(page.neighborType)?.range });
     }
     write(nodeKey, { epoch, status: 'idle', failure: undefined, types: progress, pageSize: result.value.pageSize, chosenPageSize: before.chosenPageSize, duplicates: before.duplicates || duplicates.length > 0, warnings: result.value.warnings, failedAction: undefined });
     return 'sent';

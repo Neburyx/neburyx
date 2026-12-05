@@ -2705,3 +2705,12 @@ button.primary.status-banner-danger:not(:disabled) {
 .neighbor-types-withheld {
   color: var(--color-caution-text);
 }
+
+.unreferenced-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4);
+  color: var(--color-text-muted);
+}

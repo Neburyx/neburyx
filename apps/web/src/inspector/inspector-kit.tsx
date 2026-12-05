@@ -1,3 +1,5 @@
+import type { ExpandStore } from '../api/expand-store.js';
+import { ExpandProvider } from '../workspace/expand-context.js';
 import { ApiClientProvider } from '../api/client-context.js';
 import { act, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -53,6 +55,8 @@ export interface RigOptions {
   readonly profile?: SourceProfile | undefined;
   readonly actions?: readonly SelectionAction[];
   readonly state?: ClientState;
+  /** The expansions of the app, when the screen under test reads them. */
+  readonly expand?: ExpandStore;
   readonly menus?: MenuRegistry;
   /** The rules the profile lists; none by default, and then the inspector asks for no derived neighbors. */
   readonly derivedRules?: SourceProfile['derivedRules'];
@@ -120,7 +124,7 @@ export function inspectorRig(options: RigOptions = {}) {
         <DerivedProvider store={derivedStore}>
         <ShellDataProvider store={shell}>
           <EntityReadProvider store={reads}>
-            <EdgeReadProvider store={edgeStore}>{tree}</EdgeReadProvider>
+            <EdgeReadProvider store={edgeStore}>{options.expand === undefined ? tree : <ExpandProvider store={options.expand}>{tree}</ExpandProvider>}</EdgeReadProvider>
           </EntityReadProvider>
         </ShellDataProvider>
         </DerivedProvider>
