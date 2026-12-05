@@ -499,6 +499,13 @@ describe('the elements may be named by the tokens of this turn\'s result', () =>
     expect(states?.filter(([rejected]) => rejected)).toEqual([[true, 'skipped', 'unavailable']]);
   });
 
+  it('leaves the run complete when the only element that resolves uses the last comparison and rejected tokens follow it', async () => {
+    const { dispatch, recorded } = rig({ nodes: nodes(), tokens: tokens as NonNullable<Setup['tokens']>, comparisons: 1 });
+    await dispatch.dispatch(call({ elements: ['n1', 'n7', 'n8'] }), control());
+    expect(recorded[0]?.coverage).toMatchObject({ complete: true, comparisons: { spent: 1, budget: 1 } });
+    expect(recorded[0]?.elements.map((held) => held.state)).toEqual(['screened', 'skipped', 'skipped']);
+  });
+
   it('refuses a token that names a relationship', async () => {
     const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens: tokens as NonNullable<Setup['tokens']> });
     const text = await dispatch.dispatch(call({ elements: ['e1'] }), control());

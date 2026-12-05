@@ -233,9 +233,9 @@ describe('the line the server writes when screening ran in the turn', () => {
     const { store } = watched();
     const put: { elements: readonly { readonly key: string; readonly state: string }[] }[] = [];
     const recording: ScreeningStore = { ...store, put: (binding, run, options) => (put.push(run), store.put(binding, run, options)) };
-    const { r } = await turn((model) => model.respondWithTools([{ name: 'byId', args: { id: 'A-2' } }]).respondWithTools([view, { name: SCREEN_LIST_TOOL, args: { elements: ['r1'] } }]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(recording) });
+    const { r } = await turn((model) => model.respondWithTools([{ name: 'byId', args: { id: 'A-2' } }]).respondWithTools([view, { name: SCREEN_LIST_TOOL, args: { elements: ['r1'] } }]).respondWithTools([answer]).respond(new AIMessage('Done.')), { screening: screenings(recording), viewNodes: [element('A-1')] });
     expect(stepsOf(r.events).map((step) => step?.outcome)).toEqual(['ok', 'ok', 'ok']);
-    // r1 named the entity of the earlier read when the model saw it; the view read of the same reply took that entity into its own keys, and the screening still holds that entity, never another
+    // r1 named the entity of the earlier read when the model saw it; the view of the same reply holds only that entity, so r1 now names another one, and the screening still holds that entity, never another
     expect(put.map((run) => run.elements.map((element) => [element.key, element.state]))).toEqual([[[JSON.stringify(['node', SOURCE, V.anchor, 'A-1']), 'partly-screened']]]);
   });
 });

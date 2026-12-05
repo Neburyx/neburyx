@@ -298,10 +298,11 @@ describe('the Screening panel: the results of a stored screening', () => {
   it('puts the configured cap beside Not shown when the cap was reached and every match drawn sits under Partly screened', async () => {
     const partly = element('ent-1', { state: 'partly-screened', matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1, notCompared: [{ reason: 'masked', count: 1 }] });
     const left = element('ent-2', { matchedCount: 4 });
-    const h = harness(async () => ok(result([partly, left])));
+    const base = result([partly, left]);
+    const h = harness(async () => ok({ ...base, coverage: { ...base.coverage, matchCap: 1 } }));
     render(h.tree);
     await screen.findByText('Not shown · 1 entity');
     expect(screen.queryByText(/^Possible matches/)).toBeNull();
-    expect(screen.getByText('exact · configured cap: 10 per run, reached')).toBeTruthy();
+    expect(screen.getByText('exact · configured cap: 1 per run, reached')).toBeTruthy();
   });
 });
