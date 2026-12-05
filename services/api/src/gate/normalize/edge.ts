@@ -35,7 +35,8 @@ export interface RelationshipEvidence {
 }
 
 /** What became of the node at an element ID: its ref, or the reason it was left out. */
-export type NodeOutcome = { readonly ref: ElementRef } | { readonly dropped: DropReason };
+/** What became of a node: its reference, or why it was left out and, for a record whose ID is over the cap, the entity type it resolved to. */
+export type NodeOutcome = { readonly ref: ElementRef } | { readonly dropped: DropReason; readonly entityType?: string };
 
 type Slot =
   | { readonly kind: 'stored'; readonly edge: GraphEdge; readonly first: string }

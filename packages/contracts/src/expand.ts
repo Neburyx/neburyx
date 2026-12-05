@@ -119,6 +119,19 @@ export const expandPageWindowSchema = z.strictObject({
   undatedLeftOut: z.number().int().nonnegative().optional(),
 });
 
+/**
+ * A relationship the page could not return as an edge because the far end's stable ID is longer than the fixed cap `MAX_STABLE_ID_BYTES`: it has no reference, so it is told as a type, a direction and the far end's entity type, never with the ID, a title or any reference. It is listed only when the relationship would otherwise be shown to this viewer (the mapping has the relationship type between those entity types), and one entry stands for every such relationship of the same type, direction and far type (`members` says how many when more than one).
+ */
+export const unreferencedLinkSchema = z.strictObject({
+  type: text,
+  /** Relative to the node that was expanded, as an edge's `direction` is. */
+  direction: z.enum(['out', 'in']),
+  farEntityType: text,
+  reason: z.literal('stable-id-over-bound'),
+  /** Present only above one: how many relationships the entry stands for. */
+  members: z.number().int().min(2).optional(),
+});
+
 /** The page of one neighbor type: how many relationships it holds, whether there is more, and where the next page starts. `matchingTotal` has a value only when the first page holds everything. */
 export const expandPageSchema = z.strictObject({
   neighborType: text,
@@ -130,7 +143,12 @@ export const expandPageSchema = z.strictObject({
   nextPageWithheld: z.literal(true).optional(),
   /** Present only when above zero: how many relationships of this page were left out because an end's stable ID is longer than the fixed cap `MAX_STABLE_ID_BYTES` (an aggregate counts its members), so neither end nor relationship can be shown. Quality `exact`, for the relationships this page read; not a total of the neighbor type. */
   endsOverBound: countSchema.optional(),
+  /** The relationships `endsOverBound` counts, told one entry for each type, direction and far entity type: the sum of `members` (1 when absent) is exactly `endsOverBound.value`. Present only when above zero. */
+  unreferencedLinks: z.array(unreferencedLinkSchema).min(1).optional(),
   window: expandPageWindowSchema.optional(),
+}).refine((page) => (page.unreferencedLinks === undefined || (page.endsOverBound !== undefined && page.unreferencedLinks.reduce((sum, link) => sum + (link.members ?? 1), 0) === page.endsOverBound.value)), {
+  message: 'the unreferenced links are exactly the relationships endsOverBound counts',
+  path: ['unreferencedLinks'],
 });
 
 export const expandResponseSchema = z.strictObject({
@@ -146,5 +164,6 @@ export const expandResponseSchema = z.strictObject({
 
 export type ExpandRequest = z.infer<typeof expandRequestSchema>;
 export type ExpandPage = z.infer<typeof expandPageSchema>;
+export type UnreferencedLink = z.infer<typeof unreferencedLinkSchema>;
 export type ExpandPageWindow = z.infer<typeof expandPageWindowSchema>;
 export type ExpandResponse = z.infer<typeof expandResponseSchema>;

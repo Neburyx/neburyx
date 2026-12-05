@@ -1,4 +1,4 @@
-import type { ElementRef, GraphEdge, GraphNode } from '@neburyx/contracts';
+import type { ElementRef, GraphEdge, GraphNode, UnreferencedLink } from '@neburyx/contracts';
 import { mergeNode, nodeKey } from './dedupe.js';
 import { isPlainRelationship, normalizeEdges, summarizedAggregate, type EdgeDirection, type NodeOutcome, type PlainRelationship } from './edge.js';
 import { noDrops, warningsOf, type Dropped } from './drops.js';
@@ -19,6 +19,8 @@ export interface ExpansionPage extends Normalized {
   readonly returned: number;
   /** The relationships of the page left out because an end's stable ID is over the fixed identifier cap (an aggregate counts its members): exact for the rows read. */
   readonly endsOverBound: number;
+  /** Those relationships told by type, direction and far entity type, never by ID; their members add up to `endsOverBound`. */
+  readonly unreferencedLinks: readonly UnreferencedLink[];
 }
 
 interface ExpansionRow {
@@ -53,7 +55,7 @@ function outcomesOf(context: NormalizeContext, plains: readonly PlainNode[], exp
       outcomes.set(plain.elementId, { ref: result.node.ref });
     } else {
       dropped[result.dropped] = (dropped[result.dropped] ?? 0) + 1;
-      outcomes.set(plain.elementId, { dropped: result.dropped });
+      outcomes.set(plain.elementId, { dropped: result.dropped, ...(result.entityType === undefined ? {} : { entityType: result.entityType }) });
     }
   }
   return { outcomes, nodes: [...nodes.values()], dropped };
@@ -104,14 +106,33 @@ export function normalizeExpansion(context: NormalizeContext, rows: readonly Rea
     const ends: { readonly from: ElementRef; readonly to: ElementRef } = row.dir === 'out' ? { from: anchorOutcome.ref, to: neighbor.ref } : { from: neighbor.ref, to: anchorOutcome.ref };
     ranked.push({ rank, edge: summarizedAggregate(context, { type: row.rtype, ...ends, members: row.members, first: row.first, last: row.last, direction: row.dir, flags: row.flag === null ? [] : [row.flag] }) });
   });
+  // a relationship whose far end has an ID over the cap is told only when an edge of it would be shown: the mapping has its type between the two entity types in that direction. One that no edge could stand for is neither listed nor counted, so nothing names a type the viewer would not see.
+  const overBound = (outcome: NodeOutcome | undefined): outcome is { readonly dropped: 'stable-id-over-bound'; readonly entityType?: string } => outcome !== undefined && 'dropped' in outcome && outcome.dropped === 'stable-id-over-bound';
+  const links = new Map<string, { readonly link: Omit<UnreferencedLink, 'members'>; members: number }>();
+  const counted = new Set<string>();
   let endsOverBound = 0;
-  const overBound = (outcome: NodeOutcome | undefined): boolean => outcome !== undefined && 'dropped' in outcome && outcome.dropped === 'stable-id-over-bound';
   for (const row of data) {
-    if (!AGGREGATE_PHASES.has(row.phase) && row.relationship === undefined) continue;
-    const members = AGGREGATE_PHASES.has(row.phase) ? memberCountOf(row.members) : 1;
-    const [start, end] = row.relationship === undefined ? [anchorOutcome, outcomes.get(row.neighbor.elementId)] : [outcomes.get(row.relationship.startElementId), outcomes.get(row.relationship.endElementId)];
-    if (overBound(start) || overBound(end)) endsOverBound += members;
+    const aggregate = AGGREGATE_PHASES.has(row.phase);
+    if (!aggregate && row.relationship === undefined) continue;
+    const far = outcomes.get(row.neighbor.elementId);
+    const farType = overBound(far) ? far.entityType : undefined;
+    if (farType === undefined || anchorOutcome === undefined || !('ref' in anchorOutcome)) continue;
+    const type = row.relationship?.type ?? row.rtype;
+    const [from, to] = row.dir === 'out' ? [anchorOutcome.ref.entityType, farType] : [farType, anchorOutcome.ref.entityType];
+    if (!context.model.relationships.some((candidate) => candidate.type === type && candidate.from === from && candidate.to === to)) continue;
+    // the same relationship twice is one, as it is for an edge
+    if (row.relationship !== undefined) {
+      if (counted.has(row.relationship.elementId)) continue;
+      counted.add(row.relationship.elementId);
+    }
+    const members = aggregate ? memberCountOf(row.members) : 1;
+    const key = JSON.stringify([type, row.dir, farType]);
+    const held = links.get(key);
+    if (held === undefined) links.set(key, { link: { type, direction: row.dir, farEntityType: farType, reason: 'stable-id-over-bound' }, members });
+    else held.members += members;
+    endsOverBound += members;
   }
+  const unreferencedLinks = [...links.values()].map(({ link, members }): UnreferencedLink => (members > 1 ? { ...link, members } : link));
   const edges = ranked.sort((left, right) => left.rank - right.rank).map((entry) => entry.edge);
-  return { nodes, unreferenced: [], edges, dropped, warnings: warningsOf(dropped), endsOverBound, anchorFound: anchor !== undefined && isObject(anchor), returned: edges.length };
+  return { nodes, unreferenced: [], edges, dropped, warnings: warningsOf(dropped), endsOverBound, unreferencedLinks, anchorFound: anchor !== undefined && isObject(anchor), returned: edges.length };
 }

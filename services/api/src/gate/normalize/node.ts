@@ -154,9 +154,9 @@ export function normalizeNodeAs(context: NormalizeContext, plain: PlainNode, ask
 }
 
 /** A node of the source as the one type the read asked for, or the reason it was left out; a record with no usable stable ID, or one over the fixed identifier cap, has no reference to stand for it, so it is left out with that reason. */
-export function normalizeNode(context: NormalizeContext, plain: PlainNode, expectedType?: string): { readonly node: GraphNode } | { readonly dropped: DropReason } {
+export function normalizeNode(context: NormalizeContext, plain: PlainNode, expectedType?: string): { readonly node: GraphNode } | { readonly dropped: DropReason; readonly entityType?: string } {
   const [result] = normalizeNodeAs(context, plain, expectedType === undefined ? undefined : [expectedType]);
   if (result === undefined) return { dropped: 'no-stable-id' };
-  if ('unreferenced' in result) return { dropped: result.unreferenced.reason };
+  if ('unreferenced' in result) return { dropped: result.unreferenced.reason, entityType: result.unreferenced.entityType };
   return result;
 }

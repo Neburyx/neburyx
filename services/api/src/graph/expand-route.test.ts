@@ -482,6 +482,33 @@ describe('POST /v1/graph/expand', () => {
   });
 });
 
+describe('POST /v1/graph/expand with a far end that has no reference', () => {
+  const longId = 'q'.repeat(401);
+  const overRows = [{ ...storedRows(1)[0], m: leaf(longId), rel: plainRelationship('LINKED', hub, leaf(longId), { relId: 'r-over' }, 'rel-over') }];
+
+  it('answers the link by type, direction and far entity type, the whole body and the audit record holding nothing of the ID', async () => {
+    const { app, events } = await started({ answer: () => ({ status: 'rows', rows: overRows }) });
+    const response = await post(app, request());
+    expect(response.statusCode).toBe(200);
+    const answer = expandResponseSchema.parse(response.json());
+    expect(answer.pages[0]).toMatchObject({ returned: 0, endsOverBound: { value: 1, quality: 'exact' }, unreferencedLinks: [{ type: 'LINKED', direction: 'out', farEntityType: 'leaf', reason: 'stable-id-over-bound' }] });
+    expect(response.body).not.toContain(longId.slice(0, 20));
+    expect(JSON.stringify(events)).not.toContain(longId.slice(0, 20));
+    await app.close();
+  });
+
+  it('answers nothing of a far type the mapping has no such relationship to: no entry, and no body text naming it', async () => {
+    const rows = [{ ...overRows[0], m: plainNode(['Hidden'], { hiddenId: longId }, 'e-hidden'), rel: plainRelationship('LINKED', hub, plainNode(['Hidden'], {}, 'e-hidden'), { relId: 'r-h' }, 'rel-h') }];
+    const { app } = await started({ answer: () => ({ status: 'rows', rows }) });
+    const response = await post(app, request());
+    const page = expandResponseSchema.parse(response.json()).pages[0];
+    expect(page?.unreferencedLinks).toBeUndefined();
+    expect(page?.endsOverBound).toBeUndefined();
+    expect(response.body.toLowerCase()).not.toContain('hidden');
+    await app.close();
+  });
+});
+
 describe('POST /v1/graph/expand with a window', () => {
   const NOW = () => new Date('2026-11-12T00:30:00.000Z');
   const DAYS_7 = { windowFrom: '2026-11-05T00:00:00.000Z', windowTo: '2026-11-13T00:00:00.000Z' };

@@ -32591,6 +32591,46 @@
                   ],
                   "additionalProperties": false
                 },
+                "unreferencedLinks": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "direction": {
+                        "type": "string",
+                        "enum": [
+                          "out",
+                          "in"
+                        ]
+                      },
+                      "farEntityType": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reason": {
+                        "type": "string",
+                        "const": "stable-id-over-bound"
+                      },
+                      "members": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "direction",
+                      "farEntityType",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "window": {
                   "type": "object",
                   "properties": {
