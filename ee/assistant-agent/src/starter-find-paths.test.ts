@@ -491,3 +491,38 @@ describe('a registry without find_paths', () => {
     expect(calls.runs).toHaveLength(0);
   });
 });
+
+describe.each(PACKS)('find_paths when the product already binds its name or the name of its twin, on the $name pack', (pack) => {
+  const made = () => {
+    const starter = findPathsTool({ sourceId: SOURCE, relationshipTypes: pack.rels, limits: LIMITS, record: () => 'c1' });
+    const built = hostRig({ run: () => world(pack) }, { operations: [findPathsOperation(pack.rels)], bindings: { find_paths: { operation: 'find_paths_between' } }, reserved: ['find_paths', 'shortest-paths'] });
+    const implementation = built.dispatch.readTool(starter.spec);
+    if (implementation === undefined) throw new Error('the tool was not built');
+    const tool = { implementation: starter.wrap(implementation), kind: 'read' as const, operation: starter.operation, counts: starter.counts, clamps: starter.clamps, describe: starter.describe };
+    return { ...built, tool };
+  };
+  const names = (built: ReturnType<typeof made>) => built.dispatch.offers().map((offer) => offer.name);
+
+  it('is omitted by default when a folder intent is named find_paths: a call by that name reaches no starter code and no read', async () => {
+    const built = made();
+    expect(built.dispatch.addTool(built.tool)).toBe(false);
+    expect(names(built)).not.toContain('find_paths');
+    expect(await built.dispatch.dispatch(call({ ...ENDS(pack) }), control())).toBe(UNKNOWN_TOOL_TEXT);
+    expect(built.calls.runs).toHaveLength(0);
+    expect(parseAuditDetail(built.events[0]?.detail).step).toMatchObject({ outcome: 'not-offered' });
+  });
+
+  it('is offered under one alias when asked, which runs the starter read once, while the names of the folder intent and of shortest-paths stay unbound here', async () => {
+    const built = made();
+    expect(built.dispatch.addTool(built.tool, { onCollision: 'alias', dispatchId: 'starter-paths' })).toBe(true);
+    const alias = names(built).find((name) => name !== 'get_elements');
+    expect(alias).toBeDefined();
+    expect(['find_paths', 'shortest-paths']).not.toContain(alias);
+    const out = JSON.parse((await built.dispatch.dispatch({ callId: 'c-alias', name: alias ?? '', args: { ...ENDS(pack) } }, control())).split('\n')[0] ?? '') as { status: string };
+    expect(out.status).toBe('ok');
+    expect(built.calls.runs).toHaveLength(1);
+    expect(parseAuditDetail(built.events[0]?.detail).step).toMatchObject({ dispatchId: 'starter-paths', tool: 'find_paths', outcome: 'ok' });
+    for (const bound of ['find_paths', 'shortest-paths']) expect(await built.dispatch.dispatch({ callId: `c-${bound}`, name: bound, args: { ...ENDS(pack) } }, control())).toBe(UNKNOWN_TOOL_TEXT);
+    expect(built.calls.runs).toHaveLength(1);
+  });
+});

@@ -1,5 +1,6 @@
 import { createHostDispatch, findPathsOperation, findPathsTool, type HostTool } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it } from 'vitest';
+import { PATH_TOOL_OF_MODE, pathToolFailures } from './starter-offering.js';
 import { checkToolPolicy, checkToolRegistry, policyToolOf, type PolicyContext } from './tool-policy.js';
 
 const CONTEXT: PolicyContext = { operations: ['find_paths_between'], ceilings: { steps: 4, reads: 20, pages: 5, concurrentReads: 1, references: 100 }, runCeilings: { steps: 12 } };
@@ -39,5 +40,16 @@ describe('a registry without find_paths', () => {
     const withIt = checkToolRegistry([keys, other], CONTEXT);
     expect(without.map((result) => [result.name, result.ok])).toEqual([['other_read', true]]);
     expect(withIt.filter((result) => result.name === 'other_read')).toEqual(without);
+  });
+});
+
+describe('the path tool agent mode is offered', () => {
+  it('is listed once, as a read tool bound to its one registered operation, and a second path tool or another binding fails the list', () => {
+    const tool = findPaths();
+    const listed = [{ name: 'find_paths', kind: tool.kind, operation: tool.operation ?? '' }];
+    expect(listed).toEqual([PATH_TOOL_OF_MODE.agent]);
+    expect(pathToolFailures('agent', listed)).toEqual([]);
+    expect(pathToolFailures('agent', [...listed, { name: 'shortest-paths', kind: 'read', operation: 'shortest-paths' }]).length).toBeGreaterThan(0);
+    expect(pathToolFailures('agent', [{ ...listed[0], operation: 'find_paths_elsewhere' } as (typeof listed)[number]]).length).toBeGreaterThan(0);
   });
 });

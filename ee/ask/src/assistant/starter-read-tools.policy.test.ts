@@ -32,8 +32,8 @@ function tools(searchable: boolean, reserved: readonly string[] = []): { readonl
 }
 
 describe('the starter allowlist', () => {
-  it('is the three starter names, which the host table of the starter tools holds exactly', () => {
-    expect([...STARTER_READS.map((starter) => starter.name)].sort()).toEqual([...STARTER_ALLOWLIST].sort());
+  it('is the three starter names of the catalogue plus find_paths, which the host table of the starter tools holds exactly', () => {
+    expect([...STARTER_READS.map((starter) => starter.name)].sort()).toEqual([...STARTER_ALLOWLIST, 'find_paths'].sort());
   });
 
   it('passes when the three tools are offered, and fails when one is missing or a fourth appears', () => {
@@ -41,7 +41,7 @@ describe('the starter allowlist', () => {
     const installed = tools(true);
     expect(check(installed.catalogue.install(installed.dispatch))).toEqual([]);
     expect(check(['get_elements', 'expand']).join(' ')).toContain('search_entities');
-    expect(check([...STARTER_ALLOWLIST, 'find_paths']).join(' ')).toContain('find_paths');
+    expect(check([...STARTER_ALLOWLIST, 'run_query']).join(' ')).toContain('run_query');
   });
 });
 

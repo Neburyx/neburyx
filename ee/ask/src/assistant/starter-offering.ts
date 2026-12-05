@@ -5,13 +5,14 @@ export type StarterRead = { readonly kind: 'elements' } | { readonly kind: 'temp
 
 /**
  * The starter read tools of agent mode, each with the gate read it makes. Two tools are twins when they run the same gate service with the same meaning of parameters: a starter tool that runs a catalog template has the
- * template tool of that template as its twin. The Assistant keeps its product tools and is offered no starter tool, so a twin pair is never offered twice; `get_elements` runs an element read that no product tool runs
+ * template tool of that template as its twin. The Assistant keeps its product tools and is offered no starter tool, so a twin pair is never offered twice; `find_paths` runs the template of the product tool `shortest-paths`, so the Assistant is offered `shortest-paths` and agent mode `find_paths`; `get_elements` runs an element read that no product tool runs
  * (`entity` runs another template, `view` reads the current view), so it has no twin and is agent mode's only.
  */
 export const STARTER_READS: readonly { readonly name: string; readonly read: StarterRead }[] = [
   { name: 'get_elements', read: { kind: 'elements' } },
   { name: 'search_entities', read: { kind: 'template', template: 'search' } },
   { name: 'expand', read: { kind: 'template', template: 'expand' } },
+  { name: 'find_paths', read: { kind: 'template', template: 'shortest-paths' } },
 ];
 
 /** The product (template) tools that run the same gate read as a starter tool. */
@@ -33,6 +34,36 @@ export function offeredTwiceFailures(names: readonly string[]): string[] {
   for (const { starter, twins } of STARTER_TWINS) {
     if (offered.has(starter) && !twins.includes(starter)) failures.push(`the starter tool "${starter}" is offered to the Assistant`);
     for (const twin of twins) if (twin !== starter && offered.has(starter) && offered.has(twin)) failures.push(`"${starter}" and its twin "${twin}" are both offered`);
+  }
+  return failures;
+}
+
+export type OfferMode = 'assistant' | 'agent';
+
+/** A tool a mode is offered, as the host holds it: the name offered, its kind and the one operation it is bound to. */
+export interface OfferedTool {
+  readonly name: string;
+  readonly kind: string;
+  readonly operation: string;
+}
+
+/** The one path tool each mode is offered and the one operation it is bound to: the product tool runs the gate template, the starter tool its registered operation. */
+export const PATH_TOOL_OF_MODE: Readonly<Record<OfferMode, OfferedTool>> = {
+  assistant: { name: 'shortest-paths', kind: 'read', operation: 'shortest-paths' },
+  agent: { name: 'find_paths', kind: 'read', operation: 'find_paths_between' },
+};
+
+const PATH_TOOL_NAMES: readonly string[] = Object.values(PATH_TOOL_OF_MODE).map((tool) => tool.name);
+
+/** What is wrong with the tools a mode is offered as far as paths go: a second path tool, the other mode's path tool, a path tool bound to another operation or of another kind, or one offered twice. */
+export function pathToolFailures(mode: OfferMode, offered: readonly OfferedTool[]): string[] {
+  const expected = PATH_TOOL_OF_MODE[mode];
+  const paths = offered.filter((tool) => PATH_TOOL_NAMES.includes(tool.name));
+  const failures: string[] = [];
+  if (paths.length > 1) failures.push(`${mode} mode is offered more than one path tool: ${paths.map((tool) => tool.name).join(', ')}`);
+  for (const tool of paths) {
+    if (tool.name !== expected.name) failures.push(`${mode} mode is offered "${tool.name}", which is the other mode's path tool`);
+    else if (tool.operation !== expected.operation || tool.kind !== expected.kind) failures.push(`"${tool.name}" is bound to ${tool.kind} ${tool.operation}, not ${expected.kind} ${expected.operation}`);
   }
   return failures;
 }
