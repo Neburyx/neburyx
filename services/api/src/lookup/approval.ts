@@ -36,11 +36,11 @@ export function issueApproval(sign: (text: string) => string, approval: Approval
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
-/** The approval of a token that is the signature of exactly its text and has not expired; an expiry further ahead than the lifetime was not issued here. Anything else is undefined. The signature is compared in constant time. */
-export function readApproval(sign: (text: string) => string, token: string, now: number): Approval | undefined {
+/** An approval whose signature holds and whose expiry is one this copy could have issued, and when it expires; whether that is past is for the caller to say. Anything else is undefined. The signature is compared in constant time. */
+export function openApproval(sign: (text: string) => string, token: string, now: number): { readonly approval: Approval; readonly expiresAtMs: number } | undefined {
   const [expiry = '', payload = '', signature = '', ...rest] = token.split('.');
   const expiresAtMs = Number(expiry);
-  if (rest.length > 0 || !Number.isSafeInteger(expiresAtMs) || expiresAtMs <= now || expiresAtMs > now + APPROVAL_LIFETIME_MS || !SEGMENT.test(payload)) return undefined;
+  if (rest.length > 0 || !Number.isSafeInteger(expiresAtMs) || expiresAtMs > now + APPROVAL_LIFETIME_MS || !SEGMENT.test(payload)) return undefined;
   const expected = Buffer.from(sign(signedText(expiresAtMs, payload)), 'utf8');
   const given = Buffer.from(signature, 'utf8');
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return undefined;
@@ -51,8 +51,14 @@ export function readApproval(sign: (text: string) => string, token: string, now:
     const { approvalId, actorId, investigationId, sourceId, entityType, stableId, destinationId, mask, payloadHash, destinationDigest } = record;
     if (![approvalId, actorId, investigationId, sourceId, entityType, stableId, destinationId].every(isText) || typeof mask !== 'boolean') return undefined;
     if (typeof payloadHash !== 'string' || !HEX.test(payloadHash) || typeof destinationDigest !== 'string' || !HEX.test(destinationDigest)) return undefined;
-    return { approvalId: approvalId as string, actorId: actorId as string, investigationId: investigationId as string, sourceId: sourceId as string, entityType: entityType as string, stableId: stableId as string, destinationId: destinationId as string, mask, payloadHash, destinationDigest };
+    return { approval: { approvalId: approvalId as string, actorId: actorId as string, investigationId: investigationId as string, sourceId: sourceId as string, entityType: entityType as string, stableId: stableId as string, destinationId: destinationId as string, mask, payloadHash, destinationDigest }, expiresAtMs };
   } catch {
     return undefined;
   }
+}
+
+/** The approval of a token that is the signature of exactly its text and has not expired. */
+export function readApproval(sign: (text: string) => string, token: string, now: number): Approval | undefined {
+  const opened = openApproval(sign, token, now);
+  return opened === undefined || opened.expiresAtMs <= now ? undefined : opened.approval;
 }

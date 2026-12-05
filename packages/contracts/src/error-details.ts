@@ -14,7 +14,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
   PARTIAL_RESULT: ['retained', 'requested'],
   EVIDENCE_NOT_AVAILABLE: [],
   CONFLICTED_VIEW_VERSION: [],
-  CONFLICT: ['reason', 'status', 'sourceState'],
+  CONFLICT: ['reason', 'status', 'sourceState', 'approvalMinutes'],
   EXPORT_FAILED: [],
   ASK_UNSUPPORTED: ['reason'],
   ASK_INTENT_INVALID: [],
@@ -23,7 +23,7 @@ export const ERROR_DETAIL_KEYS: Readonly<Record<ErrorCode, readonly DetailKey[]>
   NOT_FOUND: [],
   INTERNAL_ERROR: [],
   SOURCE_MISMATCH: [],
-  AUDIT_UNAVAILABLE: [],
+  AUDIT_UNAVAILABLE: ['sent'],
 };
 
 const REASONS_OF_CODE: Partial<Record<ErrorCode, readonly string[]>> = {
@@ -38,7 +38,7 @@ const REASONS_OF_CODE: Partial<Record<ErrorCode, readonly string[]>> = {
 export function allowedDetails(code: ErrorCode, details: unknown): ErrorDetails | undefined {
   if (typeof details !== 'object' || details === null) return undefined;
   if (code === 'PARTIAL_RESULT') return partialAllowed(details);
-  const allowed: Record<string, number | string> = {};
+  const allowed: Record<string, number | string | boolean> = {};
   try {
     for (const key of ERROR_DETAIL_KEYS[code]) {
       const candidate = Object.getOwnPropertyDescriptor(details, key)?.value;
@@ -52,6 +52,7 @@ export function allowedDetails(code: ErrorCode, details: unknown): ErrorDetails 
   if (code === 'QUERY_BUDGET_EXCEEDED' && allowed['reason'] !== 'ranked-read-too-costly') delete allowed['offer'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'investigation-read-only') delete allowed['status'];
   if (code === 'CONFLICT' && allowed['reason'] !== 'source-changed') delete allowed['sourceState'];
+  if (code === 'CONFLICT' && allowed['reason'] !== 'lookup-approval-expired') delete allowed['approvalMinutes'];
   if (code === 'INVALID_REQUEST' && allowed['reason'] !== 'export-too-large') for (const key of ['maxEntities', 'maxRelationships', 'maxAggregates', 'exceeded']) delete allowed[key];
   if (Object.keys(allowed).length === 0) return undefined;
   const parsed = errorDetailsSchema.safeParse(allowed);

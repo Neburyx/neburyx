@@ -1,0 +1,177 @@
+import { LOOKUP_APPROVAL_MINUTES, type AuditEvent, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode } from '@neburyx/contracts';
+import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
+import type { InvestigationStore } from '../db/investigations-repository.js';
+import type { EntityReader } from '../entities/entity-reader.js';
+import { AppError } from '../errors.js';
+import { sourceStateOf } from '../investigations/investigation-service.js';
+import { readOnlyStatusOf } from '../investigations/read-only.js';
+import type { MappingModel } from '../mapping/model.js';
+import type { AuditSink, Principal } from '../seams/seams.js';
+import { openApproval, type Approval } from './approval.js';
+import { buildPayload } from './payload.js';
+import type { LookupRegistry } from './registry.js';
+import { shownItems } from './result-text.js';
+import type { LookupRunning } from './running.js';
+import { createLookupProvider, LookupCancelled, type LookupTransport } from './transport.js';
+
+const SEND_AUDIT_ACTION = 'lookup.send';
+const OUTCOME_AUDIT_ACTION = 'lookup.outcome';
+const UNCONFIRMED_AUDIT_ACTION = 'lookup.unconfirmed';
+const APPROVAL_AUDIT_ACTION = 'lookup.approval';
+const UNAVAILABLE_CODES: readonly string[] = ['credential-missing', 'address-refused', 'resolve-failed', 'connect-failed', 'not-json', 'invalid-answer', 'bad-status', 'destination-unavailable'];
+
+interface Call {
+  readonly traceId: string;
+  readonly principal: Principal;
+  readonly signal: AbortSignal;
+}
+
+export interface LookupSender {
+  send(call: Call & { readonly request: LookupSendRequest }): Promise<LookupSendResponse>;
+  /** Uses an approval up so it can never be sent; nothing leaves. */
+  deny(call: { readonly traceId: string; readonly principal: Principal; readonly approvalToken: string }): Promise<void>;
+}
+
+interface Deps {
+  readonly registry: LookupRegistry;
+  readonly mapping: MappingModel;
+  readonly store: Pick<InvestigationStore, 'readInvestigation'> & LookupApprovalStore;
+  readonly entities: EntityReader;
+  readonly running: LookupRunning;
+  readonly transport: LookupTransport;
+  readonly sign: (text: string) => string;
+  /** The writer of events that must be stored before the request leaves and before its answer is shown. */
+  readonly durable: AuditSink;
+  /** The queued writer, for what is only a record of what became of an approval. */
+  readonly refusalAudit: AuditSink;
+  readonly logger: { warn(fields: object, message: string): void };
+  readonly now?: () => number;
+}
+
+/** The sender holds the person's one running lookup from before the approval is claimed until the answer is stored, so the provider's own guard has nothing left to do. */
+const HELD_BY_THE_SENDER: LookupRunning = { isRunning: () => false, begin: () => () => undefined };
+const changed = (): AppError => new AppError('CONFLICT', { reason: 'lookup-changed' });
+const invalid = (): AppError => new AppError('INVALID_REQUEST', { reason: 'lookup-approval-invalid' });
+
+/** Reads the subject again as the person may see it now and builds the payload, or says it changed. A source that cannot be reached is said plainly; every other failure is one answer. */
+export function createLookupSender(deps: Deps): LookupSender {
+  const now = deps.now ?? Date.now;
+
+  async function queued(call: { readonly traceId: string; readonly principal: Principal }, approval: Pick<Approval, 'sourceId' | 'investigationId' | 'approvalId' | 'destinationId'>, reason: 'denied' | 'expired'): Promise<void> {
+    await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: APPROVAL_AUDIT_ACTION, result: 'refused', sourceId: approval.sourceId, investigationId: approval.investigationId, resourceType: 'lookup-approval', resourceRef: approval.approvalId, traceId: call.traceId, detail: { lookup: { phase: 'approval', reason, destinationId: approval.destinationId } } }).catch(() => undefined);
+  }
+
+  function opened(call: { readonly principal: Principal }, token: string): { readonly approval: Approval; readonly expiresAtMs: number } {
+    const found = openApproval(deps.sign, token, now());
+    if (found === undefined || found.approval.actorId !== call.principal.id) throw invalid();
+    return found;
+  }
+
+  async function store(event: AuditEvent): Promise<boolean> {
+    try {
+      await deps.durable.record(event);
+      return true;
+    } catch {
+      deps.logger.warn({ event: 'lookup.audit_failed', action: event.action, traceId: event.traceId }, 'the record of an outside lookup could not be stored');
+      return false;
+    }
+  }
+
+  return {
+    async deny(call) {
+      const { approval, expiresAtMs } = opened(call, call.approvalToken);
+      const claim = await deps.store.claimLookupApproval(approval.approvalId, { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId }, now());
+      if (claim === 'other') throw invalid();
+      // an approval already used or past its time is told the same as a fresh one: the person's decision stands
+      if (claim === 'claimed') await queued(call, approval, expiresAtMs <= now() ? 'expired' : 'denied');
+    },
+
+    async send(call) {
+      const { principal, request } = call;
+      const { approval, expiresAtMs } = opened(call, request.approvalToken);
+      const binding = { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId };
+      if (expiresAtMs <= now()) {
+        // an expiry found when the approval is used: it is used up, nothing leaves
+        const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
+        if (claim === 'expired' || claim === 'claimed') await queued(call, approval, 'expired');
+        throw new AppError('CONFLICT', { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES });
+      }
+      if (deps.running.isRunning(principal.id)) throw new AppError('CONFLICT', { reason: 'lookup-running' });
+
+      // what the approval was made for must still be what is configured, readable and unchanged, or nothing is sent and nothing says which
+      const destination = deps.registry.get(approval.destinationId);
+      if (destination === undefined || destination.digest !== approval.destinationDigest) throw changed();
+      if ((request.mask === true) !== approval.mask) throw changed();
+      const stored = await deps.store.readInvestigation(approval.investigationId, principal.id);
+      if (stored === undefined || stored.investigation.sourceId !== approval.sourceId || readOnlyStatusOf(stored.investigation.status) !== undefined || sourceStateOf(deps.mapping, stored.investigation) !== 'available') throw changed();
+      let node;
+      try {
+        node = await deps.entities.read({ traceId: call.traceId, principal, sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId, mask: approval.mask, rate: 'count', signal: call.signal });
+      } catch (error) {
+        if (error instanceof AppError && (error.code === 'NOT_FOUND' || error.code === 'ACCESS_DENIED')) throw changed();
+        throw error;
+      }
+      const built = buildPayload(destination, node);
+      if (built.entries.length === 0 || built.hash !== approval.payloadHash) throw changed();
+
+      const end = deps.running.begin(principal.id);
+      if (end === undefined) throw new AppError('CONFLICT', { reason: 'lookup-running' });
+      try {
+        // exactly one claim of an approval wins, before anything is recorded or sent
+        const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
+        if (claim === 'other') throw invalid();
+        if (claim === 'expired') throw new AppError('CONFLICT', { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES });
+        if (claim !== 'claimed') throw new AppError('CONFLICT', { reason: 'lookup-approval-used' });
+
+        const sendId = approval.approvalId;
+        const base = { actorId: principal.id, actorRole: principal.role, sourceId: approval.sourceId, investigationId: approval.investigationId, resourceType: 'lookup-approval', resourceRef: sendId, traceId: call.traceId } as const;
+        const parameters = built.entries.map((entry) => entry.parameter);
+        // the first record is stored before one byte leaves: when it cannot be, nothing is sent
+        if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: built.hash } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false });
+
+        const read = { bytes: 0 };
+        const provider = createLookupProvider(destination, principal.id, { transport: deps.transport, running: HELD_BY_THE_SENDER, read });
+        let outcome: LookupOutcome;
+        let code: LookupUnavailableCode | undefined;
+        let shown: ReturnType<typeof shownItems> | undefined;
+        try {
+          // the bytes sent are the canonical bytes that were hashed: the parameters of the rebuilt payload
+          const result = await provider.lookup({ approvalId: sendId, kind: destination.kind, subject: { sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId }, parameters: Object.fromEntries(built.entries.map((entry) => [entry.parameter, entry.value])) }, call.signal);
+          if (result.status === 'found') {
+            outcome = 'found';
+            shown = shownItems(result);
+          } else if (result.status === 'not-found') outcome = 'not-found';
+          else if (result.code === 'timeout') outcome = 'timed-out';
+          else if (result.code === 'too-large') outcome = 'too-large';
+          else {
+            outcome = 'unavailable';
+            code = UNAVAILABLE_CODES.includes(result.code) ? (result.code as LookupUnavailableCode) : 'connect-failed';
+          }
+        } catch (error) {
+          if (!(error instanceof LookupCancelled)) throw error;
+          outcome = 'cancelled';
+        }
+
+        // the second record is stored before the answer is shown or used; when it cannot be, the answer is withheld and the send is unconfirmed
+        const stored2 = await store({ ...base, action: OUTCOME_AUDIT_ACTION, result: outcome === 'found' || outcome === 'not-found' ? 'success' : 'failed', detail: { lookup: { phase: 'outcome', sendId, outcome, ...(code === undefined ? {} : { code }), sizeBytes: read.bytes } } });
+        if (!stored2) {
+          await deps.refusalAudit.record({ ...base, action: UNCONFIRMED_AUDIT_ACTION, result: 'failed', detail: { lookup: { phase: 'unconfirmed', sendId, outcome } } }).catch(() => undefined);
+          throw new AppError('AUDIT_UNAVAILABLE', { sent: true });
+        }
+        return {
+          outcome,
+          ...(code === undefined ? {} : { code }),
+          destination: { id: destination.id, label: destination.label, host: destination.host },
+          retrievedAt: new Date(now()).toISOString(),
+          sizeBytes: read.bytes,
+          parameterNames: parameters,
+          ...(outcome === 'timed-out' ? { timeoutSeconds: Math.max(1, Math.round(destination.timeoutMs / 1000)) } : {}),
+          ...(outcome === 'too-large' ? { maxResultKiB: Math.max(1, Math.round(destination.maxResultBytes / 1024)) } : {}),
+          ...(shown === undefined ? {} : { items: shown }),
+        };
+      } finally {
+        end();
+      }
+    },
+  };
+}

@@ -1,0 +1,326 @@
+import { rmSync } from 'node:fs';
+import { lookupPrepareResponseSchema, lookupSendResponseSchema } from '@neburyx/contracts';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { buildApp } from '../app.js';
+import { createSigner, deriveSigningKey } from '../ask/signing-key.js';
+import type { InvestigationRow } from '../db/investigations-repository.js';
+import { contentHashOf, initialDraftDocuments } from '../investigations/draft.js';
+import { createLogger } from '../logger.js';
+import { parseMapping } from '../mapping/load.js';
+import { identityHashOf } from '../registry/identity-hash.js';
+import type { AuditEvent, AuditSink } from '../seams/seams.js';
+import { communitySeams } from '../seams/community-seams.js';
+import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
+import { entityRows, plainNode } from '../testing/entity-fixtures.js';
+import type { ExecuteOutcome } from '../gate/executor.js';
+import { TestExecutor } from '../testing/gate.js';
+import { LOOKUP_HOST, destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
+import { startStandin, type Handler, type Standin } from '../testing/lookup-standin.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { testSourceGate } from '../testing/source-gate.js';
+import { withOnlineIndexes } from '../testing/search-fixtures.js';
+import { makeWebRoot } from '../testing/web-root.js';
+import { issueApproval } from './approval.js';
+import { loadLookupConfig } from './load.js';
+import { sendStates } from './unconfirmed.js';
+import { createLookupTransport } from './transport.js';
+
+const webRoot = makeWebRoot();
+let standin: Standin;
+beforeAll(async () => {
+  standin = await startStandin();
+});
+afterAll(async () => {
+  await standin.close();
+  rmSync(webRoot, { recursive: true, force: true });
+  removeLookupFolders();
+});
+afterEach(() => vi.useRealTimers());
+
+const mapping = parseMapping(
+  fileOf(baseSource({ id: 'demo', entities: [{ type: 'node_a', label: 'NodeA', stable_id: 'id', title: 'NodeA {id}', search: ['code'], filterable: ['status'], pii: [{ property: 'name', class: 'name' }] }, { type: 'node_b', label: 'NodeB', stable_id: 'key' }] })),
+  'neburyx.yaml',
+);
+const [demo] = mapping.sources;
+if (demo === undefined) throw new Error('the fixture has a source');
+
+const ME = LOCAL_IDENTITY.principal.id;
+const ID = '0192f000-0000-7000-8000-0000000000c1';
+const NAME = 'Ana Distinct Value';
+const CODE = 'CODE-91357';
+const RESULT_TEXT = 'SECRET-RETURNED-TEXT';
+const KEY = Buffer.alloc(32, 9);
+const sign = createSigner(deriveSigningKey(KEY));
+
+const fieldsOf = () => [{ entityType: 'node_a', property: 'name', parameter: 'subject_name' }, { entityType: 'node_a', property: 'code', parameter: 'subject_code' }];
+const destinationText = (over: Record<string, unknown> = {}) => lookupFileText(destinationOf({ url: `https://${LOOKUP_HOST}:${standin.port}/v1/check`, fields: fieldsOf(), ...over }));
+const registryOf = (over: Record<string, unknown> = {}) => loadLookupConfig(makeLookupFile(destinationText(over)), mapping);
+
+const row = (over: Partial<InvestigationRow> = {}): InvestigationRow => ({ id: ID, sourceId: 'demo', sourceIdentityHash: identityHashOf(demo as NonNullable<typeof demo>), ownerId: ME, title: 'NodeA A-1', caseRef: null, startingEntityType: 'node_a', startingStableId: 'A-1', status: 'open', createdAt: '2026-11-05T10:00:00.000Z', lastEditedAt: '2026-11-05T10:00:00.000Z', closedAt: null, archivedAt: null, version: 1, ...over });
+function seeded(): MemoryAppStore {
+  const store = memoryAppStore();
+  const documents = initialDraftDocuments({ entityType: 'node_a', stableId: 'A-1' });
+  store.investigations.push(row());
+  store.drafts.push({ id: '0192f000-0000-7000-8000-0000000000d1', version: 1, notes: null, basedOnViewId: null, layout: documents.layout, queryContext: documents.queryContext, mappingHash: 'm', investigationId: ID, contentHash: contentHashOf(documents) });
+  return store;
+}
+
+const json = (status: number, body: unknown): Handler => (_request, response) => void response.writeHead(status, { 'Content-Type': 'application/json' }).end(typeof body === 'string' ? body : JSON.stringify(body));
+const FOUND = { status: 'found', items: [{ data: { note: RESULT_TEXT, nested: { rating: 'low' } } }] };
+
+interface Options {
+  readonly store?: MemoryAppStore;
+  /** What the source holds; read through a function so a test can change it between prepare and send. */
+  readonly node?: () => ExecuteOutcome;
+  readonly registry?: ReturnType<typeof registryOf>;
+  readonly durableFails?: (event: AuditEvent) => boolean;
+  readonly onDurable?: (event: AuditEvent) => void;
+}
+
+async function started(options: Options = {}) {
+  const lines: string[] = [];
+  const queued: AuditEvent[] = [];
+  const durable: AuditEvent[] = [];
+  const queuedSink: AuditSink = { record: (event) => { queued.push(event); return Promise.resolve(); } };
+  const durableSink: AuditSink = {
+    record: (event) => {
+      if (options.durableFails?.(event) === true) return Promise.reject(new Error('the store is down'));
+      options.onDurable?.(event);
+      durable.push(event);
+      return Promise.resolve();
+    },
+  };
+  const executor = new TestExecutor(withOnlineIndexes(demo as NonNullable<typeof demo>, () => Promise.resolve((options.node ?? (() => entityRows(plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' }))))())));
+  const gate = testSourceGate(mapping, { executor, seams: { ...communitySeams(), audit: queuedSink, readAudit: queuedSink } }).gate;
+  const store = options.store ?? seeded();
+  const transport = createLookupTransport({ resolve: () => Promise.resolve(['127.0.0.1']), ca: standin.ca, permitAddress: (address) => address === '127.0.0.1' });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, signingKey: deriveSigningKey(KEY), seams: { ...communitySeams(), audit: queuedSink, readAudit: durableSink }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
+  return { app, store, queued, durable, lines, executor };
+}
+type Rig = Awaited<ReturnType<typeof started>>;
+
+const reset = (handler: Handler = json(200, FOUND)): void => {
+  standin.requests.length = 0;
+  standin.aborted.count = 0;
+  standin.handle(handler);
+};
+const prepare = async (rig: Rig, over: Record<string, unknown> = {}) => {
+  const response = await rig.app.inject({ method: 'POST', url: '/v1/lookup/prepare', payload: { investigationId: ID, destinationId: 'outside-one', ref: { entityType: 'node_a', stableId: 'A-1' }, mask: false, ...over } });
+  expect(response.statusCode).toBe(200);
+  return lookupPrepareResponseSchema.parse(response.json());
+};
+const sendOf = (rig: Rig, approvalToken: string, extra: Record<string, unknown> = {}) => rig.app.inject({ method: 'POST', url: '/v1/lookup/send', payload: { approvalToken, ...extra } });
+const errorOf = (response: { json(): unknown }) => (response.json() as { error: { code: string; details?: Record<string, unknown> } }).error;
+const requestsToStandin = (): number => standin.requests.length;
+const BODY = JSON.stringify({ subject_code: CODE, subject_name: NAME });
+
+describe('POST /v1/lookup/send', () => {
+  it('sends exactly the prepared payload once, with the first record stored before the request and the second before the answer, and shows the result as outside material', async () => {
+    reset();
+    let seenAtFirst = -1;
+    const rig = await started({ onDurable: (event) => { if (event.action === 'lookup.send') seenAtFirst = requestsToStandin(); } });
+    const prepared = await prepare(rig);
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const answer = lookupSendResponseSchema.parse(response.json());
+    expect(answer).toMatchObject({ outcome: 'found', destination: { id: 'outside-one', host: `${LOOKUP_HOST}:${standin.port}` }, parameterNames: ['subject_name', 'subject_code'] });
+    expect(answer.items?.[0]).toMatchObject({ number: 1, of: 1, origin: 'external', provenance: { provider: 'outside-one' } });
+    expect(answer.sizeBytes).toBeGreaterThan(0);
+    expect(standin.requests).toHaveLength(1);
+    expect(standin.requests[0]?.body).toBe(BODY);
+    expect(seenAtFirst).toBe(0);
+    const ours = rig.durable.filter((event) => event.action.startsWith('lookup.'));
+    expect(ours.map((event) => event.action)).toEqual(['lookup.send', 'lookup.outcome']);
+    expect(ours[0]?.detail).toMatchObject({ lookup: { phase: 'send', sendId: prepared.approvalId, destinationId: 'outside-one', parameters: ['subject_name', 'subject_code'] } });
+    expect(ours[1]?.detail).toEqual({ lookup: { phase: 'outcome', sendId: prepared.approvalId, outcome: 'found', sizeBytes: answer.sizeBytes } });
+    for (const value of [NAME, CODE, RESULT_TEXT]) {
+      expect(JSON.stringify([ours, rig.queued])).not.toContain(value);
+      expect(rig.lines.join('\n')).not.toContain(value);
+    }
+  });
+
+  it('refuses a forged, unsigned, altered or other-user token with one code, and sends nothing', async () => {
+    reset();
+    const rig = await started();
+    const prepared = await prepare(rig);
+    const [expiry = '', payload = '', signature = ''] = prepared.approvalToken.split('.');
+    const forgedPayload = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as object, destinationId: 'other' }), 'utf8').toString('base64url');
+    const stranger = issueApproval(sign, { approvalId: prepared.approvalId, actorId: 'someone-else', investigationId: ID, sourceId: 'demo', entityType: 'node_a', stableId: 'A-1', destinationId: 'outside-one', mask: false, payloadHash: 'a'.repeat(64), destinationDigest: 'b'.repeat(64) }, Date.now()).token;
+    for (const token of ['', 'garbage', `${expiry}.${forgedPayload}.${signature}`, `${expiry}.${payload}.${'0'.repeat(64)}`, stranger]) {
+      const response = await sendOf(rig, token || 'x');
+      expect(response.statusCode).toBe(400);
+      expect(errorOf(response).details).toEqual({ reason: 'lookup-approval-invalid' });
+    }
+    expect(standin.requests).toHaveLength(0);
+  });
+
+  it('refuses an expired approval with its lifetime, uses it up and queues one event', async () => {
+    reset();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const rig = await started();
+    const prepared = await prepare(rig);
+    vi.setSystemTime(Date.now() + 16 * 60_000);
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect(response.statusCode).toBe(409);
+    expect(errorOf(response).details).toEqual({ reason: 'lookup-approval-expired', approvalMinutes: 15 });
+    expect(standin.requests).toHaveLength(0);
+    expect(rig.queued.filter((event) => event.action === 'lookup.approval').map((event) => event.detail)).toEqual([{ lookup: { phase: 'approval', reason: 'expired', destinationId: 'outside-one' } }]);
+  });
+
+  it('lets exactly one of two concurrent sends of one approval make a request, and refuses a later one as used', async () => {
+    reset();
+    const rig = await started();
+    const prepared = await prepare(rig);
+    const both = await Promise.all([sendOf(rig, prepared.approvalToken), sendOf(rig, prepared.approvalToken)]);
+    expect(both.map((response) => response.statusCode).sort()).toEqual([200, 409]);
+    expect(standin.requests).toHaveLength(1);
+    const again = await sendOf(rig, prepared.approvalToken);
+    expect(errorOf(again).details).toEqual({ reason: 'lookup-approval-used' });
+    expect(standin.requests).toHaveLength(1);
+  });
+
+  it('uses an approval up when it is declined, queues a metadata-only event, and refuses to send it', async () => {
+    reset();
+    const rig = await started();
+    const prepared = await prepare(rig);
+    const denied = await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: prepared.approvalToken } });
+    expect(denied.statusCode).toBe(200);
+    expect(denied.json()).toEqual({ denied: true });
+    expect(rig.queued.filter((event) => event.action === 'lookup.approval').map((event) => event.detail)).toEqual([{ lookup: { phase: 'approval', reason: 'denied', destinationId: 'outside-one' } }]);
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect(errorOf(response).details).toEqual({ reason: 'lookup-approval-used' });
+    expect(standin.requests).toHaveLength(0);
+    expect((await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: 'garbage' } })).statusCode).toBe(400);
+  });
+
+  describe('refuses with one answer, before any request and with no value, when what was approved changed', () => {
+    const changedAnswer = (response: { json(): unknown; statusCode: number }, rig: Rig) => {
+      expect(response.statusCode).toBe(409);
+      expect(errorOf(response).details).toEqual({ reason: 'lookup-changed' });
+      expect(JSON.stringify(response.json())).not.toContain(NAME);
+      expect(standin.requests).toHaveLength(0);
+      expect(rig.durable.filter((event) => event.action === 'lookup.send')).toHaveLength(0);
+    };
+
+    it('a value of the source', async () => {
+      reset();
+      let held = NAME;
+      const rig = await started({ node: () => entityRows(plainNode(['NodeA'], { id: 'A-1', name: held, code: CODE, status: 'open' })) });
+      const prepared = await prepare(rig);
+      held = 'Another Name';
+      changedAnswer(await sendOf(rig, prepared.approvalToken), rig);
+    });
+
+    it('the mask, the access, and the status of the investigation', async () => {
+      reset();
+      let rows = true;
+      const rig = await started({ node: () => (rows ? entityRows(plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' })) : { status: 'rows' as const, rows: [] }) });
+      const prepared = await prepare(rig);
+      changedAnswer(await sendOf(rig, prepared.approvalToken, { mask: true }), rig);
+      rows = false;
+      changedAnswer(await sendOf(rig, prepared.approvalToken), rig);
+      rows = true;
+      for (const over of [{ status: 'closed' }, { status: 'archived' }, { sourceIdentityHash: 'another' }] as const) {
+        rig.store.investigations.splice(0, 1, row(over));
+        changedAnswer(await sendOf(rig, prepared.approvalToken), rig);
+      }
+    });
+
+    it('the destination, by restart with another URL or the private flag behind the same id', async () => {
+      reset();
+      const store = seeded();
+      const first = await started({ store });
+      const prepared = await prepare(first);
+      for (const over of [{ url: `https://${LOOKUP_HOST}:${standin.port}/v2/check` }, { allowPrivateAddress: true }, { timeoutMs: 2000 }, { credentialEnv: 'LOOKUP_OTHER_KEY' }]) {
+        const restarted = await started({ store, registry: registryOf(over) });
+        changedAnswer(await sendOf(restarted, prepared.approvalToken), restarted);
+      }
+      const gone = await started({ store, registry: loadLookupConfig(makeLookupFile(lookupFileText(destinationOf({ id: 'outside-two', url: `https://${LOOKUP_HOST}:${standin.port}/v1/check`, fields: fieldsOf() }))), mapping) });
+      changedAnswer(await sendOf(gone, prepared.approvalToken), gone);
+      // the same entry sends
+      const same = await started({ store });
+      expect((await sendOf(same, prepared.approvalToken)).statusCode).toBe(200);
+    });
+  });
+
+  it('sends nothing, and says so, when the first record cannot be stored', async () => {
+    reset();
+    const rig = await started({ durableFails: (event) => event.action === 'lookup.send' });
+    const prepared = await prepare(rig);
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect(response.statusCode).toBe(503);
+    expect(errorOf(response)).toMatchObject({ code: 'AUDIT_UNAVAILABLE', details: { sent: false } });
+    expect(standin.requests).toHaveLength(0);
+    // the approval is used up: the person prepares again
+    expect(errorOf(await sendOf(rig, prepared.approvalToken)).details).toEqual({ reason: 'lookup-approval-used' });
+  });
+
+  it('withholds the result, says the request left, queues an unconfirmed record and keeps the first record alone when the second cannot be stored', async () => {
+    reset();
+    const rig = await started({ durableFails: (event) => event.action === 'lookup.outcome' });
+    const prepared = await prepare(rig);
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect(response.statusCode).toBe(503);
+    expect(errorOf(response)).toMatchObject({ code: 'AUDIT_UNAVAILABLE', details: { sent: true } });
+    expect(standin.requests).toHaveLength(1);
+    expect(response.body).not.toContain(RESULT_TEXT);
+    expect(rig.lines.join('\n')).not.toContain(RESULT_TEXT);
+    expect(rig.durable.filter((event) => event.action.startsWith('lookup.')).map((event) => event.action)).toEqual(['lookup.send']);
+    expect(rig.queued.filter((event) => event.action === 'lookup.unconfirmed').map((event) => event.detail)).toEqual([{ lookup: { phase: 'unconfirmed', sendId: prepared.approvalId, outcome: 'found' } }]);
+    // not retryable with this approval
+    expect(errorOf(await sendOf(rig, prepared.approvalToken)).details).toEqual({ reason: 'lookup-approval-used' });
+    expect(standin.requests).toHaveLength(1);
+    // the audit log pairs the events by send identifier: in flight, then unconfirmed
+    const log = rig.durable.filter((event) => event.action.startsWith('lookup.')).map((event) => ({ at: 1_000, event }));
+    expect(sendStates(log, 1_000 + 5_000).get(prepared.approvalId)).toBe('in-flight');
+    expect(sendStates(log, 1_000 + 41_000).get(prepared.approvalId)).toBe('unconfirmed');
+    expect(sendStates([...log, { at: 2_000, event: { ...(log[0]?.event as AuditEvent), action: 'lookup.outcome', detail: { lookup: { phase: 'outcome', sendId: prepared.approvalId, outcome: 'found', sizeBytes: 1 } } } }], 1_000 + 41_000).get(prepared.approvalId)).toBe('complete');
+  });
+
+  it.each([
+    ['not-found', json(200, { status: 'not-found' }), { outcome: 'not-found' }],
+    ['unavailable', json(500, RESULT_TEXT), { outcome: 'unavailable', code: 'bad-status' }],
+    ['unparsable', json(200, { status: 'maybe' }), { outcome: 'unavailable', code: 'invalid-answer' }],
+    ['too-large', json(200, JSON.stringify({ status: 'found', items: [{ data: { text: 'x'.repeat(40_000) } }] })), { outcome: 'too-large', maxResultKiB: 16 }],
+  ])('answers a %s lookup with its stable outcome, no returned text, and a second record of the same kind', async (_name, handler, expected) => {
+    reset(handler);
+    const rig = await started();
+    const prepared = await prepare(rig);
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect(response.statusCode).toBe(200);
+    const answer = lookupSendResponseSchema.parse(response.json());
+    expect(answer).toMatchObject(expected);
+    expect(answer.items).toBeUndefined();
+    expect(response.body).not.toContain(RESULT_TEXT);
+    const outcome = rig.durable.find((event) => event.action === 'lookup.outcome');
+    expect(outcome?.detail).toMatchObject({ lookup: { phase: 'outcome', outcome: expected.outcome } });
+    expect(answer.sizeBytes).toBeGreaterThanOrEqual(0);
+  });
+
+  it('answers a timed-out lookup with the destination configured timeout, never a default', async () => {
+    reset(() => undefined);
+    const rig = await started({ registry: registryOf({ timeoutMs: 1000 }) });
+    const prepared = await prepare(rig);
+    const answer = lookupSendResponseSchema.parse((await sendOf(rig, prepared.approvalToken)).json());
+    expect(answer).toMatchObject({ outcome: 'timed-out', timeoutSeconds: 1 });
+  });
+
+  it('refuses a second lookup while one runs, and sends the next when it ends', async () => {
+    let release: (() => void) | undefined;
+    reset((_request, response) => {
+      release = () => void response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ status: 'not-found' }));
+    });
+    const rig = await started();
+    const first = await prepare(rig);
+    const second = await prepare(rig);
+    const running = sendOf(rig, first.approvalToken);
+    await expect.poll(requestsToStandin).toBe(1);
+    const refused = await sendOf(rig, second.approvalToken);
+    expect(errorOf(refused).details).toEqual({ reason: 'lookup-running' });
+    release?.();
+    expect((await running).statusCode).toBe(200);
+    reset();
+    expect((await sendOf(rig, second.approvalToken)).statusCode).toBe(200);
+  });
+});

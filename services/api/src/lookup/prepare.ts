@@ -66,7 +66,7 @@ export function createLookupPreparer(deps: Deps): LookupPreparer {
       const { usedUp } = await deps.store.addLookupApproval({ id: approvalId, actorId: principal.id, investigationId: request.investigationId, sourceId, expiresAtMs }, at, MAX_OUTSTANDING_APPROVALS);
       for (const id of usedUp) {
         // an approval used up to make room expired unused: nothing left, so the event is queued and a loss of it never changes the answer
-        await deps.refusalAudit.record({ actorId: principal.id, actorRole: principal.role, action: LOOKUP_APPROVAL_AUDIT_ACTION, result: 'refused', sourceId, investigationId: request.investigationId, resourceType: 'lookup-approval', resourceRef: id, traceId: call.traceId }).catch(() => undefined);
+        await deps.refusalAudit.record({ actorId: principal.id, actorRole: principal.role, action: LOOKUP_APPROVAL_AUDIT_ACTION, result: 'refused', sourceId, investigationId: request.investigationId, resourceType: 'lookup-approval', resourceRef: id, traceId: call.traceId, detail: { lookup: { phase: 'approval', reason: 'used-up' } } }).catch(() => undefined);
       }
       return {
         approvalId,

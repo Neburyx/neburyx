@@ -49,3 +49,52 @@ export const lookupPrepareResponseSchema = z.strictObject({
 
 export type LookupPrepareRequest = z.infer<typeof lookupPrepareRequestSchema>;
 export type LookupPrepareResponse = z.infer<typeof lookupPrepareResponseSchema>;
+
+/** How a lookup ended, as the response and the second audit event say it. */
+export const LOOKUP_OUTCOMES = ['found', 'not-found', 'unavailable', 'timed-out', 'cancelled', 'too-large'] as const;
+export type LookupOutcome = (typeof LOOKUP_OUTCOMES)[number];
+
+/** Why a lookup was `unavailable`: a stable code of this closed list, never the destination's own text. */
+export const LOOKUP_UNAVAILABLE_CODES = ['credential-missing', 'address-refused', 'resolve-failed', 'connect-failed', 'not-json', 'invalid-answer', 'bad-status', 'destination-unavailable'] as const;
+export type LookupUnavailableCode = (typeof LOOKUP_UNAVAILABLE_CODES)[number];
+
+/** The confirmation of one prepared lookup: the approval token the prepare answered, and the mask the lookup was prepared with. */
+export const lookupSendRequestSchema = z.strictObject({ approvalToken: z.string().min(1).max(2048), mask: z.boolean().optional() });
+export const lookupDenyRequestSchema = z.strictObject({ approvalToken: z.string().min(1).max(2048) });
+export const lookupDenyResponseSchema = z.strictObject({ denied: z.literal(true) });
+
+const lookupLineSchema = z.strictObject({ indent: z.number().int().min(0).max(8), text: z.string() });
+const lookupItemShownSchema = z.strictObject({
+  number: z.number().int().positive(),
+  of: z.number().int().positive(),
+  origin: z.literal('external'),
+  provenance: z.strictObject({ provider: z.string().min(1), retrievedAt: z.string().min(1) }),
+  lines: z.array(lookupLineSchema),
+  /** The names of the values that were cut at the bound, as plain text. */
+  truncated: z.array(z.string()),
+});
+
+/** What came back from outside, as plain text, marked as outside material; or why nothing did. It holds no evidence reference and no graph identifier. */
+export const lookupSendResponseSchema = z
+  .strictObject({
+    outcome: z.enum(LOOKUP_OUTCOMES),
+    code: z.enum(LOOKUP_UNAVAILABLE_CODES).optional(),
+    destination: z.strictObject({ id: z.string().min(1), label: z.string().min(1), host: z.string().min(1) }),
+    retrievedAt: z.string().min(1),
+    /** The bytes read from the destination, measured. */
+    sizeBytes: z.number().int().nonnegative(),
+    /** The parameter names that were sent, never their values. */
+    parameterNames: z.array(z.string().min(1)),
+    /** The destination's configured timeout in whole seconds; only with `timed-out`. */
+    timeoutSeconds: z.number().int().positive().optional(),
+    /** The destination's configured size cap in KiB; only with `too-large`. */
+    maxResultKiB: z.number().int().positive().optional(),
+    items: z.array(lookupItemShownSchema).optional(),
+  })
+  .refine((answer) => (answer.outcome === 'unavailable') === (answer.code !== undefined), { message: 'only an unavailable lookup carries a code' })
+  .refine((answer) => (answer.outcome === 'timed-out') === (answer.timeoutSeconds !== undefined), { message: 'only a timed-out lookup carries the timeout' })
+  .refine((answer) => (answer.outcome === 'too-large') === (answer.maxResultKiB !== undefined), { message: 'only a too-large lookup carries the cap' })
+  .refine((answer) => (answer.outcome === 'found') === (answer.items !== undefined), { message: 'only a found lookup carries items' });
+
+export type LookupSendRequest = z.infer<typeof lookupSendRequestSchema>;
+export type LookupSendResponse = z.infer<typeof lookupSendResponseSchema>;

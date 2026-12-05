@@ -268,6 +268,8 @@ const OTHER_CASES: Readonly<Record<string, string>> = {
   'GET /v1/sources': 'reads no source',
   'GET /v1/watchlists': 'reads no source',
   'GET /v1/lookup/destinations': 'reads no source',
+  'POST /v1/lookup/send': 'its source read is the re-read of the entity before sending, and the request to the destination is cancelled with the caller; the sender tests cover both',
+  'POST /v1/lookup/deny': 'reads no source',
   'POST /v1/lookup/prepare': 'its one source read is the entity read, cancelled in the entity lookup case; it keeps nothing until that read has answered',
   'GET /v1/sources/:id/profile': 'reads no source',
   'GET /v1/templates': 'reads no source',

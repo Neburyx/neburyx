@@ -193,6 +193,6 @@ describe('POST /v1/lookup/prepare', () => {
     const queued = rig.events.filter((event) => event.action === 'lookup.approval');
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({ result: 'refused', resourceType: 'lookup-approval' });
-    expect(queued[0]?.detail).toBeUndefined();
+    expect(queued[0]?.detail).toEqual({ lookup: { phase: 'approval', reason: 'used-up' } });
   });
 });

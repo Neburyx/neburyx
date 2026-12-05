@@ -342,6 +342,154 @@
         }
       }
     },
+    "/v1/lookup/send": {
+      "post": {
+        "operationId": "sendLookup",
+        "summary": "Send one prepared outside lookup, after the person confirmed it",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupSendRequest"
+              }
+            }
+          }
+        },
+        "description": "Reads the entity again for the current person, rebuilds the payload and sends it only when it is exactly the one that was prepared, to the destination as it was configured then. Nothing leaves otherwise, and the refusal never says which of a changed value, mask, access, configuration or investigation status it was (lookup-changed). The approval is used up before any request: one approval makes at most one request. The first audit event is stored before the request leaves and the second before the answer is returned; when either cannot be stored the answer is AUDIT_UNAVAILABLE with sent false (nothing left) or sent true (the request left and its result is withheld; prepare again). The answer is outside material as plain text, never evidence; it is never cached and never stored.",
+        "responses": {
+          "200": {
+            "description": "How the lookup ended and, for a found one, every item as plain text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupSendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid, or the approval is not one this person was given (lookup-approval-invalid)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such destination or investigation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The approval expired (lookup-approval-expired, with approvalMinutes), was used (lookup-approval-used), something changed (lookup-changed), or another lookup of the caller is running (lookup-running)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE, with details.sent), or the source is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/lookup/deny": {
+      "post": {
+        "operationId": "denyLookup",
+        "summary": "Decline one prepared outside lookup",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupDenyRequest"
+              }
+            }
+          }
+        },
+        "description": "Uses the approval up so it can never be sent; nothing leaves. A metadata-only event is queued. A cancel of a request already sent is not this route.",
+        "responses": {
+          "200": {
+            "description": "The approval was used up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupDenyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid, or the approval is not one this person was given",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/ask": {
       "post": {
         "operationId": "askQuestion",
@@ -6455,6 +6603,212 @@
           "subject",
           "payload",
           "notSent"
+        ],
+        "additionalProperties": false
+      },
+      "LookupSendRequest": {
+        "type": "object",
+        "properties": {
+          "approvalToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "mask": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approvalToken"
+        ],
+        "additionalProperties": false
+      },
+      "LookupSendResponse": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "found",
+              "not-found",
+              "unavailable",
+              "timed-out",
+              "cancelled",
+              "too-large"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "credential-missing",
+              "address-refused",
+              "resolve-failed",
+              "connect-failed",
+              "not-json",
+              "invalid-answer",
+              "bad-status",
+              "destination-unavailable"
+            ]
+          },
+          "destination": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "host": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "host"
+            ],
+            "additionalProperties": false
+          },
+          "retrievedAt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "parameterNames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "maxResultKiB": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "of": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "origin": {
+                  "type": "string",
+                  "const": "external"
+                },
+                "provenance": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "retrievedAt": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "retrievedAt"
+                  ],
+                  "additionalProperties": false
+                },
+                "lines": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "indent": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "indent",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "truncated": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "number",
+                "of",
+                "origin",
+                "provenance",
+                "lines",
+                "truncated"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "outcome",
+          "destination",
+          "retrievedAt",
+          "sizeBytes",
+          "parameterNames"
+        ],
+        "additionalProperties": false
+      },
+      "LookupDenyRequest": {
+        "type": "object",
+        "properties": {
+          "approvalToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "approvalToken"
+        ],
+        "additionalProperties": false
+      },
+      "LookupDenyResponse": {
+        "type": "object",
+        "properties": {
+          "denied": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "denied"
         ],
         "additionalProperties": false
       },
@@ -26779,6 +27133,15 @@
                   "traceId": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "sent": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -27473,6 +27836,138 @@
                       "reason": {
                         "type": "string",
                         "const": "lookup-running"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "This lookup was prepared too long ago, so it was not sent. Prepare it again."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "lookup-approval-expired"
+                      },
+                      "approvalMinutes": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "approvalMinutes"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "This lookup was already sent, cancelled or declined. Prepare it again to send it."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "lookup-approval-used"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "Something changed since this lookup was prepared, so it was not sent. Prepare it again to see what would be sent now."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "lookup-changed"
                       }
                     },
                     "required": [
@@ -28298,6 +28793,48 @@
                       "reason": {
                         "type": "string",
                         "const": "lookup-nothing-to-send"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "INVALID_REQUEST"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "This lookup is not valid, so it was not sent. Prepare it again."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "lookup-approval-invalid"
                       }
                     },
                     "required": [

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ASK_INTENT_NAME } from './ask-folder.js';
 import { ASK_TEMPLATE_IDS, ASK_REFUSAL_CAUSES, ASK_VALUE_NOT_FIT_KINDS, SAVED_PATTERN_TEMPLATE_ID } from './ask.js';
 import { FILE_QUERY_REASONS, ERROR_CODES } from './error-codes.js';
+import { LOOKUP_OUTCOMES, LOOKUP_UNAVAILABLE_CODES } from './lookup-destinations.js';
 import { roleSchema } from './me.js';
 import { TABLE_TABS, type TableTab } from './table-csv.js';
 
@@ -240,6 +241,26 @@ const AI_ROUTE_REFUSAL_REASONS = ['ai-off', 'no-provider'] as const;
 const valuesCutSchema = z.strictObject({ values: z.number().int().positive(), limit: z.number().int().positive() });
 type ValuesCut = z.infer<typeof valuesCutSchema>;
 
+/**
+ * What an outside lookup left in the audit log, one phase at a time. Identifiers, closed lists and counts only: the send identifier (the approval's own), the destination's identifier, the
+ * operator's parameter names, the SHA-256 of the payload, the outcome and the bytes read. Never a value, a returned text, a URL or a credential.
+ */
+const lookupAuditDetailSchema = z.discriminatedUnion('phase', [
+  z.strictObject({
+    phase: z.literal('send'),
+    sendId: z.string().uuid(),
+    destinationId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+    parameters: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)).min(1).max(12),
+    payloadHash: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+  z
+    .strictObject({ phase: z.literal('outcome'), sendId: z.string().uuid(), outcome: z.enum(LOOKUP_OUTCOMES), code: z.enum(LOOKUP_UNAVAILABLE_CODES).optional(), sizeBytes: wholeCount })
+    .refine((detail) => (detail.outcome === 'unavailable') === (detail.code !== undefined), { message: 'only an unavailable lookup carries a code' }),
+  z.strictObject({ phase: z.literal('unconfirmed'), sendId: z.string().uuid(), outcome: z.enum(LOOKUP_OUTCOMES) }),
+  z.strictObject({ phase: z.literal('approval'), reason: z.enum(['denied', 'expired', 'used-up']), destinationId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/).optional() }),
+]);
+type LookupAuditDetail = z.infer<typeof lookupAuditDetailSchema>;
+
 /** The per-action fields of an audit event, one shape at a time: every shape holds counts and codes only. */
 export const auditDetailSchema = z.union([
   z.strictObject({ reason: z.enum(['cancelled', 'timeout', ...AI_ROUTE_REFUSAL_REASONS]) }),
@@ -267,6 +288,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ notes: notesAuditDetailSchema }),
   z.strictObject({ turn: assistantTurnAuditDetailSchema }),
   z.strictObject({ threadClear: threadClearAuditDetailSchema }),
+  z.strictObject({ lookup: lookupAuditDetailSchema }),
   z.strictObject({ step: assistantStepAuditDetailSchema }),
   z.strictObject({ fileQuery: z.strictObject({ intent: z.string().regex(ASK_INTENT_NAME).optional(), queryHash: z.string().regex(/^[0-9a-f]{64}$/).optional(), cut: valuesCutSchema.optional() }), reason: z.enum(['cancelled', 'timeout', 'file-query-masked']).optional() }),
   z.strictObject({ cut: valuesCutSchema }),
@@ -299,7 +321,9 @@ export type AuditDetail =
   /** How an assistant turn ended: the route, outcome, hashes and counts only. */
   | { readonly cut?: never; readonly step?: never; readonly turn: AssistantTurnAuditDetail; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** One step of an agent turn: the tool, how it ended, counts and hashes only. */
-  | { readonly cut?: never; readonly step: AssistantStepAuditDetail; readonly threadClear?: never; readonly turn?: never; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  | { readonly cut?: never; readonly step: AssistantStepAuditDetail; readonly lookup?: never; readonly threadClear?: never; readonly turn?: never; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  /** What an outside lookup left: the phase, the send identifier, the destination, parameter names, the payload hash, the outcome and the size; never a value. */
+  | { readonly cut?: never; readonly step?: never; readonly lookup: LookupAuditDetail; readonly threadClear?: never; readonly turn?: never; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** That a person cleared their own thread. */
   | { readonly cut?: never; readonly step?: never; readonly threadClear: ThreadClearAuditDetail; readonly turn?: never; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What a Copy to notes was: the run, and counts. */

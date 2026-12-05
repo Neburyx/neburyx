@@ -43,6 +43,8 @@ interface TransportCall {
   /** The approved parameters; their canonical bytes are the whole request body. */
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly signal: AbortSignal;
+  /** Filled with the bytes read from the destination so far, decoded, so a cut-short read still says how much was read. */
+  readonly read?: { bytes: number };
 }
 
 const USER_AGENT = 'neburyx-lookup';
@@ -97,6 +99,7 @@ function exchange(call: TransportCall, deps: TransportDeps, address: string, url
         let size = 0;
         const take = (chunk: Buffer): void => {
           size += chunk.length;
+          if (call.read !== undefined) call.read.bytes = size;
           if (size > destination.maxResultBytes) {
             response.destroy();
             decoder?.destroy();
@@ -219,13 +222,13 @@ export function createLookupTransport(deps: TransportDeps = {}): LookupTransport
  * The part A port for one destination and one person. It only ever gets a request the host already approved: its approval, kind and subject are not sent, only the parameters.
  * A second request of the person while one runs is refused (`lookup-running`); the limit is per process and protects the destination from a double click.
  */
-export function createLookupProvider(destination: LookupDestinationConfig, userId: string, deps: { readonly transport: LookupTransport; readonly running: LookupRunning }): LookupProvider {
+export function createLookupProvider(destination: LookupDestinationConfig, userId: string, deps: { readonly transport: LookupTransport; readonly running: LookupRunning; readonly read?: { bytes: number } }): LookupProvider {
   return {
     async lookup(request: LookupRequest, signal: AbortSignal): Promise<LookupResult> {
       const end = deps.running.begin(userId);
       if (end === undefined) throw new AppError('CONFLICT', { reason: 'lookup-running' });
       try {
-        return await deps.transport.send({ destination, parameters: request.parameters, signal });
+        return await deps.transport.send({ destination, parameters: request.parameters, signal, ...(deps.read === undefined ? {} : { read: deps.read }) });
       } finally {
         end();
       }

@@ -351,3 +351,45 @@ describe('the detail of one step of an agent turn', () => {
     ]) expect(parses(bad)).toBe(false);
   });
 });
+
+describe('the detail of an outside lookup', () => {
+  const SEND_ID = '0192f000-0000-7000-8000-0000000000a1';
+  const send = { phase: 'send', sendId: SEND_ID, destinationId: 'outside-one', parameters: ['subject_name', 'subject_code'], payloadHash: SHA };
+  const outcome = { phase: 'outcome', sendId: SEND_ID, outcome: 'found', sizeBytes: 120 };
+  const parsesLookup = (lookup: unknown): boolean => auditDetailSchema.safeParse({ lookup }).success;
+
+  it('reads the four phases, each with the identifiers, names, hash, outcome and size it is for', () => {
+    expect(parsesLookup(send)).toBe(true);
+    expect(parsesLookup(outcome)).toBe(true);
+    expect(parsesLookup({ ...outcome, outcome: 'unavailable', code: 'invalid-answer', sizeBytes: 0 })).toBe(true);
+    expect(parsesLookup({ phase: 'unconfirmed', sendId: SEND_ID, outcome: 'timed-out' })).toBe(true);
+    expect(parsesLookup({ phase: 'approval', reason: 'denied', destinationId: 'outside-one' })).toBe(true);
+    expect(parsesLookup({ phase: 'approval', reason: 'used-up' })).toBe(true);
+    expect(parseAuditDetail({ lookup: send })).toEqual({ lookup: send });
+  });
+
+  it('refuses a value, a returned text, a URL, a free string and an unknown field', () => {
+    for (const bad of [
+      { ...send, value: 'Ana' },
+      { ...send, url: 'https://lookup.example.test/v1/check' },
+      { ...send, parameters: ['Subject Name'] },
+      { ...send, parameters: [] },
+      { ...send, destinationId: 'Outside One' },
+      { ...send, payloadHash: 'abc' },
+      { ...send, sendId: 'not-a-uuid' },
+      { ...outcome, text: 'returned text' },
+      { ...outcome, outcome: 'maybe' },
+      { ...outcome, sizeBytes: -1 },
+      { ...outcome, sizeBytes: 1.5 },
+      { phase: 'approval', reason: 'because I said so' },
+      { phase: 'other' },
+    ]) expect(parsesLookup(bad)).toBe(false);
+    expect(auditDetailSchema.safeParse({ lookup: send, summary: {} }).success).toBe(false);
+  });
+
+  it('refuses an outcome whose parts do not agree', () => {
+    expect(parsesLookup({ ...outcome, outcome: 'unavailable' })).toBe(false);
+    expect(parsesLookup({ ...outcome, code: 'invalid-answer' })).toBe(false);
+    expect(parsesLookup({ ...outcome, outcome: 'unavailable', code: 'any text at all' })).toBe(false);
+  });
+});

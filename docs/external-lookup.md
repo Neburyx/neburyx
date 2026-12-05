@@ -51,6 +51,14 @@ An item holds its `data` object; `origin` and `provenance` are set by Neburyx (t
 
 The result is shown as outside material. It is never treated as an instruction, never triggers another action and is never read by the assistant as one.
 
+## Sending or declining a lookup
+
+`POST /v1/lookup/send` takes the `approvalToken` and the viewer's `mask`. It opens the token, checks that the destination, the investigation, the person's access and every value are as they were approved (otherwise one `CONFLICT` with `lookup-changed`, and nothing is sent), uses the approval up, stores the first record (`lookup.send`), sends the exact payload to the exact destination, stores the second record (`lookup.outcome`) and only then answers. Its answer holds the outcome (`found`, `not-found`, `unavailable` with a code, `timed-out`, `cancelled` or `too-large`), the destination, the retrieval time, the size and the result as outside text lines. `POST /v1/lookup/deny` uses an approval up without sending.
+
+- When the first record cannot be stored nothing is sent: `AUDIT_UNAVAILABLE` with `sent: false`. When the second cannot be stored the result is withheld: `AUDIT_UNAVAILABLE` with `sent: true`, and a `lookup.unconfirmed` record is queued. A send is unconfirmed when its `lookup.send` record has no `lookup.outcome` record with the same send identifier after 40 seconds, or has a `lookup.unconfirmed` one. No route reads the audit log; the pairing is a query on it by send identifier.
+- An approval that is forged, altered or another person's gives one `INVALID_REQUEST` (`lookup-approval-invalid`); an expired one `CONFLICT` (`lookup-approval-expired`, with `approvalMinutes`); one already used or declined `lookup-approval-used`.
+- The result is shown as plain text lines (indent kept to six levels, each line cut at 2000 characters, control and direction characters removed). No value of the payload or the result is in a log or an audit record.
+
 ## Preparing a lookup
 
 `POST /v1/lookup/prepare` takes the investigation, the destination and the entity (`ref`, as the API returned it) and the viewer's `mask`. It reads the entity through the gate as that person may see it, builds the payload from the destination's fields for that entity type and answers exactly what would be sent where: the destination, the entity's label, the parameter names and values, the fields not sent, an `approvalToken`, its `approvalId` and `approvalMinutes` (15). No request leaves the product, and the answer is never cached.
