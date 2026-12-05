@@ -12,6 +12,7 @@ import { parseBlocksInput } from './blocks.js';
 import { viewCoverageOf } from '../case-summary/coverage.js';
 import { assembleResults, answerBasisOf, failureOf, outcomeOfDraft, typeNamesOf, withElementsOfNotes, type ReadDone, type ToolAnswerOutcome } from './tool-answer.js';
 import { readNotRead, readOfAnswer, readOfNothing, readOfNotes, readOfSummary, readOfTypology, readOfView } from './reads.js';
+import { createStarterTurn, type StarterOffer } from './starter-turn.js';
 import { afterReads, toolRegistryOf, type LoopOutcome, type ResumeState } from './turn-outcome.js';
 import type { PlanStep } from './plan-token.js';
 import type { Tool } from './tool-registry.js';
@@ -93,6 +94,8 @@ export interface AgentTurnOptions {
   /** Screening against the operator's lists: where finished screenings are kept and the ceilings of one source. Absent, `screen_list` is never offered to a model. */
   readonly screening?: ScreeningTurnOptions;
   readonly removalFeedback?: RemovalFeedback;
+  /** The starter tools of the host dispatch the turn offers beside the product's, when it has a ledger (`durable`); absent, none is offered. */
+  readonly starter?: StarterOffer;
   /** Called with the run of each turn after it ended: a test reads what the framework assembled and what was offered. */
   readonly onRun?: (run: AgentRun) => void;
 }
@@ -185,6 +188,11 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const callsNow = (): number => input.callsUsed + control.calls + control.extra;
     let steps = 0;
     let rows = 0;
+    const starter = ledger === undefined || options.starter === undefined || options.durable === undefined ? undefined : createStarterTurn({ offer: options.starter, scope: readScope, request: readRequest, deadline: input.deadline, ledger, durable: options.durable, settings, product: () => ({ steps, rows }), reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL] });
+    // the starter steps count against the turn's steps and rows beside the product's, in either order
+    const starterSpent = (): { readonly steps: number; readonly rows: number } => starter?.dispatch.counts() ?? { steps: 0, rows: 0 };
+    const stepsUsed = (): number => steps + starterSpent().steps;
+    const rowsUsed = (): number => rows + starterSpent().rows;
     let limited: AssistantLimit | undefined;
     let onLastCall = false;
     let askAnswer: Extract<AskAnswer, { answered: unknown }>['answered'] | undefined;
@@ -283,15 +291,15 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       !done.some((step) => registry.find(step.tool)?.kind === 'view') &&
       !reads.some((read) => read.result !== undefined && assembleResults([read]).assembled.keys.size > 0) &&
       limited === undefined &&
-      steps < settings.maxSteps &&
-      (settings.rowsAllowed === undefined || rows < settings.rowsAllowed) &&
+      stepsUsed() < settings.maxSteps &&
+      (settings.rowsAllowed === undefined || rowsUsed() < settings.rowsAllowed) &&
       settings.maxCalls - input.callsUsed - control.calls - control.extra >= 2;
     /** What each read of the turn returned to the model: with the message and its context, everything of the source and the person that the model holds. */
     const readResults: string[] = [];
     /** The element keys of the result the model last saw, taken as each request is made: the keys of a reply's calls name what the model read, even when an earlier call of the same reply renumbered them. */
     let shownTokens: AssembledText['keys'] = new Map();
     const keysShown = (): AssembledText['keys'] => assembleResults(reads, view?.assembled, typeNamesOf(scope.request, scope.sourceId), view === undefined ? undefined : viewCoverageOf(view.reading, typeNamesOf(scope.request, scope.sourceId))).assembled.keys;
-    const offered = screeningOfferOf({ options: options.screening, scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => steps, maxSteps: settings.maxSteps, tokens: () => shownTokens });
+    const offered = screeningOfferOf({ options: options.screening, scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => stepsUsed(), maxSteps: settings.maxSteps, tokens: () => shownTokens });
     track.ids = () => [...(input.resume?.screenings ?? []), ...(offered?.releasedIds() ?? [])];
     const tools: AgentTool[] = readable.map((tool) => ({
       name: tool.name,
@@ -299,8 +307,8 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       schema: paramsSchema(tool),
       run: async (args) => {
         snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, steps, rows, limited });
-        if (steps >= settings.maxSteps) limited ??= 'steps';
-        else if (settings.rowsAllowed !== undefined && rows >= settings.rowsAllowed) limited ??= 'rows';
+        if (stepsUsed() >= settings.maxSteps) limited ??= 'steps';
+        else if (settings.rowsAllowed !== undefined && rowsUsed() >= settings.rowsAllowed) limited ??= 'rows';
         if (limited !== undefined) {
           control.answerOnly = true;
           await ledger?.refuseProductStep({ tool: tool.name, kind: tool.kind, ceiling: limited });
@@ -342,6 +350,32 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           const text = await offered.tool.run(args, toolRequest, loopControl);
           steps += offered.steps() - before;
           if (offered.reached() === 'steps' || offered.reached() === 'run-steps') limited ??= 'steps';
+          readResults.push(text);
+          return text;
+        },
+      });
+    }
+    // the dispatch's own steps: each runs through the one host dispatch, which refuses, counts and writes the one event of the step; the turn keeps the snapshot of a product read so that a trim takes the read back as well
+    const starterKinds = new Map((starter?.offered ?? []).map((offered) => [offered.agent.name, offered.kind] as const));
+    for (const { agent } of starter?.offered ?? []) {
+      tools.push({
+        ...agent,
+        run: async (_args, toolRequest, control) => {
+          snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, steps, rows, limited });
+          const before = starterSpent();
+          const text = await starter?.dispatch.dispatch(toolRequest, control);
+          if (text === undefined) return LIMIT_TEXT;
+          const after = starterSpent();
+          const reached = starter?.dispatch.counts().reached;
+          // a call the dispatch refused at a ceiling of the turn's steps or rows ends the reading as a refused product read does
+          if (after.steps === before.steps && (reached === 'steps' || reached === 'run-steps')) limited ??= 'steps';
+          else if (after.steps === before.steps && (reached === 'rows' || reached === 'run-rows')) limited ??= 'rows';
+          if (estimateTokens(system, text) > settings.maxInputTokens) {
+            takeBack(snapshots.length - 1);
+            limited ??= 'input';
+            control.answerOnly = true;
+            return LIMIT_TEXT;
+          }
           readResults.push(text);
           return text;
         },
@@ -508,8 +542,8 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         if (input.deadline.aborted) return { kind: 'limit', limit: 'time', reads: entries };
         if (input.callsUsed + control.calls + 1 >= settings.maxCalls) return { kind: 'limit', limit: 'calls', reads: entries };
         if (estimateTokens(system, `Question:\n${input.message}\n\nResults so far:\n${render()}`) > settings.maxInputTokens) return { kind: 'limit', limit: 'input', reads: entries };
-        if (steps >= settings.maxSteps || (settings.rowsAllowed !== undefined && rows >= settings.rowsAllowed)) {
-          limited = steps >= settings.maxSteps ? 'steps' : 'rows';
+        if (stepsUsed() >= settings.maxSteps || (settings.rowsAllowed !== undefined && rowsUsed() >= settings.rowsAllowed)) {
+          limited = stepsUsed() >= settings.maxSteps ? 'steps' : 'rows';
           control.answerOnly = true;
           await ledger?.refuseProductStep({ tool: waited.name, kind: waited.kind, ceiling: limited });
           earlier.push(`${waited.name}: not read, the turn has reached its limit`);
@@ -532,7 +566,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       return estimateTokens(request.system, `${request.messages.join('\n')}\n${request.tools}`) <= settings.maxInputTokens;
     };
     try {
-      const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: takeBack, ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind ?? (offered !== undefined && name === offered.tool.name ? 'screening' : undefined), keptBy: () => limited }) }) });
+      const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: takeBack, ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind ?? starterKinds.get(name) ?? (offered !== undefined && name === offered.tool.name ? 'screening' : undefined), keptBy: () => limited }) }) });
       options.onRun?.(ran);
       if (ran.stubbed > 0) noteTurn({ resultsStubbed: ran.stubbed });
       if (ran.refused || ran.trimmed) limited ??= 'input';

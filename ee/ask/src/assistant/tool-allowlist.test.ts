@@ -4,7 +4,8 @@ import { AIMessage, KNOWN_REMOVED_FRAMEWORK_TOOLS, fakeModel, toolListFailures }
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { VIEW_BODY, answerOf, ok, offerOf, rig, V } from '../testing/assistant-rig.js';
-import { ALLOWED_TOOL_NAMES } from '../testing/tool-allowlist.js';
+import { standInTool, starterOffer } from '../testing/starter-stand-in.js';
+import { ALLOWED_TOOL_NAMES, allowedToolNames } from '../testing/tool-allowlist.js';
 
 afterAll(removeAskFolders);
 
@@ -13,7 +14,7 @@ const summarizer: CaseSummarizer = { maxElements: 300, availability: () => ({ av
 const PATTERN = offerOf('11111111-1111-4111-8111-111111111111', 'Mine');
 
 /** A turn of the real application over a scripted model that records the tools it is bound to, with an Ask folder, a saved pattern, notes, the summary and a typology. */
-async function turnOf(script: (model: ReturnType<typeof fakeModel>) => ReturnType<typeof fakeModel>, maxCalls?: number): Promise<{ readonly run: AgentRun; readonly sent: string[][] }> {
+async function turnOf(script: (model: ReturnType<typeof fakeModel>) => ReturnType<typeof fakeModel>, maxCalls?: number, starter?: ReturnType<typeof standInTool>[]): Promise<{ readonly run: AgentRun; readonly sent: string[][] }> {
   const sent: string[][] = [];
   const model = script(fakeModel());
   const original = model.bindTools.bind(model);
@@ -22,7 +23,7 @@ async function turnOf(script: (model: ReturnType<typeof fakeModel>) => ReturnTyp
     return original(tools);
   }) as typeof model.bindTools;
   let run: AgentRun | undefined;
-  const r = await rig({ reply: ok('{"route":"view"}'), patterns: [PATTERN], typology: ['A line of the typology'], agent: { model, ...(maxCalls === undefined ? {} : { maxCalls }), onRun: (ran) => (run = ran) } });
+  const r = await rig({ reply: ok('{"route":"view"}'), patterns: [PATTERN], typology: ['A line of the typology'], agent: { model, ...(starter === undefined ? {} : { starter: starterOffer(starter) }), ...(maxCalls === undefined ? {} : { maxCalls }), onRun: (ran) => (run = ran) } });
   await answerOf(r.route.handler(r.request(VIEW_BODY, { aiNotes: notes, caseSummarizer: summarizer })));
   if (run === undefined) throw new Error('the turn made no agent run');
   return { run, sent };
@@ -70,5 +71,13 @@ describe('the tools the Assistant offers a model', () => {
       expect(ALLOWED_TOOL_NAMES).not.toContain(starter);
       expect(check(sent.map((names) => [...names, starter]))).toEqual(sent.map((_, index) => `request ${index + 1}: the model was sent "${starter}", which is extra: it is not on the allowlist`));
     }
+  });
+
+  it('are the allowlist plus the starter tools the dispatch offers when a turn offers them, and a starter tool not named is extra', async () => {
+    const { run, sent } = await turnOf((model) => model.respond(new AIMessage('Done.')), undefined, [standInTool()]);
+    const check = (allowed: readonly string[]) => toolListFailures({ allowed, knownRemoved: KNOWN_REMOVED_FRAMEWORK_TOOLS, assembled: run.assembled, sent, requireAllOnFirst: true });
+    expect(check(allowedToolNames(['count_keys']))).toEqual([]);
+    expect(check(allowedToolNames()).join(' ')).toContain('"count_keys"');
+    expect([...(sent[0] ?? [])]).toContain('count_keys');
   });
 });

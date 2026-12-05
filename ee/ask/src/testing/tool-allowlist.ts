@@ -8,3 +8,6 @@ const FIXTURE_PATTERN_KEYS = ['pat_1'] as const;
 const FIXED_TOOL_NAMES = ['view', 'ai-notes', 'ai-summary', 'typology', 'answer'] as const;
 
 export const ALLOWED_TOOL_NAMES: readonly string[] = [...TEMPLATE_TOOL_NAMES, ...FIXTURE_INTENT_NAMES, ...FIXTURE_PATTERN_KEYS, ...FIXED_TOOL_NAMES];
+
+/** The allowlist of a turn that offers starter tools: the names above plus the names the dispatch offers, each written out by the test that offers it. A starter tool not named here is extra, as any other. */
+export const allowedToolNames = (starter: readonly string[] = []): readonly string[] => [...ALLOWED_TOOL_NAMES, ...starter];
