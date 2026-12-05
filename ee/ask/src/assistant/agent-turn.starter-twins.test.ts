@@ -1,0 +1,59 @@
+import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
+import type { AgentRun } from '@neburyx/ee-assistant-agent';
+import { STEP_ACTION } from '@neburyx/ee-assistant-agent';
+import { parseAuditDetail } from '@neburyx/contracts';
+import { afterAll, describe, expect, it } from 'vitest';
+import { removeAskFolders } from '../testing/ask-folder.js';
+import { BODY, VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, rig } from '../testing/assistant-rig.js';
+import { productStarterOffer } from './starter-production.js';
+import { readAssistantSettings } from './settings.js';
+
+afterAll(removeAskFolders);
+
+const VIEW = ok('{"route":"view"}');
+const TWINS = [
+  { starter: 'search_entities', product: 'search' },
+  { starter: 'find_paths', product: 'shortest-paths' },
+] as const;
+
+const offer = () => {
+  const read = readAssistantSettings({});
+  if (!read.ok) throw new Error('the default settings are not valid');
+  return productStarterOffer({ settings: () => read.settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined });
+};
+const answer = { name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `${V.title} A-1 is in view.`, cites: ['n1'] }] }] } };
+
+describe('a read that a starter tool could also make is made by the product tool', () => {
+  it('offers the product tools of the three twins under their own names and no starter twin, under its name or an alias', async () => {
+    let run: AgentRun | undefined;
+    const model = fakeModel().respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, agent: { model, starter: offer(), onRun: (ran) => (run = ran) } });
+    await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    const names = run?.offered[0] ?? [];
+    for (const twin of ['search', 'expand', 'shortest-paths']) expect(names).toContain(twin);
+    for (const twin of ['search_entities', 'find_paths', 'expand_starter', 'search_starter']) expect(names).not.toContain(twin);
+    expect(names).toContain('get_elements');
+  });
+
+  it('refuses a call to the name of a starter twin as not offered, with one event and nothing read', async () => {
+    const model = fakeModel().respondWithTools(TWINS.map((twin) => ({ name: twin.starter, args: {} }))).respondWithTools([{ name: 'view', args: {} }]).respondWithTools([answer]).respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 8, starter: offer() } });
+    await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    const steps = r.events.filter((event) => event.action === STEP_ACTION).map((event) => parseAuditDetail(event.detail).step);
+    expect(steps.filter((step) => step?.tool !== 'view').map((step) => [step?.tool, step?.outcome])).toEqual(TWINS.map(() => ['unknown', 'not-offered']));
+  });
+
+  it('answers an expansion through the product tool and the gate, citing its keyed line with the count label as the line writes it', async () => {
+    const nodes = ['A-1', 'A-2', 'A-3'].map((id) => nodeOf(id, `${V.title} ${id}`));
+    const keys = nodes.map((node) => JSON.stringify(['node', node.ref.sourceId, node.ref.entityType, node.ref.stableId]));
+    const model = fakeModel()
+      .respondWithTools([{ name: 'view', args: {} }])
+      .respondWithTools([{ name: 'expand', args: { entityType: V.anchor, stableId: 'A-1', neighborType: V.anchor } }])
+      .respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `The read of the neighbours of ${V.title} A-1 returned 2 matches shown, exact.`, cites: ['n1', 's1'] }] }] } }])
+      .respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 6, maxInputTokens: 200_000, starter: offer() }, viewNodes: nodes, loopSteps: 3, run: () => ({ status: 'ok', result: expandResult() }) });
+    const outcome = await answerOf(r.route.handler(r.request({ ...BODY, viewElementKeys: keys })));
+    expect(outcome).toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ cites: ['n1', 's1'] }] }], reads: [{ tool: 'view' }, { tool: 'expand', quality: 'exact' }] });
+    expect(r.runs).toHaveLength(1);
+  });
+});
