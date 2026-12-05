@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequestCancelled } from '../errors.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { AuditEvent, AuditSink, Coordinator, ReadAdmission, ReadOutcome } from '../seams/seams.js';
-import { gateRequest, harness, rowsOf, TestExecutor } from '../testing/gate.js';
+import { fakeClock, gateRequest, harness, rowsOf, TestExecutor } from '../testing/gate.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { createAskRunnerFactory, type AskRunnerServices } from './ask-runner.js';
 
@@ -17,10 +17,10 @@ const never = (): Promise<never> => Promise.reject(new Error('not used'));
  * The runner of one request over the real gate with a scripted executor: a service that is read through the gate is the one the test names (`degree-preview`), and it hands the gate the signal the runner gave it, as the services of
  * the manual routes do.
  */
-function rig(options: { readonly executor?: TestExecutor; readonly coordinator?: Coordinator; readonly requestSignal?: AbortSignal; readonly readAudit?: AuditSink; readonly afterGate?: () => Promise<void> } = {}) {
+function rig(options: { readonly executor?: TestExecutor; readonly coordinator?: Coordinator; readonly requestSignal?: AbortSignal; readonly readAudit?: AuditSink; readonly afterGate?: () => Promise<void>; readonly clock?: () => number; readonly services?: Partial<AskRunnerServices> } = {}) {
   const executor = options.executor ?? new TestExecutor((call) => Promise.resolve(rowsOf(call.rowLimit - 1)));
   const seams = { ...(options.coordinator === undefined ? {} : { coordinator: options.coordinator }), ...(options.readAudit === undefined ? {} : { readAudit: options.readAudit }) };
-  const { gate, logs } = harness({ executor, seams });
+  const { gate, logs } = harness({ executor, seams, ...(options.clock === undefined ? {} : { clock: options.clock }) });
   const signals: (AbortSignal | undefined)[] = [];
   const services = {
     templateRuns: { run: never },
@@ -41,6 +41,7 @@ function rig(options: { readonly executor?: TestExecutor; readonly coordinator?:
     savedRuns: { find: never, run: never },
     fileQueries: { run: never },
     mapping,
+    ...options.services,
   } as unknown as AskRunnerServices;
   const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-call', ...(options.requestSignal === undefined ? {} : { signal: options.requestSignal }) })({ sourceId: SOURCE, mask: false });
   return { executor, runner, signals, logs };
@@ -215,10 +216,19 @@ describe('a call with a deadline', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('never extends the gate\'s own bound: a deadline of 2^31-1 leaves the source\'s timeout to decide, as before', async () => {
-    const executor = new TestExecutor(() => Promise.resolve({ status: 'timeout' as const }));
-    const { runner } = rig({ executor });
-    expect(await run(runner, { deadlineMs: 2 ** 31 - 1 })).toMatchObject({ status: 'refused', refusal: { code: 'QUERY_TIMEOUT' } });
+  it('never extends the gate\'s own bound: when the request\'s own deadline passes first, the gate\'s own answer decides with or without a deadline of 2^31-1', async () => {
+    const answerOf = async (options?: AskCallOptions): Promise<AskRun> => {
+      const clock = fakeClock();
+      const executor = new TestExecutor(() => {
+        clock.advance(10 * 60_000);
+        return Promise.resolve({ status: 'timeout' as const });
+      });
+      const { runner } = rig({ executor, clock: clock.now });
+      return run(runner, options);
+    };
+    const without = await answerOf();
+    expect(without).toMatchObject({ status: 'refused', refusal: { code: 'QUERY_TIMEOUT' } });
+    expect(await answerOf({ deadlineMs: 2 ** 31 - 1 })).toEqual(without);
   });
 
   it.each([[0], [-1], [1.5], [Number.NaN], [2 ** 31], [Number.POSITIVE_INFINITY], [Number.MAX_SAFE_INTEGER + 1], ['5'], [null]])('refuses a deadline of %s as invalid, with no slot taken and no read made', async (deadlineMs) => {
@@ -401,5 +411,78 @@ describe('the options of a call', () => {
     // @ts-expect-error a source is not an option
     const source: AskCallOptions = { sourceId: 'other' };
     expect([query, actor, source]).toHaveLength(3);
+  });
+});
+
+const waitsForAbort = (request: { readonly signal?: AbortSignal }): Promise<never> =>
+  new Promise((_resolve, reject) => {
+    request.signal?.addEventListener('abort', () => reject(new RequestCancelled()), { once: true });
+  });
+const RESUME = { templateId: 'expand' as const, params: { ref: { entityType: 'node_a', stableId: 'a-1' }, neighborTypes: ['node_b'], direction: 'both' as const, limit: 10 }, resume: { cursor: 'cursor-1' } };
+const NARROWED = { params: { entityTypes: ['node_a'], text: 'x' }, narrow: { group: 'exact' as const } };
+
+/** The three calls, each over a service that waits for the signal it was given, so that what stops it is the call's own signal or deadline. */
+const CALLS = [
+  ['run', (runner: ReturnType<typeof rig>['runner'], options?: AskCallOptions) => runner.run(PREVIEW, options), (runner: ReturnType<typeof rig>['runner'], options: AskCallOptions) => runner.run({ templateId: 'degree-preview', params: {} }, options)],
+  ['resume', (runner: ReturnType<typeof rig>['runner'], options?: AskCallOptions) => runner.resume?.(RESUME, options), (runner: ReturnType<typeof rig>['runner'], options: AskCallOptions) => runner.resume?.({} as never, options)],
+  ['searchNarrowed', (runner: ReturnType<typeof rig>['runner'], options?: AskCallOptions) => runner.searchNarrowed?.(NARROWED, options), (runner: ReturnType<typeof rig>['runner'], options: AskCallOptions) => runner.searchNarrowed?.({} as never, options)],
+] as const;
+
+const waitingServices = (): Partial<AskRunnerServices> =>
+  ({ degrees: { preview: waitsForAbort }, expansions: { expand: waitsForAbort }, searching: { search: waitsForAbort, more: waitsForAbort } }) as unknown as Partial<AskRunnerServices>;
+
+describe.each(CALLS)('%s', (_name, call, invalidInput) => {
+  it('is stopped by its own signal, throws RequestCancelled, and leaves no listener on any signal', async () => {
+    const request = new AbortController();
+    const own = new AbortController();
+    const { runner } = rig({ services: waitingServices(), requestSignal: request.signal });
+    const pending = call(runner, { signal: own.signal });
+    await tick();
+    expect(getEventListeners(own.signal, 'abort').length).toBeGreaterThan(0);
+    own.abort();
+    await expect(pending).rejects.toBeInstanceOf(RequestCancelled);
+    expect(getEventListeners(request.signal, 'abort')).toHaveLength(0);
+    expect(getEventListeners(own.signal, 'abort')).toHaveLength(0);
+  });
+
+  it('is stopped by its own deadline, throws RequestCancelled, and leaves no timer or listener', async () => {
+    vi.useFakeTimers();
+    try {
+      const request = new AbortController();
+      const { runner } = rig({ services: waitingServices(), requestSignal: request.signal });
+      const pending = call(runner, { deadlineMs: 100 });
+      const settled = pending?.then(() => 'answered', (error: unknown) => (error instanceof RequestCancelled ? 'cancelled' : 'failed'));
+      await vi.advanceTimersByTimeAsync(101);
+      expect(await settled).toBe('cancelled');
+      expect(vi.getTimerCount()).toBe(0);
+      expect(getEventListeners(request.signal, 'abort')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves no listener or timer when the options are refused as invalid', async () => {
+    vi.useFakeTimers();
+    try {
+      const request = new AbortController();
+      const own = new AbortController();
+      const { runner } = rig({ services: waitingServices(), requestSignal: request.signal });
+      expect(await call(runner, { signal: own.signal, deadlineMs: 0 })).toEqual({ status: 'refused', refusal: { code: 'ASK_INTENT_INVALID' } });
+      expect(vi.getTimerCount()).toBe(0);
+      expect(getEventListeners(request.signal, 'abort')).toHaveLength(0);
+      expect(getEventListeners(own.signal, 'abort')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves no listener when the input is refused after the options were taken', async () => {
+    const request = new AbortController();
+    const own = new AbortController();
+    const { runner } = rig({ services: waitingServices(), requestSignal: request.signal });
+    const answer = await invalidInput(runner, { signal: own.signal, deadlineMs: 60_000 });
+    expect(answer).toEqual({ status: 'refused', refusal: { code: 'ASK_INTENT_INVALID' } });
+    expect(getEventListeners(request.signal, 'abort')).toHaveLength(0);
+    expect(getEventListeners(own.signal, 'abort')).toHaveLength(0);
   });
 });

@@ -102,6 +102,18 @@ describe('a deadline that ended a run', () => {
   });
 });
 
+describe('a continuing run', () => {
+  it('passes `continue` as before, with the read\'s signal beside it and nothing else', async () => {
+    const { gate, seen } = optionRecordingGate();
+    const controller = new AbortController();
+    const reader = createGateReader(optionsOf(gate, { continuation: { verify: () => true } }));
+    await reader.read({ operation: 'linked', parameters: { ref }, continuation: 'token-1' }, controller.signal);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.options).toEqual({ signal: controller.signal, continue: true });
+    expect(Object.keys(seen[0]?.options as object).sort()).toEqual(['continue', 'signal']);
+  });
+});
+
 describe('a read that does not use the runner', () => {
   it('is unchanged: an element read gets the signal as before', async () => {
     const { gate, calls } = recordingGate();

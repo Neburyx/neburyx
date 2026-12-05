@@ -133,13 +133,14 @@ describe('a call of the runner with its own signal or deadline, on a read the so
 
   it('ends the read on the source within the grace of its deadline, throws RequestCancelled and returns nothing', async () => {
     const traceId = `trace-call-deadline-${++sequence}`;
-    const startedAt = performance.now();
+    // the timer is armed inside the call, a moment after this; the time left to the grace is measured from the time the deadline names
+    const armedAt = performance.now();
     const reading = slowRun(traceId, undefined, { deadlineMs: 1500 });
     const outcome = reading.then(() => 'answered', (error: unknown) => (error instanceof RequestCancelled ? 'cancelled' : 'failed'));
     expect(await untilListed(traceId, 10_000)).toBe(true);
-    const gone = await goneAfter(traceId, startedAt + 1500);
+    const gone = await goneAfter(traceId, armedAt + 1500);
     expect(gone).toBeDefined();
-    expect(gone ?? Number.POSITIVE_INFINITY).toBeLessThan(CANCEL_GRACE_MS + 1000);
+    expect(gone ?? Number.POSITIVE_INFINITY).toBeLessThan(CANCEL_GRACE_MS);
     expect(await outcome).toBe('cancelled');
   });
 
