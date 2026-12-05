@@ -1,21 +1,25 @@
 import { formatNumber } from '../../workspace/scope-text.js';
 import type { ElementRef, GraphEdge, GraphNode, PatternHop, PatternMatch, PatternRunOk, GraphProperty } from '@neburyx/contracts';
 import { edgeKey, elementKey } from '../../state/keys.js';
+import { cutText } from '../../cut/cut-label.js';
 import { RUN_COPY } from './run-copy.js';
 
-export type PathPart = { readonly kind: 'entity'; readonly text: string; readonly gap: boolean; readonly name?: string; readonly id?: string } | { readonly kind: 'relationship'; readonly text: string; readonly direction: 'out' | 'in' | 'unknown' };
+export type PathPart = { readonly kind: 'entity'; readonly text: string; readonly gap: boolean; readonly name?: string; readonly id?: string; readonly titleCut?: { readonly limit: number } } | { readonly kind: 'relationship'; readonly text: string; readonly direction: 'out' | 'in' | 'unknown' };
 
 const keyOf = (ref: ElementRef | null): string | undefined => (ref === null ? undefined : elementKey(ref));
 
 /** The path that reached a match, as parts: an entity (a gap kept where it has no usable ID) and the relationship of each hop between. */
 export function pathOf(match: PatternMatch, answer: PatternRunOk, mask: boolean, keyed: (entityType: string) => boolean = () => false): readonly PathPart[] {
-  const titles = new Map(answer.nodes.flatMap((node) => (node.display.title.trim() === '' ? [] : [[elementKey(node.ref), node.display.title] as const])));
+  const titles = new Map(answer.nodes.flatMap((node) => (node.display.title.trim() === '' ? [] : [[elementKey(node.ref), node.display.truncated === undefined ? node.display.title : cutText(node.display.title)] as const])));
+  const cuts = new Map(answer.nodes.flatMap((node) => (node.display.truncated === undefined || node.display.title.trim() === '' ? [] : [[elementKey(node.ref), node.display.truncated] as const])));
   const entity = (ref: ElementRef | null | undefined): PathPart => {
     if (ref === null || ref === undefined) return { kind: 'entity', text: RUN_COPY.gap, gap: true };
     const title = titles.get(elementKey(ref));
     // an ID can be a personal-data value, and the stored ID of a keyed type is a token: neither is the fallback
     const text = title ?? (mask || keyed(ref.entityType) ? RUN_COPY.hiddenEntity : ref.stableId);
     // a title that ends with the entity's ID is drawn as its name and its ID, the ID in the mono face
+    const titleCut = cuts.get(elementKey(ref));
+    if (titleCut !== undefined) return { kind: 'entity', text, gap: false, titleCut };
     const split = title !== undefined && ref.stableId !== '' && title.length > ref.stableId.length + 1 && title.endsWith(` ${ref.stableId}`);
     return split ? { kind: 'entity', text, gap: false, name: title.slice(0, title.length - ref.stableId.length - 1), id: ref.stableId } : { kind: 'entity', text, gap: false };
   };
@@ -85,12 +89,16 @@ const valueText = (value: unknown): string | undefined => (typeof value === 'str
 export interface DetailRow {
   readonly label: string;
   readonly value: string;
+  /** The limit when the gate cut the value (or left it out, with `leftOut`). */
+  readonly cut?: { readonly limit: number };
+  readonly leftOut?: true;
 }
 
 /** The rows of the properties the answer carries; a value that is masked, or a personal-data one (by its class or by the mapping's list for the type) while masking is on, is left out. */
 function rowsOfProperties(properties: readonly GraphProperty[], mask: boolean, personal: readonly string[]): readonly DetailRow[] {
   return properties.flatMap((property) => {
     if (property.masked || (mask && (PERSONAL_CLASSES.has(property.dataClass) || personal.includes(property.key)))) return [];
+    if (property.truncated !== undefined) return property.value === undefined || property.value === null ? [{ label: property.key, value: '', cut: property.truncated, leftOut: true as const }] : typeof property.value === 'string' ? [{ label: property.key, value: cutText(property.value), cut: property.truncated }] : [];
     const value = valueText(property.value);
     return value === undefined ? [] : [{ label: property.key, value }];
   });
@@ -115,6 +123,13 @@ export function detailsOf(
   const named = keys.flatMap((key) => own.filter((row) => row.label === key)).slice(0, MAX_KEY_ROWS);
   // a type with no key properties, or none of them in the answer (missing, empty or hidden), shows the first rows the answer carries
   const shown = named.length === 0 ? own.slice(0, MAX_KEY_ROWS) : named;
-  const relationships = edgesOfMatch(match, answer).flatMap((edge) => rowsOfProperties(edge.properties, mask, []).map((row) => ({ label: `${edge.type} · ${row.label}`, value: row.value })));
+  const relationships = edgesOfMatch(match, answer).flatMap((edge) => rowsOfProperties(edge.properties, mask, []).map((row) => ({ label: `${edge.type} · ${row.label}`, value: row.value, ...(row.cut === undefined ? {} : { cut: row.cut }), ...(row.leftOut === undefined ? {} : { leftOut: row.leftOut }) })));
   return { shown, more: [...own.filter((row) => !shown.includes(row)), ...relationships] };
+}
+
+/** How many of the matches held have a cut or left-out value, in the title of an entity of the path or in a property shown; masked values carry no label. Counted from the matches held, so exact for them. */
+export function cutMatchCount(answer: PatternRunOk): number {
+  const held = (node: GraphNode | undefined): boolean => node !== undefined && (node.display.truncated !== undefined || node.properties.some((property) => property.truncated !== undefined && !property.masked));
+  const byKey = new Map(answer.nodes.map((node) => [elementKey(node.ref), node] as const));
+  return answer.matches.filter((match) => [match.match, ...match.through].some((ref) => ref !== null && ref !== undefined && held(byKey.get(elementKey(ref))))).length;
 }

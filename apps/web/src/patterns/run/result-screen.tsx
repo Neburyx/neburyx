@@ -3,7 +3,8 @@ import type { Count, PatternRunOk } from '@neburyx/contracts';
 import { formatNumber } from '../../workspace/scope-text.js';
 import { addedText, noticeText } from '../copy.js';
 import { MatchCard } from './match-card.js';
-import { RUN_COPY, addAll, addThese, countedBy, estimatedBy, matchesWord, noCountBy, noMatchText, runFromAnother, showingFirst, showingHeading, showingPage, utcTime } from './run-copy.js';
+import { cutMatchCount } from './match-model.js';
+import { RUN_COPY, addAll, cutMatchesLine, addThese, countedBy, estimatedBy, matchesWord, noCountBy, noMatchText, runFromAnother, showingFirst, showingHeading, showingPage, utcTime } from './run-copy.js';
 import type { AddResult } from './use-add-matches.js';
 
 interface Props {
@@ -67,6 +68,7 @@ function summaryOf(count: Count, returned: number, before: number, at: Date, pag
 export function ResultScreen({ answer, at, page, before, hasNext, reading, mask, personal, keyProperties, keyed, startName, typeName, add, evidenceOpener, notice, saveLink, onEdit, editLabel, onRunAnother, onPrevious, onNext }: Props) {
   const returned = answer.matches.length;
   const summary = summaryOf(answer.count, returned, before, at, page);
+  const cutMatches = cutMatchCount(answer);
   const heading = useRef<HTMLHeadingElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -93,7 +95,7 @@ export function ResultScreen({ answer, at, page, before, hasNext, reading, mask,
             </p>
             <AboutCounts />
           </div>
-          <p>{returned === 0 && page === 0 ? noMatchText(startName) : summary.line}</p>
+          <p>{returned === 0 && page === 0 ? noMatchText(startName) : `${summary.line}${cutMatches === 0 ? '' : ` ${cutMatchesLine(cutMatches)}`}`}</p>
         </div>
         {add.added === undefined ? null : (
           <p className="patterns-state" role="status">

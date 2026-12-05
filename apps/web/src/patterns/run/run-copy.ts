@@ -100,6 +100,7 @@ export const noCountBy = (time: string): string => `The source gave no count. Ru
 export const showingFirst = (returned: number): string => `Showing the first ${formatNumber(returned)}; the total is not known.`;
 export const showingPage = (from: number, to: number): string => `Showing ${formatNumber(from)} to ${formatNumber(to)}; the total is not known.`;
 export const showingHeading = (from: number, to: number, of: string | undefined): string => `${RUN_COPY.matches} · showing ${formatNumber(from)} to ${formatNumber(to)}${of === undefined ? '' : ` of ${of}`}`;
+export const cutMatchesLine = (count: number): string => `${formatNumber(count)} ${count === 1 ? 'match has' : 'matches have'} a cut value.`;
 export const matchesWord = (count: number): string => `${formatNumber(count)} ${count === 1 ? 'match' : 'matches'}`;
 export const addAll = (count: number): string => `Add all ${formatNumber(count)} to graph`;
 export const addThese = (count: number): string => `Add these ${formatNumber(count)} to graph`;

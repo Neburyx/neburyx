@@ -1,3 +1,4 @@
+import { cutLabel, leftOutLabel, titleCutLabel } from '../../cut/cut-label.js';
 import { useId, useState } from 'react';
 import type { PatternMatch, PatternRunOk } from '@neburyx/contracts';
 import { elementKey } from '../../state/keys.js';
@@ -52,6 +53,7 @@ export function MatchCard({ number, match, answer, mask, personal, keyProperties
             ) : (
               part.text
             )}
+            {part.kind === 'entity' && part.titleCut !== undefined ? <span className="badge cut-chip">{titleCutLabel(part.titleCut)}</span> : null}
             {part.kind === 'relationship' ? <span aria-hidden="true"> {ARROWS[part.direction]}</span> : null}
           </li>
         ))}
@@ -61,7 +63,10 @@ export function MatchCard({ number, match, answer, mask, personal, keyProperties
           {[...shown, ...(all ? more : [])].map((row, index) => (
             <div key={`${row.label}-${index}`} className="run-detail">
               <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
+              <dd>
+                {row.leftOut === true ? null : row.value}
+                {row.cut === undefined ? null : <span className="badge cut-chip">{row.leftOut === true ? leftOutLabel(row.cut) : cutLabel(row.cut)}</span>}
+              </dd>
             </div>
           ))}
         </dl>

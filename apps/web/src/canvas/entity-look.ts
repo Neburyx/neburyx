@@ -1,4 +1,5 @@
 import type { GraphNode, IconKey, SourceProfile } from '@neburyx/contracts';
+import { cutText } from '../cut/cut-label.js';
 import { styleLookOf, type StyleLook } from './style-look.js';
 import { isNotReadNode, isUnmappedNode, NO_LONGER_MAPPED, SAVED_LAYOUT_NOT_READ, UNMAPPED_TITLE } from '../draft/unmapped.js';
 
@@ -15,6 +16,9 @@ export interface EntityLook {
 /** What the hover tip and the spoken description call the rules that gave a node its look. */
 export const STYLE_TIP_LABEL = 'Style';
 
+/** What the type line adds for a node whose title was cut. */
+const TITLE_CUT_WORDS = 'title cut';
+
 function stateOf(node: GraphNode, stateProperty: string | null): string | undefined {
   if (stateProperty === null) return undefined;
   const value = node.properties.find((property) => property.key === stateProperty)?.value;
@@ -28,8 +32,11 @@ export function entityLook(node: GraphNode, profile: SourceProfile | undefined):
   const type = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
   const typeName = type?.displayName ?? node.ref.entityType;
   const state = stateOf(node, type?.stateProperty ?? null);
-  const line2 = state === undefined ? typeName : `${typeName} · ${state}`;
+  const cut = node.display.truncated !== undefined;
+  const line2Base = state === undefined ? typeName : `${typeName} · ${state}`;
+  const line2 = cut ? `${line2Base} · ${TITLE_CUT_WORDS}` : line2Base;
+  const title = cut ? cutText(node.display.title) : node.display.title;
   const style = styleLookOf(node, profile);
-  const base = { iconKey: style?.icon ?? type?.icon ?? 'generic', line1: node.display.title, line2 };
-  return style === undefined ? base : { ...base, style, tip: { title: node.display.title, detail: `${line2}\n${STYLE_TIP_LABEL}: ${style.labels.join(', ')}` } };
+  const base = { iconKey: style?.icon ?? type?.icon ?? 'generic', line1: title, line2 };
+  return style === undefined ? base : { ...base, style, tip: { title, detail: `${line2}\n${STYLE_TIP_LABEL}: ${style.labels.join(', ')}` } };
 }

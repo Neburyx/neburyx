@@ -9,6 +9,7 @@ import { useDrawnSelectionActions, useFocusKeptIn } from '../workspace/selection
 import { MORE_ACTIONS } from './copy.js';
 import { entityLinkHref, offersEntityLink, OPEN_SOURCE_RECORD, SourceRecordLink } from '../workspace/source-link.js';
 import { propertyText } from './property-text.js';
+import { cutText, TITLE_CUT_LINE, titleCutLabel } from '../cut/cut-label.js';
 
 const HEADER_ACTIONS: readonly string[] = ['expand', 'pin', 'hide'];
 const HIDE_ACTION = 'hide';
@@ -48,7 +49,13 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
       <div className="inspector-heading">
         <div className="inspector-titles">
           <p className="inspector-caption">{typeName}</p>
-          <h2 className="inspector-title">{node.display.title}</h2>
+          <h2 className="inspector-title">{node.display.truncated === undefined ? node.display.title : cutText(node.display.title)}</h2>
+          {node.display.truncated === undefined ? null : (
+            <>
+              <span className="badge cut-chip">{titleCutLabel(node.display.truncated)}</span>
+              <span className="cut-line">{TITLE_CUT_LINE}</span>
+            </>
+          )}
           <code className="inspector-ref">{id}</code>
           {offersEntityLink(profile, node.ref, mask) ? <SourceRecordLink href={entityLinkHref(node.ref, mask)} className="inspector-open-record">{OPEN_SOURCE_RECORD}</SourceRecordLink> : null}
         </div>
