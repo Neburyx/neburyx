@@ -33,6 +33,8 @@ import { DrillWatch } from './drill-watch.js';
 import { useTableDrill } from './use-table-drill.js';
 import { notListed, rowNames } from './selected-rows.js';
 import { NoteBar } from './note-bar.js';
+import { cutBand, withCutValue } from './cut-copy.js';
+import { cutCountsOf } from './cut-counts.js';
 import { RowNoteContext, ShowRowContext, type ShowRow } from './row-openers.js';
 import { useRowNote } from './use-row-note.js';
 import { edgeKey, elementKey } from '../state/keys.js';
@@ -278,6 +280,10 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
   const drill = useTableDrill({ ready: phase.kind === 'ready', tab, rows, links, drawer, scroller, showRow, announcer });
   const relationshipNarrowing = useNarrowed(drill.listed, relationshipColumnList, relationshipShown, narrowings.relationships);
   const orderedLinks = useMemo(() => sortedRows(relationshipNarrowing.narrowed, relationshipColumnList, sorts.relationships), [relationshipNarrowing.narrowed, relationshipColumnList, sorts.relationships]);
+  const cutCounts = useMemo(
+    () => (tab === 'entities' ? cutCountsOf(orderedRows, entityColumnList, entityShown, sorts.entities) : cutCountsOf(orderedLinks, relationshipColumnList, relationshipShown, sorts.relationships)),
+    [tab, orderedRows, orderedLinks, entityColumnList, relationshipColumnList, entityShown, relationshipShown, sorts],
+  );
   // the groups are over the rows the search and filters leave, in the sort's order; the mask rule is judged over those rows
   const masking = useStoreSelector(state.mask, (mask) => mask);
   const nodesByKey = useMemo(() => new Map(loaded.nodes.map((node) => [elementKey(node.ref), node])), [loaded]);
@@ -457,6 +463,7 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
       <div className="table-tabs">
         <TabList label={TABLE_COPY.tabs} idPrefix={TABS} className="table-tablist" tabs={tabs} selected={tab} onSelect={(id) => state.presentation.setTableTab(id === 'relationships' ? 'relationships' : 'entities')} />
         {phase.kind === 'failed' ? null : <span className="table-synced">{phase.kind === 'reading' ? TABLE_COPY.readingStatus : synced}</span>}
+        {phase.kind !== 'ready' || cutCounts.rows === 0 ? null : <span className="table-synced table-cut-count">{withCutValue(cutCounts.rows)}</span>}
         <button type="button" className="table-close" aria-label={TABLE_COPY.close} onClick={close}>
           <span aria-hidden="true">⌄</span>
         </button>
@@ -465,6 +472,7 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
       {narrow ? controls : null}
       {tab !== 'relationships' || drill.bar === undefined ? null : <DrillBar name={drill.bar.name} listed={drill.listed.length} total={links.length} onBack={drill.bar.back} onShowAll={drill.bar.showAll} />}
       {tab !== 'relationships' || drill.gone === undefined ? null : <GoneBar name={drill.gone.name} total={links.length} onDismiss={drill.gone.dismiss} />}
+      {phase.kind !== 'ready' || cutCounts.sorted === 0 ? null : <p className="table-cut-band">{cutBand(cutCounts.sorted)}</p>}
       {narrowingNote.text === '' ? null : <NoteBar note={narrowingNote.text} onDismiss={narrowingNote.dismiss} />}
       {note.said === '' ? null : <NoteBar note={note.said} onDismiss={dismissNote} />}
       <SelectionAnnouncer ref={announcer} within={drawer} nameOf={(key) => names.get(key)} />

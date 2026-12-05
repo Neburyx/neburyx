@@ -8,10 +8,20 @@ export type Blank = (typeof BLANKS)[number];
 /** What one cell is ordered by: a value of the column's kind with the text the table shows for it, a value that is several such values in turn, or the reason it has none. */
 export type SortKey =
   | { readonly blank: Blank }
+  | { readonly cut: true; readonly text: string; readonly limit: number }
   | { readonly kind: FilterKind; readonly value: unknown; readonly text: string; readonly literal?: true }
   | { readonly parts: readonly SortKey[] };
 
 export const blankKey = (blank: Blank): SortKey => ({ blank });
+
+/** A cut or left-out value: it stands after the whole values and is never compared, by its kept start or otherwise, with another. */
+export const cutKey = (text: string, limit: number): SortKey => ({ cut: true, text, limit });
+const isCutKey = (key: SortKey): key is Extract<SortKey, { readonly cut: true }> => 'cut' in key;
+
+/** How many of the rows hold a cut value in the column: counted from the rows held, so exact. */
+export function countCut<Row>(rows: readonly Row[], keyOf: (row: Row) => SortKey): number {
+  return rows.filter((row) => isCutKey(keyOf(row))).length;
+}
 
 const EMPTY_PART: SortKey = { blank: 'empty' };
 
@@ -92,7 +102,7 @@ function compareValues(left: SortKey, right: SortKey, flip: 1 | -1): number {
     }
     return 0;
   }
-  if (isBlank(left) || isBlank(right)) return 0;
+  if (isBlank(left) || isBlank(right) || isCutKey(left) || isCutKey(right)) return 0;
   const readLeft = readable(left);
   const readRight = readable(right);
   if (readLeft !== readRight) return readLeft ? -1 : 1;
@@ -103,6 +113,11 @@ function compareValues(left: SortKey, right: SortKey, flip: 1 | -1): number {
 
 /** How two cells compare: values first, in the column's direction, then the blanks in the order of BLANKS whichever the direction. */
 function compareCells(left: SortKey, right: SortKey, flip: 1 | -1): number {
+  if (isCutKey(left) || isCutKey(right)) {
+    // values, then the cut values, then the blanks; two cut values are never ordered by what was kept of them
+    const rank = (key: SortKey): number => (isCutKey(key) ? 1 : blankOf(key) === undefined ? 0 : 2);
+    return sign(rank(left) - rank(right));
+  }
   const a = blankOf(left);
   const b = blankOf(right);
   if (a !== undefined || b !== undefined) {

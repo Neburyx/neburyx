@@ -1,3 +1,4 @@
+import { cutText } from '../cut/cut-label.js';
 import type { GraphEdge, GraphNode, GraphProperty, SourceProfile } from '@neburyx/contracts';
 import { isNotReadNode, isUnmappedNode } from '../draft/unmapped.js';
 import { propertyText } from '../inspector/property-text.js';
@@ -5,7 +6,7 @@ import type { TableColumnChoices, TableSort, TableTab } from '../state/presentat
 import { COLUMN_COPY } from './column-copy.js';
 import { propertySpec, type ColumnSpec } from './columns.js';
 import type { PropertyCell } from './property-cells.js';
-import { blankKey, partsKey, propertySortKind, valueKey, type SortKey } from './sort-keys.js';
+import { blankKey, cutKey, partsKey, propertySortKind, valueKey, type SortKey } from './sort-keys.js';
 
 const columnOf = (key: string): string => propertySpec({ key }).id;
 const KEY_PROPERTY = 'keyProperty';
@@ -55,6 +56,7 @@ export function maskedRelationshipColumns(listed: readonly GraphEdge[]): Readonl
 export function propertyCellKey(cell: PropertyCell, property: GraphProperty | undefined, kind: ReturnType<typeof propertySortKind>): SortKey {
   if (cell.kind === 'word') return blankKey(cell.text === COLUMN_COPY.notMapped ? 'notMapped' : cell.text === COLUMN_COPY.unavailable ? 'unavailable' : 'empty');
   if (cell.value.masked || property === undefined) return blankKey('masked');
+  if (cell.value.cut !== undefined) return cutKey(cell.value.text, cell.value.cut.limit);
   return valueKey(kind, property.value, cell.value.text);
 }
 
@@ -79,6 +81,7 @@ export function keyPropertyKey(node: GraphNode, profile: SourceProfile | undefin
       const property = node.properties.find((candidate) => candidate.key === name);
       if (property === undefined) return blankKey('unavailable');
       if (property.masked) return blankKey('masked');
+      if (property.truncated !== undefined) return cutKey(typeof property.value === 'string' ? cutText(property.value) : '', property.truncated.limit);
       // the cell writes a key value it has none of as "unavailable", so it sorts with those
       if (property.value === undefined || property.value === null) return blankKey('unavailable');
       return valueKey(kinds.get(name) ?? 'text', property.value, propertyText(property));

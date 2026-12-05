@@ -1,9 +1,21 @@
 import { formatUtcUnzoned } from '../sources/health-facts.js';
 import { TABLE_COPY } from './copy.js';
+import { leftOutCell } from './cut-copy.js';
+import { CutMark } from './cut-mark.js';
 import type { PropertyCell } from './property-cells.js';
 import type { CellValue } from './row-model.js';
 
 export function Value({ value }: { readonly value: CellValue }) {
+  if (value.cut !== undefined && !value.masked) {
+    return value.leftOut === true ? (
+      <span className="table-value table-left-out">{leftOutCell(value.cut.limit)}</span>
+    ) : (
+      <>
+        <span className="table-value">{value.text}</span>
+        <CutMark cut={value.cut} />
+      </>
+    );
+  }
   return (
     <>
       <span className="table-value">{value.text}</span>

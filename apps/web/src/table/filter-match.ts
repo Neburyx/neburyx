@@ -7,6 +7,7 @@ const fold = (text: string): string => text.normalize('NFKC').toLowerCase();
 /** The text a cell shows that may be matched: its values, joined as the table joins key properties; nothing for a blank or a masked value. */
 function matchableText(cell: CellReading): string | undefined {
   if ('blank' in cell) return undefined;
+  if ('cut' in cell) return cell.text === '' ? undefined : cell.text;
   if ('parts' in cell) {
     const texts = cell.parts.map(matchableText).filter((text): text is string => text !== undefined);
     return texts.length === 0 ? undefined : texts.join(' · ');
@@ -16,7 +17,7 @@ function matchableText(cell: CellReading): string | undefined {
 
 export function cellChoice(cell: CellReading): ValueChoice | undefined {
   if ('blank' in cell) return cell.blank === 'empty' || cell.blank === 'notMapped' ? { blank: cell.blank } : undefined;
-  if (!('parts' in cell) && cell.choice !== undefined) return { value: cell.choice };
+  if (!('parts' in cell) && !('cut' in cell) && cell.choice !== undefined) return { value: cell.choice };
   const text = matchableText(cell);
   return text === undefined ? undefined : { value: text };
 }
@@ -113,7 +114,7 @@ export function dateRange(from: string, to: string): Range<bigint> {
 
 /** A cell's time as nanoseconds since the epoch: an instant held in milliseconds, a zoned time, or a local one read as UTC, since the table gives every time in UTC. */
 function instantOf(cell: CellReading): bigint | undefined {
-  if ('blank' in cell || 'parts' in cell) return undefined;
+  if ('blank' in cell || 'parts' in cell || 'cut' in cell) return undefined;
   if (cell.kind === 'number') return typeof cell.value === 'number' && Number.isFinite(cell.value) ? BigInt(Math.trunc(cell.value)) * NANOS_PER_MILLI : undefined;
   if (typeof cell.value !== 'string') return undefined;
   if (cell.kind === 'dateTime') {
@@ -156,7 +157,7 @@ export function cellTest(filter: ColumnFilter): CellTest | undefined {
       const range = numberRange(filter.minimum, filter.maximum);
       if (range.state !== 'ok') return undefined;
       return (cell) => {
-        if ('blank' in cell || 'parts' in cell || cell.kind !== 'number') return false;
+        if ('blank' in cell || 'parts' in cell || 'cut' in cell || cell.kind !== 'number') return false;
         const value = canonicalNumberText(cell.value);
         return value !== undefined && within(value, range.low, range.high, (left, right) => compareNumbers(left, right) ?? 0);
       };

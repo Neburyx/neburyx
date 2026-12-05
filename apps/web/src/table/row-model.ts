@@ -10,6 +10,10 @@ import { TABLE_COPY } from './copy.js';
 export interface CellValue {
   readonly text: string;
   readonly masked: boolean;
+  /** Set when the gate cut the text (or left the value out): the limit the read held. */
+  readonly cut?: { readonly limit: number } | undefined;
+  /** Set when a non-text value was left out and no text stands for it. */
+  readonly leftOut?: true | undefined;
 }
 
 export interface EntityRow {

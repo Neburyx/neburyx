@@ -1,6 +1,6 @@
 import type { GraphEdge, GraphNode, GraphProperty, SourceProfile } from '@neburyx/contracts';
 import { isNotReadEdge, isNotReadNode, isUnmappedEdge, isUnmappedNode } from '../draft/unmapped.js';
-import { propertyText } from '../inspector/property-text.js';
+import { propertyText, propertyView } from '../inspector/property-text.js';
 import { COLUMN_COPY } from './column-copy.js';
 import type { CellValue } from './row-model.js';
 
@@ -14,7 +14,10 @@ function listedCell(properties: readonly GraphProperty[], notRead: boolean, key:
   if (notRead) return word(COLUMN_COPY.unavailable);
   const property = properties.find((candidate) => candidate.key === key);
   if (property === undefined) return word(COLUMN_COPY.empty);
+  const view = propertyView(property);
+  if (view.kind === 'left-out') return { kind: 'value', value: { text: '', masked: false, cut: view.cut, leftOut: true } };
   if (property.value === undefined || property.value === null) return word(COLUMN_COPY.empty);
+  if (view.kind === 'cut') return { kind: 'value', value: { text: view.text, masked: false, cut: view.cut } };
   return { kind: 'value', value: { text: propertyText(property), masked: property.masked } };
 }
 

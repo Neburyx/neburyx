@@ -5,6 +5,7 @@ type CellBlank = 'empty' | 'unavailable' | 'notMapped' | 'masked';
 export type CellReading =
   | { readonly blank: CellBlank }
   | { readonly kind: string; readonly value: unknown; readonly text: string; readonly choice?: string }
+  | { readonly cut: true; readonly text: string; readonly limit: number }
   | { readonly parts: readonly CellReading[] };
 
 /** How a column is narrowed. */
