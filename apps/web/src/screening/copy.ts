@@ -104,7 +104,7 @@ export function notComparedPhrase(reason: NotComparedReason, count: number): str
     case 'identifiers-not-mapped':
       return 'identifiers (none mapped)';
     case 'budget-spent':
-      return plural(count, 'value not compared, comparison limit spent', 'values not compared, comparison limit spent');
+      return `${plural(count, 'value', 'values')}, comparison limit spent`;
   }
 }
 

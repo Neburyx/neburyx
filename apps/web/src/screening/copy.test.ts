@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { entriesText, reasonPhrase } from './copy.js';
+import { entriesText, notComparedPhrase, reasonPhrase } from './copy.js';
 import { match } from './screening-fixtures.js';
 
 const withReason = (code: string, kind: 'name' | 'identifier') => ({ ...match('l', 'v1', 'e1', 'the server text', kind), reasons: [{ code }] });
@@ -19,5 +19,10 @@ describe('the words of the Screening panel', () => {
     expect(entriesText(1200, 'estimated')).toBe('~1,200 entries · estimated');
     expect(entriesText(1200, 'lowerBound')).toBe('≥ 1,200 entries · lower bound');
     expect(entriesText(0, 'unknown')).toBe('number of entries not known');
+  });
+
+  it('says the phrase of a spent comparison limit as the frame draws it', () => {
+    expect(notComparedPhrase('budget-spent', 3)).toBe('3 values, comparison limit spent');
+    expect(notComparedPhrase('budget-spent', 1)).toBe('1 value, comparison limit spent');
   });
 });
