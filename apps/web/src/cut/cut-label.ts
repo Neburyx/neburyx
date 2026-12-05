@@ -29,3 +29,6 @@ export const NO_REFERENCE_LINE = `Its ID is longer than ${MAX_STABLE_ID_BYTES} b
 export const NOT_AVAILABLE = 'Not available';
 
 export const TITLE_CUT_LINE = 'Only the start of this title was read. The canvas shows the start only.';
+
+/** The chip a source row of an answer carries when the element it cites holds a value that was cut. */
+export const hasCutLabel = (cut: Truncation): string => `Has a value cut at ${bytesText(cut.limit)}`;

@@ -16,13 +16,19 @@ import { UiIcon } from '../shell/ui-icon.js';
 
 type Ref = Parameters<typeof useRefReads>[0][number];
 
+/** The cut a node holds, in its title or in a property that is not masked: the gate never labels a masked value. */
+function cutOf(node: GraphNode): { readonly limit: number } | undefined {
+  return node.display.truncated ?? node.properties.find((property) => !property.masked && property.truncated !== undefined)?.truncated;
+}
+
 const titleOf = (node: GraphNode | undefined, ref: ElementRef): string => (node === undefined || node.display.title === '' ? ref.stableId : node.display.title);
 
 /** The entry of a cited element as the read just made gives it: the label and the shape of a relationship come from the elements read now, never from the thread; an element the read did not return has no label. */
 function entryFromRead(entry: CitationEntry, ref: Ref, reads: RefReads): CitationEntry {
   if ('entityType' in ref) {
     const node = reads.nodes.get(elementKey(ref));
-    return { ...entry, label: node === undefined ? undefined : titleOf(node, ref) };
+    const cut = node === undefined ? undefined : cutOf(node);
+    return { ...entry, label: node === undefined ? undefined : titleOf(node, ref), ...(cut === undefined ? {} : { cut }) };
   }
   const edge: GraphEdge | undefined = reads.edges.get(edgeKey(ref));
   if (edge === undefined) return { ...entry, label: undefined };

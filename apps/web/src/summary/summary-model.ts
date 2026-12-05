@@ -24,6 +24,8 @@ export interface CitationEntry {
   readonly label: string | undefined;
   /** What the graph held of a relationship when the draft arrived: its type and its two ends. Absent for an entity, or when the graph did not hold the relationship or either end. */
   readonly shape?: CitationShape | undefined;
+  /** The limit of the read when the element, or a property or title the answer may quote, was cut; absent for a whole element, a masked one or one the read did not return. */
+  readonly cut?: { readonly limit: number } | undefined;
 }
 
 export interface CitationEnd {
