@@ -33,7 +33,7 @@ describe.each(MAPPINGS)('a starter tool whose name the host already binds, on th
     };
     return { ...made, ran, product, offered, call };
   };
-  const expandArgs = { entity: { sourceId: SOURCE, entityType: names.entity, stableId: 'hub' }, neighbourTypes: [names.neighbour] };
+  const expandArgs = { entity: { entityType: names.entity, stableId: 'hub' }, neighbourTypes: [names.neighbour] };
 
   it('leaves the starter out by default: install reports only what is offered, and a call by the name runs no starter read', async () => {
     const made = make('omit');

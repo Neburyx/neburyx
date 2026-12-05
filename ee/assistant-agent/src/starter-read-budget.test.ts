@@ -108,7 +108,7 @@ const run = async (made: Made, name: string, args: Record<string, unknown>) => {
   return { text, notes: notes.join('\n'), body: (first.startsWith('{') ? JSON.parse(first) : { status: 'failed', code: first }) as { status: string; code?: string; output?: { continuation?: string }; coverage?: { notRetrieved: { quality: string } } } };
 };
 const searchArgs = (names: Names, more: Record<string, unknown> = {}) => ({ property: names.property, value: 'v', ...more });
-const expandArgs = (names: Names, more: Record<string, unknown> = {}) => ({ entity: { sourceId: SOURCE, entityType: names.entity, stableId: 'hub' }, neighbourTypes: [names.neighbour], ...more });
+const expandArgs = (names: Names, more: Record<string, unknown> = {}) => ({ entity: { entityType: names.entity, stableId: 'hub' }, neighbourTypes: [names.neighbour], ...more });
 
 describe.each(MAPPINGS)('the budget of the starter read tools on the $name', (names) => {
   it('stops repeated paging at the reads budget: the last read says so, no gate call follows, and gate calls never exceed the units spent', async () => {

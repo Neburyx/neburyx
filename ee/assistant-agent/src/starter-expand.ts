@@ -6,6 +6,7 @@ import { type ExpandResponse, type GraphEdge, type TypeDescriptions } from '@neb
 import type { GateAnswer, GateOperation, GatePage, Projected } from '@neburyx/ee-ai-runtime';
 import type { HostTool } from './host-dispatch.js';
 import { edgeElement, nodeElement } from './starter-get-elements.js';
+import { withScopedEnds } from './starter-ends.js';
 import { expandToolSpec } from './starter-specs.js';
 
 type Element = Extract<ReadResult, { status: 'ok' }>['elements'][number];
@@ -177,7 +178,7 @@ export function expandTool(options: { readonly sourceId: string; readonly names:
   return {
     spec: expandToolSpec({ recordCoverage: options.record }),
     operation: expandOperation(options.names, { pageSize: options.pageSize }),
-    wrap: (implementation: ToolImplementation): ToolImplementation => withExpandChecks(closed(implementation), options.sourceId),
+    wrap: (implementation: ToolImplementation): ToolImplementation => withScopedEnds(withExpandChecks(closed(implementation), options.sourceId), options.sourceId, ['entity']),
     reads: EXPAND_GATE_READS,
     /** Names of the mapping only, and only those the mapping lists (a type the model made up is never recorded); an empty relationship subset is recorded as none named, never as the whole list. */
     names: ((args) => ({

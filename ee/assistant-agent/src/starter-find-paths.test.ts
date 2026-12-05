@@ -2,6 +2,7 @@ import { pathContractCasesFor, toolContractFailures } from '@neburyx-kit/agent-k
 import { parseAuditDetail, type AskRun, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { UNKNOWN_TOOL_TEXT } from './host-dispatch.js';
 import { PATHS_NOT_SHOWN_CODE, findPathsOperation, findPathsTool } from './starter-find-paths.js';
 import { SOURCE, hostRig } from './testing/host-rig.js';
@@ -80,7 +81,9 @@ interface Out {
   readonly citations: readonly { readonly kind: string }[];
 }
 const result = async (dispatch: ReturnType<typeof rig>['dispatch'], args: Record<string, unknown>) => JSON.parse((await dispatch.dispatch(call(args), control())).split('\n')[0] ?? '') as Out;
-const ENDS = (pack: Pack) => ({ from: ref(pack, 'a-1'), to: ref(pack, 'a-2') });
+/** An end as the model names it: the entity type and the stable ID the text it reads shows, never a source. */
+const end = (pack: Pack, id: string) => ({ entityType: pack.entity, stableId: id });
+const ENDS = (pack: Pack) => ({ from: end(pack, 'a-1'), to: end(pack, 'a-2') });
 
 describe.each(PACKS)('find_paths on the $name pack', (pack) => {
   it('refuses what the schema does not offer before any read: a source, a mask, a query, a continuation, another field', async () => {
@@ -160,19 +163,31 @@ describe.each(PACKS)('find_paths on the $name pack', (pack) => {
     expect(out.omitted).toContainEqual({ code: PATHS_NOT_SHOWN_CODE, count: { quality: 'exact', value: 1, scope: 'page' } });
   });
 
-  it('refuses the same entity twice and an end of another source, with no read', async () => {
-    for (const args of [{ from: ref(pack, 'a-1'), to: ref(pack, 'a-1') }, { from: ref(pack, 'a-1'), to: ref(pack, 'a-2', 'src-other') }, { from: ref(pack, 'a-1', 'src-other'), to: ref(pack, 'a-2', 'src-other') }]) {
+  it('refuses the same entity twice, an end of another source and an end that names a source, with no read', async () => {
+    for (const args of [{ from: end(pack, 'a-1'), to: end(pack, 'a-1') }, { from: end(pack, 'a-1'), to: ref(pack, 'a-2', 'src-other') }, { from: ref(pack, 'a-1', 'src-other'), to: ref(pack, 'a-2', 'src-other') }, { from: ref(pack, 'a-1'), to: ref(pack, 'a-2') }]) {
       const { dispatch, calls } = rig(pack);
       expect((await result(dispatch, args)).status).toBe('failed');
       expect(calls.runs).toHaveLength(0);
     }
   });
 
+  it('offers ends of an entity type and a stable ID only: the offered schema asks for no source', () => {
+    const { dispatch } = rig(pack);
+    const offered = dispatch.offers().find((offer) => offer.name === 'find_paths');
+    const json = z.toJSONSchema(offered?.schema as z.ZodType, { io: 'input' }) as { properties: Record<string, { properties: Record<string, unknown>; required: string[] }> };
+    for (const field of ['from', 'to']) {
+      expect(Object.keys(json.properties[field]?.properties ?? {}).sort()).toEqual(['entityType', 'stableId']);
+      expect([...(json.properties[field]?.required ?? [])].sort()).toEqual(['entityType', 'stableId']);
+    }
+  });
+
   it('answers a denied element and one that does not exist in the same words, with no path read in either case', async () => {
     const refuse = (code: 'NOT_FOUND' | 'ACCESS_DENIED') => (): AskRun => ({ status: 'refused', refusal: { code } } as unknown as AskRun);
     const missing = await result(rig(pack, refuse('NOT_FOUND')).dispatch, ENDS(pack));
-    const denied = await result(rig(pack, refuse('NOT_FOUND')).dispatch, { from: ref(pack, 'a-1'), to: ref(pack, 'hidden-2') });
+    const denied = await result(rig(pack, refuse('NOT_FOUND')).dispatch, { from: end(pack, 'a-1'), to: end(pack, 'hidden-2') });
+    const wrongType = await result(rig(pack, refuse('NOT_FOUND')).dispatch, { from: end(pack, 'a-1'), to: { entityType: 'no-such-type', stableId: 'a-2' } });
     expect(denied).toEqual(missing);
+    expect(wrongType).toEqual(missing);
     expect(missing.status).not.toBe('ok');
   });
 

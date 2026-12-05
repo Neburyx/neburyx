@@ -5,6 +5,7 @@ import { PATHS_HOPS_MAX, PATHS_RESULTS_MAX, type GraphEdge, type GraphNode, type
 import type { GateOperation } from '@neburyx/ee-ai-runtime';
 import { isHostResume, type HostTool } from './host-dispatch.js';
 import { edgeElement, edgeKeyOf, entityKey, nodeElement } from './starter-get-elements.js';
+import { withScopedEnds, withSourceInEnds } from './starter-ends.js';
 import { pathToolSpec } from './starter-specs.js';
 
 type Element = Extract<ReadResult, { status: 'ok' }>['elements'][number];
@@ -135,7 +136,7 @@ export function findPathsTool(options: { readonly sourceId: string; readonly rel
       { argument: 'maxHops', ceiling: 'hops', max: limits.maxHops },
       { argument: 'maxPaths', ceiling: 'paths', max: limits.maxPaths },
     ] as const,
-    wrap: (inner: ToolImplementation): ToolImplementation => ({
+    wrap: (inner: ToolImplementation): ToolImplementation => withScopedEnds({
       ...inner,
       description: DESCRIPTION,
       run: async (args, ...rest) => {
@@ -143,8 +144,8 @@ export function findPathsTool(options: { readonly sourceId: string; readonly rel
         if (!inSource || (typeof args.continuation === 'string' && !isHostResume())) return INVALID_ARGUMENTS;
         return inner.run(bounded(args), ...rest);
       },
-    }),
-    parametersOf: ((args) => spec.toParameters(bounded(args))) satisfies NonNullable<HostTool['parametersOf']>,
+    }, sourceId, ['from', 'to']),
+    parametersOf: ((args) => spec.toParameters(bounded(withSourceInEnds(args, sourceId, ['from', 'to'])))) satisfies NonNullable<HostTool['parametersOf']>,
     wait: ((args, result) => {
       const heavy = omittedOf(result).find((entry) => entry.code === 'heavy');
       if (heavy === undefined) return undefined;

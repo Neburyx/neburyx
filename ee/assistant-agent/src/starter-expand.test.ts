@@ -29,7 +29,8 @@ function packOf(name: string): Pack {
 const PACKS = ['banking-fraud', 'insurance-claims'].map(packOf);
 const namesOf = (pack: Pack) => expandNamesOf({ entityTypes: pack.entities.map((type) => ({ type, label: type, displayName: type })), relationshipTypes: pack.relationships.map((type) => ({ type })) });
 
-const anchorOf = (pack: Pack, sourceId = SOURCE) => ({ sourceId, entityType: pack.entities[0] as string, stableId: 'hub' });
+/** The entity as the model names it: the type and the stable ID the text it reads shows, never a source. */
+const anchorOf = (pack: Pack, sourceId?: string) => ({ ...(sourceId === undefined ? {} : { sourceId }), entityType: pack.entities[0] as string, stableId: 'hub' });
 const neighbourType = (pack: Pack) => pack.entities[1] as string;
 
 const nodeOf = (pack: Pack, id: string, over: { inspect?: boolean; masked?: boolean } = {}): GraphNode => ({
@@ -156,10 +157,12 @@ describe.each(PACKS)('expand on the $name pack', (pack) => {
     expect(made.log.runs).toEqual([]);
   });
 
-  it('refuses an entity of another source as an unknown entity, with no read', async () => {
+  it('takes the entity as a type and a stable ID, fills the source of the turn, and refuses an entity that names a source, its own or another, as an invalid argument with no read', async () => {
     const made = rig(pack, { neighbours: ids(2), pageSize: 10 });
-    expect(await expanded(made, args(pack, { entity: anchorOf(pack, 'other-source') }))).toMatchObject({ status: 'refused', code: EXPAND_NOT_FOUND_CODE });
-    expect(made.log.runs).toEqual([]);
+    expect((await expanded(made, args(pack))).status).toBe('ok');
+    expect(made.log.runs).toHaveLength(1);
+    for (const named of [SOURCE, 'other-source']) expect(await expanded(made, args(pack, { entity: anchorOf(pack, named) }))).toMatchObject({ status: 'failed', code: 'invalid-arguments' });
+    expect(made.log.runs).toHaveLength(1);
   });
 
   it('returns one bounded page of a supernode with a continuation and no total, and asks for one page of the host size only', async () => {
