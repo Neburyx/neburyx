@@ -1,4 +1,4 @@
-import type { GraphProperty } from '@neburyx/contracts';
+import { MAX_STABLE_ID_BYTES, type GraphProperty } from '@neburyx/contracts';
 
 type Truncation = NonNullable<GraphProperty['truncated']>;
 
@@ -18,3 +18,12 @@ export const LEFT_OUT_LINE = 'This value is over the size limit of this read, so
 
 /** The gate's cut never adds an ellipsis; the web does, once. */
 export const cutText = (text: string): string => `${text}…`;
+
+export const MATCHED_IN_START = (cut: Truncation): string => `Matched in the first ${bytesText(cut.limit)}`;
+
+/** An ID over the product's fixed cap is never a reference: the same chip and sentence wherever it is met. */
+export const NO_REFERENCE = 'No reference';
+export const NO_REFERENCE_LINE = `Its ID is longer than ${MAX_STABLE_ID_BYTES} bytes, so it has no reference. It cannot be opened, selected or cited.`;
+
+/** What an element or a row the read did not return says; never "No reference", which is for an ID over the cap. */
+export const NOT_AVAILABLE = 'Not available';

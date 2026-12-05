@@ -1,4 +1,5 @@
 import type { GraphNode, SourceProfile } from '@neburyx/contracts';
+import { cutText } from '../cut/cut-label.js';
 
 type EntityTypeProfile = SourceProfile['entityTypes'][number];
 
@@ -18,5 +19,31 @@ export function summaryOf(node: GraphNode, type: EntityTypeProfile | undefined):
     seen.add(key);
     const text = valueText(node.properties.find((property) => property.key === key)?.value);
     return text === undefined ? [] : [text];
+  });
+}
+
+/** One value of a hit's detail line: its text as shown, and the label when the gate cut it or left it out. */
+export interface SummaryPart {
+  readonly text: string;
+  readonly cut?: { readonly limit: number };
+  readonly leftOut?: true;
+}
+
+/** The same values as `summaryOf`, each with its cut label: a cut text ends in "…", a value left out has no text, and a masked value is the mask with no label. */
+export function summaryPartsOf(node: GraphNode, type: EntityTypeProfile | undefined): readonly SummaryPart[] {
+  if (type === undefined) return [];
+  const keys = [...(type.stateProperty === null ? [] : [type.stateProperty]), ...type.keyProperties];
+  const seen = new Set<string>();
+  return keys.flatMap((key): SummaryPart[] => {
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const property = node.properties.find((candidate) => candidate.key === key);
+    const cut = property?.masked === true ? undefined : property?.truncated;
+    if (property !== undefined && cut !== undefined) {
+      const text = valueText(property.value);
+      return text === undefined ? [{ text: '', cut, leftOut: true }] : [{ text: cutText(text), cut }];
+    }
+    const text = valueText(property?.value);
+    return text === undefined ? [] : [{ text }];
   });
 }

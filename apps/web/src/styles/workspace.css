@@ -2682,3 +2682,12 @@ button.primary.status-banner-danger:not(:disabled) {
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
 }
+
+.cut-chip {
+  margin-left: var(--space-8);
+}
+
+.cut-chip-no-reference {
+  background: var(--color-danger-surface);
+  color: var(--color-danger);
+}
