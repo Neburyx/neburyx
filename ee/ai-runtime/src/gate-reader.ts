@@ -336,14 +336,14 @@ export function createGateReader(options: GateReaderOptions): Reader {
     return finish({ status: 'ok', elements: [...projected.elements], coverage, ...next, ...data });
   };
 
-  /** A narrowed search is refused by the gate as any read is; an answer that was read is not projected yet (the projection of the tool is later work), so it fails closed with a fixed code and nothing of it is handed back. */
+  /** A narrowed search is refused by the gate as any read is; an answer that was read is projected by the operation (`projectPage`), and an operation with none fails closed with a fixed code and nothing of it is handed back. */
   const resultOfNarrowedSearch = (operation: GateOperation, run: AskNarrowedSearchRun): ReadResult => {
     if (run.status === 'refused') return outcomeResult(outcomeOfGateCode(run.refusal.code, 'reason' in run.refusal ? run.refusal.reason : undefined));
     if (operation.projectPage === undefined) return failed(NARROWED_SEARCH_NOT_PROJECTED);
     return resultOfPage(operation.projectPage({ kind: 'narrowed-search', result: run.result }));
   };
 
-  /** A resumed page is refused by the gate as any read is; a page that was read is not projected yet (the operations of the library project first pages only), so it fails closed with a fixed code and nothing of it is handed back. */
+  /** A resumed page is refused by the gate as any read is; a page that was read is projected by the operation (`projectPage`), and an operation with none fails closed with a fixed code and nothing of the page is handed back. */
   const resultOfResume = (operation: GateOperation, run: AskResumeRun): ReadResult => {
     if (run.status === 'refused') return outcomeResult(outcomeOfGateCode(run.refusal.code, 'reason' in run.refusal ? run.refusal.reason : undefined));
     if (operation.projectPage === undefined) return failed(RESUME_NOT_PROJECTED);

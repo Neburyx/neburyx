@@ -37,7 +37,7 @@ describe.each(['expand', 'screen_list'])('a starter tool named like the product 
   it('is omitted by default, and a call by that name reaches no starter code (the product owns the name)', async () => {
     const spy: string[] = [];
     const rig = hostRig({}, { reserved: PRODUCT_NAMES });
-    expect(rig.dispatch.addTool(named(name, spy))).toBe(true);
+    expect(rig.dispatch.addTool(named(name, spy))).toBe(false);
     expect(offeredNames(rig)).not.toContain(name);
     const text = await rig.dispatch.dispatch({ callId: 'c1', name, args: { text: 'x' } }, control());
     expect(spy).toEqual([]);

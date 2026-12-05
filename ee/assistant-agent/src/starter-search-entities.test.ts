@@ -4,7 +4,8 @@ import { parseAuditDetail, type AskNarrowedSearchInput, type AskResumeInput, typ
 import { searchableTypesOf } from '@neburyx/ee-ai-runtime';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { SEARCH_GATE_READS, SEARCH_VALUE_TOO_LONG_CODE, createCoverageStore, searchEntitiesTool, searchPaging, searchableOf } from './starter-search-entities.js';
+import { SEARCH_GATE_READS, SEARCH_VALUE_TOO_LONG_CODE, searchEntitiesTool, searchPaging, searchableOf } from './starter-search-entities.js';
+import { createCoverageStore } from './starter-coverage.js';
 import { SOURCE, hostRig, type RigScript } from './testing/host-rig.js';
 
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
@@ -67,7 +68,7 @@ function runnerOf(pack: Pack, world: World, seen: { narrowed: AskNarrowedSearchI
       record('searchNarrowed');
       seen.narrowed.push(input);
       const { nodes, next } = page(0);
-      return { status: 'ok', result: { narrowed: { group: 'exact', property: input.narrow.property, entityTypes: input.params.entityTypes }, result: { exact: nodes, exactUnreferenced: undefined, exactNextCursor: next, failures: [], searchable: true } } } as never;
+      return { status: 'ok', result: { narrowed: { group: 'exact', property: input.narrow.property, entityTypes: input.params.entityTypes }, result: { disabledTypes: [], exact: nodes, exactUnreferenced: undefined, exactNextCursor: next, failures: [], searchable: true } } } as never;
     },
     resume: async (input) => {
       seen.resumed.push(input);
@@ -90,7 +91,7 @@ async function rig(pack: Pack, world: World, over: { mask?: boolean; script?: Ri
   const paging = over.paging ?? { pageSize: Math.min(25, world.pageSize), maxPages: 1 };
   const tool = searchEntitiesTool({ types, record: coverage.record, ...paging });
   if (tool === undefined) throw new Error('the pack lists no searchable property');
-  const made = hostRig(script, { operations: [tool.operation], bindings: { search_entities: { operation: 'search_entities' } }, ceilings: { steps: 4, reads: over.reads ?? 12, pages: paging.maxPages, concurrentReads: 1, references: 100, hops: 4 } }, over.writer ?? 'ok', { spec: tool.spec, wrap: tool.wrap, counts: tool.counts, reads: tool.reads, operation: 'search_entities' });
+  const made = hostRig(script, { operations: [tool.operation], bindings: { search_entities: { operation: 'search_entities' } }, ceilings: { steps: 4, reads: over.reads ?? 12, pages: 10, concurrentReads: 1, references: 100, hops: 4 } }, over.writer ?? 'ok', { spec: tool.spec, wrap: tool.wrap, counts: tool.counts, names: tool.names, reads: tool.reads, operation: 'search_entities' });
   return { ...made, tool, types, seen, coverage };
 }
 
@@ -179,7 +180,7 @@ describe.each(PACKS)('search_entities on the $name pack', (pack) => {
 
   it('returns a partial result with more-available and the core cursor, and the next batch loses and repeats nothing', async () => {
     const all = ids(60);
-    const made = await rig(pack, { hits: all, pageSize: 25 }, { mask: false });
+    const made = await rig(pack, { hits: all, pageSize: 25 }, { mask: false, reads: SEARCH_GATE_READS * 3 });
     const property = firstProperty(pack);
     const first = await searched(made, { property, value: 'v' });
     expect(first.status).toBe('partial');
@@ -202,25 +203,30 @@ describe.each(PACKS)('search_entities on the $name pack', (pack) => {
     expect(made.calls.runner).toEqual([]);
   });
 
-  it('merges the pages a small source gives, to no more than 25 nodes, and stops at the page limit with the cursor', async () => {
+  it('reads one page per call whatever the page limit allows, and stops with the cursor, never reading on past the reads the call was charged', async () => {
     const made = await rig(pack, { hits: ids(60), pageSize: 10 }, { mask: false, paging: searchPaging(10, 20) });
     const out = await searched(made, { property: firstProperty(pack), value: 'v' });
-    expect(out.output.nodes).toHaveLength(20);
+    expect(out.output.nodes).toHaveLength(10);
     expect(out.status).toBe('partial');
-    expect(out.output.continuation).toBe('core-cursor-20');
-    expect(made.calls.runner).toEqual(['searchNarrowed', 'resume']);
+    expect(out.output.continuation).toBe('core-cursor-10');
+    expect(made.calls.runner).toEqual(['searchNarrowed']);
   });
 
-  it('gives a hidden match and no match the same outcome and counts, and names no total', async () => {
-    const hiddenWorld = await rig(pack, { hits: ['h-1', 'h-2'], hidden: ['h-1', 'h-2'], pageSize: 25 }, { mask: false });
+  it('leaves out a node the caller may not inspect as if the source had not matched it: a page of hidden nodes is the page of no match, and nothing of them is counted or named', async () => {
+    const mixed = await searched(await rig(pack, { hits: ['h-1', 'm-1'], hidden: ['h-1'], pageSize: 25 }, { mask: false }), { property: firstProperty(pack), value: 'v' });
+    expect(mixed.output.nodes.map((node) => node.ref.stableId)).toEqual(['m-1']);
+    expect(JSON.stringify(mixed)).not.toContain('h-1');
+    const hiddenOnly = await searched(await rig(pack, { hits: ['h-1', 'h-2'], hidden: ['h-1', 'h-2'], pageSize: 25 }, { mask: false }), { property: firstProperty(pack), value: 'v' });
+    const none = await searched(await rig(pack, { hits: [], pageSize: 25 }, { mask: false }), { property: firstProperty(pack), value: 'v' });
+    expect(hiddenOnly).toEqual(none);
+  });
+
+  it('answers a search with no match as an empty page with its coverage record', async () => {
     const none = await rig(pack, { hits: [], pageSize: 25 }, { mask: false });
-    const a = await searched(hiddenWorld, { property: firstProperty(pack), value: 'v' });
     const b = await searched(none, { property: firstProperty(pack), value: 'v' });
-    expect(a).toEqual(b);
-    expect(a.output.nodes).toEqual([]);
-    expect(a.output.coverageKey).toBe('c1');
-    expect(a.coverage.retrieved).toEqual({ quality: 'exact', value: 0, scope: 'page' });
-    expect(JSON.stringify(a)).not.toContain('h-1');
+    expect(b.output.nodes).toEqual([]);
+    expect(b.output.coverageKey).toBe('c1');
+    expect(b.coverage.retrieved).toEqual({ quality: 'exact', value: 0, scope: 'page' });
   });
 
   it('fails closed when the gate answers more than 25 nodes', async () => {
@@ -248,6 +254,7 @@ describe.each(PACKS)('search_entities on the $name pack', (pack) => {
     const step = stepOf(made.events[0]);
     expect(step).toMatchObject({ tool: 'search_entities', operation: 'search_entities', kind: 'read', outcome: 'ok' });
     expect(step?.parameters).toContainEqual({ name: 'valueLength', count: value.length });
+    expect(step?.parameters).toContainEqual({ name: 'searchProperty', names: [firstProperty(pack)] });
     expect(JSON.stringify(made.events)).not.toContain(value);
     expect(JSON.stringify(made.events)).not.toContain('value-of-m-1');
     expect(step?.cost).toMatchObject({ reads: SEARCH_GATE_READS });
@@ -272,6 +279,23 @@ describe.each(PACKS)('search_entities on the $name pack', (pack) => {
     const implementation = made.dispatch.readTool(made.tool.spec);
     expect(implementation).toBeDefined();
     if (implementation !== undefined) expect(await toolContractFailures(implementation, searchEntitiesContractCases(searchableOf(made.types).properties))).toEqual([]);
+  });
+});
+
+describe('the audit names of the search tool', () => {
+  it('keeps two property names that share their first 200 characters apart, each within the label length', async () => {
+    const shared = 'p'.repeat(210);
+    const pack: Pack = { name: 'long', types: [{ entityType: 'thing', exact: [`${shared}a`, `${shared}b`, '_h.short'], related: [], pii: [] }] };
+    const made = await rig(pack, { hits: ['m-1'], pageSize: 25 }, { mask: false, reads: SEARCH_GATE_READS * 4 });
+    await searched(made, { property: `${shared}a`, value: 'v' });
+    await searched(made, { property: `${shared}b`, value: 'v' });
+    await searched(made, { property: '_h.short', value: 'v' });
+    const names = made.events.map((event) => stepOf(event)?.parameters?.find((parameter) => parameter.name === 'searchProperty')?.names?.[0]);
+    expect(names[0]).toBeDefined();
+    expect(new Set(names).size).toBe(3);
+    expect(names[0]?.startsWith('_h.')).toBe(true);
+    expect(names[2]?.startsWith('_h.')).toBe(false);
+    for (const name of names) expect((name ?? '').length).toBeLessThanOrEqual(200);
   });
 });
 

@@ -1,7 +1,8 @@
 import './tracing-guard-load.js';
 import { EXPAND_OPERATION, type ToolImplementation } from '@neburyx-kit/agent-kit';
+import { z } from 'zod';
 import type { Coverage, OperationDescriptor, ReadResult } from '@neburyx-kit/contracts';
-import { ExtensionRefusal, type AuditSink, type ExpandResponse, type GraphEdge, type TypeDescriptions } from '@neburyx/contracts';
+import { type ExpandResponse, type GraphEdge, type TypeDescriptions } from '@neburyx/contracts';
 import type { GateAnswer, GateOperation, GatePage, Projected } from '@neburyx/ee-ai-runtime';
 import type { HostTool } from './host-dispatch.js';
 import { edgeElement, nodeElement } from './starter-get-elements.js';
@@ -10,8 +11,8 @@ import { expandToolSpec } from './starter-specs.js';
 type Element = Extract<ReadResult, { status: 'ok' }>['elements'][number];
 type CountLabel = NonNullable<Projected['retrieved']>;
 
-/** The most gate reads one call of the expansion makes, an upper bound the host declares: the anchor read, the page of the one neighbour type and its count read. */
-export const EXPAND_GATE_READS = 3;
+/** The most gate reads one call of the expansion makes, an upper bound the host declares, counted from the paths of the core's expansion: up to three gate runs (the page, the anchor fallback and the count), each of at most two source calls. */
+export const EXPAND_GATE_READS = 6;
 
 /** The longest window the gate reads, in days: a span of this many days or more is refused. */
 export const EXPAND_WINDOW_MAX_DAYS = 3650;
@@ -41,27 +42,33 @@ function labelOf(count: ExpandResponse['pages'][number]['matchingTotal'], scope:
 
 const exact = (value: number, scope: string): CountLabel => ({ quality: 'exact', value, scope });
 
-/** One page of the one neighbour type as the library states it. A neighbour the caller may not inspect is left out, and so is a relationship that reaches one: nothing is counted about what is not shown. */
+/**
+ * One page of the one neighbour type as the library states it. Visibility is applied before anything is derived: a neighbour the caller may not inspect is left out with every relationship that reaches a node not shown, as if the
+ * source had not given them, and nothing is counted about what is not shown. A neighbour total is stated only when it is the number of distinct neighbours shown, on a complete page whose window (if any) applied to every
+ * relationship type, and nothing was left out: the gate's total may count relationships, and a relabelled figure would overcount.
+ */
 function projectExpand(response: ExpandResponse): Projected {
   if (response.pages.length !== 1) throw new Error(NOT_AN_EXPAND_PAGE_CODE);
   const [page] = response.pages;
   if (page === undefined) throw new Error(NOT_AN_EXPAND_PAGE_CODE);
-  const anchor = JSON.stringify([response.ref.sourceId, response.ref.entityType, response.ref.stableId]);
   const keyOf = (ref: { readonly sourceId: string; readonly entityType: string; readonly stableId: string }): string => JSON.stringify([ref.sourceId, ref.entityType, ref.stableId]);
+  const anchor = keyOf(response.ref);
   const shown = response.nodes.filter((node) => node.authorization.canInspect && keyOf(node.ref) !== anchor);
   const shownKeys = new Set([anchor, ...shown.map((node) => keyOf(node.ref))]);
   const edges: GraphEdge[] = response.edges.filter((edge) => shownKeys.has(keyOf(edge.from)) && shownKeys.has(keyOf(edge.to)));
+  const leftOut = response.nodes.filter((node) => !node.authorization.canInspect).length + (response.edges.length - edges.length) > 0;
   const elements: Element[] = [...shown.map(nodeElement), ...edges.map(edgeElement)];
   const notRead: { code: string; count?: CountLabel }[] = [];
   if (response.window !== undefined) notRead.push({ code: 'window-whole-utc-days' });
-  if (page.window !== undefined && page.window.applied !== 'full') notRead.push({ code: page.window.applied === 'none' ? 'window-not-applied' : 'window-partly-applied' });
-  if (page.window?.undatedLeftOut !== undefined && page.window.undatedLeftOut > 0) notRead.push({ code: 'undated-left-out', count: exact(page.window.undatedLeftOut, 'relationships') });
-  const total = labelOf(page.matchingTotal, 'neighbours');
-  const facets = page.matchingTotal.quality === 'unknown' || page.matchingTotal.value === undefined ? [] : [{ by: 'entityType', value: page.neighborType, count: total }];
+  if (page.window !== undefined && page.window.applied !== 'full') notRead.push({ code: page.window.applied === 'none' ? 'window-not-applied' : 'window-partly-applied', ...(page.window.notAppliedTo.length === 0 ? {} : { count: exact(page.window.notAppliedTo.length, 'relationship-types') }) });
+  if (!leftOut && page.window?.undatedLeftOut !== undefined && page.window.undatedLeftOut > 0) notRead.push({ code: 'undated-left-out', count: exact(page.window.undatedLeftOut, 'relationships') });
+  const complete = !page.hasMore && (page.window === undefined || page.window.applied === 'full');
+  const supported = complete && !leftOut && shown.length > 0 && page.matchingTotal.quality === 'exact' && page.matchingTotal.value === shown.length;
+  const facets = supported ? [{ by: 'entityType', value: page.neighborType, count: labelOf(page.matchingTotal, 'neighbours') }] : [];
   const left = page.hasMore ? { quality: 'unknown' as const, scope: 'not-retrieved' } : exact(0, 'not-retrieved');
   return {
     elements,
-    retrieved: exact(elements.length, 'page'),
+    retrieved: exact(shown.length, 'page'),
     scope: 'page',
     notRetrieved: left,
     notRead,
@@ -129,18 +136,6 @@ export function expandOperation(names: ReturnType<typeof expandNamesOf>, options
   };
 }
 
-/** The coverage records of the turn's expansions that found nothing: one key (`c` and digits) for each. A turn with no durable audit writer stores nothing and gives no answer. */
-export function createExpandCoverageStore(durable: () => AuditSink | undefined) {
-  const records: { readonly key: string; readonly coverage: Coverage }[] = [];
-  const record = (coverage: Coverage): string => {
-    if (durable() === undefined) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
-    const key = `c${records.length + 1}`;
-    records.push({ key, coverage });
-    return key;
-  };
-  return { record, records: (): readonly (typeof records)[number][] => [...records] };
-}
-
 /**
  * The checks the schema cannot state, before any read: an entity of another source is an unknown entity, exactly one neighbour type is named (never widened to every type), and a window has both ends and is under the
  * gate's span. Each refusal is a plain code that names what applied.
@@ -163,16 +158,38 @@ function withExpandChecks(inner: ToolImplementation, sourceId: string): ToolImpl
 }
 
 /**
- * The tool: the kit's spec over the mapping's names, with its checks in front of the read. No tool is built when the mapping gives no neighbour type or no relationship type. The step's event holds the hashed arguments
- * and counts only (the number of relationship types used: the subset's size, the mapping's whole number when none is named), never a value.
+ * The tool: the kit's spec over the mapping's names, with its checks in front of the read. No tool is built when the mapping gives no neighbour type or no relationship type. The step's event holds the names of the mapping used
+ * (the neighbour type, the relationship types named and the direction), the number of relationship types named (none named means every eligible one) and the days of the window, never a value.
  */
 export function expandTool(options: { readonly sourceId: string; readonly names: ReturnType<typeof expandNamesOf>; readonly record: (coverage: Coverage) => string; readonly pageSize: number }) {
-  if (options.names.neighbourTypes.length === 0 || options.names.relationshipTypes.length === 0) return undefined;
+  const { neighbourTypes, relationshipTypes } = options.names;
+  const [firstNeighbour, ...otherNeighbours] = neighbourTypes;
+  const [firstRelationship, ...otherRelationships] = relationshipTypes;
+  if (firstNeighbour === undefined || firstRelationship === undefined) return undefined;
+  const listed = (value: unknown, names: readonly string[]): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string' && names.includes(entry)) : []);
+  const closed = (inner: ToolImplementation): ToolImplementation => ({
+    ...inner,
+    schema: inner.schema.safeExtend({
+      neighbourTypes: z.array(z.enum([firstNeighbour, ...otherNeighbours])).min(1).max(1),
+      relationshipTypes: z.array(z.enum([firstRelationship, ...otherRelationships])).optional(),
+    }),
+  });
   return {
     spec: expandToolSpec({ recordCoverage: options.record }),
     operation: expandOperation(options.names, { pageSize: options.pageSize }),
-    wrap: (implementation: ToolImplementation): ToolImplementation => withExpandChecks(implementation, options.sourceId),
+    wrap: (implementation: ToolImplementation): ToolImplementation => withExpandChecks(closed(implementation), options.sourceId),
     reads: EXPAND_GATE_READS,
-    counts: ((args) => ({ relationshipTypesUsed: Array.isArray(args.relationshipTypes) && args.relationshipTypes.length > 0 ? args.relationshipTypes.length : options.names.relationshipTypes.length })) satisfies NonNullable<HostTool['counts']>,
+    /** Names of the mapping only, and only those the mapping lists (a type the model made up is never recorded); an empty relationship subset is recorded as none named, never as the whole list. */
+    names: ((args) => ({
+      neighbourType: listed(args.neighbourTypes, neighbourTypes),
+      relationshipTypes: listed(args.relationshipTypes, relationshipTypes),
+      direction: [typeof args.direction === 'string' && ['out', 'in', 'any'].includes(args.direction) ? args.direction : 'any'],
+      ...(typeof args.from === 'string' && typeof args.to === 'string' ? { windowFrom: [dateOf(args.from)], windowTo: [dateOf(args.to)] } : {}),
+    })) satisfies NonNullable<HostTool['names']>,
+    counts: ((args) => ({
+      relationshipTypesNamed: listed(args.relationshipTypes, relationshipTypes).length,
+      pageLimit: options.pageSize,
+      ...(typeof args.from === 'string' && typeof args.to === 'string' ? { windowDays: Math.max(0, dayNumber(args.to) - dayNumber(args.from) + 1) } : {}),
+    })) satisfies NonNullable<HostTool['counts']>,
   };
 }

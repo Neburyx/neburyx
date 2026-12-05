@@ -195,13 +195,13 @@ export const ASSISTANT_STEP_TOOL_KINDS = ['read', 'analysis', 'screening', 'inte
 const STEP_COUNT_QUALITIES = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
 const MAX_STEP_PARAMETERS = 32;
 const stepParameterSchema = z
-  .strictObject({ name: label, count: wholeCount.optional(), sha256: sha256Hex.optional(), quality: z.enum(STEP_COUNT_QUALITIES).optional() })
-  .refine((parameter) => (parameter.count === undefined) !== (parameter.sha256 === undefined), { message: 'a parameter holds a count or a hash, one of the two' })
+  .strictObject({ name: label, count: wholeCount.optional(), sha256: sha256Hex.optional(), names: z.array(label).min(1).max(MAX_STEP_PARAMETERS).optional(), quality: z.enum(STEP_COUNT_QUALITIES).optional() })
+  .refine((parameter) => [parameter.count, parameter.sha256, parameter.names].filter((held) => held !== undefined).length === 1, { message: 'a parameter holds a count, a hash or the names of the mapping it used, one of the three' })
   .refine((parameter) => parameter.quality === undefined || parameter.count !== undefined, { message: 'only a count carries a quality' });
 
 /**
- * What one step of an agent turn leaves in its event: the step's ID and the tool's dispatch ID (both minted by the host), the tool and its kind, the registered operation it read through, its parameters by name with a count or a
- * hash (never a value), how it ended, the count qualities of what it returned, its cost and, when the caller names one, the plan check it belongs to and the operator lists it used (ID and hash). A step the host refused before dispatch
+ * What one step of an agent turn leaves in its event: the step's ID and the tool's dispatch ID (both minted by the host), the tool and its kind, the registered operation it read through, its parameters by name with a count, a hash or the names of the mapping it used (a property or a type of the
+ * mapping, never a value), how it ended, the count qualities of what it returned, its cost and, when the caller names one, the plan check it belongs to and the operator lists it used (ID and hash). A step the host refused before dispatch
  * carries no operation and a zero cost; a refusal for invalid arguments names the fields, never the values; a refusal over a ceiling names the ceiling.
  */
 export const assistantStepAuditDetailSchema = z

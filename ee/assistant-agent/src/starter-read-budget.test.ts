@@ -1,8 +1,9 @@
 import { parseAuditDetail, type AskSearchableType, type ExpandResponse, type GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { EXPAND_GATE_READS, createExpandCoverageStore, expandNamesOf, expandTool } from './starter-expand.js';
+import { EXPAND_GATE_READS, expandNamesOf, expandTool } from './starter-expand.js';
+import { createCoverageStore } from './starter-coverage.js';
 import { createEvidenceStore, getElementsOperation, getElementsTool } from './starter-get-elements.js';
-import { SEARCH_GATE_READS, createCoverageStore, searchEntitiesTool } from './starter-search-entities.js';
+import { SEARCH_GATE_READS, searchEntitiesTool } from './starter-search-entities.js';
 import { SOURCE, hostRig, type RigScript } from './testing/host-rig.js';
 
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
@@ -32,7 +33,7 @@ const nodeOf = (names: Names, id: string): GraphNode => ({
 });
 
 /** A source whose every group and every neighbour type has a next page without end: whatever the model asks for, there is more. */
-function endless(names: Names, counted: { gate: number }): NonNullable<RigScript['runner']> {
+function endless(names: Names, counted: { gate: number }, hold?: { current?: Promise<void>; started?: () => void }): NonNullable<RigScript['runner']> {
   let serial = 0;
   const page = (): ExpandResponse => {
     serial += 1;
@@ -49,9 +50,13 @@ function endless(names: Names, counted: { gate: number }): NonNullable<RigScript
   return (_scope, record) => ({
     searchNarrowed: async () => {
       counted.gate += 1;
+      if (hold?.current !== undefined) {
+        hold.started?.();
+        await hold.current;
+      }
       record('searchNarrowed');
       serial += 1;
-      return { status: 'ok', result: { narrowed: { group: 'exact', entityTypes: [names.entity] }, result: { exact: [nodeOf(names, `m-${serial}`)], exactNextCursor: `cursor-${serial}`, failures: [], searchable: true } } } as never;
+      return { status: 'ok', result: { narrowed: { group: 'exact', entityTypes: [names.entity], property: names.property }, result: { disabledTypes: [], exact: [nodeOf(names, `m-${serial}`)], exactNextCursor: `cursor-${serial}`, failures: [], searchable: true } } } as never;
     },
     run: async () => {
       counted.gate += 1;
@@ -66,20 +71,20 @@ function endless(names: Names, counted: { gate: number }): NonNullable<RigScript
   });
 }
 
-function rig(names: Names, over: { reads?: number; pages?: number; steps?: number; run?: { reads: number }; usage?: number } = {}) {
+function rig(names: Names, over: { hold?: { current?: Promise<void>; started?: () => void }; reads?: number; pages?: number; steps?: number; run?: { reads: number }; usage?: number } = {}) {
   const counted = { gate: 0 };
   const types: AskSearchableType[] = [{ entityType: names.entity, exact: [names.property], related: [] }];
   const evidence = createEvidenceStore(() => ({ record: async () => undefined }));
   const search = searchEntitiesTool({ types, record: createCoverageStore(() => ({ record: async () => undefined })).record, pageSize: 25, maxPages: 1 });
-  const expand = expandTool({ sourceId: SOURCE, names: expandNamesOf({ entityTypes: [{ type: names.entity, label: '', displayName: '' }, { type: names.neighbour, label: '', displayName: '' }], relationshipTypes: [{ type: names.relationship }] }), record: createExpandCoverageStore(() => ({ record: async () => undefined })).record, pageSize: 1 });
+  const expand = expandTool({ sourceId: SOURCE, names: expandNamesOf({ entityTypes: [{ type: names.entity, label: '', displayName: '' }, { type: names.neighbour, label: '', displayName: '' }], relationshipTypes: [{ type: names.relationship }] }), record: createCoverageStore(() => ({ record: async () => undefined })).record, pageSize: 1 });
   const elements = getElementsTool({ sourceId: SOURCE, record: evidence.record });
   if (search === undefined || expand === undefined) throw new Error('the mapping gives nothing to search or expand');
   const made = hostRig(
-    { runner: endless(names, counted) },
+    { runner: endless(names, counted, over.hold) },
     {
       operations: [search.operation, expand.operation, getElementsOperation()],
       bindings: { search_entities: { operation: 'search_entities' }, expand: { operation: 'expand_neighbours' }, get_elements: { operation: 'get_elements' } },
-      ceilings: { steps: over.steps ?? 12, reads: over.reads ?? 10, pages: over.pages ?? 1, concurrentReads: 1, references: 100, hops: 4 },
+      ceilings: { steps: over.steps ?? 12, reads: over.reads ?? SEARCH_GATE_READS + EXPAND_GATE_READS, pages: over.pages ?? 20, concurrentReads: over.hold === undefined ? 1 : 2, references: 100, hops: 4 },
       ...(over.run === undefined ? {} : { runCeilings: over.run, usage: () => ({ steps: 0, reads: over.usage ?? 0, rows: 0 }) }),
     },
     'ok',
@@ -107,7 +112,7 @@ const expandArgs = (names: Names, more: Record<string, unknown> = {}) => ({ enti
 
 describe.each(MAPPINGS)('the budget of the starter read tools on the $name', (names) => {
   it('stops repeated paging at the reads budget: the last read says so, no gate call follows, and gate calls never exceed the units spent', async () => {
-    const made = rig(names, { reads: 10 });
+    const made = rig(names, { reads: SEARCH_GATE_READS + EXPAND_GATE_READS });
     const outcomes: string[] = [];
     let searchCursor: string | undefined;
     let expandCursor: string | undefined;
@@ -136,6 +141,7 @@ describe.each(MAPPINGS)('the budget of the starter read tools on the $name', (na
     expect(stepOf(made.events[0])?.cost).toMatchObject({ reads: SEARCH_GATE_READS });
     const refused = await run(made, 'expand', expandArgs(names));
     expect(refused.body).toMatchObject({ status: 'refused', code: 'budget' });
+    expect(stepOf(made.events[1])?.cost.pages).toBe(0);
     expect(made.counted.gate).toBe(1);
     expect(EXPAND_GATE_READS).toBeGreaterThan(1);
   });
@@ -151,16 +157,71 @@ describe.each(MAPPINGS)('the budget of the starter read tools on the $name', (na
     expect(before).toBe(SEARCH_GATE_READS);
   });
 
-  it('reports the pages ceiling reached, with the continuation left unread and the not-read label a lower bound or unknown', async () => {
-    const made = rig(names, { reads: 20, pages: 1 });
+  it('shares the pages ceiling between the tools of the turn: the call that spends the last page says so, with the continuation left unread, and the next makes no gate call', async () => {
+    const made = rig(names, { reads: 40, pages: 2 });
     const search = await run(made, 'search_entities', searchArgs(names));
     const expand = await run(made, 'expand', expandArgs(names));
+    expect(search.notes).not.toContain('Ceiling reached');
+    expect(expand.notes).toContain('Ceiling reached: pages (2)');
     for (const out of [search, expand]) {
-      expect(out.notes).toContain('Ceiling reached: pages (1)');
       expect(out.body.output?.continuation).toBeDefined();
       expect(['lowerBound', 'unknown']).toContain(out.body.coverage?.notRetrieved.quality);
     }
     expect(made.counted.gate).toBe(2);
+    expect((await run(made, 'search_entities', searchArgs(names))).body).toMatchObject({ status: 'refused' });
+    expect(made.counted.gate).toBe(2);
+  });
+
+  it('lets both tools resume successfully through the host before the budget is spent, then stops with no gate call past the units spent', async () => {
+    const made = rig(names, { reads: (SEARCH_GATE_READS + EXPAND_GATE_READS) * 2, pages: 10 });
+    const search = await run(made, 'search_entities', searchArgs(names));
+    const expand = await run(made, 'expand', expandArgs(names));
+    const searchNext = await run(made, 'search_entities', searchArgs(names, { continuation: search.body.output?.continuation }));
+    const expandNext = await run(made, 'expand', expandArgs(names, { continuation: expand.body.output?.continuation }));
+    for (const out of [search, expand, searchNext, expandNext]) expect(out.body.status).toBe('partial');
+    expect(made.counted.gate).toBe(4);
+    expect(made.dispatch.counts().reads).toBe((SEARCH_GATE_READS + EXPAND_GATE_READS) * 2);
+    expect((await run(made, 'search_entities', searchArgs(names))).body).toMatchObject({ status: 'refused', code: 'budget' });
+    expect(made.counted.gate).toBe(4);
+  });
+
+  it('reserves a page before any gate work: a second read cannot take the slot a first one holds open, and the first read still completes', async () => {
+    let release: () => void = () => undefined;
+    let started: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => (started = resolve));
+    const hold = { current: new Promise<void>((resolve) => (release = resolve)), started };
+    const made = rig(names, { reads: 40, pages: 1, hold });
+    const first = run(made, 'search_entities', searchArgs(names));
+    await running;
+    const second = await run(made, 'expand', expandArgs(names));
+    expect(second.body).toMatchObject({ status: 'refused', code: 'budget' });
+    expect(made.counted.gate).toBe(1);
+    release();
+    expect((await first).body.status).toBe('partial');
+  });
+
+  it('names the pages ceiling in the answer and in the step event when a complete page used the last slot and the next call is refused before any gate work', async () => {
+    const made = rig(names, { reads: 40, pages: 1 });
+    const references = { entities: [{ sourceId: SOURCE, entityType: names.entity, stableId: 'a-1' }], relationships: [] };
+    const first = await run(made, 'get_elements', references);
+    expect(first.body.output?.continuation).toBeUndefined();
+    const second = await run(made, 'get_elements', references);
+    expect(second.body).toMatchObject({ status: 'refused', code: 'budget' });
+    expect(second.text).toContain('pages limit');
+    expect(stepOf(made.events[1])?.parameters).toContainEqual({ name: 'budgetDimension', names: ['pages'] });
+    expect(made.dispatch.counts().reached).toBe('pages');
+  });
+
+  it('takes no page slot for a read refused the rest of its charge, so a later affordable read still has the slot; and a refusal at the pages ceiling is recorded as a pages stop', async () => {
+    const made = rig(names, { reads: EXPAND_GATE_READS - 1, pages: 1 });
+    expect((await run(made, 'expand', expandArgs(names))).body).toMatchObject({ status: 'refused', code: 'budget' });
+    expect(stepOf(made.events[0])?.cost.pages).toBe(0);
+    const references = { entities: [{ sourceId: SOURCE, entityType: names.entity, stableId: 'a-1' }], relationships: [] };
+    expect((await run(made, 'get_elements', references)).body.status).not.toBe('refused');
+    const atCeiling = rig(names, { reads: 40, pages: 1 });
+    await run(atCeiling, 'search_entities', searchArgs(names));
+    expect((await run(atCeiling, 'expand', expandArgs(names))).body).toMatchObject({ status: 'refused', code: 'budget' });
+    expect(atCeiling.dispatch.counts().reached).toBe('pages');
   });
 
   it('refuses get_elements over a spent budget with no gate call and no partial result', async () => {

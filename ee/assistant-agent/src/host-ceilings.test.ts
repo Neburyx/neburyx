@@ -77,15 +77,23 @@ describe('a ceiling reached is reported as reached, and nothing runs past it', (
     expect(JSON.stringify(stepsOf(events)[0]?.coverage)).not.toContain('exact","exact');
   });
 
-  it('charges every page to the turn budget: a read that finds it spent makes no gate call and is refused', async () => {
+  it('charges every page to the turn budget, which is one for the whole turn: a second step cannot pass the pages ceiling the first one reached, makes no gate call and is refused', async () => {
     const { reader, requests } = pagedReader();
-    const { dispatch } = hostRig({}, { reader, ceilings: { steps: 4, reads: 6, pages: 5, concurrentReads: 1, references: 100, hops: 4 } });
+    const { dispatch, events } = hostRig({}, { reader, ceilings: { steps: 4, reads: 20, pages: 5, concurrentReads: 1, references: 100, hops: 4 } });
+    await dispatch.dispatch(call('get_elements', valid), control());
+    expect(requests).toHaveLength(5);
+    const second = await dispatch.dispatch(call('get_elements', valid), control());
+    expect(requests).toHaveLength(5);
+    expect(JSON.parse(second.split('\n')[0] ?? '')).toMatchObject({ status: 'refused' });
+    expect(stepsOf(events)[1]).toMatchObject({ cost: { pages: 0 } });
+  });
+
+  it('shares the turn budget between steps below the ceiling: two steps together never pass it', async () => {
+    const { reader, requests } = pagedReader();
+    const { dispatch } = hostRig({}, { reader, ceilings: { steps: 4, reads: 20, pages: 7, concurrentReads: 1, references: 100, hops: 4 } });
     await dispatch.dispatch(call('get_elements', valid), control());
     await dispatch.dispatch(call('get_elements', valid), control());
-    expect(requests).toHaveLength(6);
-    const third = await dispatch.dispatch(call('get_elements', valid), control());
-    expect(requests).toHaveLength(6);
-    expect(JSON.parse(third.split('\n')[0] ?? '')).toMatchObject({ status: 'refused' });
+    expect(requests).toHaveLength(7);
   });
 
   it('stops at the rows ceiling and says so', async () => {

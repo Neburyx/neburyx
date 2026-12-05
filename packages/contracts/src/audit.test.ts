@@ -313,6 +313,13 @@ describe('the detail of one step of an agent turn', () => {
     expect(withParameters([{ name: 'matches', count: 3, quality: 'about' }])).toBe(false);
   });
 
+  it('holds the names of the mapping a step used, as a parameter of its own kind: names only, never with a count or a hash, and never a value', () => {
+    expect(parses({ ...ran, parameters: [{ name: 'searchProperty', names: ['accountNumber'] }] })).toBe(true);
+    for (const names of [[], ['a name with spaces'], ['x'.repeat(201)]]) expect(parses({ ...ran, parameters: [{ name: 'searchProperty', names }] })).toBe(false);
+    expect(parses({ ...ran, parameters: [{ name: 'searchProperty', names: ['code'], count: 1 }] })).toBe(false);
+    expect(parses({ ...ran, parameters: [{ name: 'searchProperty', names: ['code'], sha256: SHA }] })).toBe(false);
+  });
+
   it('names no tool kind for a tool that was not offered, and requires one for every other step', () => {
     const { kind: _kind, ceiling: _ceiling, ...rest } = refusedBeforeDispatch;
     expect(parses({ ...rest, tool: 'unknown', dispatchId: 'none', outcome: 'not-offered' })).toBe(true);

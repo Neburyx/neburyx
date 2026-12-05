@@ -1,6 +1,6 @@
 import './tracing-guard-load.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createReadDispatch, createToolSet, createTurnBudget, READS, type AgentControl, type Budget, type ReadToolSpec, type StarterOptions, type ToolImplementation, type ToolOffer, type ToolRefusal, type ToolRequest } from '@neburyx-kit/agent-kit';
 import { parseToolResult, type Reader, type ToolResult } from '@neburyx-kit/contracts';
 import { ExtensionRefusal, assistantStepAuditDetailSchema, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
@@ -8,6 +8,12 @@ import { createGateReader, gateClientOf, type GateOperation } from '@neburyx/ee-
 import { checkCeilings, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
 import { resolveReferences, type ResolvedReference } from './host-references.js';
 
+const PAGES = 'pages';
+
+const continuationOf = (result: unknown): string | undefined => {
+  const output = (result as { readonly output?: { readonly continuation?: unknown } }).output;
+  return typeof output?.continuation === 'string' ? output.continuation : undefined;
+};
 export const STEP_ACTION = 'assistant.turn.step';
 export const UNKNOWN_TOOL_TEXT = 'This tool is not available now.';
 const overCeilingText = (ceiling: string): string => `Not run: the ${ceiling} limit of this turn was reached. What was not read is unknown, never counted as none. Answer now with what you have.`;
@@ -43,6 +49,8 @@ export interface HostTool {
   readonly lists?: readonly { readonly listId: string; readonly sha256: string }[];
   /** Counts the step's event records beside the hashed arguments, by name (a count of the references, never a value). */
   readonly counts?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, number>>;
+  /** Names of the mapping (a property, a type) the step used, beside the hashed arguments, by name; never a value, and a name that does not fit the event's label rule is left out. */
+  readonly names?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, readonly string[]>>;
   /** Plain sentences the host adds to each result of the tool, from the arguments the tool ran with (after the clamps) and the result it gave: what the result alone does not say, such as the relationship types a path search followed. */
   readonly describe?: (args: Readonly<Record<string, unknown>>, result: ToolResult | undefined) => readonly string[];
   /** Recognises a result that is a wait for the analyst's decision (a heavy search, read as an estimate only) and describes what the decision needs: the ends, the estimate, the continue limit, the relationship types it was probed with. A wait is never given to the model as a result. */
@@ -96,6 +104,11 @@ interface Step {
   qualities?: readonly CountQuality[];
   /** The quality of each count by its name, for the counts that carry one. */
   labels?: Readonly<Record<string, CountQuality>>;
+  pages: number;
+  /** Pages admitted by the dispatch whose charge is not yet whole: committed to the turn when the next one starts or the step ends, dropped when the rest of the charge is refused. */
+  pending: number;
+  /** The dimension of the last refusal of a charge in this step. */
+  refusedBy?: string;
 }
 
 /** Whether the step now running was started by the host's resume of a wait, so a tool may take the continuation it was given. A model's own continuation never runs in such a step. */
@@ -136,12 +149,29 @@ export function recordStepCounts(counts: Readonly<Record<string, number>>, quali
   step.labels = { ...step.labels, ...labels };
 }
 
+/** The most names of the mapping one parameter of an event holds; a list over it is recorded by its count (the tool's own) and not cut. */
+const MAX_NAMES = 32;
+
+/** What a shortened name starts with: an ordinary encoding writes `_` only as the start of `_u` and a code (the character itself is outside the label's set), so `_h` never starts one, and no short name can equal a shortened one. */
+const HASHED_PREFIX = '_h.';
+
+/** A name of the mapping as a label of the event: a character outside the label's set is written as `_u` and its code in hex, so two different names stay different and none is dropped; a name over the label's length is cut and ends with a hash of the whole name. */
+const labelOfName = (name: string): string => {
+  const encoded = [...name].map((char) => (/[A-Za-z0-9.:/-]/u.test(char) ? char : `_u${char.codePointAt(0)?.toString(16) ?? ''}_`)).join('');
+  // a name too long for a label keeps its start and ends with a hash of the whole name, so two names with one start stay two
+  return encoded.length <= 200 ? encoded : `${HASHED_PREFIX}${encoded.slice(0, 170)}.${createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 24)}`;
+};
+
 /** The hashed arguments and the counts a tool adds by name; a count never repeats the name of an argument. */
-const parametersWithCounts = (parameters: NonNullable<AssistantStepAuditDetail['parameters']>, counts: Readonly<Record<string, number>>, labels: Readonly<Record<string, CountQuality>> = {}): NonNullable<AssistantStepAuditDetail['parameters']> => [
+const parametersWithCounts = (parameters: NonNullable<AssistantStepAuditDetail['parameters']>, counts: Readonly<Record<string, number>>, labels: Readonly<Record<string, CountQuality>> = {}, names: Readonly<Record<string, readonly string[]>> = {}): NonNullable<AssistantStepAuditDetail['parameters']> => [
   ...parameters,
   ...Object.entries(counts)
     .filter(([name, count]) => NAME_TEXT.test(name) && Number.isSafeInteger(count) && count >= 0 && !parameters.some((parameter) => parameter.name === name))
     .map(([name, count]) => ({ name, count, ...(labels[name] === undefined ? {} : { quality: labels[name] }) })),
+  ...Object.entries(names)
+    .filter(([name, list]) => NAME_TEXT.test(name) && list.length > 0 && list.length <= MAX_NAMES && !parameters.some((parameter) => parameter.name === name) && !(name in counts))
+    .map(([name, list]) => ({ name, names: [...new Set(list.map(labelOfName))].slice(0, MAX_NAMES) }))
+    .filter((parameter) => parameter.names.length > 0),
 ].slice(0, 32);
 
 /** The audit result of each step outcome, listed in full: a new outcome fails to compile here until it is placed. A step that waited for the analyst's decision read an estimate and released nothing, so it is partial. */
@@ -337,19 +367,49 @@ export function createHostDispatch(options: HostDispatchOptions) {
   const ledger = options.ledger ?? createStepLedger({ request, scope, durable: options.durable, ...(options.checkId === undefined ? {} : { checkId: options.checkId }), ...(options.newId === undefined ? {} : { newId: options.newId }), ...(options.hash === undefined ? {} : { hash: options.hash }), ...(options.now === undefined ? {} : { now: options.now }) });
   const { now, write, parametersOf } = ledger;
   const budget = createTurnBudget({ [READS]: ceilings.reads });
+  let pagesSpent = 0;
+  /** Pages reserved by steps whose reads are in flight: counted against the turn's ceiling at once, so a concurrent step cannot take the slot a read is using. */
+  let pagesReserved = 0;
   let readsSpent = 0;
-  const spending: Budget = {
-    spend(dimension, amount) {
-      const run = options.runCeilings?.reads;
-      if (dimension === READS && run !== undefined && (options.usage?.().reads ?? 0) + readsSpent + (amount ?? 1) > run) return { ok: false, reason: 'run-limit', dimension };
-      const outcome = budget.spend(dimension, amount);
-      const step = stepStore.getStore();
-      if (outcome.ok && dimension === READS) {
-        readsSpent += amount ?? 1;
-        if (step !== undefined) step.reads += amount ?? 1;
-      }
+  const commitPages = (step: Step | undefined): void => {
+    if (step === undefined || step.pending === 0) return;
+    pagesSpent += step.pending;
+    pagesReserved -= step.pending;
+    step.pages += step.pending;
+    step.pending = 0;
+  };
+  const releasePages = (step: Step | undefined): void => {
+    if (step === undefined) return;
+    pagesReserved -= step.pending;
+    step.pending = 0;
+  };
+  /**
+   * Charges `amount` units of reads; a page is admitted only for the unit the dispatch spends before each page, so the extra units an operation declares for its several gate reads are reads and not pages. A page is reserved against the
+   * turn's pages ceiling (one for the whole turn, so two steps never pass it together, in flight or not) before any gate work, and released when the rest of its charge is refused: a read refused its extra units keeps no page slot.
+   */
+  const chargeReads = (amount: number, page: boolean): ReturnType<Budget['spend']> => {
+    const step = stepStore.getStore();
+    const refuse = (outcome: Extract<ReturnType<Budget['spend']>, { ok: false }>) => {
+      if (step !== undefined) step.refusedBy = outcome.dimension;
       return outcome;
-    },
+    };
+    const run = options.runCeilings?.reads;
+    if (run !== undefined && (options.usage?.().reads ?? 0) + readsSpent + amount > run) return refuse({ ok: false, reason: 'run-limit', dimension: READS });
+    if (page) {
+      commitPages(step);
+      if (pagesSpent + pagesReserved >= ceilings.pages) return refuse({ ok: false, reason: 'turn-limit', dimension: PAGES });
+    }
+    const outcome = budget.spend(READS, amount);
+    if (!outcome.ok) return refuse(outcome);
+    readsSpent += amount;
+    if (step !== undefined) {
+      step.reads += amount;
+      if (page) {
+        step.pending += 1;
+        pagesReserved += 1;
+      }
+    }
+    return outcome;
   };
   /** The continuations the host issued for its waits: one per wait, bound to the operation and to the exact parameters that were probed, used once. */
   const issued = new Map<string, { readonly operation: string; readonly parametersKey: string }>();
@@ -362,7 +422,14 @@ export function createHostDispatch(options: HostDispatchOptions) {
     }
     return options.continuation?.verify(token, operation, version, parameters) ?? false;
   };
-  const reader = options.reader ?? createGateReader({ gate: gateClientOf(request), binding: scope, operations: options.operations ?? [], spendReads: (units) => spending.spend(READS, units).ok, continuation: { verify: verifyContinuation } });
+  const spending: Budget = { spend: (dimension, amount) => (dimension === READS ? chargeReads(amount ?? 1, true) : budget.spend(dimension, amount)) };
+  const reader = options.reader ?? createGateReader({ gate: gateClientOf(request), binding: scope, operations: options.operations ?? [], spendReads: (units) => {
+      const spent = chargeReads(units, false);
+      // the page the dispatch admitted ran no page when the rest of its charge is refused
+      const step = stepStore.getStore();
+      if (!spent.ok) releasePages(step);
+      return spent.ok;
+    }, continuation: { verify: verifyContinuation } });
   const readDispatch = createReadDispatch({
     operations: (options.operations ?? []).map((operation) => operation.descriptor),
     reader,
@@ -444,7 +511,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     }
     steps += 1;
     const started = now();
-    const step: Step = { reads: 0, ...(resumeWith === undefined ? {} : { resume: true }) };
+    const step: Step = { reads: 0, pages: 0, pending: 0, ...(resumeWith === undefined ? {} : { resume: true }) };
     if (readsGate(tool)) reading += 1;
     let text: string;
     const unresolved: string[] = [];
@@ -491,6 +558,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         return undefined;
       }
     })();
+    commitPages(step);
     const waitDetail = result === undefined || tool.wait === undefined ? undefined : tool.wait(args, result);
     const { qualities, rows: returned } = result === undefined ? { qualities: [], rows: 0 } : waitDetail === undefined ? coverageOf(result) : { qualities: ['lowerBound' as const], rows: 0 };
     rows += returned;
@@ -499,13 +567,15 @@ export function createHostDispatch(options: HostDispatchOptions) {
     if (waitDetail !== undefined) {
       text = `${JSON.stringify({ status: 'waiting', tool: toolName, ...waitDetail })}\nThis search is waiting for the analyst's decision; nothing was read beyond the estimate. It is not a result: do not say that any path or none was found.`;
     }
-    const pagesReached = tool.kind === 'read' && step.reads >= ceilings.pages && result !== undefined && result.status !== 'refused' && result.status !== 'failed' && result.coverage?.notRetrieved.quality !== undefined && !(result.coverage.notRetrieved.quality === 'exact' && result.coverage.notRetrieved.value === 0);
+    const pagesReached = tool.kind === 'read' && pagesSpent >= ceilings.pages && step.pages > 0 && result !== undefined && result.status !== 'refused' && result.status !== 'failed' && result.coverage?.notRetrieved.quality !== undefined && (result.coverage.notRetrieved.quality !== 'unknown' || continuationOf(result) !== undefined) && !(result.coverage.notRetrieved.quality === 'exact' && result.coverage.notRetrieved.value === 0);
     const notes = [
       ...(clamped.length === 0 ? [] : [`Limit clamped: ${clamped.join('; ')}.`]),
       ...(tool.describe?.(args, result) ?? []),
       ...unresolved,
-      ...(pagesReached ? [`Ceiling reached: pages (${ceilings.pages}); what was not read is a lower bound, never everything.`] : []),
+      ...(pagesReached ? [`Ceiling reached: pages (${ceilings.pages}); what was not read is ${result?.coverage?.notRetrieved.quality === 'unknown' ? 'unknown' : 'a lower bound'}, never counted as none.`] : []),
     ];
+    const budgetRefused = result?.status === 'refused' && result.code === 'budget';
+    if (budgetRefused) notes.push(overCeilingText(step.refusedBy === PAGES ? 'pages' : 'reads'));
     const rowsReached = ceilings.rows !== undefined && rows >= ceilings.rows;
     const stepsReached = steps >= ceilings.steps;
     if (rowsReached) notes.push(`Ceiling reached: rows (${ceilings.rows}); what was not read is unknown, never counted as none.`);
@@ -515,6 +585,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       keptForAnswerBy ??= 'steps';
     }
     if (pagesReached) reached ??= 'pages';
+    if (result?.status === 'refused' && result.code === 'budget') reached ??= step.refusedBy === PAGES ? 'pages' : 'reads';
     if (rowsReached) reached ??= 'rows';
     if (stepsReached) reached ??= 'steps';
     const denied = outcome === 'denied';
@@ -526,10 +597,10 @@ export function createHostDispatch(options: HostDispatchOptions) {
         tool: toolName,
         kind: tool.kind,
         ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
-        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args), ...step.counts }, step.labels),
+        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args), ...step.counts }, step.labels, { ...tool.names?.(args), ...(budgetRefused ? { budgetDimension: [step.refusedBy === PAGES ? 'pages' : 'reads'] } : {}) }),
         outcome,
         ...(allQualities.length === 0 ? {} : { coverage: [...new Set(allQualities)] }),
-        cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.reads, rows: returned, timeMs: Math.max(0, now() - started) },
+        cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.pages, rows: returned, timeMs: Math.max(0, now() - started) },
         ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
         ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }),
       });
@@ -554,12 +625,14 @@ export function createHostDispatch(options: HostDispatchOptions) {
     entries: () => tools.entries(),
     readTool: (spec: ReadToolSpec): ToolImplementation | undefined => readDispatch.tool(spec),
     addTool(tool: HostTool, starter: StarterOptions = {}): boolean {
+      const offeredBefore = tools.offers().length;
       const outcome = tools.addStarter(tool.implementation, starter);
       if (!outcome.ok) return false;
       const entry = tools.entries().filter((candidate) => candidate.origin === 'starter').at(-1);
       if (entry === undefined) return false;
       held.set(entry.dispatchId, tool);
-      return true;
+      // a starter tool the name rule leaves out is held but not offered: it says so, and never runs
+      return tools.offers().length > offeredBefore;
     },
     run,
     /** The waits of this turn: what each needs the analyst to decide on, by the host's own id (never a model's). */

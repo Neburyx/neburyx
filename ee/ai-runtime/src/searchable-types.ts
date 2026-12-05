@@ -8,9 +8,9 @@ import type { GateClient } from './gate-client.js';
 export async function searchableTypesOf(gate: GateClient, scope: { readonly sourceId: string; readonly mask: boolean }): Promise<readonly AskSearchableType[]> {
   const { runner } = gate;
   if (runner === undefined) return [];
-  const { searchableProperties } = runner({ sourceId: scope.sourceId, mask: scope.mask });
-  if (searchableProperties === undefined) return [];
   try {
+    const { searchableProperties } = runner({ sourceId: scope.sourceId, mask: scope.mask });
+    if (searchableProperties === undefined) return [];
     const answered = await searchableProperties();
     return answered.status === 'ok' ? answered.types : [];
   } catch {

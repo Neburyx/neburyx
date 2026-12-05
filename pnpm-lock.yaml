@@ -564,6 +564,9 @@ importers:
       '@neburyx/ee-ask':
         specifier: workspace:*
         version: link:../../ee/ask
+      '@neburyx/ee-assistant-agent':
+        specifier: workspace:*
+        version: link:../../ee/assistant-agent
       '@neburyx/ee-audit':
         specifier: workspace:*
         version: link:../../ee/audit

@@ -19,5 +19,6 @@ describe('the searchable properties of the bound source', () => {
     expect(await searchableTypesOf(gateOf(), { sourceId: 's', mask: false })).toEqual([]);
     expect(await searchableTypesOf(gateOf(async () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } })), { sourceId: 's', mask: false })).toEqual([]);
     expect(await searchableTypesOf(gateOf(async () => Promise.reject(new Error('down'))), { sourceId: 's', mask: false })).toEqual([]);
+    expect(await searchableTypesOf({ runner: () => { throw new Error('no runner for this source'); } }, { sourceId: 's', mask: false })).toEqual([]);
   });
 });

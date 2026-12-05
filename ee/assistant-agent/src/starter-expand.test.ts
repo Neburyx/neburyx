@@ -4,7 +4,8 @@ import { parseAuditDetail, type AskResumeInput, type AskRunInput, type ExpandRes
 import { createGateReader } from '@neburyx/ee-ai-runtime';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { EXPAND_GATE_READS, EXPAND_NOT_FOUND_CODE, EXPAND_NEIGHBOUR_TYPE_REQUIRED_CODE, EXPAND_ONE_NEIGHBOUR_TYPE_CODE, EXPAND_WINDOW_BOTH_ENDS_CODE, EXPAND_WINDOW_SPAN_CODE, createExpandCoverageStore, expandNamesOf, expandOperation, expandTool } from './starter-expand.js';
+import { EXPAND_GATE_READS, EXPAND_NOT_FOUND_CODE, EXPAND_NEIGHBOUR_TYPE_REQUIRED_CODE, EXPAND_ONE_NEIGHBOUR_TYPE_CODE, EXPAND_WINDOW_BOTH_ENDS_CODE, EXPAND_WINDOW_SPAN_CODE, expandNamesOf, expandOperation, expandTool } from './starter-expand.js';
+import { createCoverageStore } from './starter-coverage.js';
 import { SOURCE, hostRig, type RigScript } from './testing/host-rig.js';
 
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
@@ -99,11 +100,11 @@ function runnerOf(pack: Pack, world: World, record: ReturnType<typeof seen>): No
 function rig(pack: Pack, world: World, over: { script?: RigScript; reads?: number; pageSize?: number; maxPages?: number } = {}) {
   const log = seen();
   const script: RigScript = { runner: runnerOf(pack, world, log), ...over.script };
-  const coverage = createExpandCoverageStore(() => ({ record: async () => undefined }));
+  const coverage = createCoverageStore(() => ({ record: async () => undefined }));
   const tool = expandTool({ sourceId: SOURCE, names: namesOf(pack), record: coverage.record, pageSize: over.pageSize ?? world.pageSize });
   if (tool === undefined) throw new Error('the pack names nothing to expand');
-  const made = hostRig(script, { operations: [tool.operation], bindings: { expand: { operation: 'expand_neighbours' } }, ceilings: { steps: 10, reads: over.reads ?? 12, pages: over.maxPages ?? 1, concurrentReads: 1, references: 100, hops: 4 } }, 'ok', { spec: tool.spec, wrap: tool.wrap, counts: tool.counts, reads: tool.reads, operation: 'expand_neighbours' });
-  return { ...made, tool, log };
+  const made = hostRig(script, { operations: [tool.operation], bindings: { expand: { operation: 'expand_neighbours' } }, ceilings: { steps: 10, reads: over.reads ?? 12, pages: over.maxPages ?? 20, concurrentReads: 1, references: 100, hops: 4 } }, 'ok', { spec: tool.spec, wrap: tool.wrap, counts: tool.counts, names: tool.names, reads: tool.reads, operation: 'expand_neighbours' });
+  return { ...made, tool, log, coverage };
 }
 
 interface Out {
@@ -140,17 +141,18 @@ describe.each(PACKS)('expand on the $name pack', (pack) => {
     for (const run of empty.log.runs) expect(JSON.stringify(run)).not.toContain('relTypes');
     expect(empty.log.runs).toHaveLength(2);
     const bad = rig(pack, { neighbours: ids(2), pageSize: 10 });
-    expect((await expanded(bad, args(pack, { relationshipTypes: ['NOT_A_TYPE'] }))).status).toBe('refused');
+    expect(await expanded(bad, args(pack, { relationshipTypes: ['NOT_A_TYPE'] }))).toMatchObject({ status: 'failed', code: 'invalid-arguments' });
     expect((await expanded(bad, args(pack, { relationshipTypes: [pack.relationships[0], pack.relationships[0]] }))).status).toBe('failed');
     expect(bad.log.runs).toEqual([]);
   });
 
-  it('refuses a call that names no neighbour type, more than one, or one the mapping lacks, before any read, with a plain code', async () => {
+  it('offers the neighbour type as exactly one name of the mapping and the relationship types as names of it, and refuses any other call as invalid, before any read', async () => {
     const made = rig(pack, { neighbours: ids(2), pageSize: 10 });
-    expect(await expanded(made, { entity: anchorOf(pack) })).toMatchObject({ status: 'refused', code: EXPAND_NEIGHBOUR_TYPE_REQUIRED_CODE });
-    expect(await expanded(made, { entity: anchorOf(pack), neighbourTypes: [] })).toMatchObject({ status: 'refused', code: EXPAND_NEIGHBOUR_TYPE_REQUIRED_CODE });
-    expect(await expanded(made, { entity: anchorOf(pack), neighbourTypes: pack.entities.slice(0, 2) })).toMatchObject({ status: 'refused', code: EXPAND_ONE_NEIGHBOUR_TYPE_CODE });
-    expect((await expanded(made, { entity: anchorOf(pack), neighbourTypes: ['NOT_A_TYPE'] })).status).toBe('refused');
+    const shape = (made.tool.wrap(made.dispatch.readTool(made.tool.spec) as never).schema as unknown as { shape: Record<string, { def: { type: string } }> }).shape;
+    expect(shape.neighbourTypes?.def.type).toBe('array');
+    for (const bad of [{ entity: anchorOf(pack) }, { entity: anchorOf(pack), neighbourTypes: [] }, { entity: anchorOf(pack), neighbourTypes: pack.entities.slice(0, 2) }, { entity: anchorOf(pack), neighbourTypes: ['NOT_A_TYPE'] }]) {
+      expect(await expanded(made, bad)).toMatchObject({ status: 'failed', code: 'invalid-arguments' });
+    }
     expect(made.log.runs).toEqual([]);
   });
 
@@ -180,7 +182,7 @@ describe.each(PACKS)('expand on the $name pack', (pack) => {
 
   it('continues with the core cursor of the type, losing and repeating nothing, and refuses a forged cursor with no read', async () => {
     const all = ids(25);
-    const made = rig(pack, { neighbours: all, pageSize: 10 });
+    const made = rig(pack, { neighbours: all, pageSize: 10 }, { reads: EXPAND_GATE_READS * 4 });
     const first = await expanded(made, args(pack));
     const second = await expanded(made, args(pack, { continuation: first.output.continuation }));
     const third = await expanded(made, args(pack, { continuation: second.output.continuation }));
@@ -208,6 +210,16 @@ describe.each(PACKS)('expand on the $name pack', (pack) => {
     expect(made.log.runs.length).toBe(runs + 1);
   });
 
+  it('reads one whole UTC day for bounds within one day, refuses bounds reversed within it as invalid, and fails an impossible calendar date without a figure', async () => {
+    const made = rig(pack, { neighbours: ids(2), pageSize: 10, window: true });
+    expect(await expanded(made, args(pack, { from: '2026-03-05T18:00:00Z', to: '2026-03-05T02:00:00Z' }))).toMatchObject({ status: 'failed', code: 'invalid-arguments' });
+    expect(made.log.runs).toEqual([]);
+    expect((await expanded(made, args(pack, { from: '2026-03-05T02:00:00Z', to: '2026-03-05T18:00:00Z' }))).status).not.toBe('refused');
+    expect(made.log.runs[0]).toMatchObject({ params: { window: { from: '2026-03-05', to: '2026-03-05' } } });
+    const impossible = await expanded(rig(pack, { neighbours: ids(2), pageSize: 10, window: true }), args(pack, { from: '2026-02-30T00:00:00Z', to: '2026-03-05T00:00:00Z' }));
+    expect(impossible.status).not.toBe('ok');
+  });
+
   it('notes a window that did not apply, and what had no usable time', async () => {
     const made = rig(pack, { neighbours: ids(2), pageSize: 10, window: true });
     const base = runnerOf(pack, { neighbours: ids(2), pageSize: 10, window: true }, seen());
@@ -225,22 +237,63 @@ describe.each(PACKS)('expand on the $name pack', (pack) => {
     });
     expect(made).toBeDefined();
     const out = await expanded(patched, args(pack, { from: '2026-01-01T00:00:00Z', to: '2026-01-31T00:00:00Z' }));
-    expect(out.omitted).toEqual(expect.arrayContaining([{ code: 'window-partly-applied' }, { code: 'undated-left-out', count: { quality: 'exact', value: 4, scope: 'relationships' } }]));
+    expect(out.omitted).toEqual(expect.arrayContaining([{ code: 'window-partly-applied', count: { quality: 'exact', value: 1, scope: 'relationship-types' } }, { code: 'undated-left-out', count: { quality: 'exact', value: 4, scope: 'relationships' } }]));
   });
 
-  it('marks a masked neighbour masked, and leaves out a neighbour the caller may not inspect with its relationship, counting nothing', async () => {
-    const world = { neighbours: ['n-1', 'n-2', 'h-1'], pageSize: 10, masked: ['n-2'], hidden: ['h-1'] };
-    const out = await expanded(rig(pack, world), args(pack));
+  it('marks a masked neighbour masked, and leaves a neighbour the caller may not inspect out with its relationship as if the source had not given it, counting nothing', async () => {
+    const out = await expanded(rig(pack, { neighbours: ['n-1', 'n-2', 'h-1'], pageSize: 10, masked: ['n-2'], hidden: ['h-1'] }), args(pack));
     expect(out.output.neighbours.map((neighbour) => neighbour.ref.stableId)).toEqual(['n-1', 'n-2']);
     expect(out.output.edges.map((edge) => edge.ref.stableId)).toEqual(['r-n-1', 'r-n-2']);
-    expect(JSON.stringify(out)).not.toContain('h-1');
-    expect(JSON.stringify(out)).not.toContain('value-of-n-2');
+    expect(out.output.facets).toBeUndefined();
+    expect(JSON.stringify(out)).not.toMatch(/h-1|value-of-n-2/u);
+    const only = await expanded(rig(pack, { neighbours: ['h-1'], pageSize: 10, hidden: ['h-1'] }), args(pack));
+    const none = await expanded(rig(pack, { neighbours: [], pageSize: 10 }), args(pack));
+    expect(only).toEqual(none);
   });
 
-  it('gives an empty page one coverage record, so nothing found differs from not read', async () => {
+  it('gives a facet only when the gate total is the number of distinct neighbours shown', async () => {
+    const parallel = rig(pack, { neighbours: ids(2), pageSize: 10 }, { script: { runner: (scope, log) => ({ run: async (input) => {
+      const answered = (await (runnerOf(pack, { neighbours: ids(2), pageSize: 10 }, seen())(scope, log).run as NonNullable<ReturnType<ReturnType<typeof runnerOf>>['run']>)(input)) as unknown as { result: { result: ExpandResponse } };
+      const [page] = answered.result.result.pages;
+      if (page !== undefined) answered.result.result.pages = [{ ...page, matchingTotal: { quality: 'exact', value: 5, scope: 'neighbours' } }];
+      return answered as never;
+    } }) } });
+    expect((await expanded(parallel, args(pack))).output.facets).toBeUndefined();
+  });
+
+  it('gives an empty page one coverage record, so nothing found differs from not read, with or without a window', async () => {
     const out = await expanded(rig(pack, { neighbours: [], pageSize: 10 }), args(pack));
     expect(out.output.neighbours).toEqual([]);
     expect(out.output.coverageKey).toBe('c1');
+    const windowed = await expanded(rig(pack, { neighbours: [], pageSize: 10, window: true }), args(pack, { from: '2026-01-01T00:00:00Z', to: '2026-01-31T00:00:00Z' }));
+    expect(windowed.output.neighbours).toEqual([]);
+    expect(windowed.output.coverageKey).toBe('c1');
+    expect(windowed.omitted).toContainEqual({ code: 'window-whole-utc-days' });
+  });
+
+  it('refuses the exact span of 3650 days through the registered tool with no read, reads 3649, and refuses an impossible date with no read', async () => {
+    const made = rig(pack, { neighbours: ids(2), pageSize: 10, window: true });
+    expect(await expanded(made, args(pack, { from: '2016-01-04T00:00:00Z', to: '2026-01-01T00:00:00Z' }))).toMatchObject({ status: 'refused', code: EXPAND_WINDOW_SPAN_CODE });
+    expect(made.log.runs).toEqual([]);
+    expect((await expanded(made, args(pack, { from: '2016-01-05T00:00:00Z', to: '2026-01-01T00:00:00Z' }))).status).not.toBe('refused');
+    expect(made.log.runs).toHaveLength(1);
+    const impossible = rig(pack, { neighbours: ids(2), pageSize: 10, window: true });
+    expect((await expanded(impossible, args(pack, { from: '2026-02-30T00:00:00Z', to: '2026-03-05T00:00:00Z' }))).status).not.toBe('ok');
+    expect(impossible.log.runs).toEqual([]);
+  });
+
+  it('records the applied UTC days of the window, the effective direction and the page limit in the step event, so two windows of one length stay apart', async () => {
+    const a = rig(pack, { neighbours: ids(2), pageSize: 10, window: true });
+    const b = rig(pack, { neighbours: ids(2), pageSize: 10, window: true });
+    await expanded(a, args(pack, { from: '2026-01-01T10:00:00Z', to: '2026-01-10T00:00:00Z' }));
+    await expanded(b, args(pack, { from: '2026-03-01T00:00:00Z', to: '2026-03-10T00:00:00Z' }));
+    const stepA = stepOf(a.events[0]);
+    const stepB = stepOf(b.events[0]);
+    expect(stepA?.parameters).toContainEqual({ name: 'windowFrom', names: ['2026-01-01'] });
+    expect(stepB?.parameters).toContainEqual({ name: 'windowFrom', names: ['2026-03-01'] });
+    expect(stepA?.parameters).toContainEqual({ name: 'windowTo', names: ['2026-01-10'] });
+    expect(stepA?.parameters).toContainEqual({ name: 'direction', names: ['any'] });
+    expect(stepA?.parameters).toContainEqual({ name: 'pageLimit', count: 10 });
   });
 
   it('refuses an investigation the caller may not read and a source that does not exist the same way, with no read', async () => {
@@ -259,7 +312,9 @@ describe.each(PACKS)('expand on the $name pack', (pack) => {
     await expanded(made, args(pack));
     const step = stepOf(made.events[0]);
     expect(step).toMatchObject({ tool: 'expand', operation: 'expand_neighbours', kind: 'read' });
-    expect(step?.parameters).toContainEqual({ name: 'relationshipTypesUsed', count: pack.relationships.length });
+    expect(step?.parameters).toContainEqual({ name: 'relationshipTypesNamed', count: 0 });
+    expect(step?.parameters).toContainEqual({ name: 'neighbourType', names: [neighbourType(pack)] });
+    expect(step?.parameters?.some((parameter) => parameter.name === 'relationshipTypes')).toBe(false);
     expect((step?.parameters ?? []).map((parameter) => parameter.name)).toEqual(expect.arrayContaining(['entity', 'neighbourTypes']));
     const text = JSON.stringify(made.events);
     for (const word of ['value-of-n-1', 'hub', '"n-1"']) expect(text).not.toContain(word);
