@@ -478,6 +478,16 @@ describe('the elements may be named by the tokens of this turn\'s result', () =>
     expect(recorded).toHaveLength(0);
   });
 
+  it('keeps each distinct token it does not hold as an unavailable element of its own, with a key that is never empty, beside the one it holds', async () => {
+    const { dispatch, recorded } = rig({ nodes: nodes(), tokens: tokens as NonNullable<Setup['tokens']> });
+    const text = await dispatch.dispatch(call({ elements: ['n1', 'n7', 'e1', 'n7'] }), control());
+    expect(JSON.parse(text)).toMatchObject({ status: 'ok' });
+    const elements = recorded[0]?.elements ?? [];
+    expect(elements.map((element) => [element.state, element.skipReason ?? null])).toEqual([['screened', null], ['skipped', 'unavailable'], ['skipped', 'unavailable']]);
+    expect(new Set(elements.map((element) => element.key)).size).toBe(3);
+    expect(elements.every((element) => element.key.length > 0)).toBe(true);
+  });
+
   it('refuses a token that names a relationship', async () => {
     const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens: tokens as NonNullable<Setup['tokens']> });
     const text = await dispatch.dispatch(call({ elements: ['e1'] }), control());

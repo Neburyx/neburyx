@@ -124,6 +124,13 @@ describe('the route that reads a screening', () => {
     expect(await refusalOf(route.handler(without))).toMatchObject({ code: 'ASK_UNSUPPORTED' });
   });
 
+  it('opens a stored result that holds an unavailable element named by a placeholder key, as the contract has it', async () => {
+    const placeholders = [JSON.stringify(['unresolved', 1]), JSON.stringify(['unresolved', 2])].map((placeholder): Element => ({ key: placeholder, state: 'skipped', skipReason: 'unavailable', notCompared: [], matches: [], matchedCount: 0 }));
+    const { ask, screeningId } = setup(runOf([matched('a'), ...placeholders]));
+    const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(everyone())));
+    expect(shown.elements.filter((held) => held.skipReason === 'unavailable').map((held) => held.key)).toEqual(placeholders.map((held) => held.key));
+  });
+
   it('shows the lists used, the matches and the coverage of the caller’s own screening, as the contract has them', async () => {
     const { ask, screeningId } = setup(runOf([matched('a'), element('b'), element('c', { state: 'skipped', skipReason: 'no-roles', entityType: undefined }), element('d', { state: 'not-reached', entityType: undefined })], { complete: false }));
     const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(everyone())));
