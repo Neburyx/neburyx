@@ -488,6 +488,17 @@ describe('the elements may be named by the tokens of this turn\'s result', () =>
     expect(elements.every((element) => element.key.length > 0)).toBe(true);
   });
 
+  it.each([
+    ['before', ['n7', 'n1', 'n2']],
+    ['after', ['n1', 'n2', 'n7']],
+  ])('keeps a rejected token unavailable when it comes %s the element the budget runs out on, and the run is as complete as without it', async (_order, names) => {
+    const two = new Map<string, unknown>([...tokens, ['n2', { kind: 'entity', ref: { sourceId: SOURCE, entityType: 'alpha', stableId: 'a2' } }]]);
+    const { dispatch, recorded } = rig({ nodes: [alpha('a1', [prop('nm', LISTED_NAME)]), alpha('a2', [prop('nm', 'Other Name')])], tokens: two as NonNullable<Setup['tokens']>, comparisons: 2, watchlists: capability({ entries: [{ entryId: 'e1', values: ENTRY_VALUES }, { entryId: 'e2', values: ['Zed'] }] }) });
+    await dispatch.dispatch(call({ elements: names }), control());
+    const states = recorded[0]?.elements.map((element) => [element.key.includes('unresolved'), element.state, element.skipReason ?? null]);
+    expect(states?.filter(([rejected]) => rejected)).toEqual([[true, 'skipped', 'unavailable']]);
+  });
+
   it('refuses a token that names a relationship', async () => {
     const { dispatch, reads, recorded } = rig({ nodes: nodes(), tokens: tokens as NonNullable<Setup['tokens']> });
     const text = await dispatch.dispatch(call({ elements: ['e1'] }), control());

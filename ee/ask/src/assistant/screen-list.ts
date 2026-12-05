@@ -337,12 +337,18 @@ export function screenListTool(options: ScreenListOptions): HostTool {
         let stopped = false;
         for (const key of named.requested) {
           if (options.signal.aborted) return Promise.resolve({ status: 'failed', code: 'stopped' });
+          // a reference that resolved to nothing needs no comparison, so a spent budget never changes what it is: unavailable, as before the budget ran out
+          const held = resolved.get(key);
+          if (held === undefined) {
+            screened.push(skipped(key, 'unavailable'));
+            continue;
+          }
           if (stopped || spend.left <= 0) {
             stopped = true;
             screened.push(notReached(key));
             continue;
           }
-          screened.push(elementOf(key, resolved.get(key), options, kinds, spend));
+          screened.push(elementOf(key, held, options, kinds, spend));
           if (spend.stoppedIn !== undefined) stopped = true;
         }
         if (options.signal.aborted) return Promise.resolve({ status: 'failed', code: 'stopped' });
