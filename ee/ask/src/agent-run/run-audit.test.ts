@@ -1,5 +1,6 @@
 import { agentRunAuditDetailSchema, parseAuditDetail, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { ELEMENT, hostRig, node, reading } from '../../../assistant-agent/src/testing/host-rig.js';
 import { runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { createAgentRuns, type RunPlan, type StartRequest } from './lifecycle.js';
@@ -256,6 +257,44 @@ describe('no value reaches any event, row, status or queue', () => {
     for (const secret of [SECRET_VALUE, SECRET_TITLE, PLAN_TEXT]) expect(serial).not.toContain(secret);
     expect(agentRunAuditDetailSchema.safeParse({ phase: 'closed', runId: id, state: 'finished', steps: 1, refusedSteps: 0, cost: { reads: 1, rows: 1, timeMs: 1, modelCalls: 0 }, note: 'free text' }).success).toBe(false);
     expect(agentRunAuditDetailSchema.safeParse({ phase: 'refused', reason: 'a sentence' }).success).toBe(false);
+  });
+});
+
+describe('no value of the source, the question or the plan reaches any record or log', () => {
+  it('holds no numeric source value, entity value, property value, title, question text or plan text in any event, the row, the status, a step answer or a log line', async () => {
+    const SECRET_NUMBER = 918273645;
+    const SECRET_ENTITY = 'SECRET-ENTITY-6620';
+    const QUESTION_TEXT = 'QUESTION-TEXT-3307';
+    const logged: unknown[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation((...line: unknown[]) => void logged.push(line)));
+    const w = world();
+    w.rig.reading = () => reading([{ ...node(SECRET_ENTITY), properties: [{ key: 'name', value: SECRET_VALUE, masked: false }], title: SECRET_TITLE } as never]);
+    const answers: unknown[] = [];
+    const id = await startOn(agentOf(w), async (run) => {
+      w.rigs.at(-1)?.dispatch.addTool({
+        kind: 'analysis',
+        countFields: ['top'],
+        implementation: {
+          descriptor: { name: 'rank', version: '1.0.0', kind: 'analysis', costClass: 'low', inputSchema: { type: 'object', properties: { top: { type: 'integer' }, figure: { type: 'integer' }, question: { type: 'string' } }, additionalProperties: false }, outputSchema: { type: 'object', properties: { count: { type: 'integer' } }, required: ['count'], additionalProperties: false } },
+          description: 'Ranks.',
+          schema: z.strictObject({ top: z.number().int(), figure: z.number().int(), question: z.string() }),
+          run: () => Promise.resolve({ status: 'ok', output: { count: 1 }, citations: [{ kind: 'element', ref: { ...ELEMENT, stableId: SECRET_ENTITY } }] }),
+        },
+      });
+      const entity = { ...ELEMENT, stableId: SECRET_ENTITY };
+      answers.push(await run.step('look', read({ entities: [entity], relationships: [] })));
+      answers.push(await run.step('dig', { callId: PLAN_TEXT, name: 'rank', args: { top: 5, figure: SECRET_NUMBER, question: QUESTION_TEXT } }));
+      answers.push(await run.step('rank', read({ entities: SECRET_ENTITY, relationships: [], question: QUESTION_TEXT, figure: SECRET_NUMBER })));
+      return 'finished';
+    });
+    for (const spy of spies) spy.mockRestore();
+    const rank = stepEvents(w).map((event) => parseAuditDetail(event.detail).step).find((step) => step?.tool === 'rank');
+    expect(rank?.parameters?.find((parameter) => parameter.name === 'top')).toEqual({ name: 'top', count: 5 });
+    expect(rank?.parameters?.find((parameter) => parameter.name === 'figure')).toEqual({ name: 'figure', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    const refusal = answers.at(-1);
+    expect(refusal).toMatchObject({ ok: true, outcome: 'invalid-arguments' });
+    const serial = JSON.stringify([stepEvents(w), w.lifecycle, w.queued, rowOf(w, id), statusOf(rowOf(w, id), 0, true), refusal, logged]);
+    for (const secret of [String(SECRET_NUMBER), SECRET_ENTITY, SECRET_VALUE, SECRET_TITLE, QUESTION_TEXT, PLAN_TEXT]) expect(serial).not.toContain(secret);
   });
 });
 

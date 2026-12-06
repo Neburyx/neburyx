@@ -151,6 +151,8 @@ export type StarterAnalysisTools = Readonly<Record<'find_cycles' | 'rank_and_gro
 /** The code of a run refused because the input held nothing to analyse. */
 export const INPUT_EMPTY_CODE = 'input-empty';
 const BUDGET_CODE = 'budget';
+/** The arguments of the analysis tools an event writes as a count: lengths, thresholds of links and time, and a list size. `seed`, `resolution` and every other argument are hashed. */
+const ANALYSIS_COUNT_FIELDS: readonly string[] = ['maxLength', 'minLinks', 'maxDelaySeconds', 'top'];
 const INVALID_ARGUMENTS: ToolResult = { status: 'failed', code: 'invalid-arguments' };
 const INVALID_SETTINGS: ToolResult = { status: 'failed', code: 'invalid-settings' };
 const READ_NOTE = 'Every count and list is of the input read (the elements of the view and of the earlier reads), never of the source.';
@@ -353,6 +355,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
 
   const hostTool = (template: ToolImplementation, run: (args: Readonly<Record<string, unknown>>, control: AgentControl) => Promise<{ readonly result: ToolResult; readonly sentences: readonly string[]; readonly inputSentences?: readonly string[]; readonly scopes?: KeyScopes }>): HostTool => ({
     kind: 'analysis',
+    countFields: ANALYSIS_COUNT_FIELDS,
     counts: (_args, result): Readonly<Record<string, number>> => (result === undefined || !isUsable(result) ? {} : { findings: findingsOf(result) }),
     names: () => {
       const scopes = stepNotes.get()?.scopes ?? NO_SCOPES;

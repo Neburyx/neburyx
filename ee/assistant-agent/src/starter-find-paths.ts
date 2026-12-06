@@ -132,6 +132,7 @@ export function findPathsTool(options: { readonly sourceId: string; readonly rel
   return {
     spec,
     operation: 'find_paths_between',
+    countFields: ['maxHops', 'maxPaths'] as const,
     clamps: [
       { argument: 'maxHops', ceiling: 'hops', max: limits.maxHops },
       { argument: 'maxPaths', ceiling: 'paths', max: limits.maxPaths },

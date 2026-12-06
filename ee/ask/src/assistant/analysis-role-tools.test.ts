@@ -90,6 +90,14 @@ describe.each(SHAPES)('flow_summary, $name', (s) => {
     expect(parseAuditDetail(rig.events[0]?.detail).step?.parameters).toEqual(expect.arrayContaining([{ name: 'omittedAmounts', count: 1, quality: 'exact' }, { name: 'unavailableValues', count: 1, quality: 'exact' }]));
   });
 
+  it('writes the declared thresholds as counts in the step event and hashes the window', async () => {
+    const rig = make([moves(s, a, z, 'E1', '100', '2026-03-01T10:00:00Z')]);
+    await rig.call('flow_summary', WINDOW);
+    const parameters = parseAuditDetail(rig.events[0]?.detail).step?.parameters ?? [];
+    expect(parameters).toEqual(expect.arrayContaining([{ name: 'minLinks', count: 2 }, { name: 'maxDelaySeconds', count: 3600 }]));
+    expect(parameters.filter((parameter) => parameter.name === 'windowStart' || parameter.name === 'windowEnd').every((parameter) => parameter.sha256 !== undefined && parameter.count === undefined)).toBe(true);
+  });
+
   it('does not score a masked amount: the link still counts in the fan, the sentence and the step event count the amounts left out', async () => {
     const masked = [moves(s, a, z, 'E1', '100', '2026-03-01T10:00:00Z'), moves(s, b, z, 'E2', '90', '2026-03-01T10:05:00Z', true)];
     const rig = make(masked);

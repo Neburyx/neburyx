@@ -84,6 +84,8 @@ export interface HostTool {
   readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number; readonly silent?: boolean; /** Turns a name the model was given for an element of this turn (its key in the text it read) into the view key the gate resolves; undefined for a name it does not hold. With a translation, only a name it holds counts: any other string, a raw view key included, stands for a key that resolves to nothing, so it comes back as one unavailable reference of its own, and a call with none held is refused as unresolved. */ readonly translate?: (name: string) => string | undefined };
   /** The most rows one call can return, from its arguments: a call that would pass the rows left of the turn or of the run with all of them is refused before any read. */
   readonly rowsAtMost?: (args: Readonly<Record<string, unknown>>) => number;
+  /** The arguments the step's event writes as a count (a limit, a hop or page count); every other argument, a number included, is written as its keyed hash. */
+  readonly countFields?: readonly string[];
   /** Called once for each step of the tool that ran, after the step's event was stored (`true`) or when the step could not be recorded or ended in an error (`false`), inside that step's own scope, so a `StepSlot` reads what the step set: a tool that keeps a result for the person holds it back until then. */
   readonly settled?: (recorded: boolean) => void;
 }
@@ -334,11 +336,12 @@ export function createStepLedger(options: LedgerOptions) {
       throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
     }
   };
-  const parametersOf = (args: Readonly<Record<string, unknown>>): AssistantStepAuditDetail['parameters'] =>
+  /** The arguments of a step as its event holds them: a number only for an argument the tool declares a count field, and the keyed hash of every other argument, a number included, so a numeric source value never reaches an event in the clear. */
+  const parametersOf = (args: Readonly<Record<string, unknown>>, countFields: readonly string[] = []): AssistantStepAuditDetail['parameters'] =>
     Object.entries(args)
       .filter(([name]) => NAME_TEXT.test(name))
       .slice(0, 32)
-      .map(([name, value]) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? { name, count: value } : { name, sha256: hash(JSON.stringify(value) ?? 'undefined') }));
+      .map(([name, value]) => (countFields.includes(name) && typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? { name, count: value } : { name, sha256: hash(JSON.stringify(value) ?? 'undefined') }));
   const base = (stepId: string, tool: string, kind: AssistantStepAuditDetail['kind'], dispatchId: string) => ({
     stepId,
     dispatchId,
@@ -367,16 +370,16 @@ export function createStepLedger(options: LedgerOptions) {
     parametersOf,
     base,
     refusedDetail,
-    async runProductStep<T>(info: { readonly tool: string; readonly kind: ProductStepKind; readonly values: Readonly<Record<string, unknown>> }, work: ProductWork<T>): Promise<{ readonly stepId: string; readonly value: T }> {
+    async runProductStep<T>(info: { readonly tool: string; readonly kind: ProductStepKind; readonly values: Readonly<Record<string, unknown>>; /** The values written as a count; every other value is hashed. */ readonly countFields?: readonly string[] }, work: ProductWork<T>): Promise<{ readonly stepId: string; readonly value: T }> {
       const stepId = newId();
       const started = now();
       const done = await work(stepId).catch(async (error: unknown) => {
-        await write({ ...base(stepId, info.tool, info.kind, dispatchIdOf(info.tool)), parameters: parametersOf(info.values), outcome: 'failed', cost: { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } });
+        await write({ ...base(stepId, info.tool, info.kind, dispatchIdOf(info.tool)), parameters: parametersOf(info.values, info.countFields), outcome: 'failed', cost: { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } });
         throw error;
       });
       await write({
         ...base(stepId, info.tool, info.kind, dispatchIdOf(info.tool)),
-        parameters: parametersOf(info.values),
+        parameters: parametersOf(info.values, info.countFields),
         outcome: done.outcome,
         cost: { reads: done.reads, pages: 0, rows: done.rows, timeMs: Math.max(0, now() - started) },
       });
@@ -594,7 +597,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         tool: at.toolName,
         kind: tool.kind,
         ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
-        parameters: parametersOf(at.args) ?? [],
+        parameters: parametersOf(at.args, tool.countFields) ?? [],
         outcome,
         ...(codes.length === 0 ? {} : { codes }),
         cost: denied || unread ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - at.started) } : { reads: step.reads, pages: step.pages, rows: 0, timeMs: Math.max(0, now() - at.started) },
@@ -746,7 +749,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         tool: toolName,
         kind: tool.kind,
         ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
-        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args, result), ...step.counts }, step.labels, { ...stepStore.run(step, () => tool.names?.(args)), ...(budgetRefused || budgetPartial ? { budgetDimension: [budgetDimension] } : {}) }),
+        parameters: parametersWithCounts(parametersOf(args, tool.countFields) ?? [], { ...tool.counts?.(args, result), ...step.counts }, step.labels, { ...stepStore.run(step, () => tool.names?.(args)), ...(budgetRefused || budgetPartial ? { budgetDimension: [budgetDimension] } : {}) }),
         outcome,
         ...(tool.kind === 'analysis' && codesOf(result).length > 0 ? { codes: codesOf(result) } : {}),
         ...(allQualities.length === 0 ? {} : { coverage: [...new Set(allQualities)] }),

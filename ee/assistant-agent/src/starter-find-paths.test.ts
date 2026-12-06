@@ -272,6 +272,14 @@ describe.each(PACKS)('find_paths limits on the $name pack', (pack) => {
     expect(JSON.stringify(out)).toMatch(/QUERY_BUDGET_EXCEEDED|budget/iu);
   });
 
+  it('writes its declared bounds as counts in the step event and hashes the ends and the types', async () => {
+    const { dispatch, events } = rig(pack);
+    await textOf(dispatch, { ...ENDS(pack), maxHops: 2, maxPaths: 3, relationshipTypes: [pack.rels[0] ?? ''] });
+    const parameters = parseAuditDetail(events[0]?.detail).step?.parameters ?? [];
+    expect(parameters.filter((parameter) => parameter.count !== undefined)).toEqual([{ name: 'maxHops', count: 2 }, { name: 'maxPaths', count: 3 }]);
+    expect(parameters.filter((parameter) => parameter.sha256 !== undefined).map((parameter) => parameter.name).sort()).toEqual(['from', 'relationshipTypes', 'to']);
+  });
+
   it('names the relationship types searched, the subset or all of them, and records how many in the step event', async () => {
     const subset = rig(pack);
     const named = await textOf(subset.dispatch, { ...ENDS(pack), relationshipTypes: [pack.rels[1] ?? ''] });
