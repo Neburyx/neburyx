@@ -82,7 +82,7 @@ export const OUTCOME_NOTICES = {
   unavailable: { title: 'Could not get an answer', text: 'The destination was unavailable. Nothing was returned.', tone: 'plain' },
   timedOut: (limit: string): NoticeText => ({ title: 'No answer in time', text: `The destination did not answer within ${limit}. Nothing was returned.`, tone: 'plain' }),
   cancelled: { title: 'Lookup cancelled', text: 'You cancelled it. The request had already been sent; nothing was returned.', tone: 'plain' },
-  cancelledBefore: { title: 'Cancelled before it was sent. Nothing was sent.', text: '', tone: 'plain' },
+  cancelledBefore: { title: 'Cancelled before it was sent. Nothing was sent.', text: 'You pressed Cancel before the request left. Prepare it again to try another lookup.', tone: 'plain' },
   cancelledUnknown: { title: 'Cancelled. The lookup may already have been sent.', text: 'If it was sent, any answer is discarded and nothing is saved.', tone: 'plain' },
   tooLarge: (limit: string): NoticeText => ({ title: 'Answer too large', text: `The answer was larger than the ${limit} allowed, so reading stopped there. None of it is shown.`, tone: 'plain' }),
   unconfirmed: { title: 'Sent, but the result can’t be shown', text: 'The lookup was sent. Its result is not shown because the audit log could not record it. The record shows this lookup as unconfirmed.', tone: 'caution' },

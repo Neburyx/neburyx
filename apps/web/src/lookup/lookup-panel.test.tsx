@@ -125,6 +125,7 @@ describe('an answer that holds no text', () => {
   it('O10: cancelled before the request was dispatched says nothing was sent, with the Confirmed row', () => {
     show(none({ outcome: 'cancelled', dispatched: false, sizeBytes: 0 }));
     expect(text()).toContain('Cancelled before it was sent. Nothing was sent.');
+    expect(text()).toContain('You pressed Cancel before the request left. Prepare it again to try another lookup.');
     expect(text()).toContain('Confirmedname, country · 22:21 UTC');
     expect(text()).not.toMatch(/already been sent|Lookup cancelled|Sent(?!ing)/);
   });
