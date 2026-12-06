@@ -39,6 +39,16 @@ interface Clamp {
   readonly max: number;
 }
 
+/** The request with the keys of the turn resolved. A table that cannot be read leaves the keys as they are, and the tool refuses them. */
+function resolvedRequest(tool: HostTool, request: ToolRequest): ToolRequest {
+  if (tool.resolve === undefined) return request;
+  try {
+    return { ...request, args: tool.resolve(request.args) };
+  } catch {
+    return request;
+  }
+}
+
 export interface HostTool {
   readonly implementation: ToolImplementation;
   readonly kind: 'read' | 'analysis' | 'screening';
@@ -481,7 +491,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       return { text: UNKNOWN_TOOL_TEXT, stepId, outcome: 'not-offered' };
     }
     const { tool, dispatchId, name: toolName } = owner;
-    const asked = tool.resolve === undefined ? toolRequest : { ...toolRequest, args: tool.resolve(toolRequest.args) };
+    const asked = resolvedRequest(tool, toolRequest);
     const known = new Set(Object.keys(tool.implementation.schema.shape));
     const extra = Object.keys(asked.args).filter((name) => !known.has(name));
     const parsed = tool.implementation.schema.safeParse(asked.args);

@@ -105,7 +105,7 @@ function rig(pack: Pack, world: World, over: { script?: RigScript; reads?: numbe
   const coverage = createCoverageStore(() => ({ record: async () => undefined }));
   const tool = expandTool({ sourceId: SOURCE, names: namesOf(pack), record: coverage.record, pageSize: over.pageSize ?? world.pageSize, ...(over.tokens === undefined ? {} : { tokens: over.tokens }) });
   if (tool === undefined) throw new Error('the pack names nothing to expand');
-  const made = hostRig(script, { operations: [tool.operation], bindings: { expand: { operation: 'expand_neighbours' } }, ceilings: { steps: 10, reads: over.reads ?? 12, pages: over.maxPages ?? 20, concurrentReads: 1, references: 100, hops: 4 } }, 'ok', { spec: tool.spec, wrap: tool.wrap, counts: tool.counts, names: tool.names, reads: tool.reads, operation: 'expand_neighbours' });
+  const made = hostRig(script, { operations: [tool.operation], bindings: { expand: { operation: 'expand_neighbours' } }, ceilings: { steps: 10, reads: over.reads ?? 12, pages: over.maxPages ?? 20, concurrentReads: 1, references: 100, hops: 4 } }, 'ok', { spec: tool.spec, wrap: tool.wrap, resolve: tool.resolve, counts: tool.counts, names: tool.names, reads: tool.reads, operation: 'expand_neighbours' });
   return { ...made, tool, log, coverage };
 }
 
@@ -379,6 +379,15 @@ describe.each(PACKS)('expand with the turn tokens on the $name pack', (pack) => 
     const out = await expanded(made, { entity: 'n3', neighbourTypes: [neighbourType(pack)] });
     expect(out.status).not.toBe('failed');
     expect(made.log.runs).toHaveLength(1);
+  });
+
+  it('records a key and the element it names as the same entity in the step event', async () => {
+    const byKey = rig(pack, { neighbours: ids(2), pageSize: 10 }, { tokens: () => held('hub') });
+    const byName = rig(pack, { neighbours: ids(2), pageSize: 10 });
+    await expanded(byKey, { entity: 'n3', neighbourTypes: [neighbourType(pack)] });
+    await expanded(byName, { entity: { entityType: anchorOf(pack).entityType, stableId: 'hub' }, neighbourTypes: [neighbourType(pack)] });
+    const parameters = (made: ReturnType<typeof rig>) => made.events.map((event) => JSON.stringify(parseAuditDetail(event.detail).step?.parameters));
+    expect(parameters(byKey)).toEqual(parameters(byName));
   });
 
   it.each([['a key of another turn', 'n9'], ['a raw ID', 'hub'], ['a key of a relationship', 'r3']])('refuses %s before any read, in fixed words', async (_name, entity) => {

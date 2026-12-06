@@ -17,8 +17,8 @@ describe('the ends of a call that name keys of the turn', () => {
     expect(resolveEnds({ from: 'n3' }, ['from'], undefined)).toEqual({ from: 'n3' });
   });
 
-  it('fills the source of the turn into a whole end, and into the end a key resolves to', () => {
-    expect(withSourceInEnds({ from: 'n3', to: { entityType: 'T', stableId: 'a-2' } }, SOURCE, ['from', 'to'], tokens)).toEqual({
+  it('fills the source of the turn into a whole end, and leaves a string end for the tool to refuse', () => {
+    expect(withSourceInEnds({ from: { entityType: 'T', stableId: 'a-1' }, to: { entityType: 'T', stableId: 'a-2' } }, SOURCE, ['from', 'to'])).toEqual({
       from: { entityType: 'T', stableId: 'a-1', sourceId: SOURCE },
       to: { entityType: 'T', stableId: 'a-2', sourceId: SOURCE },
     });

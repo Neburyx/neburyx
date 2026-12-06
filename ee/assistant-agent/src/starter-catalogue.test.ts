@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterCatalogue } from './starter-catalogue.js';
+import { hostRig } from './testing/host-rig.js';
 
 const durable = () => ({ record: async () => undefined });
 const base = { sourceId: 'fixture', durable, sourcePage: 10, search: { pageSize: 10, maxPages: 2 } };
@@ -19,5 +20,14 @@ describe('the starter catalogue', () => {
     const empty = { scope: 'page', retrieved: { quality: 'exact', value: 0, scope: 'page' }, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' }, uncounted: 0 } as const;
     const keys = [made.coverage.record(empty), made.coverage.record(empty)];
     expect(keys).toEqual(['c1', 'c2']);
+  });
+
+  it('carries the resolution of the turn keys to the host tool of expand, and none without a table', () => {
+    const table = () => new Map([['n3', { kind: 'entity', ref: { entityType: 'alpha', stableId: 'a-1' } }]]);
+    const withTable = createStarterCatalogue({ ...base, searchable: [], descriptions, tokens: table });
+    const without = createStarterCatalogue({ ...base, searchable: [], descriptions });
+    const built = (made: typeof withTable) => made.build(hostRig({}, { operations: made.operations, bindings: made.bindings }).dispatch).expand;
+    expect(built(withTable)?.resolve?.({ entity: 'n3' })).toEqual({ entity: { entityType: 'alpha', stableId: 'a-1' } });
+    expect(built(without)?.resolve?.({ entity: 'n3' })).toEqual({ entity: 'n3' });
   });
 });

@@ -146,7 +146,7 @@ export function findPathsTool(options: { readonly sourceId: string; readonly rel
       },
     }, sourceId, ['from', 'to'], options.tokens),
     resolve: ((args) => resolveEnds(args, ['from', 'to'], options.tokens)) satisfies NonNullable<HostTool['resolve']>,
-    parametersOf: ((args) => spec.toParameters(bounded(withSourceInEnds(args, sourceId, ['from', 'to'], options.tokens)))) satisfies NonNullable<HostTool['parametersOf']>,
+    parametersOf: ((args) => spec.toParameters(bounded(withSourceInEnds(args, sourceId, ['from', 'to'])))) satisfies NonNullable<HostTool['parametersOf']>,
     wait: ((args, result) => {
       const heavy = omittedOf(result).find((entry) => entry.code === 'heavy');
       if (heavy === undefined) return undefined;

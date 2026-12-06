@@ -37,10 +37,10 @@ export function createStarterCatalogue(options: {
     ...(search === undefined ? {} : { search_entities: { operation: 'search_entities' } }),
     ...(expand === undefined ? {} : { expand: { operation: 'expand_neighbours' } }),
   };
-  const entries: readonly { readonly name: string; readonly spec: Parameters<Dispatch['readTool']>[0]; readonly operation: string; readonly wrap: (implementation: ToolImplementation) => ToolImplementation; readonly counts?: HostTool['counts']; readonly names?: HostTool['names']; readonly reads?: number }[] = [
+  const entries: readonly { readonly name: string; readonly spec: Parameters<Dispatch['readTool']>[0]; readonly operation: string; readonly wrap: (implementation: ToolImplementation) => ToolImplementation; readonly resolve?: HostTool['resolve']; readonly counts?: HostTool['counts']; readonly names?: HostTool['names']; readonly reads?: number }[] = [
     { name: 'get_elements', spec: elements.spec, operation: 'get_elements', wrap: elements.wrap, counts: elements.counts },
     ...(search === undefined ? [] : [{ name: 'search_entities', spec: search.spec, operation: 'search_entities', wrap: search.wrap, counts: search.counts, names: search.names, reads: search.reads }]),
-    ...(expand === undefined ? [] : [{ name: 'expand', spec: expand.spec, operation: 'expand_neighbours', wrap: expand.wrap, counts: expand.counts, names: expand.names, reads: expand.reads }]),
+    ...(expand === undefined ? [] : [{ name: 'expand', spec: expand.spec, operation: 'expand_neighbours', wrap: expand.wrap, resolve: expand.resolve, counts: expand.counts, names: expand.names, reads: expand.reads }]),
   ];
   return {
     operations,
@@ -53,7 +53,7 @@ export function createStarterCatalogue(options: {
       for (const entry of entries) {
         const implementation = dispatch.readTool(entry.spec);
         if (implementation === undefined) continue;
-        built[entry.name] = { implementation: entry.wrap(implementation), kind: 'read', operation: entry.operation, ...(entry.counts === undefined ? {} : { counts: entry.counts }), ...(entry.names === undefined ? {} : { names: entry.names }), ...(entry.reads === undefined ? {} : { reads: entry.reads }) };
+        built[entry.name] = { implementation: entry.wrap(implementation), kind: 'read', operation: entry.operation, ...(entry.resolve === undefined ? {} : { resolve: entry.resolve }), ...(entry.counts === undefined ? {} : { counts: entry.counts }), ...(entry.names === undefined ? {} : { names: entry.names }), ...(entry.reads === undefined ? {} : { reads: entry.reads }) };
       }
       return built;
     },
