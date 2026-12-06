@@ -222,7 +222,7 @@ describe.each(SHAPES)('shared_identifiers, $name', (s) => {
     const i1 = identifier(s.ident, 'I1', '555');
     const j1 = identifier(s.otherIdent, 'J1', '555');
     const roles = rolesOf(s, { identifiers: [{ entityType: s.ident, valueProperty: s.number }, { entityType: s.otherIdent, valueProperty: s.number }] });
-    const rig = analysisRig({ nodes: [h1, h2, i1, j1], edges: [uses(h1, i1, 'E1'), uses(h2, j1, 'E2')], roles, clock: () => (now += ANALYSIS_LIMIT_DEFAULTS.deadlineMs) });
+    const rig = analysisRig({ nodes: [h1, h2, i1, j1], edges: [uses(h1, i1, 'E1'), uses(h2, j1, 'E2')], roles, clock: () => ((now += 1) <= 2 ? 0 : ANALYSIS_LIMIT_DEFAULTS.deadlineMs) });
     const { result } = await rig.call('shared_identifiers', { basis: 'value' });
     expect(result.status).toBe('partial');
     expect(listOf(result.omitted).map((entry) => entry.code)).toContain('deadline');

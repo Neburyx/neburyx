@@ -167,9 +167,9 @@ overrides:
   '@neburyx-kit/llm-runtime': file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.2.1.tgz
   '@neburyx-kit/llm-providers': file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.2.1.tgz
   '@neburyx-kit/grounded-answers': file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.2.1.tgz
-  '@neburyx-kit/agent-kit': file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz
+  '@neburyx-kit/agent-kit': file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz
   '@neburyx-kit/evals': file:vendor/neburyx-kit/neburyx-kit-evals-0.1.1.tgz
-  '@neburyx-kit/graph-analysis': file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.2.tgz
+  '@neburyx-kit/graph-analysis': file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.3.tgz
   '@neburyx-kit/screening': file:vendor/neburyx-kit/neburyx-kit-screening-0.1.1.tgz
 
 importers:
@@ -266,8 +266,8 @@ importers:
         version: link:../../packages/contracts
     devDependencies:
       '@neburyx-kit/agent-kit':
-        specifier: file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz
-        version: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -309,11 +309,11 @@ importers:
         version: 4.6.7
     devDependencies:
       '@neburyx-kit/agent-kit':
-        specifier: file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz
-        version: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@neburyx-kit/graph-analysis':
-        specifier: file:../../vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.2.tgz
-        version: file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.2.tgz(ajv@8.20.0)
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.3.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.3.tgz(ajv@8.20.0)
       '@neburyx-kit/llm-providers':
         specifier: file:../../vendor/neburyx-kit/neburyx-kit-llm-providers-0.2.1.tgz
         version: file:vendor/neburyx-kit/neburyx-kit-llm-providers-0.2.1.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(undici@8.12.3)(zod@4.6.7)
@@ -345,8 +345,8 @@ importers:
         specifier: 1.8.5
         version: 1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3)
       '@neburyx-kit/agent-kit':
-        specifier: file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz
-        version: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@neburyx-kit/contracts':
         specifier: file:../../vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz
         version: file:vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz(ajv@8.20.0)
@@ -717,8 +717,8 @@ importers:
   tools/kit-artifacts:
     dependencies:
       '@neburyx-kit/agent-kit':
-        specifier: file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz
-        version: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz
+        version: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@neburyx-kit/contracts':
         specifier: file:../../vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz
         version: file:vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz(ajv@8.20.0)
@@ -1194,9 +1194,9 @@ packages:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
 
-  '@neburyx-kit/agent-kit@file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz':
-    resolution: {integrity: sha512-undAPGkKVgSpuNXazZ0XJwCE/a3//Rd1MS9CNHRQj0o1WnUlIB1MFe8HdG21qk6Zxpp0h99e4NceNCTpX/fNrw==, tarball: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz}
-    version: 0.5.2
+  '@neburyx-kit/agent-kit@file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz':
+    resolution: {integrity: sha512-QXpb9MMnvRTSxMM5+5CiUEUZShJp7IBhq2ZiEqdpMxxVe50WQeLuloDPipSRLoVVWBTd8UXeNggUl6NXViPVPQ==, tarball: file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz}
+    version: 0.5.3
 
   '@neburyx-kit/contracts@file:vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz':
     resolution: {integrity: sha512-G96TC4WmkB6jfZD1hEUIWwNnccuS0nnwld/HzogvsDSNrZ80VPpIOo/DDFMn9bVlci2bpSYQNFPJw7JQNGc9dQ==, tarball: file:vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz}
@@ -1216,9 +1216,9 @@ packages:
       ajv:
         optional: true
 
-  '@neburyx-kit/graph-analysis@file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.2.tgz':
-    resolution: {integrity: sha512-Bqy6mJKvayJyLyu2n2DFI76FEVbu/QATiTKyweQd/aYccJr0sOY8VE0h+AWIRX7mZ/eo1tDj7PJ5Cg/CSYx+mw==, tarball: file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.2.tgz}
-    version: 0.1.2
+  '@neburyx-kit/graph-analysis@file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.3.tgz':
+    resolution: {integrity: sha512-oCz92Hkpm/bSCJL9hIwcGa7DIMURxkFym5/ivnXln4hdwktxugDioMA7UebF4iOfZKhQmUwgac7v4IYG7/OzJg==, tarball: file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.3.tgz}
+    version: 0.1.3
 
   '@neburyx-kit/grounded-answers@file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.2.1.tgz':
     resolution: {integrity: sha512-hyl3kurEqsRmB3wFTzt0vlal6unskoMm6U/Qfq1seY0zKiODhtYfqa0ffTHDDnzfoKy9JDSofds/oGbglnK0hQ==, tarball: file:vendor/neburyx-kit/neburyx-kit-grounded-answers-0.2.1.tgz}
@@ -3852,11 +3852,11 @@ snapshots:
       '@tybys/wasm-util': 0.10.4
     optional: true
 
-  '@neburyx-kit/agent-kit@file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.2.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@neburyx-kit/agent-kit@file:vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.3.tgz(@langchain/anthropic@1.6.6(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))))(@langchain/langgraph-sdk@1.17.0(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@langchain/langgraph@1.7.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@langchain/openai@1.8.5(@langchain/core@1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(undici@8.12.3))(@opentelemetry/api@1.10.0)(ajv@8.20.0)(langsmith@0.13.1(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7)))(openai@7.62.0(undici@8.12.3)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@langchain/core': 1.5.0(@opentelemetry/api@1.10.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))
       '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz(ajv@8.20.0)
-      '@neburyx-kit/graph-analysis': file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.2.tgz(ajv@8.20.0)
+      '@neburyx-kit/graph-analysis': file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.3.tgz(ajv@8.20.0)
       '@neburyx-kit/llm-runtime': file:vendor/neburyx-kit/neburyx-kit-llm-runtime-0.2.1.tgz(@opentelemetry/api@1.10.0)(ajv@8.20.0)(openai@7.62.0(undici@8.12.3)(zod@4.6.7))
       '@neburyx-kit/screening': file:vendor/neburyx-kit/neburyx-kit-screening-0.1.1.tgz(ajv@8.20.0)
       deepagents: 1.17.0(a8eb16f64a9db6160ca796a6ac153a87)
@@ -3891,7 +3891,7 @@ snapshots:
     optionalDependencies:
       ajv: 8.20.0
 
-  '@neburyx-kit/graph-analysis@file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.2.tgz(ajv@8.20.0)':
+  '@neburyx-kit/graph-analysis@file:vendor/neburyx-kit/neburyx-kit-graph-analysis-0.1.3.tgz(ajv@8.20.0)':
     dependencies:
       '@neburyx-kit/contracts': file:vendor/neburyx-kit/neburyx-kit-contracts-0.2.0.tgz(ajv@8.20.0)
       graphology: 0.26.0(graphology-types@0.24.8)
