@@ -2,9 +2,9 @@ import { typeaheadTextSchema } from '@neburyx/contracts';
 import { z } from 'zod';
 import type { TemplateDefinition } from '../catalog.js';
 import type { CursorPosition } from '../cursor/codec.js';
-import type { Row } from '../types.js';
+import type { EntityKeyRef, Item, Row } from '../types.js';
 import { normalizeSearch, targetsOf, targetsSchema } from './search-exact.js';
-import { afterLastRow, ENTITY_TYPES_COLUMN, entityHitsOf } from './search-template.js';
+import { afterLastRow, ENTITY_TYPES_COLUMN, isNormalized } from './search-template.js';
 
 export const SEARCH_PREFIX_ID = 'entity-search-prefix';
 
@@ -54,7 +54,7 @@ const LOWEST_COLUMN = 'lowest';
  */
 export const searchPrefixTemplate: TemplateDefinition = {
   id: SEARCH_PREFIX_ID,
-  version: '1',
+  version: '2',
   auditAction: 'entity.search',
   cypher: `CALL { @searchBranches(targets) } WITH n, collect(DISTINCT entityType) AS ${ENTITY_TYPES_COLUMN}, min(${MATCHED_COLUMN}) AS ${LOWEST_COLUMN} ORDER BY ${LOWEST_COLUMN}, elementId(n) LIMIT $limit + 1 RETURN n, ${ENTITY_TYPES_COLUMN}, ${LOWEST_COLUMN} AS ${MATCHED_COLUMN}`,
   searchBranches: { param: 'targets', allowlist: 'search', value: ORDERED_BRANCH, text: UNORDERED_BRANCH },
@@ -73,10 +73,16 @@ export const searchPrefixTemplate: TemplateDefinition = {
   positionValues: ['value'],
   nextPosition: afterValueOfLastRow,
   positionFits: (position) => typeof position['after'] === 'string' && typeof position['value'] === 'string',
-  heldOf: entityHitsOf,
+  heldOf: prefixHitsOf,
   refsOf: () => [],
   normalize: normalizeSearch,
 };
+
+/** The hits a prefix page adds to the count: its entities that no other group of the answer shows, and its records with no usable stable ID. */
+function prefixHitsOf(items: readonly Item[], notHeld: readonly EntityKeyRef[] = []): number {
+  const shown = new Set(notHeld.map((ref) => `${ref.entityType}\u0000${ref.stableId}`));
+  return items.reduce((sum: number, item) => (isNormalized(item) ? sum + item.nodes.filter((node) => !shown.has(`${node.ref.entityType}\u0000${node.ref.stableId}`)).length + item.unreferenced.length : sum), 0);
+}
 
 /** The position of the page after this one: the element ID and the matched value of the last row shown, held as opaque keyset values. */
 function afterValueOfLastRow(rows: readonly Row[], limit: number): CursorPosition | undefined {

@@ -20,6 +20,7 @@ const more = async (app: SearchApp['app'], cursor: string | undefined): Promise<
   expect(response.statusCode).toBe(200);
   return startsWithMoreResultSchema.parse(response.json());
 };
+const stableIds = (nodes: readonly { readonly ref: { readonly stableId: string } }[]): string[] => nodes.map((node) => node.ref.stableId);
 const ids = (nodes: readonly { readonly ref: { readonly stableId: string } }[]): string[] => nodes.map((node) => node.ref.stableId);
 
 describe('the next page of the startsWith group', () => {
@@ -68,6 +69,23 @@ describe('the next page of the startsWith group', () => {
     expect(calls).toHaveLength(before + 1);
     expect(calls[before]?.parameters['cursor']).toMatchObject({ value: expect.any(String), after: expect.any(String) });
     expect(events.filter((event) => event.action === 'entity.search' && event.result === 'success').length).toBeGreaterThanOrEqual(before + 1);
+    await app.close();
+  });
+});
+
+describe('the count of the pages of the startsWith group', () => {
+  it('leaves out of the count an entity the exact group holds, from the first page on, so page two is not the first page plus the rows left out', async () => {
+    const held = stored('Widget', { widgetId: 'AB-005', ownerName: 'AB' }, 500);
+    const nodes = [...AFTER_THE_EXACT.filter((node) => node.properties['widgetId'] !== 'AB-005'), held];
+    const { app } = await started(nodes);
+    const answer = await first(app);
+    expect(stableIds(answer.exact)).toEqual(['AB-005']);
+    expect(answer.startsWith?.nodes).toHaveLength(24);
+    expect(answer.startsWith?.count).toEqual({ value: 24, quality: 'lowerBound', scope: 'search:startsWith' });
+    const second = await more(app, answer.startsWith?.nextCursor);
+    expect(second.count).toEqual({ value: 49, quality: 'lowerBound', scope: 'search:startsWith' });
+    const third = await more(app, second.nextCursor);
+    expect(third.count.quality).toBe('exact');
     await app.close();
   });
 });

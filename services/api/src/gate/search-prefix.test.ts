@@ -239,9 +239,9 @@ describe('the declaration of the prefix template', () => {
   });
 
   it('is refused when it is not paged, or declares a meaning of a cut that only an unpaged template has', () => {
-    expect(failure({ paged: false, sort: undefined })).toMatch(/^the template entity-search-prefix /);
-    expect(failure({ cutMeans: 'lowerBound' })).toMatch(/^the template entity-search-prefix /);
-    expect(failure({ sort: undefined })).toMatch(/^the template entity-search-prefix /);
+    expect(failure({ paged: false, sort: undefined })).toBe("the template entity-search-prefix is not paged and does not declare exactly one of rows: 'one', rows: 'bounded', cutMeans: 'duplicate' or cutMeans: 'lowerBound'");
+    expect(failure({ cutMeans: 'lowerBound' })).toBe('the template entity-search-prefix is paged and declares rows or cutMeans');
+    expect(failure({ sort: undefined })).toBe('the template entity-search-prefix has search branches and is not paged by element ID');
   });
 
   it('names every target in the properties it uses and in the indexes it needs, any kind of index meeting the need', () => {

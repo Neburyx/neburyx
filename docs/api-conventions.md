@@ -30,7 +30,7 @@ exports). Graph reads have their own page shapes and budgets: search is describe
 `POST /v1/search/entities` matches one whole text against one source and answers in result groups: `exact` (the entity
 types' `search` properties), `related` (their `reference` properties) and `evidence` (the relationships' `evidence`
 properties), with facet counts. With `typeahead: true` it adds a `startsWith` group and reads neither the related nor the
-evidence group.
+evidence group; a full request adds it with `startsWith: true`.
 
 - **Matched properties.** The answer holds `exactMatches`, one entry `{ ref, matchedProperties }` for each entity of `exact`, in the same
   order: the `search` properties of the entity's type that hold the typed text, in the order of the mapping, or none when the answer
@@ -67,8 +67,13 @@ evidence group.
   hits, count and cursor), and the server checks that the references belong to the source, not that they are exact matches
   of the search.
 - **Type-ahead.** The `startsWith` group is read once, cut at the page and not sorted, so a short common prefix never makes the
-  source read every match. It has no next page: its count is a `lowerBound` when the read was cut, and `/more` refuses the
-  group with `INVALID_REQUEST`.
+  source read every match. Its answer has no next page: its count is a `lowerBound` when the read was cut.
+- **Starts with, on the Search results page.** A full request with `startsWith: true` (unmasked, text of 2 or more characters,
+  not narrowed to one property) adds the group, paged by the matched value and then the element ID, each page a bounded read.
+  Its `nextCursor` goes to `/more` with `group: "startsWith"`; the count is a `lowerBound` while a cursor exists and the rows
+  the exact group holds are left out of the first page only. A target held by a TEXT index alone has no order: it is read on
+  the first page and named in `notPaged`. `/more` refuses the group for a masked request or a text under 2 characters with
+  `INVALID_REQUEST`.
 - **Facets** count the whole match set, whatever is selected, each up to the source's count cap (`heavy_op_threshold`, 500 by
   default): `exact` up to and including the cap and a `lowerBound` of the cap above it, so a facet says how far the pages go.
   An `exact` facet is never lower than the hits its group holds, a lower-bound facet below them is shown as at least the hits

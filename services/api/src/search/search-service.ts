@@ -30,7 +30,7 @@ export interface SearchRequest {
   readonly mask: boolean;
   /** Adds the `startsWith` group: a third read through the gate that shares the one schema read. */
   readonly typeahead?: boolean;
-  /** Adds the `startsWith` group to the answer of a full request: the same capped prefix read, for an unmasked search of 2 or more characters that is not narrowed to one property. */
+  /** Adds the `startsWith` group, paged, to the answer of a full request: for an unmasked search of 2 or more characters that is not narrowed to one property. */
   readonly startsWith?: boolean;
   /** Narrows the exact and related groups to these entity types of the mapping (OR); absent means all. */
   readonly entityTypes?: readonly string[];
@@ -263,21 +263,21 @@ const unreferencedField = (hits: readonly UnreferencedHit[]): { readonly unrefer
 
 /**
  * The `startsWith` group: the prefix hits in order of the matched value, without those the exact group already holds; empty with an unknown count when its read failed, and empty and exact when nothing
- * was read. A cut read is a lower bound of the hits held and carries the cursor of the next page; a target held by a TEXT index alone is read on the first page only, and is named when more was left.
+ * was read. A cut read is a lower bound of the hits held; for a full request it carries the cursor of the next page (a type-ahead answer has none); a target held by a TEXT index alone is read on the first page only, and is named when more was left.
  */
-function startsWithOf(source: SourceModel, item: Normalized | undefined, page: GatePage | undefined, exact: readonly GraphNode[], failed: boolean, targets: readonly SearchTarget[], text: string): StartsWithGroup {
+function startsWithOf(source: SourceModel, item: Normalized | undefined, page: GatePage | undefined, exact: readonly GraphNode[], failed: boolean, targets: readonly SearchTarget[], text: string, paged: boolean): StartsWithGroup {
   const held = new Set(exact.map(entityKey));
   const nodes = item === undefined ? [] : inOrder(source, item.nodes).filter((node) => !held.has(entityKey(node)));
   const unreferenced = item?.unreferenced ?? [];
   const dropped: Dropped = item === undefined ? { 'not-mapped': 0, 'ambiguous-type': 0, 'no-stable-id': 0 } : droppedOf([item]);
-  const notPaged = page?.hasMore === true ? targets.filter((target) => target.match === 'text').map((target) => ({ entityType: target.entityType, property: target.property })) : [];
+  const notPaged = paged && page?.hasMore === true ? targets.filter((target) => target.match === 'text').map((target) => ({ entityType: target.entityType, property: target.property })) : [];
   return {
     nodes,
     matches: prefixMatchesOf(nodes, targets, text),
     ...unreferencedField(unreferenced),
     count: countOf(nodes.length + unreferenced.length, page, STARTS_WITH_SCOPE, failed),
     // a read of targets that have no order has no next page: its cursor would read nothing
-    ...(targets.some((target) => target.match === 'value') ? nextOf(page) : {}),
+    ...(paged && targets.some((target) => target.match === 'value') ? nextOf(page) : {}),
     ...(notPaged.length === 0 ? {} : { notPaged }),
     dropped,
     warnings: item === undefined ? [] : item.warnings,
@@ -376,7 +376,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       const relatedTargets = modeOn('related') ? relatedPlan.targets.filter((target) => typeOn(target.entityType)) : [];
       const evidenceTargets = modeOn('evidence') ? evidencePlan.targets : [];
       const cap = Math.min(SEARCH_GROUP_CAP, source.budgets.maxPage);
-      const runWith = (templateId: string, params: object): Promise<GatePage> =>
+      const runWith = (templateId: string, params: object, notHeld?: GateRequest['notHeld']): Promise<GatePage> =>
         runSearch(deps.gate, {
           traceId: request.traceId,
           principal: request.principal,
@@ -385,6 +385,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
           params,
           limit: cap,
           mask: request.mask,
+          ...(notHeld === undefined ? {} : { notHeld }),
           ...(request.signal === undefined ? {} : { signal: request.signal }),
           ...(snapshot === undefined ? {} : { indexes: snapshot }),
         });
@@ -409,10 +410,13 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       // the groups read after the first settle together before the answer, so no read is left running when it is sent: the other chosen groups and the facet read, or, for a type-ahead request or a full request that asks for it, the startsWith group, read for the exact group's targets
       const withStartsWith = typeahead || askedStartsWith;
       const startsWithRead = withStartsWith && exactTargets.length > 0;
+      // the entities of the exact group's first page, which the starts-with group leaves out and does not count
+      const exactFirst = outcomes.exact.status === 'fulfilled' && outcomes.exact.value !== undefined ? normalizedOf(outcomes.exact.value).nodes : [];
+      const shownByExact = exactFirst.map((node) => ({ entityType: node.ref.entityType, stableId: node.ref.stableId }));
       const rest = (['exact', 'related', 'evidence'] as const).filter((group) => group !== first);
       const settled = await Promise.allSettled([
         ...rest.map(start),
-        startsWithRead ? run(SEARCH_PREFIX_ID, exactTargets) : none,
+        startsWithRead ? runWith(SEARCH_PREFIX_ID, { text: request.text, targets: exactTargets }, shownByExact) : none,
         facetPlan === undefined || facetPlan.probes.length === 0 ? none : runWith(SEARCH_FACETS_ID, { text: request.text, probes: facetPlan.probes }),
       ]);
       // a cancelled request fails as a whole, whichever read saw it: it is never one group's failure
@@ -514,7 +518,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
         // only the exact and related groups list their unreferenced hits; an end of an evidence relationship with no stable ID is left out with its relationship
         warnings: warningsOf(dropped, [...exactUnreferenced, ...relatedUnreferenced]),
         elapsedMs: Math.max(0, Math.round(clock() - startedAt)),
-        ...(typeahead || startsWithRead ? { startsWith: startsWithOf(source, startsWithItem, startsWithPage, exact, failed.has('startsWith'), exactTargets, request.text) } : {}),
+        ...(typeahead || startsWithRead ? { startsWith: startsWithOf(source, startsWithItem, startsWithPage, exact, failed.has('startsWith'), exactTargets, request.text, askedStartsWith) } : {}),
         ...(facets === undefined ? {} : { facets: atLeastHeld(facets, { exact, related, unreferenced: { exact: exactUnreferenced, related: relatedUnreferenced }, evidence: relationshipsOf(evidence) }), filters: { entityTypes: types, matchModes: [...modes] } }),
       };
     },

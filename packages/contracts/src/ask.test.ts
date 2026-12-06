@@ -149,6 +149,7 @@ describe('the resume of a verified cursor', () => {
     expect(askResumeInputSchema.safeParse({ ...expand, query: 'MATCH (n) RETURN n' }).success).toBe(false);
     expect(askResumeInputSchema.safeParse({ ...expand, resume: { cursor: 'c-1', query: 'x' } }).success).toBe(false);
     expect(askResumeInputSchema.safeParse({ ...search, resume: { group: 'cypher', cursor: 'c-1' } }).success).toBe(false);
+    expect(askResumeInputSchema.safeParse({ ...search, resume: { group: 'startsWith', cursor: 'c-1' } }).success).toBe(false);
   });
 
   it('types the resumed result apart from a run result, which gains no variant', () => {

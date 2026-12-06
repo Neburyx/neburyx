@@ -202,6 +202,33 @@ describe('Show more under the starts-with group', () => {
     expect(within(main()).getByText('Title P-01')).toBeDefined();
   });
 
+  it('is reached with Tab in the order of the page, after the rows of the group, and read with Enter', async () => {
+    const kit = moreKit(async () => ok(resultOf({ startsWith: first() })), async () => ok(pageOf(prefixes(3, 1), exactCount(3))));
+    renderApp(searchAt('demo', 'AC'), kit.client);
+    await screen.findByRole('heading', { level: 2, name: /Matches that start with the text/ });
+    const user = userEvent.setup();
+    const reached: string[] = [];
+    for (let presses = 0; presses < 40 && document.activeElement !== show(); presses++) {
+      await user.tab();
+      reached.push((document.activeElement as HTMLElement | null)?.getAttribute('aria-label') ?? '');
+    }
+    expect(document.activeElement).toBe(show());
+    expect(reached.filter((label) => label.startsWith('Open in graph: Title P-')).length).toBe(2);
+    await user.keyboard('{Enter}');
+    await screen.findByRole('heading', { level: 2, name: 'Matches that start with the text (3)' });
+    expect(kit.pages).toHaveLength(1);
+  });
+
+  it('puts the focus on the first record with no usable ID that a page added, when it added no other hit', async () => {
+    const loose = { entityType: 'kind-a', title: 'loose record', properties: [], reason: 'no-stable-id' as const };
+    const kit = moreKit(async () => ok(resultOf({ startsWith: first() })), async () => ok({ ...pageOf([], exactCount(3)), unreferenced: [loose] }));
+    renderApp(searchAt('demo', 'AC'), kit.client);
+    await screen.findByRole('heading', { level: 2, name: /Matches that start with the text/ });
+    await userEvent.setup().click(show());
+    await screen.findByRole('heading', { level: 2, name: 'Matches that start with the text (3)' });
+    expect(document.activeElement?.textContent).toContain('loose record');
+  });
+
   it('never shows a page that answers after a newer search was asked', async () => {
     const waiting = deferred<ApiResult<SearchMoreAnswer>>();
     const kit = moreKit(async () => ok(resultOf({ startsWith: first() })), () => waiting.promise);
@@ -238,6 +265,20 @@ describe('the states of the starts-with group', () => {
     expect(await screen.findByText('Matches that start with the text cannot be searched while personal data is masked. Turn masking off to search personal data.')).toBeDefined();
     expect(screen.queryByRole('heading', { level: 2, name: 'No matching entities' })).toBeNull();
     expect(within(main()).queryByText(/No matches/)).toBeNull();
+  });
+
+  it('never draws the answer of the other mask when masking is switched while an answer is still on its way', async () => {
+    const waiting = deferred<ApiResult<SearchResult>>();
+    let calls = 0;
+    const kit = searchKit(['demo'], () => (calls++ === 0 ? waiting.promise : Promise.resolve(ok(answerOf('demo', [hit('demo', 'MASKED-ROW')])))));
+    const { state } = renderApp(searchAt('demo', 'AC'), kit.client);
+    await waitFor(() => expect(kit.searches).toHaveLength(1));
+    act(() => state.setMask(true));
+    await screen.findByText('Title MASKED-ROW');
+    await act(async () => waiting.settle(ok(resultOf())));
+    expect(within(main()).queryByText('Title P-01')).toBeNull();
+    expect(within(main()).queryByRole('heading', { level: 2, name: /Matches that start with the text/ })).toBeNull();
+    expect(within(main()).getByText(/Matches that start with the text cannot be searched/)).toBeDefined();
   });
 
   it('does not double the line where nothing at all can be searched while masked', async () => {
