@@ -1,7 +1,7 @@
 import type { AnalysisRunner } from '@neburyx-kit/agent-kit';
 import type { AnalysisResult } from '@neburyx-kit/contracts';
 import { parseAuditDetail, type GraphEdge, type GraphNode } from '@neburyx/contracts';
-import { ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisSettingError, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisSettingError, analysisRunnerFor, analysisRunnerForTest, checkAnalysisSettings, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it } from 'vitest';
 import { SHAPES, analysisRig, heavyGraph, link, node, prop, rolesOf, runnerFor, type Shape } from '../testing/analysis-rig.js';
 
@@ -123,7 +123,10 @@ describe.each(SHAPES)('the limits of the four analysis tools, $name', (s) => {
     });
 
     it('flow_summary is partial with rapid-movement-deadline when too little time is left for its second run', async () => {
-      const rig = make('flow_summary', settingsOf({ deadlineMs: 1 }));
+      const settings = settingsOf({ deadlineMs: 1000 });
+      let calls = 0;
+      const clock = () => ((calls += 1) === 1 ? 0 : 999.5);
+      const rig = make('flow_summary', settings, undefined, { runner: analysisRunnerForTest(settings, clock), clock });
       const { result } = await rig.call('flow_summary', WINDOW);
       expect(result.status).toBe('partial');
       expect(codesOf(result)).toContain('rapid-movement-deadline');
