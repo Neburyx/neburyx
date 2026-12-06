@@ -13,7 +13,7 @@ describe('the dialog with one destination', () => {
     const { calls } = renderDialog([REGISTRY]);
     await ready();
     const text = dialog().textContent ?? '';
-    expect(text).toContain('Jordan Lee (synthetic) · Customer. Check what leaves before you confirm. Nothing is sent until you do.');
+    expect(text).toContain('Jordan Lee (synthetic) · Registrant. Check what leaves before you confirm. Nothing is sent until you do.');
     expect(text).toContain('Synthetic registry lookup');
     expect(text).toContain('lookup.example.test');
     expect(text).toContain('Set by your operator');
@@ -89,7 +89,7 @@ describe('the chooser of several destinations', () => {
     await ready();
     await userEvent.setup().click(within(dialog()).getByRole('radio', { name: /Synthetic address check/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send to address.example.test' }).hasAttribute('disabled')).toBe(false));
-    expect(calls).toEqual(['prepare:registry', 'deny:token-1', 'prepare:address']);
+    expect(calls).toEqual(['prepare:registry', 'deny:token-1', 'prepare:second']);
     expect(most()).toBe(1);
   });
 
@@ -99,8 +99,8 @@ describe('the chooser of several destinations', () => {
     const user = userEvent.setup();
     within(dialog()).getAllByRole('radio')[0]?.focus();
     await user.keyboard('{ArrowDown}');
-    await waitFor(() => expect(calls).toContain('prepare:address'));
-    expect(calls.slice(0, 3)).toEqual(['prepare:registry', 'deny:token-1', 'prepare:address']);
+    await waitFor(() => expect(calls).toContain('prepare:second'));
+    expect(calls.slice(0, 3)).toEqual(['prepare:registry', 'deny:token-1', 'prepare:second']);
     expect(most()).toBe(1);
   });
 
@@ -116,7 +116,7 @@ describe('keyboard and announcement', () => {
     renderDialog([REGISTRY]);
     await ready();
     const description = dialog().getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ') ?? '';
-    expect(description).toContain('Jordan Lee (synthetic) · Customer.');
+    expect(description).toContain('Jordan Lee (synthetic) · Registrant.');
     expect(description).toContain('Synthetic registry lookup');
   });
 
@@ -137,7 +137,7 @@ describe('keyboard and announcement', () => {
   it('gives the focus back to the trigger when it closes', async () => {
     const trigger = document.createElement('button');
     document.body.append(trigger);
-    const { finished, unmount } = renderDialog([REGISTRY], {}, { request: { investigationId: 'inv-1', ref: { entityType: 'Customer', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Customer' }, returnTo: trigger } });
+    const { finished, unmount } = renderDialog([REGISTRY], {}, { request: { investigationId: 'inv-1', ref: { entityType: 'Registrant', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Registrant' }, returnTo: trigger } });
     await ready();
     fireEvent.keyDown(dialog(), { key: 'Escape' });
     expect(finished).toHaveBeenCalled();
@@ -151,7 +151,7 @@ describe('what the dialog shows when preparing', () => {
   it('shows the reading line, no values and a Send that does nothing until the payload has arrived', async () => {
     const wait = deferred<ReturnType<typeof prepared>>();
     const { calls } = renderDialog([REGISTRY], { prepare: async () => ({ ok: true, value: await wait.promise }) });
-    expect(dialog().textContent).toContain('Jordan Lee (synthetic) · Customer. Reading what can be sent…');
+    expect(dialog().textContent).toContain('Jordan Lee (synthetic) · Registrant. Reading what can be sent…');
     const send = screen.getByRole('button', { name: 'Send' });
     expect(send.hasAttribute('disabled')).toBe(true);
     fireEvent.click(send);

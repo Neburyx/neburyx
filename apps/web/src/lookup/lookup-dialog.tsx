@@ -6,7 +6,7 @@ import { UiIcon } from '../shell/ui-icon.js';
 import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { expiredNotice, LOOKUP_COPY, NOTICES, sendLabel, type NoticeText } from './copy.js';
 import { elapsedText, rowsOf, type PanelState, type Step } from './lookup-flow.js';
-import type { DialogRequest } from './lookup-store.js';
+import type { DialogOpening } from './lookup-store.js';
 import { useLookupFlow } from './use-lookup-flow.js';
 import type { LookupDestination } from '@neburyx/contracts';
 
@@ -48,7 +48,7 @@ function DestinationLine({ destination }: { readonly destination: LookupDestinat
 
 interface Props {
   readonly client: ApiClient;
-  readonly request: DialogRequest;
+  readonly request: DialogOpening;
   readonly destinations: readonly LookupDestination[];
   readonly finish: (panel: PanelState | undefined) => void;
   readonly now?: () => number;

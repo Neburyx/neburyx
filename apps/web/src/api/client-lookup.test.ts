@@ -26,7 +26,7 @@ describe('the outside lookup calls', () => {
 
   it('prepares with the investigation, the destination and the element, and sends the mask only as given', async () => {
     const run = once(prepared());
-    const request = { investigationId: 'inv-1', destinationId: REGISTRY.id, ref: { entityType: 'Customer', stableId: 'C-1' }, mask: true };
+    const request = { investigationId: 'inv-1', destinationId: REGISTRY.id, ref: { entityType: 'Registrant', stableId: 'C-1' }, mask: true };
     expect(await createApiClient(run.fetcher).lookupPrepare(request)).toEqual({ ok: true, value: prepared() });
     expect(run.seen).toEqual([{ path: '/v1/lookup/prepare', method: 'POST', body: request }]);
   });

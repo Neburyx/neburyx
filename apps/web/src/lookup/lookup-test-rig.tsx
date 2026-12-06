@@ -6,14 +6,14 @@ import { fakeClient } from '../api/fake-client.js';
 import { LookupDialog } from './lookup-dialog.js';
 import { found, prepared, REGISTRY } from './lookup-fixtures.js';
 import type { PanelState } from './lookup-flow.js';
-import type { DialogRequest } from './lookup-store.js';
+import type { DialogOpening } from './lookup-store.js';
 
 export const ok = <T,>(value: T): Promise<ApiResult<T>> => Promise.resolve({ ok: true, value });
 export const fail = (failure: ApiFailure): Promise<ApiResult<never>> => Promise.resolve({ ok: false, failure });
 export const server = (code: 'CONFLICT' | 'AUDIT_UNAVAILABLE' | 'INVALID_REQUEST' | 'INTERNAL_ERROR', message: string, details?: object): ApiFailure =>
   ({ code, message, retryable: false, traceId: 't1', ...(details === undefined ? {} : { details }) }) as ApiFailure;
 
-const REQUEST: DialogRequest = { investigationId: 'inv-1', ref: { entityType: 'Customer', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Customer' }, returnTo: null };
+const REQUEST: DialogOpening = { investigationId: 'inv-1', ref: { entityType: 'Registrant', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Registrant' }, returnTo: null };
 
 export interface Behaviour {
   readonly prepare?: (destination: LookupDestination, count: number) => Promise<ApiResult<LookupPrepareResponse>>;
@@ -52,7 +52,7 @@ export function backend(destinations: readonly LookupDestination[], behaviour: B
   return { client, open, calls, most: () => most };
 }
 
-export function renderDialog(destinations: readonly LookupDestination[], behaviour: Behaviour = {}, over: { readonly now?: () => number; readonly request?: DialogRequest } = {}): RenderResult & ReturnType<typeof backend> & { readonly finished: ReturnType<typeof vi.fn<(panel: PanelState | undefined) => void>> } {
+export function renderDialog(destinations: readonly LookupDestination[], behaviour: Behaviour = {}, over: { readonly now?: () => number; readonly request?: DialogOpening } = {}): RenderResult & ReturnType<typeof backend> & { readonly finished: ReturnType<typeof vi.fn<(panel: PanelState | undefined) => void>> } {
   const made = backend(destinations, behaviour);
   const finished = vi.fn<(panel: PanelState | undefined) => void>();
   const rendered = render(<LookupDialog client={made.client} request={over.request ?? REQUEST} destinations={destinations} finish={finished} {...(over.now === undefined ? {} : { now: over.now })} />);

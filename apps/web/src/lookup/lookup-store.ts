@@ -6,7 +6,7 @@ import type { PanelState } from './lookup-flow.js';
 export type Destinations = { readonly status: 'unknown' } | { readonly status: 'failed' } | { readonly status: 'ready'; readonly value: LookupDestinationsResponse };
 
 /** What the dialog is asked to look up: the element, in the investigation that shows it, and where the focus goes back to. */
-export interface DialogRequest {
+export interface DialogOpening {
   readonly investigationId: string;
   readonly ref: { readonly entityType: string; readonly stableId: string };
   readonly mask: boolean;
@@ -17,12 +17,12 @@ export interface DialogRequest {
 
 export interface LookupStore {
   readonly destinations: ReadableStore<Destinations>;
-  readonly dialog: ReadableStore<DialogRequest | undefined>;
+  readonly dialog: ReadableStore<DialogOpening | undefined>;
   /** The answer of a lookup, or why there is none; held here and nowhere else, so closing it leaves nothing. */
   readonly panel: ReadableStore<PanelState | undefined>;
   /** Reads the destinations the operator authorized; a failed read leaves the item hidden, since nothing is known. */
   loadDestinations(client: ApiClient): Promise<void>;
-  open(request: DialogRequest): void;
+  open(request: DialogOpening): void;
   close(): void;
   showPanel(state: PanelState): void;
   closePanel(): void;
@@ -30,7 +30,7 @@ export interface LookupStore {
 
 export function createLookupStore(): LookupStore {
   const destinations = createStore<Destinations>({ status: 'unknown' });
-  const dialog = createStore<DialogRequest | undefined>(undefined);
+  const dialog = createStore<DialogOpening | undefined>(undefined);
   const panel = createStore<PanelState | undefined>(undefined);
   return {
     destinations: readable(destinations),

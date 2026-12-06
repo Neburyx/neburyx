@@ -7,13 +7,13 @@ export const destination = (id: string, label: string, host: string, over: Parti
   host,
   kind: 'registry',
   internalNetwork: false,
-  entityTypes: ['Customer'],
+  entityTypes: ['Registrant'],
   parameterNames: ['name', 'country'],
   ...over,
 });
 
 export const REGISTRY = destination('registry', 'Synthetic registry lookup', 'lookup.example.test');
-export const ADDRESS = destination('address', 'Synthetic address check', 'address.example.test');
+export const ADDRESS = destination('second', 'Synthetic address check', 'address.example.test');
 export const COMPANY = destination('company', 'Synthetic company data', 'co.example.test', { internalNetwork: true });
 
 export const configured = (...destinations: LookupDestination[]): LookupDestinationsResponse => ({ configured: true, destinations });

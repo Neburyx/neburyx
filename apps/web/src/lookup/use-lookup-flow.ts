@@ -2,11 +2,11 @@ import type { LookupDestination, LookupPrepareResponse } from '@neburyx/contract
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../api/client.js';
 import { prepareFailure, sendFailure, type PanelState, type Step } from './lookup-flow.js';
-import type { DialogRequest } from './lookup-store.js';
+import type { DialogOpening } from './lookup-store.js';
 
 interface Options {
   readonly client: ApiClient;
-  readonly request: DialogRequest;
+  readonly request: DialogOpening;
   readonly destinations: readonly LookupDestination[];
   /** The dialog is done: the panel of a lookup that left, or nothing. */
   readonly finish: (panel: PanelState | undefined) => void;
