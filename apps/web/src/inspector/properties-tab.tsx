@@ -13,19 +13,19 @@ export function PropertiesTab({ node }: InspectorTabProps) {
   return (
     <div className="inspector-properties">
       <MaskControl node={node} />
-      <div className="inspector-copy-all">
-        <CopyButton align="start" label={COPY_ALL_LABEL} caption={COPY_ALL} text={lines.map((line) => `${line.key}: ${line.text}`).join('\n')} />
-      </div>
-      {lines.flatMap((line) => (line.view.kind === 'plain' ? [] : [<p key={line.key} className="cut-line">{copyAddsLine(line.key, line.view)}</p>]))}
       <dl className="inspector-rows">
         {lines.map((line) => (
-          <div key={line.key} className="inspector-row">
+          <div key={line.key} className={line.view.kind === 'plain' ? 'inspector-row' : 'inspector-row inspector-row-cut'}>
             <dt>{line.key}</dt>
             <dd><PropertyValue view={line.view} fallback={line.text} /></dd>
             <CopyButton label={copyLabel(line.key)} text={line.text} />
           </div>
         ))}
       </dl>
+      <div className="inspector-copy-all">
+        <CopyButton align="start" label={COPY_ALL_LABEL} caption={COPY_ALL} text={lines.map((line) => `${line.key}: ${line.text}`).join('\n')} />
+      </div>
+      {lines.flatMap((line) => (line.view.kind === 'plain' ? [] : [<p key={line.key} className="cut-line">{copyAddsLine(line.key, line.view)}</p>]))}
       <MaskNote node={node} />
     </div>
   );

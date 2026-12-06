@@ -2687,6 +2687,44 @@ button.primary.status-banner-danger:not(:disabled) {
   margin-left: var(--space-8);
 }
 
+.cut-value .cut-chip {
+  margin-left: 0;
+}
+
+.inspector-cut-chip-row {
+  display: flex;
+}
+
+.inspector-cut-chip-row .cut-chip {
+  margin-left: 0;
+}
+
+.inspector-cut-line {
+  margin: 0;
+}
+
+/* A cut or left-out property reads label first, then the value across the width, as the frame draws it */
+.inspector-row-cut {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+}
+
+.inspector-row-cut > :last-child {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.inspector-row-cut dd {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  text-align: left;
+}
+
+.inspector-row-cut .cut-value {
+  align-items: flex-start;
+}
+
 .cut-chip-no-reference {
   background: var(--color-danger-surface);
   color: var(--color-danger);

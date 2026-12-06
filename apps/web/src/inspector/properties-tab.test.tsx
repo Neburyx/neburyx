@@ -75,9 +75,9 @@ describe('the Properties tab', () => {
     const session = user();
     await open();
     const buttons = [...document.querySelectorAll('.inspector-properties button')];
-    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Copy all properties', 'Copy holder', 'Copy opened', 'Copy note', 'Copy phone']);
-    expect(buttons.map((button) => button.textContent)).toEqual(['Copy all', '', '', '', '']);
-    (buttons[1] as HTMLElement).focus();
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Copy holder', 'Copy opened', 'Copy note', 'Copy phone', 'Copy all properties']);
+    expect(buttons.map((button) => button.textContent)).toEqual(['', '', '', '', 'Copy all']);
+    (buttons[0] as HTMLElement).focus();
     await session.keyboard('{Enter}');
     await session.keyboard(' ');
     expect(written).toEqual(['Jordan', 'Jordan']);

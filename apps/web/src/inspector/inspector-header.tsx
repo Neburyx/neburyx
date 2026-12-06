@@ -52,8 +52,10 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
           <h2 className="inspector-title">{node.display.truncated === undefined ? node.display.title : cutText(node.display.title)}</h2>
           {node.display.truncated === undefined ? null : (
             <>
-              <span className="badge cut-chip">{titleCutLabel(node.display.truncated)}</span>
-              <span className="cut-line">{TITLE_CUT_LINE}</span>
+              <div className="inspector-cut-chip-row">
+                <span className="badge cut-chip">{titleCutLabel(node.display.truncated)}</span>
+              </div>
+              <p className="cut-line inspector-cut-line">{TITLE_CUT_LINE}</p>
             </>
           )}
           <code className="inspector-ref">{id}</code>
