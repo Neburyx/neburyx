@@ -121,19 +121,37 @@ describe.each(packs)('shared_identifiers over the roles of the %s pack', (pack) 
     expect(text).toContain('Identifiers left out because they are on a stop list: 1 (lowerBound).');
   });
 
-  it('leaves a node on the stop list in the input of every other tool', async () => {
+  it.each(stopListed.map((identifier) => [identifier.entityType, identifier] as const))('counts a %s node on the stop list as a lower bound when an element was left out for export', async (_type, identifier) => {
+    const listed = flagged(node(identifier.entityType, 'I1'));
+    const rig = rigOf([a1, a2, listed], [link(identifier.link, a1, listed, 'E1'), link(identifier.link, a2, listed, 'E2')], {
+      reader: (refs) => ({ nodes: [a1, a2, listed].filter((held) => refs.entities.some((ref) => ref.stableId === held.ref.stableId)), edges: [], unresolved: 0, omitted: true, notRetrieved: { quality: 'exact', value: 0, scope: 'coverage' }, uncounted: 0 }),
+    });
+    const { text } = await rig.call('shared_identifiers', { basis: 'node' });
+    expect(text).toContain('Identifiers left out because they are on a stop list: 1 (lowerBound).');
+  });
+
+  it.each(stopListed.map((identifier) => [identifier.entityType, identifier] as const))('counts a %s node on the stop list as a lower bound when the read limit left references unread', async (_type, identifier) => {
+    const listed = flagged(node(identifier.entityType, 'I1'));
+    const others = Array.from({ length: 100 }, (_, index) => node(actor, `B${index}`));
+    const rig = rigOf([a1, a2, listed, ...others], [link(identifier.link, a1, listed, 'E1'), link(identifier.link, a2, listed, 'E2')], { runCeilings: { reads: 1 } });
+    const { text } = await rig.call('shared_identifiers', { basis: 'node' });
+    expect(rig.reads).toHaveLength(1);
+    expect(text).toContain('Identifiers left out because they are on a stop list: 1 (lowerBound).');
+  });
+
+  it.each([['find_cycles', {}], ['rank_and_group', { measure: 'degree' }]] as const)('leaves a node on the stop list in the input of %s', async (tool, args) => {
     const [identifier] = stopListed.length > 0 ? stopListed : identifiers;
     if (identifier === undefined) throw new Error('the pack declares no identifier');
     const listed = flagged(node(identifier.entityType, 'I1'));
     const rig = rigOf([a1, a2, listed], [link(identifier.link, a1, listed, 'E1'), link(identifier.link, a2, listed, 'E2')]);
-    const { text } = await rig.call('rank_and_group', { measure: 'degree' });
+    const { text } = await rig.call(tool, args);
     expect(text).toContain('3 nodes and 2 links');
     expect(text).not.toContain('stop list');
   });
 
-  it('writes neither the stop-list property nor its value in the result, the sentences or the event', async () => {
+  it.runIf(stopListed.length > 0)('writes neither the stop-list property nor its value in the result, the sentences or the event', async () => {
     const [identifier] = stopListed;
-    if (identifier === undefined) return;
+    if (identifier === undefined) throw new Error('the pack has no stop list');
     const listed = flagged(node(identifier.entityType, 'I1'));
     const rig = rigOf([a1, a2, listed], [link(identifier.link, a1, listed, 'E1'), link(identifier.link, a2, listed, 'E2')]);
     const { text } = await rig.call('shared_identifiers', { basis: 'node' });

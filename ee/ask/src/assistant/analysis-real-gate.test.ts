@@ -27,6 +27,8 @@ import { EDGE_ROLE, NODE_ROLES } from './projection/roles.js';
 const POLICY = { names: { maxElements: 'MAX_ELEMENTS', maxEdges: 'MAX_EDGES', maxPathLength: 'MAX_PATH', maxCycles: 'MAX_CYCLES', maxSteps: 'MAX_STEPS', deadlineMs: 'DEADLINE', maxWorkers: 'WORKERS' }, maxWorkersCeiling: 64 };
 const SETTINGS = { limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: 1 };
 const PHONE = '+1-212-555-0100';
+/** The property the mapping's derived rule names as its stop list: the gate reads it from the row and marks the node, and no text or event holds it. */
+const STOP_PROPERTY = 'isCommonHolder';
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
 const idsOf = (call: ExecuteCall): readonly string[] => (call.parameters.refs as readonly { readonly stableId: string }[]).map((entry) => entry.stableId);
 
@@ -40,6 +42,7 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
           { type: s.ident, label: 'LabelI', stable_id: 'ref', search: [s.number], pii: [{ property: s.number, class: 'phone' }], analysis_role: 'identifier', identifier_value_property: s.number },
         ],
         relationships: [{ type: s.plainRel, from: s.party, to: s.ident, stable_id: 'linkId' }],
+        derived: [{ id: 'shared-ident', from: s.party, to: s.party, via: [s.plainRel, s.ident, s.plainRel], rule_version: 1, stop_list_property: STOP_PROPERTY }],
       }),
     ),
     'neburyx.yaml',
@@ -49,10 +52,12 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
   const known = new Map<string, ReturnType<typeof plainNode>>([
     ['a-1', plainNode([source.entities[0]?.label ?? ''], { id: 'a-1' }, '4:s:a1')],
     ['a-2', plainNode([source.entities[0]?.label ?? ''], { id: 'a-2' }, '4:s:a2')],
-    ['i-1', plainNode([source.entities[1]?.label ?? ''], { ref: 'i-1', [s.number]: PHONE }, '4:s:i1')],
+    ['i-1', plainNode([source.entities[1]?.label ?? ''], { ref: 'i-1', [s.number]: PHONE, [STOP_PROPERTY]: false }, '4:s:i1')],
+    ['i-9', plainNode([source.entities[1]?.label ?? ''], { ref: 'i-9', [s.number]: PHONE, [STOP_PROPERTY]: true }, '4:s:i9')],
   ]);
 
-  const link = { r: plainRelationship(s.plainRel, { elementId: '4:s:a1' }, { elementId: '4:s:i1' }, { linkId: 'L-1' }, '5:s:L-1'), a: known.get('a-1'), b: known.get('i-1') };
+  const linkOf = (id: string, from: string, to: string) => ({ r: plainRelationship(s.plainRel, { elementId: `4:s:${from.replace('-', '')}` }, { elementId: `4:s:${to.replace('-', '')}` }, { linkId: id }, `5:s:${id}`), a: known.get(from), b: known.get(to) });
+  const links = new Map([['L-1', linkOf('L-1', 'a-1', 'i-1')], ['L-8', linkOf('L-8', 'a-1', 'i-9')], ['L-9', linkOf('L-9', 'a-2', 'i-9')]]);
 
   /** The gate over a fake source, whose redaction takes the export right off the entity `forbid` names, as an operator's policy does, from the next read on. */
   function build(mask: boolean, investigationSource = 'demo') {
@@ -64,7 +69,7 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
           call.templateId === 'entity-load-many'
             ? { status: 'rows', rows: idsOf(call).flatMap((id, i) => (known.has(id) ? [{ i, n: known.get(id), dup: false }] : [])) }
             : call.templateId === 'edge-load-many'
-              ? { status: 'rows', rows: idsOf(call).flatMap((id, i) => (id === 'L-1' ? [{ i, dup: false, ...link }] : [])) }
+              ? { status: 'rows', rows: idsOf(call).flatMap((id, i) => { const found = links.get(id); return found === undefined ? [] : [{ i, dup: false, ...found }]; }) }
               : { status: 'rows', rows: [] },
       ),
     );
@@ -126,7 +131,7 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
       settings: SETTINGS,
       policy: POLICY,
       readInput: async (access) => {
-        const input = await readAnalysisInput({ request, scope: { sourceId: 'demo', investigationId: 'inv-1', mask }, viewKeys: [], recorded: access.recorded, roles: access.roles, limits: { maxElements: ANALYSIS_LIMIT_DEFAULTS.maxElements, maxEdges: ANALYSIS_LIMIT_DEFAULTS.maxEdges }, charge: access.charge, release: access.release, signal: access.signal });
+        const input = await readAnalysisInput({ request, scope: { sourceId: 'demo', investigationId: 'inv-1', mask }, viewKeys: [], recorded: access.recorded, roles: access.roles, limits: { maxElements: ANALYSIS_LIMIT_DEFAULTS.maxElements, maxEdges: ANALYSIS_LIMIT_DEFAULTS.maxEdges }, charge: access.charge, release: access.release, signal: access.signal, tool: access.tool });
         inputs.push(input);
         return input;
       },
@@ -232,5 +237,38 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
     const [event] = rig.events;
     expect(parseAuditDetail(event?.detail).step).toMatchObject({ tool: 'find_cycles', outcome: 'denied', cost: { reads: 0, pages: 0, rows: 0 } });
     expect(rig.entityLoads()).toHaveLength(0);
+  });
+
+  const listedRefs = ['a-1', 'a-2'].map((stableId) => ({ sourceId: 'demo', entityType: s.party, stableId })).concat([{ sourceId: 'demo', entityType: s.ident, stableId: 'i-9' }]);
+  const listedLinks = ['L-8', 'L-9'].map((stableId) => ({ form: 'stored' as const, sourceId: 'demo', type: s.plainRel, from: s.party, to: s.ident, stableId }));
+
+  it.each([true, false])('leaves out an identifier the gate marked from its stop-list property, counts it exact, and holds the property in no text or event (mask %s)', async (mask) => {
+    const rig = build(mask);
+    await rig.call('get_elements', { entities: listedRefs, relationships: listedLinks });
+    const step = await rig.call('shared_identifiers', { basis: 'node' });
+    const [input] = rig.inputs;
+    if (input?.status !== 'ok') throw new Error('the input was not read');
+    expect(input.retrieval).toMatchObject({ nodes: 3, edges: 2, unresolved: 0, leftOutForExport: false });
+    expect(input.projection.nodes.map((node) => node.ref.stableId).sort()).toEqual(['a-1', 'a-2']);
+    expect(input.projection.edges).toEqual([]);
+    expect(input.report.stopListedIdentifiers).toEqual({ quality: 'exact', value: 1, scope: 'input' });
+    expect(step.text).toContain('Identifiers left out because they are on a stop list: 1 (exact).');
+    expect(JSON.stringify(step.result)).not.toContain('i-9');
+    expect(JSON.stringify([step.text, rig.events, input.projection])).not.toContain(STOP_PROPERTY);
+  });
+
+  it('keeps an identifier whose stop-list property is false, and the other tools keep the marked one', async () => {
+    const rig = build(false);
+    await rig.call('get_elements', { entities: [...refs, ...listedRefs.slice(2)], relationships: [stored, ...listedLinks] });
+    const shared = await rig.call('shared_identifiers', { basis: 'node' });
+    expect(shared.text).toContain('Identifiers left out because they are on a stop list: 1 (exact).');
+    const [sharedInput] = rig.inputs;
+    if (sharedInput?.status !== 'ok') throw new Error('the input was not read');
+    expect(sharedInput.projection.nodes.map((node) => node.ref.stableId).sort()).toEqual(['a-1', 'a-2', 'i-1']);
+    const ranked = await rig.call('rank_and_group', { measure: 'degree' });
+    const rankedInput = rig.inputs[1];
+    if (rankedInput?.status !== 'ok') throw new Error('the input was not read');
+    expect(rankedInput.projection.nodes.map((node) => node.ref.stableId).sort()).toEqual(['a-1', 'a-2', 'i-1', 'i-9']);
+    expect(ranked.text).not.toContain('stop list');
   });
 });
