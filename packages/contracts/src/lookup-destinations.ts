@@ -63,6 +63,9 @@ export const lookupSendRequestSchema = z.strictObject({ approvalToken: z.string(
 export const lookupDenyRequestSchema = z.strictObject({ approvalToken: z.string().min(1).max(2048) });
 export const lookupDenyResponseSchema = z.strictObject({ denied: z.literal(true) });
 
+/** The most characters of one returned string that is shown; a longer one is cut and its name is listed in `truncated`. */
+export const LOOKUP_MAX_STRING_CHARACTERS = 2000;
+
 const lookupLineSchema = z.strictObject({ indent: z.number().int().min(0).max(8), text: z.string() });
 const lookupItemShownSchema = z.strictObject({
   number: z.number().int().positive(),

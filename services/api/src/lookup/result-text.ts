@@ -1,8 +1,7 @@
 import type { LookupResult } from '@neburyx-kit/contracts';
-import type { LookupSendResponse } from '@neburyx/contracts';
+import { LOOKUP_MAX_STRING_CHARACTERS, type LookupSendResponse } from '@neburyx/contracts';
 
-/** The most characters of one string that is shown; a longer one is cut and its name is listed. */
-const MAX_STRING_CHARACTERS = 2000;
+const MAX_STRING_CHARACTERS = LOOKUP_MAX_STRING_CHARACTERS;
 const MAX_DEPTH = 6;
 /** C0 and C1 controls, the line and paragraph separators and the characters that change the direction of text, which a destination could use to make one value read as another. */
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu;

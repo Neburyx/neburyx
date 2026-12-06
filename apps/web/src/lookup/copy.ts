@@ -77,9 +77,6 @@ export const itemsLabel = (count: number): string => `${PANEL_COPY.returnedLabel
 export const itemHeading = (number: number, of: number): string => `Item ${number} of ${of}`;
 export const cutAt = (characters: number): string => `cut at ${characters.toLocaleString('en-US')} characters`;
 
-/** The most characters of one returned value that the server shows. */
-export const CUT_AT_CHARACTERS = 2000;
-
 /** The notices of an answer that holds no text. The figures are the destination's own, as the answer gives them. */
 export const OUTCOME_NOTICES = {
   notFound: (host: string): NoticeText => ({ title: 'Nothing found', text: `${host} had no match for the fields sent. This does not mean the subject is clear.`, tone: 'plain' }),

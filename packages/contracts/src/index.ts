@@ -18,7 +18,7 @@ export type { MeResponse } from './me.js';
 export { PREFERENCE_KEYS, preferencesResponseSchema, preferencesSchema, preferencesWriteRequestSchema, tourPreferenceSchema } from './preferences.js';
 export type { Preferences, PreferencesResponse, PreferencesWriteRequest } from './preferences.js';
 export { healthResponseSchema } from './health.js';
-export { LOOKUP_APPROVAL_MINUTES, LOOKUP_NOT_SENT_REASON, LOOKUP_OUTCOMES, LOOKUP_UNAVAILABLE_CODES, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupDestinationSchema, lookupDestinationsResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema } from './lookup-destinations.js';
+export { LOOKUP_APPROVAL_MINUTES, LOOKUP_MAX_STRING_CHARACTERS, LOOKUP_NOT_SENT_REASON, LOOKUP_OUTCOMES, LOOKUP_UNAVAILABLE_CODES, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupDestinationSchema, lookupDestinationsResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema } from './lookup-destinations.js';
 export type { LookupDestination, LookupDestinationsResponse, LookupOutcome, LookupPrepareRequest, LookupPrepareResponse, LookupSendRequest, LookupSendResponse, LookupUnavailableCode } from './lookup-destinations.js';
 export { watchlistSummarySchema, watchlistsResponseSchema } from './watchlists.js';
 export type { WatchlistInfo, WatchlistMatch, WatchlistScreenOutcome, WatchlistScreenRefusal, WatchlistScreenRequest, WatchlistScreenResult, WatchlistsCapability, WatchlistSummary, WatchlistsResponse } from './watchlists.js';

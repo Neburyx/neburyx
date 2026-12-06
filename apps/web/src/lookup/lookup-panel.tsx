@@ -1,7 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
-import type { LookupSendResponse } from '@neburyx/contracts';
+import { LOOKUP_MAX_STRING_CHARACTERS, type LookupSendResponse } from '@neburyx/contracts';
 import { UiIcon } from '../shell/ui-icon.js';
-import { CUT_AT_CHARACTERS, cutAt, itemHeading, itemsLabel, OUTCOME_NOTICES, PANEL_COPY, type NoticeText } from './copy.js';
+import { cutAt, itemHeading, itemsLabel, OUTCOME_NOTICES, PANEL_COPY, type NoticeText } from './copy.js';
 import type { PanelState } from './lookup-flow.js';
 
 type Item = NonNullable<LookupSendResponse['items']>[number];
@@ -42,7 +42,7 @@ function ItemBlock({ item }: { readonly item: Item }) {
       </dl>
       {item.truncated.length === 0 ? null : (
         <p className="lookup-cut">
-          <span className="lookup-chip">{PANEL_COPY.truncated}</span> {cutAt(CUT_AT_CHARACTERS)}
+          <span className="lookup-chip">{PANEL_COPY.truncated}</span> {cutAt(LOOKUP_MAX_STRING_CHARACTERS)}
         </p>
       )}
     </section>
@@ -116,7 +116,7 @@ export function LookupPanel({ state, onClose }: Props) {
             <dt>{PANEL_COPY.from}</dt>
             <dd>
               <code className="lookup-chip lookup-host">{state.destination.host}</code>{' '}
-              {outcome.kind === 'unconfirmed' ? `${moment} · ${PANEL_COPY.unconfirmed.toLowerCase()}` : answer === undefined ? moment : `${moment} · ${sizeText(answer.sizeBytes)}`}
+              {outcome.kind === 'unconfirmed' ? `${moment} · ${PANEL_COPY.unconfirmed.toLowerCase()}` : answer === undefined || (answer.outcome !== 'found' && answer.outcome !== 'not-found') ? moment : `${moment} · ${sizeText(answer.sizeBytes)}`}
             </dd>
           </div>
           <div>

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { LookupResult } from '@neburyx-kit/contracts';
-import { lookupSendResponseSchema, type GraphEdge, type GraphNode, type LookupSendResponse } from '@neburyx/contracts';
+import { LOOKUP_MAX_STRING_CHARACTERS, lookupSendResponseSchema, type GraphEdge, type GraphNode, type LookupSendResponse } from '@neburyx/contracts';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { shownItems } from './result-text.js';
 
@@ -96,5 +96,13 @@ describe('the result is not evidence and not model context', () => {
     const app = readFileSync(join(here, '../app.ts'), 'utf8');
     const lookupRoutes = [...app.matchAll(/app\.(get|post|put|delete)\(\s*'(\/v1\/lookup\/[^']*)'/g)].map((match) => `${match[1]?.toUpperCase()} ${match[2]}`);
     expect(lookupRoutes.sort()).toEqual(['GET /v1/lookup/destinations', 'POST /v1/lookup/deny', 'POST /v1/lookup/prepare', 'POST /v1/lookup/send']);
+  });
+});
+
+describe('the cut of a string', () => {
+  it('is the limit the contract exports, which the web client names in its cut marker', () => {
+    expect(LOOKUP_MAX_STRING_CHARACTERS).toBe(2000);
+    const [item] = shownItems(found({ long: 'x'.repeat(LOOKUP_MAX_STRING_CHARACTERS + 1) }));
+    expect(item?.lines[0]?.text).toBe(`long: ${'x'.repeat(LOOKUP_MAX_STRING_CHARACTERS)}`);
   });
 });

@@ -8,7 +8,7 @@ import { bindLookupPanel } from './lookup-binder.js';
 import type { PanelOutcome, PanelState } from './lookup-flow.js';
 import { LookupPanel } from './lookup-panel.js';
 import { createLookupStore } from './lookup-store.js';
-import type { LookupSendResponse } from '@neburyx/contracts';
+import { LOOKUP_MAX_STRING_CHARACTERS, type LookupSendResponse } from '@neburyx/contracts';
 
 const answer = (over: Partial<LookupSendResponse> = {}): LookupSendResponse => ({ ...found(), ...over }) as LookupSendResponse;
 const state = (outcome: PanelOutcome): PanelState => ({
@@ -60,7 +60,7 @@ describe('a found answer', () => {
     expect(within(screen.getByRole('region', { name: 'Item 1 of 3' })).getByText('Lee Holdings Ltd')).toBeTruthy();
     const third = screen.getByRole('region', { name: 'Item 3 of 3' });
     expect(third.textContent).toContain('Truncated');
-    expect(third.textContent).toContain('cut at 2,000 characters');
+    expect(third.textContent).toContain(`cut at ${LOOKUP_MAX_STRING_CHARACTERS.toLocaleString('en-US')} characters`);
     expect(screen.getByRole('region', { name: 'Item 1 of 3' }).textContent).not.toContain('Truncated');
   });
 
@@ -111,12 +111,13 @@ describe('an answer that holds no text', () => {
     show(none({ outcome: 'unavailable', code: code ?? 'connect-failed', sizeBytes: 0 }));
     expect(text()).toContain('Could not get an answer');
     expect(text()).toContain('The destination was unavailable. Nothing was returned.');
-    expect(text()).not.toMatch(/connect-failed|invalid-answer/);
+    expect(text()).not.toMatch(/connect-failed|invalid-answer| KB/);
   });
 
   it.each([10, 25])('O3: timed out names the configured %i seconds', (seconds) => {
     show(none({ outcome: 'timed-out', timeoutSeconds: seconds, sizeBytes: 0 }));
     expect(text()).toContain(`The destination did not answer within ${seconds} seconds. Nothing was returned.`);
+    expect(text()).not.toMatch(/ KB/);
   });
 
   it('O4: cancelled after the send says the request had gone', () => {
@@ -128,6 +129,7 @@ describe('an answer that holds no text', () => {
   it.each([16, 40])('O5: too large names the configured %i KiB', (kib) => {
     show(none({ outcome: 'too-large', maxResultKiB: kib, sizeBytes: 0 }));
     expect(text()).toContain(`The answer was larger than the ${kib} KiB allowed, so it was not read. Nothing was returned.`);
+    expect(text()).not.toMatch(/ KB/);
   });
 
   it('O6: unconfirmed shows the chip, the time as unconfirmed and no result, and offers nothing but Close', () => {
