@@ -5,7 +5,7 @@ import { SEARCH_GROUP_CAP, SEARCH_GROUP_FAILURE_CODES, SEARCH_MATCH_MODES, SEARC
 import { AppError, RequestCancelled } from '../errors.js';
 import { exhaustive } from '../gate/exhaustive.js';
 import { propertyIndexOf } from '../gate/index-guard.js';
-import { exactMatchesOf, matchedPropertiesOf } from './matched-properties.js';
+import { exactMatchesOf, matchedPropertiesOf, prefixMatchesOf } from './matched-properties.js';
 import { searchableOf } from './searchable.js';
 import { DROP_REASONS, warningsOf, type Dropped } from '../gate/normalize/drops.js';
 import { isNormalizedEvidence, type Normalized, type RelationshipEvidence } from '../gate/normalize/index.js';
@@ -261,12 +261,12 @@ const unreferencedField = (hits: readonly UnreferencedHit[]): { readonly unrefer
  * The `startsWith` group: the prefix hits in order, without those the exact group already holds; empty with an unknown count when its read failed, and empty and exact when nothing was read. Its read is
  * capped and has no next page: a cut read is a lower bound of the hits held.
  */
-function startsWithOf(source: SourceModel, item: Normalized | undefined, page: GatePage | undefined, exact: readonly GraphNode[], failed: boolean): StartsWithGroup {
+function startsWithOf(source: SourceModel, item: Normalized | undefined, page: GatePage | undefined, exact: readonly GraphNode[], failed: boolean, targets: readonly SearchTarget[], text: string): StartsWithGroup {
   const held = new Set(exact.map(entityKey));
   const nodes = item === undefined ? [] : inOrder(source, item.nodes).filter((node) => !held.has(entityKey(node)));
   const unreferenced = item?.unreferenced ?? [];
   const dropped: Dropped = item === undefined ? { 'not-mapped': 0, 'ambiguous-type': 0, 'no-stable-id': 0 } : droppedOf([item]);
-  return { nodes, ...unreferencedField(unreferenced), count: countOf(nodes.length + unreferenced.length, page, STARTS_WITH_SCOPE, failed), dropped, warnings: item === undefined ? [] : item.warnings };
+  return { nodes, matches: prefixMatchesOf(nodes, targets, text), ...unreferencedField(unreferenced), count: countOf(nodes.length + unreferenced.length, page, STARTS_WITH_SCOPE, failed), dropped, warnings: item === undefined ? [] : item.warnings };
 }
 
 export function createSearchService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly indexes?: IndexReader; readonly references?: ReferenceKeys; readonly clock?: () => number }): SearchService {
@@ -446,7 +446,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
         // only the exact and related groups list their unreferenced hits; an end of an evidence relationship with no stable ID is left out with its relationship
         warnings: warningsOf(dropped, [...exactUnreferenced, ...relatedUnreferenced]),
         elapsedMs: Math.max(0, Math.round(clock() - startedAt)),
-        ...(withStartsWith ? { startsWith: startsWithOf(source, startsWithItem, startsWithPage, exact, failed.has('startsWith')) } : {}),
+        ...(withStartsWith ? { startsWith: startsWithOf(source, startsWithItem, startsWithPage, exact, failed.has('startsWith'), exactTargets, request.text) } : {}),
         ...(facets === undefined ? {} : { facets: atLeastHeld(facets, { exact, related, unreferenced: { exact: exactUnreferenced, related: relatedUnreferenced }, evidence: relationshipsOf(evidence) }), filters: { entityTypes: types, matchModes: [...modes] } }),
       };
     },

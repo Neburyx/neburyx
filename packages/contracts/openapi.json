@@ -40007,6 +40007,54 @@
                   "$ref": "#/components/schemas/GraphNode"
                 }
               },
+              "matches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "object",
+                      "properties": {
+                        "sourceId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "entityType": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "stableId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "sourceId",
+                        "entityType",
+                        "stableId"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "matchedProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "mode": {
+                      "type": "string",
+                      "const": "prefix"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "matchedProperties",
+                    "mode"
+                  ],
+                  "additionalProperties": false
+                }
+              },
               "unreferenced": {
                 "minItems": 1,
                 "type": "array",

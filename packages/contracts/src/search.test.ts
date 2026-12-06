@@ -258,6 +258,12 @@ describe('the startsWith group of the search result', () => {
     expect(searchResultSchema.safeParse({ ...typeahead, startsWith: group }).success).toBe(true);
   });
 
+  it('may name, for each node, the matched properties and the mode prefix, and an answer without them still parses; any other mode is refused', () => {
+    const match = { ref: node.ref, matchedProperties: ['note'], mode: 'prefix' };
+    expect(searchResultSchema.safeParse({ ...typeahead, startsWith: { ...group, matches: [match] } }).success).toBe(true);
+    expect(searchResultSchema.safeParse({ ...typeahead, startsWith: { ...group, matches: [{ ...match, mode: 'exact' }] } }).success).toBe(false);
+  });
+
   it.each([
     ['an estimated count', { ...group, count: { value: 3, quality: 'estimated', scope: 'search:startsWith' } }],
     ['an unknown count', { ...group, count: { quality: 'unknown', scope: 'search:startsWith' } }],

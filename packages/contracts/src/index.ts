@@ -134,6 +134,7 @@ export {
   aggregateMemberSchema,
   evidenceHitSchema,
   exactMatchSchema,
+  prefixMatchSchema,
   evidenceRecordSchema,
   storedEvidenceHitSchema,
   relationshipsOf,
@@ -169,7 +170,7 @@ export type { CoverageEntity, CoverageRequest, CoverageResponse } from './covera
 export { EXPAND_DIRECTIONS, EXPAND_SORTS, FILTER_KINDS, MAX_FILTER_TEXT, MAX_FILTERS, MAX_FILTER_VALUES, expandFilterSchema, expandPageSchema, expandPageWindowSchema, expandRankSchema, expandRequestSchema, expandResponseSchema, filterShapeProblem, filterValueSchema, unreferencedLinkSchema } from './expand.js';
 export type { ExpandFilter, ExpandPage, ExpandPageWindow, ExpandRank, ExpandRequest, ExpandResponse, FilterKind, FilterValue, UnreferencedLink } from './expand.js';
 export type { DegreeByType, DegreePreview, DegreePreviewRequest, DegreeWarning } from './degree-preview.js';
-export type { AggregateEvidenceHit, AggregateMember, DisabledRelationship, DisabledType, EvidenceGroup, ExactMatch, EvidenceHit, EvidenceRecord, Facets, GroupFailure, RelatedGroup, RelatedHit, RelationshipContext, SearchFailureGroup, SearchFilters, SearchGroup, SearchMatchMode, SearchMoreRequest, SearchMoreResult, SearchPagedGroup, SearchRequest, SearchResult, StartsWithGroup, StoredEvidenceHit, UnreferencedHit } from './search.js';
+export type { AggregateEvidenceHit, AggregateMember, DisabledRelationship, DisabledType, EvidenceGroup, ExactMatch, EvidenceHit, EvidenceRecord, Facets, PrefixMatch, GroupFailure, RelatedGroup, RelatedHit, RelationshipContext, SearchFailureGroup, SearchFilters, SearchGroup, SearchMatchMode, SearchMoreRequest, SearchMoreResult, SearchPagedGroup, SearchRequest, SearchResult, StartsWithGroup, StoredEvidenceHit, UnreferencedHit } from './search.js';
 export { EXPORT_FORMATS, EXPORT_HIDDEN_NOTE, EXPORT_SCOPE, EXPORT_STATUSES, IDEMPOTENCY_KEY_PATTERN, exportFileSchema, exportHeaderSchema, exportMaskingSchema, exportRequestSchema, exportSchema, createExportResponseSchema, pngExportSchema, maskedFieldCountOf, exportedTimeLine } from './exports.js';
 export type { CreateExportResponse, ExportFile, ExportFormat, ExportHeader, ExportRecord, ExportRequest, PngExport, TableExportRequest, ViewExportRequest } from './exports.js';
 export { csvCell, csvRow, cutCellText, guardedText } from './csv-cell.js';

@@ -92,6 +92,14 @@ describe('the startsWith group', () => {
     await app.close();
   });
 
+  it('names, for each entity of the group in the same order, the property that starts with the text and the mode prefix', async () => {
+    const { app } = await started(widgetsWith('W-', 3));
+    const result = resultOf(await postSearch(app, typeahead('W-')));
+    expect(result.startsWith?.matches?.map((match) => match.ref.stableId)).toEqual(stableIds(result.startsWith?.nodes ?? []));
+    expect(result.startsWith?.matches?.map((match) => [match.matchedProperties, match.mode])).toEqual([[['widgetId'], 'prefix'], [['widgetId'], 'prefix'], [['widgetId'], 'prefix']]);
+    await app.close();
+  });
+
   it('never repeats an entity the exact group holds, also when it matches the prefix through another property, and counts what is left', async () => {
     const nodes = [stored('Widget', { widgetId: 'AB', ownerName: 'ABEL' }, 1), stored('Widget', { widgetId: 'ABX' }, 2)];
     const { app } = await started(nodes);

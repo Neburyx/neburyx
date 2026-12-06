@@ -235,9 +235,14 @@ export const evidenceGroupSchema = z.strictObject({
   nextCursor: nextCursorSchema.optional(),
 });
 
+/** The `search` properties of one entity of the starts-with group whose value starts with the typed text, with the mode of the match, as the server worked it out from the redacted node and the targets of the prefix read. Empty when none can be named (a cut value whose kept start is shorter than the text, for one). It holds the entity's reference and property names only, never a value. */
+export const prefixMatchSchema = z.strictObject({ ref: elementRefSchema, matchedProperties: z.array(z.string().min(1)), mode: z.literal('prefix') });
+
 /** The entities whose `search` property starts with the typed text and are not in the exact group; a lower bound when more were read than the cap, never counted as exact matches. It has no next page. */
 export const startsWithGroupSchema = z.strictObject({
   nodes: z.array(nodeSchema),
+  /** One entry for each entity of `nodes`, in the same order; absent in an answer of a server that did not name them. */
+  matches: z.array(prefixMatchSchema).optional(),
   unreferenced: unreferencedListSchema,
   /** The hits held, the unreferenced ones too. */
   count: groupCountSchema,
@@ -422,6 +427,7 @@ export type SearchMoreResult = z.infer<typeof searchMoreResultSchema>;
 export type SearchResult = z.infer<typeof searchResultSchema>;
 export type DisabledType = z.infer<typeof disabledTypeSchema>;
 export type ExactMatch = z.infer<typeof exactMatchSchema>;
+export type PrefixMatch = z.infer<typeof prefixMatchSchema>;
 export type RelatedHit = z.infer<typeof relatedHitSchema>;
 export type RelationshipContext = z.infer<typeof relationshipContextSchema>;
 export type UnreferencedHit = z.infer<typeof unreferencedHitSchema>;
