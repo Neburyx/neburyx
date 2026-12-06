@@ -55,6 +55,11 @@ interface RebuiltCitation {
   readonly kind: 'entity' | 'relationship';
   readonly ref: ElementRef | EdgeRef;
   readonly title: string;
+  /** What a viewer is shown where the gate cut the title, or an end of it: `title` with an ellipsis after each cut start; with the limit the gate cut to. Both are absent when nothing was cut. */
+  readonly shownTitle?: string;
+  readonly titleCut?: { readonly limit: number };
+  /** For a relationship with a cut end: its two ends as raw text, with which of them the gate cut. Never part of a response. */
+  readonly ends?: { readonly from: { readonly text: string; readonly cut: boolean }; readonly to: { readonly text: string; readonly cut: boolean } };
   readonly type: string;
 }
 
@@ -75,9 +80,16 @@ export interface RebuiltEntry {
 
 const titleOf = (node: GraphNode): string => (node.display.title === '' ? node.ref.stableId : node.display.title);
 
+const shownTitleOf = (node: GraphNode): string => (node.display.truncated === undefined ? titleOf(node) : `${titleOf(node)}…`);
+
 const endTitle = (nodes: ReadonlyMap<string, GraphNode>, ref: ElementRef): string => {
   const found = nodes.get(canonicalText(ref));
   return found === undefined ? ref.stableId : titleOf(found);
+};
+
+const shownEndTitle = (nodes: ReadonlyMap<string, GraphNode>, ref: ElementRef): string => {
+  const found = nodes.get(canonicalText(ref));
+  return found === undefined ? ref.stableId : shownTitleOf(found);
 };
 
 /**
@@ -139,11 +151,14 @@ export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): Rebui
       if (cite.kind === 'entity') {
         const found = node(cite.ref);
         if (found === undefined) whole = false;
-        else citations.push({ kind: 'entity', ref: found.ref, title: titleOf(found), type: found.display.type });
+        else citations.push({ kind: 'entity', ref: found.ref, title: titleOf(found), ...(found.display.truncated === undefined ? {} : { shownTitle: shownTitleOf(found), titleCut: found.display.truncated }), type: found.display.type });
       } else {
         const found = edge(cite.ref);
         if (found === undefined) whole = false;
-        else citations.push({ kind: 'relationship', ref: found.ref, title: `${endTitle(nodes, found.from)} → ${endTitle(nodes, found.to)}`, type: found.type });
+        else {
+          const cut = node(found.from)?.display.truncated ?? node(found.to)?.display.truncated;
+          citations.push({ kind: 'relationship', ref: found.ref, title: `${endTitle(nodes, found.from)} → ${endTitle(nodes, found.to)}`, ...(cut === undefined ? {} : { shownTitle: `${shownEndTitle(nodes, found.from)} → ${shownEndTitle(nodes, found.to)}`, titleCut: cut, ends: { from: { text: endTitle(nodes, found.from), cut: node(found.from)?.display.truncated !== undefined }, to: { text: endTitle(nodes, found.to), cut: node(found.to)?.display.truncated !== undefined } } }), type: found.type });
+        }
       }
     }
     if (whole) sentences.push({ text: rebuilt, citations });

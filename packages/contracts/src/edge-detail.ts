@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { jsonOfSegment, segmentOfJson } from './ref-segment.js';
-import { aggregateSchema, countSchema, elementRefSchema, propertySchema, storedEdgeRefSchema, type ElementRef, type StoredEdgeRef } from './graph.js';
+import { aggregateSchema, countSchema, elementRefSchema, propertySchema, storedEdgeRefSchema, truncationSchema, type ElementRef, type StoredEdgeRef } from './graph.js';
 
 /** The longest `{ref}` segment of `GET /v1/edges/{ref}`: a stored reference is about 300 characters as JSON and a third more as base64url. */
 export const MAX_EDGE_REF_SEGMENT = 2048;
@@ -11,7 +11,7 @@ export const EVIDENCE_NOT_AVAILABLE = 'EVIDENCE_NOT_AVAILABLE';
 const text = z.string().min(1);
 
 /** One end of an edge: its entity reference, the title the redact stage left it and the display name of its entity type. */
-export const edgeEndSchema = z.strictObject({ ref: elementRefSchema, title: z.string(), type: text });
+export const edgeEndSchema = z.strictObject({ ref: elementRefSchema, title: z.string(), type: text, truncated: truncationSchema.optional() });
 
 /** A supporting source record: its ID as text (a link only when the mapping says so; no URL is ever sent), or the property whose value could not be shown. */
 export const edgeEvidenceRecordSchema = z.union([z.strictObject({ sourceRecordId: text, linkable: z.boolean() }), z.strictObject({ property: text, unreadable: z.literal(true) })]);

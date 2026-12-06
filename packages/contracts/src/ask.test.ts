@@ -99,6 +99,14 @@ describe('the summary of a run answer', () => {
   const citation = (key: string, over: object = {}) => ({ key, element: ref, type: 'node_a', title: 'A', ...over });
   const summary = { sentences: [{ text: 'One match.', cites: ['n1'] }], citations: [citation('n1')] };
 
+  it('takes a citation without titleCut as before, takes one with it, and refuses a titleCut that is not a positive whole limit or holds another key', () => {
+    expect(askSummarySchema.safeParse(summary).success).toBe(true);
+    expect(askSummarySchema.safeParse({ ...summary, citations: [citation('n1', { titleCut: { limitBytes: 1024 } })] }).success).toBe(true);
+    for (const bad of [{}, { limitBytes: 0 }, { limitBytes: -5 }, { limitBytes: 1.5 }, { limitBytes: 1024, extra: true }]) {
+      expect(askSummarySchema.safeParse({ ...summary, citations: [citation('n1', { titleCut: bad })] }).success).toBe(false);
+    }
+  });
+
   it('refuses a sentence with no key, a key no citation holds, a citation no sentence cites and two citations with one key', () => {
     expect(askSummarySchema.safeParse({ ...summary, sentences: [{ text: 'x', cites: [] }] }).success).toBe(false);
     expect(askSummarySchema.safeParse({ ...summary, sentences: [{ text: 'x', cites: ['n9'] }] }).success).toBe(false);

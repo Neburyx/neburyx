@@ -1,6 +1,8 @@
 import { canonicalText } from '../questions/canonical.js';
 import { decimalKey, temporalKey, type HostCount, type HostRead, type HostTypology, type RankedProperty } from '@neburyx-kit/grounded-answers';
 import { RELATIONSHIP_COUNT_LABEL, SENSITIVE_TITLE_KEY } from '@neburyx/contracts';
+import type { ShownEnds } from '../summary/core.js';
+import { edgeEnds, edgeTitle, endsTitleCut, refId, shownEdgeTitle } from '../summary/title.js';
 import type { Count, ElementRef, GraphEdge, GraphNode, GraphProperty, SummaryReading } from '@neburyx/contracts';
 
 /**
@@ -14,12 +16,23 @@ export function estimateTokens(...parts: readonly string[]): number {
   return Math.ceil(bytes / BYTES_PER_TOKEN_ESTIMATE);
 }
 
-type ElementKey = { readonly kind: 'entity'; readonly ref: ElementRef; readonly title?: string } | { readonly kind: 'relationship'; readonly ref: GraphEdge['ref']; readonly title?: string };
+interface KeyTitle {
+  readonly title?: string;
+}
+type ElementKey = ({ readonly kind: 'entity'; readonly ref: ElementRef } & KeyTitle) | ({ readonly kind: 'relationship'; readonly ref: GraphEdge['ref'] } & KeyTitle);
 
 /** The remainder a source read states, as the library takes it: the coverage of the read's record and the phrase its line writes for a figure that is not exact. The references the read listed are those of its elements. */
 export interface TypedRemainder {
   readonly coverage: Extract<HostRead['record'], { readonly kind: 'read' }>['coverage'];
   readonly phrases?: NonNullable<HostRead['phrases']>;
+}
+
+/** What the gate cut in the title of one element, recorded from the structured read where the element was listed: the raw title the model reads, the form a citation shows (an ellipsis after each cut start), the limit the gate cut to and, for a relationship, its two ends with which of them were cut. A citation takes its flag and its ends from this and from nothing else. */
+export interface CutFacts {
+  readonly title: string;
+  readonly shownTitle: string;
+  readonly titleCut: { readonly limit: number };
+  readonly shownEnds?: ShownEnds;
 }
 
 export interface AssembledText {
@@ -47,6 +60,8 @@ export interface AssembledText {
   readonly rankedValues?: ReadonlyMap<string, readonly RankedProperty[]>;
   /** The key and the text of every value sent for each element, cited or not, as structured pairs (the title under `SENSITIVE_TITLE_KEY`): what a classifier of a stored answer reads, so that it parses no line. */
   readonly sentValues?: ReadonlyMap<string, readonly SentValue[]>;
+  /** The cut facts of the elements whose title the gate cut, by key; none for an element that was whole. */
+  readonly cutFacts?: ReadonlyMap<string, CutFacts>;
   /** The keys of the elements whose first sent value is their display title, held under `SENSITIVE_TITLE_KEY`: a property of that name is a property and is no title. */
   readonly titledKeys?: ReadonlySet<string>;
 }
@@ -70,12 +85,17 @@ export const leftOutMark = (limit: number): string => `(left out: longer than ${
 export const SAYS_CUT = /\b(?:cut|truncated)\b/iu;
 
 /** The cut texts each element sent, by key: the texts a sentence that cites the element must not state as whole. */
-export function cutsOf(sentValues: ReadonlyMap<string, readonly SentValue[]> | undefined): ReadonlyMap<string, readonly string[]> | undefined {
+export function cutsOf(sentValues: ReadonlyMap<string, readonly SentValue[]> | undefined, cutFacts?: ReadonlyMap<string, CutFacts>): ReadonlyMap<string, readonly string[]> | undefined {
   if (sentValues === undefined) return undefined;
   const cuts = new Map<string, readonly string[]>();
   for (const [key, values] of sentValues) {
     const texts = values.flatMap((value) => (value.truncated === undefined || value.masked || value.text === '' ? [] : [value.text]));
     if (texts.length > 0) cuts.set(key, texts);
+  }
+  // the raw start of each cut end of a relationship, from the facts recorded with the read: never from a projected property
+  for (const [key, facts] of cutFacts ?? []) {
+    const ends = facts.shownEnds === undefined ? [] : [facts.shownEnds.from, facts.shownEnds.to].flatMap((end) => (end.cut && end.text !== '' ? [end.text] : []));
+    if (ends.length > 0) cuts.set(key, [...(cuts.get(key) ?? []), ...ends]);
   }
   return cuts.size === 0 ? undefined : cuts;
 }
@@ -182,9 +202,11 @@ export function assembleText(reading: SummaryReading): AssembledText {
   const relationshipEnds = new Map<string, readonly (readonly [string, string])[]>();
   const sentValues = new Map<string, readonly SentValue[]>();
   const titledKeys = new Set<string>();
+  const cutFacts = new Map<string, CutFacts>();
   const counts: HostCount[] = [];
   const nodes = [...reading.nodes].sort((a, b) => canonicalText(a.ref).localeCompare(canonicalText(b.ref)));
   const edges = [...reading.edges].sort((a, b) => canonicalText(a.ref).localeCompare(canonicalText(b.ref)));
+  const byRef = new Map(nodes.map((node) => [refId(node.ref), node]));
   const nodeKeys = new Map<string, string>();
   const out: string[] = ['Entities:'];
   nodes.forEach((node: GraphNode, index) => {
@@ -197,6 +219,7 @@ export function assembleText(reading: SummaryReading): AssembledText {
     rankedValues.set(key, rankedOf(node.properties));
     sentValues.set(key, sentValuesOf(node.properties, node.display.title, node.display.truncated));
     titledKeys.add(key);
+    if (node.display.truncated !== undefined) cutFacts.set(key, { title: node.display.title, shownTitle: `${node.display.title}…`, titleCut: node.display.truncated });
     const line = `${key} | ${JSON.stringify(node.display.type)} | title: ${titleText(node.display.title, node.display.truncated)} | id: ${JSON.stringify(node.ref.stableId)}${properties.text === '' ? '' : ` | ${properties.text}`}`;
     lines.set(key, line);
     out.push(line);
@@ -213,6 +236,9 @@ export function assembleText(reading: SummaryReading): AssembledText {
     propertyKeys.set(key, valueKeysOf(edge.properties));
     rankedValues.set(key, rankedOf(edge.properties));
     sentValues.set(key, sentValuesOf(edge.properties));
+    // a relationship whose end the gate cut: its cut ends are recorded from this reading, so a citation of the edge alone keeps them
+    const titleCut = endsTitleCut(edge.from, edge.to, byRef);
+    if (titleCut !== undefined) cutFacts.set(key, { title: edgeTitle(edge, byRef), shownTitle: shownEdgeTitle(edge, byRef), titleCut, shownEnds: edgeEnds(edge, byRef) });
     if (detail.count !== undefined) counts.push({ key, ...detail.count });
     const line = [key, JSON.stringify(edge.type), `${endOf(edge.from)} -> ${endOf(edge.to)}`, ...detail.parts].join(' | ');
     lines.set(key, line);
@@ -220,5 +246,5 @@ export function assembleText(reading: SummaryReading): AssembledText {
   });
   if (edges.length === 0) out.push('(none)');
   if (reading.unresolved > 0) out.push(`${reading.unresolved} references could not be read.`);
-  return { text: out.join('\n'), keys, lines, counts, carriesPropertyValues, propertyKeys, relationshipEnds, rankedValues, sentValues, titledKeys };
+  return { text: out.join('\n'), keys, lines, counts, carriesPropertyValues, propertyKeys, relationshipEnds, rankedValues, sentValues, titledKeys, ...(cutFacts.size === 0 ? {} : { cutFacts }) };
 }

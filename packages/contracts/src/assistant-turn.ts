@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SUMMARY_DEFAULTS } from './ai.js';
 import { askAnswerSchema, askContinueRequestSchema } from './ask-question.js';
-import { edgeRefSchema, elementRefSchema } from './graph.js';
+import { edgeRefSchema, elementRefSchema, titleCutSchema } from './graph.js';
 import { summarySentenceSchema } from './summary.js';
 import { planScreeningsSchema, screeningNotesSchema } from './screenings.js';
 
@@ -408,7 +408,7 @@ export const assistantTurnAnswerSchema = z.union([
     route: z.enum(['ask', 'view']),
     blocks: assistantBlocksSchema,
     /** `title` is the element's title as the result gave it (masked as it was asked), so an element that is not drawn is still named. */
-    citations: z.array(z.union([z.strictObject({ key: text, kind: z.enum(['entity', 'relationship']), ref: z.union([elementRefSchema, edgeRefSchema]), title: text.max(ASSISTANT_CITATION_TITLE_MAX).optional() }), assistantDescriptionCitationSchema, assistantReadCitationSchema])).min(0),
+    citations: z.array(z.union([z.strictObject({ key: text, kind: z.enum(['entity', 'relationship']), ref: z.union([elementRefSchema, edgeRefSchema]), title: text.max(ASSISTANT_CITATION_TITLE_MAX).optional(), titleCut: titleCutSchema.optional() }), assistantDescriptionCitationSchema, assistantReadCitationSchema])).min(0),
     coverage: z.strictObject({ retrieval: text, summary: text }),
     /** As for the view route's answer. */
     noDescription: text.optional(),
@@ -449,7 +449,7 @@ export const assistantTurnAnswerSchema = z.union([
     status: z.literal('answered'),
     route: z.literal('view'),
     blocks: assistantBlocksSchema,
-    citations: z.array(z.union([z.strictObject({ key: text, kind: z.enum(['entity', 'relationship']), ref: z.union([elementRefSchema, edgeRefSchema]), title: text.max(ASSISTANT_CITATION_TITLE_MAX).optional() }), assistantDescriptionCitationSchema, assistantReadCitationSchema])).min(1),
+    citations: z.array(z.union([z.strictObject({ key: text, kind: z.enum(['entity', 'relationship']), ref: z.union([elementRefSchema, edgeRefSchema]), title: text.max(ASSISTANT_CITATION_TITLE_MAX).optional(), titleCut: titleCutSchema.optional() }), assistantDescriptionCitationSchema, assistantReadCitationSchema])).min(1),
     coverage: z.strictObject({ retrieval: text, summary: text }),
     noDescription: text.optional(),
     /** The fixed sentence of a pointer the model asked for in its `answer` (see `ASSISTANT_POINTER_SENTENCES`): written by the server, never by the model. */

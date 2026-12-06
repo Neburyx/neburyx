@@ -238,3 +238,12 @@ describe('the aggregate edge detail', () => {
     expect(edgeDetailSchema.safeParse({ ...AGGREGATE, semantics: 'stored' }).success).toBe(false);
   });
 });
+
+describe('an end of an edge whose title the gate cut', () => {
+  it('may carry the gate\'s limit, an old payload without it still parses, and a limit that is not a positive integer or an extra key inside it does not', () => {
+    const detail = (end: object) => ({ ...DETAIL, from: end });
+    expect(edgeDetailSchema.safeParse(detail({ ...END('W-1', 'widget'), truncated: { limit: 18 } })).success).toBe(true);
+    expect(edgeDetailSchema.safeParse(detail(END('W-1', 'widget'))).success).toBe(true);
+    for (const truncated of [{ limit: 0 }, { limit: 1.5 }, {}, { limit: 18, extra: 1 }]) expect(edgeDetailSchema.safeParse(detail({ ...END('W-1', 'widget'), truncated })).success).toBe(false);
+  });
+});

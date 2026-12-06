@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AuditEvent } from './audit.js';
-import { edgeRefSchema, elementRefSchema, nodeSchema } from './graph.js';
+import { edgeRefSchema, elementRefSchema, nodeSchema, titleCutSchema } from './graph.js';
 import { codePoints } from './investigations.js';
 import { referenceTextSchema } from './entities.js';
 import { EXPAND_DIRECTIONS, EXPAND_SORTS } from './expand.js';
@@ -142,7 +142,7 @@ const summaryText = z.string().min(1).refine((value) => codePoints(value) <= ASK
 export const askSummarySentenceSchema = z.strictObject({ text: summaryText, cites: z.array(summaryKey).min(1).max(ASK_SUMMARY_MAX_CITATIONS) });
 
 /** What a key stands for: a node or a relationship the result lists, with its type and title as they arrived (the title of a relationship is its type with the titles of both ends). */
-export const askSummaryCitationSchema = z.strictObject({ key: summaryKey, element: z.union([elementRefSchema, edgeRefSchema]), type: z.string().min(1), title: z.string() });
+export const askSummaryCitationSchema = z.strictObject({ key: summaryKey, element: z.union([elementRefSchema, edgeRefSchema]), type: z.string().min(1), title: z.string(), titleCut: titleCutSchema.optional() });
 
 /**
  * The summary of a run: sentences built from the result alone, each citing elements the result lists, and one sentence that says what was left out. Every sentence has a key, every key has a citation,

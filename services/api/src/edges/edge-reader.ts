@@ -42,7 +42,7 @@ const sameRef = (left: ElementRef, right: ElementRef): boolean => left.sourceId 
 function endOf(nodes: readonly GraphNode[], ref: ElementRef): EdgeEnd {
   const node = nodes.find((candidate) => sameRef(candidate.ref, ref));
   if (node === undefined) throw new AppError('INTERNAL_ERROR', undefined, 'unreadable-edge');
-  return { ref: node.ref, title: node.display.title, type: node.display.type };
+  return { ref: node.ref, title: node.display.title, type: node.display.type, ...(node.display.truncated === undefined ? {} : { truncated: node.display.truncated }) };
 }
 
 /** A read the gate refuses answers the same `NOT_FOUND` as a source the person may not read, so the two are never told apart; the gate has already recorded the denial. */

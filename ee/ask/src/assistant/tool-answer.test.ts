@@ -47,6 +47,24 @@ describe('the title of a citation', () => {
   });
 });
 
+describe('the title of a citation the gate cut', () => {
+  it('is kept whole when it fits, and otherwise shortened to the longest start that fits with one ellipsis, never inside a pair', () => {
+    expect(citationTitleOf('Ana Si…', true)).toBe('Ana Si…');
+    for (const title of ['é'.repeat(1000), `MADE_FROM: ${'A'.repeat(300)}… → ${'B'.repeat(300)}…`, '😀'.repeat(500), `${'a'.repeat(397)}😀😀tail`]) {
+      const cut = citationTitleOf(title, true);
+      expect(cut?.length).toBeLessThanOrEqual(400);
+      expect(cut?.endsWith('…')).toBe(true);
+      expect(/[\uD800-\uDBFF]…$/.test(cut ?? '')).toBe(false);
+    }
+    expect(citationTitleOf('😀'.repeat(500), true)).toBe(`${'😀'.repeat(199)}…`);
+    expect(citationTitleOf('é'.repeat(1000), true)).toBe(`${'é'.repeat(399)}…`);
+  });
+
+  it('is not given an ellipsis by the bound when the gate did not cut it', () => {
+    expect(citationTitleOf('é'.repeat(1000))).toBe('é'.repeat(400));
+  });
+});
+
 describe('the answer after tool steps', () => {
   it('numbers each element the reads listed once, as a type and a title and nothing else, then writes a line for each read', () => {
     const { assembled, readKeys } = assembleResults([{ tool: 'shared', result: okResult() }, { tool: 'byId', result: okResult() }]);

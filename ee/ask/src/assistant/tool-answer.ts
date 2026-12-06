@@ -1,9 +1,10 @@
 import type { Listed } from '../summary/core.js';
 import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence } from '@neburyx/contracts';
 import type { CheckedText, HostCount, HostTypology, RankedProperty } from '@neburyx-kit/grounded-answers';
-import { type AssembledText, countLabelOf, cutMark, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
+import { type AssembledText, type CutFacts, countLabelOf, cutMark, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
 import { retrievalLine, viewCoverageOf } from '../case-summary/coverage.js';
 import type { DraftedOrAlternative } from '../case-summary/draft.js';
+import type { ShownEnds } from '../summary/core.js';
 import { checkedTextOf } from '../case-summary/judge.js';
 import { provenanceOf, type Provenance } from './sensitive-items.js';
 import { listedElements } from '../summary/index.js';
@@ -74,12 +75,43 @@ export function withElementsOfNotes(sentences: readonly SummarySentence[], noteE
   });
 }
 
-/** The title a citation carries: the element's own, cut to what the contract allows (its length in UTF-16 code units, as the schema counts it) without splitting a surrogate pair, and none when it is blank. */
-export function citationTitleOf(title: string | undefined): string | undefined {
+const withoutHalfPair = (text: string): string => (/[\uD800-\uDBFF]$/.test(text) ? text.slice(0, -1) : text);
+
+/**
+ * The title a citation carries: the element's own, cut to what the contract allows (its length in UTF-16 code units, as the schema counts it) without splitting a surrogate pair, and none when it is blank.
+ * A title the gate cut (`gateCut`) is shortened to the longest start that fits with one ellipsis after it, so the shortened title still shows that it is only a start.
+ */
+export function citationTitleOf(title: string | undefined, gateCut = false, ends?: ShownEnds): string | undefined {
   if (title === undefined || title.trim() === '') return undefined;
   if (title.length <= ASSISTANT_CITATION_TITLE_MAX) return title;
-  const cut = title.slice(0, ASSISTANT_CITATION_TITLE_MAX);
-  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+  if (gateCut) return (ends === undefined ? undefined : endsWithin(ends, ASSISTANT_CITATION_TITLE_MAX)) ?? `${withoutHalfPair(title.slice(0, ASSISTANT_CITATION_TITLE_MAX - 1))}…`;
+  return withoutHalfPair(title.slice(0, ASSISTANT_CITATION_TITLE_MAX));
+}
+
+const EDGE_JOIN = ' → ';
+
+/** One end of a relationship title as it is shown (its text, then an ellipsis when the gate cut it) in `room` units: the text is shortened first, so the ellipsis stays and nothing of the source text is taken for it. */
+function endShown(end: ShownEnds['from'], room: number): string {
+  const mark = end.cut ? '…' : '';
+  return end.text.length + mark.length <= room ? `${end.text}${mark}` : `${withoutHalfPair(end.text.slice(0, Math.max(0, room - mark.length)))}${mark}`;
+}
+
+/** A relationship title made from its parts to at most `max` units, with each end given its share and each cut end keeping its ellipsis; undefined when the head leaves no room. */
+function endsWithin(ends: ShownEnds, max: number): string | undefined {
+  // the heading is shortened first when it would take the room the ends need: each end keeps at least 16 units
+  const head = withoutHalfPair(ends.head.slice(0, Math.max(0, max - EDGE_JOIN.length - 32)));
+  const room = max - head.length - EDGE_JOIN.length;
+  if (room < 4) return undefined;
+  const half = Math.floor(room / 2);
+  const size = (end: ShownEnds['from']): number => end.text.length + (end.cut ? 1 : 0);
+  const firstRoom = size(ends.from) <= half ? size(ends.from) : size(ends.to) <= half ? room - size(ends.to) : half;
+  return `${head}${endShown(ends.from, firstRoom)}${EDGE_JOIN}${endShown(ends.to, room - Math.min(size(ends.from), firstRoom))}`;
+}
+
+/** The citation of an element: its title as a citation shows it, and the flag that the gate cut it with the gate's own limit, both from the cut facts recorded with the read the element came from; an element whose facts are none is whole. */
+function elementCitation(key: string, element: ElementKey, facts: CutFacts | undefined): { readonly key: string; readonly kind: 'entity' | 'relationship'; readonly ref: ElementKey['ref']; readonly title?: string; readonly titleCut?: { readonly limitBytes: number } } {
+  const title = facts === undefined ? citationTitleOf(element.title) : citationTitleOf(facts.shownTitle, true, facts.shownEnds);
+  return { key, kind: element.kind, ref: element.ref, ...(title === undefined ? {} : { title }), ...(title === undefined || facts === undefined ? {} : { titleCut: { limitBytes: facts.titleCut.limit } }) };
 }
 
 /** The finding of a read as a citation carries it: cut to what the contract allows, with an ellipsis, without splitting a surrogate pair. */
@@ -147,20 +179,29 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
   const titledKeys = new Set<string>(view?.titledKeys);
   const readElements = new Map<string, string[]>();
   const relationshipEnds = new Map<string, readonly (readonly [string, string])[]>(view?.relationshipEnds);
-  const keyFor = (id: string, element: ElementKey['ref'], type: string, title: string): string => {
+  // what the gate cut in the title of each element, recorded from the structured read where the element is listed. The first reading of an element is the only one: a later read that lists it again adds no fact and changes none, so a key's line, checked evidence and citation are always one reading
+  const cutFacts = new Map<string, CutFacts>(view?.cutFacts);
+  const noteOnly = new Set<string>();
+  const keyFor = (id: string, element: ElementKey['ref'], type: string, title: string, facts?: CutFacts): string => {
     const held = seen.get(id);
     if (held !== undefined) return held;
     number += 1;
     const key = `r${number}`;
     seen.set(id, key);
     keys.set(key, 'entityType' in element ? { kind: 'entity', ref: element, title } : { kind: 'relationship', ref: element, title });
+    noteOnly.add(key);
+    if (facts !== undefined) cutFacts.set(key, facts);
     lines.set(key, 'entityType' in element ? `${key}: ${type}: ${title}` : `${key}: ${title}`);
     if ('entityType' in element) {
-      sentValues.set(key, sentValuesOf([], title));
+      sentValues.set(key, sentValuesOf([], title, facts?.titleCut));
       titledKeys.add(key);
     }
     return key;
   };
+  // the sentences of the person's AI notes: each with a key of its own and the elements it rests on, which keep the keys of the elements of the reads. Reads are recorded in the order they were made, notes included, so the first reading of an element supplies its line, evidence and citation
+  let noteNumber = 0;
+  const noteLines: string[] = [];
+  const noteElements = new Map<string, readonly string[]>();
   reads.forEach((read, readIndex) => {
     marksMasked = read.starter !== undefined;
     const listedOfRead = read.result === undefined ? read.starter?.listed : listedElements(read.result);
@@ -169,7 +210,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     readElements.set(`s${readIndex + 1}`, listedKeys);
     // the line of an element and what the checks hold of its values, written from what the read listed under the title the key already has
     const write = (key: string, listed: Listed, title: string): void => {
-      lines.set(key, 'entityType' in listed.element ? `${key}: ${listed.type}: ${title}${listed.node?.display.truncated === undefined ? '' : ` ${cutMark(listed.node.display.truncated.limit)}`}${propertyPart(listed)}` : `${key}: ${title}${edgePart(listed, key)}`);
+      lines.set(key, 'entityType' in listed.element ? `${key}: ${listed.type}: ${title}${(listed.node?.display.truncated ?? listed.titleCut) === undefined ? '' : ` ${cutMark((listed.node?.display.truncated ?? listed.titleCut)?.limit ?? 0)}`}${propertyPart(listed)}` : `${key}: ${title}${edgePart(listed, key)}`);
       if (listed.edge !== undefined) relationshipEnds.set(key, [[listed.edge.from.entityType, listed.edge.from.stableId], [listed.edge.to.entityType, listed.edge.to.stableId]]);
       const held = listed.node ?? listed.edge;
       if (held !== undefined) {
@@ -179,7 +220,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
         if (listed.node !== undefined) titledKeys.add(key);
         else titledKeys.delete(key);
       } else if ('entityType' in listed.element) {
-        sentValues.set(key, sentValuesOf([], title));
+        sentValues.set(key, sentValuesOf([], title, listed.titleCut));
         titledKeys.add(key);
       }
     };
@@ -206,8 +247,22 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
         const held = seen.get(id);
         if (held !== undefined && held !== '') {
           listedKeys.push(held);
-          // an element the person already holds keeps its key, its line and its title with the cut mark; a starter read, which reads the whole element, adds what it returned that the line did not hold
-          if (read.starter !== undefined && (listed.node !== undefined || listed.edge !== undefined)) extend(held, listed);
+          // an element the person already holds keeps its key, its line and its title with the cut mark; a read that adds fields (a starter read, which reads the whole element) adds what it returned that the line did not hold
+          const holder = listed.node ?? listed.edge;
+          if (holder !== undefined) {
+            if (noteOnly.has(held) && keys.get(held)?.title === listed.title) {
+              // a key a note made holds a title and nothing else: a later read of the same element with the same title adds what it projected (properties, times, member count) to that key; another title adds nothing
+              noteOnly.delete(held);
+              if (read.starter !== undefined) extend(held, listed);
+              else {
+                lines.set(held, `${lines.get(held) ?? ''}${listed.node === undefined ? edgePart(listed, held) : propertyPart(listed)}`);
+                if (listed.edge !== undefined) relationshipEnds.set(held, [[listed.edge.from.entityType, listed.edge.from.stableId], [listed.edge.to.entityType, listed.edge.to.stableId]]);
+                propertyKeys.set(held, valueKeysOf(holder.properties));
+                rankedValues.set(held, rankedOf(holder.properties));
+                sentValues.set(held, [...(sentValues.get(held) ?? []), ...sentValuesOf(holder.properties)]);
+              }
+            } else if (read.starter !== undefined) extend(held, listed);
+          }
         }
         continue;
       }
@@ -216,9 +271,21 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
       const key = `r${number}`;
       seen.set(id, key);
       // the title the result gave, masked as it was asked, goes with the key: an element the person has not drawn is still named
+      if (listed.titleCut !== undefined) cutFacts.set(key, { title: listed.title, shownTitle: listed.shownTitle ?? listed.title, titleCut: listed.titleCut, ...(listed.shownEnds === undefined ? {} : { shownEnds: listed.shownEnds }) });
       keys.set(key, 'entityType' in listed.element ? { kind: 'entity', ref: listed.element, title: listed.title } : { kind: 'relationship', ref: listed.element, title: listed.title });
       write(key, listed, listed.title);
       listedKeys.push(key);
+    }
+    for (const sentence of read.written?.sentences ?? []) {
+      noteNumber += 1;
+      const key = `a${noteNumber}`;
+      const rests = [...new Set(sentence.citations.map((citation) => {
+        const named = (text: string): string => (citation.kind === 'relationship' ? `${citation.type}: ${text}` : text);
+        const facts: CutFacts | undefined = citation.titleCut === undefined ? undefined : { title: named(citation.title), shownTitle: named(citation.shownTitle ?? citation.title), titleCut: citation.titleCut, ...(citation.ends === undefined || citation.kind !== 'relationship' ? {} : { shownEnds: { head: `${citation.type}: `, ...citation.ends } }) };
+        return keyFor(refId(citation.ref as never), citation.ref as ElementKey['ref'], citation.type, named(citation.title), facts);
+      }))];
+      noteElements.set(key, rests);
+      noteLines.push(`${key}: ${sentence.text}${rests.length === 0 ? '' : ` (rests on ${rests.join(', ')})`}`);
     }
   });
   // the lines of the typology: operator text, each with a key of its own that is no element
@@ -232,19 +299,6 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
       typologyKeys.push(key);
       lines.set(key, `${key}: ${line}`);
       typology.push({ key, line: `${key}: ${line}` });
-    }
-  }
-  // the sentences of the person's AI notes: each with a key of its own and the elements it rests on, which keep the keys of the elements of the reads
-  let noteNumber = 0;
-  const noteLines: string[] = [];
-  const noteElements = new Map<string, readonly string[]>();
-  for (const read of reads) {
-    for (const sentence of read.written?.sentences ?? []) {
-      noteNumber += 1;
-      const key = `a${noteNumber}`;
-      const rests = [...new Set(sentence.citations.map((citation) => keyFor(refId(citation.ref as never), citation.ref as ElementKey['ref'], citation.type, citation.kind === 'relationship' ? `${citation.type}: ${citation.title}` : citation.title)))];
-      noteElements.set(key, rests);
-      noteLines.push(`${key}: ${sentence.text}${rests.length === 0 ? '' : ` (rests on ${rests.join(', ')})`}`);
     }
   }
   const statedRemainders = new Map<string, TypedRemainder>();
@@ -263,7 +317,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     if (remainder !== undefined) statedRemainders.set(`s${index + 1}`, remainder);
     if (read.starter !== undefined) counts.push(...starterCounts(read.starter, `s${index + 1}`));
   });
-  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, counts, readLineKeys: reads.map((_, index) => `s${index + 1}`), statedRemainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
+  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, counts, readLineKeys: reads.map((_, index) => `s${index + 1}`), statedRemainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, ...(cutFacts.size === 0 ? {} : { cutFacts }), titledKeys }, readKeys, noteLines, noteElements };
 }
 
 const NOTES_HEADING = "Sentences written by a model: the AI notes the person copied into this investigation's draft, or an AI case summary drafted for this turn (each lists the elements it rests on; cite those elements, or its a key, and never copy a name, a figure or a claim from it that the elements do not state)";
@@ -335,7 +389,7 @@ export function outcomeOfDraft(context: DraftContext): ToolAnswerOutcome {
         const tableCited = [...new Set(shown.flatMap((row) => row.cites))];
         const tableCitations = tableCited.flatMap((key) => {
           const element = assembled.keys.get(key);
-          return element === undefined ? [] : [{ key, kind: element.kind, ref: element.ref, ...(citationTitleOf(element.title) === undefined ? {} : { title: citationTitleOf(element.title) }) }];
+          return element === undefined ? [] : [elementCitation(key, element, assembled.cutFacts?.get(key))];
         });
         const subject = subjectTypeOf(shown, assembled);
         const plural = subjectPluralOf(subject, input.scope.request.typeDescriptions?.(input.scope.sourceId));
@@ -347,7 +401,8 @@ export function outcomeOfDraft(context: DraftContext): ToolAnswerOutcome {
         let anchorTitle: string | undefined;
         if (only?.result?.templateId === 'expand' && listed !== undefined && shown.every((row) => row.cites[0] !== undefined && listed.includes(row.cites[0]))) {
           const anchorId = refId(only.result.result.ref);
-          anchorTitle = citationTitleOf(listedElements(only.result)?.get(anchorId)?.title);
+          const anchor = listedElements(only.result)?.get(anchorId);
+          anchorTitle = citationTitleOf(anchor?.title);
         }
         const title = tableTitle(plural, shown.length, anchorTitle);
         let shownOf: string;
@@ -373,7 +428,7 @@ export function outcomeOfDraft(context: DraftContext): ToolAnswerOutcome {
       const cited = new Set(drafted.sentences.flatMap((sentence) => sentence.cites));
       const citations = [...cited].flatMap((key) => {
         const element = assembled.keys.get(key);
-        return element === undefined ? [] : [{ key, kind: element.kind, ref: element.ref, ...(citationTitleOf(element.title) === undefined ? {} : { title: citationTitleOf(element.title) }) }];
+        return element === undefined ? [] : [elementCitation(key, element, assembled.cutFacts?.get(key))];
       });
       // a cite to a read line (`s1`) is no element: the server writes what that read found, as a marker of its own beside the sentence
       const names = typeNamesOf(input.scope.request, input.scope.sourceId);

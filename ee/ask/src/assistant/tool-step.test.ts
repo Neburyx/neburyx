@@ -4,9 +4,9 @@ import { buildPatternCatalog } from '../patterns/index.js';
 import { loadAskFolder } from '../folder/load.js';
 import { capabilitiesOf } from '../questions/question-routes.js';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
-import { VIEW_KEYS, fileQueryResult, heavyResult, offerOf, okResult, rig, type Rig } from '../testing/assistant-rig.js';
+import { VIEW_KEYS, fileQueryResult, heavyResult, nodeOf, offerOf, okResult, rig, type Rig } from '../testing/assistant-rig.js';
 import { buildToolRegistry } from './tool-registry.js';
-import { runToolStep, type StepScope } from './tool-step.js';
+import { runToolStep, shownCitationsOf, type StepScope } from './tool-step.js';
 
 afterAll(removeAskFolders);
 
@@ -143,5 +143,29 @@ describe('a tool step through the gate', () => {
       expect(await runToolStep(ask('{"tool":"entity","values":{"entityType":"Nope","stableId":"A-1"}}'), scope())).toMatchObject({ status: 'refused', refused: { cause: 'invalid-inputs' } });
     });
 
+  });
+});
+
+describe('the elements a drafted summary cites, as the notes of the turn carry them', () => {
+  const cutOf = (stableId: string, title: string) => ({ ...nodeOf(stableId, title), display: { title, type: nodeOf(stableId).display.type, truncated: { limit: 6 } } });
+  const edgeOf = (from: ReturnType<typeof nodeOf>, to: ReturnType<typeof nodeOf>) => ({ ref: { sourceId: from.ref.sourceId, type: 'SENT', from: from.ref.stableId, to: to.ref.stableId, stableId: 'e-1' }, from: from.ref, to: to.ref, type: 'SENT', direction: 'out' as const, semantics: 'stored' as const, properties: [], evidenceRefs: [], qualityFlags: [] });
+  const readingOf = (nodes: ReturnType<typeof nodeOf>[], edges: ReturnType<typeof edgeOf>[]) => ({ nodes, edges, unresolved: 0, omitted: false, notRetrieved: { quality: 'exact' as const, value: 0, scope: 'coverage' }, uncounted: 0 });
+
+  it('gives the raw cut start as the title and the ellipsis form and the limit apart, and nothing for a whole title', () => {
+    const [a, b] = [cutOf('A-1', 'Ana Si'), nodeOf('A-2')];
+    const shown = shownCitationsOf([{ key: 'n1', kind: 'entity', ref: a.ref }, { key: 'n2', kind: 'entity', ref: b.ref }], readingOf([a, b], []));
+    expect(shown.get('n1')).toMatchObject({ title: 'Ana Si', shownTitle: 'Ana Si…', titleCut: { limit: 6 } });
+    expect(shown.get('n2')).toEqual({ kind: 'entity', ref: b.ref, title: b.display.title, type: b.display.type });
+  });
+
+  it('writes each cut end of a relationship with its ellipsis, and counts an end the reading does not list as no evidence of a cut', () => {
+    const [a, b, c] = [cutOf('A-1', 'Ana Si'), cutOf('A-2', 'Bo Li'), nodeOf('A-3')];
+    const both = shownCitationsOf([{ key: 'n1', kind: 'relationship', ref: edgeOf(a, b).ref }], readingOf([a, b], [edgeOf(a, b)]));
+    expect(both.get('n1')).toMatchObject({ title: 'Ana Si → Bo Li', shownTitle: 'Ana Si… → Bo Li…', titleCut: { limit: 6 } });
+    const missing = shownCitationsOf([{ key: 'n1', kind: 'relationship', ref: edgeOf(a, c).ref }], readingOf([a], [edgeOf(a, c)]));
+    expect(missing.get('n1')).toMatchObject({ shownTitle: `Ana Si… → ${c.ref.stableId}`, titleCut: { limit: 6 } });
+    const none = shownCitationsOf([{ key: 'n1', kind: 'relationship', ref: edgeOf(c, c).ref }], readingOf([c], [edgeOf(c, c)]));
+    expect(none.get('n1')).not.toHaveProperty('titleCut');
+    expect(none.get('n1')).not.toHaveProperty('shownTitle');
   });
 });

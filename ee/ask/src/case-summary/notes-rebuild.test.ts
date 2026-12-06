@@ -72,6 +72,51 @@ describe('rebuilding a stored sentence for a viewer', () => {
   });
 });
 
+describe('a title the gate cut, in a rebuilt entry', () => {
+  const cut = (n: GraphNode, limit = 18): GraphNode => ({ ...n, display: { ...n.display, truncated: { limit } } });
+  /** A sentence that names only a count but cites both ends and the relationship, so a cut end is cited and never named. */
+  const citing = (): StoredEntry => {
+    const base = entry();
+    const sentence = base.sentences[1];
+    if (sentence === undefined) throw new Error('fixture');
+    return { ...base, sentences: [{ ...sentence, cites: [{ key: 'n1', kind: 'entity', ref: W1 }, { key: 'n2', kind: 'entity', ref: W2 }, { key: 'e1', kind: 'relationship', ref: aggregateRef }] }] };
+  };
+  const cited = (nodes: GraphNode[]) => rebuildEntry(citing(), reading(nodes, [edge(count('exact', 2))])).sentences[0]?.citations;
+
+  it('shows the ellipsis after a cut title and carries the limit on the entity citation, with none for a title that was not cut', () => {
+    expect(cited([cut(ANA), BO])?.slice(0, 2)).toEqual([
+      { kind: 'entity', ref: W1, title: 'Ana Silva', shownTitle: 'Ana Silva…', titleCut: { limit: 18 }, type: 'widget' },
+      { kind: 'entity', ref: W2, title: 'Bo Chen', type: 'widget' },
+    ]);
+  });
+
+  it('gives a relationship citation the ellipsis on each cut end and the limit of the gate', () => {
+    expect(cited([cut(ANA), BO])?.[2]).toMatchObject({ kind: 'relationship', title: 'Ana Silva → Bo Chen', shownTitle: 'Ana Silva… → Bo Chen', titleCut: { limit: 18 } });
+    expect(cited([cut(ANA), cut(BO)])?.[2]).toMatchObject({ shownTitle: 'Ana Silva… → Bo Chen…', titleCut: { limit: 18 } });
+  });
+
+  it('gives a relationship citation no limit and no shown title when no end was cut', () => {
+    expect(cited([ANA, BO])?.[2]).toEqual({ kind: 'relationship', ref: aggregateRef, title: 'Ana Silva → Bo Chen', type: 'USES' });
+  });
+
+  it('writes an end the reading lists no node for as its stable ID, with no ellipsis, beside a known cut end', () => {
+    const rebuilt = rebuildEntry(citing(), reading([cut(ANA)], [edge(count('exact', 2))]));
+    expect(rebuilt.sentences[0]).toBeUndefined();
+    const edgeOnly: StoredEntry = { ...citing(), sentences: [{ ...(citing().sentences[0] as StoredEntry['sentences'][number]), cites: [{ key: 'e1', kind: 'relationship', ref: aggregateRef }] }] };
+    expect(rebuildEntry(edgeOnly, reading([cut(ANA)], [edge(count('exact', 2))])).sentences[0]?.citations[0]).toMatchObject({ title: 'Ana Silva → W-2', shownTitle: 'Ana Silva… → W-2', titleCut: { limit: 18 } });
+  });
+
+  it('rebuilds an entry stored before the field existed with no migration: only its stored shape is read', () => {
+    const stored = JSON.parse(JSON.stringify(citing())) as StoredEntry;
+    expect(JSON.stringify(stored)).not.toMatch(/titleCut|shownTitle/);
+    expect(rebuildEntry(stored, reading([cut(ANA), BO], [edge(count('exact', 2))])).sentences[0]?.citations[0]).toMatchObject({ shownTitle: 'Ana Silva…', titleCut: { limit: 18 } });
+  });
+
+  it('still leaves out a sentence that names a cut title as a placeholder', () => {
+    expect(rebuildEntry(entry(), reading([cut(ANA), BO], [edge(count('exact', 2), '2026-03-04T10:00:00Z')])).sentences.map((sentence) => sentence.text)).toEqual(['The relationship shows 2 (exact) items.', 'The link was recorded 2026-03-04T10:00:00Z.']);
+  });
+});
+
 describe('the references of the notes and what is trusted of a stored value', () => {
   it('lists every element an entry cites or names once, by kind, for one batch', () => {
     const refs = refsOf([entry(), entry()]);

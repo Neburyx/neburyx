@@ -315,6 +315,15 @@ describe('the answer of the ask route after tool steps', () => {
   const ref = { sourceId: 'banking', entityType: 'widget', stableId: 'A-1' };
   const answer = { status: 'answered', route: 'ask', blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-1 is listed.', cites: ['n1'] }] }], citations: [{ key: 'n1', kind: 'entity', ref }], coverage: { retrieval: '2 shown', summary: 'The answer cites 1 of the 2 elements the reads returned.' }, model: 'm', calls: 4, steps: 2, reads: [{ tool: 'a', kind: 'intent', read: true, rows: 1, quality: 'exact', partial: false }, { tool: 'b', kind: 'template', read: false }]  };
 
+  it('takes a citation without titleCut as before, takes one with it, and refuses a titleCut that is not a positive whole limit or holds another key', () => {
+    const withCut = (titleCut: unknown) => ({ ...answer, citations: [{ key: 'n1', kind: 'entity', ref, title: 'Ana Si…', titleCut }] });
+    expect(assistantTurnAnswerSchema.safeParse({ ...answer, citations: [{ key: 'n1', kind: 'entity', ref, title: 'Ana Si' }] }).success).toBe(true);
+    expect(assistantTurnAnswerSchema.safeParse(withCut({ limitBytes: 1024 })).success).toBe(true);
+    for (const bad of [{}, { limitBytes: 0 }, { limitBytes: -5 }, { limitBytes: 1.5 }, { limitBytes: '1024' }, { limitBytes: 1024, extra: true }]) {
+      expect(assistantTurnAnswerSchema.safeParse(withCut(bad)).success).toBe(false);
+    }
+  });
+
   it('accepts the sentences with their citations, the coverage, the model, the calls and at least two steps', () => {
     expect(assistantTurnAnswerSchema.safeParse(answer).success).toBe(true);
     expect(assistantTurnAnswerSchema.safeParse({ ...answer, reads: [] }).success).toBe(false);
@@ -630,5 +639,18 @@ describe('the read of a built-in tool', () => {
     expect(assistantReadSchema.safeParse({ ...noRows, quality: 'unknown' }).success).toBe(true);
     expect(assistantReadSchema.safeParse({ ...noRows, quality: 'exact' }).success).toBe(false);
     expect(assistantReadSchema.safeParse({ ...starter, kind: 'builtin' }).success).toBe(false);
+  });
+});
+
+describe('the title cut of a citation in the view answer after tool steps', () => {
+  const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'A-1' };
+  const read = { tool: 'a', kind: 'intent', read: true, rows: 1, quality: 'exact', partial: false };
+  const answer = { status: 'answered', route: 'view', blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-1 is listed.', cites: ['n1'] }] }], coverage: { retrieval: 'x', summary: 'y' }, model: 'm', calls: 4, steps: 2, reads: [read, read] };
+  const accepts = (titleCut: unknown): boolean => assistantTurnAnswerSchema.safeParse({ ...answer, citations: [{ key: 'n1', kind: 'entity', ref, title: 'Ana Si…', titleCut }] }).success;
+
+  it('takes a titleCut with a positive whole limit and refuses any other', () => {
+    expect(assistantTurnAnswerSchema.safeParse({ ...answer, citations: [{ key: 'n1', kind: 'entity', ref, title: 'Ana Si' }] }).success).toBe(true);
+    expect(accepts({ limitBytes: 16384 })).toBe(true);
+    for (const bad of [{}, { limitBytes: 0 }, { limitBytes: -5 }, { limitBytes: 1.5 }, { limitBytes: 1024, extra: true }]) expect(accepts(bad)).toBe(false);
   });
 });

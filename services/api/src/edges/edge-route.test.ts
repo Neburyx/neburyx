@@ -13,6 +13,7 @@ import { baseSource, fileOf } from '../testing/mapping.js';
 import { plainNode, plainRelationship } from '../testing/normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, withSchema, type IndexRow } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
+import { VALUE_BYTES_DEFAULT } from '../mapping/budgets.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
 const webRoot = makeWebRoot();
@@ -76,6 +77,17 @@ describe('GET /v1/edges/{ref}', () => {
     expect(call).toMatchObject({ templateId: 'edge-load', accessMode: 'READ', rowLimit: 2 });
     expect(call?.cypher).toBe('MATCH (a:`Widget`)-[r:`MADE_FROM`]->(b:`Gadget`) USING INDEX SEEK r:`MADE_FROM`(`linkId`) WHERE r.`linkId` IN [$stableId, $stableInteger] RETURN r, a, b ORDER BY elementId(r) LIMIT $limit + 1');
     expect(events.filter((event) => event.action === 'edge.load')).toEqual([expect.objectContaining({ result: 'success', sourceId: 'demo' })]);
+    await app.close();
+  });
+
+  it('labels the title of an end the gate cut with the limit, and an end that was not cut with none', async () => {
+    const long = plainNode(['Widget'], { widgetId: 'W-1', ownerName: 'é'.repeat(VALUE_BYTES_DEFAULT) }, '4:s:1');
+    const cutRow = { r: plainRelationship('MADE_FROM', long, gadget, { linkId: 'L-1', recordId: 'R-1' }, '5:s:1'), a: long, b: gadget };
+    const { app } = await started({ answer: rows(cutRow) });
+    const detail = storedEdgeDetailSchema.parse((await get(app, urlOf(REF))).json());
+    expect(detail.from.truncated).toEqual({ limit: VALUE_BYTES_DEFAULT });
+    expect(detail.from.title.length).toBeLessThanOrEqual(VALUE_BYTES_DEFAULT);
+    expect(detail.to).not.toHaveProperty('truncated');
     await app.close();
   });
 

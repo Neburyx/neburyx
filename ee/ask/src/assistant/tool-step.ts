@@ -1,9 +1,10 @@
-import { ASK_SAVED_PATTERN_INTENT, ExtensionRefusal, SUMMARY_DEFAULTS, readViewKeys, type AskAnswer, type SummaryReading } from '@neburyx/contracts';
+import { ASK_SAVED_PATTERN_INTENT, ExtensionRefusal, SUMMARY_DEFAULTS, readViewKeys, type AskAnswer, type EdgeRef, type ElementRef, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { SummaryHandled } from '../case-summary/summarizer.js';
 import { canonicalText } from '../questions/canonical.js';
-import { endTitle, nodeTitle } from '../summary/title.js';
+import type { ShownEnds } from '../summary/core.js';
+import { endsTitleCut, endTitle, nodeTitle, shownEndTitle, shownNodeTitle } from '../summary/title.js';
 import { execute, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { summarizeRun } from '../questions/run-summary.js';
 import { rebuildNotesFor } from '../case-summary/notes-read-route.js';
@@ -37,9 +38,12 @@ export type StepResult =
   /** The summary was not drafted: it could not start, or the summarizer gave no sentence; the model calls it made are counted all the same. */
   | { readonly status: 'no-summary'; readonly calls: number };
 
+/** The two ends of a cited relationship as raw text, with which of them the gate cut: what a citation is fitted from, end by end. */
+type CitedEnds = Pick<ShownEnds, 'from' | 'to'>;
+
 export interface NoteSentence {
   readonly text: string;
-  readonly citations: readonly { readonly kind: 'entity' | 'relationship'; readonly ref: unknown; readonly title: string; readonly type: string }[];
+  readonly citations: readonly { readonly kind: 'entity' | 'relationship'; readonly ref: unknown; readonly title: string; readonly shownTitle?: string; readonly titleCut?: { readonly limit: number }; readonly ends?: CitedEnds; readonly type: string }[];
 }
 
 async function readView(scope: StepScope): Promise<StepResult> {
@@ -82,6 +86,24 @@ export interface StepOptions {
   readonly deadline?: AbortSignal;
 }
 
+/** The elements a drafted summary cites, by key, as the reading shows them: the title the model read, the title a citation shows (an ellipsis after each cut start) and the limit the gate cut a title to. */
+const endCut = (ref: ElementRef, nodes: ReadonlyMap<string, GraphNode>): ShownEnds['from'] => ({ text: endTitle(ref, nodes), cut: nodes.get(canonicalText(ref))?.display.truncated !== undefined });
+
+export function shownCitationsOf(citations: readonly { readonly key: string; readonly kind: 'entity' | 'relationship'; readonly ref: ElementRef | EdgeRef }[], reading: SummaryReading): ReadonlyMap<string, NoteSentence['citations'][number]> {
+  const nodes = new Map(reading.nodes.map((node) => [canonicalText(node.ref), node]));
+  const edgeOf = new Map(reading.edges.map((edge) => [canonicalText(edge.ref), edge]));
+  return new Map(citations.flatMap((citation): (readonly [string, NoteSentence['citations'][number]])[] => {
+    if (citation.kind === 'entity') {
+      const node = nodes.get(canonicalText(citation.ref));
+      return node === undefined ? [] : [[citation.key, { kind: 'entity', ref: node.ref, title: nodeTitle(node), ...(node.display.truncated === undefined ? {} : { shownTitle: shownNodeTitle(node), titleCut: node.display.truncated }), type: node.display.type }]];
+    }
+    const edge = edgeOf.get(canonicalText(citation.ref));
+    if (edge === undefined) return [];
+    const titleCut = endsTitleCut(edge.from, edge.to, nodes);
+    return [[citation.key, { kind: 'relationship', ref: edge.ref, title: `${endTitle(edge.from, nodes)} → ${endTitle(edge.to, nodes)}`, ...(titleCut === undefined ? {} : { shownTitle: `${shownEndTitle(edge.from, nodes)} → ${shownEndTitle(edge.to, nodes)}`, titleCut, ends: { from: endCut(edge.from, nodes), to: endCut(edge.to, nodes) } }), type: edge.type }]];
+  }));
+}
+
 /**
  * The AI case summary of the elements in view, drafted by the product's summarizer in this turn: over the reading the turn already has, or over one read through the gate here (its rows count). The summarizer makes no more calls than the budget the loop gave it, and every call it makes is
  * counted. What it returns is its checked sentences, each with the elements it rests on as the reading shows them; any other outcome is a summary that was not drafted.
@@ -118,16 +140,7 @@ async function readSummary(scope: StepScope, options: StepOptions): Promise<Step
   // the text of the view was sent only when the summarizer made a call
   if ('calls' in outcome && outcome.calls > 0) notePropertyValuesSent(assembleText(reading).carriesPropertyValues);
   if (outcome.status !== 'ok' && outcome.status !== 'partial') return { status: 'no-summary', calls: 'calls' in outcome ? outcome.calls : 0 };
-  const nodes = new Map(reading.nodes.map((node) => [canonicalText(node.ref), node]));
-  const edgeOf = new Map(reading.edges.map((edge) => [canonicalText(edge.ref), edge]));
-  const shown = new Map<string, NoteSentence['citations'][number]>(outcome.citations.flatMap((citation): (readonly [string, NoteSentence['citations'][number]])[] => {
-    if (citation.kind === 'entity') {
-      const node = nodes.get(canonicalText(citation.ref));
-      return node === undefined ? [] : [[citation.key, { kind: 'entity', ref: node.ref, title: nodeTitle(node), type: node.display.type }]];
-    }
-    const edge = edgeOf.get(canonicalText(citation.ref));
-    return edge === undefined ? [] : [[citation.key, { kind: 'relationship', ref: edge.ref, title: `${endTitle(edge.from, nodes)} → ${endTitle(edge.to, nodes)}`, type: edge.type }]];
-  }));
+  const shown = shownCitationsOf(outcome.citations, reading);
   const sentences = outcome.sentences.flatMap((sentence) => {
     const citations = sentence.cites.map((key) => shown.get(key));
     return citations.length === 0 || citations.some((citation) => citation === undefined) ? [] : [{ text: sentence.text, citations: citations.flatMap((citation) => (citation === undefined ? [] : [citation])) }];

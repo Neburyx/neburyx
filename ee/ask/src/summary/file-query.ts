@@ -2,7 +2,7 @@ import type { AskSummary, FileQueryResult } from '@neburyx/contracts';
 import { SummaryBuilder, citedKeysExist, listOf, type ListedElements } from './core.js';
 import { groupedNumber, remainderSentence } from './counts.js';
 import { SHOWN_NAMES, addNamed, edgeItem, nodeItem, nodeMap } from './shared.js';
-import { nodeTitle } from './title.js';
+import { shownNodeTitle } from './title.js';
 import type { SummaryOutcome } from './index.js';
 
 /** The elements a file-query result lists, which a citation may name: its nodes and its relationships. */
@@ -22,7 +22,7 @@ export function summarizeFileQuery(result: FileQueryResult): AskSummary | undefi
   addNamed(
     builder,
     (list, _count, whole) => (whole ? `The query returned ${list}.` : `The rows include ${list}.`),
-    shown.map((node) => ({ title: nodeTitle(node), ref: node.ref })),
+    shown.map((node) => ({ title: shownNodeTitle(node), ref: node.ref })),
     result.count.quality === 'exact' && result.count.value === result.nodes.length && result.nodes.length <= SHOWN_NAMES,
   );
   if (result.edges.length > 0) {

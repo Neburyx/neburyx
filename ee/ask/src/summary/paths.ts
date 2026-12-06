@@ -1,7 +1,7 @@
 import { ASK_SUMMARY_MAX_CITATIONS, ASK_SUMMARY_MAX_SENTENCES, pathSentenceStart, type GraphEdge, type PathsOk } from '@neburyx/contracts';
 import { SummaryBuilder, listOf, type ListedElements } from './core.js';
 import { edgeItem, nodeItem, nodeMap } from './shared.js';
-import { nodeTitle, refId } from './title.js';
+import { refId, shownNodeTitle } from './title.js';
 
 /** The most path sentences: one sentence is the heading of twelve. */
 const MAX_PATH_SENTENCES = 11;
@@ -42,7 +42,7 @@ export function summarizePaths(result: PathsOk): ReturnType<SummaryBuilder['fini
   const nodes = nodeMap(result.nodes);
   const titleOf = (ref: Step['from']): string => {
     const listed = nodes.get(refId(ref));
-    return short(listed === undefined ? ref.stableId : nodeTitle(listed));
+    return short(listed === undefined ? ref.stableId : shownNodeTitle(listed));
   };
   const builder = new SummaryBuilder(pathsListed(result));
   const between = `between ${titleOf(start.from)} and ${titleOf(last.to)}`;

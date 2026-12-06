@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { edgeRefSchema, elementRefSchema } from './graph.js';
+import { edgeRefSchema, elementRefSchema, titleCutSchema } from './graph.js';
 import type { InvestigationSave } from './investigations.js';
 
 /** The most entries (one for each summary that was copied) the AI notes of one draft hold. An engineering bound with no source, chosen to keep a draft row small; revisited if analysts hit it. */
@@ -102,7 +102,7 @@ export const aiNotesQuerySchema = z.strictObject({ mask: z.enum(['true', 'false'
 const text = z.string().min(1);
 
 /** An element a rebuilt sentence cites, as the viewer is shown it. */
-const aiNotesCitationSchema = z.strictObject({ kind: z.enum(['entity', 'relationship']), ref: z.union([elementRefSchema, edgeRefSchema]), title: z.string(), type: text });
+const aiNotesCitationSchema = z.strictObject({ kind: z.enum(['entity', 'relationship']), ref: z.union([elementRefSchema, edgeRefSchema]), title: z.string(), titleCut: titleCutSchema.optional(), type: text });
 
 const aiNotesSentenceSchema = z.strictObject({ text, citations: z.array(aiNotesCitationSchema) });
 

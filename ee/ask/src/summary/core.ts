@@ -2,10 +2,23 @@ import { ASK_SUMMARY_MAX_CITATIONS, ASK_SUMMARY_MAX_SENTENCE_LENGTH, ASK_SUMMARY
 import { refId } from './title.js';
 
 /** An element a result lists, with what a citation holds of it. */
+/** A relationship title kept in its parts, so that a citation can be shortened end by end: `head`, then the first end, ` → `, the second end; an end that was cut is shown with an ellipsis after its text. */
+export interface ShownEnds {
+  readonly head: string;
+  readonly from: { readonly text: string; readonly cut: boolean };
+  readonly to: { readonly text: string; readonly cut: boolean };
+}
+
 export interface Listed {
   readonly element: ElementRef | EdgeRef;
   readonly type: string;
   readonly title: string;
+  /** The title as a person reads it where the gate cut it, or a cut end of it: `title` with an ellipsis after each cut start. Absent when nothing was cut. */
+  readonly shownTitle?: string;
+  /** The limit the gate cut the title to; absent when it did not. */
+  readonly titleCut?: { readonly limit: number };
+  /** The parts of a relationship title with a cut end; absent for any other element. */
+  readonly shownEnds?: ShownEnds;
   /** The node or the relationship the result holds for the element, when it holds one: its projected properties, as the gate returned them. */
   readonly node?: GraphNode;
   readonly edge?: GraphEdge;
@@ -55,7 +68,7 @@ export class SummaryBuilder {
       if (key === undefined) {
         key = `n${this.keys.size + 1}`;
         this.keys.set(id, key);
-        this.citations.push({ key, element: item.element, type: item.type, title: item.title });
+        this.citations.push({ key, element: item.element, type: item.type, title: item.shownTitle ?? item.title, ...(item.titleCut === undefined ? {} : { titleCut: { limitBytes: item.titleCut.limit } }) });
       }
       if (!cites.includes(key)) cites.push(key);
     }

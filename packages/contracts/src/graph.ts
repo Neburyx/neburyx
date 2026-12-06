@@ -22,6 +22,9 @@ export const DATA_CLASSES = ['text', 'number', 'boolean', 'date', 'dateTime', 'l
 /** Says that a value or title was longer than the source's `max_value_bytes` (its `limit`): a text is cut to the longest start that fits, any other value is left out. */
 export const truncationSchema = z.strictObject({ limit: z.number().int().positive() });
 
+/** Says that the title a citation carries is the start of a title the source's `max_value_bytes` cut: the limit that applied, in bytes. */
+export const titleCutSchema = z.strictObject({ limitBytes: z.number().int().positive() });
+
 export const propertySchema = z.strictObject({
   key: z.string().min(1),
   value: z.unknown().optional(),

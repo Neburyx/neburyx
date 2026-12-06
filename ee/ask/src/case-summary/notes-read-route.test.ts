@@ -90,6 +90,15 @@ describe('reading the stored AI notes', () => {
     expect(answer.entries[0]).toMatchObject({ tokenId: 'tok-1', label: 'AI-drafted', model: 'claude-sonnet-5-5', generatedAt: '2026-11-15T10:00:00.000Z', coverage: '2 of 2 elements this summary was made from are shown to you' });
   });
 
+  it('gives a citation of a title the gate cut the ellipsis and the limit in bytes, and one of a whole title neither', async () => {
+    const cutAna: GraphNode = { ...node(W1, 'Ana Silva'), display: { title: 'Ana Silva', type: 'widget', truncated: { limit: 1024 } } };
+    const sentence = { text: 'Both were reviewed.', placeholders: [], cites: [{ key: 'n1', kind: 'entity', ref: W1 }, { key: 'n2', kind: 'entity', ref: W2 }] };
+    const answer = await call(rig([stored('tok-1', [sentence])], {}, reading([cutAna, node(W2, 'Bo Chen')])));
+    expect(answer.entries[0]?.sentences[0]?.citations.map((citation) => [citation.title, citation.titleCut])).toEqual([['Ana Silva…', { limitBytes: 1024 }], ['Bo Chen', undefined]]);
+    const whole = await call(rig([stored('tok-1', [sentence])]));
+    expect(whole.entries[0]?.sentences[0]?.citations.every((citation) => citation.titleCut === undefined)).toBe(true);
+  });
+
   it('asks for masking when the viewer masks, and builds the coverage line for what the viewer\'s re-read left out', async () => {
     const seen: { scope?: ElementsScope; refs?: ElementRefs[] } = {};
     const masked = { ...rig([stored('tok-1')], seen, reading([node(W1, 'A••• S•••'), node(W2, 'B• C•')], { omitted: true })), query: { mask: 'true' } };

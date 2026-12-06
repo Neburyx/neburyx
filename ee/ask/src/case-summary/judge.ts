@@ -163,7 +163,7 @@ export function checkedTextOf(assembled: AssembledText, instructions?: string, d
     ...(assembled.sentValues === undefined || value.elementValues === undefined ? {} : { elementValues: value.elementValues }),
     ...(value.remainders === undefined ? {} : { remainders: value.remainders }),
     ...(value.omittedRemainders === undefined ? {} : { omittedRemainders: value.omittedRemainders }),
-    ...(cutsOf(assembled.sentValues) === undefined ? {} : { cuts: cutsOf(assembled.sentValues) }),
+    ...(cutsOf(assembled.sentValues, assembled.cutFacts) === undefined ? {} : { cuts: cutsOf(assembled.sentValues, assembled.cutFacts) }),
   };
 }
 

@@ -1,7 +1,7 @@
 import type { ElementRef, GraphNode, TemplateRunOk } from '@neburyx/contracts';
 import { SummaryBuilder, listOf, type ListedElements } from './core.js';
 import { SHOWN_NAMES, addNamed, edgeItem, nameList, nodeItem, nodeMap } from './shared.js';
-import { nodeTitle, refId } from './title.js';
+import { refId, shownNodeTitle } from './title.js';
 
 export function templateRunListed(run: TemplateRunOk): ListedElements {
   const nodes = nodeMap(run.nodes);
@@ -33,7 +33,7 @@ export function addReachedThrough(builder: SummaryBuilder, reached: readonly { r
     // the first match alone may name more middles than the limit: it is then kept with the first of them, which is true of it
     const via = kept.length === 0 ? [first.through[0] as GraphNode] : [...middles.values()];
     const named = kept.length === 0 ? [first.match] : kept;
-    return { named, via, text: `${nameList(named.map(nodeTitle))} ${named.length === 1 ? 'is' : 'are'} reached through ${nameList(via.map(nodeTitle))}.` };
+    return { named, via, text: `${nameList(named.map(shownNodeTitle))} ${named.length === 1 ? 'is' : 'are'} reached through ${nameList(via.map(shownNodeTitle))}.` };
   });
   const chosen = attempts.find((attempt) => builder.fits(attempt.text)) ?? attempts[attempts.length - 1];
   if (chosen === undefined) return;
@@ -47,7 +47,7 @@ export function summarizeTemplateRun(run: TemplateRunOk, anchor?: ElementRef): R
   const head = anchorOf(run, anchor);
   if (head === undefined) return undefined;
   const linked = run.templateId === 'linked-entities';
-  const title = nodeTitle(head);
+  const title = shownNodeTitle(head);
   const matches = run.matchIds.map((ref) => nodes.get(refId(ref))).filter((node): node is GraphNode => node !== undefined);
   const shown = matches.slice(0, SHOWN_NAMES);
   if (run.count.quality === 'exact' && run.count.value === 0) {
@@ -60,7 +60,7 @@ export function summarizeTemplateRun(run: TemplateRunOk, anchor?: ElementRef): R
     linked
       ? (list, _count, whole) => (whole ? `${title} reaches ${list}.` : `${title} reaches, among others, ${list}.`)
       : (list, count, whole) => (whole ? `${list} ${count === 1 ? 'shares' : 'share'} an attribute with ${title}.` : `The records that share an attribute with ${title} include ${list}.`),
-    shown.map((node) => ({ title: nodeTitle(node), ref: node.ref })),
+    shown.map((node) => ({ title: shownNodeTitle(node), ref: node.ref })),
     complete,
     [head.ref],
   );

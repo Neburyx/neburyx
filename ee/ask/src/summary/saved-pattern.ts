@@ -3,7 +3,7 @@ import { SummaryBuilder, listOf, type ListedElements } from './core.js';
 import { groupedNumber, remainderSentence } from './counts.js';
 import { SHOWN_NAMES, addNamed, edgeItem, nodeItem, nodeMap } from './shared.js';
 import { addReachedThrough, summarizeTemplateRun, templateRunListed } from './template-run.js';
-import { nodeTitle, refId } from './title.js';
+import { refId, shownNodeTitle } from './title.js';
 
 type SavedPatternResult = Extract<AskRunResult, { templateId: 'saved-pattern' }>['result'];
 
@@ -44,15 +44,15 @@ export function summarizeSavedPattern(result: SavedPatternResult, anchor?: Eleme
   const shown = listedMatches.slice(0, SHOWN_NAMES);
   if (result.count.quality === 'exact' && result.count.value === 0) {
     if (head === undefined) return undefined;
-    builder.add(`No match was found for the saved pattern from ${nodeTitle(head)}.`, [head.ref]);
+    builder.add(`No match was found for the saved pattern from ${shownNodeTitle(head)}.`, [head.ref]);
     return builder.finish();
   }
-  const from = head === undefined ? '' : ` from ${nodeTitle(head)}`;
+  const from = head === undefined ? '' : ` from ${shownNodeTitle(head)}`;
   const complete = result.count.quality === 'exact' && result.count.value === listedMatches.length && listedMatches.length <= SHOWN_NAMES;
   addNamed(
     builder,
     (list, count, whole) => (whole ? `${list} ${count === 1 ? 'matches' : 'match'} the saved pattern${from}.` : `The matches of the saved pattern${from} include ${list}.`),
-    shown.map(({ node }) => ({ title: nodeTitle(node), ref: node.ref })),
+    shown.map(({ node }) => ({ title: shownNodeTitle(node), ref: node.ref })),
     complete,
     head === undefined ? [] : [head.ref],
   );

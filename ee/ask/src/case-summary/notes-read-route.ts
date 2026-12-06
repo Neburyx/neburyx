@@ -79,7 +79,7 @@ export function createReadAiNotesRoute(options: { readonly maxRefs: () => number
         return empty;
       }
       const answer: AiNotesResponse = {
-        entries: rebuilt.entries.map((entry) => ({ tokenId: entry.tokenId, label: 'AI-drafted' as const, model: entry.modelRef, generatedAt: entry.generatedAt, sentences: entry.sentences.map((sentence) => ({ text: sentence.text, citations: [...sentence.citations] })), coverage: entry.coverage })),
+        entries: rebuilt.entries.map((entry) => ({ tokenId: entry.tokenId, label: 'AI-drafted' as const, model: entry.modelRef, generatedAt: entry.generatedAt, sentences: entry.sentences.map((sentence) => ({ text: sentence.text, citations: sentence.citations.map(({ shownTitle, titleCut, ends: _ends, ...citation }) => ({ ...citation, ...(titleCut === undefined ? {} : { title: shownTitle ?? citation.title, titleCut: { limitBytes: titleCut.limit } }) })) })), coverage: entry.coverage })),
         skipped: [...rebuilt.skipped],
       };
       await storeNotesRead(options.durable, request, investigation);
