@@ -68,7 +68,7 @@ export function ContextMenu() {
   const [submenuOpen, setSubmenuOpen] = useState<SubmenuOpen | undefined>(undefined);
   // what an item of a row menu answered, shown at the foot of that opening of the menu
   const [foot, setFoot] = useState<{ readonly menu: OpenMenu; readonly text: string } | undefined>(undefined);
-  const contextFor = (menu: OpenMenu): MenuContext => ({ kind: menu.kind, key: menu.key, selection: targets ?? [...state.presentation.view.getState().selection], state, canvas, expansion, profile, edgeReads });
+  const contextFor = (menu: OpenMenu): MenuContext => ({ ...(menu.leaveOut === undefined ? {} : { surface: 'inspector' as const }), kind: menu.kind, key: menu.key, selection: targets ?? [...state.presentation.view.getState().selection], state, canvas, expansion, profile, edgeReads });
   const parent = submenuOpen === undefined || submenuOpen.menu !== shown ? undefined : items.find((item) => item.id === submenuOpen.id && item.registration === submenuOpen.registration && item.submenu !== undefined && stateOf(item, contextFor(submenuOpen.menu)) === 'enabled');
   const activeSubmenu = parent === undefined || submenuOpen === undefined ? undefined : { item: parent, row: submenuOpen.row, takeFocus: submenuOpen.takeFocus, ring: submenuOpen.ring };
   const pointerDown = useRef(false);

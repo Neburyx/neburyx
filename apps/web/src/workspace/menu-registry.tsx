@@ -58,7 +58,11 @@ export interface MenuContext {
   readonly profile?: SourceProfile | undefined;
   /** The evidence reads the session holds, so an item can use an answer that is already there and start none. */
   readonly edgeReads?: EdgeReadStore | undefined;
+  /** The menu that is open: the inspector's "…" menu is the node menu opened with the header's own items left out; absent for every other opening. */
+  readonly surface?: MenuSurface | undefined;
 }
+
+export type MenuSurface = 'inspector';
 
 export type MenuItemState = 'enabled' | 'disabled' | 'hidden';
 
@@ -84,6 +88,8 @@ export interface MenuItemShape {
   readonly icon: ReactNode;
   readonly group: number;
   readonly order: number;
+  /** An item that is listed only in the menu of this surface; without one it is listed wherever its kind's menu opens. */
+  readonly surface?: MenuSurface;
   /** The id of the registered key binding whose keys the row shows as its hint: the hint is the binding's, so it cannot name a key that does nothing. */
   readonly binding?: string;
   /** A key shown as the row's hint when no binding gives one: for a key that does what the hint says in the menu itself, such as Enter on the focused row. */
@@ -95,6 +101,7 @@ export interface MenuItemShape {
 export type MenuItem = MenuItemShape & MenuItemBehaviour;
 
 export function stateOf(item: MenuItemShape, context: MenuContext): MenuItemState {
+  if (item.surface !== undefined && item.surface !== context.surface) return 'hidden';
   return typeof item.state === 'function' ? item.state(context) : (item.state ?? 'enabled');
 }
 
