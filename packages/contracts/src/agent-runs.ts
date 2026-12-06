@@ -41,3 +41,12 @@ export const agentRunStatusResponseSchema = z.strictObject({
   steps: z.array(agentRunStepSchema).max(100),
 });
 export type AgentRunStatusResponse = z.infer<typeof agentRunStatusResponseSchema>;
+
+/** `POST /v1/agent/investigations/{id}/runs/{runId}/cancel`: the same two ids and an empty body. */
+export const agentRunCancelRequestSchema = z.strictObject({});
+
+export const AGENT_RUN_CANCEL_OUTCOMES = ['cancelled', 'cancelling', 'already-ended'] as const;
+
+/** What Cancel came to: `cancelled` when the run ended at once, `cancelling` when the flag was set for the copy that owns the run, `already-ended` when the run had ended (its own state stands). It holds no result and no count. */
+export const agentRunCancelResponseSchema = z.strictObject({ runId: z.uuid(), outcome: z.enum(AGENT_RUN_CANCEL_OUTCOMES), state: z.enum(AGENT_RUN_STATES) });
+export type AgentRunCancelResponse = z.infer<typeof agentRunCancelResponseSchema>;

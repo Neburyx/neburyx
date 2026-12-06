@@ -1150,6 +1150,105 @@
         }
       }
     },
+    "/v1/agent/investigations/{id}/runs/{runId}/cancel": {
+      "post": {
+        "operationId": "cancelAgentRun",
+        "summary": "Cancel one agent run of the caller",
+        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Takes no member in its body (the body is `{}`). A run the caller started that is still in progress is stopped: when this copy of the application owns it the run ends at once as cancelled with the cause cancelled-by-user (outcome cancelled); when another copy owns it the cancel is recorded and the owner ends the run within a heartbeat (outcome cancelling). A run that has ended answers its own state and outcome already-ended, and the state stands. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same, and nothing is stopped. The answer holds no result, no count and no reference.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRunCancelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the cancel came to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunCancelResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a UUID, or the body is absent, is not an object or holds a member: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON: UNSUPPORTED_MEDIA_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when the run cannot be read or the cancel cannot be recorded (no text of the failure)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/assistant/investigations/{id}/thread/clear": {
       "post": {
         "operationId": "clearAssistantThread",
@@ -6541,6 +6640,47 @@
           "elapsedMs",
           "usage",
           "steps"
+        ],
+        "additionalProperties": false
+      },
+      "AgentRunCancelRequest": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "AgentRunCancelResponse": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "cancelled",
+              "cancelling",
+              "already-ended"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "waiting",
+              "finished",
+              "found-nothing",
+              "cancelled",
+              "failed",
+              "limit-reached"
+            ]
+          }
+        },
+        "required": [
+          "runId",
+          "outcome",
+          "state"
         ],
         "additionalProperties": false
       },

@@ -20,7 +20,7 @@ export interface AgentRunStatusOptions {
 const IN_PROGRESS = new Set(['running', 'waiting']);
 
 /** Whether a row is answerable at `nowMs`: released, and not past the expiry the end set. */
-const answerable = (row: RunRow, nowMs: number): boolean => row.released && (row.expiresAtMs === undefined || row.expiresAtMs > nowMs);
+export const answerable = (row: RunRow, nowMs: number): boolean => row.released && (row.expiresAtMs === undefined || row.expiresAtMs > nowMs);
 
 /** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match. */
 export function statusOf(row: RunRow, nowMs: number, matches: boolean): AgentRunStatusResponse {

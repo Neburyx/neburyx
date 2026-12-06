@@ -92,6 +92,8 @@ export interface RunRow extends RunBinding {
   readonly waitStartedAtMs: number | undefined;
   readonly waitExpiresAtMs: number | undefined;
   readonly waitedMs: number;
+  /** What was written to the row for the owner to apply: a decision of the investigator, or a Cancel that arrived while the run waited. */
+  readonly waitDecision: 'confirm' | 'decline' | 'cancel' | undefined;
   readonly summary: readonly SummaryEntry[];
   /** The record of the run: one entry for each step that ended, in order, and the leads. Cleared when the run ended without a result. */
   readonly entries: readonly AgentRunEntry[];

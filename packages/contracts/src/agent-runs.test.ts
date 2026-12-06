@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentRunStatusParamsSchema, agentRunStatusResponseSchema } from './agent-runs.js';
+import { agentRunCancelRequestSchema, agentRunCancelResponseSchema, agentRunStatusParamsSchema, agentRunStatusResponseSchema } from './agent-runs.js';
 
 const ID = '0192f000-0000-7000-8000-000000000001';
 const usage = { reads: { used: 1, limit: 40 }, timeMs: { used: 5, limit: 60000 }, steps: { used: 1, limit: 20 }, rows: { used: 3, limit: 2000 }, refusedSteps: 0, modelCalls: 0 };
@@ -17,5 +17,15 @@ describe('the status of an agent run', () => {
     expect(agentRunStatusResponseSchema.safeParse({ ...ok, record: {} }).success).toBe(false);
     expect(agentRunStatusParamsSchema.safeParse({ id: ID, runId: ID, extra: 1 }).success).toBe(false);
     expect(agentRunStatusParamsSchema.safeParse({ id: ID, runId: 'not-an-id' }).success).toBe(false);
+  });
+});
+
+describe('the cancel of an agent run', () => {
+  it('takes an empty body only and answers one of three outcomes with a state', () => {
+    expect(agentRunCancelRequestSchema.safeParse({}).success).toBe(true);
+    expect(agentRunCancelRequestSchema.safeParse({ reason: 'x' }).success).toBe(false);
+    for (const outcome of ['cancelled', 'cancelling', 'already-ended']) expect(agentRunCancelResponseSchema.safeParse({ runId: ID, outcome, state: 'cancelled' }).success).toBe(true);
+    expect(agentRunCancelResponseSchema.safeParse({ runId: ID, outcome: 'denied', state: 'cancelled' }).success).toBe(false);
+    expect(agentRunCancelResponseSchema.safeParse({ runId: ID, outcome: 'cancelled', state: 'cancelled', extra: 1 }).success).toBe(false);
   });
 });

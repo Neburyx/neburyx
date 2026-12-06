@@ -17,6 +17,9 @@ const HELD = `id = $1 AND owner_id = $2 AND lease_until > now()`;
 const RELEASE = `UPDATE agent_runs SET released = true WHERE ${HELD} AND released = false RETURNING id`;
 const REMOVE = 'DELETE FROM agent_runs WHERE id = $1 AND owner_id = $2 AND released = false RETURNING id';
 const PROGRESS = `UPDATE agent_runs SET usage_reads = $3, usage_steps = $4, usage_rows = $5, usage_refused_steps = $6, usage_model_calls = $7, step_summary = $8::jsonb WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
+const REQUEST_CANCEL = `UPDATE agent_runs SET cancel_requested = true, wait_decision = CASE WHEN state = 'waiting' AND wait_decision IS NULL THEN 'cancel' ELSE wait_decision END
+  WHERE id = $1 AND ${IN_PROGRESS} AND closing_state IS NULL RETURNING id`;
+const REQUEST_DECISION = `UPDATE agent_runs SET wait_decision = $2 WHERE id = $1 AND state = 'waiting' AND closing_state IS NULL AND wait_decision IS NULL RETURNING id`;
 const APPEND = `UPDATE agent_runs SET steps = steps || $3::jsonb WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
 const SET_LEADS = `UPDATE agent_runs SET leads = $3::jsonb WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
 const RENEW = `UPDATE agent_runs SET lease_until = now() + $3::int * interval '1 millisecond' WHERE ${HELD} AND ${IN_PROGRESS} RETURNING id`;
@@ -26,13 +29,14 @@ const FINALIZE = `UPDATE agent_runs SET state = $3, cause = $4, closing_state = 
   usage_reads = $7, usage_steps = $8, usage_rows = $9, usage_refused_steps = $10, usage_model_calls = $11, step_summary = $12::jsonb
   WHERE id = $1 AND owner_id = $2 AND closing_state IS NOT NULL RETURNING id`;
 const ENTER_WAIT = `UPDATE agent_runs SET state = 'waiting', wait_started_at = now(), wait_expires_at = now() + $3::int * interval '1 millisecond' WHERE ${HELD} AND state = 'running' AND closing_state IS NULL RETURNING id`;
-const LEAVE_WAIT = `UPDATE agent_runs SET state = 'running', waited_ms = waited_ms + floor(extract(epoch FROM now() - wait_started_at) * 1000)::bigint, deadline_at = deadline_at + (now() - wait_started_at), wait_started_at = NULL, wait_expires_at = NULL
+const LEAVE_WAIT = `UPDATE agent_runs SET state = 'running', waited_ms = waited_ms + floor(extract(epoch FROM now() - wait_started_at) * 1000)::bigint, deadline_at = deadline_at + (now() - wait_started_at), wait_started_at = NULL, wait_expires_at = NULL, wait_decision = NULL
   WHERE ${HELD} AND state = 'waiting' AND closing_state IS NULL AND wait_started_at IS NOT NULL AND ($3::boolean = false OR wait_expires_at <= now()) RETURNING id`;
 const LAPSED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms
   FROM agent_runs WHERE ${IN_PROGRESS} AND lease_until <= now() AND ($1::uuid IS NULL OR user_id = $1::uuid) ORDER BY started_at LIMIT 50`;
 const TAKE_OVER = `UPDATE agent_runs SET owner_id = $2, lease_until = now() + $3::int * interval '1 millisecond',
-  closing_cause = CASE WHEN closing_state IS NULL THEN 'restart' ELSE closing_cause END, closing_state = COALESCE(closing_state, 'failed')
+  closing_cause = CASE WHEN closing_state IS NULL THEN (CASE WHEN cancel_requested THEN 'cancelled-by-user' ELSE 'restart' END) ELSE closing_cause END,
+  closing_state = COALESCE(closing_state, CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END)
   WHERE id = $1 AND released = true AND ${IN_PROGRESS} AND lease_until <= now() RETURNING closing_state, closing_cause`;
 const REMOVE_LAPSED = 'DELETE FROM agent_runs WHERE id = $1 AND released = false AND lease_until <= now() RETURNING id';
 const UNCONFIRMED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
@@ -78,6 +82,7 @@ function rowOf(found: Readonly<Record<string, unknown>>): RunRow {
     waitStartedAtMs: optionalMs(found['wait_started_ms']),
     waitExpiresAtMs: optionalMs(found['wait_expires_ms']),
     waitedMs: count(found['waited_ms']),
+    waitDecision: found['wait_decision'] === null || found['wait_decision'] === undefined ? undefined : (String(found['wait_decision']) as RunRow['waitDecision']),
     summary: found['step_summary'] as RunRow['summary'],
     entries: Array.isArray(found['steps']) ? (found['steps'] as RunRow['entries']) : [],
     leads: Array.isArray(found['leads']) ? (found['leads'] as RunRow['leads']) : [],
@@ -130,6 +135,8 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     release: (id, ownerId) => changed(RELEASE, [id, ownerId]),
     remove: (id, ownerId) => changed(REMOVE, [id, ownerId]),
     progress: (id, ownerId, usage, summary) => changed(PROGRESS, [id, ownerId, usage.reads, usage.steps, usage.rows, usage.refusedSteps, usage.modelCalls, JSON.stringify(summary)]),
+    requestCancel: (id) => changed(REQUEST_CANCEL, [id]),
+    requestDecision: (id, decision) => changed(REQUEST_DECISION, [id, decision]),
     appendEntry: (id, ownerId, entry) => changed(APPEND, [id, ownerId, JSON.stringify([entry])]),
     setLeads: (id, ownerId, leads) => changed(SET_LEADS, [id, ownerId, JSON.stringify(leads)]),
     renew: (id, ownerId) => changed(RENEW, [id, ownerId, LEASE_MS]),

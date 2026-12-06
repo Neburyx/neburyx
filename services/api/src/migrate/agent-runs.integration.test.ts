@@ -171,6 +171,33 @@ describe('the table of the agent runs', () => {
     });
   });
 
+  it('records a cancel and a decision on the row by compare-and-set: one decision wins, a cancel in a wait decides it, and a claimed marker honours the flag', async () => {
+    const database = await seeded();
+    await withStores(database, async (store, other) => {
+      const waiting = run();
+      await store.insert(waiting);
+      await store.release(waiting.id, 'owner-a');
+      expect(await store.requestDecision(waiting.id, 'confirm')).toBe(false);
+      expect(await store.enterWait(waiting.id, 'owner-a', 600_000)).toBe(true);
+      const winners = await Promise.all([store.requestDecision(waiting.id, 'confirm'), other.requestDecision(waiting.id, 'decline')]);
+      expect(winners.filter(Boolean)).toHaveLength(1);
+      expect((await store.get(waiting.id))?.waitDecision).toBe(winners[0] ? 'confirm' : 'decline');
+      expect(await store.requestCancel(waiting.id)).toBe(true);
+      expect((await store.get(waiting.id))?.waitDecision).toBe(winners[0] ? 'confirm' : 'decline');
+      expect(await store.leaveWait(waiting.id, 'owner-a')).toBe(true);
+      expect((await store.get(waiting.id))?.waitDecision).toBeUndefined();
+      const cancelled = run({ investigationId: SECOND, userId: OTHER });
+      await store.insert(cancelled);
+      await store.release(cancelled.id, 'owner-a');
+      await store.enterWait(cancelled.id, 'owner-a', 600_000);
+      expect(await store.requestCancel(cancelled.id)).toBe(true);
+      expect(await store.requestDecision(cancelled.id, 'confirm')).toBe(false);
+      expect((await store.get(cancelled.id))).toMatchObject({ cancelRequested: true, waitDecision: 'cancel' });
+      await rows(database.ownerUrl, `UPDATE agent_runs SET lease_until = now() - interval '1 second' WHERE id = '${cancelled.id}'`);
+      expect(await other.takeOver(cancelled.id, 'owner-c')).toEqual({ state: 'cancelled', cause: 'cancelled-by-user' });
+    });
+  });
+
   it('takes a lapsed run over by one compare-and-set, across two stores and two real processes, and writes exactly one closing event', async () => {
     const database = await seeded();
     const id = randomUUID();

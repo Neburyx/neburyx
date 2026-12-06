@@ -5,3 +5,4 @@ export { AgentRunStoreError, createMemoryAgentRunStore, type AgentRunStore } fro
 export { DEFAULT_WAIT_EXPIRY_MS, readRunSettings, RUN_RANGES, RUN_VARIABLES, type RunSettings, type RunSettingsRead } from './settings.js';
 export { createAgentRunStatusRoute, statusOf, type AgentRunStatusOptions, type CurrentBinding } from './status.js';
 export { createRunRecordReader, type RunRecordAnswer, type RunRecordOptions } from './record.js';
+export { createAgentRunCancelRoute, type AgentRunCancelOptions } from './cancel.js';

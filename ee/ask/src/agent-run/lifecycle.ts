@@ -305,7 +305,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       ending = true;
       stopHeartbeat();
       live.delete(id);
-      controller.abort(cause ?? state);
+      controller.abort(cause === 'cancelled-by-user' ? 'cancel' : (cause ?? state));
       let claimed: boolean;
       try {
         claimed = await store.claimEnd(id, ownerId, state, cause);
@@ -391,6 +391,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
         await endRun('failed', 'store');
         throw new RunEnded();
       }
+      const pending = await store.get(id).catch(() => undefined);
+      if (pending !== undefined && (await applyPending(pending))) throw new RunEnded();
       if (!(await bindingHolds())) {
         await endRun('cancelled', 'access-lost');
         throw new RunEnded();
@@ -498,7 +500,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
       } catch {
         return;
       }
-      if (row === undefined || row.state === 'waiting' || ending) return;
+      if (row === undefined || ending) return;
+      if (await applyPending(row)) return;
+      if (row.state === 'waiting') return;
       const remaining = row.deadlineAtMs - at;
       if (remaining <= 0) {
         limitHit = 'time';
@@ -509,6 +513,17 @@ export function createAgentRuns(deps: AgentRunDeps) {
       if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
       deadlineTimer = setTimeout(() => void checkDeadline(), Math.min(remaining, MAX_TIMER_MS));
       deadlineTimer.unref();
+    };
+
+    /** Applies what another copy wrote to the row for this owner: a decision of the investigator first, then a Cancel; the first of them to reach the row is the one that stands. Answers whether the run ended. */
+    const applyPending = async (row: RunRow): Promise<boolean> => {
+      if (ending) return true;
+      if (row.state === 'waiting' && (row.waitDecision === 'confirm' || row.waitDecision === 'decline')) await leave(row.waitDecision === 'confirm' ? 'resumed' : 'declined');
+      if (row.cancelRequested) {
+        await endRun('cancelled', 'cancelled-by-user');
+        return true;
+      }
+      return false;
     };
 
     const leave = async (outcome: 'resumed' | 'declined' | 'lapsed'): Promise<boolean> => {
@@ -546,7 +561,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
         .then((held) => {
           if (!held) throw new AgentRunStoreError();
           if (waitingNow) void live.get(id)?.leaveWait('lapsed');
-          else void checkDeadline();
+          void checkDeadline();
           void checkBinding();
         })
         .catch(() => {
@@ -571,8 +586,12 @@ export function createAgentRuns(deps: AgentRunDeps) {
   /** The wait entry: a step of the run waits for the investigator, and the run's clock stops. Only the process that owns the run can enter it. */
   const wait = (runId: string, key: string): Promise<boolean> => live.get(runId)?.enterWait(key) ?? Promise.resolve(false);
 
-  /** The decision entry: a confirm returns the run to `running`; a decline drops the waiting step (`not run`, reason `declined`) and does the same. One compare-and-set on the wait decides between a decision and a lapse. */
-  const decide = (runId: string, decision: 'confirm' | 'decline'): Promise<boolean> => live.get(runId)?.leaveWait(decision === 'confirm' ? 'resumed' : 'declined') ?? Promise.resolve(false);
+  /** The decision entry: a confirm returns the run to `running`; a decline drops the waiting step (`not run`, reason `declined`) and does the same. On the copy that owns the run it applies at once; on another copy it is written to the row by one compare-and-set on the wait and the owner applies it within a heartbeat. One compare-and-set decides between a decision, a lapse and Cancel. */
+  const decide = async (runId: string, decision: 'confirm' | 'decline'): Promise<boolean> => {
+    const entry = live.get(runId);
+    if (entry !== undefined) return entry.leaveWait(decision === 'confirm' ? 'resumed' : 'declined');
+    return store.requestDecision(runId, decision).catch(() => false);
+  };
 
   /** The lapse entry: once the wait's expiry has passed on the store's clock it drops the waiting step (`not run`, reason `confirmation-expired`) and returns the run to `running`; before that, and after a decision, it changes nothing. The owner also calls it at each heartbeat. */
   const lapse = (runId: string): Promise<boolean> => live.get(runId)?.leaveWait('lapsed') ?? Promise.resolve(false);
@@ -585,5 +604,23 @@ export function createAgentRuns(deps: AgentRunDeps) {
     if (timer !== undefined) clearTimeout(timer);
   };
 
-  return { start, wait, decide, lapse, reap, shutdown };
+  /** Cancel: on the copy that owns the run it ends it at once as `cancelled` with cause `cancelled-by-user`; on another copy it sets the flag the owner reads at its heartbeat and before its next step (and the reaper honours, if the owner is dead). Answers `not-in-progress` for a run that is not. */
+  const cancel = async (runId: string): Promise<'cancelled' | 'cancelling' | 'not-in-progress'> => {
+    const entry = live.get(runId);
+    if (entry !== undefined) {
+      await entry.end('cancelled', 'cancelled-by-user');
+      return 'cancelled';
+    }
+    return (await store.requestCancel(runId)) ? 'cancelling' : 'not-in-progress';
+  };
+
+  /** The access-lost entry the caller of the wait entry calls when a re-authorization fails: the run this process owns ends `cancelled` with cause `access-lost`. A run another copy owns ends at that copy's own check of the bindings at its heartbeat. */
+  const accessLost = async (runId: string): Promise<boolean> => {
+    const entry = live.get(runId);
+    if (entry === undefined) return false;
+    await entry.end('cancelled', 'access-lost');
+    return true;
+  };
+
+  return { start, wait, decide, lapse, cancel, accessLost, reap, shutdown };
 }

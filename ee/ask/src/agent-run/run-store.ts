@@ -48,6 +48,10 @@ export interface AgentRunStore {
   appendEntry(id: string, ownerId: string, entry: AgentRunEntry): Promise<boolean>;
   /** Sets the leads of the record of a run the owner still holds. */
   setLeads(id: string, ownerId: string, leads: readonly AgentRunLead[]): Promise<boolean>;
+  /** Sets the cancel flag of a run in progress, on any copy; while the run waits and nothing is decided it also takes the wait's decision, so a decision and a Cancel are one race with one winner. False when the run is not in progress. */
+  requestCancel(id: string): Promise<boolean>;
+  /** Writes a decision of the investigator for a waiting step to the row, by one compare-and-set on the wait: false when nothing waits or a decision, a lapse or a Cancel won already. The owner applies it at its heartbeat or before its next step. */
+  requestDecision(id: string, decision: 'confirm' | 'decline'): Promise<boolean>;
   /** Extends the lease of a run the owner still holds. */
   renew(id: string, ownerId: string): Promise<boolean>;
   /** Claims the end: one compare-and-set moves the row to the closing marker holding the intended state and cause. */
@@ -71,7 +75,7 @@ export interface AgentRunStore {
   now(): Promise<number>;
 }
 
-type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed';
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed';
 
 export interface MemoryAgentRunStore extends AgentRunStore {
   readonly rows: Map<string, RunRow>;
@@ -125,6 +129,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         waitStartedAtMs: undefined,
         waitExpiresAtMs: undefined,
         waitedMs: 0,
+        waitDecision: undefined,
         entries: [],
         leads: [],
         recordCleared: false,
@@ -162,6 +167,28 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       const row = held(id, ownerId);
       if (row === undefined || row.closing !== undefined) return Promise.resolve(false);
       rows.set(id, { ...row, usage, summary });
+      return Promise.resolve(true);
+    },
+    requestCancel: (id) => {
+      try {
+        check('requestCancel');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = rows.get(id);
+      if (row === undefined || !inProgress(row) || row.closing !== undefined) return Promise.resolve(false);
+      rows.set(id, { ...row, cancelRequested: true, waitDecision: row.state === 'waiting' && row.waitDecision === undefined ? 'cancel' : row.waitDecision });
+      return Promise.resolve(true);
+    },
+    requestDecision: (id, decision) => {
+      try {
+        check('requestDecision');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = rows.get(id);
+      if (row === undefined || row.state !== 'waiting' || row.closing !== undefined || row.waitDecision !== undefined) return Promise.resolve(false);
+      rows.set(id, { ...row, waitDecision: decision });
       return Promise.resolve(true);
     },
     appendEntry: (id, ownerId, entry) => {
@@ -240,7 +267,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       if (row === undefined || row.state !== 'waiting' || row.closing !== undefined || row.waitStartedAtMs === undefined) return Promise.resolve(false);
       if (onlyIfExpired && (row.waitExpiresAtMs === undefined || row.waitExpiresAtMs > clock)) return Promise.resolve(false);
       const waited = clock - row.waitStartedAtMs;
-      rows.set(id, { ...row, state: 'running', waitStartedAtMs: undefined, waitExpiresAtMs: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited });
+      rows.set(id, { ...row, state: 'running', waitDecision: undefined, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited });
       return Promise.resolve(true);
     },
     lapsed: (userId) => {
@@ -259,7 +286,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       const row = rows.get(id);
       if (row === undefined || !row.released || !inProgress(row) || row.leaseUntilMs > clock) return Promise.resolve(undefined);
-      const closing = row.closing ?? { state: 'failed' as const, cause: 'restart' as const };
+      const closing = row.closing ?? (row.cancelRequested ? { state: 'cancelled' as const, cause: 'cancelled-by-user' as const } : { state: 'failed' as const, cause: 'restart' as const });
       rows.set(id, { ...row, ownerId, leaseUntilMs: clock + LEASE_MS, closing });
       return Promise.resolve(closing);
     },
