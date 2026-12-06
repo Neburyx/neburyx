@@ -1,7 +1,7 @@
 import { contextParamsOf, contextsOf, contextWillRead, planContext, type ContextPlan } from './context-group.js';
 import { evidenceHitsOf, evidenceRowsOf, planEvidence } from './evidence-group.js';
 import { FAILED_FACETS, facetsOf, planFacets } from './facets-group.js';
-import { SEARCH_GROUP_CAP, SEARCH_GROUP_FAILURE_CODES, SEARCH_MATCH_MODES, SEARCH_PAGED_GROUPS, type DisabledType, type ErrorCode, type Facets, type GraphNode, type GroupFailure, type RelationshipContext, type SearchFailureGroup, type SearchGroup, type SearchMatchMode, type SearchMoreResult, type SearchPagedGroup, type SearchResult, type StartsWithGroup, type UnreferencedHit, relationshipsOf } from '@neburyx/contracts';
+import { SEARCH_GROUP_CAP, SEARCH_GROUP_FAILURE_CODES, SEARCH_MATCH_MODES, SEARCH_PAGED_GROUPS, typeaheadTextSchema, type DisabledType, type ErrorCode, type Facets, type GraphNode, type GroupFailure, type RelationshipContext, type SearchFailureGroup, type SearchGroup, type SearchMatchMode, type SearchMoreResult, type SearchPagedGroup, type SearchResult, type StartsWithGroup, type UnreferencedHit, relationshipsOf } from '@neburyx/contracts';
 import { AppError, RequestCancelled } from '../errors.js';
 import { exhaustive } from '../gate/exhaustive.js';
 import { propertyIndexOf } from '../gate/index-guard.js';
@@ -30,6 +30,8 @@ export interface SearchRequest {
   readonly mask: boolean;
   /** Adds the `startsWith` group: a third read through the gate that shares the one schema read. */
   readonly typeahead?: boolean;
+  /** Adds the `startsWith` group to the answer of a full request: the same capped prefix read, for an unmasked search of 2 or more characters that is not narrowed to one property. */
+  readonly startsWith?: boolean;
   /** Narrows the exact and related groups to these entity types of the mapping (OR); absent means all. */
   readonly entityTypes?: readonly string[];
   /** Narrows the search to the groups of these match modes (OR); a group that is not chosen is not read; absent means all. */
@@ -287,6 +289,8 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       const typeOn = (type: string): boolean => types.length === 0 || types.includes(type);
       const narrowedScope = request.narrowed === true || request.property !== undefined;
       if (narrowedScope && (typeahead || modes.length !== 1)) throw new AppError('INVALID_REQUEST');
+      const askedStartsWith = request.startsWith === true;
+      if (askedStartsWith && (typeahead || request.mask || narrowedScope || !typeaheadTextSchema.safeParse(request.text).success)) throw new AppError('INVALID_REQUEST');
       const [onlyMode] = modes;
       if (request.property !== undefined && onlyMode !== 'exact' && onlyMode !== 'related') throw new AppError('INVALID_REQUEST');
       const narrowTo = (candidates: Candidate[], group: 'exact' | 'related'): Candidate[] => (request.property === undefined || onlyMode !== group ? candidates : onlyProperty(candidates, request.property));
@@ -338,8 +342,8 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
         outcomes[first] = firstOutcome;
         if (firstOutcome.status === 'rejected' && (schemaFailed || failureOf(first, firstOutcome.reason) === undefined)) throw firstOutcome.reason;
       }
-      // the groups read after the first settle together before the answer, so no read is left running when it is sent: the other chosen groups and the facet read, or for a type-ahead request the startsWith group alone, read for the exact group's targets
-      const withStartsWith = typeahead;
+      // the groups read after the first settle together before the answer, so no read is left running when it is sent: the other chosen groups and the facet read, or, for a type-ahead request or a full request that asks for it, the startsWith group, read for the exact group's targets
+      const withStartsWith = typeahead || askedStartsWith;
       const startsWithRead = withStartsWith && exactTargets.length > 0;
       const rest = (['exact', 'related', 'evidence'] as const).filter((group) => group !== first);
       const settled = await Promise.allSettled([
@@ -446,7 +450,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
         // only the exact and related groups list their unreferenced hits; an end of an evidence relationship with no stable ID is left out with its relationship
         warnings: warningsOf(dropped, [...exactUnreferenced, ...relatedUnreferenced]),
         elapsedMs: Math.max(0, Math.round(clock() - startedAt)),
-        ...(withStartsWith ? { startsWith: startsWithOf(source, startsWithItem, startsWithPage, exact, failed.has('startsWith'), exactTargets, request.text) } : {}),
+        ...(typeahead || startsWithRead ? { startsWith: startsWithOf(source, startsWithItem, startsWithPage, exact, failed.has('startsWith'), exactTargets, request.text) } : {}),
         ...(facets === undefined ? {} : { facets: atLeastHeld(facets, { exact, related, unreferenced: { exact: exactUnreferenced, related: relatedUnreferenced }, evidence: relationshipsOf(evidence) }), filters: { entityTypes: types, matchModes: [...modes] } }),
       };
     },

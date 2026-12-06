@@ -39113,6 +39113,9 @@
               "typeahead": {
                 "type": "boolean",
                 "const": false
+              },
+              "startsWith": {
+                "type": "boolean"
               }
             },
             "required": [

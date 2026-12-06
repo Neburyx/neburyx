@@ -54,9 +54,9 @@ const selection = {
   matchModes: z.array(z.enum(SEARCH_MATCH_MODES)).min(1).refine(unique, { message: 'a match mode is chosen once' }).optional(),
 };
 
-/** `POST /v1/search/entities`: one source, one text, optionally with the `pii` fields masked and narrowed to chosen entity types and match modes. With `typeahead` the text is 2 to 200 characters and no selection is taken. */
+/** `POST /v1/search/entities`: one source, one text, optionally with the `pii` fields masked and narrowed to chosen entity types and match modes. With `typeahead` the text is 2 to 200 characters and no selection is taken. `startsWith` on a full request adds the `startsWith` group to the answer; it is for an unmasked search of 2 or more characters. */
 export const searchRequestSchema = z.union([
-  z.strictObject({ ...requestBase, ...selection, text: searchTextSchema, typeahead: z.literal(false).optional() }),
+  z.strictObject({ ...requestBase, ...selection, text: searchTextSchema, typeahead: z.literal(false).optional(), startsWith: z.boolean().optional() }),
   /** Asked for by the canvas Search tool only: adds the `startsWith` group to the answer. */
   z.strictObject({ ...requestBase, text: typeaheadTextSchema, typeahead: z.literal(true) }),
 ]);
@@ -275,11 +275,11 @@ export const searchResultSchema = z
     dropped: droppedSchema,
     warnings: z.array(z.string()),
     elapsedMs: z.number().int().nonnegative(),
-    /** Present exactly when the request asked for type-ahead. */
+    /** Present when the request asked for it (a type-ahead request, or a full request with `startsWith`) and an exact target was read; absent otherwise. */
     startsWith: startsWithGroupSchema.optional(),
-    /** The counts of the whole match set; present in every answer that is not a type-ahead answer. */
+    /** The counts of the whole match set; present in every answer to a full request, absent in a type-ahead answer. */
     facets: facetsSchema.optional(),
-    /** The selection the answer was made for; present in every answer that is not a type-ahead answer. */
+    /** The selection the answer was made for; present in every answer to a full request, absent in a type-ahead answer. */
     filters: filtersSchema.optional(),
   })
   .superRefine((result, context) => {
@@ -322,31 +322,27 @@ export const searchResultSchema = z
     if ((result.evidence.count.quality === 'unknown') !== failed.has('evidence') || (failed.has('evidence') && result.evidence.hits.length > 0)) {
       context.addIssue({ code: 'custom', message: 'the evidence count is unknown, and the group empty, exactly when its read failed', path: ['evidence', 'count'] });
     }
-    if (result.startsWith === undefined) {
-      if (failed.has('startsWith')) context.addIssue({ code: 'custom', message: 'a startsWith failure needs the startsWith group', path: ['failures'] });
-      if (result.facets === undefined) context.addIssue({ code: 'custom', message: 'an answer that is not a type-ahead answer holds the facets', path: ['facets'] });
-      if (result.filters === undefined) context.addIssue({ code: 'custom', message: 'an answer that is not a type-ahead answer holds the filters', path: ['filters'] });
-      const facetsFailed = failedAll.has('facets');
-      if (result.facets !== undefined) {
-        const unreadTotal = result.facets.searchable && result.facets.total.quality === 'unknown';
-        if (facetsFailed !== unreadTotal) context.addIssue({ code: 'custom', message: 'the facet total is unknown, and the facets empty, exactly when the facet read failed', path: ['facets', 'total'] });
-        if (facetsFailed && (!result.facets.searchable || result.facets.entityType.length > 0 || result.facets.matchMode.length > 0)) {
-          context.addIssue({ code: 'custom', message: 'a failed facet read has searchable facets with no entries', path: ['facets'] });
-        }
-        if (result.facets.searchable && !facetsFailed) {
-          const unknown = [result.facets.total, ...result.facets.entityType.map((entry) => entry.count), ...result.facets.matchMode.map((entry) => entry.count)].some((count) => count.quality === 'unknown');
-          if (unknown) context.addIssue({ code: 'custom', message: 'a facet count is unknown only when the facet read failed', path: ['facets'] });
-        }
+    if (result.startsWith === undefined && failed.has('startsWith')) context.addIssue({ code: 'custom', message: 'a startsWith failure needs the startsWith group', path: ['failures'] });
+    if ((result.facets === undefined) !== (result.filters === undefined)) context.addIssue({ code: 'custom', message: 'the facets and the filters come together', path: ['facets'] });
+    if (result.facets === undefined && result.startsWith === undefined) context.addIssue({ code: 'custom', message: 'an answer with no startsWith group holds the facets and the filters', path: ['facets'] });
+    if (result.facets === undefined && failedAll.has('facets')) context.addIssue({ code: 'custom', message: 'an answer with no facets reads none, so none fails', path: ['failures'] });
+    const facetsFailed = failedAll.has('facets');
+    if (result.facets !== undefined) {
+      const unreadTotal = result.facets.searchable && result.facets.total.quality === 'unknown';
+      if (facetsFailed !== unreadTotal) context.addIssue({ code: 'custom', message: 'the facet total is unknown, and the facets empty, exactly when the facet read failed', path: ['facets', 'total'] });
+      if (facetsFailed && (!result.facets.searchable || result.facets.entityType.length > 0 || result.facets.matchMode.length > 0)) {
+        context.addIssue({ code: 'custom', message: 'a failed facet read has searchable facets with no entries', path: ['facets'] });
       }
-      if (result.facets !== undefined && result.facets.searchable) {
-        if (new Set(result.facets.entityType.map((entry) => entry.entityType)).size !== result.facets.entityType.length) context.addIssue({ code: 'custom', message: 'an entity type has one facet entry', path: ['facets', 'entityType'] });
-        if (new Set(result.facets.matchMode.map((entry) => entry.mode)).size !== result.facets.matchMode.length) context.addIssue({ code: 'custom', message: 'a match mode has one facet entry', path: ['facets', 'matchMode'] });
+      if (result.facets.searchable && !facetsFailed) {
+        const unknown = [result.facets.total, ...result.facets.entityType.map((entry) => entry.count), ...result.facets.matchMode.map((entry) => entry.count)].some((count) => count.quality === 'unknown');
+        if (unknown) context.addIssue({ code: 'custom', message: 'a facet count is unknown only when the facet read failed', path: ['facets'] });
       }
-      return;
     }
-    if (result.facets !== undefined || result.filters !== undefined) context.addIssue({ code: 'custom', message: 'a type-ahead answer holds neither facets nor filters', path: ['facets'] });
-    if (failedAll.has('facets')) context.addIssue({ code: 'custom', message: 'a type-ahead answer reads no facets, so none fails', path: ['failures'] });
-    if ((result.startsWith.count.quality === 'unknown') !== failed.has('startsWith') || (failed.has('startsWith') && (result.startsWith.nodes.length > 0 || result.startsWith.unreferenced !== undefined))) {
+    if (result.facets !== undefined && result.facets.searchable) {
+      if (new Set(result.facets.entityType.map((entry) => entry.entityType)).size !== result.facets.entityType.length) context.addIssue({ code: 'custom', message: 'an entity type has one facet entry', path: ['facets', 'entityType'] });
+      if (new Set(result.facets.matchMode.map((entry) => entry.mode)).size !== result.facets.matchMode.length) context.addIssue({ code: 'custom', message: 'a match mode has one facet entry', path: ['facets', 'matchMode'] });
+    }
+    if (result.startsWith !== undefined && ((result.startsWith.count.quality === 'unknown') !== failed.has('startsWith') || (failed.has('startsWith') && (result.startsWith.nodes.length > 0 || result.startsWith.unreferenced !== undefined)))) {
       context.addIssue({ code: 'custom', message: 'the startsWith count is unknown, and the group empty, exactly when its read failed', path: ['startsWith', 'count'] });
     }
   });
