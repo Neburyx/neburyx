@@ -115,7 +115,9 @@ export function descriptorFault(descriptor: PlanDescriptor, maxSteps: number): D
 export const initialSummary = (descriptor: PlanDescriptor): readonly SummaryEntry[] => descriptor.steps.map((step) => ({ key: step.key, producesLeads: step.producesLeads, state: 'not run' }));
 
 /** The one state of a plan step from the states of its calls: running if any is in flight, else waiting, failed, stopped, refused (all refused), partial (any partial, or refused mixed with others), else done. */
-export function combineStepStates(calls: readonly StepState[]): StepState {
+export function combineStepStates(all: readonly StepState[]): StepState {
+  // a call that was dropped (declined, or its confirmation lapsed) never ran: it counts for nothing beside the calls that did
+  const calls = all.filter((state) => state !== 'not run');
   if (calls.length === 0) return 'not run';
   if (calls.includes('running')) return 'running';
   if (calls.includes('waiting')) return 'waiting';

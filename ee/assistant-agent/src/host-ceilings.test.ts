@@ -149,6 +149,17 @@ describe('a ceiling reached is reported as reached, and nothing runs past it', (
     await first;
   });
 
+  it('names the limit that stopped a step in the step entry: a per-run ceiling, a read budget reached inside a multi-page step, and a concurrent read', async () => {
+    const steps = hostRig({}, { runCeilings: { steps: 1 }, usage: () => ({ steps: 1, reads: 0, rows: 0 }) });
+    expect((await steps.dispatch.run(call('get_elements', valid), control())).entry.limit).toBe('run-steps');
+    const { reader } = pagedReader();
+    const paged = hostRig({}, { reader, runCeilings: { reads: 2 }, usage: () => ({ steps: 0, reads: 1, rows: 0 }) });
+    const partial = await paged.dispatch.run(call('get_elements', valid), control());
+    expect([partial.outcome, partial.entry.limit]).toEqual(['partial', 'reads']);
+    const plain = hostRig({});
+    expect((await plain.dispatch.run(call('get_elements', valid), control())).entry.limit).toBeUndefined();
+  });
+
   it('never lets a read follow more pages than the run has reads left', async () => {
     const { reader, requests } = pagedReader();
     const { dispatch, events } = hostRig({}, { reader, runCeilings: { reads: 2 }, usage: () => ({ steps: 0, reads: 1, rows: 0 }) });

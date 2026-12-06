@@ -27,7 +27,7 @@ const FINALIZE = `UPDATE agent_runs SET state = $3, cause = $4, closing_state = 
   WHERE id = $1 AND owner_id = $2 AND closing_state IS NOT NULL RETURNING id`;
 const ENTER_WAIT = `UPDATE agent_runs SET state = 'waiting', wait_started_at = now(), wait_expires_at = now() + $3::int * interval '1 millisecond' WHERE ${HELD} AND state = 'running' AND closing_state IS NULL RETURNING id`;
 const LEAVE_WAIT = `UPDATE agent_runs SET state = 'running', waited_ms = waited_ms + floor(extract(epoch FROM now() - wait_started_at) * 1000)::bigint, deadline_at = deadline_at + (now() - wait_started_at), wait_started_at = NULL, wait_expires_at = NULL
-  WHERE ${HELD} AND state = 'waiting' AND closing_state IS NULL AND wait_started_at IS NOT NULL RETURNING id`;
+  WHERE ${HELD} AND state = 'waiting' AND closing_state IS NULL AND wait_started_at IS NOT NULL AND ($3::boolean = false OR wait_expires_at <= now()) RETURNING id`;
 const NOW = 'SELECT floor(extract(epoch FROM now()) * 1000) AS ms';
 const GET = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms FROM agent_runs WHERE id = $1`;
@@ -126,7 +126,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     claimEnd: (id, ownerId, state, cause) => changed(CLAIM, [id, ownerId, state, cause ?? null]),
     finalize: (id, ownerId, outcome) => changed(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary)]),
     enterWait: (id, ownerId, expiresInMs) => changed(ENTER_WAIT, [id, ownerId, expiresInMs]),
-    leaveWait: (id, ownerId) => changed(LEAVE_WAIT, [id, ownerId]),
+    leaveWait: (id, ownerId, onlyIfExpired = false) => changed(LEAVE_WAIT, [id, ownerId, onlyIfExpired]),
     now: () => withClient(async (client) => Number((await client.query(NOW)).rows[0]?.['ms'])),
     get: (id) =>
       withClient(async (client) => {

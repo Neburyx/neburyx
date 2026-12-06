@@ -56,8 +56,8 @@ export interface AgentRunStore {
   finalize(id: string, ownerId: string, outcome: FinalOutcome): Promise<boolean>;
   /** Moves a running run to `waiting` and sets when the wait expires. */
   enterWait(id: string, ownerId: string, expiresInMs: number): Promise<boolean>;
-  /** Moves a waiting run back to `running`: the time waited is kept and the deadline moves forward by it. */
-  leaveWait(id: string, ownerId: string): Promise<boolean>;
+  /** Moves a waiting run back to `running`: the time waited is kept and the deadline moves forward by it. With `onlyIfExpired` it does so only once the wait's expiry has passed on the store's clock; one compare-and-set decides between a decision and a lapse. */
+  leaveWait(id: string, ownerId: string, onlyIfExpired?: boolean): Promise<boolean>;
   get(id: string): Promise<RunRow | undefined>;
   /** The store's own clock in milliseconds, the one that judges leases, deadlines and expiry. */
   now(): Promise<number>;
@@ -222,7 +222,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       rows.set(id, { ...row, state: 'waiting', waitStartedAtMs: clock, waitExpiresAtMs: clock + expiresInMs });
       return Promise.resolve(true);
     },
-    leaveWait: (id, ownerId) => {
+    leaveWait: (id, ownerId, onlyIfExpired = false) => {
       try {
         check('leaveWait');
       } catch (error) {
@@ -230,6 +230,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       const row = held(id, ownerId);
       if (row === undefined || row.state !== 'waiting' || row.closing !== undefined || row.waitStartedAtMs === undefined) return Promise.resolve(false);
+      if (onlyIfExpired && (row.waitExpiresAtMs === undefined || row.waitExpiresAtMs > clock)) return Promise.resolve(false);
       const waited = clock - row.waitStartedAtMs;
       rows.set(id, { ...row, state: 'running', waitStartedAtMs: undefined, waitExpiresAtMs: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited });
       return Promise.resolve(true);

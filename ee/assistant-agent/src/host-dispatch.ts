@@ -84,6 +84,8 @@ export interface StepEntry {
   readonly coverage: readonly CountQuality[];
   readonly cost: { readonly reads: number; readonly pages: number; readonly rows: number; readonly timeMs: number };
   readonly references: readonly string[];
+  /** The ceiling or budget that stopped or capped the step, by the name its event gives (`run-reads`, `run-steps`, `run-rows`, `steps`, `rows`, `time`, `reads`, `pages`, `concurrent-reads`); absent when none did. The run decides from it whether the run ends. */
+  readonly limit?: string;
 }
 
 const NO_COST = { reads: 0, pages: 0, rows: 0, timeMs: 0 } as const;
@@ -531,7 +533,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         keptForAnswerBy ??= blocked;
       }
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'over-ceiling', { ceiling: blocked }));
-      return { text: overCeilingText(blocked), stepId, outcome: 'over-ceiling', ceiling: blocked, entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
+      return { text: overCeilingText(blocked), stepId, outcome: 'over-ceiling', ceiling: blocked, entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [], limit: blocked } };
     }
     const clamped: string[] = [];
     const args = { ...parsed.data };
@@ -667,6 +669,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       coverage: [...new Set(allQualities)],
       cost: denied ? { ...NO_COST, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.pages, rows: returned, timeMs: Math.max(0, now() - started) },
       references: step.references === undefined ? [] : step.references.resolved.map((reference) => reference.key),
+      ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }),
     };
     const keptFor = stepsReached ? 'steps' : rowsReached ? 'rows' : undefined;
     return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId, outcome, ...(keptFor === undefined ? {} : { ceiling: keptFor }), entry };
