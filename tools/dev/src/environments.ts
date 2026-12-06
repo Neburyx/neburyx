@@ -27,6 +27,7 @@ const ASK_VARIABLES = [
 
 /** The folder of the lists the operator approves for screening (`docs/watchlists.md`): the assistant offers screening only with one, so it is given with the assistant's settings. */
 const WATCHLISTS_VARIABLE = 'NEBURYX_WATCHLISTS_FOLDER';
+const LOOKUP_VARIABLE = 'NEBURYX_LOOKUP_CONFIG';
 
 /** What decides whether the AI extension is loaded besides the mapping: the key (or its file) and the three on/off settings. The migrate step and the API both read them, so that both reach the same decision. */
 const AI_DECISION_VARIABLES = ['NEBURYX_ASK_API_KEY', 'NEBURYX_ASK_API_KEY_FILE', 'NEBURYX_ASK_ENABLED', 'NEBURYX_SUMMARY_ENABLED', 'NEBURYX_ASSISTANT_ENABLED'] as const;
@@ -123,6 +124,11 @@ export function summaryEnvironment(source: Source): Environment {
 /** The settings of the assistant the developer may set; only the API reads them. */
 export function assistantEnvironment(source: Source): Environment {
   return pick(source, [...ASSISTANT_VARIABLES, WATCHLISTS_VARIABLE]);
+}
+
+/** The file of the external lookup's destinations, only when the developer's shell sets it with a value; only the API reads it. With none set, no destination is offered, as without this function. */
+export function lookupEnvironment(source: Source): Environment {
+  return source[LOOKUP_VARIABLE] === undefined || source[LOOKUP_VARIABLE] === '' ? {} : pick(source, [LOOKUP_VARIABLE]);
 }
 
 /** The connect limit the children will use, for the wait that must outlast it; a value they would refuse counts as the default, since they stop on it themselves. */

@@ -2,7 +2,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configPath, loadDevConfig } from './config.js';
 import { devCursorKey } from './cursor-key.js';
-import { aiDecisionEnvironment, apiEnvironment, askEnvironment, assistantEnvironment, baseEnvironment, cacheEnvironment, connectLimitMs, devEnvironment, limitsEnvironment, migrationEnvironment, PROFILE_VARIABLE, summaryEnvironment, webEnvironment } from './environments.js';
+import { aiDecisionEnvironment, apiEnvironment, askEnvironment, assistantEnvironment, baseEnvironment, cacheEnvironment, connectLimitMs, devEnvironment, limitsEnvironment, lookupEnvironment, migrationEnvironment, PROFILE_VARIABLE, summaryEnvironment, webEnvironment } from './environments.js';
 import type { Run } from './exec.js';
 import { externalDatabase } from './external.js';
 import type { Files } from './files.js';
@@ -83,7 +83,7 @@ export async function up(deps: Dependencies): Promise<number> {
         command: deps.nodePath,
         args: [entry, join(deps.root, 'services/api/dist/main.js')],
         cwd: deps.root,
-        env: apiEnvironment({ ...withLimits, ...cacheEnvironment(deps.env), ...devEnvironment(deps.env), ...askEnvironment(deps.env), ...summaryEnvironment(deps.env), ...assistantEnvironment(deps.env) }, { databaseUrl: database.appUrl, mappingPath: own.mappingPath, port: apiPort, webRoot: join(deps.root, 'apps/web/dist'), cursorKey, profile: profile === '' ? undefined : profile, exportDirectory: join(tmpdir(), `neburyx-dev-exports-${apiPort}`), sourceLogins: own.logins }),
+        env: apiEnvironment({ ...withLimits, ...cacheEnvironment(deps.env), ...devEnvironment(deps.env), ...askEnvironment(deps.env), ...summaryEnvironment(deps.env), ...assistantEnvironment(deps.env), ...lookupEnvironment(deps.env) }, { databaseUrl: database.appUrl, mappingPath: own.mappingPath, port: apiPort, webRoot: join(deps.root, 'apps/web/dist'), cursorKey, profile: profile === '' ? undefined : profile, exportDirectory: join(tmpdir(), `neburyx-dev-exports-${apiPort}`), sourceLogins: own.logins }),
         healthUrl: `${apiUrl}/healthz`,
         readyTimeoutMs: apiReadyTimeoutMs(connectLimitMs(deps.env)),
         watch: [join(deps.root, 'services/api/dist'), join(deps.root, 'packages/contracts/dist')],

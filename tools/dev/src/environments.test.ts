@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiDecisionEnvironment, apiEnvironment, askEnvironment, assistantEnvironment, AI_FILE_VARIABLES, baseEnvironment, cacheEnvironment, connectLimitMs, devEnvironment, limitsEnvironment, migrationEnvironment, summaryEnvironment, webEnvironment } from './environments.js';
+import { aiDecisionEnvironment, apiEnvironment, askEnvironment, assistantEnvironment, AI_FILE_VARIABLES, baseEnvironment, cacheEnvironment, connectLimitMs, devEnvironment, limitsEnvironment, lookupEnvironment, migrationEnvironment, summaryEnvironment, webEnvironment } from './environments.js';
 
 const developer = { PATH: '/bin', HOME: '/home/dev', TMPDIR: '/tmp', NODE_ENV: 'development', LANG: 'C', AWS_SECRET_ACCESS_KEY: 'a developer secret', DATABASE_URL: 'postgres://elsewhere', NEBURYX_DB_ADMIN_PASSWORD: 'inherited' };
 const cursorKey = Buffer.alloc(32, 3).toString('base64');
@@ -98,5 +98,11 @@ describe('the environments of the children', () => {
     expect(AI_FILE_VARIABLES).toContain('NEBURYX_ASSISTANT_ENABLED');
     expect(AI_FILE_VARIABLES).toContain('NEBURYX_WATCHLISTS_FOLDER');
     expect(AI_FILE_VARIABLES.filter((name) => !name.startsWith('NEBURYX_') || /^NEBURYX_(DEV_|DATABASE|CONFIG|HOST|PORT|CURSOR|EXPORT|WEB)/.test(name) && name !== 'NEBURYX_DEV')).toEqual([]);
+  });
+
+  it('passes the file of the lookup destinations to the API only when the shell sets it, and nothing else of it', () => {
+    expect(lookupEnvironment({ NEBURYX_LOOKUP_CONFIG: '/etc/lookup.yaml', NEBURYX_PORT: '1', LOOKUP_ONE_KEY: 'not passed' })).toEqual({ NEBURYX_LOOKUP_CONFIG: '/etc/lookup.yaml' });
+    expect(lookupEnvironment({})).toEqual({});
+    expect(lookupEnvironment({ NEBURYX_LOOKUP_CONFIG: '' })).toEqual({});
   });
 });
