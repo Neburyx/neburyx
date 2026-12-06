@@ -298,6 +298,12 @@ function coverageOf(result: ToolResult): { readonly qualities: readonly ('exact'
   return { qualities: [coverage.retrieved.quality, coverage.notRetrieved.quality], rows };
 }
 
+/** The result with what it did not read relabelled a lower bound: the count stays, as at least that many. */
+function lowerBoundUnread<T extends ToolResult>(result: T): T {
+  if ((result.status !== 'ok' && result.status !== 'partial') || result.coverage === undefined) return result;
+  return { ...result, coverage: { ...result.coverage, notRetrieved: { ...result.coverage.notRetrieved, quality: 'lowerBound' } } };
+}
+
 export interface LedgerOptions {
   readonly request: ExtensionRequest;
   readonly scope: { readonly sourceId: string; readonly investigationId?: string };
@@ -772,14 +778,19 @@ export function createHostDispatch(options: HostDispatchOptions) {
       throw error;
     }
     if (readsGate(tool)) reading -= 1;
-    const result = (() => {
+    const answered = (() => {
       try {
-        const parsedResult = parseToolResult(JSON.parse(text));
-        return parsedResult.ok ? parsedResult.value : undefined;
+        const raw: unknown = JSON.parse(text);
+        const parsedResult = parseToolResult(raw);
+        return parsedResult.ok ? { raw, value: parsedResult.value } : undefined;
       } catch {
         return undefined;
       }
     })();
+    // a read the read budget stopped keeps the count of what was left that its last page gave; it stopped there, so what it did not read is a lower bound, never exact
+    const unreadKeptExact = answered !== undefined && answered.value.status === 'partial' && answered.value.omitted.some((entry) => entry.code === 'budget') && answered.value.coverage?.notRetrieved.quality === 'exact';
+    const result = unreadKeptExact ? lowerBoundUnread(answered.value) : answered?.value;
+    if (unreadKeptExact) text = JSON.stringify(lowerBoundUnread(answered.raw as ToolResult));
     commitPages(step);
     const waitDetail = result === undefined || tool.wait === undefined ? undefined : tool.wait(args, result);
     const { qualities, rows: counted } = result === undefined ? { qualities: [], rows: 0 } : waitDetail === undefined ? coverageOf(result) : { qualities: ['lowerBound' as const], rows: 0 };

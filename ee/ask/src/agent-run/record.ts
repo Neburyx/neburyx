@@ -4,7 +4,7 @@ import { hasResultOf, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 
 export type RunRecordAnswer =
-  | { readonly ok: true; readonly runId: string; readonly entries: readonly AgentRunEntry[]; readonly leads: readonly AgentRunLead[] }
+  | { readonly ok: true; readonly runId: string; readonly entries: readonly AgentRunEntry[]; readonly leads: readonly AgentRunLead[]; /** The pages the run's steps read, for information; absent when a step's entry is not in the record. */ readonly pages?: number }
   | { readonly ok: false; readonly code: 'NOT_FOUND' | 'RECORD_NO_LONGER_VALID' };
 
 export interface RunRecordOptions {
@@ -19,6 +19,10 @@ export interface RunRecordOptions {
 
 const hasResult = (row: RunRow): boolean => !row.recordCleared && hasResultOf(row);
 
+/** The run's page total for information: the sum of the page cost its entries record. Stated only for a kept record in which every step the run counted has its entry; a cleared record, or one a step's entry was left out of, states none. */
+export const pageTotalOf = (row: Pick<RunRow, 'recordCleared' | 'entries' | 'usage'>): number | undefined =>
+  row.recordCleared || row.entries.length !== row.usage.steps + row.usage.refusedSteps ? undefined : row.entries.reduce((sum, entry) => sum + entry.cost.pages, 0);
+
 /**
  * The accessor the checked list calls. It answers the record of a run that ended with a result, for the person who started it on the investigation it ran on, and only while the four bindings still hold; any mismatch is one identical
  * answer with nothing partial. What it returns is the stored entries and leads: they are shown to no one until the caller re-authorizes the references and recomputes what the viewer may see.
@@ -31,6 +35,7 @@ export function createRunRecordReader(options: RunRecordOptions) {
     if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigationId || !row.released || (row.expiresAtMs !== undefined && row.expiresAtMs <= nowMs) || !hasResult(row)) return { ok: false, code: 'NOT_FOUND' };
     const current = await options.resolveScope(request, investigationId).catch(() => ({ status: 'not-available' as const }));
     if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion) return { ok: false, code: 'RECORD_NO_LONGER_VALID' };
-    return { ok: true, runId: row.id, entries: row.entries, leads: row.leads };
+    const pages = pageTotalOf(row);
+    return { ok: true, runId: row.id, entries: row.entries, leads: row.leads, ...(pages === undefined ? {} : { pages }) };
   };
 }

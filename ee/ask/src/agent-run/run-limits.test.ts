@@ -1,7 +1,10 @@
-import type { AuditEvent, AuditSink } from '@neburyx/contracts';
+import type { ReadResult } from '@neburyx-kit/contracts';
+import { parseAuditDetail, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ELEMENT, hostRig, node, reading } from '../../../assistant-agent/src/testing/host-rig.js';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type RunPlan, type StartRequest } from './lifecycle.js';
 import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, type PlanDescriptor, type RunLimits, type RunRow } from './model.js';
+import { createRunRecordReader, pageTotalOf } from './record.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
 import { rowEvidence } from './run-test-support.js';
 
@@ -124,7 +127,7 @@ describe('a run that reaches a limit', () => {
       await handle.step('dig', call).catch(() => undefined);
       r.behave.next = { outcome: 'ok' };
       const later = await handle.step('rank', call).catch(() => 'ended');
-      expect(later).toBe('ended');
+      expect(later).toBe('run-stopped');
       return 'finished';
     });
     await run.settled;
@@ -156,7 +159,7 @@ describe('a run that reaches a limit', () => {
     expect(r.dispatched.count).toBe(1);
   });
 
-  it('continues after a page stop, a byte stop or a concurrent-reads refusal', async () => {
+  it('continues after a step whose entry names a page stop or a concurrent-reads refusal, neither of which ends a run (a value cut is run over the real dispatch below)', async () => {
     const r = rig();
     const run = await begin(r, async (handle) => {
       r.behave.next = { outcome: 'partial', limit: 'pages' };
@@ -324,5 +327,172 @@ describe('a wait for the investigator', () => {
     const row = rowOf(r, run.runId);
     expect(row.waitedMs).toBe(30_000);
     expect(row.deadlineAtMs).toBe(row.startedAtMs + DEFAULT_RUN_LIMITS.timeMs + 30_000);
+  });
+});
+
+/** The real host dispatch of each run over the rig's gate, which counts every source read and every authorization call apart; or, for a read of several pages, over a counting reader that serves the pages of each step. */
+function realRig(limits: RunLimits, gate: { readonly reading?: () => ReturnType<typeof reading>; readonly pagesPerStep?: readonly number[]; readonly left?: { readonly quality: 'exact'; readonly value: number } } = {}) {
+  const store = createMemoryAgentRunStore();
+  const durable: AuditEvent[] = [];
+  const stepLog: AuditEvent[] = [];
+  const rigs: ReturnType<typeof hostRig>[] = [];
+  const served = { pages: 0, perStep: [] as number[] };
+  /** What the dispatch answered each step, before the run decides what the plan is told. */
+  const answers: string[] = [];
+  const sink = { record: async (event: AuditEvent) => void durable.push(event) } as unknown as AuditSink;
+  /** Each first page starts a step; a step has the next count of pages, and every page but its last carries a continuation. */
+  const pagingReader = (pagesPerStep: readonly number[]) => ({
+    read: async (request: { readonly continuation?: string }): Promise<ReadResult> => {
+      served.pages += 1;
+      if (request.continuation === undefined) served.perStep.push(0);
+      const at = served.perStep.length - 1;
+      served.perStep[at] = (served.perStep[at] ?? 0) + 1;
+      const pages = pagesPerStep[at] ?? 1;
+      const more = (served.perStep[at] ?? 0) < pages;
+      const notRetrieved = more ? (gate.left ?? { quality: 'unknown' as const }) : { quality: 'exact' as const, value: 0 };
+      return { status: 'ok', elements: [], coverage: { scope: 'page', retrieved: { quality: 'exact', value: 1, scope: 'page' }, notRetrieved: { ...notRetrieved, scope: 'not-retrieved' }, uncounted: 0 } as never, ...(more ? { continuation: `next-${served.pages}` } : {}) } as ReadResult;
+    },
+  });
+  const deps: AgentRunDeps = {
+    store,
+    runEvents: rowEvidence(store),
+    durable: () => sink,
+    queue: () => undefined,
+    resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
+    createDispatch: (context) => {
+      const made = hostRig(
+        { signal: context.request.signal, traceId: context.request.traceId, reading: (refs) => gate.reading?.() ?? reading(refs.entities.map((entity) => node(entity.stableId))) },
+        { deadline: context.deadline, runCeilings: context.runCeilings, usage: context.usage, ceilings: { steps: 12, reads: 40, pages: 20, concurrentReads: 1, references: 100, hops: 4 }, durable: () => ({ record: async (event: AuditEvent) => void stepLog.push(event) }) as unknown as AuditSink, ...(gate.pagesPerStep === undefined ? {} : { reader: pagingReader(gate.pagesPerStep) as never }) },
+      );
+      rigs.push(made);
+      return { run: async (toolRequest, control) => { const answered = await made.dispatch.run(toolRequest, control); answers.push(answered.text); return answered; }, counts: () => made.dispatch.counts(), takeFailedStep: () => made.dispatch.takeFailedStep() };
+    },
+    limits,
+    ownerId: 'owner-1',
+  };
+  const gateCalls = () => ({ reads: rigs.reduce((sum, made) => sum + made.calls.readElements.length, 0), authorizations: rigs.reduce((sum, made) => sum + made.calls.checks.length, 0) });
+  return { deps, store, durable, stepLog, rigs, served, answers, gateCalls };
+}
+type RealRig = ReturnType<typeof realRig>;
+const elementsOf = (count = 1) => ({ callId: 'c1', name: 'get_elements', args: { entities: Array.from({ length: count }, (_, at) => ({ ...ELEMENT, stableId: `a-${at + 1}` })), relationships: [] } });
+async function beginReal(r: RealRig, plan: RunPlan) {
+  const started = await createAgentRuns(r.deps).start({ request, investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan });
+  if (!started.ok) throw new Error(`start ${started.code}`);
+  await started.settled;
+  const row = r.store.rows.get(started.runId);
+  if (row === undefined) throw new Error('no such run');
+  return row;
+}
+const stepsOfLog = (r: RealRig) => r.stepLog.map((event) => parseAuditDetail(event.detail).step);
+const reader = (r: RealRig) => createRunRecordReader({ store: r.store, planVersion: 'plan.1', resolveScope: r.deps.resolveScope });
+const MANY: PlanDescriptor = { version: 'plan.1', steps: ['s1', 's2', 's3', 's4', 's5'].map((key) => ({ key, producesLeads: false })) };
+
+describe('a run over the real dispatch that reaches its read and row limits', () => {
+  it('reads exactly its read budget of N, refuses the next step with no source read and no authorization call, and ends limit-reached with cause reads', async () => {
+    const N = 3;
+    const r = realRig({ ...DEFAULT_RUN_LIMITS, reads: N });
+    let after = { reads: -1, authorizations: -1 };
+    let later = 'not tried';
+    const row = await beginReal(r, async (handle) => {
+      for (let at = 0; at < N; at += 1) await handle.step('look', elementsOf());
+      after = r.gateCalls();
+      await handle.step('dig', elementsOf()).catch(() => undefined);
+      later = await handle.step('rank', elementsOf()).then((answer) => (answer.ok ? 'ran' : answer.code), () => 'ended');
+      return 'finished';
+    });
+    expect(after.reads).toBe(N);
+    expect(r.gateCalls()).toEqual(after);
+    expect(after.authorizations).toBeGreaterThan(0);
+    expect(row).toMatchObject({ state: 'limit-reached', cause: 'reads', usage: { reads: N } });
+    expect(later).toBe('run-stopped');
+    expect(stepsOfLog(r).map((step) => step?.outcome)).toEqual(['ok', 'ok', 'ok', 'over-ceiling']);
+  });
+
+  it('stops a read whose budget allows only its first page as partial, labels what it did not read a lower bound though the page counted it exact, and ends with cause reads keeping the record', async () => {
+    const r = realRig({ ...DEFAULT_RUN_LIMITS, reads: 1 }, { pagesPerStep: [4], left: { quality: 'exact', value: 9 } });
+    let later = 'not tried';
+    const row = await beginReal(r, async (handle) => {
+      await handle.step('look', elementsOf()).catch(() => undefined);
+      later = await handle.step('dig', elementsOf()).then((answer) => (answer.ok ? 'ran' : answer.code), () => 'ended');
+      return 'finished';
+    });
+    expect(r.served.pages).toBe(1);
+    expect(later).toBe('run-stopped');
+    const result = JSON.parse(r.answers[0]?.split('\n')[0] ?? '') as { status: string; coverage: { notRetrieved: { quality: string } } };
+    expect(result.status).toBe('partial');
+    expect(result.coverage.notRetrieved.quality).toBe('lowerBound');
+    expect(row).toMatchObject({ state: 'limit-reached', cause: 'reads', recordCleared: false });
+    expect(row.entries).toHaveLength(1);
+    expect(row.entries[0]).toMatchObject({ outcome: 'partial', coverage: ['exact', 'lowerBound'], cost: { reads: 1, pages: 1 } });
+  });
+
+  it('refuses a read whose bound cannot fit the rows left with no gate or authorization call, stores its refusal, ends with cause rows and counts exactly what was done', async () => {
+    const r = realRig({ ...DEFAULT_RUN_LIMITS, rows: 3 });
+    let after = { reads: -1, authorizations: -1 };
+    let later = 'not tried';
+    const row = await beginReal(r, async (handle) => {
+      await handle.step('look', elementsOf(2));
+      after = r.gateCalls();
+      await handle.step('dig', elementsOf(2)).catch(() => undefined);
+      later = await handle.step('rank', elementsOf(1)).then((answer) => (answer.ok ? 'ran' : answer.code), () => 'ended');
+      return 'finished';
+    });
+    expect(r.gateCalls()).toEqual(after);
+    expect(stepsOfLog(r)).toMatchObject([{ outcome: 'ok' }, { outcome: 'over-ceiling', ceiling: 'run-rows', cost: { reads: 0, pages: 0, rows: 0 } }]);
+    expect(row).toMatchObject({ state: 'limit-reached', cause: 'rows', usage: { steps: 1, refusedSteps: 1, reads: 1, rows: 2 } });
+    expect(later).toBe('run-stopped');
+  });
+
+  it('keeps a step whose value the gate cut with its own outcome and the cut label, and goes on to the next step: a cut ends nothing', async () => {
+    const cut = { ...node('a-1'), properties: [{ key: 'label', dataClass: 'text', masked: false, value: 'Pa', truncated: { limit: 2 } }] };
+    const r = realRig(DEFAULT_RUN_LIMITS, { reading: () => reading([cut as never]) });
+    let text = '';
+    const row = await beginReal(r, async (handle) => {
+      const answered = await handle.step('look', elementsOf());
+      text = answered.ok ? answered.text : '';
+      await handle.step('dig', elementsOf());
+      return 'finished';
+    });
+    expect(JSON.parse(text.split('\n')[0] ?? '')).toMatchObject({ status: 'ok' });
+    expect(text).toContain('"truncated":{"limit":2}');
+    expect(r.gateCalls().reads).toBe(2);
+    expect(row).toMatchObject({ state: 'finished' });
+    expect(row.entries.map((entry) => entry.outcome)).toEqual(['ok', 'ok']);
+  });
+});
+
+describe('the page total of a run, for information', () => {
+  it('is the sum of the page cost its entries record, steps of different page counts, and equals the pages the gate served when every step completed', async () => {
+    const r = realRig(DEFAULT_RUN_LIMITS, { pagesPerStep: [3, 1, 2] });
+    const row = await beginReal(r, async (handle) => {
+      for (const key of ['look', 'dig', 'rank']) await handle.step(key, elementsOf());
+      return 'finished';
+    });
+    expect(row.entries.map((entry) => entry.cost.pages)).toEqual([3, 1, 2]);
+    expect(pageTotalOf(row)).toBe(6);
+    expect(r.served.pages).toBe(6);
+    expect(await reader(r)(request, INVESTIGATION, row.id)).toMatchObject({ ok: true, pages: 6 });
+  });
+
+  it('states none for a record a step\'s entry was left out of, and none for a cleared record', async () => {
+    const r = realRig({ ...DEFAULT_RUN_LIMITS, references: 1 });
+    const kept = await beginReal(r, async (handle) => {
+      await handle.step('look', elementsOf());
+      await handle.step('dig', elementsOf(2)).catch(() => undefined);
+      return 'finished';
+    });
+    expect(kept).toMatchObject({ state: 'limit-reached', cause: 'record-size', recordCleared: false });
+    expect(kept.entries).toHaveLength(1);
+    expect(pageTotalOf(kept)).toBeUndefined();
+    const answer = await reader(r)(request, INVESTIGATION, kept.id);
+    expect(answer.ok).toBe(true);
+    expect(answer).not.toHaveProperty('pages');
+    const none = realRig({ ...DEFAULT_RUN_LIMITS, reads: 0 });
+    const cleared = await beginReal(none, async (handle) => {
+      await handle.step('look', elementsOf()).catch(() => undefined);
+      return 'finished';
+    });
+    expect(cleared.recordCleared).toBe(true);
+    expect(pageTotalOf(cleared)).toBeUndefined();
   });
 });
