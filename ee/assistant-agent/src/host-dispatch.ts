@@ -207,6 +207,8 @@ const RESULT_OF_OUTCOME: Readonly<Record<AssistantStepOutcome, AuditResult>> = {
   partial: 'partial',
   failed: 'failed',
   denied: 'denied',
+  cancelled: 'partial',
+  deadline: 'partial',
   refused: 'refused',
   'not-offered': 'refused',
   'over-ceiling': 'refused',
@@ -589,7 +591,10 @@ export function createHostDispatch(options: HostDispatchOptions) {
       // a read the request's cancel or the turn's time stopped: the pages in flight are settled and the step is recorded as failed with no cost and no value, before the stop goes on; a record that cannot be written is the stop that goes on
       releasePages(step);
       tool.settled?.(false);
-      await write({ stepId, dispatchId, tool: toolName, kind: tool.kind, ...(tool.operation === undefined ? {} : { operation: tool.operation }), parameters: parametersOf(args) ?? [], outcome: 'failed', cost: { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) }, ...(options.checkId === undefined ? {} : { checkId: options.checkId }), ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }) });
+      // the outcome says why the step stopped: the run's Cancel, its time limit, or any other stop
+      const reason: unknown = request.signal.aborted ? request.signal.reason : undefined;
+      const stopped: AssistantStepOutcome = reason === 'cancel' ? 'cancelled' : reason === 'time' || reason === 'deadline' || options.deadline?.aborted === true ? 'deadline' : 'failed';
+      await write({ stepId, dispatchId, tool: toolName, kind: tool.kind, ...(tool.operation === undefined ? {} : { operation: tool.operation }), parameters: parametersOf(args) ?? [], outcome: stopped, cost: { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) }, ...(options.checkId === undefined ? {} : { checkId: options.checkId }), ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }) });
       throw error;
     } finally {
       if (readsGate(tool)) reading -= 1;

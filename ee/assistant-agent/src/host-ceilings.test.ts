@@ -198,4 +198,29 @@ describe('a ceiling reached is reported as reached, and nothing runs past it', (
     cancel.abort(new Error('cancelled'));
     await expect(running).rejects.toThrow('cancelled');
   });
+
+  it.each([
+    ['the run’s Cancel', 'cancel', 'cancelled'],
+    ['the run’s time limit', 'time', 'deadline'],
+    ['any other stop', 'something else', 'failed'],
+  ])('writes one event for a step stopped by %s, with the outcome the reason gives, and still rethrows', async (_name, reason, outcome) => {
+    const stop = new AbortController();
+    const { dispatch, events } = hostRig({ signal: stop.signal, reading: () => new Promise(() => undefined) });
+    const running = dispatch.dispatch(call('get_elements', valid), control());
+    for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
+    stop.abort(reason);
+    await expect(running).rejects.toBeDefined();
+    expect(stepsOf(events)).toHaveLength(1);
+    expect(stepsOf(events)[0]).toMatchObject({ outcome });
+  });
+
+  it('rethrows the stop when the event of the stopped step cannot be written', async () => {
+    const stop = new AbortController();
+    const { dispatch, events } = hostRig({ signal: stop.signal, reading: () => new Promise(() => undefined) }, {}, 'rejects');
+    const running = dispatch.dispatch(call('get_elements', valid), control());
+    for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
+    stop.abort('cancel');
+    await expect(running).rejects.toBe('cancel');
+    expect(events).toHaveLength(0);
+  });
 });

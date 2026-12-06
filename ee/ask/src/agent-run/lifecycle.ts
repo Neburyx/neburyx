@@ -453,9 +453,11 @@ export function createAgentRuns(deps: AgentRunDeps) {
         answer = await dispatch.run(call, control);
       } catch (error) {
         const failed = calls.get(key) ?? [];
-        calls.set(key, failed.map((call, at) => (at === index ? { state: 'failed' as const } : call)));
+        const stopped = limitHit !== undefined || controller.signal.aborted;
+        calls.set(key, failed.map((call, at) => (at === index ? { state: stopped ? ('stopped' as const) : ('failed' as const) } : call)));
         inFlight -= 1;
-        await endRun('failed', isAuditFailure(error) ? 'audit' : 'dispatch-error');
+        if (limitHit !== undefined) await endRun('limit-reached', limitHit);
+        else await endRun('failed', isAuditFailure(error) ? 'audit' : 'dispatch-error');
         throw new RunEnded();
       }
       inFlight -= 1;

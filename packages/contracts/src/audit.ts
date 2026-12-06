@@ -189,7 +189,7 @@ export const assistantTurnAuditDetailSchema = z.strictObject({
 export type AssistantTurnAuditDetail = z.infer<typeof assistantTurnAuditDetailSchema>;
 
 /** How a step of an agent turn ended, as its event records it: what the tool answered, or why the host did not run it (not offered, denied, over a ceiling, invalid arguments). */
-export const ASSISTANT_STEP_OUTCOMES = ['ok', 'partial', 'refused', 'failed', 'not-offered', 'denied', 'over-ceiling', 'invalid-arguments', 'waited'] as const;
+export const ASSISTANT_STEP_OUTCOMES = ['ok', 'partial', 'refused', 'failed', 'not-offered', 'denied', 'over-ceiling', 'invalid-arguments', 'waited', 'cancelled', 'deadline'] as const;
 export type AssistantStepOutcome = (typeof ASSISTANT_STEP_OUTCOMES)[number];
 /** The kinds of tool a step may name: the three kinds of the library's tools and the product's own. */
 export const ASSISTANT_STEP_TOOL_KINDS = ['read', 'analysis', 'screening', 'intent', 'template', 'pattern', 'view', 'typology', 'ai-notes', 'ai-summary'] as const;

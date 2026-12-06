@@ -21,9 +21,10 @@ interface World {
   readonly lifecycle: AuditEvent[];
   readonly queued: AuditEvent[];
   readonly rigs: ReturnType<typeof hostRig>[];
+  readonly stepLog: AuditEvent[];
   rig: { sourceReadable?: () => Promise<void>; reading?: () => Promise<ReturnType<typeof reading>> | ReturnType<typeof reading>; writer: 'ok' | 'rejects'; hang: boolean };
 }
-const world = (): World => ({ store: createMemoryAgentRunStore(), lifecycle: [], queued: [], rigs: [], rig: { writer: 'ok', hang: false } });
+const world = (): World => ({ store: createMemoryAgentRunStore(), lifecycle: [], queued: [], rigs: [], stepLog: [], rig: { writer: 'ok', hang: false } });
 
 function agentOf(w: World, limits: RunLimits = DEFAULT_RUN_LIMITS, ownerId = 'owner-a') {
   const sink = { record: async (event: AuditEvent) => void w.lifecycle.push(event) } as unknown as AuditSink;
@@ -39,8 +40,8 @@ function agentOf(w: World, limits: RunLimits = DEFAULT_RUN_LIMITS, ownerId = 'ow
           sourceReadable: () => w.rig.sourceReadable?.() ?? Promise.resolve(),
           reading: () => (w.rig.hang ? new Promise<never>(() => undefined) : (w.rig.reading?.() ?? reading([node('a-1')]))),
         },
-        { deadline: context.deadline, runCeilings: context.runCeilings, usage: context.usage },
-        w.rig.writer,
+        { deadline: context.deadline, runCeilings: context.runCeilings, usage: context.usage, durable: () => ({ record: async (event: AuditEvent) => { if (w.rig.writer === 'rejects') throw new Error('down'); w.stepLog.push(event); } }) as unknown as AuditSink },
+        'ok',
       );
       w.rigs.push(rig);
       return { run: (toolRequest, control) => rig.dispatch.run(toolRequest, control), counts: () => rig.dispatch.counts() };
@@ -58,7 +59,7 @@ async function startOn(agent: Agent, plan: RunPlan): Promise<string> {
   return started.runId;
 }
 const closedOf = (w: World) => w.lifecycle.filter((event) => event.action === 'agent.run.closed').map((event) => agentRunAuditDetailSchema.parse((event.detail as { run: unknown }).run));
-const stepEvents = (w: World): AuditEvent[] => w.rigs.flatMap((rig) => rig.events);
+const stepEvents = (w: World): AuditEvent[] => w.stepLog;
 const stepsOf = (w: World): { id: string | undefined; outcome: string | undefined }[] => stepEvents(w).map((event) => ({ id: parseAuditDetail(event.detail).step?.stepId, outcome: parseAuditDetail(event.detail).step?.outcome }));
 const rowOf = (w: World, id: string) => {
   const found = w.store.rows.get(id);
@@ -125,8 +126,40 @@ describe('every step of a run has one durable event, refused steps included', ()
     await vi.advanceTimersByTimeAsync(100);
     expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
     expect(rowOf(w, id).summary.map((entry) => entry.state)).toEqual(['done', 'done', 'stopped']);
-    expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok', 'ok']);
+    expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok', 'ok', 'cancelled']);
+    expect(new Set(stepsOf(w).map((step) => step.id)).size).toBe(3);
     expect(closedOf(w)[0]).toMatchObject({ steps: 2, refusedSteps: 0 });
+  });
+
+  it('a run stopped by its time limit: the step in flight has an event with the outcome deadline', async () => {
+    const w = world();
+    const a = agentOf(w, { ...DEFAULT_RUN_LIMITS, timeMs: 1_000 });
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      w.rig.hang = true;
+      await run.step('dig', read()).catch(() => undefined);
+      return hold;
+    });
+    w.store.advance(2_000);
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2);
+    expect([rowOf(w, id).state, rowOf(w, id).cause]).toEqual(['limit-reached', 'time']);
+    expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok', 'deadline']);
+  });
+
+  it('when the event of a stopped step cannot be written the step still stops and the run still ends', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      w.rig.hang = true;
+      w.rig.writer = 'rejects';
+      await run.step('dig', read()).catch(() => undefined);
+      return hold;
+    });
+    await a.cancel(id);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(rowOf(w, id).state).toBe('cancelled');
+    expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok']);
   });
 
   it('a run that reached a limit with a completed step is partial and its refused step has its event', async () => {

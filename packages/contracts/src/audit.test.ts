@@ -312,6 +312,16 @@ describe('the detail of one step of an agent turn', () => {
     expect(ASSISTANT_STEP_OUTCOMES).toContain('waited');
   });
 
+  it('holds a step stopped by the run\'s Cancel or its time limit as an outcome of its own, with the cost it had and no ceiling or field', () => {
+    for (const outcome of ['cancelled', 'deadline']) {
+      const stopped = { ...ran, outcome, cost: { reads: 1, pages: 0, rows: 0, timeMs: 12 } };
+      expect(parseAuditDetail({ step: stopped })).toEqual({ step: stopped });
+      expect(parses({ ...stopped, fields: ['actor'] })).toBe(false);
+      expect(ASSISTANT_STEP_OUTCOMES).toContain(outcome);
+    }
+    expect(parses({ ...ran, outcome: 'aborted' })).toBe(false);
+  });
+
   it('labels a count with its quality, and never a hash or an unknown quality', () => {
     const withParameters = (parameters: unknown[]) => parses({ ...ran, parameters });
     expect(withParameters([{ name: 'matches', count: 3, quality: 'lowerBound' }, { name: 'screened', count: 2, quality: 'exact' }])).toBe(true);
