@@ -115,6 +115,7 @@ export const expandNeighborsTemplate: TemplateDefinition = {
   paramsSchema,
   scope: 'user',
   paged: true,
+  countsPages: true,
   sort: 'observed',
   entityParams: ['entityType'],
   referenceParams: { entityType: 'entityType', stableId: 'stableId' },

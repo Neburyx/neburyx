@@ -223,6 +223,8 @@ export interface Template {
    * the next cursor, so a later page answers the hits held so far without trusting a number from the caller.
    */
   heldOf?(items: readonly Item[]): number;
+  /** For a paged template whose pages are numbered: the gate signs the number of the next page into each cursor, answers the number of the page it reads in `GatePage.pageIndex`, and refuses a cursor that holds none. */
+  countsPages?: true;
   refsOf(params: Params): readonly ElementRef[];
   normalize(rows: readonly Row[], plan?: Plan, context?: NormalizeContext): readonly Item[];
 }
@@ -323,6 +325,8 @@ export interface GatePage {
   readonly nextCursor?: string;
   /** For a template that counts its hits across pages (`heldOf`): the hits of the earlier pages, from the signed cursor, plus those of this page. */
   readonly held?: number;
+  /** For a template that numbers its pages (`countsPages`): the place of this page in its chain, from 1; 1 for a read with no cursor. */
+  readonly pageIndex?: number;
   /** True when the read found more (`hasMore`) and no cursor was signed because the position of the next page holds a value over the source's `max_value_bytes` or a stable ID over the fixed identifier cap. */
   readonly cursorWithheld?: true;
 }

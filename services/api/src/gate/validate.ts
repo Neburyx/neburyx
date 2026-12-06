@@ -18,6 +18,8 @@ export interface Validated {
   readonly binding: CursorBinding;
   /** For a template that counts its hits across pages: the hits of the pages before this one, as the signed cursor carried them; 0 on the first page. */
   readonly held: number;
+  /** For a template that numbers its pages: the place of the page this request reads, 1 for a read with no cursor. */
+  readonly page?: number;
 }
 
 /** The field of a cursor position that carries the hits of the earlier pages, for a template that counts them (`heldOf`); the gate writes and reads it, the template never sees it. */
@@ -29,6 +31,18 @@ function splitHeld(template: Template, position: CursorPosition | null): { reado
   const { [HELD_FIELD]: held, ...rest } = position;
   if (typeof held !== 'number' || !Number.isSafeInteger(held) || held < 0) throw new AppError('CURSOR_INVALIDATED');
   return { position: rest, held };
+}
+
+/** The field of a cursor position that carries the place of the page the cursor opens, for a template that numbers its pages (`countsPages`); the gate writes and reads it, the template never sees it. */
+export const PAGE_FIELD = 'page';
+
+/** The verified position split into the template's own fields and the place of the page it opens; a template that numbers its pages refuses a position without a whole number from 1. */
+function splitPage(template: Template, position: CursorPosition | null): { readonly position: CursorPosition | null; readonly page?: number } {
+  if (template.countsPages !== true) return { position };
+  if (position === null) return { position, page: 1 };
+  const { [PAGE_FIELD]: page, ...rest } = position;
+  if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1) throw new AppError('CURSOR_INVALIDATED');
+  return { position: rest, page };
 }
 
 export function findTemplate(catalog: TemplateCatalog, request: Pick<GateRequest, 'templateId'>): Template {
@@ -142,8 +156,9 @@ export function validateRequest(catalog: TemplateCatalog, template: Template, re
   if (context.mask && template.fileQuery !== undefined) refuseMaskedFileQuery(rendered.cypher, context.model);
   if (!template.paged) return { template, params: parsed.data, rendered, binding, held: 0 };
   // the position is the one this gate signed for this request, or none; a template reads it as the parameter `cursor`
-  const verified = splitHeld(template, request.cursor === undefined ? null : cursors.verify(request.cursor, binding));
+  const counted = splitHeld(template, request.cursor === undefined ? null : cursors.verify(request.cursor, binding));
+  const verified = { ...counted, ...splitPage(template, counted.position) };
   if (verified.position !== null && template.positionFits?.(verified.position) === false) throw new AppError('CURSOR_INVALIDATED');
   const position = verified.position === null ? null : readPosition(template, verified.position, context, references);
-  return { template, params: parsed.data, rendered: { ...rendered, parameters: { ...rendered.parameters, cursor: position } }, binding, held: verified.held };
+  return { template, params: parsed.data, rendered: { ...rendered, parameters: { ...rendered.parameters, cursor: position } }, binding, held: verified.held, ...(verified.page === undefined ? {} : { page: verified.page }) };
 }

@@ -15,7 +15,7 @@ import { boundItems, positionFitsBound } from './bound.js';
 import { SYSTEM_PRINCIPAL } from './system-principal.js';
 import { FILE_QUERY_ID, fileQueryAuditDetail, type FileQueryAuditDetail } from './file-query.js';
 import type { FileQueryRequest, Gate, GateContext, IndexReader, GatePage, GateRequest, GateStage, Params, SystemRunner, Template } from './types.js';
-import { findTemplate, HELD_FIELD, namedStableIds, validateRequest, type Validated } from './validate.js';
+import { findTemplate, HELD_FIELD, namedStableIds, PAGE_FIELD, validateRequest, type Validated } from './validate.js';
 
 interface Progress {
   stage: GateStage;
@@ -102,9 +102,9 @@ async function finishPage(deps: GateDeps, progress: Progress, request: GateReque
     const mapped = position === undefined ? undefined : mapPositionReferences(template, position, context, (entityType, stableId) => makeToken(deps.references, { sourceId: context.sourceId, entityType }, stableId));
     // a cursor is signed, not encrypted: a position that would show a value over the bound is withheld, and the page says there is more without a way to it
     const withheld = position !== undefined && mapped !== undefined && bound !== undefined && !positionFitsBound(template, position, mapped, bound);
-    const signed = mapped === undefined || withheld ? undefined : { ...mapped, ...(held === undefined ? {} : { [HELD_FIELD]: held }) };
+    const signed = mapped === undefined || withheld ? undefined : { ...mapped, ...(held === undefined ? {} : { [HELD_FIELD]: held }), ...(validated.page === undefined ? {} : { [PAGE_FIELD]: validated.page + 1 }) };
     if (result.timedOut === true) progress.partial = true;
-    const page = { items: bounded.items, hasMore: result.hasMore, ...(result.timedOut === true ? { partial: true as const } : {}), ...(signed === undefined ? {} : { nextCursor: deps.cursors.mint(binding, signed) }), ...(withheld ? { cursorWithheld: true as const } : {}), ...(held === undefined ? {} : { held }) };
+    const page = { items: bounded.items, hasMore: result.hasMore, ...(result.timedOut === true ? { partial: true as const } : {}), ...(signed === undefined ? {} : { nextCursor: deps.cursors.mint(binding, signed) }), ...(withheld ? { cursorWithheld: true as const } : {}), ...(held === undefined ? {} : { held }), ...(validated.page === undefined ? {} : { pageIndex: validated.page }) };
     if (bound !== undefined && bounded.cut > 0) progress.valuesCut = { values: (progress.valuesCut?.values ?? 0) + bounded.cut, limit: bound };
     return page;
   });

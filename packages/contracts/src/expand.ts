@@ -146,6 +146,8 @@ export const expandPageSchema = z.strictObject({
   /** The relationships `endsOverBound` counts, told one entry for each type, direction and far entity type: the sum of `members` (1 when absent) is exactly `endsOverBound.value`. Present only when above zero. */
   unreferencedLinks: z.array(unreferencedLinkSchema).min(1).optional(),
   window: expandPageWindowSchema.optional(),
+  /** Which page of this type's chain this is, counted from 1: the gate signs the number into each cursor, so a page read with a cursor is one after the page that gave the cursor. A label, not a total: there is no number of pages. */
+  pageIndex: z.number().int().positive().optional(),
 }).refine((page) => (page.unreferencedLinks === undefined || (page.endsOverBound !== undefined && page.unreferencedLinks.reduce((sum, link) => sum + (link.members ?? 1), 0) === page.endsOverBound.value)), {
   message: 'the unreferenced links are exactly the relationships endsOverBound counts',
   path: ['unreferencedLinks'],
