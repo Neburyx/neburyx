@@ -246,10 +246,10 @@ describe('the first reading of an element, in the order the reads were made', ()
     });
 
     it('closes the key to later non-starter reads once a starter read has added its fields, so no property it added is replaced', () => {
-      const { assembled } = assembleResults([note, starterOf('Ana Si', [prop('status', 'reviewed')]), sharedOf([prop('owner', 'Bo')])]);
+      const { assembled } = assembleResults([note, starterOf('Ana Si', [prop('status', 'reviewed')]), sharedOf([prop('label_b', 'Bo')])]);
       expect(assembled.propertyKeys?.get('r1')).toEqual(['status']);
       expect(assembled.lines.get('r1')).toContain('reviewed');
-      expect(assembled.lines.get('r1')).not.toContain('owner');
+      expect(assembled.lines.get('r1')).not.toContain('label_b');
       expect(assembled.sentValues?.get('r1')?.map((value) => value.text)).toContain('reviewed');
     });
 
@@ -269,7 +269,7 @@ describe('the first reading of an element, in the order the reads were made', ()
 
   describe('a relationship key a note made, whose title is the type and then the title', () => {
     const nodes = [cutNode('A-1', 'Ana Si'), nodeOf('A-2'), nodeOf('A-3')];
-    const prop = { key: 'channel', value: 'wire', dataClass: 'text' as const, masked: false };
+    const prop = { key: 'label_c', value: 'wire', dataClass: 'text' as const, masked: false };
     const edgeRead = (title?: string) => {
       const withProps = { ...edges[0], properties: [prop] } as object;
       const listed = [...(listedElements(listing(nodes, [withProps])) ?? new Map()).values()].find((item) => item.edge !== undefined);
@@ -290,7 +290,7 @@ describe('the first reading of an element, in the order the reads were made', ()
       const key = relKey(assembled);
       expect(key).not.toBe('');
       expect(assembled.lines.get(key)).toContain('wire');
-      expect(assembled.propertyKeys?.get(key)).toEqual(['channel']);
+      expect(assembled.propertyKeys?.get(key)).toEqual(['label_c']);
       expect(assembled.relationshipEnds?.get(key)).toBeDefined();
       expect(assembled.sentValues?.get(key)?.map((value) => value.text)).toContain('wire');
     });
@@ -302,7 +302,7 @@ describe('the first reading of an element, in the order the reads were made', ()
       const key = relKey(assembled);
       expect(assembled.lines.get(key)).toContain('read by key');
       expect(assembled.lines.get(key)).toContain('wire');
-      expect(assembled.propertyKeys?.get(key)).toEqual(['channel']);
+      expect(assembled.propertyKeys?.get(key)).toEqual(['label_c']);
       expect(assembled.keys.get(key)?.title).toBe(first.title);
     });
 
