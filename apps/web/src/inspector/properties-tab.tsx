@@ -25,7 +25,7 @@ export function PropertiesTab({ node }: InspectorTabProps) {
             <dt>{line.key}</dt>
             <dd><PropertyValue view={line.view} fallback={line.text} /></dd>
             <CopyButton label={copyLabel(line.key)} text={line.text} />
-            {line.view.kind === 'left-out' ? <p className="cut-line inspector-left-out-whole">{LEFT_OUT_WHOLE}</p> : null}
+            {line.view.kind === 'left-out' ? <dd className="cut-line inspector-left-out-whole">{LEFT_OUT_WHOLE}</dd> : null}
           </div>
         ))}
       </dl>
