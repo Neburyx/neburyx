@@ -1,7 +1,7 @@
 import { agentRunAuditDetailSchema, ExtensionRefusal, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgentRuns, type RunPlan, type StartRequest } from './lifecycle.js';
-import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, RETENTION_MS, STATUS_WINDOW_MS, type PlanDescriptor } from './model.js';
+import { DEFAULT_RUN_LIMITS, EXPIRY_HOLD_MS, HEARTBEAT_MS, RETENTION_MS, STATUS_WINDOW_MS, type PlanDescriptor } from './model.js';
 import { createRunRecordReader } from './record.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
 import { createAgentRunStatusRoute } from './status.js';
@@ -19,8 +19,9 @@ interface World {
   readonly queued: AuditEvent[];
   down: boolean;
   failing?: string;
+  closed: boolean;
 }
-const world = (): World => ({ store: createMemoryAgentRunStore(), durable: [], queued: [], down: false });
+const world = (): World => ({ store: createMemoryAgentRunStore(), durable: [], queued: [], down: false, closed: false });
 
 function agentOf(w: World, over: { hook?: Parameters<typeof createAgentRuns>[0]['removalHook']; ownerId?: string } = {}) {
   const sink = { record: async (event: AuditEvent) => { if (w.down || w.failing === event.action) throw new Error('down'); w.durable.push(event); } } as unknown as AuditSink;
@@ -29,7 +30,7 @@ function agentOf(w: World, over: { hook?: Parameters<typeof createAgentRuns>[0][
     store: w.store,
     durable: () => sink,
     queue: (event) => void w.queued.push(event),
-    resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
+    resolveScope: () => Promise.resolve(w.closed ? { status: 'closed' as const } : { status: 'ok' as const, scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
     createDispatch: () => ({
       run: async () => {
         steps += 1;
@@ -150,6 +151,19 @@ describe('a row past its expiry is never returned, even before it is removed', (
   });
 });
 
+describe('the record accessor and the plan version', () => {
+  it('answers the record only for the plan version it was stored under', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    const scope = () => Promise.resolve({ status: 'ok' as const, scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } });
+    const stored = w.store.rows.get(id)?.planVersion;
+    expect((await createRunRecordReader({ store: w.store, resolveScope: scope, planVersion: stored })(requestOf(), INVESTIGATION, id)).ok).toBe(true);
+    expect(await createRunRecordReader({ store: w.store, resolveScope: scope, planVersion: 'plan.other' })(requestOf(), INVESTIGATION, id)).toEqual({ ok: false, code: 'RECORD_NO_LONGER_VALID' });
+  });
+});
+
 describe('a record kept for a result is removed after the retention with one retention event', () => {
   it('removes the row once, queues one event with the reason retention, and a second pass removes nothing', async () => {
     const w = world();
@@ -185,6 +199,7 @@ describe('the removal and its hook are one transaction', () => {
     expect(JSON.stringify(failure[0])).not.toContain(id);
     expect(expired(w)).toHaveLength(1);
     fail = false;
+    w.store.advance(EXPIRY_HOLD_MS);
     expect(await a.expire()).toBe(1);
     expect(seen).toEqual([[id], [id]]);
     expect(w.store.rows.has(id)).toBe(false);
@@ -201,6 +216,7 @@ describe('the removal and its hook are one transaction', () => {
     await a.expire();
     expect(w.store.rows.has(id)).toBe(true);
     fail = false;
+    w.store.advance(EXPIRY_HOLD_MS);
     await startOn(a, finishing);
     expect(w.store.rows.has(id)).toBe(false);
   });
@@ -232,6 +248,7 @@ describe('a run whose investigation is closed, archived or deleted', () => {
       return 'finished';
     };
     const id = await startOn(a, plan);
+    w.closed = true;
     w.store.rows.delete(id);
     open();
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2);
@@ -246,6 +263,7 @@ describe('a run whose investigation is closed, archived or deleted', () => {
     const w = world();
     const a = agentOf(w);
     const id = await startOn(a, cancelled);
+    w.closed = true;
     w.store.rows.delete(id);
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 3);
     const events = closed(w);
@@ -330,6 +348,7 @@ describe('the expiry event is stored before anything is removed', () => {
     expect(w.store.rows.has(id)).toBe(true);
     expect(removalFailed(w)).toHaveLength(1);
     w.failing = undefined;
+    w.store.advance(EXPIRY_HOLD_MS);
     expect(await a.expire()).toBe(1);
     expect(w.store.rows.has(id)).toBe(false);
     expect(agentRunAuditDetailSchema.parse((expired(w)[0]?.detail as { run: unknown }).run)).toEqual({ phase: 'expired', runId: id, reason: 'cancelled' });
@@ -344,10 +363,12 @@ describe('the expiry event is stored before anything is removed', () => {
     w.store.advance(RETENTION_MS + 1);
     w.down = true;
     expect(await a.expire()).toBe(0);
+    w.store.advance(EXPIRY_HOLD_MS);
     expect(await a.expire()).toBe(0);
     expect(w.store.rows.has(id)).toBe(true);
     expect(expired(w)).toEqual([]);
     w.down = false;
+    w.store.advance(EXPIRY_HOLD_MS);
     expect(await a.expire()).toBe(1);
     expect(expired(w)).toHaveLength(1);
   });
@@ -364,6 +385,7 @@ describe('the expiry event is stored before anything is removed', () => {
     expect(await a.expire()).toBe(0);
     expect(w.store.rows.has(id)).toBe(true);
     w.down = false;
+    w.store.advance(EXPIRY_HOLD_MS);
     expect(await a.expire()).toBe(1);
     expect(w.durable.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.unconfirmed', 'agent.run.expired']);
   });

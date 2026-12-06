@@ -367,7 +367,7 @@ describe('a run that starts and takes steps', () => {
     const context = r.contexts[0];
     expect(context?.runCeilings).toEqual({ steps: DEFAULT_RUN_LIMITS.steps, reads: DEFAULT_RUN_LIMITS.reads, rows: DEFAULT_RUN_LIMITS.rows });
     expect(context?.limits).toEqual(DEFAULT_RUN_LIMITS);
-    expect(context?.usage()).toEqual({ steps: 1, reads: 1, rows: 3 });
+    expect(context?.usage()).toEqual({ steps: 0, reads: 0, rows: 0 }); // what the run had before this dispatch: the dispatch counts its own calls
     requestAbort.abort();
     expect(context?.request.signal.aborted).toBe(false);
     gate.resolve('finished');

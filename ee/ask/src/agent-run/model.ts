@@ -19,6 +19,9 @@ export const DEFAULT_RUN_LIMITS: RunLimits = { reads: 40, timeMs: 60_000, steps:
 /** The heartbeat that renews the lease of a run, and how long a lease holds without one (the database clock judges it). */
 export const HEARTBEAT_MS = 5_000;
 export const LEASE_MS = 15_000;
+/** How many due rows an expiry pass takes, and how long it holds them from other passes. */
+export const EXPIRY_BATCH = 100;
+export const EXPIRY_HOLD_MS = 30_000;
 
 /** The longest the durable audit writer is given for one event; a start without its closing event is not called unconfirmed before the lease lapse and this have both passed. */
 export const AUDIT_WRITE_TIMEOUT_MS = 10_000;

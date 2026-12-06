@@ -37,7 +37,8 @@ CREATE TABLE agent_runs (
   step_summary jsonb NOT NULL,
   steps jsonb NOT NULL DEFAULT '[]'::jsonb,
   leads jsonb,
-  expiry_logged boolean NOT NULL DEFAULT false
+  expiry_logged boolean NOT NULL DEFAULT false,
+  expiry_claim_until timestamptz
 );
 
 CREATE UNIQUE INDEX agent_runs_one_in_progress_per_person ON agent_runs (user_id) WHERE state IN ('running', 'waiting');

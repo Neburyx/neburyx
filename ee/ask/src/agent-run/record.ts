@@ -13,6 +13,8 @@ export interface RunRecordOptions {
   readonly resolveScope: (request: StartRequest, investigationId: string) => Promise<ScopeResolution>;
   /** Removes the rows past their expiry; a read of a record is one of the places it runs. */
   readonly expire?: () => Promise<number>;
+  /** The plan version the caller reads records for; a record stored under another version is not valid for it. */
+  readonly planVersion?: string;
 }
 
 const hasResult = (row: RunRow): boolean => !row.recordCleared && (row.state === 'finished' || row.state === 'found-nothing' || row.state === 'limit-reached');
@@ -28,7 +30,7 @@ export function createRunRecordReader(options: RunRecordOptions) {
     const nowMs = await options.store.now();
     if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigationId || !row.released || (row.expiresAtMs !== undefined && row.expiresAtMs <= nowMs) || !hasResult(row)) return { ok: false, code: 'NOT_FOUND' };
     const current = await options.resolveScope(request, investigationId).catch(() => ({ status: 'not-available' as const }));
-    if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId) return { ok: false, code: 'RECORD_NO_LONGER_VALID' };
+    if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || (options.planVersion !== undefined && options.planVersion !== row.planVersion)) return { ok: false, code: 'RECORD_NO_LONGER_VALID' };
     return { ok: true, runId: row.id, entries: row.entries, leads: row.leads };
   };
 }

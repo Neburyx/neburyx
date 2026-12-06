@@ -1,5 +1,5 @@
 import type { AgentRunEntry, AgentRunLead } from '@neburyx/contracts';
-import { LEASE_MS, type EndedState, type RunBinding, type RunCause, type RunLimits, type RunRow, type RunUsage, type SummaryEntry } from './model.js';
+import { EXPIRY_BATCH, EXPIRY_HOLD_MS, LEASE_MS, type EndedState, type RunBinding, type RunCause, type RunLimits, type RunRow, type RunUsage, type SummaryEntry } from './model.js';
 
 /** What a failed statement says: a fixed message, never the driver's text or a stored value. */
 export class AgentRunStoreError extends Error {
@@ -19,7 +19,7 @@ interface NewRun extends RunBinding {
   readonly summary: readonly SummaryEntry[];
 }
 
-type InsertResult = { readonly status: 'inserted' } | { readonly status: 'busy'; readonly runId: string };
+type InsertResult = { readonly status: 'inserted' } | { readonly status: 'busy'; readonly runId: string } | { readonly status: 'unavailable' };
 
 /** How a run's end is set: the record (steps and references) is kept or cleared, and when the row expires, counted from the store's own clock. */
 interface FinalOutcome {
@@ -41,7 +41,7 @@ interface FinalOutcome {
 export type RemovalHook = (runIds: readonly string[], query: (text: string, values?: readonly unknown[]) => Promise<unknown>) => Promise<void>;
 
 export interface AgentRunStore {
-  /** Inserts a `running` run, unreleased, with its lease; one run in progress a person: a second answers the ID of the person's own run. */
+  /** Inserts a `running` run, unreleased, with its lease, only while its investigation is open; one run in progress a person: a second answers the ID of the person's own run, and a closed or deleted investigation answers `unavailable`. */
   insert(run: NewRun): Promise<InsertResult>;
   /** Sets `released` by compare-and-set on the owner. */
   release(id: string, ownerId: string): Promise<boolean>;
@@ -79,19 +79,23 @@ export interface AgentRunStore {
    * Removes the named rows that are past their `expires_at` on the store's clock, in one transaction with the removal hook, and answers the rows removed. A failure of the hook rolls the whole removal back and is the fixed error: nothing was removed.
    */
   removeExpired(ids: readonly string[], hook?: RemovalHook): Promise<readonly RunRow[]>;
-  /** The rows past their expiry, a bounded number, oldest first: the caller writes their durable events before it removes them. */
+  /** The rows past their expiry that no other pass holds, a bounded number: each is held for this pass for a while, so two copies never take the same row and a row that keeps failing does not starve the others; the caller writes the durable events of the rows before it removes them. */
   expired(): Promise<readonly RunRow[]>;
+  /** Stores on the row that its expiry event is stored, so no other pass or restart stores it again. */
+  markExpiryLogged(id: string): Promise<boolean>;
   get(id: string): Promise<RunRow | undefined>;
   /** The store's own clock in milliseconds, the one that judges leases, deadlines and expiry. */
   now(): Promise<number>;
 }
 
-type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired' | 'expired';
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired' | 'expired' | 'markExpiryLogged';
 
 export interface MemoryAgentRunStore extends AgentRunStore {
   readonly rows: Map<string, RunRow>;
   /** Makes the named operations fail, as an unreachable database does, until the set is emptied. */
   readonly failing: Set<StoreOperation>;
+  /** Investigations a test closed: an insert on one answers `unavailable`. */
+  readonly closedInvestigations: Set<string>;
   /** Moves the store's own clock. */
   advance(ms: number): void;
 }
@@ -106,6 +110,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
   const check = (operation: StoreOperation): void => {
     if (failing.has(operation)) throw new AgentRunStoreError();
   };
+  const expiryHeld = new Map<string, number>();
   const held = (id: string, ownerId: string): RunRow | undefined => {
     const row = rows.get(id);
     return row !== undefined && row.ownerId === ownerId && row.leaseUntilMs > clock ? row : undefined;
@@ -113,6 +118,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
   const store: MemoryAgentRunStore = {
     rows,
     failing,
+    closedInvestigations: new Set<string>(),
     advance: (ms) => {
       clock += ms;
     },
@@ -122,6 +128,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       } catch (error) {
         return Promise.reject(error);
       }
+      if (store.closedInvestigations.has(run.investigationId)) return Promise.resolve({ status: 'unavailable' });
       const busy = [...rows.values()].find((row) => row.userId === run.userId && inProgress(row));
       if (busy !== undefined) return Promise.resolve({ status: 'busy', runId: busy.id });
       rows.set(run.id, {
@@ -156,7 +163,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       const row = held(id, ownerId);
       if (row === undefined || row.released) return Promise.resolve(false);
-      rows.set(id, { ...row, released: true });
+      rows.set(id, { ...row, released: true, deadlineAtMs: clock + row.limits.timeMs });
       return Promise.resolve(true);
     },
     remove: (id, ownerId) => {
@@ -255,7 +262,8 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       const row = rows.get(id);
       if (row === undefined || row.ownerId !== ownerId || row.closing === undefined) return Promise.resolve(false);
-      rows.set(id, { ...row, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord, expiryLogged: outcome.expiryLogged, entries: outcome.clearRecord ? [] : row.entries, leads: outcome.clearRecord ? [] : row.leads });
+      const openWait = row.waitStartedAtMs === undefined ? 0 : Math.max(0, clock - row.waitStartedAtMs);
+      rows.set(id, { ...row, waitedMs: row.waitedMs + openWait, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, planVersion: outcome.clearRecord ? '' : row.planVersion, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord, expiryLogged: outcome.expiryLogged, entries: outcome.clearRecord ? [] : row.entries, leads: outcome.clearRecord ? [] : row.leads });
       return Promise.resolve(true);
     },
     enterWait: (id, ownerId, expiresInMs) => {
@@ -277,7 +285,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       const row = held(id, ownerId);
       if (row === undefined || row.state !== 'waiting' || row.closing !== undefined || row.waitStartedAtMs === undefined) return Promise.resolve(false);
-      if (onlyIfExpired && (row.waitExpiresAtMs === undefined || row.waitExpiresAtMs > clock)) return Promise.resolve(false);
+      if (onlyIfExpired && (row.waitExpiresAtMs === undefined || row.waitExpiresAtMs > clock || row.waitDecision !== undefined)) return Promise.resolve(false);
       const waited = clock - row.waitStartedAtMs;
       rows.set(id, { ...row, state: 'running', waitDecision: undefined, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited });
       return Promise.resolve(true);
@@ -335,7 +343,20 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       } catch (error) {
         return Promise.reject(error);
       }
-      return Promise.resolve([...rows.values()].filter((row) => row.expiresAtMs !== undefined && row.expiresAtMs <= clock).sort((a, b) => (a.expiresAtMs ?? 0) - (b.expiresAtMs ?? 0)).slice(0, 100));
+      const due = [...rows.values()].filter((row) => row.expiresAtMs !== undefined && row.expiresAtMs <= clock && (expiryHeld.get(row.id) ?? 0) <= clock).sort((a, b) => (expiryHeld.get(a.id) ?? 0) - (expiryHeld.get(b.id) ?? 0) || (a.expiresAtMs ?? 0) - (b.expiresAtMs ?? 0)).slice(0, EXPIRY_BATCH);
+      for (const row of due) expiryHeld.set(row.id, clock + EXPIRY_HOLD_MS);
+      return Promise.resolve(due);
+    },
+    markExpiryLogged: (id) => {
+      try {
+        check('markExpiryLogged');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = rows.get(id);
+      if (row === undefined) return Promise.resolve(false);
+      rows.set(id, { ...row, expiryLogged: true });
+      return Promise.resolve(true);
     },
     removeExpired: async (ids, hook) => {
       check('removeExpired');

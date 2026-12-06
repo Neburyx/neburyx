@@ -35,11 +35,21 @@ export function createAgentRunCancelRoute(options: AgentRunCancelOptions): Exten
         return row;
       };
       let row = await read();
+      // Maintenance runs only once the run is known to be this person's in this investigation.
+      if (options.reap !== undefined && IN_PROGRESS.has(row.state)) {
+        await options.reap(row.userId);
+        row = await read();
+      }
       if (!IN_PROGRESS.has(row.state)) return { runId, outcome: 'already-ended', state: row.state };
-      await options.cancel(runId);
-      row = await read().catch(() => row);
-      if (IN_PROGRESS.has(row.state)) return { runId, outcome: 'cancelling', state: row.state };
-      return { runId, outcome: row.state === 'cancelled' ? 'cancelled' : 'already-ended', state: row.state };
+      const result = await options.cancel(runId);
+      if (result === 'not-in-progress') {
+        const ended = await read();
+        return { runId, outcome: 'already-ended', state: ended.state };
+      }
+      // The lifecycle's answer decides the outcome; the reread only names the state, and when it fails the answer stands on its own.
+      const after = await read().catch(() => undefined);
+      if (result === 'cancelling') return { runId, outcome: 'cancelling', state: after !== undefined && IN_PROGRESS.has(after.state) ? after.state : 'running' };
+      return { runId, outcome: 'cancelled', state: after === undefined || IN_PROGRESS.has(after.state) ? 'cancelled' : after.state };
     },
   };
 }

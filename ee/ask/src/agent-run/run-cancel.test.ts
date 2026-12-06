@@ -323,9 +323,9 @@ describe('Cancel racing the other ways a run ends or a wait is settled', () => {
       await pass(w, HEARTBEAT_MS);
       const row = rowOf(w, id);
       expect(row).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
-      // the step ended stopped either way; only the decision that won was applied first, which moved the clock on by the time waited
+      // the step ended stopped either way, and the wait open at the end is counted as waited, so active time excludes it
       expect(row.summary[1]?.state).toBe('stopped');
-      expect(row.waitedMs > 0).toBe(order === 'decision-first');
+      expect(row.waitedMs).toBeGreaterThan(0);
     }
   });
 });

@@ -106,7 +106,8 @@ describe('what the dispatch is told of the run', () => {
     await run.settled;
     const context = r.contexts[0];
     expect(context?.runCeilings).toEqual({ steps: 20, reads: 40, rows: 2_000 });
-    expect(context?.usage()).toEqual({ steps: 2, reads: 2, rows: 6 });
+    expect(context?.usage()).toEqual({ steps: 0, reads: 0, rows: 0 }); // the baseline before this dispatch, never the dispatch's own calls again
+    expect(r.store.rows.values().next().value?.usage).toMatchObject({ steps: 2, reads: 2, rows: 6 });
     const refused = await createAgentRuns(r.deps).start({ request, investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan: taking('look'), usage: { reads: 0 }, deadline: 1 } as never);
     expect(refused).toEqual({ ok: false, code: 'INVALID_PLAN' });
   });

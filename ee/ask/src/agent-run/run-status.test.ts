@@ -244,4 +244,3 @@ describe('a summary write that fails', () => {
     expect(answer).toMatchObject({ state: 'failed', cause: 'store' });
   });
 });
-
