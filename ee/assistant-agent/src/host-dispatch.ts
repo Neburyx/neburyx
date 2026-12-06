@@ -396,6 +396,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
   const ledger = options.ledger ?? createStepLedger({ request, scope, durable: options.durable, ...(options.checkId === undefined ? {} : { checkId: options.checkId }), ...(options.newId === undefined ? {} : { newId: options.newId }), ...(options.hash === undefined ? {} : { hash: options.hash }), ...(options.now === undefined ? {} : { now: options.now }) });
   const { now, write, parametersOf } = ledger;
   const budget = createTurnBudget({ [READS]: ceilings.reads });
+  /** Steps stopped by the signal whose event could not be stored: counted, so the caller can say its step events are unconfirmed. */
+  let unrecorded = 0;
   let pagesSpent = 0;
   /** Pages reserved by steps whose reads are in flight: counted against the turn's ceiling at once, so a concurrent step cannot take the slot a read is using. */
   let pagesReserved = 0;
@@ -594,7 +596,13 @@ export function createHostDispatch(options: HostDispatchOptions) {
       // the outcome says why the step stopped: the run's Cancel, its time limit, or any other stop
       const reason: unknown = request.signal.aborted ? request.signal.reason : undefined;
       const stopped: AssistantStepOutcome = reason === 'cancel' ? 'cancelled' : reason === 'time' || reason === 'deadline' || options.deadline?.aborted === true ? 'deadline' : 'failed';
-      await write({ stepId, dispatchId, tool: toolName, kind: tool.kind, ...(tool.operation === undefined ? {} : { operation: tool.operation }), parameters: parametersOf(args) ?? [], outcome: stopped, cost: { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) }, ...(options.checkId === undefined ? {} : { checkId: options.checkId }), ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }) });
+      try {
+        await write({ stepId, dispatchId, tool: toolName, kind: tool.kind, ...(tool.operation === undefined ? {} : { operation: tool.operation }), parameters: parametersOf(args) ?? [], outcome: stopped, cost: { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) }, ...(options.checkId === undefined ? {} : { checkId: options.checkId }), ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }) });
+      } catch (writeError) {
+        // the record that could not be written is counted: the closing event of the run says so
+        unrecorded += 1;
+        throw writeError;
+      }
       throw error;
     } finally {
       if (readsGate(tool)) reading -= 1;
@@ -716,7 +724,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       return outcome === 'ok' || outcome === 'partial' || outcome === 'waited' ? { status: 'resumed', outcome, ...done } : { status: 'refused', outcome, ...done };
     },
     dispatch: async (toolRequest: ToolRequest, control: AgentControl): Promise<string> => (await run(toolRequest, control)).text,
-    counts: () => ({ steps, rows, reads: readsSpent, reached }),
+    counts: (): { readonly steps: number; readonly rows: number; readonly reads: number; readonly reached: typeof reached; readonly unrecorded?: number } => ({ steps, rows, reads: readsSpent, reached, unrecorded }),
   };
 }
 

@@ -9,6 +9,7 @@ describe('the audit detail of an agent run', () => {
   it('takes a start, a close and a refused start', () => {
     expect(agentRunAuditDetailSchema.parse(started)).toEqual(started);
     expect(agentRunAuditDetailSchema.parse(closed)).toEqual(closed);
+    expect(agentRunAuditDetailSchema.parse({ ...closed, unconfirmedSteps: 1 })).toEqual({ ...closed, unconfirmedSteps: 1 });
     expect(agentRunAuditDetailSchema.parse({ phase: 'refused', reason: 'already-running' })).toEqual({ phase: 'refused', reason: 'already-running' });
     expect(agentRunAuditDetailSchema.parse({ phase: 'unconfirmed', runId: RUN_ID })).toEqual({ phase: 'unconfirmed', runId: RUN_ID });
     expect(() => agentRunAuditDetailSchema.parse({ phase: 'unconfirmed', runId: RUN_ID, state: 'failed' })).toThrow();
@@ -19,6 +20,7 @@ describe('the audit detail of an agent run', () => {
     expect(() => agentRunAuditDetailSchema.parse({ ...started, title: 'x' })).toThrow();
     expect(() => agentRunAuditDetailSchema.parse({ ...started, planVersion: 'a plan with spaces' })).toThrow();
     expect(() => agentRunAuditDetailSchema.parse({ ...closed, steps: -1 })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...closed, unconfirmedSteps: -1 })).toThrow();
     expect(() => agentRunAuditDetailSchema.parse({ ...closed, cost: { ...closed.cost, reads: 1.5 } })).toThrow();
     expect(() => agentRunAuditDetailSchema.parse({ ...closed, runId: 'not-a-uuid' })).toThrow();
     expect(() => agentRunAuditDetailSchema.parse({ phase: 'refused', reason: 'some other reason' })).toThrow();

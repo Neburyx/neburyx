@@ -129,6 +129,7 @@ describe('every step of a run has one durable event, refused steps included', ()
     expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok', 'ok', 'cancelled']);
     expect(new Set(stepsOf(w).map((step) => step.id)).size).toBe(3);
     expect(closedOf(w)[0]).toMatchObject({ steps: 2, refusedSteps: 0 });
+    expect(closedOf(w)[0]).not.toHaveProperty('unconfirmedSteps');
   });
 
   it('a run stopped by its time limit: the step in flight has an event with the outcome deadline', async () => {
@@ -146,7 +147,7 @@ describe('every step of a run has one durable event, refused steps included', ()
     expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok', 'deadline']);
   });
 
-  it('when the event of a stopped step cannot be written the step still stops and the run still ends', async () => {
+  it('when the event of a stopped step cannot be written the step still stops, the run still ends, and its closing event says one step event is unconfirmed', async () => {
     const w = world();
     const a = agentOf(w);
     const id = await startOn(a, async (run) => {
@@ -160,6 +161,8 @@ describe('every step of a run has one durable event, refused steps included', ()
     await vi.advanceTimersByTimeAsync(100);
     expect(rowOf(w, id).state).toBe('cancelled');
     expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok']);
+    expect(closedOf(w)[0]).toMatchObject({ state: 'cancelled', steps: 1, unconfirmedSteps: 1 });
+    expect(closedOf(w)).toHaveLength(1);
   });
 
   it('a run that reached a limit with a completed step is partial and its refused step has its event', async () => {

@@ -222,5 +222,6 @@ describe('a ceiling reached is reported as reached, and nothing runs past it', (
     stop.abort('cancel');
     await expect(running).rejects.toBe('cancel');
     expect(events).toHaveLength(0);
+    expect(dispatch.counts().unrecorded).toBe(1);
   });
 });

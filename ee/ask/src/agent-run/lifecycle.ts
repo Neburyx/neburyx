@@ -126,6 +126,8 @@ interface Call {
 /** The ceilings and budgets a dispatch names that end a run, and the cause each gives. A page stop, a byte stop and a concurrent-reads refusal are not here: the step is partial or refused and the run continues. */
 const LIMIT_CAUSE: Readonly<Record<string, RunCause>> = { reads: 'reads', 'run-reads': 'reads', steps: 'steps', 'run-steps': 'steps', rows: 'rows', 'run-rows': 'rows', time: 'time' };
 const MAX_TIMER_MS = 2_147_483_647;
+/** How long a closing event waits for a step stopped by the signal to store its own event. */
+const STEP_STOP_WAIT_MS = 2_000;
 
 const REFUSED_OUTCOMES: ReadonlySet<string> = new Set(['refused', 'denied', 'not-offered', 'over-ceiling', 'invalid-arguments']);
 
@@ -360,6 +362,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const deadline = new AbortController();
     let limitHit: RunCause | undefined;
     let inFlight = 0;
+    /** Steps stopped by the signal whose event the dispatch could not store: the closing event says so. */
+    let unconfirmedSteps = 0;
+    const stepsInFlight = new Set<Promise<void>>();
     let waitingNow = false;
     const stopHeartbeat = (): void => {
       if (heartbeat !== undefined) clearInterval(heartbeat);
@@ -380,7 +385,15 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const closeVanished = async (): Promise<void> => {
       const vanished = await store.get(id).then((found) => found === undefined, () => false);
       if (!vanished) return;
-      await record({ run: { phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost', steps: usage.steps, refusedSteps: usage.refusedSteps, cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls } } }, RUN_CLOSED_ACTION, 'partial').catch(() => undefined);
+      await record({ run: { phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost', steps: usage.steps, refusedSteps: usage.refusedSteps, ...(unconfirmedSteps > 0 ? { unconfirmedSteps } : {}), cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls } } }, RUN_CLOSED_ACTION, 'partial').catch(() => undefined);
+    };
+
+    /** Gives a step stopped by the signal the time to store its own event before the closing event is written, so the closing event can say whether it was stored. */
+    const settleSteps = async (): Promise<void> => {
+      if (stepsInFlight.size === 0) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.all([...stepsInFlight]), new Promise<void>((resolve) => (timer = setTimeout(resolve, STEP_STOP_WAIT_MS)))]);
+      if (timer !== undefined) clearTimeout(timer);
     };
 
     const endRun = async (state: EndedState, cause: RunCause | undefined): Promise<void> => {
@@ -389,6 +402,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       stopHeartbeat();
       live.delete(id);
       controller.abort(cause === 'cancelled-by-user' ? 'cancel' : (cause ?? state));
+      await settleSteps();
       let claimed: boolean;
       try {
         claimed = await store.claimEnd(id, ownerId, state, cause);
@@ -402,7 +416,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       let finalState = state;
       let finalCause = cause;
       try {
-        await record({ run: { phase: 'closed', runId: id, state, ...(cause === undefined ? {} : { cause }), steps: usage.steps, refusedSteps: usage.refusedSteps, cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls } } }, RUN_CLOSED_ACTION, RESULT_OF_STATE[state]);
+        await record({ run: { phase: 'closed', runId: id, state, ...(cause === undefined ? {} : { cause }), steps: usage.steps, refusedSteps: usage.refusedSteps, ...(unconfirmedSteps > 0 ? { unconfirmedSteps } : {}), cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls } } }, RUN_CLOSED_ACTION, RESULT_OF_STATE[state]);
       } catch {
         finalState = 'failed';
         finalCause = 'audit';
@@ -492,8 +506,17 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const before = dispatch.counts();
       let answer: Awaited<ReturnType<HostDispatch['run']>>;
       inFlight += 1;
+      const running = dispatch.run(call, control);
+      const tracked = running.then(
+        () => undefined,
+        () => {
+          unconfirmedSteps = dispatch.counts().unrecorded ?? 0;
+        },
+      );
+      stepsInFlight.add(tracked);
+      void tracked.then(() => stepsInFlight.delete(tracked));
       try {
-        answer = await dispatch.run(call, control);
+        answer = await running;
       } catch (error) {
         const failed = calls.get(key) ?? [];
         const stopped = limitHit !== undefined || controller.signal.aborted;

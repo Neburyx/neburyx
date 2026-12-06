@@ -286,6 +286,8 @@ export const agentRunAuditDetailSchema = z.discriminatedUnion('phase', [
       cause: z.enum(AGENT_RUN_CAUSES).optional(),
       steps: wholeCount,
       refusedSteps: wholeCount,
+      /** Steps stopped by the signal whose own event could not be stored: present only when there was one, so a reader knows the step events of this run are incomplete. */
+      unconfirmedSteps: wholeCount.optional(),
       cost: z.strictObject({ reads: wholeCount, rows: wholeCount, timeMs: wholeCount, modelCalls: wholeCount }),
     })
     .refine((detail) => (detail.state === 'finished' || detail.state === 'found-nothing') === (detail.cause === undefined), { message: 'a run with a result has no cause; every other ended state names one' }),
