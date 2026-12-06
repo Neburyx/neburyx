@@ -22,7 +22,7 @@
     "@neburyx/contracts": "workspace:*"
   },
   "devDependencies": {
-    "@neburyx-kit/agent-kit": "file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.0.tgz",
+    "@neburyx-kit/agent-kit": "file:../../vendor/neburyx-kit/neburyx-kit-agent-kit-0.5.1.tgz",
     "@opentelemetry/api": "1.10.0",
     "@types/node": "24.19.2",
     "vitest": "5.0.5"

@@ -389,7 +389,7 @@ describe.each(SHAPES)('the end of an analysis step, $name', (s) => {
       ['find_cycles', 1, 'ok', {}],
       ['shared_identifiers', 1, 'ok', {}],
       ['flow_summary', 2, 'ok', WINDOW],
-      ['rank_and_group', 2, 'refused', {}],
+      ['rank_and_group', 2, 'ok', {}],
     ];
 
     it.each(finished)('%s: a cancel after all of its %s computations finished, before delivery, gives %s as the library gives it', async (name, total, status, args) => {
