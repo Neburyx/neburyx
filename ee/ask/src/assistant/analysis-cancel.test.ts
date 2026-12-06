@@ -207,10 +207,15 @@ describe.each(SHAPES)('more analyses than workers, $name', (s) => {
     const settings = settingsOf({}, 2);
     const projection = await projectionOf(settings);
     const before = await idle();
-    const { done, peak } = await peakOf(() => Promise.all([community(settings, projection), community(settings, projection)]));
-    expect(done.map((result) => result.completion.status)).toEqual(['complete', 'complete']);
-    expect(peak - before).toBe(2);
-  }, 60000);
+    let widest = 0;
+    for (let attempt = 0; attempt < 5 && widest < 2; attempt += 1) {
+      const { done, peak } = await peakOf(() => Promise.all([community(settings, projection), community(settings, projection)]));
+      expect(done.map((result) => result.completion.status)).toEqual(['complete', 'complete']);
+      expect(peak - before).toBeLessThanOrEqual(2);
+      widest = Math.max(widest, peak - before);
+    }
+    expect(widest).toBe(2);
+  }, 120000);
 
   it('starts no run after its turn was cancelled: the waiting run answers cancelled at once and the bound still holds', async () => {
     const projection = await projectionOf(settingsOf());

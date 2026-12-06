@@ -158,7 +158,7 @@ const findingsOf = (result: ToolResult): number =>
 
 function sentencesOf(input: AnalysisInputOk, result: ToolResult, extra: readonly string[]): readonly string[] {
   const size = `The input read holds ${input.retrieval.nodes} nodes and ${input.retrieval.edges} links; the result lists ${findingsOf(result)} findings.`;
-  const stopped = result.status === 'partial' ? [`The analysis stopped early: ${result.omitted.map((entry) => (entry.count === undefined ? entry.code : `${entry.code} ${labelText(entry.count)}`)).join(', ')}. What it did not cover is not counted as none.`] : [];
+  const stopped = result.status === 'partial' ? [`The analysis stopped early: ${result.omitted.map((entry) => (entry.count === undefined ? entry.code : `${entry.code} ${labelText(entry.count)}`)).join(', ')}. What it left out is not counted as none.`] : [];
   return [size, READ_NOTE, ...stopped, ...extra];
 }
 
@@ -249,7 +249,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
       if (total !== undefined && 'value' in total) recordStepCounts({ [name]: total.value }, [], { [name]: total.quality });
     }
     return [
-      ...(lost === undefined ? [] : [`Link amounts that were masked, unavailable or unreadable: ${labelText(lost)}. A link with no amount is not read for rapid movement and is never scored, and it still counts as a link in the fan-in and fan-out.`]),
+      ...(lost === undefined ? [] : [`Link values that were masked, unavailable or unreadable: ${labelText(lost)}. A link with no value is not read for rapid movement and is never scored, and it still counts as a link in the fan-in and fan-out.`]),
       ...(masked === undefined ? [] : [`Masked values in the input: ${labelText(masked)}; they are never compared or shown.`]),
       ...(unavailable === undefined ? [] : [`Unavailable values in the input: ${labelText(unavailable)}.`]),
     ];
