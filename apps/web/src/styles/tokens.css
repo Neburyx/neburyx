@@ -566,3 +566,12 @@
   --tour-dot-size: 6px;
   --tour-waiting-bottom: 24px;
 }
+
+:root {
+  --lookup-field-column: 150px;
+  --lookup-bar-height: 4px;
+  --lookup-skeleton-destination: 157px;
+  --lookup-skeleton-field: 60px;
+  --lookup-skeleton-value: 200px;
+  --lookup-choice-gap: 10px;
+}

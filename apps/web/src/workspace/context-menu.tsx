@@ -31,6 +31,16 @@ interface SubmenuOpen {
   readonly ring: boolean;
 }
 
+/** The tag and the reason of a disabled row: the reason stays part of the row, so it is read with the name. */
+function MenuNote({ note }: { readonly note: { readonly tag: string; readonly reason: string } }) {
+  return (
+    <>
+      <span className="menu-tag">{note.tag}</span>
+      <span className="menu-reason">{note.reason}</span>
+    </>
+  );
+}
+
 export function ContextMenu() {
   const state = useClientState();
   const canvas = useCanvasCommands();
@@ -302,6 +312,7 @@ export function ContextMenu() {
                     <span className="menu-label-kept">{item.kept}</span>
                   </span>
                 )}
+                {status === 'disabled' && item.disabledNote !== undefined ? <MenuNote note={item.disabledNote(contextNow())} /> : null}
                 {opensSubmenu ? <span className="icon icon-chevron" aria-hidden="true" /> : null}
                 {(hintOf(item.binding) ?? item.hint) === undefined || opensSubmenu ? null : (
                   <span className="menu-hint" aria-hidden="true">

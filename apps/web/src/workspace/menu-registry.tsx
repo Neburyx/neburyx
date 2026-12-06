@@ -88,6 +88,8 @@ export interface MenuItemShape {
   readonly icon: ReactNode;
   readonly group: number;
   readonly order: number;
+  /** For a disabled item: the tag the row carries and the reason shown under it, asked each time the menu is drawn. */
+  readonly disabledNote?: (context: MenuContext) => { readonly tag: string; readonly reason: string };
   /** An item that is listed only in the menu of this surface; without one it is listed wherever its kind's menu opens. */
   readonly surface?: MenuSurface;
   /** The id of the registered key binding whose keys the row shows as its hint: the hint is the binding's, so it cannot name a key that does nothing. */
