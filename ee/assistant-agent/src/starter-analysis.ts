@@ -242,7 +242,9 @@ const sentenceOfStop = (input: Exclude<AnalysisInputResult, AnalysisInputOk>): r
     return [said, ...left];
   }
   if (input.status === 'refused') return [`The input was over a limit and was not analysed: ${labelText(input.counts.nodes)} nodes and ${labelText(input.counts.edges)} links against limits of ${input.counts.maxElements} and ${input.counts.maxEdges}. Nothing was cut.`, ...left];
-  const returned = input.retrieval !== undefined && input.retrieval.nodes + input.retrieval.edges > 0 ? ` ${input.retrieval.nodes} nodes and ${input.retrieval.edges} links were returned before the failure, and the call that failed returned no elements to the analysis.` : '';
+  const counted = input.retrieval !== undefined && input.retrieval.nodes + input.retrieval.edges > 0 ? `${input.retrieval.nodes} nodes and ${input.retrieval.edges} links were returned` : undefined;
+  if (input.retrieval !== undefined && input.retrieval.failed === 0) return [`The input was read but could not be prepared for analysis, so no analysis was started.${counted === undefined ? '' : ` ${counted}.`}`, ...left];
+  const returned = counted === undefined ? '' : ` ${counted} before the failure, and the call that failed returned no elements to the analysis.`;
   return [`The input could not be read, so no analysis was started.${returned}`, ...left];
 };
 

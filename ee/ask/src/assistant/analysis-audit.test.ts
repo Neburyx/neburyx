@@ -416,6 +416,23 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'readNodes', count: 100, quality: 'exact' }, { name: 'readEdges', count: 1, quality: 'exact' }, { name: 'inputReads', count: 2, quality: 'exact' }, { name: 'unreadReferences', count: 50, quality: 'exact' }, { name: 'failedReferences', count: 100, quality: 'exact' }, { name: 'uncountedElements', count: 2, quality: 'exact' }, { name: 'notRetrievedElements', count: 4, quality: 'lowerBound' }]));
   });
 
+  it('says the input could not be prepared, and keeps the counts that were returned, when every read succeeded and the projection rejected the input', async () => {
+    const entities = Array.from({ length: 3 }, (_, index) => node(s.party, `zqp${index}`));
+    const joined = link(s.plainRel, entities[0] as GraphNode, entities[1] as GraphNode, 'zqplink');
+    const rig = analysisRig({
+      nodes: entities,
+      edges: [joined],
+      roles: rolesOf(s),
+      reader: (refs) => reading(refs.entities.map((ref) => node(ref.entityType, ref.stableId)), { edges: [joined], notRetrieved: { quality: 'exact', value: -1, scope: 'page' } }),
+    });
+    const { result, text } = await rig.call('find_cycles', {});
+    expect(result).toEqual({ status: 'failed', code: 'unexpected-error' });
+    expect(text).toContain('The input was read but could not be prepared for analysis, so no analysis was started. 3 nodes and 1 links were returned.');
+    expect(text).not.toContain('returned no elements to the analysis');
+    expect(text).not.toContain('could not be read');
+    expect(stepsOf(rig.events)[0]).toMatchObject({ outcome: 'failed', codes: ['unexpected-error'] });
+  });
+
   it('returns the budget stop, not an empty input, when no chunk resolved an element and a later chunk is refused by the read limit, and names the ceiling in the event', async () => {
     const rig = analysisRig({ nodes: Array.from({ length: 101 }, (_, index) => node(s.party, `zqb${index}`)), edges: [], roles: rolesOf(s), settings: settingsOf(), runCeilings: { reads: 1 }, reader: (refs) => reading([], { unresolved: refs.entities.length }) });
     const { result, text } = await rig.call('find_cycles', {});
