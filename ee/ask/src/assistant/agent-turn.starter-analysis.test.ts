@@ -364,7 +364,7 @@ describe('the analysis tools in the live turn: the runner', () => {
 });
 
 describe('the lists rank_and_group cuts for display, through the checked answer', () => {
-  const party = (id: string) => ({ sourceId: 'demo', entityType: 'party', stableId: id });
+  const party = (id: string) => ({ sourceId: 'demo', entityType: V.anchor, stableId: id });
   const members = Array.from({ length: 25 }, (_, index) => party(`m${index}`));
   const SIZE = 'The input read holds 30 nodes and 435 links; the result lists 2 findings.';
   const product: AskRunResult = askRunResultSchema.parse({ templateId: 'file-query', result: { status: 'ok', intent: 'byId', count: { quality: 'exact', value: 1, scope: 'rows' }, nodes: [], edges: [], notices: [], warnings: [] } });

@@ -4,13 +4,13 @@ import { isValidInstant, type CountLabel, type Coverage, type Projection, type T
 import { mergeRuns } from './analysis-merge.js';
 import { MAX_NAMES, StepSlot, gateCodeOf, recordStepCounts, type HostTool } from './host-dispatch.js';
 
-/** The library's own figures, read from agent-kit and never copied: the limits of one analysis, the ceilings above which a request is refused, and the workers one runner may use. */
 /** The parts of the sentence that gives the input's size, which `analysisInputSizeOf` reads back. */
 const INPUT_HOLDS = 'The input read holds';
 const GATE_RETURNED = 'The gate returned';
 const ANALYSIS_USED = 'the analysis used';
 const sizeWords = (nodes: number, edges: number): string => `${nodes} nodes and ${edges} links`;
 
+/** The library's own figures, read from agent-kit and never copied: the limits of one analysis, the ceilings above which a request is refused, and the workers one runner may use. */
 export const ANALYSIS_LIMIT_DEFAULTS: Limits = DEFAULT_LIMITS;
 export const ANALYSIS_LIMIT_CEILINGS: Limits = LIMIT_CEILINGS;
 export const ANALYSIS_DEFAULT_WORKERS: number = DEFAULT_MAX_WORKERS;
