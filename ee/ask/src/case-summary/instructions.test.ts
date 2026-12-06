@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { RELATIONSHIP_COUNT_LABEL } from '@neburyx/contracts';
 import { promptRecordOf } from '@neburyx/ee-ai-runtime';
+import { cutMark } from './assemble.js';
 import { buildSummaryInstructions, MAX_SUMMARY_SENTENCES } from './instructions.js';
 
 const shipped = (name: string): string => readFileSync(fileURLToPath(new URL(`../../prompts/${name}`, import.meta.url)), 'utf8');
@@ -42,6 +43,14 @@ describe('the summary instructions builder', () => {
     const built = buildSummaryInstructions('a', 'b');
     const record = promptRecordOf({ promptId: 'summary', version: 1, instructions: built.text, values: 'v' });
     expect(record.sha256).toBe(built.sha256);
+  });
+
+  it('tells the model what a cut mark and a left-out mark mean, written by the marker functions', () => {
+    const { text } = buildSummaryInstructions('a', 'b');
+    expect(text).toContain(`A text followed by a mark like ${cutMark(1024)} is only the start of that value`);
+    expect(text).toContain('(cut at 1,024 bytes)');
+    expect(text).toContain('(left out: longer than 1,024 bytes)');
+    expect(text).toContain('the number is the limit in bytes');
   });
 
   it('states the reply shape, the sentence limit and the citation of every sentence', () => {

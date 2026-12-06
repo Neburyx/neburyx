@@ -58,6 +58,18 @@ describe('the stored text given to the loop', () => {
     expect(text?.split('\n').filter((line) => line.includes('holds it')).length).toBe(3);
   });
 
+  it('leaves out whole an item bound to a value or a title the gate cut, and writes no cut marker for it', async () => {
+    const cutRead = (refs: ElementRefs): Promise<SummaryReading> => Promise.resolve({
+      nodes: refs.entities.map((ref) => ({ ref, display: { title: 'Ana Si', type: 'widget', truncated: { limit: 1024 } }, properties: [{ key: 'holder', value: 'Jord', dataClass: 'text' as const, masked: false, truncated: { limit: 1024 } }, { key: 'rank', value: 3, dataClass: 'number' as const, masked: false }], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } })),
+      edges: [], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'coverage' }, uncounted: 0,
+    });
+    const text = await textOf(readOf(turn(stored(sentences(bound('(title)'), bound('holder'), bound('rank'))))), false, { reads: [], read: cutRead });
+    expect(text).toContain('"3 holds it."');
+    expect(text).not.toContain('Ana Si');
+    expect(text).not.toContain('Jord');
+    expect(text).not.toContain('(cut at');
+  });
+
   it('under the mask gives the gate\'s masked value of a bound item and a frozen sentence, and leaves out an unbound item, so that no value the panel would not draw is given', async () => {
     const g = gate({ 'A-1': '*****' });
     const thread = readOf(turn(stored(sentences(frozen('Masked text.'), bound('(title)'), unbound('PLANTED-SECRET is listed.')), { maskOn: false })));

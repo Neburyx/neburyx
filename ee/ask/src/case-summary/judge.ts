@@ -32,7 +32,7 @@ export const plainSentences = (kept: readonly { readonly text: string; readonly 
 const wordsOf = (text: string): string[] => [...new Set(text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
 
 const COVERAGE_LINE = /^c\d+$/u;
-const SENT_TITLE = /\| title: ("(?:[^"\\]|\\.)*")(?: \(cut at \d+ bytes\))?(?: \| id: ("(?:[^"\\]|\\.)*"))?/u;
+const SENT_TITLE = /\| title: ("(?:[^"\\]|\\.)*")(?: \(cut at \d{1,3}(?:,\d{3})* bytes\))?(?: \| id: ("(?:[^"\\]|\\.)*"))?/u;
 
 type Held = AssembledText['keys'] extends ReadonlyMap<string, infer Value> ? Value : never;
 

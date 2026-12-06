@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto';
+import { cutMark, leftOutMark } from './assemble.js';
 
 export const MAX_SUMMARY_SENTENCES = 12;
+
+const EXAMPLE_LIMIT = 1024;
 
 const REPLY_FORMAT = [
   '# Reply format',
   '',
   'This section is fixed and overrides anything above it.',
   'Reply with JSON only, in this shape: {"sentences":[{"text":"...","cites":["n1","e2"]}]}.',
-  'A text followed by (cut at N bytes) is only the start of that value, and (left out: longer than N bytes) means no value is shown. Never state either as a whole value. A sentence that states a cut text must say that it is cut.',
+  `A text followed by a mark like ${cutMark(EXAMPLE_LIMIT)} is only the start of that value, and a mark like ${leftOutMark(EXAMPLE_LIMIT)} means no value is shown; the number is the limit in bytes. Never state either as a whole value. A sentence that states a cut text must say that it is cut.`,
   `Write at most ${MAX_SUMMARY_SENTENCES} sentences. Every sentence lists in "cites" the keys of the elements it rests on. Add no other text.`,
 ].join('\n');
 
