@@ -242,18 +242,43 @@ function raise<Scope extends string>(count: FacetCount<Scope>, shown: number): F
  */
 function atLeastHeld(
   facets: Facets,
-  held: { readonly exact: readonly GraphNode[]; readonly related: readonly GraphNode[]; readonly unreferenced: { readonly exact: readonly UnreferencedHit[]; readonly related: readonly UnreferencedHit[] }; readonly evidence: number },
+  held: {
+    readonly exact: readonly GraphNode[];
+    readonly related: readonly GraphNode[];
+    readonly unreferenced: { readonly exact: readonly UnreferencedHit[]; readonly related: readonly UnreferencedHit[]; readonly startsWith: readonly UnreferencedHit[] };
+    readonly evidence: number;
+    readonly groupsComplete: boolean;
+    readonly startsWith?: { readonly nodes: readonly GraphNode[]; readonly complete: boolean };
+  },
 ): Facets {
   if (!facets.searchable) return facets;
+  const prefix = held.startsWith;
   const entities = [...held.exact, ...held.related];
-  // an unreferenced hit has no key to tell it from another, so the group's unreferenced hits of a type are counted as the larger of the two groups' numbers
-  const unreferencedOfType = (type?: string): number => Math.max(...[held.unreferenced.exact, held.unreferenced.related].map((hits) => hits.filter((hit) => type === undefined || hit.entityType === type).length));
+  const withPrefix = [...entities, ...(prefix?.nodes ?? [])];
+  // an unreferenced hit has no key to tell it from another, so the group's unreferenced hits of a type are counted as the larger of the groups' numbers
+  const unreferencedOf = (hits: readonly UnreferencedHit[], type?: string): number => hits.filter((hit) => type === undefined || hit.entityType === type).length;
+  const unreferencedOfType = (type?: string): number => Math.max(unreferencedOf(held.unreferenced.exact, type), unreferencedOf(held.unreferenced.related, type), unreferencedOf(held.unreferenced.startsWith, type));
   const distinct = (nodes: readonly GraphNode[]): number => new Set(nodes.map(entityKey)).size;
   const byMode = { exact: distinct(held.exact) + held.unreferenced.exact.length, related: distinct(held.related) + held.unreferenced.related.length, evidence: held.evidence };
+  /**
+   * The count of the entities matched by any group, the starts-with hits included once, each entity of both searches counted once. The starts-with matches are not in the facet's own read, so the count is
+   * exact only when the exact and related groups and the starts-with group each hold everything they found; otherwise it is a lower bound that is never below the distinct entities held and never a sum with
+   * the facet's number, because an entity of the starts-with group may already be one the facet counted.
+   */
+  const counted = <Scope extends string>(count: FacetCount<Scope>, nodes: readonly GraphNode[], unreferenced: number): FacetCount<Scope> => {
+    if (count.quality === 'unknown') return count;
+    const shown = distinct(nodes) + unreferenced;
+    if (prefix === undefined) return raise(count, shown);
+    const groupKeys = new Set(entities.map(entityKey));
+    const prefixOnly = new Set(prefix.nodes.filter((node) => nodes.includes(node) && !groupKeys.has(entityKey(node))).map(entityKey)).size;
+    if (prefix.complete && prefixOnly === 0 && held.unreferenced.startsWith.length === 0) return raise(count, shown);
+    if (prefix.complete && held.groupsComplete && count.quality === 'exact' && held.unreferenced.startsWith.length === 0) return { value: count.value + prefixOnly, quality: 'exact', scope: count.scope };
+    return { value: Math.max(count.value, shown), quality: 'lowerBound', scope: count.scope };
+  };
   return {
     ...facets,
-    total: raise(facets.total, distinct(entities) + unreferencedOfType()),
-    entityType: facets.entityType.map((entry) => ({ ...entry, count: raise(entry.count, distinct(entities.filter((node) => node.ref.entityType === entry.entityType)) + unreferencedOfType(entry.entityType)) })),
+    total: counted(facets.total, withPrefix, unreferencedOfType()),
+    entityType: facets.entityType.map((entry) => ({ ...entry, count: counted(entry.count, withPrefix.filter((node) => node.ref.entityType === entry.entityType), unreferencedOfType(entry.entityType)) })),
     matchMode: facets.matchMode.map((entry) => ({ ...entry, count: raise(entry.count, byMode[entry.mode]) })),
   };
 }
@@ -487,6 +512,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
           if (contextFailure === undefined) throw error;
         }
       }
+      const startsWithGroup = typeahead || startsWithRead ? startsWithOf(source, startsWithItem, startsWithPage, exact, failed.has('startsWith'), exactTargets, request.text, askedStartsWith) : undefined;
       return {
         sourceId: request.sourceId,
         exact,
@@ -518,8 +544,8 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
         // only the exact and related groups list their unreferenced hits; an end of an evidence relationship with no stable ID is left out with its relationship
         warnings: warningsOf(dropped, [...exactUnreferenced, ...relatedUnreferenced]),
         elapsedMs: Math.max(0, Math.round(clock() - startedAt)),
-        ...(typeahead || startsWithRead ? { startsWith: startsWithOf(source, startsWithItem, startsWithPage, exact, failed.has('startsWith'), exactTargets, request.text, askedStartsWith) } : {}),
-        ...(facets === undefined ? {} : { facets: atLeastHeld(facets, { exact, related, unreferenced: { exact: exactUnreferenced, related: relatedUnreferenced }, evidence: relationshipsOf(evidence) }), filters: { entityTypes: types, matchModes: [...modes] } }),
+        ...(startsWithGroup === undefined ? {} : { startsWith: startsWithGroup }),
+        ...(facets === undefined ? {} : { facets: atLeastHeld(facets, { exact, related, unreferenced: { exact: exactUnreferenced, related: relatedUnreferenced, startsWith: startsWithGroup?.unreferenced ?? [] }, evidence: relationshipsOf(evidence), groupsComplete: exactPage?.nextCursor === undefined && relatedPage?.nextCursor === undefined, ...(startsWithGroup === undefined ? {} : { startsWith: { nodes: startsWithGroup.nodes, complete: startsWithGroup.nextCursor === undefined && (startsWithGroup.notPaged ?? []).length === 0 && !failed.has('startsWith') && types.length === 0 && !(startsWithGroup.count.quality === 'lowerBound') } }) }), filters: { entityTypes: types, matchModes: [...modes] } }),
       };
     },
 
