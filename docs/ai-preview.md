@@ -272,6 +272,13 @@ The assistant's settings are read when a provider key is set and the assistant i
 | `NEBURYX_ASSISTANT_SCREENING_COMPARISONS` (matcher calls one screening may make across its elements; the elements it does not reach are reported as not reached, never as no match) | 1000000 | 50000000 |
 | `NEBURYX_ASSISTANT_SCREENING_MATCHES` (matches one screening keeps, in the order the elements were screened; the rest are counted and not shown) | 10 | 100 |
 | `NEBURYX_ASSISTANT_CONCURRENT_READS` (reads of one turn that may run at once; applies to the built-in read of elements by key) | 1 | 2 |
+| `NEBURYX_ASSISTANT_ANALYSIS_MAX_ELEMENTS` (elements one analysis may take as input; a larger input is refused, never cut) | 2000 | 10000 |
+| `NEBURYX_ASSISTANT_ANALYSIS_MAX_EDGES` (edges one analysis may take as input) | 10000 | 50000 |
+| `NEBURYX_ASSISTANT_ANALYSIS_MAX_PATH_LENGTH` (the longest path or cycle an analysis follows) | 4 | 8 |
+| `NEBURYX_ASSISTANT_ANALYSIS_MAX_CYCLES` (cycles one analysis may return) | 1000 | 100000 |
+| `NEBURYX_ASSISTANT_ANALYSIS_MAX_STEPS` (steps of work one analysis may take) | 1000000 | 50000000 |
+| `NEBURYX_ASSISTANT_ANALYSIS_DEADLINE_MS` (time one analysis may run, in milliseconds) | 5000 | 30000 |
+| `NEBURYX_ASSISTANT_ANALYSIS_MAX_WORKERS` (analyses that may run at once on the machine; the default is the library's, one fewer than the processors) | the library's | 32, or the default if higher |
 | `NEBURYX_ASSISTANT_CONTEXT_TURNS` (earlier turns the router, the answer from the view and the answer after tool steps see: references and titles only, read again through the gate, with the relationships those turns cited and the titles of their ends) | 3 | 6 |
 | `NEBURYX_ASSISTANT_CONTEXT_TEXT` (`true` or `false`; whether the loop that reads through tools is also given the text of the last turns' questions and answers, oldest first, as the thread shows them under the current masking, with each bound value read again through the gate (text kept as written is given as kept); the oldest whole turns are dropped to fit within half of `NEBURYX_ASSISTANT_MAX_INPUT_TOKENS`; the router and the answer from the view are not given it; `false` turns it off; it adds roughly 12 to 20 percent to the model input of a turn) | `true` | |
 | `NEBURYX_ASSISTANT_MAX_MESSAGE_WORDS` | 1000 | 3000 |

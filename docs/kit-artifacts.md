@@ -25,7 +25,7 @@ time, so those two are pinned through `overrides` as well. `services/api` import
 to check the watchlists an operator approves, and declares it in its own manifest; its `testing` entry
 is imported by test files of `services/api` only. Nothing else imports `screening`: not `ee/`, not
 another package, not a tool, and no other manifest names it. Nothing in the product imports
-`graph-analysis` and no manifest names it. None of their tools is registered or shown. A unit test of
+`graph-analysis` at run time and no manifest names it outside the one test-only case in `ee/ask`: it is reached only through `agent-kit`, whose runner factory `createStarterAnalysisRunner` the one module `ee/assistant-agent/src/starter-analysis.ts` calls. None of their tools is registered or shown to the model before the Assistant is wired to offer them. A unit test of
 `tools/workspace-checks` (`kit-imports`, in the `rest` group of the CI unit tests) fails if that changes.
 
 The tool catalogue lists only the product's own tools. The product's template tool `expand` keeps

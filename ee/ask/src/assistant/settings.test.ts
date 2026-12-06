@@ -1,5 +1,8 @@
+import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it } from 'vitest';
-import { ASSISTANT_VARIABLES, DEFAULTS, RANGES, readAssistantSettings, rowsAllowed } from './settings.js';
+import { ANALYSIS_SETTING_NAMES, ANALYSIS_WORKERS_CEILING, ASSISTANT_VARIABLES, DEFAULTS, RANGES, readAssistantSettings, rowsAllowed } from './settings.js';
+
+const ANALYSIS = { limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: ANALYSIS_DEFAULT_WORKERS };
 
 const read = (env: Record<string, string | undefined> = {}) => readAssistantSettings(env);
 const settingsOf = (env: Record<string, string | undefined> = {}) => {
@@ -17,7 +20,7 @@ describe('the default of the input limit', () => {
 
 describe('the assistant settings by environment', () => {
   it('have the default of each setting when none is given', () => {
-    expect(settingsOf()).toEqual({ model: 'claude-sonnet-5-5', timeoutMs: 60_000, totalTimeoutMs: 180_000, maxCalls: 7, maxSteps: 4, maxPages: 5, maxReferences: 100, screeningComparisons: 1_000_000, screeningMatches: 10, concurrentReads: 1, contextTurns: 3, contextText: true, maxMessageWords: 1000, maxInputTokens: 45_000, maxOutputTokens: 4000, runRetentionDays: 30, threadRetention: 'close', threadReadTurns: 100 });
+    expect(settingsOf()).toEqual({ model: 'claude-sonnet-5-5', timeoutMs: 60_000, totalTimeoutMs: 180_000, maxCalls: 7, maxSteps: 4, maxPages: 5, maxReferences: 100, screeningComparisons: 1_000_000, screeningMatches: 10, concurrentReads: 1, analysis: ANALYSIS, contextTurns: 3, contextText: true, maxMessageWords: 1000, maxInputTokens: 45_000, maxOutputTokens: 4000, runRetentionDays: 30, threadRetention: 'close', threadReadTurns: 100 });
   });
 
   it('take a value of every setting, and treat an empty value as not given', () => {
@@ -36,7 +39,7 @@ describe('the assistant settings by environment', () => {
       [ASSISTANT_VARIABLES.runRetentionDays]: '7',
       [ASSISTANT_VARIABLES.threadReadTurns]: '20',
     });
-    expect(settings).toEqual({ model: 'claude-haiku-5-5', timeoutMs: 30_000, totalTimeoutMs: 90_000, maxCalls: 3, maxSteps: 2, maxPages: 5, maxReferences: 100, screeningComparisons: 1_000_000, screeningMatches: 10, concurrentReads: 1, maxRows: 40, contextTurns: 5, contextText: true, maxMessageWords: 500, maxInputTokens: 10_000, maxOutputTokens: 2000, runRetentionDays: 7, threadRetention: 'close', threadReadTurns: 20 });
+    expect(settings).toEqual({ model: 'claude-haiku-5-5', timeoutMs: 30_000, totalTimeoutMs: 90_000, maxCalls: 3, maxSteps: 2, maxPages: 5, maxReferences: 100, screeningComparisons: 1_000_000, screeningMatches: 10, concurrentReads: 1, analysis: ANALYSIS, maxRows: 40, contextTurns: 5, contextText: true, maxMessageWords: 500, maxInputTokens: 10_000, maxOutputTokens: 2000, runRetentionDays: 7, threadRetention: 'close', threadReadTurns: 20 });
     expect(settingsOf({ [ASSISTANT_VARIABLES.maxCalls]: '' }).maxCalls).toBe(7);
   });
 
@@ -164,5 +167,49 @@ describe('the screening bounds', () => {
       expect(text.replace(variable, '')).not.toContain(`'${value}'`);
       expect(text).toMatch(/^NEBURYX_ASSISTANT_SCREENING_[A-Z]+ must be a whole number from \d+ to \d+$/);
     }
+  });
+});
+
+describe('the analysis settings', () => {
+  const LIMIT_VARIABLES = [
+    ['maxElements', ASSISTANT_VARIABLES.analysisMaxElements],
+    ['maxEdges', ASSISTANT_VARIABLES.analysisMaxEdges],
+    ['maxPathLength', ASSISTANT_VARIABLES.analysisMaxPathLength],
+    ['maxCycles', ASSISTANT_VARIABLES.analysisMaxCycles],
+    ['maxSteps', ASSISTANT_VARIABLES.analysisMaxSteps],
+    ['deadlineMs', ASSISTANT_VARIABLES.analysisDeadlineMs],
+  ] as const;
+
+  it.each(LIMIT_VARIABLES)('refuse %s above the library ceiling at start-up, naming the variable and never the value', (key, variable) => {
+    for (const value of [String(ANALYSIS_LIMIT_CEILINGS[key] + 1), '0', '-1', '1.5', 'many']) {
+      const result = read({ [variable]: value });
+      expect(result.ok).toBe(false);
+      expect(result.ok ? [] : result.problems).toEqual([`${variable} must be a whole number from 1 to ${ANALYSIS_LIMIT_CEILINGS[key]}`]);
+    }
+  });
+
+  it('refuse workers above the ceiling of the host', () => {
+    for (const value of [String(ANALYSIS_WORKERS_CEILING + 1), '0']) {
+      const result = read({ [ASSISTANT_VARIABLES.analysisMaxWorkers]: value });
+      expect(result.ok).toBe(false);
+      expect(result.ok ? '' : result.problems.join(' ')).toContain(ASSISTANT_VARIABLES.analysisMaxWorkers);
+    }
+  });
+
+  it.each(LIMIT_VARIABLES)('default %s to the library default and take a lower value or the ceiling itself', (key, variable) => {
+    expect(settingsOf({}).analysis.limits[key]).toBe(ANALYSIS_LIMIT_DEFAULTS[key]);
+    expect(settingsOf({ [variable]: '1' }).analysis.limits[key]).toBe(1);
+    expect(settingsOf({ [variable]: String(ANALYSIS_LIMIT_CEILINGS[key]) }).analysis.limits[key]).toBe(ANALYSIS_LIMIT_CEILINGS[key]);
+  });
+
+  it('give the runner the library default workers unless the operator sets them', () => {
+    expect(settingsOf({}).analysis.maxWorkers).toBe(ANALYSIS_DEFAULT_WORKERS);
+    expect(settingsOf({ [ASSISTANT_VARIABLES.analysisMaxWorkers]: '2' }).analysis.maxWorkers).toBe(2);
+  });
+
+  it('name each setting once, apart from the other settings', () => {
+    const names = Object.values(ANALYSIS_SETTING_NAMES);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.every((name) => name.startsWith('NEBURYX_ASSISTANT_ANALYSIS_'))).toBe(true);
   });
 });

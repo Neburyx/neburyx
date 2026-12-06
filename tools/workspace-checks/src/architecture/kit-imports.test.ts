@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repoRoot } from '../workspace.js';
-import { checkKitImports, checkKitManifests, KIT_IMPORT_EXCLUDE, KIT_IMPORT_SCAN_ROOTS, loadManifests, STARTER_SPEC_FACTORIES, STARTER_SPEC_FILES, STARTER_TOOL_FACTORIES, TOOL_CATALOGUE_FILES, TOOL_SET_FILES } from './kit-imports.js';
+import { checkKitImports, checkKitManifests, KIT_IMPORT_EXCLUDE, KIT_IMPORT_SCAN_ROOTS, loadManifests, STARTER_SPEC_FACTORIES, STARTER_ANALYSIS_FACTORIES, STARTER_ANALYSIS_FILES, STARTER_SPEC_FILES, STARTER_TOOL_FACTORIES, TOOL_CATALOGUE_FILES, TOOL_SET_FILES } from './kit-imports.js';
 import { loadTree } from './tree.js';
 import { formatViolations } from './violations.js';
 
@@ -73,6 +73,39 @@ describe('the imports of the vendored libraries', () => {
   it.each(STARTER_SPEC_FACTORIES)('reports %s in any other file, the host dispatch included', (factory) => {
     for (const path of ['ee/assistant-agent/src/other.ts', 'ee/ask/src/a.ts', ...TOOL_SET_FILES]) {
       expect(check(path, `import { ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toMatchObject([{ rule: 'kit-imports', file: path }]);
+    }
+  });
+
+  it('names the four analysis tools and the runner factory as the factories of the one analysis module', () => {
+    expect([...STARTER_ANALYSIS_FACTORIES].sort()).toEqual(['createFindCyclesTool', 'createFlowSummaryTool', 'createRankAndGroupTool', 'createSharedIdentifiersTool', 'createStarterAnalysisRunner']);
+    expect(STARTER_TOOL_FACTORIES).toContain('createStarterAnalysisRunner');
+    expect(STARTER_ANALYSIS_FILES).toEqual(['ee/assistant-agent/src/starter-analysis.ts']);
+  });
+
+  it.each(STARTER_ANALYSIS_FILES)('accepts the analysis tools and the runner factory in %s and reports every other starter-tool factory in it', (path) => {
+    for (const factory of STARTER_ANALYSIS_FACTORIES) {
+      expect(check(path, `import { ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toEqual([]);
+    }
+    for (const factory of STARTER_TOOL_FACTORIES.filter((name) => !STARTER_ANALYSIS_FACTORIES.includes(name))) {
+      expect(check(path, `import { createFindCyclesTool, ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toMatchObject([{ rule: 'kit-imports', file: path, line: 1 }]);
+    }
+  });
+
+  it.each(STARTER_ANALYSIS_FACTORIES)('reports %s in every other file, the dispatch, the specs and ee/ask included', (factory) => {
+    for (const path of ['ee/assistant-agent/src/other.ts', 'ee/ask/src/a.ts', 'ee/ask/src/assistant/tool-registry.ts', 'services/api/src/a.ts', ...TOOL_SET_FILES, ...STARTER_SPEC_FILES]) {
+      expect(check(path, `import { ${factory} } from '@neburyx-kit/agent-kit';\n${factory}();`)).toMatchObject([{ rule: 'kit-imports', file: path }]);
+    }
+  });
+
+  it('still refuses graph-analysis in the analysis module, in ee/ask production code and in every other file', () => {
+    for (const path of [...STARTER_ANALYSIS_FILES, 'ee/ask/src/assistant/projection/build.ts', 'ee/assistant-agent/src/other.ts', 'services/api/src/a.ts']) {
+      expect(check(path, "import { createAlgorithmRegistry } from '@neburyx-kit/graph-analysis';")).toMatchObject([{ rule: 'kit-imports', file: path, specifier: '@neburyx-kit/graph-analysis' }]);
+    }
+  });
+
+  it('keeps the tool catalogue free of the libraries when the analysis module exists', () => {
+    for (const path of TOOL_CATALOGUE_FILES) {
+      expect(check(path, "import { createFindCyclesTool } from '@neburyx-kit/agent-kit';")).toMatchObject([{ rule: 'kit-imports', file: path }]);
     }
   });
 

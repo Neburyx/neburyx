@@ -30,6 +30,7 @@ export const STARTER_TOOL_FACTORIES: readonly string[] = [
   'createRankAndGroupTool',
   'createScreenListTool',
   'createSharedIdentifiersTool',
+  'createStarterAnalysisRunner',
 ];
 /** The files that list the tools Neburyx registers; they import nothing from the libraries in this change. */
 export const TOOL_CATALOGUE_FILES: readonly string[] = ['ee/ask/src/assistant/tool-registry.ts', 'ee/ask/src/assistant/tool-templates.ts'];
@@ -43,11 +44,17 @@ export const STARTER_SPEC_FACTORIES: readonly string[] = ['createGetElementsSpec
 /** The one file that may use them. */
 export const STARTER_SPEC_FILES: readonly string[] = ['ee/assistant-agent/src/starter-specs.ts'];
 
+/** The four analysis tools and the factory of the runner that serves them: adopted in one module, which writes no algorithm and no registry (the runner and its registry are the kit's). */
+export const STARTER_ANALYSIS_FACTORIES: readonly string[] = ['createFindCyclesTool', 'createRankAndGroupTool', 'createFlowSummaryTool', 'createSharedIdentifiersTool', 'createStarterAnalysisRunner'];
+/** The one file that may use them. */
+export const STARTER_ANALYSIS_FILES: readonly string[] = ['ee/assistant-agent/src/starter-analysis.ts'];
+
 const KIT_SCOPE = '@neburyx-kit/';
 const factoryPattern = (names: readonly string[]): RegExp => new RegExp(`\\b(?:${names.join('|')})\\b`);
 const FACTORY = factoryPattern(STARTER_TOOL_FACTORIES);
 const FACTORY_IN_TOOL_SET_FILE = factoryPattern(STARTER_TOOL_FACTORIES.filter((name) => name !== TOOL_SET_FACTORY));
 const FACTORY_IN_SPEC_FILE = factoryPattern(STARTER_TOOL_FACTORIES.filter((name) => !STARTER_SPEC_FACTORIES.includes(name)));
+const FACTORY_IN_ANALYSIS_FILE = factoryPattern(STARTER_TOOL_FACTORIES.filter((name) => !STARTER_ANALYSIS_FACTORIES.includes(name)));
 
 /**
  * Whether a file can import a kit library at all: its text holds the name of the scope, or an escape that could write a character of it (`\x40`, `\u0040`, an octal, a line continuation, or a letter or `-` that a string takes as itself).
@@ -81,9 +88,9 @@ export function checkKitImports(files: readonly SourceFile[], read: typeof readI
       } else if (catalogue && ref.specifier.startsWith(KIT_SCOPE)) {
         violations.push({ rule: 'kit-imports', file: file.path, line: ref.line, specifier: ref.specifier, reason: 'the tool catalogue lists only the product tools and imports nothing from the libraries' });
       } else if (isPackage(ref.specifier, '@neburyx-kit/agent-kit')) {
-        const banned = TOOL_SET_FILES.includes(file.path) ? FACTORY_IN_TOOL_SET_FILE : STARTER_SPEC_FILES.includes(file.path) ? FACTORY_IN_SPEC_FILE : FACTORY;
+        const banned = TOOL_SET_FILES.includes(file.path) ? FACTORY_IN_TOOL_SET_FILE : STARTER_SPEC_FILES.includes(file.path) ? FACTORY_IN_SPEC_FILE : STARTER_ANALYSIS_FILES.includes(file.path) ? FACTORY_IN_ANALYSIS_FILE : FACTORY;
         const line = file.text.split('\n').findIndex((text) => banned.test(text));
-        if (line !== -1) violations.push({ rule: 'kit-imports', file: file.path, line: line + 1, specifier: ref.specifier, reason: 'this starter-tool factory is not adopted here: only the three read-tool specs in their one file and createToolSet in the host dispatch are' });
+        if (line !== -1) violations.push({ rule: 'kit-imports', file: file.path, line: line + 1, specifier: ref.specifier, reason: 'this starter-tool factory is not adopted here: only the four read-tool specs in their one file, the four analysis tools and the runner factory in their one module, and createToolSet in the host dispatch are' });
       }
     }
   }

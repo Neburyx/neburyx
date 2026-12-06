@@ -36,6 +36,18 @@ describe('the imports of the AI packages', () => {
     }
   });
 
+  it('refuses agent-kit and graph-analysis in the Ask package and in the runtime package, and lets the assistant agent package import agent-kit only', () => {
+    const tools = "import { createFindCyclesTool } from '@neburyx-kit/agent-kit';";
+    const library = "import { createAnalysisRunner } from '@neburyx-kit/graph-analysis';";
+    for (const owner of ['ee/ask/src/a.ts', 'ee/ai-runtime/src/a.ts']) {
+      expect(checkAiImports([{ path: owner, text: tools }]).map((violation) => violation.specifier)).toEqual(['@neburyx-kit/agent-kit']);
+    }
+    expect(checkAiImports([{ path: 'ee/assistant-agent/src/starter-analysis.ts', text: tools }])).toEqual([]);
+    for (const owner of ['ee/ask/src/a.ts', 'ee/ai-runtime/src/a.ts', 'ee/assistant-agent/src/starter-analysis.ts']) {
+      expect(checkAiImports([{ path: owner, text: library }]).map((violation) => violation.specifier)).toEqual(['@neburyx-kit/graph-analysis']);
+    }
+  });
+
   it('lets the Ask package import the assistant agent package and refuses it anywhere else', () => {
     const text = "import { runAgent } from '@neburyx/ee-assistant-agent';";
     expect(checkAiImports([{ path: 'ee/ask/src/a.ts', text }])).toEqual([]);

@@ -1,5 +1,6 @@
 import { AI_LIMITS, MAX_READ_REFS, SUMMARY_DEFAULTS, THREAD_READ_TURNS_CEILING, THREAD_READ_TURNS_DEFAULT } from '@neburyx/contracts';
 import { given, integerChoice, type Env } from '@neburyx/ee-ai-runtime';
+import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, type AnalysisSettingNames, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 
 export const ASSISTANT_VARIABLES = {
   model: 'NEBURYX_ASSISTANT_MODEL',
@@ -13,6 +14,13 @@ export const ASSISTANT_VARIABLES = {
   screeningComparisons: 'NEBURYX_ASSISTANT_SCREENING_COMPARISONS',
   screeningMatches: 'NEBURYX_ASSISTANT_SCREENING_MATCHES',
   concurrentReads: 'NEBURYX_ASSISTANT_CONCURRENT_READS',
+  analysisMaxElements: 'NEBURYX_ASSISTANT_ANALYSIS_MAX_ELEMENTS',
+  analysisMaxEdges: 'NEBURYX_ASSISTANT_ANALYSIS_MAX_EDGES',
+  analysisMaxPathLength: 'NEBURYX_ASSISTANT_ANALYSIS_MAX_PATH_LENGTH',
+  analysisMaxCycles: 'NEBURYX_ASSISTANT_ANALYSIS_MAX_CYCLES',
+  analysisMaxSteps: 'NEBURYX_ASSISTANT_ANALYSIS_MAX_STEPS',
+  analysisDeadlineMs: 'NEBURYX_ASSISTANT_ANALYSIS_DEADLINE_MS',
+  analysisMaxWorkers: 'NEBURYX_ASSISTANT_ANALYSIS_MAX_WORKERS',
   contextTurns: 'NEBURYX_ASSISTANT_CONTEXT_TURNS',
   contextText: 'NEBURYX_ASSISTANT_CONTEXT_TEXT',
   maxMessageWords: 'NEBURYX_ASSISTANT_MAX_MESSAGE_WORDS',
@@ -62,6 +70,20 @@ export const RANGES = {
   maxOutputTokens: { min: 1, max: 32_000 },
 } as const;
 
+/** The setting that holds each analysis limit and the workers of the analysis runner, for the errors that name a setting. */
+export const ANALYSIS_SETTING_NAMES: AnalysisSettingNames = {
+  maxElements: ASSISTANT_VARIABLES.analysisMaxElements,
+  maxEdges: ASSISTANT_VARIABLES.analysisMaxEdges,
+  maxPathLength: ASSISTANT_VARIABLES.analysisMaxPathLength,
+  maxCycles: ASSISTANT_VARIABLES.analysisMaxCycles,
+  maxSteps: ASSISTANT_VARIABLES.analysisMaxSteps,
+  deadlineMs: ASSISTANT_VARIABLES.analysisDeadlineMs,
+  maxWorkers: ASSISTANT_VARIABLES.analysisMaxWorkers,
+};
+
+/** The most workers an operator may give the analysis runner: a hypothesis to be measured, never below the library's own default for the machine. */
+export const ANALYSIS_WORKERS_CEILING = Math.max(32, ANALYSIS_DEFAULT_WORKERS);
+
 export interface AssistantSettings {
   readonly model: string;
   /** One model call. */
@@ -82,6 +104,8 @@ export interface AssistantSettings {
   readonly screeningMatches: number;
   /** Reads of a turn that may run at once: one (sequential) by default, never above the gate's two slots of a person. */
   readonly concurrentReads: number;
+  /** The limits of one analysis and the workers of its runner: the library's own defaults, lowered or raised by the operator, no limit above the library's ceiling. */
+  readonly analysis: AnalysisSettings;
   /** Rows read a turn, lowered by the operator; absent, the bound is the source's own `max_page` times the steps. */
   readonly maxRows?: number;
   readonly contextTurns: number;
@@ -138,6 +162,18 @@ export function readAssistantSettings(env: Env): AssistantSettingsRead {
   const screeningComparisons = wholeNumber(env, ASSISTANT_VARIABLES.screeningComparisons, RANGES.screeningComparisons, DEFAULTS.screeningComparisons, problems);
   const screeningMatches = wholeNumber(env, ASSISTANT_VARIABLES.screeningMatches, RANGES.screeningMatches, DEFAULTS.screeningMatches, problems);
   const concurrentReads = wholeNumber(env, ASSISTANT_VARIABLES.concurrentReads, RANGES.concurrentReads, DEFAULTS.concurrentReads, problems);
+  const analysisLimit = (variable: string, key: keyof typeof ANALYSIS_LIMIT_DEFAULTS): number => wholeNumber(env, variable, { min: 1, max: ANALYSIS_LIMIT_CEILINGS[key] }, ANALYSIS_LIMIT_DEFAULTS[key], problems);
+  const analysis: AnalysisSettings = {
+    limits: {
+      maxElements: analysisLimit(ASSISTANT_VARIABLES.analysisMaxElements, 'maxElements'),
+      maxEdges: analysisLimit(ASSISTANT_VARIABLES.analysisMaxEdges, 'maxEdges'),
+      maxPathLength: analysisLimit(ASSISTANT_VARIABLES.analysisMaxPathLength, 'maxPathLength'),
+      maxCycles: analysisLimit(ASSISTANT_VARIABLES.analysisMaxCycles, 'maxCycles'),
+      maxSteps: analysisLimit(ASSISTANT_VARIABLES.analysisMaxSteps, 'maxSteps'),
+      deadlineMs: analysisLimit(ASSISTANT_VARIABLES.analysisDeadlineMs, 'deadlineMs'),
+    },
+    maxWorkers: wholeNumber(env, ASSISTANT_VARIABLES.analysisMaxWorkers, { min: 1, max: ANALYSIS_WORKERS_CEILING }, ANALYSIS_DEFAULT_WORKERS, problems),
+  };
   const contextTurns = wholeNumber(env, ASSISTANT_VARIABLES.contextTurns, RANGES.contextTurns, DEFAULTS.contextTurns, problems);
   const contextText = switchOf(env, ASSISTANT_VARIABLES.contextText, true, problems);
   const maxMessageWords = wholeNumber(env, ASSISTANT_VARIABLES.maxMessageWords, RANGES.maxMessageWords, DEFAULTS.maxMessageWords, problems);
@@ -152,7 +188,7 @@ export function readAssistantSettings(env: Env): AssistantSettingsRead {
   if (rows !== undefined && maxRows === undefined) problems.push(`${ASSISTANT_VARIABLES.maxRows} must be a positive whole number`);
   if (timeoutMs > totalTimeoutMs) problems.push(`${ASSISTANT_VARIABLES.timeoutMs} must not be above ${ASSISTANT_VARIABLES.totalTimeoutMs}`);
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, settings: Object.freeze({ model, timeoutMs, totalTimeoutMs, maxCalls, maxSteps, maxPages, maxReferences, screeningComparisons, screeningMatches, concurrentReads, ...(maxRows === undefined ? {} : { maxRows }), contextTurns, contextText, maxMessageWords, maxInputTokens, maxOutputTokens, runRetentionDays, threadRetention: 'close' as const, threadReadTurns }) };
+  return { ok: true, settings: Object.freeze({ model, timeoutMs, totalTimeoutMs, maxCalls, maxSteps, maxPages, maxReferences, screeningComparisons, screeningMatches, concurrentReads, analysis, ...(maxRows === undefined ? {} : { maxRows }), contextTurns, contextText, maxMessageWords, maxInputTokens, maxOutputTokens, runRetentionDays, threadRetention: 'close' as const, threadReadTurns }) };
 }
 
 /** The rows a turn may read from a source: the source's own page limit times the steps, or less when the operator set a lower figure. */
