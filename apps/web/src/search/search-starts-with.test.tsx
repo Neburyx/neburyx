@@ -281,6 +281,14 @@ describe('the states of the starts-with group', () => {
     expect(within(main()).getByText(/Matches that start with the text cannot be searched/)).toBeDefined();
   });
 
+  it('does not say "No matching entities" beside the masked line, as the group was not searched', async () => {
+    const kit = kitOf(answerOf('demo', []));
+    const { state } = renderApp(searchAt('demo', 'AC'), kit.client);
+    act(() => state.setMask(true));
+    await screen.findByText(/Matches that start with the text cannot be searched/);
+    expect(screen.queryByRole('heading', { level: 2, name: 'No matching entities' })).toBeNull();
+  });
+
   it('does not double the line where nothing at all can be searched while masked', async () => {
     const none = answerOf('demo', [], { searchable: false, counts: { exact: { quality: 'unknown', scope: 'search:exact' } } });
     const kit = kitOf(none);

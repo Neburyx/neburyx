@@ -127,7 +127,7 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
           {reason}
         </p>
       ))}
-      {states.message === 'no-matches' ? (
+      {states.message === 'no-matches' && !prefixMasked ? (
         <div className="search-empty">
           <h2>{SEARCH_COPY.emptyTitle}</h2>
           <p>{SEARCH_COPY.emptyHint}</p>
