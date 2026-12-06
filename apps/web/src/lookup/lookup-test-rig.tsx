@@ -17,6 +17,7 @@ const REQUEST: DialogOpening = { investigationId: 'inv-1', ref: { entityType: 'R
 
 export interface Behaviour {
   readonly prepare?: (destination: LookupDestination, count: number) => Promise<ApiResult<LookupPrepareResponse>>;
+  readonly deny?: (token: string, count: number) => Promise<ApiResult<{ denied: true }>>;
   readonly send?: (token: string, signal: AbortSignal | undefined) => Promise<ApiResult<LookupSendResponse>>;
 }
 
@@ -25,6 +26,7 @@ export function backend(destinations: readonly LookupDestination[], behaviour: B
   const open = new Set<string>();
   const calls: string[] = [];
   let prepares = 0;
+  let denials = 0;
   let most = 0;
   const client = fakeClient({
     lookupPrepare: async (body) => {
@@ -44,9 +46,11 @@ export function backend(destinations: readonly LookupDestination[], behaviour: B
       return behaviour.send?.(token, signal) ?? ok(found());
     },
     lookupDeny: async (token) => {
+      denials += 1;
       calls.push(`deny:${token}`);
-      open.delete(token);
-      return { ok: true, value: { denied: true } };
+      const done = await (behaviour.deny?.(token, denials) ?? ok({ denied: true as const }));
+      if (done.ok) open.delete(token);
+      return done;
     },
   });
   return { client, open, calls, most: () => most };

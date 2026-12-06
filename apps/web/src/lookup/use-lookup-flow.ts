@@ -1,6 +1,6 @@
 import type { LookupDestination, LookupPrepareResponse } from '@neburyx/contracts';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ApiClient } from '../api/client.js';
+import { useEffect, useRef, useState } from 'react';
+import { isServerFailure, type ApiClient } from '../api/client.js';
 import { prepareFailure, sendFailure, type PanelState, type Step } from './lookup-flow.js';
 import type { DialogOpening } from './lookup-store.js';
 
@@ -14,78 +14,71 @@ interface Options {
 }
 
 /**
- * One lookup from the dialog's side: the approval it holds (at most one), the preparation of the chosen destination, the confirmation, and the way out.
- * Every approval that is prepared is either sent, declined or lost by expiry: a preparation that comes back after the dialog has moved on is declined at once.
+ * One lookup from the dialog's side. Every approval the server gives is tracked until it is known to be used up: sent, declined, or refused as used. Preparations run one at a time, so at most one is open,
+ * and the newest choice is the only one that is shown. A denial that fails leaves the approval tracked, so the next retirement tries it again.
  */
 export function useLookupFlow({ client, request, destinations, finish, now = Date.now }: Options) {
   const [chosenId, setChosenId] = useState(destinations[0]?.id ?? '');
   const [step, setStep] = useState<Step>({ kind: 'preparing' });
-  const token = useRef<string | undefined>(undefined);
+  const held = useRef(new Set<string>());
+  const queue = useRef<Promise<void>>(Promise.resolve());
   const generation = useRef(0);
   const sending = useRef<AbortController | undefined>(undefined);
   const gone = useRef(false);
   const chosen = destinations.find((destination) => destination.id === chosenId) ?? destinations[0];
 
-  const decline = useCallback(
-    async (approval: string | undefined): Promise<void> => {
-      if (approval !== undefined) await client.lookupDeny(approval);
-    },
-    [client],
-  );
+  const retire = async (): Promise<boolean> => {
+    for (const approval of [...held.current]) {
+      const denied = await client.lookupDeny(approval);
+      if (denied.ok || (isServerFailure(denied.failure) && denied.failure.details?.reason === 'lookup-approval-used')) held.current.delete(approval);
+    }
+    return held.current.size === 0;
+  };
 
-  const prepare = useCallback(
-    async (destination: LookupDestination): Promise<void> => {
-      generation.current += 1;
-      const mine = generation.current;
-      setStep({ kind: 'preparing' });
-      const done = await client.lookupPrepare({ investigationId: request.investigationId, destinationId: destination.id, ref: request.ref, mask: request.mask });
-      if (done.ok && (gone.current || mine !== generation.current)) {
-        await decline(done.value.approvalToken);
-        return;
-      }
-      if (gone.current || mine !== generation.current) return;
-      if (!done.ok) {
-        setStep(prepareFailure(done.failure));
-        return;
-      }
-      token.current = done.value.approvalToken;
-      setStep({ kind: 'ready', prepared: done.value });
-    },
-    [client, decline, request],
-  );
+  const prepare = async (destination: LookupDestination, mine: number): Promise<void> => {
+    if (mine !== generation.current || gone.current) return;
+    if (!(await retire())) {
+      if (mine === generation.current && !gone.current) setStep({ kind: 'prepare-failed' });
+      return;
+    }
+    if (mine !== generation.current || gone.current) return;
+    const done = await client.lookupPrepare({ investigationId: request.investigationId, destinationId: destination.id, ref: request.ref, mask: request.mask });
+    if (done.ok) held.current.add(done.value.approvalToken);
+    if (mine !== generation.current || gone.current) {
+      await retire();
+      return;
+    }
+    setStep(done.ok ? { kind: 'ready', prepared: done.value } : prepareFailure(done.failure));
+  };
+
+  const start = (destination: LookupDestination): void => {
+    generation.current += 1;
+    const mine = generation.current;
+    setStep({ kind: 'preparing' });
+    queue.current = queue.current.then(() => prepare(destination, mine));
+  };
 
   useEffect(() => {
     gone.current = false;
-    if (chosen !== undefined) void prepare(chosen);
+    if (chosen !== undefined) start(chosen);
     return () => {
-      // a dialog that goes away holds no approval and waits for nothing
       gone.current = true;
+      generation.current += 1;
       sending.current?.abort();
-      const held = token.current;
-      token.current = undefined;
-      if (held !== undefined) void client.lookupDeny(held);
+      queue.current = queue.current.then(() => void retire());
     };
     // the first preparation only: a later choice prepares through `choose`
   }, []);
 
-  const choose = async (id: string): Promise<void> => {
+  const choose = (id: string): void => {
     const next = destinations.find((destination) => destination.id === id);
     if (next === undefined || next.id === chosen?.id || step.kind === 'sending') return;
-    const previous = token.current;
-    token.current = undefined;
     setChosenId(id);
-    generation.current += 1;
-    setStep({ kind: 'preparing' });
-    await decline(previous);
-    await prepare(next);
+    start(next);
   };
 
-  const again = async (): Promise<void> => {
-    if (chosen === undefined) return;
-    const previous = token.current;
-    token.current = undefined;
-    await decline(previous);
-    await prepare(chosen);
+  const again = (): void => {
+    if (chosen !== undefined) start(chosen);
   };
 
   const send = async (): Promise<void> => {
@@ -93,11 +86,11 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
     const prepared: LookupPrepareResponse = step.prepared;
     const controller = new AbortController();
     sending.current = controller;
-    token.current = undefined;
     const confirmedAt = new Date(now()).toISOString();
     setStep({ kind: 'sending', prepared, startedAt: now() });
     const done = await client.lookupSend(prepared.approvalToken, request.mask, controller.signal);
     sending.current = undefined;
+    if (done.ok) held.current.delete(prepared.approvalToken);
     if (gone.current) return;
     const shown = { subject: prepared.subject.label, destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter) };
     if (done.ok) {
@@ -105,6 +98,8 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
       return;
     }
     const failed = sendFailure(done.failure, prepared.approvalMinutes);
+    // a refusal that came before the server used the approval up leaves it tracked, so Prepare again and Close retire it
+    if ('panel' in failed || failed.step.kind === 'used' || failed.step.kind === 'not-recorded') held.current.delete(prepared.approvalToken);
     if ('panel' in failed) finish({ ...shown, outcome: failed.panel });
     else setStep(failed.step);
   };
@@ -115,11 +110,9 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
       sending.current.abort();
       return;
     }
-    const held = token.current;
-    token.current = undefined;
     gone.current = true;
     generation.current += 1;
-    void decline(held);
+    queue.current = queue.current.then(() => void retire());
     finish(undefined);
   };
 

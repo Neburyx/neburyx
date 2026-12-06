@@ -61,11 +61,22 @@ describe('closing the dialog before Send', () => {
   it('declines an approval that comes back after the dialog was closed', async () => {
     const late = deferred<ReturnType<typeof prepared>>();
     const { calls, open, finished } = renderDialog([REGISTRY], { prepare: async () => ({ ok: true, value: await late.promise }) });
+    await waitFor(() => expect(calls).toContain('prepare:registry'));
     fireEvent.keyDown(dialog(), { key: 'Escape' });
     expect(finished).toHaveBeenCalledWith(undefined);
     await act(async () => late.resolve(prepared()));
     await waitFor(() => expect(calls).toContain('deny:token-approval-1'));
     expect(open.size).toBe(0);
+  });
+});
+
+describe('closing the dialog at once', () => {
+  it('asks for no approval at all when the dialog is closed before the preparation has gone out', async () => {
+    const { calls, finished } = renderDialog([REGISTRY]);
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    expect(finished).toHaveBeenCalledWith(undefined);
+    await act(async () => undefined);
+    expect(calls).toEqual([]);
   });
 });
 
