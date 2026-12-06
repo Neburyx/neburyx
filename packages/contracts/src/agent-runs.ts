@@ -1,0 +1,43 @@
+import { z } from 'zod';
+import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES } from './audit.js';
+
+const wholeCount = z.number().int().nonnegative();
+
+export const AGENT_RUN_STATES = ['running', 'waiting', ...AGENT_RUN_ENDED_STATES] as const;
+export const AGENT_STEP_STATES = ['not run', 'waiting', 'running', 'done', 'partial', 'refused', 'failed', 'stopped'] as const;
+export const AGENT_STEP_NOT_RUN_REASONS = ['confirmation-expired', 'declined'] as const;
+export const AGENT_COUNT_QUALITIES = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
+
+/** `GET /v1/agent/investigations/{id}/runs/{runId}`: the investigation and the run, both by id. */
+export const agentRunStatusParamsSchema = z.strictObject({ id: z.uuid(), runId: z.uuid() });
+export type AgentRunStatusParams = z.infer<typeof agentRunStatusParamsSchema>;
+
+const limitedSchema = z.strictObject({ used: wholeCount, limit: wholeCount });
+
+/** A count of what the run itself was authorized for, with the quality of the count: never a total of the source. */
+const stepCountSchema = z.strictObject({ value: wholeCount, quality: z.enum(AGENT_COUNT_QUALITIES) });
+
+/** One step of the plan, in the plan's own order: its key and lead marker, its state, and a count and a reason only where it has one. No reference, value or title. */
+export const agentRunStepSchema = z.strictObject({
+  key: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/),
+  producesLeads: z.boolean(),
+  state: z.enum(AGENT_STEP_STATES),
+  count: stepCountSchema.optional(),
+  reason: z.enum(AGENT_STEP_NOT_RUN_REASONS).optional(),
+});
+
+/**
+ * The status of one run, for the person who started it: its state and cause, active time, usage against its limits, the counts of steps and refused steps, the model calls it made and the per-step list. Counts are exact counts of what the run did;
+ * `notRead` says what the run did not read when it ended early. It holds no reference, no count of references, no value and no title.
+ */
+export const agentRunStatusResponseSchema = z.strictObject({
+  runId: z.uuid(),
+  state: z.enum(AGENT_RUN_STATES),
+  cause: z.enum(AGENT_RUN_CAUSES).optional(),
+  partial: z.boolean(),
+  elapsedMs: wholeCount,
+  usage: z.strictObject({ reads: limitedSchema, timeMs: limitedSchema, steps: limitedSchema, rows: limitedSchema, refusedSteps: wholeCount, modelCalls: wholeCount }),
+  notRead: z.enum(['lowerBound', 'unknown']).optional(),
+  steps: z.array(agentRunStepSchema).max(100),
+});
+export type AgentRunStatusResponse = z.infer<typeof agentRunStatusResponseSchema>;

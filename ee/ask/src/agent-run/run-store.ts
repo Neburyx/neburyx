@@ -49,10 +49,16 @@ export interface AgentRunStore {
   claimEnd(id: string, ownerId: string, state: EndedState, cause: RunCause | undefined): Promise<boolean>;
   /** Sets the final state of a claimed run, clears the record when told to, and sets the expiry. */
   finalize(id: string, ownerId: string, outcome: FinalOutcome): Promise<boolean>;
+  /** Moves a running run to `waiting` and sets when the wait expires. */
+  enterWait(id: string, ownerId: string, expiresInMs: number): Promise<boolean>;
+  /** Moves a waiting run back to `running`: the time waited is kept and the deadline moves forward by it. */
+  leaveWait(id: string, ownerId: string): Promise<boolean>;
   get(id: string): Promise<RunRow | undefined>;
+  /** The store's own clock in milliseconds, the one that judges leases, deadlines and expiry. */
+  now(): Promise<number>;
 }
 
-type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'renew' | 'claimEnd' | 'finalize' | 'get';
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now';
 
 export interface MemoryAgentRunStore extends AgentRunStore {
   readonly rows: Map<string, RunRow>;
@@ -103,6 +109,9 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         expiresAtMs: undefined,
         leaseUntilMs: clock + LEASE_MS,
         cancelRequested: false,
+        waitStartedAtMs: undefined,
+        waitExpiresAtMs: undefined,
+        waitedMs: 0,
         recordCleared: false,
       });
       return Promise.resolve({ status: 'inserted' });
@@ -172,6 +181,37 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       if (row === undefined || row.ownerId !== ownerId || row.closing === undefined) return Promise.resolve(false);
       rows.set(id, { ...row, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord });
       return Promise.resolve(true);
+    },
+    enterWait: (id, ownerId, expiresInMs) => {
+      try {
+        check('enterWait');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = held(id, ownerId);
+      if (row === undefined || row.state !== 'running' || row.closing !== undefined) return Promise.resolve(false);
+      rows.set(id, { ...row, state: 'waiting', waitStartedAtMs: clock, waitExpiresAtMs: clock + expiresInMs });
+      return Promise.resolve(true);
+    },
+    leaveWait: (id, ownerId) => {
+      try {
+        check('leaveWait');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = held(id, ownerId);
+      if (row === undefined || row.state !== 'waiting' || row.closing !== undefined || row.waitStartedAtMs === undefined) return Promise.resolve(false);
+      const waited = clock - row.waitStartedAtMs;
+      rows.set(id, { ...row, state: 'running', waitStartedAtMs: undefined, waitExpiresAtMs: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited });
+      return Promise.resolve(true);
+    },
+    now: () => {
+      try {
+        check('now');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      return Promise.resolve(clock);
     },
     get: (id) => {
       try {

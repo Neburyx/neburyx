@@ -35,11 +35,18 @@ export interface PlanDescriptor {
   readonly steps: readonly PlanStep[];
 }
 
+type CountQuality = 'exact' | 'estimated' | 'lowerBound' | 'unknown';
+
+export interface StepCount {
+  readonly value: number;
+  readonly quality: CountQuality;
+}
+
 export interface SummaryEntry {
   readonly key: string;
   readonly producesLeads: boolean;
   readonly state: StepState;
-  readonly count?: number;
+  readonly count?: StepCount;
   readonly reason?: 'confirmation-expired' | 'declined';
 }
 
@@ -79,6 +86,9 @@ export interface RunRow extends RunBinding {
   readonly ownerId: string;
   readonly leaseUntilMs: number;
   readonly cancelRequested: boolean;
+  readonly waitStartedAtMs: number | undefined;
+  readonly waitExpiresAtMs: number | undefined;
+  readonly waitedMs: number;
   readonly summary: readonly SummaryEntry[];
   readonly recordCleared: boolean;
 }
@@ -111,4 +121,13 @@ export function combineStepStates(calls: readonly StepState[]): StepState {
   if (calls.every((state) => state === 'refused')) return 'refused';
   if (calls.includes('partial') || calls.includes('refused')) return 'partial';
   return 'done';
+}
+
+const SEVERITY: Readonly<Record<CountQuality, number>> = { exact: 0, estimated: 1, lowerBound: 2, unknown: 3 };
+
+/** The sum of the counts of the calls of one step, with the weakest of their qualities: `exact` only if all are. */
+export function sumCounts(counts: readonly (StepCount | undefined)[]): StepCount | undefined {
+  const held = counts.filter((count): count is StepCount => count !== undefined);
+  if (held.length === 0) return undefined;
+  return { value: held.reduce((total, count) => total + count.value, 0), quality: held.reduce<CountQuality>((weakest, count) => (SEVERITY[count.quality] > SEVERITY[weakest] ? count.quality : weakest), 'exact') };
 }

@@ -1,0 +1,247 @@
+import { ExtensionRefusal, agentRunStatusResponseSchema, type AuditEvent, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAgentRuns, type AgentRunDeps, type StartRequest } from './lifecycle.js';
+import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, type PlanDescriptor, type RunRow } from './model.js';
+import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
+import { createAgentRunStatusRoute, statusOf, type CurrentBinding } from './status.js';
+
+const PERSON = '0192f000-0000-7000-8000-000000000001';
+const OTHER = '0192f000-0000-7000-8000-000000000002';
+const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+const ELSEWHERE = '0192f000-0000-7000-8000-0000000000a2';
+const DESCRIPTOR: PlanDescriptor = { version: 'plan.1', steps: [{ key: 'look', producesLeads: false }, { key: 'rank', producesLeads: true }] };
+const MATCHING: CurrentBinding = { policyVersion: 'p1', mappingVersion: 'm1', mask: false };
+const startRequest: StartRequest = { principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 't', audit: { record: () => undefined } as unknown as AuditSink, askClassifier: undefined as never, caseSummarizer: undefined as never };
+
+const readRequest = (runId: string, over: { principalId?: string; investigationId?: string } = {}): ExtensionRequest => ({ principalId: over.principalId ?? PERSON, params: { id: over.investigationId ?? INVESTIGATION, runId }, investigation: { id: over.investigationId ?? INVESTIGATION } }) as unknown as ExtensionRequest;
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function rig(): { deps: AgentRunDeps; store: MemoryAgentRunStore } {
+  const store = createMemoryAgentRunStore();
+  let steps = 0;
+  const sink = { record: async (_event: AuditEvent) => undefined } as unknown as AuditSink;
+  const deps: AgentRunDeps = {
+    store,
+    durable: () => sink,
+    queue: () => undefined,
+    resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
+    createDispatch: () => ({
+      run: async () => {
+        steps += 1;
+        return { text: 'ok', stepId: `step-${steps}`, outcome: 'ok' as const };
+      },
+      counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
+    }),
+    limits: DEFAULT_RUN_LIMITS,
+    ownerId: 'owner-1',
+  };
+  return { deps, store };
+}
+
+const routeOf = (store: MemoryAgentRunStore, binding: CurrentBinding | undefined) => createAgentRunStatusRoute({ store, currentBinding: () => binding });
+
+/** Moves the store's clock and the heartbeat together, as time passes for a live run. */
+async function pass(store: MemoryAgentRunStore, ms: number): Promise<void> {
+  for (let spent = 0; spent < ms; spent += HEARTBEAT_MS) {
+    store.advance(Math.min(HEARTBEAT_MS, ms - spent));
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+  }
+}
+const rowOf = (store: MemoryAgentRunStore, id: string): RunRow => {
+  const found = store.rows.get(id);
+  if (found === undefined) throw new Error('no such run');
+  return found;
+};
+const call = { callId: 'c1', name: 'invented_tool', args: {} };
+
+/** Starts a run whose plan takes one step and then waits for the test to let it end. */
+async function startHeld(r: ReturnType<typeof rig>): Promise<{ runId: string; end: () => Promise<void>; agent: ReturnType<typeof createAgentRuns> }> {
+  const agent = createAgentRuns(r.deps);
+  const gate = deferred<'finished'>();
+  const taken = deferred<void>();
+  const started = await agent.start({
+    request: startRequest,
+    investigationId: INVESTIGATION,
+    descriptor: DESCRIPTOR,
+    plan: async (run) => {
+      await run.step('look', call);
+      taken.resolve();
+      return gate.promise;
+    },
+  });
+  if (!started.ok) throw new Error('start');
+  await taken.promise;
+  return {
+    runId: started.runId,
+    agent,
+    end: async () => {
+      gate.resolve('finished');
+      await started.settled;
+    },
+  };
+}
+
+async function refusalOf(promise: Promise<unknown>): Promise<ExtensionRefusal> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof ExtensionRefusal) return error;
+    throw error;
+  }
+  throw new Error('the route did not refuse');
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the status of a run, for the person who started it and no other', () => {
+  it('refuses every way a run is not theirs to see with one identical NOT_FOUND', async () => {
+    const r = rig();
+    const held = await startHeld(r);
+    const route = routeOf(r.store, MATCHING);
+    const unreleased: RunRow = { ...rowOf(r.store, held.runId), id: 'unreleased', released: false };
+    r.store.rows.set('unreleased', unreleased);
+    const expired: RunRow = { ...rowOf(r.store, held.runId), id: 'expired', state: 'finished', endedAtMs: 1, expiresAtMs: rowOf(r.store, held.runId).startedAtMs - 1 };
+    r.store.rows.set('expired', expired);
+    const refusals = await Promise.all([
+      refusalOf(route.handler(readRequest('0192f000-0000-7000-8000-00000000ffff'))),
+      refusalOf(route.handler(readRequest(held.runId, { principalId: OTHER }))),
+      refusalOf(route.handler(readRequest(held.runId, { investigationId: ELSEWHERE }))),
+      refusalOf(route.handler(readRequest('unreleased'))),
+      refusalOf(route.handler(readRequest('expired'))),
+    ]);
+    for (const refusal of refusals) expect({ code: refusal.code, reason: refusal.reason, message: refusal.message }).toEqual({ code: 'NOT_FOUND', reason: undefined, message: '' });
+    await held.end();
+  });
+
+  it('refuses a run that has no investigation on the request', async () => {
+    const r = rig();
+    const held = await startHeld(r);
+    const request = { ...readRequest(held.runId), investigation: undefined } as unknown as ExtensionRequest;
+    expect((await refusalOf(routeOf(r.store, MATCHING).handler(request))).code).toBe('NOT_FOUND');
+    await held.end();
+  });
+
+  it('withholds the counts of a step, with no sign, when the policy, the mapping or the mask no longer matches', async () => {
+    const r = rig();
+    const held = await startHeld(r);
+    const matching = (await routeOf(r.store, MATCHING).handler(readRequest(held.runId))) as ReturnType<typeof statusOf>;
+    expect(matching.steps[0]?.count).toEqual({ value: 3, quality: 'exact' });
+    const changed: (CurrentBinding | undefined)[] = [{ ...MATCHING, policyVersion: 'p2' }, { ...MATCHING, mappingVersion: 'm2' }, { ...MATCHING, mask: true }, undefined];
+    for (const binding of changed) {
+      const answer = (await routeOf(r.store, binding).handler(readRequest(held.runId))) as ReturnType<typeof statusOf>;
+      expect(answer.steps[0]).not.toHaveProperty('count');
+      expect(JSON.stringify(answer)).not.toMatch(/count|mismatch|withheld|version/);
+      expect({ ...answer, steps: [] }).toEqual({ ...matching, steps: [] });
+      expect(answer.steps.map((step) => [step.key, step.state])).toEqual(matching.steps.map((step) => [step.key, step.state]));
+    }
+    await held.end();
+  });
+
+  it('reads the store without writing it, and a store that fails to read answers nothing as found', async () => {
+    const r = rig();
+    const held = await startHeld(r);
+    const route = createAgentRunStatusRoute({ store: r.store, currentBinding: () => MATCHING });
+    const before = [...r.store.rows.values()].map((row) => row.usage.steps);
+    await route.handler(readRequest(held.runId));
+    expect([...r.store.rows.values()].map((row) => row.usage.steps)).toEqual(before);
+    r.store.failing.add('get');
+    await expect(route.handler(readRequest(held.runId))).rejects.toBeDefined();
+    r.store.failing.clear();
+    await held.end();
+  });
+});
+
+describe('what the status says of a run', () => {
+  it('answers a run in progress with its state, steps, usage against the limits, and the schema of the contract', async () => {
+    const r = rig();
+    const held = await startHeld(r);
+    await pass(r.store, 5_000);
+    const answer = await routeOf(r.store, MATCHING).handler(readRequest(held.runId));
+    expect(agentRunStatusResponseSchema.parse(answer)).toEqual(answer);
+    expect(answer).toMatchObject({ runId: held.runId, state: 'running', partial: false, elapsedMs: 5_000, usage: { steps: { used: 1, limit: DEFAULT_RUN_LIMITS.steps }, reads: { used: 1, limit: DEFAULT_RUN_LIMITS.reads }, rows: { used: 3 }, refusedSteps: 0, modelCalls: 0 } });
+    expect((answer as ReturnType<typeof statusOf>).steps.map((step) => [step.key, step.state])).toEqual([['look', 'done'], ['rank', 'not run']]);
+    expect(answer).not.toHaveProperty('notRead');
+    await held.end();
+  });
+
+  it('stops the clock while a step waits and resumes it, with the deadline moved by the time waited, when the investigator decides', async () => {
+    const r = rig();
+    const held = await startHeld(r);
+    await pass(r.store, 5_000);
+    expect(await held.agent.wait(held.runId, 'look')).toBe(true);
+    const route = routeOf(r.store, MATCHING);
+    const at = (await route.handler(readRequest(held.runId))) as ReturnType<typeof statusOf>;
+    expect(at.state).toBe('waiting');
+    expect(at.steps[0]?.state).toBe('waiting');
+    await pass(r.store, 30_000);
+    const later = (await route.handler(readRequest(held.runId))) as ReturnType<typeof statusOf>;
+    expect(later.elapsedMs).toBe(at.elapsedMs);
+    const deadlineBefore = rowOf(r.store, held.runId).deadlineAtMs;
+    expect(await held.agent.decide(held.runId, 'confirm')).toBe(true);
+    expect(rowOf(r.store, held.runId).deadlineAtMs).toBe(deadlineBefore + 30_000);
+    await pass(r.store, 5_000);
+    const resumed = (await route.handler(readRequest(held.runId))) as ReturnType<typeof statusOf>;
+    expect(resumed.state).toBe('running');
+    expect(resumed.elapsedMs).toBe(at.elapsedMs + 5_000);
+    await held.end();
+  });
+
+  it('refuses a wait or a decision for a run this process does not own, and for a step that has not started', async () => {
+    const r = rig();
+    const held = await startHeld(r);
+    expect(await held.agent.wait(held.runId, 'rank')).toBe(false);
+    expect(await createAgentRuns(r.deps).wait(held.runId, 'look')).toBe(false);
+    expect(await createAgentRuns(r.deps).decide(held.runId, 'confirm')).toBe(false);
+    expect(await held.agent.decide(held.runId, 'confirm')).toBe(false);
+    await held.end();
+  });
+
+  it('says a limit-reached run with a completed step is partial, and that what it did not read is a lower bound', () => {
+    const row = (state: RunRow['state'], summary: RunRow['summary']): RunRow => ({ id: 'x', state, summary, userId: PERSON, investigationId: INVESTIGATION, startedAtMs: 0, waitedMs: 0, endedAtMs: 10, limits: DEFAULT_RUN_LIMITS, usage: { steps: 1, reads: 1, rows: 3, refusedSteps: 0, modelCalls: 0 } }) as unknown as RunRow;
+    const done = [{ key: 'look', producesLeads: false, state: 'done' as const, count: { value: 3, quality: 'exact' as const } }];
+    const none = [{ key: 'look', producesLeads: false, state: 'stopped' as const }];
+    expect(statusOf(row('limit-reached', done), 100, true)).toMatchObject({ partial: true, notRead: 'lowerBound' });
+    expect(statusOf(row('limit-reached', none), 100, true)).toMatchObject({ partial: false, notRead: 'lowerBound' });
+    expect(statusOf(row('cancelled', done), 100, true)).toMatchObject({ partial: false, notRead: 'unknown' });
+    expect(statusOf(row('failed', none), 100, true)).toMatchObject({ partial: false, notRead: 'unknown' });
+    expect(statusOf(row('finished', done), 100, true)).not.toHaveProperty('notRead');
+  });
+});
+
+describe('a summary write that fails', () => {
+  it('is a store failure: the run ends failed with cause store, makes no further step, and the status says so', async () => {
+    const r = rig();
+    r.store.failing.add('progress');
+    const agent = createAgentRuns(r.deps);
+    let second = 'not asked';
+    const started = await agent.start({
+      request: startRequest,
+      investigationId: INVESTIGATION,
+      descriptor: DESCRIPTOR,
+      plan: async (run) => {
+        await run.step('look', call);
+        const again = await run.step('rank', call);
+        second = again.ok ? 'taken' : again.code;
+        return 'finished';
+      },
+    });
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    expect(second).not.toBe('taken');
+    const answer = (await routeOf(r.store, MATCHING).handler(readRequest(started.runId))) as ReturnType<typeof statusOf>;
+    expect(answer).toMatchObject({ state: 'failed', cause: 'store' });
+  });
+});
+

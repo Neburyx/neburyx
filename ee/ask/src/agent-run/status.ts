@@ -1,0 +1,76 @@
+import { ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import type { RunRow } from './model.js';
+import type { AgentRunStore } from './run-store.js';
+
+/** What the host holds for a source and a person now: the versions a run is bound to. */
+export interface CurrentBinding {
+  readonly policyVersion: string;
+  readonly mappingVersion: string;
+  readonly mask: boolean;
+}
+
+export interface AgentRunStatusOptions {
+  readonly store: AgentRunStore;
+  /** Reads the current policy, mask and mapping version host-side, with no gate call and no source read; undefined where one has no readable version. */
+  readonly currentBinding: (request: ExtensionRequest, sourceId: string) => CurrentBinding | undefined | Promise<CurrentBinding | undefined>;
+}
+
+const IN_PROGRESS = new Set(['running', 'waiting']);
+
+/** Whether a row is answerable at `nowMs`: released, and not past the expiry the end set. */
+const answerable = (row: RunRow, nowMs: number): boolean => row.released && (row.expiresAtMs === undefined || row.expiresAtMs > nowMs);
+
+/** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match. */
+export function statusOf(row: RunRow, nowMs: number, matches: boolean): AgentRunStatusResponse {
+  const inProgress = IN_PROGRESS.has(row.state);
+  const activeEnd = row.state === 'waiting' && row.waitStartedAtMs !== undefined ? row.waitStartedAtMs : (row.endedAtMs ?? nowMs);
+  const elapsedMs = Math.max(0, activeEnd - row.startedAtMs - row.waitedMs);
+  const completed = row.summary.some((entry) => entry.state === 'done' || entry.state === 'partial');
+  const notRead = row.state === 'limit-reached' ? ('lowerBound' as const) : row.state === 'cancelled' || row.state === 'failed' ? ('unknown' as const) : undefined;
+  return {
+    runId: row.id,
+    state: row.state,
+    ...(row.cause === undefined ? {} : { cause: row.cause }),
+    partial: row.state === 'limit-reached' && completed,
+    elapsedMs,
+    usage: {
+      reads: { used: row.usage.reads, limit: row.limits.reads },
+      timeMs: { used: Math.min(elapsedMs, Number.MAX_SAFE_INTEGER), limit: row.limits.timeMs },
+      steps: { used: row.usage.steps, limit: row.limits.steps },
+      rows: { used: row.usage.rows, limit: row.limits.rows },
+      refusedSteps: row.usage.refusedSteps,
+      modelCalls: row.usage.modelCalls,
+    },
+    ...(notRead === undefined || inProgress ? {} : { notRead }),
+    steps: row.summary.map((entry) => ({
+      key: entry.key,
+      producesLeads: entry.producesLeads,
+      state: entry.state,
+      ...(matches && entry.count !== undefined ? { count: entry.count } : {}),
+      ...(entry.reason === undefined ? {} : { reason: entry.reason }),
+    })),
+  };
+}
+
+/** `GET /v1/agent/investigations/{id}/runs/{runId}`: the status of a run, for the person who started it and no other. Every way the run is not theirs to see is one identical NOT_FOUND. */
+export function createAgentRunStatusRoute(options: AgentRunStatusOptions): ExtensionRoute {
+  return {
+    method: 'GET',
+    url: '/v1/agent/investigations/:id/runs/:runId',
+    permission: 'principal',
+    params: agentRunStatusParamsSchema,
+    investigation: { param: 'id', missing: 'NOT_FOUND' },
+    responseSchema: agentRunStatusResponseSchema,
+    async handler(request: ExtensionRequest): Promise<AgentRunStatusResponse> {
+      const { runId } = request.params as AgentRunStatusParams;
+      const { investigation } = request;
+      if (investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      const row = await options.store.get(runId);
+      const nowMs = await options.store.now();
+      if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigation.id || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      const current = await options.currentBinding(request, row.sourceId);
+      const matches = current !== undefined && current.policyVersion === row.policyVersion && current.mappingVersion === row.mappingVersion && current.mask === row.mask;
+      return statusOf(row, nowMs, matches);
+    },
+  };
+}

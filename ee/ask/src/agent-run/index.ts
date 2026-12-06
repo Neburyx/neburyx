@@ -3,3 +3,4 @@ export { DEFAULT_RUN_LIMITS, descriptorFault, type PlanDescriptor, type PlanStep
 export { createPgAgentRunStore } from './pg-run-store.js';
 export { AgentRunStoreError, createMemoryAgentRunStore, type AgentRunStore } from './run-store.js';
 export { DEFAULT_WAIT_EXPIRY_MS, readRunSettings, RUN_RANGES, RUN_VARIABLES, type RunSettings, type RunSettingsRead } from './settings.js';
+export { createAgentRunStatusRoute, statusOf, type AgentRunStatusOptions, type CurrentBinding } from './status.js';

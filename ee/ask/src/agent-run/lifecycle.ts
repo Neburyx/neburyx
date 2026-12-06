@@ -8,6 +8,7 @@ import {
   EMPTY_USAGE,
   HEARTBEAT_MS,
   initialSummary,
+  sumCounts,
   RETENTION_MS,
   STATUS_WINDOW_MS,
   type EndedState,
@@ -16,9 +17,11 @@ import {
   type RunCause,
   type RunLimits,
   type RunUsage,
+  type StepCount,
   type StepState,
   type SummaryEntry,
 } from './model.js';
+import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
 import { AgentRunStoreError, type AgentRunStore } from './run-store.js';
 
 type HostDispatch = ReturnType<typeof createHostDispatch>;
@@ -71,6 +74,7 @@ export interface AgentRunDeps {
   readonly resolveScope: (request: StartRequest, investigationId: string) => Promise<ScopeResolution>;
   readonly createDispatch: (context: RunDispatchContext) => Pick<HostDispatch, 'run' | 'counts'>;
   readonly limits: RunLimits;
+  readonly waitExpiryMs?: number;
   readonly ownerId?: string;
   readonly newId?: () => string;
   readonly now?: () => number;
@@ -91,6 +95,11 @@ const startSchema = z.strictObject({
 const RESULT_OF_STATE: Readonly<Record<EndedState, AuditResult>> = { finished: 'success', 'found-nothing': 'success', cancelled: 'partial', failed: 'failed', 'limit-reached': 'partial' };
 
 const isAuditFailure = (error: unknown): boolean => error instanceof ExtensionRefusal && error.code === 'AUDIT_UNAVAILABLE';
+
+interface Call {
+  readonly state: StepState;
+  readonly count?: StepCount;
+}
 
 const REFUSED_OUTCOMES: ReadonlySet<string> = new Set(['refused', 'denied', 'not-offered', 'over-ceiling', 'invalid-arguments']);
 
@@ -116,6 +125,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
   const newId = deps.newId ?? randomUUID;
   const now = deps.now ?? Date.now;
   const ownerId = deps.ownerId ?? randomUUID();
+  const waitExpiryMs = deps.waitExpiryMs ?? DEFAULT_WAIT_EXPIRY_MS;
+  /** The runs this process owns, by ID: the entries of a wait and a decision reach a run through it. */
+  const live = new Map<string, { readonly enterWait: (key: string) => Promise<boolean>; readonly leaveWait: () => Promise<boolean> }>();
 
   const refusedEvent = (request: StartRequest, reason: 'not-available' | 'closed' | 'already-running' | 'invalid-plan', binding?: { readonly sourceId: string; readonly investigationId: string }): AuditEvent => ({
     actorId: request.principalId,
@@ -183,20 +195,26 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const controller = new AbortController();
     const started = now();
     let usage: RunUsage = EMPTY_USAGE;
-    const calls = new Map<string, StepState[]>();
+    const calls = new Map<string, Call[]>();
     let ending = false;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     const stopHeartbeat = (): void => {
       if (heartbeat !== undefined) clearInterval(heartbeat);
       heartbeat = undefined;
     };
-    const summaryNow = (): readonly SummaryEntry[] => descriptor.steps.map((step) => ({ key: step.key, producesLeads: step.producesLeads, state: combineStepStates(calls.get(step.key) ?? []) }));
-    const completed = (): number => [...calls.values()].flat().filter((state) => state === 'done' || state === 'partial').length;
+    const summaryNow = (): readonly SummaryEntry[] =>
+      descriptor.steps.map((step) => {
+        const list = calls.get(step.key) ?? [];
+        const count = sumCounts(list.map((call) => call.count));
+        return { key: step.key, producesLeads: step.producesLeads, state: combineStepStates(list.map((call) => call.state)), ...(count === undefined ? {} : { count }) };
+      });
+    const completed = (): number => [...calls.values()].flat().filter((call) => call.state === 'done' || call.state === 'partial').length;
 
     const endRun = async (state: EndedState, cause: RunCause | undefined): Promise<void> => {
       if (ending) return;
       ending = true;
       stopHeartbeat();
+      live.delete(id);
       controller.abort(cause ?? state);
       let claimed: boolean;
       try {
@@ -247,7 +265,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       if (ending || controller.signal.aborted) return { ok: false, code: 'run-stopped' };
       const list = calls.get(key) ?? [];
       const index = list.length;
-      calls.set(key, [...list, 'running']);
+      calls.set(key, [...list, { state: 'running' }]);
       await persist();
       const before = dispatch.counts();
       let answer: Awaited<ReturnType<HostDispatch['run']>>;
@@ -255,7 +273,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
         answer = await dispatch.run(call, control);
       } catch (error) {
         const failed = calls.get(key) ?? [];
-        calls.set(key, failed.map((state, at) => (at === index ? 'failed' : state)));
+        calls.set(key, failed.map((call, at) => (at === index ? { state: 'failed' as const } : call)));
         await endRun('failed', isAuditFailure(error) ? 'audit' : 'dispatch-error');
         throw new RunEnded();
       }
@@ -263,7 +281,10 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const refused = REFUSED_OUTCOMES.has(answer.outcome);
       usage = { ...usage, steps: usage.steps + (after.steps - before.steps), reads: usage.reads + (after.reads - before.reads), rows: usage.rows + (after.rows - before.rows), refusedSteps: usage.refusedSteps + (refused ? 1 : 0) };
       const settled = calls.get(key) ?? [];
-      calls.set(key, settled.map((state, at) => (at === index ? stepStateOf(answer.outcome, controller.signal.aborted) : state)));
+      const finalState = stepStateOf(answer.outcome, controller.signal.aborted);
+      const rowsRead = after.rows - before.rows;
+      const count: StepCount | undefined = finalState === 'done' ? { value: rowsRead, quality: 'exact' } : finalState === 'partial' ? { value: rowsRead, quality: 'lowerBound' } : undefined;
+      calls.set(key, settled.map((call, at) => (at === index ? { state: finalState, ...(count === undefined ? {} : { count }) } : call)));
       await persist();
       return { ok: true, text: answer.text, stepId: answer.stepId, outcome: answer.outcome };
     };
@@ -277,6 +298,25 @@ export function createAgentRuns(deps: AgentRunDeps) {
       },
     };
 
+    live.set(id, {
+      enterWait: async (key) => {
+        const list = calls.get(key);
+        if (ending || list === undefined || list.length === 0) return false;
+        const entered = await store.enterWait(id, ownerId, waitExpiryMs).catch(() => false);
+        if (!entered) return false;
+        calls.set(key, list.map((call, at) => (at === list.length - 1 ? { state: 'waiting' as const } : call)));
+        await store.progress(id, ownerId, usage, summaryNow()).catch(() => false);
+        return true;
+      },
+      leaveWait: async () => {
+        if (ending) return false;
+        const left = await store.leaveWait(id, ownerId).catch(() => false);
+        if (!left) return false;
+        for (const [key, list] of calls) calls.set(key, list.map((call) => (call.state === 'waiting' ? { state: 'running' as const } : call)));
+        await store.progress(id, ownerId, usage, summaryNow()).catch(() => false);
+        return true;
+      },
+    });
     heartbeat = setInterval(() => {
       store
         .renew(id, ownerId)
@@ -302,5 +342,11 @@ export function createAgentRuns(deps: AgentRunDeps) {
     return { ok: true, runId: id, settled };
   }
 
-  return { start };
+  /** The wait entry: a step of the run waits for the investigator, and the run's clock stops. Only the process that owns the run can enter it. */
+  const wait = (runId: string, key: string): Promise<boolean> => live.get(runId)?.enterWait(key) ?? Promise.resolve(false);
+
+  /** The decision entry: a confirm returns the run to `running`. */
+  const decide = (runId: string, decision: 'confirm'): Promise<boolean> => (decision === 'confirm' ? (live.get(runId)?.leaveWait() ?? Promise.resolve(false)) : Promise.resolve(false));
+
+  return { start, wait, decide };
 }

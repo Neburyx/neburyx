@@ -1071,6 +1071,85 @@
         }
       }
     },
+    "/v1/agent/investigations/{id}/runs/{runId}": {
+      "get": {
+        "operationId": "getAgentRunStatus",
+        "summary": "The status of one agent run of the caller",
+        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Answers the state and cause of a run the caller started on the investigation, its active time (the time it waited for a decision is not counted), its usage against its limits, the steps and refused steps it took, the model calls it made and one entry for each step of its plan in the plan's order, with the step's state and, where it has one, a count with its quality. It holds no reference, no value and no title, and it makes no read of the source. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The status of the run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a UUID, or a query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run is not the caller's, is on another investigation, is unknown or has expired, or the path does not exist where the assistant is not part of the edition: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when the run cannot be read (no text of the failure)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/assistant/investigations/{id}/thread/clear": {
       "post": {
         "operationId": "clearAssistantThread",
@@ -6232,6 +6311,239 @@
   },
   "components": {
     "schemas": {
+      "AgentRunStatusResponse": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "waiting",
+              "finished",
+              "found-nothing",
+              "cancelled",
+              "failed",
+              "limit-reached"
+            ]
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "cancelled-by-user",
+              "access-lost",
+              "plan-error",
+              "dispatch-error",
+              "audit",
+              "store",
+              "restart",
+              "reads",
+              "time",
+              "steps",
+              "rows",
+              "record-size"
+            ]
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "elapsedMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "usage": {
+            "type": "object",
+            "properties": {
+              "reads": {
+                "type": "object",
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "additionalProperties": false
+              },
+              "timeMs": {
+                "type": "object",
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "additionalProperties": false
+              },
+              "steps": {
+                "type": "object",
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "additionalProperties": false
+              },
+              "rows": {
+                "type": "object",
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "additionalProperties": false
+              },
+              "refusedSteps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "modelCalls": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "reads",
+              "timeMs",
+              "steps",
+              "rows",
+              "refusedSteps",
+              "modelCalls"
+            ],
+            "additionalProperties": false
+          },
+          "notRead": {
+            "type": "string",
+            "enum": [
+              "lowerBound",
+              "unknown"
+            ]
+          },
+          "steps": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                },
+                "producesLeads": {
+                  "type": "boolean"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "not run",
+                    "waiting",
+                    "running",
+                    "done",
+                    "partial",
+                    "refused",
+                    "failed",
+                    "stopped"
+                  ]
+                },
+                "count": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "quality": {
+                      "type": "string",
+                      "enum": [
+                        "exact",
+                        "estimated",
+                        "lowerBound",
+                        "unknown"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "quality"
+                  ],
+                  "additionalProperties": false
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "confirmation-expired",
+                    "declined"
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "producesLeads",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "runId",
+          "state",
+          "partial",
+          "elapsedMs",
+          "usage",
+          "steps"
+        ],
+        "additionalProperties": false
+      },
       "AiStatusResponse": {
         "type": "object",
         "properties": {
