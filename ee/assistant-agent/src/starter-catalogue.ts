@@ -5,6 +5,7 @@ import type { GateOperation } from '@neburyx/ee-ai-runtime';
 import type { HostTool, createHostDispatch } from './host-dispatch.js';
 import { createCoverageStore } from './starter-coverage.js';
 import { expandNamesOf, expandTool } from './starter-expand.js';
+import type { TurnTokens } from './starter-ends.js';
 import { createEvidenceStore, getElementsOperation, getElementsTool } from './starter-get-elements.js';
 import { searchEntitiesTool } from './starter-search-entities.js';
 
@@ -22,11 +23,13 @@ export function createStarterCatalogue(options: {
   readonly durable: () => AuditSink | undefined;
   readonly sourcePage: number;
   readonly search: { readonly pageSize: number; readonly maxPages: number };
+  /** The turn's one token table: with it the `expand` tool takes an end named by a key of this turn. */
+  readonly tokens?: TurnTokens;
 }) {
   const coverage = createCoverageStore(options.durable);
   const evidence = createEvidenceStore(options.durable);
   const search = searchEntitiesTool({ types: options.searchable, record: coverage.record, ...options.search });
-  const expand = expandTool({ sourceId: options.sourceId, names: expandNamesOf(options.descriptions), record: coverage.record, pageSize: Math.max(1, Math.floor(options.sourcePage)) });
+  const expand = expandTool({ sourceId: options.sourceId, names: expandNamesOf(options.descriptions), record: coverage.record, pageSize: Math.max(1, Math.floor(options.sourcePage)), ...(options.tokens === undefined ? {} : { tokens: options.tokens }) });
   const elements = getElementsTool({ sourceId: options.sourceId, record: evidence.record });
   const operations: GateOperation[] = [getElementsOperation(), ...(search === undefined ? [] : [search.operation]), ...(expand === undefined ? [] : [expand.operation])];
   const bindings: Record<string, { operation: string }> = {

@@ -5,7 +5,7 @@ import { PATHS_HOPS_MAX, PATHS_RESULTS_MAX, type GraphEdge, type GraphNode, type
 import type { GateOperation } from '@neburyx/ee-ai-runtime';
 import { isHostResume, type HostTool } from './host-dispatch.js';
 import { edgeElement, edgeKeyOf, entityKey, nodeElement } from './starter-get-elements.js';
-import { withScopedEnds, withSourceInEnds } from './starter-ends.js';
+import { withScopedEnds, withSourceInEnds, type TurnTokens } from './starter-ends.js';
 import { pathToolSpec } from './starter-specs.js';
 
 type Element = Extract<ReadResult, { status: 'ok' }>['elements'][number];
@@ -123,7 +123,7 @@ const effective = (limits: PathLimits): PathLimits => ({ maxHops: Math.min(limit
  * The `find_paths` tool of one turn for one source: the library's spec built with the source's relationship types, the clamps to the source's limits (a request above them runs at the limit and the result says so;
  * a request without bounds gets the library's defaults, clamped the same way), and a check that runs before any read. The two ends must be of the bound source, and a `continuation` is refused: the template is not paged.
  */
-export function findPathsTool(options: { readonly sourceId: string; readonly relationshipTypes: readonly string[]; readonly limits: PathLimits; readonly record: (coverage: Parameters<NonNullable<Parameters<typeof pathToolSpec>[0]>['recordCoverage']>[0]) => string }) {
+export function findPathsTool(options: { readonly sourceId: string; readonly relationshipTypes: readonly string[]; readonly limits: PathLimits; readonly tokens?: TurnTokens; readonly record: (coverage: Parameters<NonNullable<Parameters<typeof pathToolSpec>[0]>['recordCoverage']>[0]) => string }) {
   const { sourceId, relationshipTypes } = options;
   const limits = effective(options.limits);
   const used = (args: Readonly<Record<string, unknown>>): readonly string[] => (Array.isArray(args.relationshipTypes) && args.relationshipTypes.length > 0 ? (args.relationshipTypes as string[]) : relationshipTypes);
@@ -144,8 +144,8 @@ export function findPathsTool(options: { readonly sourceId: string; readonly rel
         if (!inSource || (typeof args.continuation === 'string' && !isHostResume())) return INVALID_ARGUMENTS;
         return inner.run(bounded(args), ...rest);
       },
-    }, sourceId, ['from', 'to']),
-    parametersOf: ((args) => spec.toParameters(bounded(withSourceInEnds(args, sourceId, ['from', 'to'])))) satisfies NonNullable<HostTool['parametersOf']>,
+    }, sourceId, ['from', 'to'], options.tokens),
+    parametersOf: ((args) => spec.toParameters(bounded(withSourceInEnds(args, sourceId, ['from', 'to'], options.tokens)))) satisfies NonNullable<HostTool['parametersOf']>,
     wait: ((args, result) => {
       const heavy = omittedOf(result).find((entry) => entry.code === 'heavy');
       if (heavy === undefined) return undefined;
