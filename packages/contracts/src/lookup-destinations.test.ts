@@ -34,4 +34,13 @@ describe('the exact limits of a send answer', () => {
     const { dispatched: _left, ...without } = base;
     expect(lookupSendResponseSchema.safeParse({ ...without, outcome: 'cancelled' }).success).toBe(false);
   });
+
+  it('keeps the deprecated flat lines in agreement with the rows', () => {
+    const item = { number: 1, of: 1, origin: 'external', provenance: { provider: 'p', retrievedAt: 't' }, truncated: [] };
+    const answer = { ...base, outcome: 'found' };
+    const good = { ...item, lines: [{ indent: 0, text: 'Registry: status: open' }, { indent: 1, text: 'tags:' }], rows: [{ indent: 0, label: 'Registry: status', value: 'open' }, { indent: 1, label: 'tags', value: '' }] };
+    expect(lookupSendResponseSchema.safeParse({ ...answer, items: [good] }).success).toBe(true);
+    expect(lookupSendResponseSchema.safeParse({ ...answer, items: [{ ...good, lines: [{ indent: 0, text: 'Registry: status: shut' }, good.lines[1]] }] }).success).toBe(false);
+    expect(lookupSendResponseSchema.safeParse({ ...answer, items: [{ ...good, rows: good.rows.slice(0, 1) }] }).success).toBe(false);
+  });
 });

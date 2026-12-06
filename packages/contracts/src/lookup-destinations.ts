@@ -71,6 +71,7 @@ export const LOOKUP_MAX_STRING_CHARACTERS = 2000;
 const lookupLineSchema = z.strictObject({ indent: z.number().int().min(0).max(8), text: z.string() });
 /** One line of a returned item as the host built it: the key and the value apart, so no screen has to split a text on a separator. A key with nothing under it on its own line has an empty value, and a list entry's key is its number. */
 const lookupRowSchema = z.strictObject({ indent: z.number().int().min(0).max(8), label: z.string(), value: z.string() });
+const joinedRow = (row: { readonly label: string; readonly value: string } | undefined): string | undefined => (row === undefined ? undefined : row.label === '' ? row.value : row.value === '' ? `${row.label}:` : `${row.label}: ${row.value}`);
 const lookupItemShownSchema = z.strictObject({
   number: z.number().int().positive(),
   of: z.number().int().positive(),
@@ -81,7 +82,8 @@ const lookupItemShownSchema = z.strictObject({
   rows: z.array(lookupRowSchema),
   /** The names of the values that were cut at the bound, as plain text. */
   truncated: z.array(z.string()),
-});
+})
+  .refine((item) => item.lines.length === item.rows.length && item.lines.every((line, at) => line.indent === item.rows[at]?.indent && line.text === joinedRow(item.rows[at])), { message: 'each deprecated line is its row with the key and the value joined' });
 
 /** What came back from outside, as plain text, marked as outside material; or why nothing did. It holds no evidence reference and no graph identifier. */
 export const lookupSendResponseSchema = z
