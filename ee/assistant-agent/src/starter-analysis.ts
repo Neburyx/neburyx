@@ -269,11 +269,13 @@ interface Sentences {
   readonly input: readonly string[];
 }
 
+const rapidMovementStopped = (result: ToolResult): boolean => result.status === 'partial' && result.omitted.some((entry) => entry.code.startsWith('rapid-movement-'));
+
 function sentencesOf(input: AnalysisInputOk, result: ToolResult, extra: readonly string[]): Sentences {
   const used = { nodes: input.projection.nodes.length, edges: input.projection.edges.length };
   const differs = used.nodes !== input.retrieval.nodes || used.edges !== input.retrieval.edges;
   const read = differs ? `The gate returned ${input.retrieval.nodes} nodes and ${input.retrieval.edges} links; the analysis used ${used.nodes} nodes and ${used.edges} links` : `The input read holds ${used.nodes} nodes and ${used.edges} links`;
-  const size = `${read}; the result lists ${findingsOf(result)} findings.`;
+  const size = `${read}; the result lists ${findingsOf(result)} findings${rapidMovementStopped(result) ? ' in the parts that were done' : ''}.`;
   const stopped = result.status === 'partial' ? [`The analysis stopped early or its lists were cut: ${result.omitted.map((entry) => (entry.count === undefined ? entry.code : `${entry.code} ${labelText(entry.count)}`)).join(', ')}. What it left out is not counted as none.`] : [];
   const cuts = displayCuts(result);
   const lists = cuts.groups + cuts.members > 0 ? [`The lists are cut for display: ${cuts.groups} groups and ${cuts.members} members of groups are in the input and not listed.`] : [];
@@ -425,6 +427,8 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
       ...(unavailable === undefined ? [] : [`Unavailable values in the input: ${labelText(unavailable)}.`]),
     ];
   };
+  const rapidMovementSentence = (result: ToolResult): readonly string[] =>
+    rapidMovementStopped(result) ? ['The rapid-movement part of this summary was not done or not finished, so it is not covered: no count or finding is given for it, and its absence shows nothing about it.'] : [];
   const flowSummary = single(
     createFlowSummaryTool({ runner, projection: nothing, clock, ...signal }),
     (projection) => createFlowSummaryTool({ runner, projection, clock, ...signal }),
@@ -433,7 +437,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
       if ([args.windowStart, args.windowEnd].some((instant) => typeof instant === 'string' && !isValidInstant(instant))) return { refusal: INVALID_SETTINGS };
       return { args: { ...args, linkRole: options.roles.linkRole } };
     },
-    (input) => amountsSentence(input),
+    (input, result) => [...amountsSentence(input), ...rapidMovementSentence(result)],
   );
 
   const sharedTemplate = createSharedIdentifiersTool({ runner, project: async () => ({ ok: false, code: 'template' }), roles: { actorRole: options.roles.actorRole, identifierRole: options.roles.identifierRole } });

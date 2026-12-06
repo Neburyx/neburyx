@@ -224,6 +224,16 @@ describe('a limit configured above its ceiling', () => {
   });
 });
 
+const rapidPartIsAbsent = (result: Record<string, unknown>, text: string): void => {
+  const part = (result.output as { rapidMovement?: unknown[] }).rapidMovement ?? [];
+  expect(part.filter((entry) => JSON.stringify(entry).includes('count'))).toEqual([]);
+  expect(JSON.stringify(part)).not.toContain('"value"');
+  expect(text).toMatch(/rapid-movement part of this summary was not done or not finished, so it is not covered/);
+  expect(text).toMatch(/no count or finding is given for it/);
+  expect(text).toMatch(/findings in the parts that were done/);
+  expect(text).not.toMatch(/(\b0|\bzero|\bnone|\bno) (findings? )?(of |in )?(the )?rapid[- ]movement/i);
+};
+
 describe.each(SHAPES)('a stop of one part of an analysis, by the injected runner, $name', (s) => {
   const settings = settingsOf();
   const stopping = (match: (algorithm: string) => boolean, code: RefusedCode): AnalysisRunner => {
@@ -244,10 +254,13 @@ describe.each(SHAPES)('a stop of one part of an analysis, by the injected runner
 
   it('flow_summary: only the rapid-movement first pass stopping leaves the fan result and is partial with the prefixed code, as the library gives it', async () => {
     const rig = analysisRig({ ...flowsOf(s), roles: rolesOf(s), settings, runner: stopping((algorithm) => algorithm.includes('rapid'), 'limit-steps') });
-    const { result } = await rig.call('flow_summary', WINDOW);
+    const { result, text } = await rig.call('flow_summary', WINDOW);
     expect(result.status).toBe('partial');
     expect(codesOf(result)).toEqual(['rapid-movement-limit-steps']);
+    rapidPartIsAbsent(result, text);
     expect(listOf((result.output as { fanIn?: unknown }).fanIn).length).toBeGreaterThan(0);
+    expect(text).toMatch(/\d+ \(exact\) nodes|holds \d+ nodes/);
+    expect(text).toContain('What it left out is not counted as none.');
     expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: ['rapid-movement-limit-steps'] });
   });
 });
@@ -263,9 +276,10 @@ describe.each(SHAPES)('a first pass of flow_summary that stops over a fan pass w
 
   it('is answered as the library answers it: partial with the prefixed code and no finding, never ok, and the event records the same code', async () => {
     const rig = analysisRig({ ...single(), roles: rolesOf(s), settings, runner: stopping });
-    const { result } = await rig.call('flow_summary', WINDOW);
+    const { result, text } = await rig.call('flow_summary', WINDOW);
     expect(result.status).toBe('partial');
     expect(codesOf(result)).toEqual(['rapid-movement-limit-steps']);
+    rapidPartIsAbsent(result, text);
     expect(listOf((result.output as { fanIn?: unknown }).fanIn)).toHaveLength(0);
     expect(listOf((result.output as { fanOut?: unknown }).fanOut)).toHaveLength(0);
     expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: ['rapid-movement-limit-steps'] });
