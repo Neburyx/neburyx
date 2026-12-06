@@ -10,6 +10,7 @@ import { judgeSentences } from '@neburyx-kit/grounded-answers';
 import { listedElements } from '../summary/index.js';
 import { anchorItem } from '../summary/shared.js';
 import { assembleResults, citationTitleOf } from './tool-answer.js';
+import { listOf } from '../summary/core.js';
 import { TURN_CLOSED_ACTION } from './turn-audit.js';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 
@@ -305,6 +306,21 @@ describe('the lines of the relationships of a tool result', () => {
     const { assembled, } = assembleResults([{ tool: 'sentBy', result: withEdges() }]);
     expect(assembled.lines.get('r5')).toBe('r5: PAID: Account A-1 → Account A-3 | unknown | observed "2026-01-01" to "2026-02-01" | relationships between them: ~5 (estimated)');
     expect(assembled.counts).toContainEqual(expect.objectContaining({ key: 'r5', phrase: '~5 (estimated)' }));
+  });
+
+  it('keeps every figure of a relationship line the view wrote and the starter read added with its own label: an exact member count of the view and an estimated one of the read are both entries', () => {
+    const aggregate = (memberCount: unknown) => ({ ref: { sourceId: SRC, aggregate: { type: 'PAID', from: ref('A-1'), to: ref('A-3') } }, from: ref('A-1'), to: ref('A-3'), type: 'PAID', direction: 'from-to', semantics: 'stored', memberCount, properties: [], evidenceRefs: [], qualityFlags: [] });
+    const reading = { nodes: [nodeOf('A-1'), nodeOf('A-3')], edges: [aggregate({ quality: 'exact', value: 5, scope: 'test' })], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'test' }, uncounted: 0 } as never;
+    const view = assembleText(reading);
+    const edge = aggregate({ quality: 'estimated', value: 9, scope: 'test' }) as never as { ref: never; type: string; from: { stableId: string }; to: { stableId: string } };
+    const starter = { kind: 'elements' as const, listed: listOf([{ element: edge.ref, type: edge.type, title: 'PAID', edge: edge as never }]), notRead: [], partial: false, unlisted: 0 };
+    const { assembled } = assembleResults([{ tool: 'get_elements', label: 'Get elements', starter }], view);
+    const key = [...assembled.lines.keys()].find((candidate) => (assembled.lines.get(candidate) ?? '').includes('PAID'));
+    expect(key).toBeDefined();
+    const labels = (assembled.counts ?? []).filter((count) => count.key === key).map((count) => count.label);
+    expect(labels).toContainEqual({ quality: 'exact', value: 5, scope: 'test' });
+    expect(labels).toContainEqual({ quality: 'estimated', value: 9, scope: 'test' });
+    expect(assembled.lines.get(key ?? '')).toContain('~9 (estimated)');
   });
 
   it('gives a relationship that two reads list one key and one line', () => {

@@ -11,6 +11,7 @@ import { productStarterOffer } from './starter-production.js';
 import { readAssistantSettings } from './settings.js';
 import { starterCounts, starterFinding, starterReadOf, type StarterRead } from './starter-read.js';
 import { listOf } from '../summary/core.js';
+import { assembleResults } from './tool-answer.js';
 
 afterAll(removeAskFolders);
 
@@ -148,6 +149,13 @@ describe('the rows and references a call may use', () => {
     expect(r.elementReads).toHaveLength(0);
   });
 
+  it('admits a product read while rows remain after a starter read, as in the other order, and refuses the next call of either kind once the allowance is spent', async () => {
+    const { r } = await turnOf({ calls: [[view], [elements(['n1'])], [{ name: 'byId', args: { id: 'A-1' } }], [elements(['n1'])]], rowsAllowed: 4, over: { loopRows: 4 } });
+    const steps = stepsOf(r.events).map((step) => [step?.tool, step?.outcome, step?.ceiling]);
+    expect(steps.slice(0, 3)).toEqual([['view', 'ok', undefined], ['get_elements', 'ok', undefined], ['byId', 'ok', undefined]]);
+    expect(steps[3]?.[1]).toBe('over-ceiling');
+  });
+
   it('gives the model the dispatch\'s sentence for a ceiling refusal and reads nothing for a smaller call queued behind it', async () => {
     const { r, model } = await turnOf({ calls: [[view], [elements(['n1', 'n2']), elements(['n1'])]], rowsAllowed: 1 });
     const steps = stepsOf(r.events);
@@ -206,6 +214,27 @@ describe('the lines of a read, as typed evidence', () => {
     const entries = starterCounts(mixed, 's1').map((count) => ('value' in count.label ? String(count.label.value) : ''));
     for (const value of figures) expect(entries).toContain(value);
   });
+  const result = (retrieved: unknown, notRetrieved: unknown, uncounted = 0): string => JSON.stringify({ status: 'ok', output: { nodes: [{ ref: { sourceId: 's', entityType: 'T', stableId: 'a' }, values: [] }], edges: [] }, citations: [], coverage: { scope: 'input', retrieved, notRetrieved, uncounted } });
+  it.each([
+    ['exact', { quality: 'exact', value: 4, scope: 'input' }, 'relationships retrieved: 4 · exact'],
+    ['estimated', { quality: 'estimated', value: 4, scope: 'input' }, 'relationships retrieved: ~ 4 · estimated'],
+    ['lowerBound', { quality: 'lowerBound', value: 4, scope: 'input' }, 'relationships retrieved: ≥ 4 · lower bound'],
+    ['unknown', { quality: 'unknown', scope: 'input' }, 'relationships retrieved: count unknown'],
+  ] as const)('carry the coverage of a parsed result, with its quality, from the result to the line and to the checker\'s counts: %s', (quality, retrieved, phrase) => {
+    const read = starterReadOf(result(retrieved, { quality: 'lowerBound', value: 9, scope: 'not-retrieved' }, 2));
+    expect(read).toBeDefined();
+    if (read === undefined) return;
+    const assembled = assembleResults([{ tool: 'get_elements', label: 'Get elements', starter: read }]).assembled;
+    const line = assembled.lines.get('s1') ?? '';
+    expect(line).toContain(phrase);
+    expect(line).toContain('relationships not yet retrieved: ≥ 9 · lower bound');
+    expect(line).toContain('2 loaded entities not counted');
+    const own = (assembled.counts ?? []).filter((count) => count.key === 's1');
+    expect(own.map((count) => count.label)).toContainEqual(quality === 'unknown' ? { quality, scope: 'input' } : { quality, value: 4, scope: 'input' });
+    expect(own.map((count) => count.label)).toContainEqual({ quality: 'lowerBound', value: 9, scope: 'not-retrieved' });
+    // every figure the line writes has an entry
+    for (const figureText of line.replace(/^s\d+/u, '').matchAll(/\d[\d,]*/gu)) expect(own.map((count) => ('value' in count.label ? String(count.label.value) : ''))).toContain(figureText[0].replace(/,/gu, ''));
+  });
   it('are no read at all for a result whose node or relationship has not the library\'s shape', () => {
     const bad = JSON.stringify({ status: 'ok', output: { nodes: [{ ref: { sourceId: 's', entityType: 'T', stableId: 'a' }, values: 'x' }], edges: [] }, citations: [], coverage: { scope: 'input', retrieved: { quality: 'exact', value: 1, scope: 'input' }, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' } } });
     expect(starterReadOf(bad)).toBeUndefined();
@@ -217,6 +246,22 @@ describe('a key of a read the model has not yet seen', () => {
     const { outcome } = await turnOf({ calls: [[view], [elements(['n1']), answerOn('The read of elements by key found one element.', ['s1'])]] });
     expect(JSON.stringify(outcome)).not.toContain('found one element');
     expect(JSON.stringify(outcome)).toContain('is in view.');
+  });
+});
+
+describe('the evidence of a request is the one the model held when it made it', () => {
+  const sentence = 'The read of byId returned 1 match (exact).';
+  const byId = { name: 'byId', args: { id: 'A-1' } };
+  it('keeps a citation of the line of a product read once the model has seen it, and removes it in the reply that made the read', async () => {
+    const later = await turnOf({ calls: [[view], [byId]], answer: answerOn(sentence, ['s1']) });
+    expect(JSON.stringify(later.outcome)).toContain('The read of byId returned 1 match');
+    const same = await turnOf({ calls: [[view], [byId, answerOn(sentence, ['s1'])]] });
+    expect(JSON.stringify(same.outcome)).not.toContain('The read of byId returned');
+  });
+
+  it('does not let an earlier starter read open the door to an unseen product result in the same reply', async () => {
+    const { outcome } = await turnOf({ calls: [[view], [elements(['n1'])], [byId, answerOn(sentence, ['s2'])]] });
+    expect(JSON.stringify(outcome)).not.toContain('The read of byId returned');
   });
 });
 
@@ -261,6 +306,16 @@ describe('what a turn spent before a wait', () => {
     const steps = stepsOf(r.events).map((step) => [step?.tool, step?.outcome, step?.ceiling]);
     expect(steps.at(-1)).toEqual(['get_elements', 'over-ceiling', 'run-steps']);
     expect(steps.filter((step) => step[0] === 'get_elements' && step[1] === 'ok')).toHaveLength(2);
+  });
+
+  it('saves the whole spend in the plan, and a smaller replay after the wait gives no row back: the starter call after the confirmation is refused for the rows spent before it', async () => {
+    const { counters, after, r } = await turnWithWait([[view], [elements(['n1'])], [byId], [elements(['n1'])]], { loopRows: 5 });
+    expect(counters.spentSteps).toBeGreaterThanOrEqual(2);
+    expect(counters.spentRows).toBe(3);
+    expect(after.status).toBeDefined();
+    const last = stepsOf(r.events).at(-1);
+    expect([last?.tool, last?.outcome]).toEqual(['get_elements', 'over-ceiling']);
+    expect(['rows', 'run-rows']).toContain(last?.ceiling);
   });
 
   it('cannot cite after the wait a fact only the earlier starter read held', async () => {

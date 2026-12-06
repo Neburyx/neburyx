@@ -28,7 +28,7 @@ export function twinsOf(starter: { readonly read: StarterRead }): readonly strin
 export const STARTER_TWINS: readonly { readonly starter: string; readonly twins: readonly string[] }[] = STARTER_READS.map((starter) => ({ starter: starter.name, twins: twinsOf(starter) }));
 
 /**
- * What is wrong with a list of tool names offered to the Assistant: a starter tool that is not also the name of its twin (the Assistant is offered the product tool, never the starter one), and a pair offered under two names.
+ * What is wrong with a list of tool names offered to the Assistant: a starter tool that has a twin and is not the twin's own name (the product tool is offered, never the starter one), and a pair offered under two names. `get_elements` has no twin and is offered.
  * A starter tool whose name is its twin's (`expand`) is the product tool in the Assistant's list: the name rule of the dispatch decides which implementation runs where a list holds both.
  */
 export function offeredTwiceFailures(names: readonly string[]): string[] {

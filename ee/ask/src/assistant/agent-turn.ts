@@ -241,7 +241,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           return step.refused.cause === 'nothing-found' ? 'Nothing was found.' : 'Not read.';
         case 'heavy':
           done.pop();
-          ended = { kind: 'waiting', wait: { request: { tool, values }, answer: step.answer }, steps: [...done], counters: { steps: Math.max(1, stepsUsed()), rows, starterSteps: reads.filter((read) => read.starter !== undefined).length, starterRows: starterSpent().rows, calls: callsNow() }, reads: entries, fromView: input.route === 'view' };
+          ended = { kind: 'waiting', wait: { request: { tool, values }, answer: step.answer }, steps: [...done], counters: { steps: Math.max(1, stepsUsed()), rows, spentSteps: stepsUsed(), spentRows: rowsUsed(), starterSteps: reads.filter((read) => read.starter !== undefined).length, starterRows: starterSpent().rows, calls: callsNow() }, reads: entries, fromView: input.route === 'view' };
           control.stop = true;
           return 'This read needs the analyst to confirm it; the turn waits.';
         case 'typology':
@@ -274,7 +274,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const system = `${rules}\n\n${source === undefined ? '' : `# This source's questions\n\n${source.classification.text}\n\n`}# How you work\n\nYou are an investigator's assistant. You read only through the tools you were given, and every read goes through the gate. Read what you need, then call answer once. The words this, these, here and on screen mean the elements of the view: call view before you say which element a message means, what is or is not on screen, or that nothing is identified. You cannot change the canvas: for a message that asks to expand, add or draw something, read what it asks for with your tools, answer from what they return, and set the answer's pointer to canvas-expand (the server writes the sentence; never write it yourself). For a message that asks how many there are, read the degree preview of the element: its line states the relationship ends by the type at the other end, and all relationship ends, each with its quality; answer in plain words, for example \"<element title> has 169,756 relationship ends to <type name> (exact)\", keeping the figure and the quality as the line writes them, and cite both the element and the line, never a total no line states; the check removes any sentence that is not supported by the lines it cites. A message may ask for more than one thing, for example how many of one kind are in view and how many relationships an element has: answer every part, each in a sentence of its own. State a count as a number with its quality as the line that states it writes it; the number of element lines of one type in the view is a count you may state from the view itself. A relationship line may hold "${RELATIONSHIP_COUNT_LABEL}: <count>": the number of relationships of the source that the one line stands for, between its two ends. State that figure only when the message asks how many relationships there are, calling them relationships and keeping the quality as the line writes it. A part that no line supports, such as a count no line states, gets a sentence that says plainly that it is not yet retrieved, and that sentence cites the line that shows what is missing; a part is never left out. A sentence that says what the lines do not show cites the elements or the read line it speaks of, and only those. A sentence that says the view holds no relationship (or no element of some kind), or what the view does not show, cites the line c1, the coverage of the view: how many entities and relationships it shows and what is not yet retrieved; a sentence about what a read did not return cites that read's own line, and states only what that line says. Never cite a key only to keep a sentence: a sentence that cites nothing is removed, and that part goes unanswered. The view holds only the relationships drawn on the canvas (its Relationships lines): a question about who or what an element is connected to, in either direction, that those lines do not answer is answered by reading that element's neighbours with expand or linked-entities before you say it is not shown, and when it needs more reads than the steps allow, say plainly what was not read. When a question asks for the element with the largest, the latest or the first value among some others and also what it is connected to (for example: which of the elements has the largest value, and what is it connected to), find that element in the lines, then take the second step: read the neighbours of that element (expand or linked-entities) before you say the rest is not shown, within the steps allowed. Once that second step is read, say both in your answer: which element it is, as a ranking sentence (in the form given below when one read listed the elements ranked), and what the second read shows it is connected to. Never answer that the element cannot be named when the reads have given it and what it is connected to. When a limit stops that second read, still give the ranking sentence over the read that listed the elements, then write \"The connections of <element> were not read.\", citing that element and the line of that read. The line c1 never replaces a read: a question about who or what an element is connected to that the Relationships lines do not answer is answered by reading its neighbours, and a sentence that the view shows no relationship is no answer to it. A question about whether several elements share something at their other end (the same other end, group or value), however it is worded (they may be asked to share the other side, the same source or the same target), is never answered from the view alone. When there are more such elements than the steps allow, read a bounded sample within the steps (the neighbours of up to three elements, picked by a rule you state, such as the largest or the first listed; for example shared-attribute from one of them, with the type at its other end and the relationship to it, lists the elements that share that other end: say which of those are on screen), answer only for that sample: name the elements you read and state what each read returned in a sentence of its own, copying its figure, label and quality, and citing its read line (for example \"The read of the neighbours of X returned 2 matches (exact)\"); one read is anchored on one element and shows what that element has in common with others, not between every pair of the sample, and you say that none share only when complete reads show it, within the type and relationship you read, and say plainly what was not read and why, in words with no number you computed, citing the line c1 (\"the other elements were not read: one read each, more than this turn allows\"; a figure such as 22 that no line holds is removed by the check); never say \"not shown\" for what you did not read, and never generalise from the sample to the rest. State a figure of a line (a count, or what is not yet retrieved) exactly as that line writes it, with its label: copy \"≥ 1,000 not yet retrieved (lower bound)\" as written, never \"more than 1,000\". When a sentence says how many, it cites every element it counts in that same sentence. A sentence that says all, each, every or "the ... on screen", or that compares (the latest, the largest, the most), cites every element it speaks of in that same sentence, as a count does; when only some are cited, say "some" or name them. A sentence that ranks (the largest, smallest, earliest or latest value of a property, or the most or the fewest of a named property) names the property once, makes one ranking assertion, cites every element of that type it ranks over, and writes a compound ranking as separate sentences. When one read listed some of the elements of a type and you rank among those only, write the sentence as "Among the <type name, plural> in the read, <element> has the largest <property>, <value>.": over one read only, citing every element that read listed and that read's line, with nothing after "in the read" that names the read; say which read it was by citing its line or in a separate sentence, and say nothing beyond that read. A question for the largest, smallest, latest or earliest among elements that no line holds yet is answered by reading them first, with an intent or expand of the element in view that lists them, then ranking within one read in that form. Such a ranking is among those the read listed: when a read is paged, filtered or a lower bound, never say or imply that it holds for all of them. Say that they cannot be ranked only when no read lists them and no step is left to read them. Name a link between two elements only when a relationship line you cite holds it: never write that an element is "for" or "of" another, or that one sent to or received from another, unless a cited relationship line says so. After answer, reply "${FINAL_TEXT}" and nothing else.`;
 
     // the state before each read of the tool loop, in order: a request sent without its newest reads takes them back, so that the answer is judged against what the model holds
-    const snapshots: { reads: number; entries: number; done: number; view: typeof view; askAnswer: typeof askAnswer; steps: number; rows: number; limited: AssistantLimit | undefined }[] = [];
+    const snapshots: { reads: number; entries: number; done: number; view: typeof view; askAnswer: typeof askAnswer; limited: AssistantLimit | undefined }[] = [];
     const takeBack = (kept: number): void => {
       const target = snapshots[kept];
       if (target === undefined) return;
@@ -283,10 +283,12 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       done.length = target.done;
       view = target.view;
       askAnswer = target.askAnswer;
-      steps = target.steps;
-      rows = target.rows;
+      // what was read is taken back from the lines, never from the spend: the work was done and counts against every ceiling
       limited = target.limited;
       snapshots.length = kept;
+      // what the model holds is what was kept
+      readsShown = readsShown.slice(0, Math.min(readsShown.length, reads.length));
+      viewShown = view;
     };
     /** Whether the answer comes before any element was looked at while the view holds some: refused once, when a read and an answer after it still fit. Notes, a summary and a typology are no read of the source. */
     const mustReadViewFirst = (): boolean =>
@@ -301,15 +303,11 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const readResults: string[] = [];
     /** The element keys of the result the model last saw, taken as each request is made: the keys of a reply's calls name what the model read, even when an earlier call of the same reply renumbered them. */
     let shownTokens: AssembledText['keys'] = new Map();
-    /** How many reads the model's latest request held: a starter read made after it, in the same reply, is not one the model has seen the lines of. */
-    let readsShown = 0;
-    /** The view the model's latest request held: with a starter read in play, an answer is judged against it, not against a view a later call of the same reply drew again. */
+    /** The reads and the view the model's latest request held: an answer is judged against them, never against a result a call of the same reply made after that request, which the model has not seen. */
+    let readsShown: readonly ReadDone[] = [];
     let viewShown: typeof view;
-    const judgedView = (): typeof view => (reads.some((read) => read.starter !== undefined) ? viewShown : view);
-    const judgedReads = (): readonly ReadDone[] => {
-      const unseen = reads.findIndex((read, at) => at >= readsShown && read.starter !== undefined);
-      return unseen === -1 ? reads : reads.slice(0, unseen);
-    };
+    const judgedView = (): typeof view => viewShown;
+    const judgedReads = (): readonly ReadDone[] => readsShown;
     const keysShown = (): AssembledText['keys'] => assembleResults(reads, view?.assembled, typeNamesOf(scope.request, scope.sourceId), view === undefined ? undefined : viewCoverageOf(view.reading, typeNamesOf(scope.request, scope.sourceId))).assembled.keys;
     const offered = screeningOfferOf({ options: options.screening, scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => stepsUsed(), maxSteps: settings.maxSteps, tokens: () => shownTokens });
     track.ids = () => [...(input.resume?.screenings ?? []), ...(offered?.releasedIds() ?? [])];
@@ -318,7 +316,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       description: describeTool(tool),
       schema: paramsSchema(tool),
       run: async (args) => {
-        snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, steps, rows, limited });
+        snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, limited });
         if (stepsUsed() >= settings.maxSteps) limited ??= 'steps';
         else if (settings.rowsAllowed !== undefined && rowsUsed() >= settings.rowsAllowed) limited ??= 'rows';
         if (limited !== undefined) {
@@ -357,7 +355,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       tools.push({
         ...offered.tool,
         run: async (args, toolRequest, loopControl) => {
-          snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, steps, rows, limited });
+          snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, limited });
           const before = offered.steps();
           const text = await offered.tool.run(args, toolRequest, loopControl);
           steps += offered.steps() - before;
@@ -375,7 +373,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         ...agent,
         ...(byKeys ? { description: KEYED_ELEMENTS_DESCRIPTION, schema: keyedElementsSchema(starter?.maxKeys ?? 25) } : {}),
         run: async (args, toolRequest, control) => {
-          snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, steps, rows, limited });
+          snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, limited });
           // the model names elements by the keys of the latest lines; the references the keys stand for are the turn's, never the model's
           const keyed = byKeys ? elementsOfKeys(args.keys, shownTokens) : undefined;
           const named = keyed === undefined ? toolRequest : { ...toolRequest, args: keyed.args };
@@ -527,8 +525,8 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       const { resume } = input;
       // a first read that was heavy left no step behind: the plan holds one at least
       // what the turn spent before the wait, a starter step's share included: the replay of the earlier reads adds nothing to it, and a starter step is never replayed
-      steps = resume.steps.length === 0 ? 0 : resume.counters.steps;
-      carriedRows = resume.counters.starterRows ?? 0;
+      steps = resume.counters.spentSteps ?? (resume.steps.length === 0 ? 0 : resume.counters.steps);
+      carriedRows = resume.counters.spentSteps === undefined ? resume.counters.starterRows ?? 0 : 0;
       // the earlier reads are made again through the gate, as of now: their results were never kept
       noteReplaying(true);
       // a read of a starter tool is never kept in the plan or made again: what it returned before the wait cannot be cited, and the tool may be called again
@@ -565,6 +563,8 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       } finally {
         noteReplaying(false);
       }
+      // the rows spent before the wait count whatever the replay returned now: a smaller replay never gives rows back
+      if (resume.counters.spentRows !== undefined) carriedRows = Math.max(0, resume.counters.spentRows - rows);
       const waited = registry.find(resume.wait.tool);
       if (waited === undefined || !waited.available) {
         await ledger?.refuseUnofferedProductStep();
@@ -598,10 +598,12 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const allowedCalls = settings.maxCalls - input.callsUsed;
     if (allowedCalls < 1) return { kind: 'limit', limit: 'calls', reads: entries };
     const beforeCall = (request: { readonly system: string; readonly messages: readonly string[]; readonly tools: string }): boolean => {
+      if (estimateTokens(request.system, `${request.messages.join('\n')}\n${request.tools}`) > settings.maxInputTokens) return false;
+      // only a request that is sent holds what it holds: a refused one is retried without its newest reads
       shownTokens = new Map(keysShown());
-      readsShown = reads.length;
+      readsShown = [...reads];
       viewShown = view;
-      return estimateTokens(request.system, `${request.messages.join('\n')}\n${request.tools}`) <= settings.maxInputTokens;
+      return true;
     };
     try {
       const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: takeBack, ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind ?? starterKinds.get(name) ?? (offered !== undefined && name === offered.tool.name ? 'screening' : undefined), keptBy: () => limited }) }) });

@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { askRunResultSchema } from '@neburyx/contracts';
 import { BODY, VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, rig } from '../testing/assistant-rig.js';
+import { TURN_CLOSED_ACTION } from './turn-audit.js';
 import { offeredTwiceFailures } from './starter-offering.js';
 import { productStarterOffer } from './starter-production.js';
 import { readAssistantSettings } from './settings.js';
@@ -101,5 +102,35 @@ describe('a read that a starter tool could also make is made by the product tool
     const outcome = await answerOf(r.route.handler(r.request({ ...BODY, viewElementKeys: keys })));
     expect(outcome).toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ cites: ['n1', 's1'] }] }], reads: [{ tool: 'view' }, { tool: 'expand', quality: 'exact' }] });
     expect(r.runs).toHaveLength(1);
+  });
+});
+
+describe('the starter offer adds no model call to a twin\'s turn', () => {
+  const searchScript = () => fakeModel()
+    .respondWithTools([{ name: 'view', args: {} }])
+    .respondWithTools([{ name: 'search', args: { entityType: V.anchor, text: 'A-1' } }])
+    .respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: 'The search found nothing.', cites: ['s1'] }] }] } }])
+    .respond(new AIMessage('Done.'));
+  const pathScript = () => fakeModel()
+    .respondWithTools([{ name: 'view', args: {} }])
+    .respondWithTools([{ name: 'shortest-paths', args: { fromType: V.anchor, fromId: 'A-1', toType: V.anchor, toId: 'A-2', relType: V.links[0] } }])
+    .respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `The path search found one path between ${V.title} A-1 and ${V.title} A-2.`, cites: ['n1', 'n2', 's1'] }] }] } }])
+    .respond(new AIMessage('Done.'));
+  const measure = async (script: () => ReturnType<typeof fakeModel>, result: () => never, starter: boolean) => {
+    const model = script();
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 6, maxInputTokens: 200_000, ...(starter ? { starter: offer() } : {}) }, loopSteps: 3, run: () => ({ status: 'ok', result: result() }) });
+    const outcome = await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    const closed = r.events.find((event) => event.action === TURN_CLOSED_ACTION)?.detail as { turn: { modelCalls: number } };
+    return { loop: (model as unknown as { calls: unknown[] }).calls.length, audited: closed.turn.modelCalls, outcome };
+  };
+  it.each([
+    ['search', searchScript, searchResult, 's1'],
+    ['shortest-paths', pathScript, pathsResult, 's1'],
+  ] as const)('makes the same calls in the loop and the closing audit with the offer as without it, and keeps the citation of the read: %s', async (_name, script, result, key) => {
+    const without = await measure(script, result as () => never, false);
+    const withOffer = await measure(script, result as () => never, true);
+    expect(withOffer.loop).toBe(without.loop);
+    expect(withOffer.audited).toBe(without.audited);
+    expect(JSON.stringify(withOffer.outcome)).toContain(`"key":"${key}"`);
   });
 });

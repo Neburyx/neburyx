@@ -14,11 +14,22 @@ export interface StarterRead {
   readonly listed: ListedElements;
   readonly notRead: readonly { readonly code: string; readonly count?: { readonly quality: Quality; readonly value?: number; readonly scope?: string } }[];
   readonly partial: boolean;
+  /** What the result says of the source it saw: the relationships loaded and the ones its loaded entities have beyond, each with its own quality and scope, never added to another count. */
+  readonly coverage?: { readonly retrieved: CoverageCount; readonly notRetrieved: CoverageCount; readonly uncounted: number };
   /** Relationships read through an intermediary: they name no relationship of the source, so no line lists them. */
   readonly unlisted: number;
 }
 
 type Value = PropertyValue;
+
+/** A count of the result's coverage: its quality and scope always, its value only when it has one. */
+interface CoverageCount {
+  readonly quality: Quality;
+  readonly value?: number;
+  readonly scope: string;
+}
+
+const coverageCountOf = (count: { readonly quality: Quality; readonly scope: string; readonly value?: number }): CoverageCount => (count.quality === 'unknown' || count.value === undefined ? { quality: 'unknown', scope: count.scope } : { quality: count.quality, value: count.value, scope: count.scope });
 
 const propertyOf = (value: Value): GraphProperty => {
   if (value.state === 'masked') return { key: value.key, dataClass: 'unknown', masked: true, maskedBy: 'request' };
@@ -97,7 +108,7 @@ export function starterReadOf(text: string): StarterRead | undefined {
     items.push({ element: ref, type: edge.type, title: `${edge.type}: ${edge.from.stableId} to ${edge.to.stableId}`, edge });
   }
   const notRead = result.status === 'partial' ? result.omitted.map((entry) => ({ code: entry.code, ...(entry.count === undefined ? {} : { count: entry.count.quality === 'unknown' || !('value' in entry.count) ? { quality: 'unknown' as const, scope: entry.count.scope } : { quality: entry.count.quality as Quality, value: entry.count.value as number, scope: entry.count.scope } }) })) : [];
-  return { kind: 'elements', listed: listOf(items), notRead, partial: result.status === 'partial', unlisted };
+  return { kind: 'elements', listed: listOf(items), notRead, partial: result.status === 'partial', unlisted, ...(result.coverage === undefined ? {} : { coverage: { retrieved: coverageCountOf(result.coverage.retrieved), notRetrieved: coverageCountOf(result.coverage.notRetrieved), uncounted: result.coverage.uncounted } }) };
 }
 
 const codeWords = (code: string): string => code.replaceAll('-', ' ');
@@ -113,16 +124,27 @@ const omissionsOf = (read: StarterRead): readonly Omission[] =>
 
 const figureOf = (label: HostCount['label']): string => (label.quality === 'unknown' || !('value' in label) ? QUALITY_WORDS.unknown : phraseOf(label.quality, label.value));
 
+const coverageWords = (name: string, count: CoverageCount): string => (count.value === undefined ? `${name}: ${QUALITY_WORDS.unknown}` : `${name}: ${phraseOf(count.quality, count.value)} · ${QUALITY_WORDS[count.quality]}`);
+
+/** The coverage of the result as the finding line writes it: relationships retrieved and not yet retrieved, each with its quality, and the entities the remainder could not be counted for. */
+const coverageParts = (read: StarterRead): readonly string[] =>
+  read.coverage === undefined ? [] : [coverageWords('relationships retrieved', read.coverage.retrieved), coverageWords('relationships not yet retrieved', read.coverage.notRetrieved), ...(read.coverage.uncounted === 0 ? [] : [`${figure(read.coverage.uncounted)} loaded ${read.coverage.uncounted === 1 ? 'entity' : 'entities'} not counted`])];
+
 /** The finding line of a read: the elements it lists, exact, and each omission with its own label. */
 export function starterFinding(read: StarterRead): string {
   const omitted = omissionsOf(read).map((entry) => (entry.label.quality === 'unknown' ? `not yet retrieved (${codeWords(entry.code)}): ${QUALITY_WORDS.unknown}` : `${figureOf(entry.label)} not yet retrieved (${codeWords(entry.code)}) · ${QUALITY_WORDS[entry.label.quality]}`));
-  return [`${figure(read.listed.size)} shown${read.partial ? ' · partial' : ''} · ${QUALITY_WORDS.exact}`, ...omitted, ...(read.unlisted === 0 ? [] : [`${read.unlisted === 1 ? 'one relationship through an intermediary' : 'relationships through an intermediary'} not listed`])].join(' · ');
+  return [`${figure(read.listed.size)} shown${read.partial ? ' · partial' : ''} · ${QUALITY_WORDS.exact}`, ...coverageParts(read), ...omitted, ...(read.unlisted === 0 ? [] : [`${read.unlisted === 1 ? 'one relationship through an intermediary' : 'relationships through an intermediary'} not listed`])].join(' · ');
 }
+
+const coverageLabels = (read: StarterRead): readonly HostCount['label'][] =>
+  read.coverage === undefined ? [] : [read.coverage.retrieved, read.coverage.notRetrieved].map((count) => (count.value === undefined || count.quality === 'unknown' ? { quality: 'unknown' as const, scope: count.scope } : { quality: count.quality, value: count.value, scope: count.scope }));
 
 /** The count entries of the figures the finding line writes, each with the label the line gives it. */
 export function starterCounts(read: StarterRead, key: string): readonly HostCount[] {
   return [
     { key, label: { quality: 'exact', value: read.listed.size, scope: 'page' } },
+    ...coverageLabels(read).map((label) => ({ key, label, ...(label.quality === 'unknown' || label.quality === 'exact' ? {} : { phrase: figureOf(label) }) })),
+    ...(read.coverage === undefined || read.coverage.uncounted === 0 ? [] : [{ key, label: { quality: 'exact' as const, value: read.coverage.uncounted, scope: 'uncounted' } }]),
     ...omissionsOf(read).map((entry) => ({ key, label: entry.label, ...(entry.label.quality === 'unknown' || entry.label.quality === 'exact' ? {} : { phrase: figureOf(entry.label) }) })),
   ];
 }

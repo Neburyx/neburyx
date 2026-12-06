@@ -192,7 +192,8 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
       if (segment !== '' && !line.includes(segment)) lines.set(key, `${line} | read by key: ${segment}`);
       const detail = listed.edge === undefined ? undefined : edgeDetailOf(listed.edge, true);
       carriesPropertyValues ||= detail?.carriesValue ?? propertiesOf(listed.node?.properties ?? [], true).carriesValue;
-      if (detail?.count !== undefined && !counts.some((count) => count.key === key)) counts.push({ key, ...detail.count });
+      // a count the line already holds stays; a different one (another figure or another quality) is added beside it, so that every figure the line writes has its own label in the evidence
+      if (detail?.count !== undefined && !counts.some((count) => count.key === key && JSON.stringify(count.label) === JSON.stringify(detail.count?.label))) counts.push({ key, ...detail.count });
       propertyKeys.set(key, [...new Set([...(propertyKeys.get(key) ?? []), ...valueKeysOf(held.properties)])]);
       const fresh = rankedOf(held.properties);
       rankedValues.set(key, [...(rankedValues.get(key) ?? []).filter((old) => !fresh.some((value) => value.key === old.key)), ...fresh]);
