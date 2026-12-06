@@ -28,6 +28,7 @@ sources:
         label: Claimant
         description: "A person who makes a claim."
         stable_id: claimantId
+        analysis_role: actor
         title: "{fullName}"
         search: [claimantId, fullName]
         pii: [{ property: fullName, class: name }, { property: dateOfBirth, class: date }]
@@ -52,6 +53,7 @@ sources:
         description: "A street address recorded for a person."
         stable_id: addressId
         analysis_role: identifier
+        identifier_value_property: line1
         search: [addressId, line1]
         display: { icon: house, key_properties: [line1, city] }
       - type: phone

@@ -11,6 +11,7 @@ sources:
         label: Account
         description: "A bank account that holds a balance and takes part in transfers and payments."
         stable_id: accountId
+        analysis_role: actor
         title: "Account {accountId}"
         search: [accountId, holderName]
         pii: [{ property: holderName, class: name }, { property: phone, class: phone }]

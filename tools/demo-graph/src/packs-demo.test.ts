@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { z } from 'zod';
 import { existsSync } from 'node:fs';
 import { checkNamedNodes, namedNodes, readCases } from './cases.js';
 import { readDefinition } from './definition.js';
@@ -134,5 +136,73 @@ describe('the banking demo transfers', () => {
       else expect(file.lines).toEqual(earlier?.lines);
     }
     expect(transfersOf(full)).toHaveLength(transfersOf(before).length + added.reduce((sum, block) => sum + edgesOf(block), 0));
+  });
+});
+
+/** The roles for analysis a pack's mapping file declares, read from the file itself: the demo tool's own mapping reader does not carry them. */
+const rolesSchema = z.object({
+  sources: z.array(
+    z.object({
+      entities: z.array(z.looseObject({ type: z.string(), analysis_role: z.string().optional(), identifier_value_property: z.string().optional(), display: z.looseObject({ key_properties: z.array(z.string()).optional() }).optional() })),
+      relationships: z.array(z.looseObject({ type: z.string(), from: z.string(), to: z.string() })),
+    }),
+  ),
+});
+
+describe.each(SHIPPED)('the %s demo, for the shared-identifier roles of its mapping', (name) => {
+  const files = packFiles(name);
+  const mapping = readMappingSource(files.mapping);
+  const definition = readDefinition(files.definition, mapping);
+  const [source] = rolesSchema.parse(parse(readFileSync(files.mapping, 'utf8'))).sources;
+  if (source === undefined) throw new Error('the pack has no source');
+  const typesOf = (role: string) => source.entities.filter((entity) => entity.analysis_role === role);
+  const directory = join(scratch(), 'export');
+  writeExport(directory, generate(mapping, definition, definition.seed));
+  const data = readExport(directory);
+
+  it('declares an actor and identifiers, each built by the demo, with a relationship type between the actor and each identifier', () => {
+    const actors = typesOf('actor').map((entity) => entity.type);
+    expect(actors.length).toBeGreaterThan(0);
+    for (const identifier of typesOf('identifier')) {
+      expect(source.relationships.some((relationship) => (actors.includes(relationship.from) && relationship.to === identifier.type) || (actors.includes(relationship.to) && relationship.from === identifier.type))).toBe(true);
+    }
+    for (const entity of [...typesOf('actor'), ...typesOf('identifier')]) expect(data.entities.some((built) => built.type === entity.type && built.rows.length > 0)).toBe(true);
+  });
+
+  it('builds, for each identifier type, a node that two or more actors hold', () => {
+    const actors = typesOf('actor').map((entity) => entity.type);
+    for (const identifier of typesOf('identifier')) {
+      const holders = new Map<string, Set<string>>();
+      for (const built of data.relationships) {
+        const forward = actors.includes(built.from) && built.to === identifier.type;
+        const backward = actors.includes(built.to) && built.from === identifier.type;
+        if (!forward && !backward) continue;
+        for (const row of built.rows) {
+          const [node, actor] = forward ? [row.t, row.f] : [row.f, row.t];
+          holders.set(node, (holders.get(node) ?? new Set<string>()).add(actor));
+        }
+      }
+      expect([...holders.values()].some((held) => held.size >= 2)).toBe(true);
+    }
+  });
+
+  it('gives every repeated identifier value the same key properties, so the demo shows no false group by value', () => {
+    for (const identifier of typesOf('identifier').filter((entity) => entity.identifier_value_property !== undefined)) {
+      const value = identifier.identifier_value_property ?? '';
+      const keys = (identifier.display?.key_properties ?? []).filter((key) => key !== value);
+      const rows = data.entities.find((built) => built.type === identifier.type)?.rows ?? [];
+      const seen = new Map<string, string>();
+      let repeated = 0;
+      for (const row of rows) {
+        const shown = JSON.stringify(keys.map((key) => row[key]));
+        const held = seen.get(JSON.stringify(row[value]));
+        if (held === undefined) seen.set(JSON.stringify(row[value]), shown);
+        else {
+          repeated += 1;
+          expect(held).toBe(shown);
+        }
+      }
+      expect(repeated).toBeGreaterThan(0);
+    }
   });
 });

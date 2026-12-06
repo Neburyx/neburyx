@@ -14,7 +14,9 @@ A deliberately small mapping for a synthetic graph of insurance claims. It shows
 
 Each preset gives its parameters a label ("Starting claimant").
 
-**Roles for analysis.** `address` and `phone` carry `analysis_role: identifier`: the values of these types are compared across claimants. The pack holds no amount on a relationship type, so it declares no `analysis` block; an operator whose relationships carry an amount adds one in their own mapping (see [the mapping guide](../../docs/mapping-guide.md)).
+**Roles for analysis.** `claimant` carries `analysis_role: actor`, and `address` and `phone` carry `analysis_role: identifier`, so the Assistant offers `shared_identifiers`: it finds claimants who hold the same address or phone node, and claimants whose addresses have the same `line1` (`address` names `identifier_value_property: line1`). Values are compared on `line1` only: on real data the same street line in two cities would be grouped, so an operator whose source holds a full or normalised address names that property instead. `phone` names no value property, because its value is its stable ID. A phone on the stop list of the derived rule (`isShared`) is left out and counted, as patterns leave it out.
+
+`flow_summary` is not offered: no relationship of this pack carries a per-movement amount and time with stable IDs (no relationship carries money). An operator whose source has one adds an `analysis` block to that relationship type, or an `intermediary` whose two legs have stable IDs, in their own mapping (see [Roles for analysis](../../docs/mapping-guide.md#roles-for-analysis)). An operator who removes the roles removes `identifier_value_property` with them.
 
 **Screening roles.** `claimant` carries a `screening` block: its `fullName` is a name. `phone` carries one: its `number` is an identifier of kind `phone`, the properties screening compares against the operator's lists (see [Screening roles](../../docs/mapping-guide.md#screening-roles)). An operator copies the pack and changes the kind to the one their lists use.
 
