@@ -85,13 +85,13 @@ test.describe('the inspector', () => {
     expect(tipBox && panelBox && tipBox.x >= panelBox.x && tipBox.x + tipBox.width <= panelBox.x + panelBox.width, 'the Copy all tooltip lies inside the panel').toBe(true);
     await copyAll.click();
     await page.mouse.move(0, 0);
-    await expect(inspector(page).locator('.copy-answer[role="status"]').first()).toHaveText('Copied');
+    await expect(copyAll.locator('xpath=..').locator('.copy-answer[role="status"]')).toHaveText('Copied');
     await expect(inspector(page).locator('.copy-tip[data-shown]')).toHaveText('Copied');
     await expect(copyAll).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(inspector(page).locator('.copy-tip[data-shown]')).toHaveCount(0);
     await expect(inspector(page)).toBeVisible();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
     await expect(inspector(page).locator('.copy-tip[data-shown]')).toHaveText(/^Copy /);
     await inspector(page).getByRole('tab', { name: 'Properties' }).focus();
     await page.keyboard.press('ArrowLeft');
