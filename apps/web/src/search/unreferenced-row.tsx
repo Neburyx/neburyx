@@ -5,7 +5,7 @@ import { useFocusOnMount } from './show-more.js';
 
 /**
  * A hit with no usable stable ID, under its group: its title, its type and why nothing can be done with it. It is not a button and has no action, because it has no reference to open, add or
- * expand by. An ID over the product's cap says "No reference" and never prints the ID; a title the gate cut ends in "…" with its label. `focus` asks for the row to take the focus when it is first drawn: the first hit of a page Show more added.
+ * expand by. An ID over the product's cap says "No reference" and never prints the ID; a title is never shown beside "No reference": the title of an element whose ID is over the cap may be made from that ID (frame G: type and chip only). A title the gate cut ends in "…" with its label. `focus` asks for the row to take the focus when it is first drawn: the first hit of a page Show more added.
  */
 export function UnreferencedRow({ hit, typeName, className, focus = false }: { readonly hit: UnreferencedHit; readonly typeName: string; readonly className: string; readonly focus?: boolean }) {
   const row = useFocusOnMount<HTMLLIElement>(focus);
@@ -15,11 +15,11 @@ export function UnreferencedRow({ hit, typeName, className, focus = false }: { r
   const title = masked && hit.title === '' ? NOT_AVAILABLE : hit.titleTruncated === undefined || masked ? hit.title : cutText(hit.title);
   const reason = over ? NO_REFERENCE_LINE : UNREFERENCED_TEXT;
   return (
-    <li className={`${className} search-hit-unreferenced`} aria-label={over ? `${title}, ${typeName}: ${NO_REFERENCE}. ${NO_REFERENCE_LINE}` : masked ? `${title}, ${typeName}` : unreferencedLabel(title, typeName)} ref={row} {...(focus ? { tabIndex: -1 } : {})}>
+    <li className={`${className} search-hit-unreferenced`} aria-label={over ? `${typeName}: ${NO_REFERENCE}. ${NO_REFERENCE_LINE}` : masked ? `${title}, ${typeName}` : unreferencedLabel(title, typeName)} ref={row} {...(focus ? { tabIndex: -1 } : {})}>
       <div className="search-hit-text">
         <span className="search-hit-type">{typeName}</span>
-        <strong>{title}</strong>
-        {hit.titleTruncated === undefined || masked ? null : <span className="badge cut-chip">{titleCutLabel(hit.titleTruncated)}</span>}
+        {over ? null : <strong>{title}</strong>}
+        {hit.titleTruncated === undefined || masked || over ? null : <span className="badge cut-chip">{titleCutLabel(hit.titleTruncated)}</span>}
         {over ? <span className="badge cut-chip cut-chip-no-reference">{NO_REFERENCE}</span> : null}
         {masked ? null : <span className="search-hit-context">{reason}</span>}
       </div>
