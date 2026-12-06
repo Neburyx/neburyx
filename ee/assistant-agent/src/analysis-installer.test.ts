@@ -28,7 +28,7 @@ function fake() {
     dispatch: {
       signal,
       stopReason: () => undefined,
-      admitRead: () => true,
+      admitInputRead: () => () => undefined,
       addTool: (tool: HostTool) => (added.push(nameOf(tool)), true),
     } satisfies AnalysisInstallOptions['dispatch'],
   };
@@ -84,6 +84,39 @@ describe.each(SHAPES)('the analysis tools bound to a request, $name', (s) => {
     expect(second.installed).toContain('shared_identifiers');
     expect(second.installed).not.toContain('flow_summary');
     expect(before.added).toEqual(first.installed);
+  });
+
+  it('gives each input read the roles the mapping declares for the bound source at that moment, and a charge whose slot the release frees', async () => {
+    let live = timed;
+    const seen: AnalysisRoles[] = [];
+    const events: string[] = [];
+    const base = fake();
+    const dispatch = { ...base.dispatch, admitInputRead: () => (events.push('admitted'), () => void events.push('released')) };
+    const bound = install(
+      {
+        analysisRoles: () => live,
+        readInput: async (access) => {
+          seen.push(access.roles);
+          expect(access.charge()).toBe(true);
+          access.release();
+          return { status: 'failed', code: 'not-readable' };
+        },
+      },
+      dispatch,
+    );
+    const control = { stop: false, calls: 0, extra: 0, answerOnly: false, answered: false };
+    await bound.tools.find_cycles.implementation.run({}, control);
+    live = identified;
+    await bound.tools.find_cycles.implementation.run({}, control);
+    expect(seen).toEqual([timed, identified]);
+    expect(events).toEqual(['admitted', 'released', 'admitted', 'released']);
+  });
+
+  it('gives an input read no roles at all when the request carries none', async () => {
+    const seen: AnalysisRoles[] = [];
+    const bound = install({ analysisRoles: undefined, readInput: async (access) => (seen.push(access.roles), { status: 'failed', code: 'not-readable' }) }, fake().dispatch);
+    await bound.tools.find_cycles.implementation.run({}, { stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
+    expect(seen).toEqual([NONE]);
   });
 
   it('counts only the tools the dispatch took, and installs a timed intermediary without an amount property as a flow link', () => {

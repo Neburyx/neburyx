@@ -1,5 +1,5 @@
 import type { AnalysisRoles, AuditEvent, AuditSink, ElementRefs, ExtensionRequest, GraphEdge, GraphNode, GraphProperty, SummaryReading } from '@neburyx/contracts';
-import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, createCoverageStore, createHostDispatch, createReadRecord, installAnalysisTools, type AnalysisSettings, type HostTool, type StarterAnalysisOptions, type StarterAnalysisTools } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, createCoverageStore, createHostDispatch, createReadRecord, installAnalysisTools, type AnalysisSettings, type HostTool, type RunCeilings, type StarterAnalysisOptions, type StarterAnalysisTools } from '@neburyx/ee-assistant-agent';
 import { readAnalysisInput, type AnalysisInput } from '../assistant/analysis-input.js';
 import { EDGE_ROLE, NODE_ROLES, type ProjectionRoles } from '../assistant/projection/roles.js';
 
@@ -35,8 +35,8 @@ export const runnerFor = (settings: AnalysisSettings): ReturnType<typeof analysi
 const declared = (roles: ProjectionRoles): AnalysisRoles => ({
   actors: [...roles.actors],
   identifiers: roles.identifiers.map((entry) => ({ entityType: entry.entityType, ...(entry.valueProperty === undefined ? {} : { valueProperty: entry.valueProperty }), ...(entry.valueClass === undefined ? {} : { valueClass: entry.valueClass }) })),
-  relationships: roles.relationships.map((entry) => ({ type: entry.type, valueProperty: entry.valueProperty ?? '', ...(entry.timeProperty === undefined ? {} : { timeProperty: entry.timeProperty }), hasTime: entry.timeProperty !== undefined })),
-  intermediaries: [],
+  relationships: roles.relationships.map((entry) => ({ type: entry.type, valueProperty: entry.valueProperty ?? '', ...(entry.timeProperty === undefined ? {} : { timeProperty: entry.timeProperty }), ...(entry.unit === undefined ? {} : { unit: entry.unit }), hasTime: entry.timeProperty !== undefined })),
+  intermediaries: (roles.intermediaries ?? []).map((entry) => ({ entityType: entry.entityType, firstLeg: entry.firstLeg, secondLeg: entry.secondLeg, ...(entry.valueProperty === undefined ? {} : { valueProperty: entry.valueProperty }), ...(entry.timeProperty === undefined ? {} : { timeProperty: entry.timeProperty }), ...(entry.unit === undefined ? {} : { unit: entry.unit }), hasTime: entry.timeProperty !== undefined })),
 });
 export const prop = (key: string, value: unknown, dataClass: GraphProperty['dataClass'] = 'text', masked = false): GraphProperty => ({ key, value, dataClass, masked });
 export const node = (entityType: string, stableId: string, properties: GraphProperty[] = []): GraphNode => ({
@@ -81,6 +81,8 @@ export interface RigOptions {
   readonly reserved?: readonly string[];
   readonly runner?: StarterAnalysisOptions['runner'];
   readonly deadline?: AbortSignal;
+  /** The run's own ceilings, counted with the turn's. */
+  readonly runCeilings?: RunCeilings;
   /** Changes a tool before it is added to the dispatch, so a test can give a result the tools do not make themselves. */
   readonly onCollision?: 'omit' | 'alias';
   readonly wrapTools?: (tool: HostTool) => HostTool;
@@ -161,6 +163,7 @@ export function analysisRig(options: RigOptions): AnalysisRig {
     record,
     ...(options.reserved === undefined ? {} : { reserved: options.reserved }),
     ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
+    ...(options.runCeilings === undefined ? {} : { runCeilings: options.runCeilings }),
   });
   const readInput = (): Promise<AnalysisInput> => readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [], recorded: record.refs(), roles: options.roles, limits, charge: dispatch.admitRead, signal: dispatch.signal });
   let presetsUsed = 0;
@@ -174,7 +177,7 @@ export function analysisRig(options: RigOptions): AnalysisRig {
     policy: TEST_POLICY,
     readInput: async (access) => {
       const preset = options.presets?.[presetsUsed++] ?? options.preset;
-      const input = preset ?? (await readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [...(options.viewKeys ?? [])], recorded: access.recorded, roles: options.roles, limits, charge: access.charge, signal: access.signal }));
+      const input = preset ?? (await readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [...(options.viewKeys ?? [])], recorded: access.recorded, roles: access.roles, limits, charge: access.charge, release: access.release, signal: access.signal }));
       inputs.push(input);
       options.afterInput?.();
       return input;

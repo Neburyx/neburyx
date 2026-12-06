@@ -147,3 +147,27 @@ describe('references are resolved by the host before a tool runs', () => {
     expect(many.calls.readElements).toHaveLength(0);
   });
 });
+
+describe('the slot of an input read of an analysis', () => {
+  it('is held until released, freed once whatever the number of releases, and charged to the turn\'s reads', () => {
+    const { dispatch } = hostRig();
+    const first = dispatch.admitInputRead();
+    expect(first).toBeDefined();
+    expect(dispatch.admitInputRead()).toBeUndefined();
+    expect(dispatch.counts()).toMatchObject({ reads: 1 });
+    first?.();
+    first?.();
+    const second = dispatch.admitInputRead();
+    expect(second).toBeDefined();
+    expect(dispatch.admitInputRead()).toBeUndefined();
+    second?.();
+    expect(dispatch.admitInputRead()).toBeDefined();
+  });
+
+  it('is refused with the read ceiling named when the turn has no read left, and holds no slot then', () => {
+    const { dispatch } = hostRig({}, { ceilings: { steps: 4, reads: 1, pages: 5, concurrentReads: 1, references: 100, hops: 4 } });
+    dispatch.admitInputRead()?.();
+    expect(dispatch.admitInputRead()).toBeUndefined();
+    expect(dispatch.admitRead()).toBe(false);
+  });
+});

@@ -2,7 +2,7 @@ import './tracing-guard-load.js';
 import { createFindCyclesTool, createFlowSummaryTool, createRankAndGroupTool, createSharedIdentifiersTool, createStarterAnalysisRunner, DEFAULT_LIMITS, DEFAULT_MAX_WORKERS, LIMIT_CEILINGS, type AgentControl, type AnalysisRunner, type Limits, type ToolImplementation } from '@neburyx-kit/agent-kit';
 import { isValidInstant, type CountLabel, type Coverage, type Projection, type ToolResult } from '@neburyx-kit/contracts';
 import { mergeRuns } from './analysis-merge.js';
-import { StepSlot, recordStepCounts, type HostTool } from './host-dispatch.js';
+import { MAX_NAMES, StepSlot, gateCodeOf, recordStepCounts, type HostTool } from './host-dispatch.js';
 
 /** The library's own figures, read from agent-kit and never copied: the limits of one analysis, the ceilings above which a request is refused, and the workers one runner may use. */
 export const ANALYSIS_LIMIT_DEFAULTS: Limits = DEFAULT_LIMITS;
@@ -53,7 +53,7 @@ export class AnalysisRunnerConflictError extends Error {
 }
 
 const settingsKey = (settings: AnalysisSettings): string => JSON.stringify([Object.entries(settings.limits).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)), settings.maxWorkers]);
-const buildRunner = (settings: AnalysisSettings): AnalysisRunner => createStarterAnalysisRunner({ limits: { defaults: settings.limits, ceilings: ANALYSIS_LIMIT_CEILINGS }, maxWorkers: settings.maxWorkers });
+const buildRunner = (settings: AnalysisSettings, clock?: () => number): AnalysisRunner => createStarterAnalysisRunner({ limits: { defaults: settings.limits, ceilings: ANALYSIS_LIMIT_CEILINGS }, maxWorkers: settings.maxWorkers, ...(clock === undefined ? {} : { clock }) });
 let held: { readonly key: string; readonly runner: AnalysisRunner } | undefined;
 
 /**
@@ -68,9 +68,9 @@ export function analysisRunnerFor(settings: AnalysisSettings, policy: AnalysisPo
   return held.runner;
 }
 
-/** A runner of a test's own, under any settings, outside the process's one: only a suite may call it. */
-export function analysisRunnerForTest(settings: AnalysisSettings): AnalysisRunner {
-  return buildRunner(settings);
+/** A runner of a test's own, under any settings and on a clock the test moves, outside the process's one: only a suite may call it. */
+export function analysisRunnerForTest(settings: AnalysisSettings, clock?: () => number): AnalysisRunner {
+  return buildRunner(settings, clock);
 }
 
 interface KeyCount {
@@ -95,6 +95,8 @@ export interface AnalysisRetrieval {
   readonly unread: number;
   readonly notRetrieved: CountLabel;
   readonly uncounted: number;
+  /** Why the reads ended before all references were asked for, when they did. */
+  readonly stoppedBy?: 'budget' | 'cancelled';
 }
 
 /** The turn's authorized input as the analysis tools read it: the projection the host built from what the gate returned, what its report says of the keys and of the values left unread, and what was read. */
@@ -171,6 +173,10 @@ const NO_SCOPES: KeyScopes = { identifierKeys: [], classScopedKeys: [], typeScop
 
 interface StepNotes {
   readonly sentences: readonly string[];
+  /** What the input says alone, true whatever the result: kept when the result is rejected. */
+  readonly inputSentences: readonly string[];
+  /** Whether the tool's own result was usable, so a result the kit then rejected is known. */
+  readonly usable: boolean;
   readonly scopes: KeyScopes;
   readonly staged?: StagedCoverage;
 }
@@ -207,12 +213,21 @@ function leftOutSentence(retrieval: AnalysisRetrieval): readonly string[] {
 }
 
 function recordRetrieval(retrieval: AnalysisRetrieval): void {
-  const counts = { readNodes: retrieval.nodes, readEdges: retrieval.edges, inputReads: retrieval.reads, unreadReferences: retrieval.unread, unresolvedReferences: retrieval.unresolved };
-  recordStepCounts(counts, ['exact'], { readNodes: 'exact', readEdges: 'exact', inputReads: 'exact', unreadReferences: 'exact', unresolvedReferences: 'exact' });
+  const counts = { readNodes: retrieval.nodes, readEdges: retrieval.edges, inputReads: retrieval.reads, unreadReferences: retrieval.unread, unresolvedReferences: retrieval.unresolved, ...(retrieval.reads > 0 ? { uncountedElements: retrieval.uncounted } : {}) };
+  recordStepCounts(counts, ['exact'], { readNodes: 'exact', readEdges: 'exact', inputReads: 'exact', unreadReferences: 'exact', unresolvedReferences: 'exact', ...(retrieval.reads > 0 ? { uncountedElements: 'exact' as const } : {}) });
+  if (retrieval.reads === 0) return;
+  const { notRetrieved } = retrieval;
+  if ('value' in notRetrieved) recordStepCounts({ notRetrievedElements: notRetrieved.value }, [notRetrieved.quality], { notRetrievedElements: notRetrieved.quality });
+  else recordStepCounts({}, [notRetrieved.quality]);
+}
+
+function coverageSentence(retrieval: AnalysisRetrieval): readonly string[] {
+  if (retrieval.reads === 0) return [];
+  return [`What the reads did not retrieve of the input was ${labelText(retrieval.notRetrieved)}, never none, and ${retrieval.uncounted} elements could not be counted.`];
 }
 
 const sentenceOfStop = (input: Exclude<AnalysisInputResult, AnalysisInputOk>): readonly string[] => {
-  const left = input.retrieval === undefined ? [] : leftOutSentence(input.retrieval);
+  const left = input.retrieval === undefined ? [] : [...leftOutSentence(input.retrieval), ...coverageSentence(input.retrieval)];
   if (input.status === 'empty') return ['The input was empty: nothing in the view or in the earlier reads could be read, so no analysis was started. This does not say the source holds nothing.', ...left];
   if (input.status === 'stopped') return [input.reason === 'budget' ? 'The turn\'s read limit was reached before any of the input was read, so no analysis was started. This does not say the input is empty.' : 'The turn stopped before any of the input was read, so no analysis was started.', ...left];
   if (input.status === 'refused') return [`The input was over a limit and was not analysed: ${labelText(input.counts.nodes)} nodes and ${labelText(input.counts.edges)} links against limits of ${input.counts.maxElements} and ${input.counts.maxEdges}. Nothing was cut.`, ...left];
@@ -249,7 +264,12 @@ function withDisplayCuts(result: ToolResult): ToolResult {
   return { ...result, status: 'partial', omitted: [...(result.status === 'partial' ? result.omitted : []), ...added] };
 }
 
-function sentencesOf(input: AnalysisInputOk, result: ToolResult, extra: readonly string[]): readonly string[] {
+interface Sentences {
+  readonly all: readonly string[];
+  readonly input: readonly string[];
+}
+
+function sentencesOf(input: AnalysisInputOk, result: ToolResult, extra: readonly string[]): Sentences {
   const used = { nodes: input.projection.nodes.length, edges: input.projection.edges.length };
   const differs = used.nodes !== input.retrieval.nodes || used.edges !== input.retrieval.edges;
   const read = differs ? `The gate returned ${input.retrieval.nodes} nodes and ${input.retrieval.edges} links; the analysis used ${used.nodes} nodes and ${used.edges} links` : `The input read holds ${used.nodes} nodes and ${used.edges} links`;
@@ -257,7 +277,14 @@ function sentencesOf(input: AnalysisInputOk, result: ToolResult, extra: readonly
   const stopped = result.status === 'partial' ? [`The analysis stopped early or its lists were cut: ${result.omitted.map((entry) => (entry.count === undefined ? entry.code : `${entry.code} ${labelText(entry.count)}`)).join(', ')}. What it left out is not counted as none.`] : [];
   const cuts = displayCuts(result);
   const lists = cuts.groups + cuts.members > 0 ? [`The lists are cut for display: ${cuts.groups} groups and ${cuts.members} members of groups are in the input and not listed.`] : [];
-  return [size, READ_NOTE, ...leftOutSentence(input.retrieval), ...stopped, ...lists, ...extra];
+  return { all: [size, READ_NOTE, ...leftOutSentence(input.retrieval), ...stopped, ...lists, ...extra], input: [`${read}.`, READ_NOTE, ...leftOutSentence(input.retrieval)] };
+}
+
+/** A usable result over an input the reads did not finish because a read limit ended them: partial, with the budget named, so the findings stand as what was found in the part that was read. */
+function withInputStop(result: ToolResult, input: AnalysisInputOk): ToolResult {
+  if (input.retrieval.stoppedBy !== 'budget' || !isUsable(result)) return result;
+  const held = result.status === 'partial' ? result.omitted : [];
+  return held.some((entry) => entry.code === BUDGET_CODE) ? result : { ...result, status: 'partial', omitted: [...held, { code: BUDGET_CODE }] };
 }
 
 /**
@@ -293,7 +320,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     try {
       input = await options.readInput(control);
     } catch (error) {
-      if (stoppedBy() !== undefined) throw new InputStopped(stopResult(), ['The turn stopped while the input was being read, so no analysis was started.']);
+      if (gateCodeOf(error) === undefined && stoppedBy() !== undefined) throw new InputStopped(stopResult(), ['The turn stopped while the input was being read, so no analysis was started.']);
       throw error;
     }
     if (input.status !== 'ok') throw stopOf(input);
@@ -308,12 +335,12 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
   };
   const cites = (result: ToolResult | undefined, key: string): boolean => result !== undefined && isUsable(result) && result.citations.some((citation) => citation.kind === 'coverage' && citation.key === key);
 
-  const hostTool = (template: ToolImplementation, run: (args: Readonly<Record<string, unknown>>, control: AgentControl) => Promise<{ readonly result: ToolResult; readonly sentences: readonly string[]; readonly scopes?: KeyScopes }>): HostTool => ({
+  const hostTool = (template: ToolImplementation, run: (args: Readonly<Record<string, unknown>>, control: AgentControl) => Promise<{ readonly result: ToolResult; readonly sentences: readonly string[]; readonly inputSentences?: readonly string[]; readonly scopes?: KeyScopes }>): HostTool => ({
     kind: 'analysis',
     counts: (_args, result): Readonly<Record<string, number>> => (result === undefined || !isUsable(result) ? {} : { findings: findingsOf(result) }),
     names: () => {
       const scopes = stepNotes.get()?.scopes ?? NO_SCOPES;
-      return Object.fromEntries(Object.entries(scopes).filter(([, names]) => names.length > 0));
+      return Object.fromEntries(Object.entries(scopes).filter(([, names]) => names.length > 0).map(([name, names]) => [name, names.slice(0, MAX_NAMES)]));
     },
     implementation: {
       ...template,
@@ -324,11 +351,15 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
           const result = done.result.status === 'refused' && done.result.code === 'cancelled' ? stopResult() : done.result;
           if (isUsable(result)) recordStepCounts({}, [result.status === 'ok' ? 'exact' : 'lowerBound'], { findings: result.status === 'ok' ? 'exact' : 'lowerBound' });
           const staged = stage(result);
-          stepNotes.set({ sentences: done.sentences, scopes: done.scopes ?? NO_SCOPES, ...(staged.staged === undefined ? {} : { staged: staged.staged }) });
+          const scopes = done.scopes ?? NO_SCOPES;
+          for (const [name, names] of Object.entries(scopes)) {
+            if (names.length > MAX_NAMES) recordStepCounts({ [`${name}NotListed`]: names.length - MAX_NAMES }, [], { [`${name}NotListed`]: 'exact' });
+          }
+          stepNotes.set({ sentences: done.sentences, inputSentences: done.inputSentences ?? done.sentences, usable: isUsable(result), scopes, ...(staged.staged === undefined ? {} : { staged: staged.staged }) });
           return staged.result;
         } catch (error) {
           if (!(error instanceof InputStopped)) throw error;
-          stepNotes.set({ sentences: error.sentences, scopes: NO_SCOPES });
+          stepNotes.set({ sentences: error.sentences, inputSentences: error.sentences, usable: false, scopes: NO_SCOPES });
           return error.result;
         }
       },
@@ -336,7 +367,11 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     describe: (_args, result) => {
       const notes = stepNotes.get();
       if (notes === undefined) return [];
-      if (notes.staged !== undefined && !cites(result, notes.staged.key)) stepNotes.set({ sentences: notes.sentences, scopes: notes.scopes });
+      if (notes.usable && (result === undefined || !isUsable(result))) {
+        stepNotes.set({ sentences: notes.inputSentences, inputSentences: notes.inputSentences, usable: false, scopes: NO_SCOPES });
+        return notes.inputSentences;
+      }
+      if (notes.staged !== undefined && !cites(result, notes.staged.key)) stepNotes.set({ sentences: notes.sentences, inputSentences: notes.inputSentences, usable: notes.usable, scopes: notes.scopes });
       return notes.sentences;
     },
     settled: (recorded) => {
@@ -354,8 +389,10 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
         held.input = await readInput(control);
         return held.input.projection;
       };
-      const result = finish(await make(projection).run(prepared.args, control));
-      return { result, sentences: held.input === undefined ? [] : sentencesOf(held.input, result, extra(held.input, result)) };
+      const made = await make(projection).run(prepared.args, control);
+      const result = finish(held.input === undefined ? made : withInputStop(made, held.input));
+      const said = held.input === undefined ? undefined : sentencesOf(held.input, result, extra(held.input, result));
+      return { result, sentences: said?.all ?? [], ...(said === undefined ? {} : { inputSentences: said.input }) };
     });
 
   const pathLimit = (_input: AnalysisInputOk, result: ToolResult): readonly string[] =>
@@ -428,10 +465,11 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
       if (done.status === 'refused' && done.code === 'cancelled') return { result: done, sentences: [], scopes: keyScopes };
       runs.push(done);
     }
-    const result = mergeRuns(runs, notStarted, keys.length > 0);
+    const result = withInputStop(mergeRuns(runs, notStarted, keys.length > 0), input);
     const scopes = input.report.identifierKeys.map((entry) => `${entry.key} (${entry.scope === 'class' ? 'one data class' : 'one entity type'}: ${entry.entityTypes.join(', ')})`);
     const valueSentence = keys.length === 0 ? ['No identifier value was mapped, so only the groups of actors that share an identifier node are reported.'] : [`Values were compared only within these keys: ${scopes.join('; ')}. A masked or unavailable value is never grouped.`];
-    return { result, sentences: sentencesOf(input, result, valueSentence), scopes: keyScopes };
+    const said = sentencesOf(input, result, valueSentence);
+    return { result, sentences: said.all, inputSentences: said.input, scopes: keyScopes };
   });
 
   return { find_cycles: findCycles, rank_and_group: rankAndGroup, flow_summary: flowSummary, shared_identifiers: sharedIdentifiers };

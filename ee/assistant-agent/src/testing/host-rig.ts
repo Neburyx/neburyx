@@ -73,7 +73,7 @@ const itemsArguments = z.strictObject({ entities: z.array(referenceSchema).max(2
 });
 
 /** A read tool of the rig, defined here: the entities named by reference come back with the coverage the gate gave them. */
-const itemsSpec: ReadToolSpec = {
+export const itemsSpec: ReadToolSpec = {
   descriptor: GET_ELEMENTS_DESCRIPTOR,
   description: 'Fetches entities by reference.',
   schema: itemsArguments,

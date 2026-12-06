@@ -1,4 +1,4 @@
-import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type GraphProperty, type SummaryReading } from '@neburyx/contracts';
+import { ASSISTANT_VIEW_KEYS_MAX, ExtensionRefusal, MAX_READ_REFS, type AggregateEdgeRef, type DerivedEdgeRef, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type GraphProperty, type SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { readAnalysisInput as readWith, type AnalysisInputOptions } from './analysis-input.js';
 import type { ProjectionRoles } from './projection/roles.js';
@@ -15,6 +15,14 @@ const SHAPES: readonly Shape[] = [
   { name: 'first shape', party: 'node_a', ident: 'node_i', rel: 'USES', number: 'num' },
   { name: 'second shape', party: 'unit_p', ident: 'unit_i', rel: 'HOLDS', number: 'val' },
 ];
+
+class AppError extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
 
 const SOURCE = 'src';
 const LIMITS = { maxElements: 5000, maxEdges: 5000 };
@@ -120,17 +128,23 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     await expect(readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(3), roles: rolesOf(s), limits: LIMITS, signal: live.signal })).rejects.toThrow('stopped');
   });
 
-  it('lets an audit failure and a refusal of the source reach the turn, and gives any other failure as unexpected', async () => {
-    for (const code of ['AUDIT_UNAVAILABLE', 'NOT_FOUND']) {
-      const rig = rigOf(() => {
-        throw Object.assign(new Error('refused'), { code });
-      });
-      await expect(readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).rejects.toThrow('refused');
+  it('lets an audit failure and a refusal of the source reach the turn, as the gate raises them and as the extension does, and gives any other failure as unexpected', async () => {
+    for (const code of ['AUDIT_UNAVAILABLE', 'NOT_FOUND'] as const) {
+      for (const make of [() => new AppError(code), () => new ExtensionRefusal({ code })]) {
+        const rig = rigOf(() => {
+          throw make();
+        });
+        await expect(readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).rejects.toMatchObject({ code });
+      }
     }
+    const lookalike = rigOf(() => {
+      throw Object.assign(new Error('refused'), { code: 'NOT_FOUND' });
+    });
+    expect(await readAnalysisInput({ request: lookalike.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ status: 'failed', code: 'unexpected-error' });
     const broken = rigOf(() => {
       throw new Error('boom');
     });
-    expect(await readAnalysisInput({ request: broken.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toEqual({ status: 'failed', code: 'unexpected-error' });
+    expect(await readAnalysisInput({ request: broken.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ status: 'failed', code: 'unexpected-error', retrieval: { reads: 1, unread: 1, nodes: 0 } });
   });
 
   it('refuses an input over the limit of the runner, with the counts, and builds nothing', async () => {
@@ -230,6 +244,58 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
       const spent = answers([]);
       expect(await readAnalysisInput({ request: spent.request, scope: INVESTIGATION, viewKeys: keysOf(2), roles: rolesOf(s), limits: LIMITS, charge: () => false })).toMatchObject({ status: 'stopped', reason: 'budget', retrieval: { reads: 0, unread: 2 } });
       expect(spent.asked).toHaveLength(0);
+    });
+
+    it('keeps the coverage and the counts of the chunks that were read when a later chunk fails, and counts the failed chunk and the rest as unread', async () => {
+      const rig = rigOf((refs, call) => {
+        if (call === 1) throw new Error('second chunk broke');
+        return reading(refs.entities.map((ref) => node(ref.entityType, ref.stableId)), [], { notRetrieved: COUNT(4), uncounted: 2, unresolved: 1 });
+      });
+      const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: keysOf(250), roles: rolesOf(s), limits: LIMITS });
+      expect(result).toEqual({
+        status: 'failed',
+        code: 'unexpected-error',
+        retrieval: { references: 250, reads: 2, nodes: 100, edges: 0, unresolved: 1, leftOutForExport: false, unread: 150, notRetrieved: { quality: 'lowerBound', value: 4, scope: 'not-retrieved' }, uncounted: 2 },
+      });
+    });
+
+    it('reports a link returned in another chunk than an end of it as an unknown count, never as a sum the chunks cannot support', async () => {
+      const a = nodeFor('left');
+      const b = nodeFor('right');
+      const joined = edge(s.rel, a, b, 'link-1');
+      const split = answers([reading([a], [joined], { notRetrieved: COUNT(0) }), reading([b], [], { notRetrieved: COUNT(1) })]);
+      const keys = [...keysOf(MAX_READ_REFS - 1), entityKey(s.party, 'left'), entityKey(s.party, 'right')];
+      expect(await readAnalysisInput({ request: split.request, scope: INVESTIGATION, viewKeys: keys, roles: rolesOf(s), limits: LIMITS })).toMatchObject({ status: 'ok', retrieval: { reads: 2, edges: 1, notRetrieved: { quality: 'unknown', scope: 'not-retrieved' } } });
+      const together = answers([reading([a, b], [joined], { notRetrieved: COUNT(0) }), reading([nodeFor('other')], [], { notRetrieved: COUNT(0) })]);
+      const same = [...keysOf(MAX_READ_REFS - 2), entityKey(s.party, 'left'), entityKey(s.party, 'right'), entityKey(s.party, 'other')];
+      expect(await readAnalysisInput({ request: together.request, scope: INVESTIGATION, viewKeys: same, roles: rolesOf(s), limits: LIMITS })).toMatchObject({ status: 'ok', retrieval: { reads: 2, notRetrieved: { quality: 'exact', value: 0 } } });
+    });
+
+    it('says why the reads ended when a read limit stopped a later chunk, and frees the slot of every call that was charged', async () => {
+      const rig = answers([reading([nodeFor('a')], [], { notRetrieved: COUNT(0) })]);
+      const release = vi.fn();
+      const charge = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+      const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: keysOf(MAX_READ_REFS + 5), roles: rolesOf(s), limits: LIMITS, charge, release });
+      expect(result).toMatchObject({ status: 'ok', retrieval: { reads: 1, unread: 5, stoppedBy: 'budget' } });
+      expect(release).toHaveBeenCalledTimes(1);
+      const broken = rigOf(() => {
+        throw new Error('read broke');
+      });
+      const freed = vi.fn();
+      await readAnalysisInput({ request: broken.request, scope: INVESTIGATION, viewKeys: keysOf(1), roles: rolesOf(s), limits: LIMITS, release: freed });
+      expect(freed).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes at most the reader\'s combined cap of aggregate and derived references in one call, and no more than a read takes of the other kinds', async () => {
+      const end = (id: string) => ({ sourceId: SOURCE, entityType: s.party, stableId: id });
+      const aggregate = (id: number): AggregateEdgeRef => ({ sourceId: SOURCE, aggregate: { type: s.rel, from: end(`f${id}`), to: end(`t${id}`) } });
+      const derived = (id: number): DerivedEdgeRef => ({ sourceId: SOURCE, derived: { ruleId: 'rule', from: end(`f${id}`), to: end(`t${id}`) } });
+      const recorded: ElementRefs = { entities: [], edges: [], aggregates: Array.from({ length: 100 }, (_unused, index) => aggregate(index)), derived: Array.from({ length: 100 }, (_unused, index) => derived(index)) };
+      const rig = rigOf(() => reading([]));
+      await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: [], recorded, roles: rolesOf(s), limits: LIMITS });
+      expect(rig.asked.map((chunk) => chunk.aggregates.length + chunk.derived.length)).toEqual([100, 100]);
+      expect(rig.asked.flatMap((chunk) => chunk.aggregates)).toHaveLength(100);
+      expect(rig.asked.flatMap((chunk) => chunk.derived)).toHaveLength(100);
     });
 
     it('counts a value cut to a limit as unavailable, never as the whole', async () => {

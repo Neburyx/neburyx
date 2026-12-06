@@ -1,5 +1,5 @@
 import { parseAuditDetail, type GraphNode } from '@neburyx/contracts';
-import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_DEFAULTS, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it } from 'vitest';
 import { SHAPES, analysisRig, heavyGraph, link, node, rolesOf } from '../testing/analysis-rig.js';
 import { workerLedger } from '../testing/worker-ledger.js';
@@ -47,11 +47,29 @@ describe.each(SHAPES)('the default of each setting, enforced as it stands, $name
     expect(codesOf(result)).toContain('limit-cycles');
   }, 60000);
 
-  it('stops a heavy betweenness analysis at the default step limit', async () => {
-    const { result } = await rig(heavyGraph(s.party, s.plainRel, 1500, 9000)).call('rank_and_group', { measure: 'betweenness' });
+  it('stops find_cycles at the default step limit with the code limit-steps and no other, on a clock that never reaches the deadline', async () => {
+    const size = 120;
+    const nodes = Array.from({ length: size }, (_, index) => node(s.party, `d${index}`));
+    const edges = nodes.flatMap((from, i) => nodes.slice(i + 1).map((to, j) => link(s.plainRel, from, to, `de${i}-${j}`)));
+    const runner = analysisRunnerForTest(DEFAULTS, () => 0);
+    const { result } = await analysisRig({ nodes, edges, roles: rolesOf(s), settings: DEFAULTS, runner }).call('find_cycles', {});
     expect(result.status).toBe('partial');
-    expect(codesOf(result).some((code) => code === 'limit-steps' || code === 'deadline' || code.startsWith('limit-'))).toBe(true);
+    expect(codesOf(result)).toEqual(['limit-steps']);
   }, 60000);
+
+  it('stops a run at the default deadline and not a millisecond before, on a clock the test moves and a step budget the run does not reach', async () => {
+    const ring = Array.from({ length: 6 }, (_, index) => node(s.party, `t${index}`));
+    const fixture = { nodes: ring, edges: ring.map((from, index) => link(s.plainRel, from, ring[(index + 1) % ring.length] as GraphNode, `te${index}`)) };
+    const clockAt = (reading: number) => {
+      let calls = 0;
+      return () => ((calls += 1) === 1 ? 0 : reading);
+    };
+    const within = await analysisRig({ ...fixture, roles: rolesOf(s), settings: DEFAULTS, runner: analysisRunnerForTest(DEFAULTS, clockAt(ANALYSIS_LIMIT_DEFAULTS.deadlineMs - 1)) }).call('find_cycles', {});
+    expect(within.result.status).toBe('ok');
+    const spent = analysisRig({ ...fixture, roles: rolesOf(s), settings: DEFAULTS, runner: analysisRunnerForTest(DEFAULTS, clockAt(ANALYSIS_LIMIT_DEFAULTS.deadlineMs)) });
+    expect((await spent.call('find_cycles', {})).result).toEqual({ status: 'refused', code: 'deadline' });
+    expect(parseAuditDetail(spent.events[0]?.detail).step).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
+  });
 
   it('never has more worker threads live than the default count, a heavy run among them', async () => {
     const ledger = workerLedger();

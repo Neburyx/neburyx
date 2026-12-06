@@ -252,6 +252,27 @@ describe.each(SHAPES)('a stop of one part of an analysis, by the injected runner
   });
 });
 
+describe.each(SHAPES)('a first pass of flow_summary that stops over a fan pass with no finding, by the injected runner, $name', (s) => {
+  const settings = settingsOf();
+  const single = (): Fixture => {
+    const [a, z] = ['A', 'Z'].map((id) => node(s.party, id)) as [GraphNode, GraphNode];
+    return { nodes: [a, z], edges: [link(s.rel, a, z, 'E1', [prop(s.amount, '100', 'number'), prop(s.when, '2026-03-01T10:00:00Z', 'dateTime'), prop(s.code, 'xu')])] };
+  };
+  const real = runnerFor(settings);
+  const stopping: AnalysisRunner = { run: async (request) => (request.algorithm.includes('rapid') ? { ...(await real.run(request)), findings: [], completion: { status: 'refused', code: 'limit-steps' } } : real.run(request)) };
+
+  it('is answered as the library answers it: partial with the prefixed code and no finding, never ok, and the event records the same code', async () => {
+    const rig = analysisRig({ ...single(), roles: rolesOf(s), settings, runner: stopping });
+    const { result } = await rig.call('flow_summary', WINDOW);
+    expect(result.status).toBe('partial');
+    expect(codesOf(result)).toEqual(['rapid-movement-limit-steps']);
+    expect(listOf((result.output as { fanIn?: unknown }).fanIn)).toHaveLength(0);
+    expect(listOf((result.output as { fanOut?: unknown }).fanOut)).toHaveLength(0);
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: ['rapid-movement-limit-steps'] });
+    expect(stepOf(rig.events)?.parameters).toEqual(expect.arrayContaining([{ name: 'findings', count: 0, quality: 'lowerBound' }]));
+  });
+});
+
 describe.each(SHAPES)('the lists rank_and_group cuts for display, $name', (s) => {
   const pairs = (count: number): Fixture => {
     const nodes = Array.from({ length: count * 2 }, (_, index) => node(s.party, `p${index}`));

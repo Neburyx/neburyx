@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { StepSlot, type HostTool } from './host-dispatch.js';
 import { createReadRecord } from './read-record.js';
-import { ELEMENT, hostRig, keysTool } from './testing/host-rig.js';
+import { ELEMENT, hostRig, itemsSpec, keysTool } from './testing/host-rig.js';
+
+class AppError extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
 
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
 const stepOf = (event: { readonly detail?: unknown } | undefined) => parseAuditDetail(event?.detail).step;
@@ -60,6 +69,45 @@ describe('a step that ends in an error', () => {
     refused.dispatch.addTool(throwing(() => new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' })));
     await expect(refused.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(refused.events).toEqual([]);
+  });
+
+  it('treats the gate\'s own refusal of a source the person may not read as the extension\'s: a denied event with a zero cost', async () => {
+    const { dispatch, events } = hostRig();
+    dispatch.addTool(throwing(() => new AppError('NOT_FOUND')));
+    await expect(dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(stepOf(events[0])).toMatchObject({ outcome: 'denied', cost: { reads: 0, pages: 0, rows: 0 } });
+    expect(stepOf(events[0])?.codes).toBeUndefined();
+  });
+
+  it('treats an error that only carries a code, and is not the gate\'s, as any other failure', async () => {
+    const { dispatch, events } = hostRig();
+    dispatch.addTool(throwing(() => Object.assign(new Error('x'), { code: 'NOT_FOUND' })));
+    await expect(dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(stepOf(events[0])).toMatchObject({ outcome: 'failed', codes: ['unexpected-error'] });
+  });
+
+  it('lets the audit failure win over a cancel that happens at the same moment, whatever shape the failure has, and writes no event', async () => {
+    for (const make of [() => new AppError('AUDIT_UNAVAILABLE'), () => new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' })]) {
+      const request = new AbortController();
+      const rig = hostRig({ signal: request.signal });
+      rig.dispatch.addTool(throwing(() => (request.abort(), make())));
+      await expect(rig.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+      expect(rig.events).toEqual([]);
+    }
+  });
+
+  it('keeps the page a read was admitted when the read ran and then threw', async () => {
+    const rig = hostRig({}, {}, 'ok', { spec: itemsSpec, wrap: (implementation) => ({ ...implementation, run: async (args, control) => (await implementation.run(args, control), Promise.reject(new Error('after the read'))) }) });
+    await expect(rig.dispatch.dispatch({ callId: 'c', name: 'get_elements', args: { entities: [ELEMENT], relationships: [] } }, control())).rejects.toThrow('after the read');
+    expect(rig.calls.readElements).toHaveLength(1);
+    expect(stepOf(rig.events[0])).toMatchObject({ kind: 'read', outcome: 'failed', cost: { reads: 1, pages: 1 } });
+  });
+
+  it('releases the page of a read that threw before any read was admitted', async () => {
+    const rig = hostRig({}, {}, 'ok', { spec: itemsSpec, wrap: (implementation) => ({ ...implementation, run: () => Promise.reject(new Error('before the read')) }) });
+    await expect(rig.dispatch.dispatch({ callId: 'c', name: 'get_elements', args: { entities: [ELEMENT], relationships: [] } }, control())).rejects.toThrow('before the read');
+    expect(rig.calls.readElements).toHaveLength(0);
+    expect(stepOf(rig.events[0])).toMatchObject({ outcome: 'failed', cost: { reads: 0, pages: 0 } });
   });
 
   it('records a failed read with the reads it was admitted, and settles its tool as not recorded', async () => {

@@ -10,6 +10,16 @@ import { resolveReferences, type ResolvedReference } from './host-references.js'
 import { refsOfCitations, type ReadRecord } from './read-record.js';
 
 const PAGES = 'pages';
+const CONCURRENT_READS = 'concurrent-reads';
+
+type GateCode = 'AUDIT_UNAVAILABLE' | 'NOT_FOUND';
+
+/** The code of a refusal the gate's own error or the extension's carries, when it is one the host treats as its own: the audit failure and the refusal of a source the person may not read. Any other error, whatever it carries, has none. */
+export function gateCodeOf(error: unknown): GateCode | undefined {
+  if (!(error instanceof Error) || !('code' in error)) return undefined;
+  const trusted = error instanceof ExtensionRefusal || error.constructor.name === 'AppError';
+  return trusted && (error.code === 'AUDIT_UNAVAILABLE' || error.code === 'NOT_FOUND') ? error.code : undefined;
+}
 
 const continuationOf = (result: unknown): string | undefined => {
   const output = (result as { readonly output?: { readonly continuation?: unknown } }).output;
@@ -198,7 +208,7 @@ export function recordStepCounts(counts: Readonly<Record<string, number>>, quali
 }
 
 /** The most names of the mapping one parameter of an event holds; a list over it is recorded by its count (the tool's own) and not cut. */
-const MAX_NAMES = 32;
+export const MAX_NAMES = 32;
 const MAX_FIELDS = 32;
 
 /** What a shortened name starts with: an ordinary encoding writes `_` only as the start of `_u` and a code (the character itself is outside the label's set), so `_h` never starts one, and no short name can equal a shortened one. */
@@ -516,6 +526,22 @@ export function createHostDispatch(options: HostDispatchOptions) {
   let reading = 0;
   let reached: string | undefined;
   let keptForAnswerBy: string | undefined;
+  /** Admits one gate read of an analysis step's input as `admitRead` does, and holds one of the turn's concurrent-read slots until the returned function is called; undefined, with the ceiling named on the step, when the budget or the slots are spent. */
+  const admitInputRead = (): (() => void) | undefined => {
+    const step = stepStore.getStore();
+    if (reading >= ceilings.concurrentReads) {
+      if (step !== undefined) step.refusedBy = CONCURRENT_READS;
+      return undefined;
+    }
+    if (!chargeReads(1, false, false).ok) return undefined;
+    reading += 1;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      reading -= 1;
+    };
+  };
 
   const refusedDetail = (stepId: string, name: string, tool: HostTool | undefined, dispatchId: string, outcome: AssistantStepOutcome, extra: { readonly fields?: string[]; readonly ceiling?: string; readonly codes?: string[] } = {}): AssistantStepAuditDetail =>
     ledger.refusedDetail(stepId, name, tool?.kind, dispatchId, outcome, extra);
@@ -552,10 +578,12 @@ export function createHostDispatch(options: HostDispatchOptions) {
   const failedStep = async (error: unknown, at: { readonly step: Step; readonly stepId: string; readonly tool: HostTool; readonly toolName: string; readonly dispatchId: string; readonly args: Readonly<Record<string, unknown>>; readonly started: number }): Promise<void> => {
     const { step, tool } = at;
     settle(tool, step, false);
-    releasePages(step);
-    if (error instanceof ExtensionRefusal && error.code === 'AUDIT_UNAVAILABLE') return;
+    if (step.reads > 0) commitPages(step);
+    else releasePages(step);
+    const gateCode = gateCodeOf(error);
+    if (gateCode === 'AUDIT_UNAVAILABLE') return;
     const stopped = signal.aborted;
-    const denied = error instanceof ExtensionRefusal && error.code === 'NOT_FOUND';
+    const denied = gateCode === 'NOT_FOUND';
     const why = stopOf();
     const outcome: AssistantStepOutcome = denied ? 'denied' : !stopped ? 'failed' : tool.kind === 'analysis' ? 'refused' : (why ?? 'failed');
     const codes = tool.kind !== 'analysis' || denied ? [] : stopped ? [why ?? 'cancelled'] : ['unexpected-error'];
@@ -692,8 +720,10 @@ export function createHostDispatch(options: HostDispatchOptions) {
       ...unresolved,
       ...(pagesReached ? [`Ceiling reached: pages (${ceilings.pages}); what was not read is ${result?.coverage?.notRetrieved.quality === 'unknown' ? 'unknown' : 'a lower bound'}, never counted as none.`] : []),
     ];
+    const budgetDimension = step.refusedBy === CONCURRENT_READS ? CONCURRENT_READS : step.refusedBy === PAGES ? 'pages' : 'reads';
     const budgetRefused = result?.status === 'refused' && result.code === 'budget';
-    if (budgetRefused) notes.push(overCeilingText(step.refusedBy === PAGES ? 'pages' : 'reads'));
+    const budgetPartial = result?.status === 'partial' && result.omitted.some((entry) => entry.code === 'budget');
+    if (budgetRefused) notes.push(overCeilingText(budgetDimension));
     const rowsReached = ceilings.rows !== undefined && rows >= ceilings.rows;
     const stepsReached = steps >= ceilings.steps;
     if (rowsReached) notes.push(`Ceiling reached: rows (${ceilings.rows}); what was not read is unknown, never counted as none.`);
@@ -703,7 +733,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       keptForAnswerBy ??= 'steps';
     }
     if (pagesReached) reached ??= 'pages';
-    if (result?.status === 'refused' && result.code === 'budget') reached ??= step.refusedBy === PAGES ? 'pages' : 'reads';
+    if (budgetRefused || budgetPartial) reached ??= budgetDimension;
     if (rowsReached) reached ??= 'rows';
     if (stepsReached) reached ??= 'steps';
     const denied = outcome === 'denied';
@@ -715,7 +745,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         tool: toolName,
         kind: tool.kind,
         ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
-        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args, result), ...step.counts }, step.labels, { ...stepStore.run(step, () => tool.names?.(args)), ...(budgetRefused ? { budgetDimension: [step.refusedBy === PAGES ? 'pages' : 'reads'] } : {}) }),
+        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args, result), ...step.counts }, step.labels, { ...stepStore.run(step, () => tool.names?.(args)), ...(budgetRefused || budgetPartial ? { budgetDimension: [budgetDimension] } : {}) }),
         outcome,
         ...(tool.kind === 'analysis' && codesOf(result).length > 0 ? { codes: codesOf(result) } : {}),
         ...(allQualities.length === 0 ? {} : { coverage: [...new Set(allQualities)] }),
@@ -757,6 +787,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     /** The request's signal together with the turn's deadline: the one signal every read and every run of the turn stops on. */
     signal,
     admitRead,
+    admitInputRead,
     /** Why the turn stopped, when it did: the request was cancelled, or the turn's time was spent. */
     stopReason: (): 'cancelled' | 'deadline' | undefined => stopOf() ?? (request.signal.aborted ? 'cancelled' : undefined),
     offers: (): readonly ToolOffer[] => tools.offers(),

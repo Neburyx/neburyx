@@ -5,6 +5,14 @@ import { SHAPES, analysisRig, link, node, prop, rolesOf, type Shape } from '../t
 import { ANALYSIS_TOOL_NAMES } from '../testing/tool-allowlist.js';
 import { checkToolRegistry, policyToolOf } from './tool-policy.js';
 
+class AppError extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
 const settingsOf = (over: Partial<typeof ANALYSIS_LIMIT_DEFAULTS> = {}): AnalysisSettings => ({ limits: { ...ANALYSIS_LIMIT_DEFAULTS, ...over }, maxWorkers: 1 });
 const WINDOW = { windowStart: '2026-03-01T00:00:00Z', windowEnd: '2026-03-02T00:00:00Z', minLinks: 2, maxDelaySeconds: 3600 };
 const TOOLS = ['find_cycles', 'rank_and_group', 'flow_summary', 'shared_identifiers'] as const;
@@ -69,13 +77,19 @@ describe.each(SHAPES)('the audit of an analysis step, $name', (s) => {
       expect(rig.events).toEqual([]);
     });
 
-    it('a tool result the kit refuses as invalid leaves the coverage store without its key, and the step is recorded as failed', async () => {
+    it.each(TOOLS)('%s: a tool result the kit refuses as invalid leaves the coverage store without its key, gives the model no sentence or scope taken from the rejected result, and records the step as failed with the validation code', async (name) => {
       const broken = (tool: HostTool): HostTool => ({ ...tool, implementation: { ...tool.implementation, run: async (args, control) => ({ ...(await tool.implementation.run(args, control)), output: { not: 'the output of the tool' } }) } });
       const rig = make({ wrapTools: broken });
-      const { result } = await rig.call('rank_and_group', {});
-      expect(result.status).toBe('failed');
+      const { result, text } = await rig.call(name, argsOf(name));
+      expect(result).toEqual({ status: 'failed', code: 'output-mismatch' });
       expect(rig.coverage.records()).toEqual([]);
-      expect(stepsOf(rig.events)[0]).toMatchObject({ outcome: 'failed' });
+      expect(text).toContain('holds 8 nodes and 7 links.');
+      for (const taken of ['findings', 'stopped early', 'cut for display', 'Values were compared', 'No identifier value', 'Link values that were']) expect(text).not.toContain(taken);
+      const step = stepsOf(rig.events)[0];
+      expect(step).toMatchObject({ outcome: 'failed', codes: ['output-mismatch'] });
+      const named = (step?.parameters ?? []).map((parameter) => parameter.name);
+      for (const scope of ['identifierKeys', 'classScopedKeys', 'typeScopedKeys', 'findings']) expect(named).not.toContain(scope);
+      expect(JSON.stringify(rig.events)).not.toContain(s.number);
     });
 
     it('the same step with a working writer keeps exactly one coverage record under the key the model read', async () => {
@@ -298,6 +312,25 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(rig.coverage.records()).toEqual([]);
   });
 
+  it('writes one denied event for the gate\'s own refusal of a source the person may not read, as it does for the extension\'s', async () => {
+    const rig = make({ reader: () => Promise.reject(new AppError('NOT_FOUND')) });
+    await expect(rig.call('find_cycles', {})).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(rig.events).toHaveLength(1);
+    expect(stepsOf(rig.events)[0]).toMatchObject({ tool: 'find_cycles', outcome: 'denied', cost: expect.objectContaining(zero) });
+    expect(stepsOf(rig.events)[0]?.codes).toBeUndefined();
+  });
+
+  it('keeps the audit failure of the gate as the answer, and writes no event, when the request is cancelled at the same moment', async () => {
+    const abort = new AbortController();
+    const rig = make({ signal: abort.signal, reader: () => (abort.abort(), Promise.reject(new AppError('AUDIT_UNAVAILABLE'))) });
+    await expect(rig.call('find_cycles', {})).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(rig.events).toEqual([]);
+    const second = new AbortController();
+    const shared = make({ signal: second.signal, reader: () => (second.abort(), Promise.reject(new AppError('AUDIT_UNAVAILABLE'))), sink: { record: () => Promise.reject(new Error('down')) } });
+    await expect(shared.call('shared_identifiers', {})).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(shared.events).toEqual([]);
+  });
+
   it('writes one refused event with the code cancelled when the request is cancelled during the read, and answers the model with the refusal', async () => {
     const abort = new AbortController();
     const rig = make({ signal: abort.signal, reader: () => (abort.abort(), Promise.reject(new Error('stopped'))) });
@@ -342,10 +375,86 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(rig.reads).toHaveLength(0);
   });
 
+  it('carries the coverage and the counts of the chunks read before a failed one into the sentence and the event', async () => {
+    const entities = Array.from({ length: 250 }, (_, index) => node(s.party, `zqc${index}`));
+    let calls = 0;
+    const rig = analysisRig({
+      nodes: entities,
+      edges: [],
+      roles: rolesOf(s),
+      reader: (refs) => {
+        if ((calls += 1) === 2) throw new Error('second chunk broke zqsecret');
+        return reading(refs.entities.map((ref) => node(ref.entityType, ref.stableId)), { notRetrieved: { quality: 'exact', value: 4, scope: 'page' }, uncounted: 2, unresolved: 1 });
+      },
+    });
+    const { result, text } = await rig.call('find_cycles', {});
+    expect(result).toEqual({ status: 'failed', code: 'unexpected-error' });
+    expect(text).toContain('could not be read, so no analysis was started');
+    expect(text).toContain('was 4 (lowerBound), never none, and 2 elements could not be counted');
+    expect(text).toContain('150 references were not asked for');
+    expect(text).not.toContain('zqsecret');
+    const step = stepsOf(rig.events)[0];
+    expect(step).toMatchObject({ outcome: 'failed', codes: ['unexpected-error'], coverage: expect.arrayContaining(['lowerBound']) });
+    expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'readNodes', count: 100, quality: 'exact' }, { name: 'inputReads', count: 2, quality: 'exact' }, { name: 'unreadReferences', count: 150, quality: 'exact' }, { name: 'uncountedElements', count: 2, quality: 'exact' }, { name: 'notRetrievedElements', count: 4, quality: 'lowerBound' }]));
+  });
+
+  it('names an unknown count of what was not retrieved in the sentence and the event when a link came back apart from an end of it', async () => {
+    const left = node(s.party, 'zqleft');
+    const right = node(s.party, 'zqright');
+    const joined = link(s.plainRel, left, right, 'zqlink');
+    let calls = 0;
+    const filler = Array.from({ length: 99 }, (_, index) => node(s.party, `zqf${index}`));
+    const rig = analysisRig({
+      nodes: [...filler, left, right],
+      edges: [joined],
+      roles: rolesOf(s),
+      viewKeys: [...filler, left, right].map((entity) => JSON.stringify(['node', 'src', entity.ref.entityType, entity.ref.stableId])),
+      reader: (refs) => (++calls === 1 ? reading([...filler, left].filter((entity) => refs.entities.some((ref) => ref.stableId === entity.ref.stableId)), { notRetrieved: { quality: 'exact', value: 0, scope: 'page' } }) : reading([right], { edges: [joined], notRetrieved: { quality: 'exact', value: 1, scope: 'page' } })),
+    });
+    rig.record.add({ entities: [], edges: [{ sourceId: 'src', type: s.plainRel, from: s.party, to: s.party, stableId: 'zqlink' }], aggregates: [], derived: [] });
+    const { result } = await rig.call('find_cycles', {});
+    expect(result.status).toBe('ok');
+    const input = rig.inputs[0];
+    expect(input?.retrieval).toMatchObject({ reads: 2, notRetrieved: { quality: 'unknown' } });
+    expect(stepsOf(rig.events)[0]?.coverage).toEqual(expect.arrayContaining(['unknown']));
+  });
+
   it('records the references the reads left out beside the input counts', async () => {
     const rig = make({ reader: (refs) => reading(refs.entities.slice(0, 2).map((ref) => node(ref.entityType, ref.stableId)), { unresolved: 2 }) });
     const { text } = await rig.call('find_cycles', {});
     expect(text).toContain('references did not resolve');
     expect(stepsOf(rig.events)[0]?.parameters).toEqual(expect.arrayContaining([{ name: 'unresolvedReferences', count: 2, quality: 'exact' }, { name: 'readNodes', count: 2, quality: 'exact' }, expect.objectContaining({ name: 'inputReads', quality: 'exact' })]));
+  });
+});
+
+describe.each(SHAPES)('the scopes of the identifier keys in the event of shared_identifiers, $name', (s) => {
+  const roles = (types: number) => ({ ...rolesOf(s), identifiers: Array.from({ length: types }, (_, index) => ({ entityType: `${s.ident}${index}`, valueProperty: s.number })) });
+  const fixture = (types: number): Fixture => {
+    const holder = node(s.party, 'zqh1');
+    const identifiers = Array.from({ length: types }, (_, index) => node(`${s.ident}${index}`, `zqi${index}`, [prop(s.number, `zqv${index}`, 'text')]));
+    return { nodes: [holder, ...identifiers], edges: identifiers.map((identifier, index) => link(s.plainRel, holder, identifier, `zqk${index}`)) };
+  };
+  const named = (step: ReturnType<typeof stepsOf>[number], name: string) => step?.parameters?.find((parameter) => parameter.name === name);
+
+  it('lists every key of a scope while there are at most 32, and counts none as not listed', async () => {
+    const rig = analysisRig({ ...fixture(32), roles: roles(32), settings: settingsOf() });
+    const { text } = await rig.call('shared_identifiers', { basis: 'both' });
+    const step = stepsOf(rig.events)[0];
+    expect(named(step, 'typeScopedKeys')?.names).toHaveLength(32);
+    expect(named(step, 'identifierKeys')?.names).toHaveLength(32);
+    expect(named(step, 'typeScopedKeysNotListed')).toBeUndefined();
+    expect(text).toContain('one entity type');
+  });
+
+  it('keeps the scope of every key with 33 type-scoped keys: 32 are listed and the one more is counted, labelled exact, under the list it belongs to', async () => {
+    const rig = analysisRig({ ...fixture(33), roles: roles(33), settings: settingsOf() });
+    const { text } = await rig.call('shared_identifiers', { basis: 'both' });
+    const step = stepsOf(rig.events)[0];
+    expect(named(step, 'typeScopedKeys')?.names).toHaveLength(32);
+    expect(named(step, 'typeScopedKeysNotListed')).toEqual({ name: 'typeScopedKeysNotListed', count: 1, quality: 'exact' });
+    expect(named(step, 'identifierKeysNotListed')).toEqual({ name: 'identifierKeysNotListed', count: 1, quality: 'exact' });
+    expect(named(step, 'classScopedKeys')).toBeUndefined();
+    expect(named(step, 'classScopedKeysNotListed')).toBeUndefined();
+    expect((text.match(/one entity type/g) ?? []).length).toBe(33);
   });
 });

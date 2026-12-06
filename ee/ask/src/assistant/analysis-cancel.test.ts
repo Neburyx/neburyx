@@ -381,6 +381,27 @@ describe.each(SHAPES)('the end of an analysis step, $name', (s) => {
       ['flow_summary', WINDOW, 'refused'],
     ];
 
+    const afterLast = (abort: AbortController, total: number): AnalysisRunner => {
+      let runs = 0;
+      return { run: async (request) => { const done = await real().run(request); runs += 1; if (runs === total) abort.abort(); return done; } };
+    };
+    const finished: readonly [string, number, 'ok' | 'refused', Record<string, unknown>][] = [
+      ['find_cycles', 1, 'ok', {}],
+      ['shared_identifiers', 1, 'ok', {}],
+      ['flow_summary', 2, 'ok', WINDOW],
+      ['rank_and_group', 2, 'refused', {}],
+    ];
+
+    it.each(finished)('%s: a cancel after all of its %s computations finished, before delivery, gives %s as the library gives it', async (name, total, status, args) => {
+      const abort = new AbortController();
+      const rig = analysisRig({ ...small(s), roles: rolesOf(s), settings: settingsOf(), signal: abort.signal, runner: afterLast(abort, total) });
+      const { result } = await rig.call(name, args);
+      expect(abort.signal.aborted).toBe(true);
+      expect(result.status).toBe(status);
+      if (status === 'refused') expect(result).toEqual({ status: 'refused', code: 'cancelled' });
+      expect(stepOf(rig.events)).toMatchObject({ outcome: status });
+    });
+
     it.each(cases)('%s: answers %s as the library gives it, with a refusal that holds no finding', async (name, args, status) => {
       const abort = new AbortController();
       const rig = analysisRig({ ...small(s), roles: rolesOf(s), settings: settingsOf(), signal: abort.signal, runner: lateAbort(abort) });

@@ -8,15 +8,19 @@ import type { createCoverageStore } from './starter-coverage.js';
 import { starterAnalysisTools, type AnalysisInputResult, type AnalysisPolicy, type AnalysisSettings, type StarterAnalysisOptions, type StarterAnalysisTools } from './starter-analysis.js';
 import type { ElementRefs } from '@neburyx/contracts';
 
-/** What one input read of the turn is given: the one signal the turn stops on, the charge of a gate read to the turn's and the run's ceilings, and the references earlier registered reads returned. */
+/** What one input read of the turn is given: the one signal the turn stops on, the charge of a gate read to the turn's and the run's ceilings (which also holds one of the concurrent-read slots until `release`), the references earlier registered reads returned, and the roles the mapping declares for the bound source, read when the step starts. */
 export interface InputAccess {
   readonly signal: AbortSignal;
   readonly charge: () => boolean;
+  readonly release: () => void;
   readonly recorded: ElementRefs;
+  readonly roles: AnalysisRoles;
 }
 
+const NO_ROLES: AnalysisRoles = { actors: [], identifiers: [], relationships: [], intermediaries: [] };
+
 export interface AnalysisInstallOptions {
-  readonly dispatch: Pick<HostDispatch, 'addTool' | 'signal' | 'admitRead' | 'stopReason'>;
+  readonly dispatch: Pick<HostDispatch, 'addTool' | 'signal' | 'admitInputRead' | 'stopReason'>;
   readonly sourceId: string;
   /** The roles the mapping declares for a source, read when the request is bound; absent, only the tools that need no role are installed. */
   readonly analysisRoles: ((sourceId: string) => AnalysisRoles) | undefined;
@@ -42,7 +46,7 @@ const NAMES = ['find_cycles', 'rank_and_group', 'flow_summary', 'shared_identifi
 
 /**
  * Binds the analysis tools to one request's dispatch: the mapping's roles for the bound source decide which of the four are installed, and no other is registered, so a call by name to one that is not installed is the dispatch's own `not-offered` refusal and reads nothing.
- * The tools share the turn's read record and coverage store and stop on the dispatch's one signal; each gate read of an input is admitted by the dispatch. The roles are read here, at each request, so a reloaded mapping changes the next request's offer.
+ * The tools share the turn's read record and coverage store and stop on the dispatch's one signal; each gate read of an input is admitted by the dispatch, which holds a concurrent-read slot for it. The roles are read here for the offer, and again at each input read for the projection, so a reloaded mapping changes the next request's offer and the roles of the next input read.
  */
 export function installAnalysisTools(options: AnalysisInstallOptions): AnalysisInstall {
   const { dispatch } = options;
@@ -50,7 +54,14 @@ export function installAnalysisTools(options: AnalysisInstallOptions): AnalysisI
   const tools = starterAnalysisTools({
     settings: options.settings,
     policy: options.policy,
-    readInput: () => options.readInput({ signal: dispatch.signal, charge: dispatch.admitRead, recorded: options.record.refs() }),
+    readInput: () => {
+      const held: { release?: () => void } = {};
+      const charge = (): boolean => {
+        held.release = dispatch.admitInputRead();
+        return held.release !== undefined;
+      };
+      return options.readInput({ signal: dispatch.signal, charge, release: () => held.release?.(), recorded: options.record.refs(), roles: options.analysisRoles?.(options.sourceId) ?? NO_ROLES });
+    },
     stageCoverage: options.coverage.stage,
     roles: options.roles,
     signal: dispatch.signal,

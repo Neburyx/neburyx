@@ -1,6 +1,6 @@
 import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, combineCoverage, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import type { CountLabel } from '@neburyx-kit/contracts';
-import type { AnalysisRetrieval } from '@neburyx/ee-assistant-agent';
+import { gateCodeOf, type AnalysisRetrieval } from '@neburyx/ee-assistant-agent';
 import { buildProjection, type ProjectionInput, type ProjectionOutcome } from './projection/build.js';
 import type { ProjectionRoles } from './projection/roles.js';
 
@@ -23,6 +23,8 @@ export interface AnalysisInputOptions {
   readonly limits: { readonly maxElements: number; readonly maxEdges: number };
   /** Called before each gate call to charge it to the turn's and the run's read ceilings; false stops the reads, and what was not asked for is counted as unread. */
   readonly charge: () => boolean;
+  /** Called after each call that was charged, when its read ended, so the slot the charge held is free again. */
+  readonly release?: () => void;
   /** The request's signal together with the turn's deadline. */
   readonly signal?: AbortSignal;
 }
@@ -70,11 +72,39 @@ function notRetrievedOf(counts: readonly Count[], incomplete: boolean): CountLab
   return { quality: joined.quality === 'exact' && incomplete ? 'lowerBound' : joined.quality, value: joined.value, scope: 'not-retrieved' };
 }
 
+const MAX_COMBINED_AGGREGATE_REFS = MAX_READ_REFS;
+
 const slice = <T>(items: readonly T[], call: number): T[] => items.slice(call * MAX_READ_REFS, (call + 1) * MAX_READ_REFS);
 
+const sizeOf = (refs: ElementRefs): number => KINDS.reduce((total, kind) => total + refs[kind].length, 0);
+
+/** The calls that read the references: at most `MAX_READ_REFS` entities and stored links in one, and at most that many aggregate and derived references together, as the investigation's reader takes them. */
+function chunksOf(refs: ElementRefs): ElementRefs[] {
+  const shapes = [...refs.aggregates.map((ref) => ({ aggregate: ref })), ...refs.derived.map((ref) => ({ derived: ref }))];
+  const calls = Math.max(Math.ceil(refs.entities.length / MAX_READ_REFS), Math.ceil(refs.edges.length / MAX_READ_REFS), Math.ceil(shapes.length / MAX_COMBINED_AGGREGATE_REFS));
+  return Array.from({ length: calls }, (_, call) => {
+    const shaped = shapes.slice(call * MAX_COMBINED_AGGREGATE_REFS, (call + 1) * MAX_COMBINED_AGGREGATE_REFS);
+    return { entities: slice(refs.entities, call), edges: slice(refs.edges, call), aggregates: shaped.flatMap((entry) => ('aggregate' in entry ? [entry.aggregate] : [])), derived: shaped.flatMap((entry) => ('derived' in entry ? [entry.derived] : [])) };
+  });
+}
+
+const keyOfNode = (node: GraphNode): string => canonical(node.ref);
+
+/** Whether a link came back in a call other than one in which an end of it did: the count of what was not retrieved is made for each call alone, so such a link is missing there, and the joined count cannot be trusted. */
+function splitAcrossCalls(nodeCalls: ReadonlyMap<string, ReadonlySet<number>>, edgeCalls: ReadonlyMap<string, { readonly edge: GraphEdge; readonly calls: ReadonlySet<number> }>): boolean {
+  for (const { edge, calls } of edgeCalls.values()) {
+    for (const end of [edge.from, edge.to]) {
+      const held = nodeCalls.get(canonical(end));
+      if (held !== undefined && [...held].some((call) => !calls.has(call))) return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Reads, through the gate and the investigation's reader only, the elements the analysis may use: the elements of the current view (at most the turn's view cap) and those earlier registered reads of the turn returned, by reference, in calls of at most `MAX_READ_REFS` of each kind, with the request's mask. What the person
- * may not export is left out by the reader and said so. Each call is charged by `charge`, so the turn's and the run's read ceilings stop a larger input. Nothing is read that was not named, nothing is kept, and the projection is built from what the gate gave and nothing else; a read that left references out marks the page as stopped.
+ * Reads, through the gate and the investigation's reader only, the elements the analysis may use: the elements of the current view (at most the turn's view cap) and those earlier registered reads of the turn returned, by reference, in calls the reader takes (`chunksOf`), with the request's mask. What the person
+ * may not export is left out by the reader and said so. Each call is charged by `charge` and its slot freed by `release`, so the turn's and the run's read ceilings stop a larger input. Nothing is read that was not named, nothing is kept, and the projection is built from what the gate gave and nothing else; a read that left references out marks the page as stopped.
+ * What was not retrieved is counted by the reader for each call alone: when a link came back in another call than an end of it the count is unknown, never summed.
  */
 export async function readAnalysisInput(options: AnalysisInputOptions): Promise<AnalysisInput> {
   if (options.viewKeys.length > ASSISTANT_VIEW_KEYS_MAX) return { status: 'failed', code: 'view-keys' };
@@ -83,11 +113,13 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
   const { investigationId } = options.scope;
   const reader = options.request.readElements;
   if (investigationId === undefined || reader === undefined) return { status: 'failed', code: 'not-readable' };
-  const references = KINDS.reduce((total, kind) => total + refs[kind].length, 0);
-  const calls = Math.max(0, ...KINDS.map((kind) => Math.ceil(refs[kind].length / MAX_READ_REFS)));
+  const references = sizeOf(refs);
+  const chunks = chunksOf(refs);
   const isAborted = (): boolean => options.signal?.aborted === true;
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
+  const nodeCalls = new Map<string, Set<number>>();
+  const edgeCalls = new Map<string, { readonly edge: GraphEdge; readonly calls: Set<number> }>();
   const notRetrieved: Count[] = [];
   let uncounted = 0;
   let unresolved = 0;
@@ -95,12 +127,16 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
   let reads = 0;
   let unread = 0;
   let stoppedBy: 'budget' | 'cancelled' | undefined;
-  for (let call = 0; call < calls; call += 1) {
-    const chunk: ElementRefs = { entities: slice(refs.entities, call), edges: slice(refs.edges, call), aggregates: slice(refs.aggregates, call), derived: slice(refs.derived, call) };
+  const retrievalOf = (): AnalysisRetrieval => {
+    const incomplete = unread > 0 || unresolved > 0 || omitted;
+    const joined = splitAcrossCalls(nodeCalls, edgeCalls) ? ({ quality: 'unknown', scope: 'not-retrieved' } as CountLabel) : notRetrievedOf(notRetrieved, incomplete);
+    return { references, reads, nodes: nodes.size, edges: edges.size, unresolved, leftOutForExport: omitted, unread, notRetrieved: joined, uncounted, ...(stoppedBy === undefined ? {} : { stoppedBy }) };
+  };
+  for (const [call, chunk] of chunks.entries()) {
     if (isAborted()) stoppedBy = 'cancelled';
     else if (!options.charge()) stoppedBy = 'budget';
     if (stoppedBy !== undefined) {
-      unread += KINDS.reduce((total, kind) => total + Math.max(0, refs[kind].length - call * MAX_READ_REFS), 0);
+      unread += chunks.slice(call).reduce((total, rest) => total + sizeOf(rest), 0);
       break;
     }
     reads += 1;
@@ -109,19 +145,30 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
     try {
       reading = await reader(scope, chunk);
     } catch (error) {
-      if (isAborted()) throw error;
-      if (error instanceof Error && 'code' in error && (error.code === 'AUDIT_UNAVAILABLE' || error.code === 'NOT_FOUND')) throw error;
-      return { status: 'failed', code: 'unexpected-error' };
+      if (isAborted() || gateCodeOf(error) !== undefined) throw error;
+      unread += chunks.slice(call).reduce((total, rest) => total + sizeOf(rest), 0);
+      return { status: 'failed', code: 'unexpected-error', retrieval: retrievalOf() };
+    } finally {
+      options.release?.();
     }
-    for (const node of reading.nodes) nodes.set(canonical(node.ref), node);
-    for (const edge of reading.edges) edges.set(canonical(edge.ref), edge);
+    for (const node of reading.nodes) {
+      nodes.set(keyOfNode(node), node);
+      nodeCalls.set(keyOfNode(node), (nodeCalls.get(keyOfNode(node)) ?? new Set<number>()).add(call));
+    }
+    for (const edge of reading.edges) {
+      const key = canonical(edge.ref);
+      edges.set(key, edge);
+      const held = edgeCalls.get(key) ?? { edge, calls: new Set<number>() };
+      held.calls.add(call);
+      edgeCalls.set(key, held);
+    }
     notRetrieved.push(reading.notRetrieved);
     uncounted += reading.uncounted;
     unresolved += reading.unresolved;
     omitted ||= reading.omitted;
   }
+  const retrieval = retrievalOf();
   const incomplete = unread > 0 || unresolved > 0 || omitted;
-  const retrieval: AnalysisRetrieval = { references, reads, nodes: nodes.size, edges: edges.size, unresolved, leftOutForExport: omitted, unread, notRetrieved: notRetrievedOf(notRetrieved, incomplete), uncounted };
   if (reads === 0 && stoppedBy !== undefined) return { status: 'stopped', reason: stoppedBy, retrieval };
   if (nodes.size === 0 && edges.size === 0) return { status: 'empty', retrieval };
   const input: ProjectionInput = {
