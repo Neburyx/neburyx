@@ -267,6 +267,54 @@ describe('the first reading of an element, in the order the reads were made', ()
     });
   });
 
+  describe('a relationship key a note made, whose title is the type and then the title', () => {
+    const nodes = [cutNode('A-1', 'Ana Si'), nodeOf('A-2'), nodeOf('A-3')];
+    const prop = { key: 'channel', value: 'wire', dataClass: 'text' as const, masked: false };
+    const edgeRead = (title?: string) => {
+      const withProps = { ...edges[0], properties: [prop] } as object;
+      const listed = [...(listedElements(listing(nodes, [withProps])) ?? new Map()).values()].find((item) => item.edge !== undefined);
+      if (listed === undefined) throw new Error('no edge listed');
+      return { listed, result: listing(nodes, [withProps]), title: title ?? listed.title };
+    };
+    const noteOf = (title: string) => {
+      const { listed } = edgeRead();
+      const type = listed.type;
+      const cited = title.startsWith(`${type}: `) ? title.slice(type.length + 2) : title;
+      return { tool: 'ai-notes' as const, written: { sentences: [{ text: 'A note.', citations: [{ kind: 'relationship' as const, ref: listed.element as never, title: cited, type }] }], notRead: 0 } };
+    };
+    const relKey = (assembled: ReturnType<typeof assembleResults>['assembled']) => [...assembled.keys].find(([, element]) => element.kind === 'relationship')?.[0] ?? '';
+
+    it('takes the evidence and the properties of an edge read with the same title, as an entity key does', () => {
+      const first = edgeRead();
+      const { assembled } = assembleResults([noteOf(first.title), { tool: 'shared', result: first.result }]);
+      const key = relKey(assembled);
+      expect(key).not.toBe('');
+      expect(assembled.lines.get(key)).toContain('wire');
+      expect(assembled.propertyKeys?.get(key)).toEqual(['channel']);
+      expect(assembled.relationshipEnds?.get(key)).toBeDefined();
+      expect(assembled.sentValues?.get(key)?.map((value) => value.text)).toContain('wire');
+    });
+
+    it('takes what a starter read of the edge returned through extend, and leaves the title as the note had it', () => {
+      const first = edgeRead();
+      const starter = { tool: 'get_elements' as const, starter: { kind: 'elements' as const, listed: listedElements(first.result) ?? new Map(), notRead: [], partial: false, unlisted: 0 } };
+      const { assembled } = assembleResults([noteOf(first.title), starter]);
+      const key = relKey(assembled);
+      expect(assembled.lines.get(key)).toContain('read by key');
+      expect(assembled.lines.get(key)).toContain('wire');
+      expect(assembled.propertyKeys?.get(key)).toEqual(['channel']);
+      expect(assembled.keys.get(key)?.title).toBe(first.title);
+    });
+
+    it('adds nothing from an edge read with another title', () => {
+      const first = edgeRead();
+      const { assembled } = assembleResults([noteOf(`${first.listed.type}: Another title`), { tool: 'shared', result: first.result }]);
+      const key = relKey(assembled);
+      expect(assembled.lines.get(key)).not.toContain('wire');
+      expect(assembled.propertyKeys?.get(key)).toBeUndefined();
+    });
+  });
+
   it('keeps the first reading with none of its fields mixed with the later one, if the two ever disagree on a title (cut first, whole and different later)', () => {
     const ref = nodeOf('A-1').ref;
     const written = { sentences: [{ text: 'A note.', citations: [{ kind: 'entity' as const, ref, title: 'Ana Si', shownTitle: 'Ana Si…', titleCut: { limit: 6 }, type: anchorType }] }], notRead: 0 };
