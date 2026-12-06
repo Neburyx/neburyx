@@ -58,6 +58,7 @@ export function createLookupRegistry(entries: readonly Entry[]): LookupRegistry 
       internalNetwork: destination.allowPrivateAddress,
       entityTypes: unique(destination.fields.map((field) => field.entityType)),
       parameterNames: unique(destination.fields.map((field) => field.parameter)),
+      fieldsByType: unique(destination.fields.map((field) => field.entityType)).map((entityType) => ({ entityType, parameterNames: unique(destination.fields.filter((field) => field.entityType === entityType).map((field) => field.parameter)) })),
     })),
   );
   return Object.freeze({ configured: destinations.length > 0, destinations: () => destinations, get: (id: string) => byId.get(id), summaries: () => summaries });

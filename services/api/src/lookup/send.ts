@@ -173,6 +173,8 @@ export function createLookupSender(deps: Deps): LookupSender {
           parameterNames: parameters,
           ...(outcome === 'timed-out' ? { timeoutSeconds: Math.max(1, Math.round(destination.timeoutMs / 1000)) } : {}),
           ...(outcome === 'too-large' ? { maxResultKiB: Math.max(1, Math.ceil(destination.maxResultBytes / 1024)) } : {}),
+          ...(outcome === 'timed-out' ? { timeoutMs: destination.timeoutMs } : {}),
+          ...(outcome === 'too-large' ? { maxResultBytes: destination.maxResultBytes } : {}),
           ...(shown === undefined ? {} : { items: shown }),
         };
       } finally {

@@ -15,9 +15,17 @@ describe('a valid lookup file', () => {
     expect(registry.configured).toBe(true);
     expect(destination).toMatchObject({ id: 'outside-one', host: LOOKUP_HOST, kind: 'check', timeoutMs: 10_000, maxResultBytes: 16_384, allowPrivateAddress: false, credentialEnv: 'LOOKUP_ONE_KEY' });
     expect(destination?.digest).toMatch(/^[0-9a-f]{64}$/);
-    expect(registry.summaries()).toEqual([{ id: 'outside-one', label: 'Outside one', host: LOOKUP_HOST, kind: 'check', internalNetwork: false, entityTypes: ['node_a'], parameterNames: ['subject_name', 'subject_code'] }]);
+    expect(registry.summaries()).toEqual([{ id: 'outside-one', label: 'Outside one', host: LOOKUP_HOST, kind: 'check', internalNetwork: false, entityTypes: ['node_a'], parameterNames: ['subject_name', 'subject_code'], fieldsByType: [{ entityType: 'node_a', parameterNames: ['subject_name', 'subject_code'] }] }]);
     const shown = JSON.stringify(registry.summaries());
     for (const hidden of ['/v1/check', 'LOOKUP_ONE_KEY', '"name"', '"code"']) expect(shown).not.toContain(hidden);
+  });
+
+  it('lists the parameter names of each entity type apart, in the destination\'s order', () => {
+    const registry = load(destinationOf({ fields: [{ entityType: 'node_a', property: 'name', parameter: 'subject_name' }, { entityType: 'node_b', property: 'key', parameter: 'other_key' }, { entityType: 'node_a', property: 'code', parameter: 'subject_code' }] }));
+    expect(registry.summaries()[0]?.fieldsByType).toEqual([
+      { entityType: 'node_a', parameterNames: ['subject_name', 'subject_code'] },
+      { entityType: 'node_b', parameterNames: ['other_key'] },
+    ]);
   });
 
   it('marks a destination that allows a private address as an internal network, and only that one', () => {

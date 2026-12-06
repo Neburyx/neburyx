@@ -322,7 +322,7 @@ describe('POST /v1/lookup/send', () => {
     ['not-found', json(200, { status: 'not-found' }), { outcome: 'not-found' }],
     ['unavailable', json(500, RESULT_TEXT), { outcome: 'unavailable', code: 'bad-status' }],
     ['unparsable', json(200, { status: 'maybe' }), { outcome: 'unavailable', code: 'invalid-answer' }],
-    ['too-large', json(200, JSON.stringify({ status: 'found', items: [{ data: { text: 'x'.repeat(40_000) } }] })), { outcome: 'too-large', maxResultKiB: 16 }],
+    ['too-large', json(200, JSON.stringify({ status: 'found', items: [{ data: { text: 'x'.repeat(40_000) } }] })), { outcome: 'too-large', maxResultKiB: 16, maxResultBytes: 16_384 }],
   ])('answers a %s lookup with its stable outcome, no returned text, and a second record of the same kind', async (_name, handler, expected) => {
     reset(handler);
     const rig = await started();
@@ -343,7 +343,7 @@ describe('POST /v1/lookup/send', () => {
     const rig = await started({ registry: registryOf({ timeoutMs: 1000 }) });
     const prepared = await prepare(rig);
     const answer = lookupSendResponseSchema.parse((await sendOf(rig, prepared.approvalToken)).json());
-    expect(answer).toMatchObject({ outcome: 'timed-out', timeoutSeconds: 1 });
+    expect(answer).toMatchObject({ outcome: 'timed-out', timeoutSeconds: 1, timeoutMs: 1000 });
   });
 
   it('refuses a second lookup while one runs, and sends the next when it ends', async () => {

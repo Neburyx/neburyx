@@ -11,6 +11,8 @@ export const lookupDestinationSchema = z.strictObject({
   internalNetwork: z.boolean(),
   entityTypes: z.array(z.string().min(1)),
   parameterNames: z.array(z.string().min(1)),
+  /** The parameter names of each entity type the destination takes, in the destination's order; a type with no entry has no fields. */
+  fieldsByType: z.array(z.strictObject({ entityType: z.string().min(1), parameterNames: z.array(z.string().min(1)).min(1) })),
 });
 
 export const lookupDestinationsResponseSchema = z.strictObject({
@@ -92,11 +94,17 @@ export const lookupSendResponseSchema = z
     timeoutSeconds: z.number().int().positive().optional(),
     /** The destination's configured size cap in KiB; only with `too-large`. */
     maxResultKiB: z.number().int().positive().optional(),
+    /** The destination's configured timeout in milliseconds, exactly; only with `timed-out`. */
+    timeoutMs: z.number().int().positive().optional(),
+    /** The destination's configured size cap in bytes, exactly; only with `too-large`. */
+    maxResultBytes: z.number().int().positive().optional(),
     items: z.array(lookupItemShownSchema).optional(),
   })
   .refine((answer) => (answer.outcome === 'unavailable') === (answer.code !== undefined), { message: 'only an unavailable lookup carries a code' })
   .refine((answer) => (answer.outcome === 'timed-out') === (answer.timeoutSeconds !== undefined), { message: 'only a timed-out lookup carries the timeout' })
   .refine((answer) => (answer.outcome === 'too-large') === (answer.maxResultKiB !== undefined), { message: 'only a too-large lookup carries the cap' })
+  .refine((answer) => (answer.outcome === 'timed-out') === (answer.timeoutMs !== undefined), { message: 'only a timed-out lookup carries the exact timeout' })
+  .refine((answer) => (answer.outcome === 'too-large') === (answer.maxResultBytes !== undefined), { message: 'only a too-large lookup carries the exact cap' })
   .refine((answer) => (answer.outcome === 'found') === (answer.items !== undefined), { message: 'only a found lookup carries items' });
 
 export type LookupDenyResponse = z.infer<typeof lookupDenyResponseSchema>;
