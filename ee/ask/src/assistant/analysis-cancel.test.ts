@@ -72,7 +72,7 @@ describe.each(SHAPES)('an analysis cancelled after it has started, $name', (s) =
     const ledger = workerLedger();
     const before = ledger.live();
     let during = 0;
-    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), signal: abort.signal, afterInput: () => void setTimeout(() => ((during = ledger.live()), abort.abort()), 80) });
+    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), signal: abort.signal, afterInput: () => void ledger.whenLive(before + 1).then(() => ((during = ledger.live()), abort.abort())) });
     const { result } = await rig.call('rank_and_group', { measure: 'degree' });
     const after = ledger.live();
     ledger.stop();
@@ -324,13 +324,14 @@ describe.each(SHAPES)('the end of an analysis step, $name', (s) => {
     await idle();
     const ledger = workerLedger();
     const before = ledger.live();
-    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), deadline: deadline.signal, afterInput: () => void setTimeout(() => deadline.abort(), 80) });
+    let during = 0;
+    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), deadline: deadline.signal, afterInput: () => void ledger.whenLive(before + 1).then(() => ((during = ledger.live()), deadline.abort())) });
     const { result } = await rig.call('rank_and_group', { measure: 'degree' });
     const after = ledger.live();
     ledger.stop();
     expect(result).toEqual({ status: 'refused', code: 'deadline' });
     expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
-    expect(ledger.peak()).toBeGreaterThanOrEqual(1);
+    expect(during).toBe(before + 1);
     expect(after).toBe(before);
   });
 

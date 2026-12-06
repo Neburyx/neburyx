@@ -391,14 +391,15 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
 
   it('carries the coverage and the counts of the chunks read before a failed one into the sentence and the event', async () => {
     const entities = Array.from({ length: 250 }, (_, index) => node(s.party, `zqc${index}`));
+    const joined = link(s.plainRel, entities[0] as GraphNode, entities[1] as GraphNode, 'zqclink');
     let calls = 0;
     const rig = analysisRig({
       nodes: entities,
-      edges: [],
+      edges: [joined],
       roles: rolesOf(s),
       reader: (refs) => {
         if ((calls += 1) === 2) throw new Error('second chunk broke zqsecret');
-        return reading(refs.entities.map((ref) => node(ref.entityType, ref.stableId)), { notRetrieved: { quality: 'exact', value: 4, scope: 'page' }, uncounted: 2, unresolved: 1 });
+        return reading(refs.entities.map((ref) => node(ref.entityType, ref.stableId)), { edges: [joined], notRetrieved: { quality: 'exact', value: 4, scope: 'page' }, uncounted: 2, unresolved: 1 });
       },
     });
     const { result, text } = await rig.call('find_cycles', {});
@@ -406,11 +407,13 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(text).toContain('could not be read, so no analysis was started');
     expect(text).toContain('was 4 (lowerBound), never none, and 2 elements could not be counted');
     expect(text).toContain('50 references were not asked for');
-    expect(text).toContain('100 references were asked for in a read that failed or was stopped, and none of them was read');
+    expect(text).toContain('100 references were asked for in a call that failed or was stopped and returned no elements to the analysis');
+    expect(text).not.toContain('none of them was read');
+    expect(text).toContain('100 nodes and 1 links were returned before the failure');
     expect(text).not.toContain('zqsecret');
     const step = stepsOf(rig.events)[0];
     expect(step).toMatchObject({ outcome: 'failed', codes: ['unexpected-error'], coverage: expect.arrayContaining(['lowerBound']) });
-    expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'readNodes', count: 100, quality: 'exact' }, { name: 'inputReads', count: 2, quality: 'exact' }, { name: 'unreadReferences', count: 50, quality: 'exact' }, { name: 'failedReferences', count: 100, quality: 'exact' }, { name: 'uncountedElements', count: 2, quality: 'exact' }, { name: 'notRetrievedElements', count: 4, quality: 'lowerBound' }]));
+    expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'readNodes', count: 100, quality: 'exact' }, { name: 'readEdges', count: 1, quality: 'exact' }, { name: 'inputReads', count: 2, quality: 'exact' }, { name: 'unreadReferences', count: 50, quality: 'exact' }, { name: 'failedReferences', count: 100, quality: 'exact' }, { name: 'uncountedElements', count: 2, quality: 'exact' }, { name: 'notRetrievedElements', count: 4, quality: 'lowerBound' }]));
   });
 
   it('returns the budget stop, not an empty input, when no chunk resolved an element and a later chunk is refused by the read limit, and names the ceiling in the event', async () => {
@@ -448,7 +451,7 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(result).toEqual({ status: 'refused', code: 'cancelled' });
     expect(text).toContain('The turn stopped while the input was being read');
     expect(text).toContain('50 references were not asked for');
-    expect(text).toContain('100 references were asked for in a read that failed or was stopped');
+    expect(text).toContain('100 references were asked for in a call that failed or was stopped and returned no elements to the analysis');
     const step = stepsOf(rig.events)[0];
     expect(step).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
     expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'inputReads', count: 2, quality: 'exact' }, { name: 'unreadReferences', count: 50, quality: 'exact' }, { name: 'failedReferences', count: 100, quality: 'exact' }, { name: 'unresolvedReferences', count: 100, quality: 'exact' }]));

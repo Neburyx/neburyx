@@ -93,7 +93,7 @@ export interface AnalysisRetrieval {
   readonly leftOutForExport: boolean;
   /** References never asked for because a ceiling or a stop ended the reads. */
   readonly unread: number;
-  /** References of a call that was asked for and did not finish: it failed or the turn was stopped while it ran. */
+  /** References asked for in a call that failed or was stopped while it ran and returned no elements to the analysis. */
   readonly failed: number;
   readonly notRetrieved: CountLabel;
   readonly uncounted: number;
@@ -208,7 +208,7 @@ function totalOf(items: readonly KeyCount[]): CountLabel | undefined {
 function leftOutSentence(retrieval: AnalysisRetrieval): readonly string[] {
   const parts = [
     ...(retrieval.unread > 0 ? [`${retrieval.unread} references were not asked for because a read limit or a stop ended the reads`] : []),
-    ...(retrieval.failed > 0 ? [`${retrieval.failed} references were asked for in a read that failed or was stopped, and none of them was read`] : []),
+    ...(retrieval.failed > 0 ? [`${retrieval.failed} references were asked for in a call that failed or was stopped and returned no elements to the analysis`] : []),
     ...(retrieval.unresolved > 0 ? [`${retrieval.unresolved} references did not resolve`] : []),
     ...(retrieval.leftOutForExport ? ['some elements the person may not export were left out'] : []),
   ];
@@ -242,7 +242,8 @@ const sentenceOfStop = (input: Exclude<AnalysisInputResult, AnalysisInputOk>): r
     return [said, ...left];
   }
   if (input.status === 'refused') return [`The input was over a limit and was not analysed: ${labelText(input.counts.nodes)} nodes and ${labelText(input.counts.edges)} links against limits of ${input.counts.maxElements} and ${input.counts.maxEdges}. Nothing was cut.`, ...left];
-  return ['The input could not be read, so no analysis was started.', ...left];
+  const returned = input.retrieval !== undefined && input.retrieval.nodes + input.retrieval.edges > 0 ? ` ${input.retrieval.nodes} nodes and ${input.retrieval.edges} links were returned before the failure, and the call that failed returned no elements to the analysis.` : '';
+  return [`The input could not be read, so no analysis was started.${returned}`, ...left];
 };
 
 function recordStop(input: Exclude<AnalysisInputResult, AnalysisInputOk>): void {
