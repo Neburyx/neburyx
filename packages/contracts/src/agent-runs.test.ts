@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { agentRunAuditDetailSchema } from './audit.js';
 import { agentRunCancelRequestSchema, agentRunCancelResponseSchema, agentRunStatusParamsSchema, agentRunStatusResponseSchema } from './agent-runs.js';
 
 const ID = '0192f000-0000-7000-8000-000000000001';
@@ -27,5 +28,15 @@ describe('the cancel of an agent run', () => {
     for (const outcome of ['cancelled', 'cancelling', 'already-ended']) expect(agentRunCancelResponseSchema.safeParse({ runId: ID, outcome, state: 'cancelled' }).success).toBe(true);
     expect(agentRunCancelResponseSchema.safeParse({ runId: ID, outcome: 'denied', state: 'cancelled' }).success).toBe(false);
     expect(agentRunCancelResponseSchema.safeParse({ runId: ID, outcome: 'cancelled', state: 'cancelled', extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('the expiry event of an agent run', () => {
+  it('holds the run ID and a reason of the closed list, or nothing but the failure of a removal', () => {
+    for (const reason of ['cancelled', 'time-limit', 'restart', 'limit', 'failed', 'retention']) expect(agentRunAuditDetailSchema.safeParse({ phase: 'expired', runId: ID, reason }).success).toBe(true);
+    expect(agentRunAuditDetailSchema.safeParse({ phase: 'expired', runId: ID, reason: 'because' }).success).toBe(false);
+    expect(agentRunAuditDetailSchema.safeParse({ phase: 'expired', runId: ID, reason: 'retention', title: 'x' }).success).toBe(false);
+    expect(agentRunAuditDetailSchema.safeParse({ phase: 'removal-failed' }).success).toBe(true);
+    expect(agentRunAuditDetailSchema.safeParse({ phase: 'removal-failed', runId: ID }).success).toBe(false);
   });
 });

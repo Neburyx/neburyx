@@ -11,6 +11,8 @@ export interface RunRecordOptions {
   readonly store: AgentRunStore;
   /** The host-side read of the current policy, mask and mapping version of the investigation's source; no gate call and no source read. */
   readonly resolveScope: (request: StartRequest, investigationId: string) => Promise<ScopeResolution>;
+  /** Removes the rows past their expiry; a read of a record is one of the places it runs. */
+  readonly expire?: () => Promise<number>;
 }
 
 const hasResult = (row: RunRow): boolean => !row.recordCleared && (row.state === 'finished' || row.state === 'found-nothing' || row.state === 'limit-reached');
@@ -21,6 +23,7 @@ const hasResult = (row: RunRow): boolean => !row.recordCleared && (row.state ===
  */
 export function createRunRecordReader(options: RunRecordOptions) {
   return async function readRecord(request: StartRequest, investigationId: string, runId: string): Promise<RunRecordAnswer> {
+    await options.expire?.().catch(() => 0);
     const row = await options.store.get(runId);
     const nowMs = await options.store.now();
     if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigationId || !row.released || (row.expiresAtMs !== undefined && row.expiresAtMs <= nowMs) || !hasResult(row)) return { ok: false, code: 'NOT_FOUND' };

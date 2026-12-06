@@ -35,6 +35,9 @@ interface FinalOutcome {
  * The stored runs. Every write that a running owner makes is a compare-and-set on its owner ID and an unlapsed lease, judged on the store's clock, so an owner whose lease lapsed and was taken over changes nothing: a method answers `false` for that.
  * A failed statement is the fixed error.
  */
+/** What a feature that keeps rows carrying a run ID registers to have them removed with the run, in the same transaction (`query` is the transaction's own; the memory store gives one that does nothing). */
+export type RemovalHook = (runIds: readonly string[], query: (text: string, values?: readonly unknown[]) => Promise<unknown>) => Promise<void>;
+
 export interface AgentRunStore {
   /** Inserts a `running` run, unreleased, with its lease; one run in progress a person: a second answers the ID of the person's own run. */
   insert(run: NewRun): Promise<InsertResult>;
@@ -70,12 +73,16 @@ export interface AgentRunStore {
   removeLapsed(id: string): Promise<boolean>;
   /** Runs that ended `failed` with cause `audit` longer ago than `olderThanMs` on the store's clock: their closing event could not be stored. */
   unconfirmed(olderThanMs: number): Promise<readonly RunRow[]>;
+  /**
+   * Removes the rows past their `expires_at` on the store's clock (a bounded number at a time) in one transaction with the removal hook, and answers the rows removed. A failure of the hook rolls the whole removal back and is the fixed error: nothing was removed.
+   */
+  removeExpired(hook?: RemovalHook): Promise<readonly RunRow[]>;
   get(id: string): Promise<RunRow | undefined>;
   /** The store's own clock in milliseconds, the one that judges leases, deadlines and expiry. */
   now(): Promise<number>;
 }
 
-type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed';
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired';
 
 export interface MemoryAgentRunStore extends AgentRunStore {
   readonly rows: Map<string, RunRow>;
@@ -316,6 +323,18 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         return Promise.reject(error);
       }
       return Promise.resolve(clock);
+    },
+    removeExpired: async (hook) => {
+      check('removeExpired');
+      const gone = [...rows.values()].filter((row) => row.expiresAtMs !== undefined && row.expiresAtMs <= clock).slice(0, 100);
+      if (gone.length === 0) return [];
+      try {
+        await hook?.(gone.map((row) => row.id), () => Promise.resolve(undefined));
+      } catch {
+        throw new AgentRunStoreError();
+      }
+      for (const row of gone) rows.delete(row.id);
+      return gone;
     },
     get: (id) => {
       try {

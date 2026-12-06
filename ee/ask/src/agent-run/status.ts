@@ -14,6 +14,8 @@ export interface AgentRunStatusOptions {
   /** Reads the current policy, mask and mapping version host-side, with no gate call and no source read; undefined where one has no readable version. */
   /** Ends the runs of a person whose lease has lapsed (the reaper); a read of a lapsed run calls it before it answers. Absent, a lapsed run is shown as it is. */
   readonly reap?: (userId: string) => Promise<number>;
+  /** Removes the rows past their expiry (a read is one of the places it runs, there is no timer). Absent, an expired row is still never shown. */
+  readonly expire?: () => Promise<number>;
   readonly currentBinding: (request: ExtensionRequest, sourceId: string) => CurrentBinding | undefined | Promise<CurrentBinding | undefined>;
 }
 
@@ -67,6 +69,7 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
       const { runId } = request.params as AgentRunStatusParams;
       const { investigation } = request;
       if (investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      await options.expire?.().catch(() => 0);
       let row = await options.store.get(runId);
       const nowMs = await options.store.now();
       if (row !== undefined && row.released && row.userId === request.principalId && IN_PROGRESS.has(row.state) && row.leaseUntilMs <= nowMs && options.reap !== undefined) {

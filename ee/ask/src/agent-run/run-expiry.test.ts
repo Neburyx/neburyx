@@ -1,0 +1,311 @@
+import { agentRunAuditDetailSchema, ExtensionRefusal, type AuditEvent, type AuditSink } from '@neburyx/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAgentRuns, type RunPlan, type StartRequest } from './lifecycle.js';
+import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, RETENTION_MS, STATUS_WINDOW_MS, type PlanDescriptor } from './model.js';
+import { createRunRecordReader } from './record.js';
+import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
+import { createAgentRunStatusRoute } from './status.js';
+
+const PERSON = '0192f000-0000-7000-8000-000000000001';
+const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+const DESCRIPTOR: PlanDescriptor = { version: 'plan.1', steps: [{ key: 'look', producesLeads: false }] };
+const requestOf = (): StartRequest => ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 't', audit: { record: () => undefined } as unknown as AuditSink, askClassifier: undefined as never, caseSummarizer: undefined as never } as unknown as StartRequest);
+const call = { callId: 'c1', name: 'invented_tool', args: {} };
+const hold = new Promise<'finished'>(() => undefined);
+
+interface World {
+  readonly store: MemoryAgentRunStore;
+  readonly durable: AuditEvent[];
+  readonly queued: AuditEvent[];
+}
+const world = (): World => ({ store: createMemoryAgentRunStore(), durable: [], queued: [] });
+
+function agentOf(w: World, over: { hook?: Parameters<typeof createAgentRuns>[0]['removalHook']; ownerId?: string } = {}) {
+  const sink = { record: async (event: AuditEvent) => void w.durable.push(event) } as unknown as AuditSink;
+  let steps = 0;
+  return createAgentRuns({
+    store: w.store,
+    durable: () => sink,
+    queue: (event) => void w.queued.push(event),
+    resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
+    createDispatch: () => ({
+      run: async () => {
+        steps += 1;
+        return { text: 't', stepId: `s-${steps}`, outcome: 'ok' as const, entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: { reads: 1, pages: 0, rows: 1, timeMs: 1 }, references: [`r-${steps}`] } };
+      },
+      counts: () => ({ steps, rows: steps, reads: steps, reached: undefined }),
+    }),
+    limits: DEFAULT_RUN_LIMITS,
+    ownerId: over.ownerId ?? 'owner-a',
+    ...(over.hook === undefined ? {} : { removalHook: over.hook }),
+  });
+}
+type Agent = ReturnType<typeof agentOf>;
+
+const finishing: RunPlan = async (run) => {
+  await run.step('look', call);
+  return 'finished';
+};
+const cancelled: RunPlan = async (run) => {
+  await run.step('look', call).catch(() => undefined);
+  return hold;
+};
+async function startOn(agent: Agent, plan: RunPlan): Promise<string> {
+  const started = await agent.start({ request: requestOf(), investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan });
+  if (!started.ok) throw new Error(`start ${started.code}`);
+  await vi.advanceTimersByTimeAsync(0);
+  return started.runId;
+}
+const expired = (w: World) => w.queued.filter((event) => event.action === 'agent.run.expired');
+const closed = (w: World) => w.durable.filter((event) => event.action === 'agent.run.closed');
+const rowOf = (w: World, id: string) => {
+  const found = w.store.rows.get(id);
+  if (found === undefined) throw new Error('no such run');
+  return found;
+};
+async function refusalOf(promise: Promise<unknown>): Promise<ExtensionRefusal> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof ExtensionRefusal) return error;
+    throw error;
+  }
+  throw new Error('the route did not refuse');
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('a run that ends without a result leaves a shell and one expiry event', () => {
+  it('clears steps, references and leads, sets the status window, queues one expired event with its reason, and the record accessor answers not-found', async () => {
+    for (const [how, reason] of [['cancel', 'cancelled'], ['restart', 'restart']] as const) {
+      const w = world();
+      const a = agentOf(w);
+      const id = await startOn(a, cancelled);
+      expect(rowOf(w, id).entries.length).toBe(1);
+      if (how === 'cancel') await a.cancel(id);
+      else await a.shutdown();
+      await vi.advanceTimersByTimeAsync(0);
+      const row = rowOf(w, id);
+      expect([row.entries, row.leads ?? [], row.recordCleared, row.expiresAtMs]).toEqual([[], [], true, expect.any(Number)]);
+      expect(row.expiresAtMs).toBe(row.endedAtMs !== undefined ? row.endedAtMs + STATUS_WINDOW_MS : -1);
+      expect(row.summary.map((entry) => entry.key)).toEqual(['look']);
+      const events = expired(w);
+      expect(events).toHaveLength(1);
+      expect(agentRunAuditDetailSchema.parse((events[0]?.detail as { run: unknown }).run)).toEqual({ phase: 'expired', runId: id, reason });
+      const reader = createRunRecordReader({ store: w.store, resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }) });
+      expect(await reader(requestOf(), INVESTIGATION, id)).toEqual({ ok: false, code: 'NOT_FOUND' });
+    }
+  });
+
+  it('names no value, title or text in the event and queues no event for a run that kept a result', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rowOf(w, id).state).toBe('finished');
+    expect(rowOf(w, id).expiresAtMs).toBe((rowOf(w, id).endedAtMs ?? -1) + RETENTION_MS);
+    expect(rowOf(w, id).entries).toHaveLength(1);
+    expect(expired(w)).toEqual([]);
+    expect(JSON.stringify(agentRunAuditDetailSchema.options.map((option) => Object.keys(option.shape)))).not.toMatch(/title|text|value/);
+  });
+
+  it('removes the shell after the status window with no further event, and the status answers its ended state until then', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, cancelled);
+    await a.cancel(id);
+    await vi.advanceTimersByTimeAsync(0);
+    const route = createAgentRunStatusRoute({ store: w.store, currentBinding: () => ({ policyVersion: 'p1', mappingVersion: 'm1', mask: false }), expire: () => a.expire() });
+    const ask = () => ({ principalId: PERSON, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } }) as never;
+    w.store.advance(STATUS_WINDOW_MS - 1);
+    expect(await route.handler(ask())).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
+    expect(w.store.rows.has(id)).toBe(true);
+    w.store.advance(1);
+    expect((await refusalOf(route.handler(ask()))).code).toBe('NOT_FOUND');
+    expect(w.store.rows.has(id)).toBe(false);
+    expect(expired(w)).toHaveLength(1);
+  });
+});
+
+describe('a row past its expiry is never returned, even before it is removed', () => {
+  it('answers not-found from the status and from the record accessor while the row is still stored', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    w.store.advance(RETENTION_MS + 1);
+    const route = createAgentRunStatusRoute({ store: w.store, currentBinding: () => ({ policyVersion: 'p1', mappingVersion: 'm1', mask: false }) });
+    expect((await refusalOf(route.handler({ principalId: PERSON, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } } as never))).code).toBe('NOT_FOUND');
+    const reader = createRunRecordReader({ store: w.store, resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }) });
+    expect(await reader(requestOf(), INVESTIGATION, id)).toEqual({ ok: false, code: 'NOT_FOUND' });
+    expect(w.store.rows.has(id)).toBe(true);
+  });
+});
+
+describe('a record kept for a result is removed after the retention with one retention event', () => {
+  it('removes the row once, queues one event with the reason retention, and a second pass removes nothing', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    w.store.advance(RETENTION_MS - 1);
+    expect(await a.expire()).toBe(0);
+    w.store.advance(1);
+    expect(await a.expire()).toBe(1);
+    expect(await a.expire()).toBe(0);
+    expect(w.store.rows.has(id)).toBe(false);
+    const events = expired(w);
+    expect(events).toHaveLength(1);
+    expect(agentRunAuditDetailSchema.parse((events[0]?.detail as { run: unknown }).run)).toEqual({ phase: 'expired', runId: id, reason: 'retention' });
+  });
+});
+
+describe('the removal and its hook are one transaction', () => {
+  it('removes the rows the hook names with the run, and a hook that fails removes nothing, queues one failure event, and the next pass retries', async () => {
+    const w = world();
+    let fail = true;
+    const seen: string[][] = [];
+    const a = agentOf(w, { hook: async (ids) => { seen.push([...ids]); if (fail) throw new Error('hook'); } });
+    const id = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    w.store.advance(RETENTION_MS + 1);
+    expect(await a.expire()).toBe(0);
+    expect(w.store.rows.has(id)).toBe(true);
+    const failure = expired(w);
+    expect(failure).toHaveLength(1);
+    expect([failure[0]?.result, agentRunAuditDetailSchema.parse((failure[0]?.detail as { run: unknown }).run)]).toEqual(['failed', { phase: 'removal-failed' }]);
+    expect(JSON.stringify(failure[0])).not.toContain(id);
+    fail = false;
+    expect(await a.expire()).toBe(1);
+    expect(seen).toEqual([[id], [id]]);
+    expect(w.store.rows.has(id)).toBe(false);
+  });
+
+  it('retries at the next start of a person', async () => {
+    const w = world();
+    let fail = true;
+    const a = agentOf(w, { hook: async () => { if (fail) throw new Error('hook'); } });
+    const id = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    w.store.advance(RETENTION_MS + 1);
+    await a.expire();
+    expect(w.store.rows.has(id)).toBe(true);
+    fail = false;
+    await startOn(a, finishing);
+    expect(w.store.rows.has(id)).toBe(false);
+  });
+
+  it('is not readable while the removal is failing', async () => {
+    const w = world();
+    const a = agentOf(w, { hook: async () => { throw new Error('hook'); } });
+    const id = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    w.store.advance(RETENTION_MS + 1);
+    const route = createAgentRunStatusRoute({ store: w.store, currentBinding: () => ({ policyVersion: 'p1', mappingVersion: 'm1', mask: false }), expire: () => a.expire() });
+    expect((await refusalOf(route.handler({ principalId: PERSON, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } } as never))).code).toBe('NOT_FOUND');
+  });
+});
+
+describe('a run whose investigation is closed, archived or deleted', () => {
+  it('finds its row gone at its next step, stops, reads no more, and closes the run itself with the cause access-lost', async () => {
+    const w = world();
+    const a = agentOf(w);
+    let reads = 0;
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const plan: RunPlan = async (run) => {
+      await run.step('look', call);
+      reads += 1;
+      await gate;
+      const second = await run.step('look', call).catch(() => undefined);
+      reads += second?.ok === true ? 1 : 0;
+      return 'finished';
+    };
+    const id = await startOn(a, plan);
+    w.store.rows.delete(id);
+    open();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2);
+    expect(reads).toBe(1);
+    const events = closed(w);
+    expect(events).toHaveLength(1);
+    expect(agentRunAuditDetailSchema.parse((events[0]?.detail as { run: unknown }).run)).toMatchObject({ phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost' });
+    expect(expired(w)).toEqual([]);
+  });
+
+  it('finds its row gone at its heartbeat while no step is running, and closes it once', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, cancelled);
+    w.store.rows.delete(id);
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 3);
+    const events = closed(w);
+    expect(events).toHaveLength(1);
+    expect(agentRunAuditDetailSchema.parse((events[0]?.detail as { run: unknown }).run)).toMatchObject({ state: 'cancelled', cause: 'access-lost' });
+  });
+
+  it('writes no closing event when the row still exists and another copy won the end', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const b = agentOf(w, { ownerId: 'owner-b' });
+    const id = await startOn(a, cancelled);
+    w.store.advance(60_000);
+    await b.reap();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2);
+    expect(closed(w)).toHaveLength(1);
+    expect(rowOf(w, id).state).toBe('failed');
+  });
+
+  it('closes a start whose row went between its first and third step, with no step taken', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const original = w.store.release.bind(w.store);
+    w.store.release = async (runId, owner) => {
+      w.store.rows.delete(runId);
+      return original(runId, owner);
+    };
+    const started = await a.start({ request: requestOf(), investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan: finishing });
+    expect(started.ok).toBe(false);
+    const events = closed(w);
+    expect(events).toHaveLength(1);
+    expect(agentRunAuditDetailSchema.parse((events[0]?.detail as { run: unknown }).run)).toMatchObject({ state: 'cancelled', cause: 'access-lost', steps: 0 });
+  });
+
+  it('queues no expiry event for a removal by the trigger or the cascade', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    w.store.rows.delete(id);
+    expect(await a.expire()).toBe(0);
+    expect(expired(w)).toEqual([]);
+  });
+});
+
+describe('no timer and no sweep process exist for the expiry', () => {
+  it('leaves no timer pending after the agent is made, after a pass and after a run ended', async () => {
+    const w = world();
+    const a = agentOf(w);
+    expect(vi.getTimerCount()).toBe(0);
+    await a.expire();
+    expect(vi.getTimerCount()).toBe(0);
+    await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('runs at the end of a run: an expired row of another run goes when a run ends', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const first = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    w.store.advance(RETENTION_MS + 1);
+    await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.store.rows.has(first)).toBe(false);
+  });
+});

@@ -194,7 +194,7 @@ describe('a process that dies mid-run', () => {
     w.audit.failing = true;
     await copy(w, 'owner-b').reap();
     expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit', recordCleared: true });
-    expect(w.queued.map((event) => [event.action, event.detail])).toEqual([['agent.run.unconfirmed', { run: { phase: 'unconfirmed', runId: id } }]]);
+    expect(w.queued.filter((event) => event.action !== 'agent.run.expired').map((event) => [event.action, event.detail])).toEqual([['agent.run.unconfirmed', { run: { phase: 'unconfirmed', runId: id } }]]);
     expect(closed(w)).toEqual([]);
   });
 });
@@ -306,11 +306,11 @@ describe('a run whose end was never confirmed', () => {
     expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit' });
     const reaper = copy(w, 'owner-b');
     await reaper.reap();
-    expect(w.queued).toEqual([]);
+    expect(w.queued.filter((event) => event.action !== 'agent.run.expired')).toEqual([]);
     w.store.advance(LEASE_MS + AUDIT_WRITE_TIMEOUT_MS + 1_000);
     await reaper.reap();
     await reaper.reap();
-    expect(w.queued.map((event) => event.detail)).toEqual([{ run: { phase: 'unconfirmed', runId: id } }]);
+    expect(w.queued.filter((event) => event.action !== 'agent.run.expired').map((event) => event.detail)).toEqual([{ run: { phase: 'unconfirmed', runId: id } }]);
   });
 
   it('never reports a live run, a waiting run past its nominal time limit included', async () => {

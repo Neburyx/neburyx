@@ -236,6 +236,51 @@ await store.close();
     expect(stored).toEqual({ state: 'failed', cause: 'restart', closing_state: null });
   });
 
+  it('is removed when its investigation is closed, archived or soft-deleted, a run in progress included, and leaves the runs of other investigations', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      for (const [change, investigationId] of [["status = 'closed'", FIRST], ["status = 'archived'", FIRST], ['deleted_at = now()', FIRST]] as const) {
+        await rows(database.ownerUrl, `UPDATE investigations SET status = 'open', deleted_at = NULL WHERE id IN ('${FIRST}', '${SECOND}')`);
+        const progress = run({ investigationId });
+        const elsewhere = run({ investigationId: SECOND, userId: OTHER });
+        await store.insert(progress);
+        await store.insert(elsewhere);
+        await store.release(progress.id, 'owner-a');
+        expect(await count(database)).toBe(2);
+        await rows(database.ownerUrl, `UPDATE investigations SET ${change} WHERE id = '${investigationId}'`);
+        expect([change, (await store.get(progress.id)) === undefined, (await store.get(elsewhere.id)) !== undefined]).toEqual([change, true, true]);
+        await rows(database.ownerUrl, `DELETE FROM agent_runs`);
+      }
+    });
+  });
+
+  it('removes the rows past their expiry with the rows of the hook in one transaction, and a failing hook removes nothing', async () => {
+    const database = await seeded();
+    await rows(database.ownerUrl, `CREATE TABLE continuation_probe (run_id uuid NOT NULL)`);
+    await rows(database.ownerUrl, `GRANT SELECT, INSERT, DELETE ON continuation_probe TO ${database.appRole}`);
+    await withStores(database, async (store) => {
+      const gone = run();
+      const kept = run({ investigationId: SECOND, userId: OTHER });
+      for (const each of [gone, kept]) {
+        await store.insert(each);
+        await store.release(each.id, 'owner-a');
+        await store.claimEnd(each.id, 'owner-a', 'finished', undefined);
+        await store.finalize(each.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 60_000, summary: SUMMARY, usage: USAGE });
+      }
+      await rows(database.ownerUrl, `INSERT INTO continuation_probe VALUES ('${gone.id}')`);
+      await rows(database.ownerUrl, `UPDATE agent_runs SET expires_at = now() - interval '1 second' WHERE id = '${gone.id}'`);
+      await expect(store.removeExpired(async (ids, query) => { await query('DELETE FROM continuation_probe WHERE run_id = ANY($1::uuid[])', [ids]); throw new Error('hook'); })).rejects.toThrow();
+      expect(await count(database)).toBe(2);
+      expect(await rows(database.ownerUrl, 'SELECT run_id FROM continuation_probe')).toHaveLength(1);
+      const removed = await store.removeExpired(async (ids, query) => void (await query('DELETE FROM continuation_probe WHERE run_id = ANY($1::uuid[])', [ids])));
+      expect(removed.map((row) => row.id)).toEqual([gone.id]);
+      expect(removed[0]?.recordCleared).toBe(false);
+      expect(await count(database)).toBe(1);
+      expect(await rows(database.ownerUrl, 'SELECT run_id FROM continuation_probe')).toHaveLength(0);
+      expect(await store.removeExpired()).toEqual([]);
+    });
+  });
+
   it('is removed with its investigation', async () => {
     const database = await seeded();
     await withStores(database, async (store) => {

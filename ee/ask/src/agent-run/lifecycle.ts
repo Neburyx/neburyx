@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { agentRunEntrySchema, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { AGENT_RUN_EXPIRY_REASONS, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import type { createHostDispatch } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 import {
@@ -25,7 +25,7 @@ import {
   type SummaryEntry,
 } from './model.js';
 import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
-import { AgentRunStoreError, type AgentRunStore } from './run-store.js';
+import { AgentRunStoreError, type AgentRunStore, type RemovalHook } from './run-store.js';
 
 type HostDispatch = ReturnType<typeof createHostDispatch>;
 export type StepRequest = Parameters<HostDispatch['run']>[0];
@@ -35,6 +35,7 @@ export const RUN_STARTED_ACTION = 'agent.run.started';
 export const RUN_CLOSED_ACTION = 'agent.run.closed';
 export const RUN_REFUSED_ACTION = 'agent.run.refused';
 export const RUN_UNCONFIRMED_ACTION = 'agent.run.unconfirmed';
+export const RUN_EXPIRED_ACTION = 'agent.run.expired';
 
 /** What a plan answers when it finishes: the plan's own declaration, never inferred by the run. */
 export type PlanResult = 'finished' | 'found-nothing';
@@ -88,6 +89,8 @@ export interface AgentRunDeps {
   readonly ownerId?: string;
   readonly newId?: () => string;
   readonly now?: () => number;
+  /** Removes the rows that carry a run ID beside the run, in the transaction of the removal (the continuation rows of a heavy step register theirs here). */
+  readonly removalHook?: RemovalHook;
 }
 
 export type StartResult =
@@ -103,6 +106,13 @@ const startSchema = z.strictObject({
 });
 
 const RESULT_OF_STATE: Readonly<Record<EndedState, AuditResult>> = { finished: 'success', 'found-nothing': 'success', cancelled: 'partial', failed: 'failed', 'limit-reached': 'partial' };
+
+/** Why a run's record went, from how it ended: the closed list of the expiry event. */
+const expiryReasonOf = (state: EndedState, cause: RunCause | undefined): (typeof AGENT_RUN_EXPIRY_REASONS)[number] => {
+  if (state === 'cancelled') return 'cancelled';
+  if (state === 'failed') return cause === 'restart' ? 'restart' : 'failed';
+  return cause === 'time' ? 'time-limit' : 'limit';
+};
 
 const isAuditFailure = (error: unknown): boolean => error instanceof ExtensionRefusal && error.code === 'AUDIT_UNAVAILABLE';
 
@@ -182,7 +192,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
     }
     const withResult = state === 'finished' || state === 'found-nothing' || (state === 'limit-reached' && row.summary.some((entry) => entry.state === 'done' || entry.state === 'partial'));
     const summary = row.summary.map((entry) => (entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
-    await store.finalize(row.id, ownerId, { state, cause, clearRecord: !withResult, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary, usage: row.usage }).catch(() => false);
+    const finalized = await store.finalize(row.id, ownerId, { state, cause, clearRecord: !withResult, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary, usage: row.usage }).catch(() => false);
+    if (finalized && !withResult) deps.queue(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: expiryReasonOf(state, cause) }));
     return true;
   }
 
@@ -210,6 +221,22 @@ export function createAgentRuns(deps: AgentRunDeps) {
     return ended;
   }
 
+  /**
+   * The removal of the rows past their expiry, with the hook's rows in one transaction. A kept record (a result) that goes queues one `agent.run.expired` (reason `retention`); the shell of a run that ended with its record cleared goes with no further event. A failed removal was rolled back: one failure event is queued and the next start-up, start or read tries again. There is no timer.
+   * Answers how many runs it removed.
+   */
+  async function expire(): Promise<number> {
+    let removed: readonly RunRow[];
+    try {
+      removed = await store.removeExpired(deps.removalHook);
+    } catch {
+      deps.queue({ actorId: SYSTEM_ACTOR_ID, actorRole: 'system', action: RUN_EXPIRED_ACTION, result: 'failed', traceId: 'run-expiry', detail: { run: { phase: 'removal-failed' } } });
+      return 0;
+    }
+    for (const row of removed) if (!row.recordCleared) deps.queue(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: 'retention' }));
+    return removed.length;
+  }
+
   const refusedEvent = (request: StartRequest, reason: 'not-available' | 'closed' | 'already-running' | 'invalid-plan', binding?: { readonly sourceId: string; readonly investigationId: string }): AuditEvent => ({
     actorId: request.principalId,
     actorRole: request.principalRole,
@@ -234,6 +261,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       return { ok: false, code: 'INVALID_PLAN' };
     }
     await reap(request.principalId);
+    await expire();
     const resolved = await deps.resolveScope(request, input.investigationId);
     if (resolved.status !== 'ok') {
       deps.queue(refusedEvent(request, resolved.status === 'closed' ? 'closed' : 'not-available'));
@@ -270,6 +298,11 @@ export function createAgentRuns(deps: AgentRunDeps) {
       released = false;
     }
     if (!released) {
+      const vanished = await store.get(id).then((found) => found === undefined, () => false);
+      if (vanished) {
+        await record({ run: { phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost', steps: 0, refusedSteps: 0, cost: { reads: 0, rows: 0, timeMs: 0, modelCalls: 0 } } }, RUN_CLOSED_ACTION, 'partial').catch(() => undefined);
+        return { ok: false, code: 'NOT_AVAILABLE' };
+      }
       await record({ run: { phase: 'closed', runId: id, state: 'failed', cause: 'store', steps: 0, refusedSteps: 0, cost: { reads: 0, rows: 0, timeMs: 0, modelCalls: 0 } } }, RUN_CLOSED_ACTION, 'failed').catch(() => undefined);
       return { ok: false, code: 'STORE_UNAVAILABLE' };
     }
@@ -300,6 +333,13 @@ export function createAgentRuns(deps: AgentRunDeps) {
       });
     const completed = (): number => [...calls.values()].flat().filter((call) => call.state === 'done' || call.state === 'partial').length;
 
+    /** The row is gone (the investigation was closed, archived or deleted and the trigger removed it): this owner is the sole closer, so it writes the closing event with cause `access-lost` with no compare-and-set. If the row still exists the claim was lost to another copy, which closes it. */
+    const closeVanished = async (): Promise<void> => {
+      const vanished = await store.get(id).then((found) => found === undefined, () => false);
+      if (!vanished) return;
+      await record({ run: { phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost', steps: usage.steps, refusedSteps: usage.refusedSteps, cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls } } }, RUN_CLOSED_ACTION, 'partial').catch(() => undefined);
+    };
+
     const endRun = async (state: EndedState, cause: RunCause | undefined): Promise<void> => {
       if (ending) return;
       ending = true;
@@ -312,7 +352,10 @@ export function createAgentRuns(deps: AgentRunDeps) {
       } catch {
         return;
       }
-      if (!claimed) return;
+      if (!claimed) {
+        await closeVanished();
+        return;
+      }
       let finalState = state;
       let finalCause = cause;
       try {
@@ -323,7 +366,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
       }
       const withResult = finalState === 'finished' || finalState === 'found-nothing' || (finalState === 'limit-reached' && completed() > 0);
       const summaryFinal = summaryNow().map((entry) => (entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
-      await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage }).catch(() => false);
+      const finalized = await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage }).catch(() => false);
+      if (finalized && !withResult) deps.queue({ actorId: request.principalId, actorRole: request.principalRole, action: RUN_EXPIRED_ACTION, result: 'success', sourceId: binding.sourceId, investigationId: binding.investigationId, traceId: request.traceId, detail: { run: { phase: 'expired', runId: id, reason: expiryReasonOf(finalState, finalCause) } } });
+      void expire();
     };
 
     const persist = async (): Promise<void> => {
@@ -622,5 +667,5 @@ export function createAgentRuns(deps: AgentRunDeps) {
     return true;
   };
 
-  return { start, wait, decide, lapse, cancel, accessLost, reap, shutdown };
+  return { start, wait, decide, lapse, cancel, accessLost, reap, expire, shutdown };
 }

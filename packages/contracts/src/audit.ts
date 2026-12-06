@@ -265,6 +265,8 @@ type LookupAuditDetail = z.infer<typeof lookupAuditDetailSchema>;
 export const AGENT_RUN_ENDED_STATES = ['finished', 'found-nothing', 'cancelled', 'failed', 'limit-reached'] as const;
 export const AGENT_RUN_CAUSES = ['cancelled-by-user', 'access-lost', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart', 'reads', 'time', 'steps', 'rows', 'record-size'] as const;
 /** Why a start was refused before anything was read. */
+/** Why a run's record went: the way the run ended (a cleared record), or the retention of a record that was kept for a result. */
+export const AGENT_RUN_EXPIRY_REASONS = ['cancelled', 'time-limit', 'restart', 'limit', 'failed', 'retention'] as const;
 export const AGENT_RUN_REFUSALS = ['not-available', 'closed', 'already-running', 'invalid-plan'] as const;
 
 /** What a run's start and end leave in the audit log: identifiers, closed lists and counts only, never a value, a title or a text. */
@@ -290,6 +292,10 @@ export const agentRunAuditDetailSchema = z.discriminatedUnion('phase', [
   z.strictObject({ phase: z.literal('refused'), reason: z.enum(AGENT_RUN_REFUSALS) }),
   /** A run whose start was stored and whose end could not be: the run ID only. */
   z.strictObject({ phase: z.literal('unconfirmed'), runId: z.string().uuid() }),
+  /** A run's record is gone: the run ID and why. */
+  z.strictObject({ phase: z.literal('expired'), runId: z.string().uuid(), reason: z.enum(AGENT_RUN_EXPIRY_REASONS) }),
+  /** A removal of expired runs that failed and was rolled back: it will be retried; nothing else is said. */
+  z.strictObject({ phase: z.literal('removal-failed') }),
 ]);
 export type AgentRunAuditDetail = z.infer<typeof agentRunAuditDetailSchema>;
 

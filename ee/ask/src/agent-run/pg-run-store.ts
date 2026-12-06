@@ -2,7 +2,7 @@ import type { StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import type { ThreadClient, ThreadPool } from '../assistant/thread-store.js';
 import { LEASE_MS, type EndedState, type RunCause, type RunRow, type RunState } from './model.js';
-import { AgentRunStoreError, type AgentRunStore } from './run-store.js';
+import { AgentRunStoreError, type AgentRunStore, type RemovalHook } from './run-store.js';
 
 /** The size of the pool the store keeps of its own: every statement is short. */
 const RUN_POOL_SIZE = 2;
@@ -42,6 +42,9 @@ const REMOVE_LAPSED = 'DELETE FROM agent_runs WHERE id = $1 AND released = false
 const UNCONFIRMED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms
   FROM agent_runs WHERE state = 'failed' AND cause = 'audit' AND ended_at <= now() - $1::int * interval '1 millisecond' ORDER BY ended_at LIMIT 50`;
+const REMOVE_EXPIRED = `WITH gone AS (DELETE FROM agent_runs WHERE id IN (SELECT id FROM agent_runs WHERE expires_at <= now() ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED) RETURNING *)
+  SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
+  floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms FROM gone`;
 const NOW = 'SELECT floor(extract(epoch FROM now()) * 1000) AS ms';
 const GET = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms FROM agent_runs WHERE id = $1`;
@@ -86,7 +89,7 @@ function rowOf(found: Readonly<Record<string, unknown>>): RunRow {
     summary: found['step_summary'] as RunRow['summary'],
     entries: Array.isArray(found['steps']) ? (found['steps'] as RunRow['entries']) : [],
     leads: Array.isArray(found['leads']) ? (found['leads'] as RunRow['leads']) : [],
-    recordCleared: Array.isArray(found['steps']) && (found['steps'] as unknown[]).length === 0 && found['state'] !== 'running' && found['state'] !== 'waiting',
+    recordCleared: Array.isArray(found['steps']) && (found['steps'] as unknown[]).length === 0 && found['state'] !== 'running' && found['state'] !== 'waiting' && found['state'] !== 'finished' && found['state'] !== 'found-nothing',
   };
 }
 
@@ -153,6 +156,19 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     removeLapsed: (id) => changed(REMOVE_LAPSED, [id]),
     unconfirmed: (olderThanMs) => withClient(async (client) => (await client.query(UNCONFIRMED, [olderThanMs])).rows.map((found) => rowOf(found))),
     now: () => withClient(async (client) => Number((await client.query(NOW)).rows[0]?.['ms'])),
+    removeExpired: (hook?: RemovalHook) =>
+      withClient(async (client) => {
+        await client.query('BEGIN');
+        try {
+          const removed = (await client.query(REMOVE_EXPIRED)).rows.map((found) => rowOf(found));
+          if (removed.length > 0) await hook?.(removed.map((row) => row.id), (text, values) => client.query(text, values));
+          await client.query('COMMIT');
+          return removed;
+        } catch (error) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw error;
+        }
+      }),
     get: (id) =>
       withClient(async (client) => {
         const found = (await client.query(GET, [id])).rows[0];
