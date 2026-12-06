@@ -21,7 +21,6 @@ export function ResultRow({ node, type, busy, context, relationship, focus = fal
         <span className="search-hit-type">{type?.displayName ?? node.display.type}</span>
         <strong>{shownTitle(node.display)}</strong>
         {node.display.truncated === undefined ? null : <span className="badge cut-chip">{titleCutLabel(node.display.truncated)}</span>}
-        {node.display.truncated !== undefined && searched !== undefined && searched.trim() !== '' && folded(node.display.title.replace(/…$/, '')).includes(folded(searched.trim())) ? <span className="cut-line">{MATCHED_IN_START(node.display.truncated)}</span> : null}
         {summary === '' && cutParts.length === 0 ? null : cutParts.length === 0 ? (
           <span className="search-hit-summary">{summary}</span>
         ) : (
