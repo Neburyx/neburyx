@@ -36,7 +36,8 @@ CREATE TABLE agent_runs (
   wait_decision text CONSTRAINT agent_runs_wait_decision_known CHECK (wait_decision IS NULL OR wait_decision IN ('confirm', 'decline', 'lapse', 'cancel')),
   step_summary jsonb NOT NULL,
   steps jsonb NOT NULL DEFAULT '[]'::jsonb,
-  leads jsonb
+  leads jsonb,
+  expiry_logged boolean NOT NULL DEFAULT false
 );
 
 CREATE UNIQUE INDEX agent_runs_one_in_progress_per_person ON agent_runs (user_id) WHERE state IN ('running', 'waiting');

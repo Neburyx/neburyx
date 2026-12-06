@@ -227,14 +227,14 @@ describe('no value reaches any event, row, status or queue', () => {
 });
 
 describe('the classification of the run events', () => {
-  it('writes start and close on the durable writer, and expiry, unconfirmed and refused on the queue', async () => {
+  it('writes start, close and expiry on the durable writer, and refused, removal-failed and unconfirmed on the queue', async () => {
     const w = world();
     const a = agentOf(w);
     await startOn(a, async (run) => { await run.step('look', read()); return 'cancelled' as never; }).catch(() => undefined);
     const b = agentOf(w);
     await b.start({ request: requestOf(), investigationId: INVESTIGATION, descriptor: { version: '', steps: [] }, plan: async () => 'finished' });
-    expect(new Set(w.lifecycle.map((event) => event.action))).toEqual(new Set(['agent.run.started', 'agent.run.closed']));
-    expect(w.queued.every((event) => ['agent.run.refused', 'agent.run.expired', 'agent.run.unconfirmed'].includes(event.action))).toBe(true);
+    expect(new Set(w.lifecycle.map((event) => event.action))).toEqual(new Set(['agent.run.started', 'agent.run.closed', 'agent.run.expired']));
+    expect(w.queued.every((event) => ['agent.run.refused', 'agent.run.removal-failed', 'agent.run.unconfirmed'].includes(event.action))).toBe(true);
   });
 
   it('reads a run as unconfirmed only after the lease lapse and the audit write timeout, never a waiting run past its nominal time', async () => {

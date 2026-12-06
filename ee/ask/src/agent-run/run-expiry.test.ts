@@ -17,11 +17,13 @@ interface World {
   readonly store: MemoryAgentRunStore;
   readonly durable: AuditEvent[];
   readonly queued: AuditEvent[];
+  down: boolean;
+  failing?: string;
 }
-const world = (): World => ({ store: createMemoryAgentRunStore(), durable: [], queued: [] });
+const world = (): World => ({ store: createMemoryAgentRunStore(), durable: [], queued: [], down: false });
 
 function agentOf(w: World, over: { hook?: Parameters<typeof createAgentRuns>[0]['removalHook']; ownerId?: string } = {}) {
-  const sink = { record: async (event: AuditEvent) => void w.durable.push(event) } as unknown as AuditSink;
+  const sink = { record: async (event: AuditEvent) => { if (w.down || w.failing === event.action) throw new Error('down'); w.durable.push(event); } } as unknown as AuditSink;
   let steps = 0;
   return createAgentRuns({
     store: w.store,
@@ -56,7 +58,8 @@ async function startOn(agent: Agent, plan: RunPlan): Promise<string> {
   await vi.advanceTimersByTimeAsync(0);
   return started.runId;
 }
-const expired = (w: World) => w.queued.filter((event) => event.action === 'agent.run.expired');
+const expired = (w: World) => w.durable.filter((event) => event.action === 'agent.run.expired');
+const removalFailed = (w: World) => w.queued.filter((event) => event.action === 'agent.run.removal-failed');
 const closed = (w: World) => w.durable.filter((event) => event.action === 'agent.run.closed');
 const rowOf = (w: World, id: string) => {
   const found = w.store.rows.get(id);
@@ -176,14 +179,16 @@ describe('the removal and its hook are one transaction', () => {
     w.store.advance(RETENTION_MS + 1);
     expect(await a.expire()).toBe(0);
     expect(w.store.rows.has(id)).toBe(true);
-    const failure = expired(w);
+    const failure = removalFailed(w);
     expect(failure).toHaveLength(1);
     expect([failure[0]?.result, agentRunAuditDetailSchema.parse((failure[0]?.detail as { run: unknown }).run)]).toEqual(['failed', { phase: 'removal-failed' }]);
     expect(JSON.stringify(failure[0])).not.toContain(id);
+    expect(expired(w)).toHaveLength(1);
     fail = false;
     expect(await a.expire()).toBe(1);
     expect(seen).toEqual([[id], [id]]);
     expect(w.store.rows.has(id)).toBe(false);
+    expect(expired(w)).toHaveLength(1);
   });
 
   it('retries at the next start of a person', async () => {
@@ -307,5 +312,59 @@ describe('no timer and no sweep process exist for the expiry', () => {
     await startOn(a, finishing);
     await vi.advanceTimersByTimeAsync(0);
     expect(w.store.rows.has(first)).toBe(false);
+  });
+});
+
+describe('the expiry event is stored before anything is removed', () => {
+  it('keeps the record of a run that ended without a result when the event cannot be stored, and the pass that removes the row stores it and then removes', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, cancelled);
+    w.failing = 'agent.run.expired';
+    await a.cancel(id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', recordCleared: false, expiryLogged: false });
+    expect(rowOf(w, id).entries).toHaveLength(1);
+    w.store.advance(STATUS_WINDOW_MS + 1);
+    expect(await a.expire()).toBe(0);
+    expect(w.store.rows.has(id)).toBe(true);
+    expect(removalFailed(w)).toHaveLength(1);
+    w.failing = undefined;
+    expect(await a.expire()).toBe(1);
+    expect(w.store.rows.has(id)).toBe(false);
+    expect(agentRunAuditDetailSchema.parse((expired(w)[0]?.detail as { run: unknown }).run)).toEqual({ phase: 'expired', runId: id, reason: 'cancelled' });
+    expect(expired(w)).toHaveLength(1);
+  });
+
+  it('keeps a row past its retention while the durable writer is down, removes nothing, and stores exactly one event when it is back', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    w.store.advance(RETENTION_MS + 1);
+    w.down = true;
+    expect(await a.expire()).toBe(0);
+    expect(await a.expire()).toBe(0);
+    expect(w.store.rows.has(id)).toBe(true);
+    expect(expired(w)).toEqual([]);
+    w.down = false;
+    expect(await a.expire()).toBe(1);
+    expect(expired(w)).toHaveLength(1);
+  });
+
+  it('stores the unconfirmed event of a failed audit run before its row goes, and holds the row while it cannot', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, cancelled);
+    w.down = true;
+    await a.shutdown(1_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit', recordCleared: true, expiryLogged: false });
+    w.store.advance(STATUS_WINDOW_MS + 1);
+    expect(await a.expire()).toBe(0);
+    expect(w.store.rows.has(id)).toBe(true);
+    w.down = false;
+    expect(await a.expire()).toBe(1);
+    expect(w.durable.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.unconfirmed', 'agent.run.expired']);
   });
 });

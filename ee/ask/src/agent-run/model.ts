@@ -99,6 +99,8 @@ export interface RunRow extends RunBinding {
   readonly entries: readonly AgentRunEntry[];
   readonly leads: readonly AgentRunLead[];
   readonly recordCleared: boolean;
+  /** The durable `agent.run.expired` event of this run is stored: the row may then be removed. */
+  readonly expiryLogged: boolean;
 }
 
 const KEY_PATTERN = /^[a-z][a-z0-9_-]{0,47}$/;

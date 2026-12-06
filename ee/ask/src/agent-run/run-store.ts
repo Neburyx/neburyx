@@ -26,6 +26,8 @@ interface FinalOutcome {
   readonly state: EndedState;
   readonly cause: RunCause | undefined;
   readonly clearRecord: boolean;
+  /** The durable expiry event of the run was stored before this call. */
+  readonly expiryLogged: boolean;
   readonly expiresInMs: number;
   readonly summary: readonly SummaryEntry[];
   readonly usage: RunUsage;
@@ -74,15 +76,17 @@ export interface AgentRunStore {
   /** Runs that ended `failed` with cause `audit` longer ago than `olderThanMs` on the store's clock: their closing event could not be stored. */
   unconfirmed(olderThanMs: number): Promise<readonly RunRow[]>;
   /**
-   * Removes the rows past their `expires_at` on the store's clock (a bounded number at a time) in one transaction with the removal hook, and answers the rows removed. A failure of the hook rolls the whole removal back and is the fixed error: nothing was removed.
+   * Removes the named rows that are past their `expires_at` on the store's clock, in one transaction with the removal hook, and answers the rows removed. A failure of the hook rolls the whole removal back and is the fixed error: nothing was removed.
    */
-  removeExpired(hook?: RemovalHook): Promise<readonly RunRow[]>;
+  removeExpired(ids: readonly string[], hook?: RemovalHook): Promise<readonly RunRow[]>;
+  /** The rows past their expiry, a bounded number, oldest first: the caller writes their durable events before it removes them. */
+  expired(): Promise<readonly RunRow[]>;
   get(id: string): Promise<RunRow | undefined>;
   /** The store's own clock in milliseconds, the one that judges leases, deadlines and expiry. */
   now(): Promise<number>;
 }
 
-type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired';
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired' | 'expired';
 
 export interface MemoryAgentRunStore extends AgentRunStore {
   readonly rows: Map<string, RunRow>;
@@ -140,6 +144,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         entries: [],
         leads: [],
         recordCleared: false,
+        expiryLogged: false,
       });
       return Promise.resolve({ status: 'inserted' });
     },
@@ -250,7 +255,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       const row = rows.get(id);
       if (row === undefined || row.ownerId !== ownerId || row.closing === undefined) return Promise.resolve(false);
-      rows.set(id, { ...row, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord, entries: outcome.clearRecord ? [] : row.entries, leads: outcome.clearRecord ? [] : row.leads });
+      rows.set(id, { ...row, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord, expiryLogged: outcome.expiryLogged, entries: outcome.clearRecord ? [] : row.entries, leads: outcome.clearRecord ? [] : row.leads });
       return Promise.resolve(true);
     },
     enterWait: (id, ownerId, expiresInMs) => {
@@ -324,9 +329,17 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       return Promise.resolve(clock);
     },
-    removeExpired: async (hook) => {
+    expired: () => {
+      try {
+        check('expired');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      return Promise.resolve([...rows.values()].filter((row) => row.expiresAtMs !== undefined && row.expiresAtMs <= clock).sort((a, b) => (a.expiresAtMs ?? 0) - (b.expiresAtMs ?? 0)).slice(0, 100));
+    },
+    removeExpired: async (ids, hook) => {
       check('removeExpired');
-      const gone = [...rows.values()].filter((row) => row.expiresAtMs !== undefined && row.expiresAtMs <= clock).slice(0, 100);
+      const gone = [...rows.values()].filter((row) => ids.includes(row.id) && row.expiresAtMs !== undefined && row.expiresAtMs <= clock);
       if (gone.length === 0) return [];
       try {
         await hook?.(gone.map((row) => row.id), () => Promise.resolve(undefined));

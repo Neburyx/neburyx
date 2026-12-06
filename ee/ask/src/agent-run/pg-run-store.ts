@@ -26,7 +26,7 @@ const RENEW = `UPDATE agent_runs SET lease_until = now() + $3::int * interval '1
 const CLAIM = `UPDATE agent_runs SET closing_state = $3, closing_cause = $4 WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
 const FINALIZE = `UPDATE agent_runs SET state = $3, cause = $4, closing_state = NULL, closing_cause = NULL, ended_at = now(), expires_at = now() + $5::int * interval '1 millisecond',
   steps = CASE WHEN $6 THEN '[]'::jsonb ELSE steps END, leads = CASE WHEN $6 THEN NULL ELSE leads END,
-  usage_reads = $7, usage_steps = $8, usage_rows = $9, usage_refused_steps = $10, usage_model_calls = $11, step_summary = $12::jsonb
+  usage_reads = $7, usage_steps = $8, usage_rows = $9, usage_refused_steps = $10, usage_model_calls = $11, step_summary = $12::jsonb, expiry_logged = $13
   WHERE id = $1 AND owner_id = $2 AND closing_state IS NOT NULL RETURNING id`;
 const ENTER_WAIT = `UPDATE agent_runs SET state = 'waiting', wait_started_at = now(), wait_expires_at = now() + $3::int * interval '1 millisecond' WHERE ${HELD} AND state = 'running' AND closing_state IS NULL RETURNING id`;
 const LEAVE_WAIT = `UPDATE agent_runs SET state = 'running', waited_ms = waited_ms + floor(extract(epoch FROM now() - wait_started_at) * 1000)::bigint, deadline_at = deadline_at + (now() - wait_started_at), wait_started_at = NULL, wait_expires_at = NULL, wait_decision = NULL
@@ -42,9 +42,12 @@ const REMOVE_LAPSED = 'DELETE FROM agent_runs WHERE id = $1 AND released = false
 const UNCONFIRMED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms
   FROM agent_runs WHERE state = 'failed' AND cause = 'audit' AND ended_at <= now() - $1::int * interval '1 millisecond' ORDER BY ended_at LIMIT 50`;
-const REMOVE_EXPIRED = `WITH gone AS (DELETE FROM agent_runs WHERE id IN (SELECT id FROM agent_runs WHERE expires_at <= now() ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED) RETURNING *)
+const REMOVE_EXPIRED = `WITH gone AS (DELETE FROM agent_runs WHERE id IN (SELECT id FROM agent_runs WHERE id = ANY($1::uuid[]) AND expires_at <= now() FOR UPDATE SKIP LOCKED) RETURNING *)
   SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms FROM gone`;
+const EXPIRED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
+  floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms
+  FROM agent_runs WHERE expires_at <= now() ORDER BY expires_at LIMIT 100`;
 const NOW = 'SELECT floor(extract(epoch FROM now()) * 1000) AS ms';
 const GET = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms FROM agent_runs WHERE id = $1`;
@@ -90,6 +93,7 @@ function rowOf(found: Readonly<Record<string, unknown>>): RunRow {
     entries: Array.isArray(found['steps']) ? (found['steps'] as RunRow['entries']) : [],
     leads: Array.isArray(found['leads']) ? (found['leads'] as RunRow['leads']) : [],
     recordCleared: Array.isArray(found['steps']) && (found['steps'] as unknown[]).length === 0 && found['state'] !== 'running' && found['state'] !== 'waiting' && found['state'] !== 'finished' && found['state'] !== 'found-nothing',
+    expiryLogged: found['expiry_logged'] === true,
   };
 }
 
@@ -144,7 +148,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     setLeads: (id, ownerId, leads) => changed(SET_LEADS, [id, ownerId, JSON.stringify(leads)]),
     renew: (id, ownerId) => changed(RENEW, [id, ownerId, LEASE_MS]),
     claimEnd: (id, ownerId, state, cause) => changed(CLAIM, [id, ownerId, state, cause ?? null]),
-    finalize: (id, ownerId, outcome) => changed(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary)]),
+    finalize: (id, ownerId, outcome) => changed(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary), outcome.expiryLogged]),
     enterWait: (id, ownerId, expiresInMs) => changed(ENTER_WAIT, [id, ownerId, expiresInMs]),
     leaveWait: (id, ownerId, onlyIfExpired = false) => changed(LEAVE_WAIT, [id, ownerId, onlyIfExpired]),
     lapsed: (userId) => withClient(async (client) => (await client.query(LAPSED, [userId ?? null])).rows.map((found) => rowOf(found))),
@@ -156,11 +160,12 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     removeLapsed: (id) => changed(REMOVE_LAPSED, [id]),
     unconfirmed: (olderThanMs) => withClient(async (client) => (await client.query(UNCONFIRMED, [olderThanMs])).rows.map((found) => rowOf(found))),
     now: () => withClient(async (client) => Number((await client.query(NOW)).rows[0]?.['ms'])),
-    removeExpired: (hook?: RemovalHook) =>
+    expired: () => withClient(async (client) => (await client.query(EXPIRED)).rows.map((found) => rowOf(found))),
+    removeExpired: (ids: readonly string[], hook?: RemovalHook) =>
       withClient(async (client) => {
         await client.query('BEGIN');
         try {
-          const removed = (await client.query(REMOVE_EXPIRED)).rows.map((found) => rowOf(found));
+          const removed = (await client.query(REMOVE_EXPIRED, [ids])).rows.map((found) => rowOf(found));
           if (removed.length > 0) await hook?.(removed.map((row) => row.id), (text, values) => client.query(text, values));
           await client.query('COMMIT');
           return removed;

@@ -74,7 +74,7 @@ describe('the table of the agent runs', () => {
     expect(columns).toEqual([
       'id', 'user_id', 'investigation_id', 'source_id', 'mask', 'policy_version', 'mapping_version', 'plan_version', 'state', 'cause', 'closing_state', 'closing_cause',
       'limit_reads', 'limit_time_ms', 'limit_steps', 'limit_rows', 'limit_references', 'usage_reads', 'usage_steps', 'usage_rows', 'usage_refused_steps', 'usage_model_calls',
-      'released', 'started_at', 'deadline_at', 'ended_at', 'expires_at', 'owner_id', 'lease_until', 'cancel_requested', 'wait_started_at', 'wait_expires_at', 'waited_ms', 'wait_decision', 'step_summary', 'steps', 'leads',
+      'released', 'started_at', 'deadline_at', 'ended_at', 'expires_at', 'owner_id', 'lease_until', 'cancel_requested', 'wait_started_at', 'wait_expires_at', 'waited_ms', 'wait_decision', 'step_summary', 'steps', 'leads', 'expiry_logged',
     ]);
   });
 
@@ -102,7 +102,7 @@ describe('the table of the agent runs', () => {
       expect(await store.release(first.id, 'owner-a')).toBe(true);
       expect(await store.claimEnd(first.id, 'owner-a', 'finished', undefined)).toBe(true);
       expect((await store.get(first.id))?.state).toBe('running');
-      expect(await store.finalize(first.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 1000, summary: SUMMARY, usage: USAGE })).toBe(true);
+      expect(await store.finalize(first.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiryLogged: false, expiresInMs: 1000, summary: SUMMARY, usage: USAGE })).toBe(true);
       expect(await store.get(first.id)).toMatchObject({ state: 'finished', closing: undefined, usage: USAGE, released: true });
       expect(await store.insert(run())).toEqual({ status: 'inserted' });
     });
@@ -127,7 +127,7 @@ describe('the table of the agent runs', () => {
       expect((await store.get(held.id))?.closing).toEqual({ state: 'cancelled', cause: 'cancelled-by-user' });
       await rows(database.ownerUrl, `UPDATE agent_runs SET lease_until = now() - interval '1 second' WHERE id = '${held.id}'`);
       expect(await store.renew(held.id, 'owner-a')).toBe(false);
-      expect(await store.finalize(held.id, 'owner-b', { state: 'cancelled', cause: 'cancelled-by-user', clearRecord: true, expiresInMs: 1000, summary: SUMMARY, usage: USAGE })).toBe(false);
+      expect(await store.finalize(held.id, 'owner-b', { state: 'cancelled', cause: 'cancelled-by-user', clearRecord: true, expiryLogged: false, expiresInMs: 1000, summary: SUMMARY, usage: USAGE })).toBe(false);
     });
   });
 
@@ -145,7 +145,7 @@ describe('the table of the agent runs', () => {
       expect(await store.remove(ended.id, 'owner-a')).toBe(false);
       await rows(database.ownerUrl, `UPDATE agent_runs SET steps = '[{"x":1}]'::jsonb, leads = '{"y":1}'::jsonb WHERE id = '${ended.id}'`);
       await store.claimEnd(ended.id, 'owner-a', 'cancelled', 'cancelled-by-user');
-      await store.finalize(ended.id, 'owner-a', { state: 'cancelled', cause: 'cancelled-by-user', clearRecord: true, expiresInMs: 600_000, summary: SUMMARY, usage: USAGE });
+      await store.finalize(ended.id, 'owner-a', { state: 'cancelled', cause: 'cancelled-by-user', clearRecord: true, expiryLogged: false, expiresInMs: 600_000, summary: SUMMARY, usage: USAGE });
       const [stored] = await rows(database.ownerUrl, `SELECT steps, leads, expires_at IS NOT NULL AS expires FROM agent_runs WHERE id = '${ended.id}'`);
       expect(stored).toEqual({ steps: [], leads: null, expires: true });
     });
@@ -166,7 +166,7 @@ describe('the table of the agent runs', () => {
       expect((await store.get(kept.id))?.entries.map((each) => each.stepId)).toEqual(['s1', 's2']);
       await store.claimEnd(kept.id, 'owner-a', 'finished', undefined);
       expect(await store.appendEntry(kept.id, 'owner-a', entry('s3'))).toBe(false);
-      await store.finalize(kept.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 86_400_000, summary: SUMMARY, usage: USAGE });
+      await store.finalize(kept.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiryLogged: false, expiresInMs: 86_400_000, summary: SUMMARY, usage: USAGE });
       expect(await store.get(kept.id)).toMatchObject({ recordCleared: false, leads: [{ reason: 'partly-read', references: ['ref-1'] }] });
     });
   });
@@ -225,15 +225,17 @@ await store.close();
     const child = (owner: string) => promisify(execFile)(process.execPath, [script], { env: { ...process.env, DB_URL: database.appUrl, OWNER: owner, AT: String(at) } }).then((done) => JSON.parse(done.stdout) as { reaped: number; events: { state: string; cause: string }[] });
     const inProcess = withStores(database, async (store) => {
       const events: unknown[] = [];
-      const agent = createAgentRuns({ store, durable: () => ({ record: async (event: { detail?: unknown }) => void events.push(event.detail) }) as never, queue: () => undefined, resolveScope: () => Promise.resolve({ status: 'not-available' }), createDispatch: () => { throw new Error('no dispatch'); }, limits: DEFAULT_RUN_LIMITS, ownerId: 'owner-c' });
+      const agent = createAgentRuns({ store, durable: () => ({ record: async (event: { detail?: unknown }) => void events.push((event.detail as { run: unknown }).run) }) as never, queue: () => undefined, resolveScope: () => Promise.resolve({ status: 'not-available' }), createDispatch: () => { throw new Error('no dispatch'); }, limits: DEFAULT_RUN_LIMITS, ownerId: 'owner-c' });
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, at - Date.now())));
       return { reaped: await agent.reap(), events };
     });
     const results = await Promise.all([child('owner-p1'), child('owner-p2'), inProcess]);
     expect(results.map((result) => result.reaped).sort()).toEqual([0, 0, 1]);
-    expect(results.flatMap((result) => result.events)).toHaveLength(1);
-    const [stored] = await rows(database.ownerUrl, `SELECT state, cause, closing_state FROM agent_runs WHERE id = '${id}'`);
-    expect(stored).toEqual({ state: 'failed', cause: 'restart', closing_state: null });
+    const stored = results.flatMap((result) => result.events) as { phase: string }[];
+    expect(stored.filter((event) => event.phase === 'closed')).toHaveLength(1);
+    expect(stored.filter((event) => event.phase === 'expired')).toHaveLength(1);
+    const [row] = await rows(database.ownerUrl, `SELECT state, cause, closing_state FROM agent_runs WHERE id = '${id}'`);
+    expect(row).toEqual({ state: 'failed', cause: 'restart', closing_state: null });
   });
 
   it('is removed when its investigation is closed, archived or soft-deleted, a run in progress included, and leaves the runs of other investigations', async () => {
@@ -265,19 +267,22 @@ await store.close();
         await store.insert(each);
         await store.release(each.id, 'owner-a');
         await store.claimEnd(each.id, 'owner-a', 'finished', undefined);
-        await store.finalize(each.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 60_000, summary: SUMMARY, usage: USAGE });
+        await store.finalize(each.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiryLogged: false, expiresInMs: 60_000, summary: SUMMARY, usage: USAGE });
       }
       await rows(database.ownerUrl, `INSERT INTO continuation_probe VALUES ('${gone.id}')`);
       await rows(database.ownerUrl, `UPDATE agent_runs SET expires_at = now() - interval '1 second' WHERE id = '${gone.id}'`);
-      await expect(store.removeExpired(async (ids, query) => { await query('DELETE FROM continuation_probe WHERE run_id = ANY($1::uuid[])', [ids]); throw new Error('hook'); })).rejects.toThrow();
+      expect((await store.expired()).map((row) => row.id)).toEqual([gone.id]);
+      expect(await store.removeExpired([kept.id])).toEqual([]);
+      await expect(store.removeExpired([gone.id], async (ids, query) => { await query('DELETE FROM continuation_probe WHERE run_id = ANY($1::uuid[])', [ids]); throw new Error('hook'); })).rejects.toThrow();
       expect(await count(database)).toBe(2);
       expect(await rows(database.ownerUrl, 'SELECT run_id FROM continuation_probe')).toHaveLength(1);
-      const removed = await store.removeExpired(async (ids, query) => void (await query('DELETE FROM continuation_probe WHERE run_id = ANY($1::uuid[])', [ids])));
+      const removed = await store.removeExpired([gone.id, kept.id], async (ids, query) => void (await query('DELETE FROM continuation_probe WHERE run_id = ANY($1::uuid[])', [ids])));
       expect(removed.map((row) => row.id)).toEqual([gone.id]);
       expect(removed[0]?.recordCleared).toBe(false);
       expect(await count(database)).toBe(1);
       expect(await rows(database.ownerUrl, 'SELECT run_id FROM continuation_probe')).toHaveLength(0);
-      expect(await store.removeExpired()).toEqual([]);
+      expect((await store.expired()).map((row) => row.id)).toEqual([]);
+      expect(await store.removeExpired([kept.id])).toEqual([]);
     });
   });
 

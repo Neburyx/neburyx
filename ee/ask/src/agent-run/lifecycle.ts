@@ -36,6 +36,7 @@ export const RUN_CLOSED_ACTION = 'agent.run.closed';
 export const RUN_REFUSED_ACTION = 'agent.run.refused';
 export const RUN_UNCONFIRMED_ACTION = 'agent.run.unconfirmed';
 export const RUN_EXPIRED_ACTION = 'agent.run.expired';
+export const RUN_REMOVAL_FAILED_ACTION = 'agent.run.removal-failed';
 
 /** What a plan answers when it finishes: the plan's own declaration, never inferred by the run. */
 export type PlanResult = 'finished' | 'found-nothing';
@@ -155,6 +156,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
   const live = new Map<string, { readonly enterWait: (key: string) => Promise<boolean>; readonly leaveWait: (outcome: 'resumed' | 'declined' | 'lapsed') => Promise<boolean>; readonly end: (state: EndedState, cause: RunCause | undefined) => Promise<void> }>();
   /** The runs already reported unconfirmed by this process, so a pass does not report one twice. */
   const reported = new Set<string>();
+  /** The runs whose expiry event this process stored in a pass whose removal then failed, so the retry does not store it twice. */
+  const expiryStored = new Set<string>();
 
   const systemEvent = (row: RunRow, action: string, result: AuditResult, run: NonNullable<Extract<AuditEvent['detail'], { run: unknown }>['run']>): AuditEvent => ({
     actorId: row.userId,
@@ -166,6 +169,18 @@ export function createAgentRuns(deps: AgentRunDeps) {
     traceId: `run-${row.id}`,
     detail: { run },
   });
+
+  /** Stores an event on the durable writer; false when it could not be stored, so the caller keeps what it was about to remove. */
+  const writeDurable = async (event: AuditEvent): Promise<boolean> => {
+    const writer = deps.durable();
+    if (writer === undefined) return false;
+    try {
+      await writer.record(event);
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   /** Ends one run whose lease lapsed: a row never released is deleted with no event; otherwise one compare-and-set takes the run over, its closing event is stored and its final state set. Whoever loses the compare-and-set does nothing. */
   async function reapOne(row: RunRow): Promise<boolean> {
@@ -192,8 +207,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
     }
     const withResult = state === 'finished' || state === 'found-nothing' || (state === 'limit-reached' && row.summary.some((entry) => entry.state === 'done' || entry.state === 'partial'));
     const summary = row.summary.map((entry) => (entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
-    const finalized = await store.finalize(row.id, ownerId, { state, cause, clearRecord: !withResult, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary, usage: row.usage }).catch(() => false);
-    if (finalized && !withResult) deps.queue(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: expiryReasonOf(state, cause) }));
+    const logged = withResult ? false : await writeDurable(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: expiryReasonOf(state, cause) }));
+    await store.finalize(row.id, ownerId, { state, cause, clearRecord: !withResult && (logged || cause === 'audit'), expiryLogged: logged, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary, usage: row.usage }).catch(() => false);
     return true;
   }
 
@@ -222,18 +237,46 @@ export function createAgentRuns(deps: AgentRunDeps) {
   }
 
   /**
-   * The removal of the rows past their expiry, with the hook's rows in one transaction. A kept record (a result) that goes queues one `agent.run.expired` (reason `retention`); the shell of a run that ended with its record cleared goes with no further event. A failed removal was rolled back: one failure event is queued and the next start-up, start or read tries again. There is no timer.
+   * The removal of the rows past their expiry. A row goes only after its `agent.run.expired` event is stored on the durable writer (a run that ended with its record cleared stored it then; a kept record, reason `retention`, stores it here), a failed audit run also has its `agent.run.unconfirmed`
+   * stored first, and the removal and the hook's rows are one transaction. A row whose event could not be stored stays, and the next start-up, start or read tries again; one failure event is queued for the pass. There is no timer.
    * Answers how many runs it removed.
    */
   async function expire(): Promise<number> {
-    let removed: readonly RunRow[];
+    const failure = (): void => deps.queue({ actorId: SYSTEM_ACTOR_ID, actorRole: 'system', action: RUN_REMOVAL_FAILED_ACTION, result: 'failed', traceId: 'run-expiry', detail: { run: { phase: 'removal-failed' } } });
+    let due: readonly RunRow[];
     try {
-      removed = await store.removeExpired(deps.removalHook);
+      due = await store.expired();
     } catch {
-      deps.queue({ actorId: SYSTEM_ACTOR_ID, actorRole: 'system', action: RUN_EXPIRED_ACTION, result: 'failed', traceId: 'run-expiry', detail: { run: { phase: 'removal-failed' } } });
+      failure();
       return 0;
     }
-    for (const row of removed) if (!row.recordCleared) deps.queue(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: 'retention' }));
+    const ready: string[] = [];
+    let held = false;
+    for (const row of due) {
+      if (row.state === 'failed' && row.cause === 'audit' && !reported.has(row.id)) {
+        if (!(await writeDurable(systemEvent(row, RUN_UNCONFIRMED_ACTION, 'failed', { phase: 'unconfirmed', runId: row.id })))) {
+          held = true;
+          continue;
+        }
+        reported.add(row.id);
+      }
+      if (!row.expiryLogged && !expiryStored.has(row.id) && !(await writeDurable(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: row.recordCleared || !(row.state === 'finished' || row.state === 'found-nothing' || row.state === 'limit-reached') ? expiryReasonOf(row.state === 'running' || row.state === 'waiting' ? 'failed' : row.state, row.cause) : 'retention' })))) {
+        held = true;
+        continue;
+      }
+      expiryStored.add(row.id);
+      ready.push(row.id);
+    }
+    let removed: readonly RunRow[] = [];
+    if (ready.length > 0) {
+      try {
+        removed = await store.removeExpired(ready, deps.removalHook);
+        for (const row of removed) expiryStored.delete(row.id);
+      } catch {
+        held = true;
+      }
+    }
+    if (held) failure();
     return removed.length;
   }
 
@@ -366,8 +409,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
       }
       const withResult = finalState === 'finished' || finalState === 'found-nothing' || (finalState === 'limit-reached' && completed() > 0);
       const summaryFinal = summaryNow().map((entry) => (entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
-      const finalized = await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage }).catch(() => false);
-      if (finalized && !withResult) deps.queue({ actorId: request.principalId, actorRole: request.principalRole, action: RUN_EXPIRED_ACTION, result: 'success', sourceId: binding.sourceId, investigationId: binding.investigationId, traceId: request.traceId, detail: { run: { phase: 'expired', runId: id, reason: expiryReasonOf(finalState, finalCause) } } });
+      const logged = withResult ? false : await record({ run: { phase: 'expired', runId: id, reason: expiryReasonOf(finalState, finalCause) } }, RUN_EXPIRED_ACTION, 'success').then(() => true, () => false);
+      await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult && (logged || finalCause === 'audit'), expiryLogged: logged, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage }).catch(() => false);
       void expire();
     };
 
