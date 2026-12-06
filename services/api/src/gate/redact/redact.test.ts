@@ -489,4 +489,35 @@ describe('the bound step and the redact step, in either order', () => {
     expect(node?.display.title).toBe('••••••');
     expect(node?.display.truncated).toBeUndefined();
   });
+
+  it('masks a personal-data value that is not text and over the bound as the full mask in either order, and keeps the label of a title with no personal data', () => {
+    const mixed = firstSource(
+      mappingOf(
+        sourceWith('alpha', {
+          entities: [
+            { type: 'holder', label: 'Holder', stable_id: 'holderId', title: '{ownerLabel}', search: ['holderId'], pii: [{ property: 'ownerLabel', class: 'name' }, { property: 'visits', class: 'text' }] },
+            { type: 'device', label: 'Device', stable_id: 'deviceId', title: '{deviceName}', search: ['deviceId'] },
+          ],
+          relationships: [],
+        }),
+      ),
+    );
+    const mixedModel = normalizeModelOf(mixed);
+    const rows = [
+      { n: plainNode(['Holder'], { holderId: 'H-1', ownerLabel: 'Ana', visits: 1_234_567_890_123_456_789 }) },
+      { n: plainNode(['Device'], { deviceId: 'D-1', deviceName: 'A device with a long descriptive name' }) },
+    ];
+    const result = normalizeRows({ sourceId: REQUEST, hasMore: false, model: mixedModel }, rows);
+    const ctx = { ...redactContext(mixedModel, true), budgets: { ...redactContext(mixedModel, true).budgets, maxValueBytes: 18 } };
+    const redactFirst = asResult(boundItems([{ ...redactResult(result, ctx) }], 18).items[0]);
+    const boundFirst = redactResult(asResult(boundItems([{ ...result }], 18).items[0]), ctx);
+    for (const out of [redactFirst, boundFirst]) {
+      const holder = out.nodes.find((node) => node.ref.entityType === 'holder');
+      const visits = holder?.properties.find((property) => property.key === 'visits');
+      expect(visits).toEqual(expect.objectContaining({ value: '••••••', masked: true, maskedBy: 'request' }));
+      expect(visits).not.toHaveProperty('truncated');
+      // a title with no personal data in it is not a mask: its cut keeps its label
+      expect(out.nodes.find((node) => node.ref.entityType === 'device')?.display.truncated).toEqual({ limit: 18 });
+    }
+  });
 });

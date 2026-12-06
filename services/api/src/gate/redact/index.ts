@@ -36,7 +36,9 @@ const maskOf = (property: GraphProperty, piiClass: PiiClass | undefined): string
 
 function maskProperties(properties: readonly GraphProperty[], entity: EntityNormalizer): GraphProperty[] {
   return properties.map((property) => {
-    if (!entity.pii.includes(property.key) || property.value === undefined) return property;
+    if (!entity.pii.includes(property.key)) return property;
+    // a value an earlier step left out over the bound still tells that it was long, so it takes the full mask and no label, as the same value masked first does
+    if (property.value === undefined) return property.truncated === undefined ? property : { key: property.key, value: FULL_MASK, dataClass: classOf(entity, property.key) ?? property.dataClass, masked: true, maskedBy: 'request' as const };
     const piiClass = classOf(entity, property.key);
     const { truncated: _cut, ...whole } = property;
     return { ...whole, value: maskOf(property, piiClass), dataClass: piiClass ?? property.dataClass, masked: true, maskedBy: 'request' as const };
