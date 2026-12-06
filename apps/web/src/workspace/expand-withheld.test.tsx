@@ -2,7 +2,8 @@ import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { within } from '@testing-library/react';
-import { answerExpand, answerPreview, inPanel, panelRig, previewOf, response } from './supernode-kit.js';
+import { answerExpand, answerPreview, inPanel, panelRig, previewOf, relation, response } from './supernode-kit.js';
+import { ref } from '../state/test-data.js';
 
 afterEach(() => cleanup());
 
@@ -90,5 +91,15 @@ describe('the notice of a type whose next page was withheld', () => {
     await userEvent.setup().click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
     await answerExpand(rig.expansions[0], withheld());
     expect(inPanel().getByText('Next page withheld').closest('div')?.textContent).toContain('1 loaded · not loaded: no count');
+  });
+
+  it('counts the members of an aggregate relationship as the node card does, not one for the edge', async () => {
+    const rig = panelRig();
+    await rig.open();
+    await answerPreview(rig.previews[0]);
+    await userEvent.setup().click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
+    const edge = { ...relation('g1', 'n1', 'b1'), ref: { sourceId: 'a', aggregate: { type: 'link-a', from: ref('a', 'type-a', 'n1'), to: ref('a', 'kind-b', 'b1') } }, memberCount: { value: 10, quality: 'exact' as const, scope: 'x' } };
+    await answerExpand(rig.expansions[0], { ...withheld(), edges: [edge] });
+    expect(inPanel().getByText('Next page withheld').closest('div')?.textContent).toContain('kind-b · 10 loaded · 5 not loaded');
   });
 });

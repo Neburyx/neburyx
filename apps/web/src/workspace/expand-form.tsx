@@ -9,7 +9,7 @@ import { filteredKeys } from '../state/loaded-graph.js';
 import { useUtcDay } from '../state/utc-day.js';
 import { useStoreSelector } from '../state/store.js';
 import { degreeCountText } from './degree-text.js';
-import { loadedCountText, notLoadedOf, notLoadedText } from './node-counts.js';
+import { loadedCountText, loadedOf, notLoadedOf, notLoadedText } from './node-counts.js';
 import {
   ALL_SOURCED_TYPES,
   CHOOSE_A_TYPE,
@@ -270,7 +270,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
         )}
         {listed.filter((type) => expansion.types.get(type)?.withheld === true).map((type) => {
           // the counts this state already carries, with their labels: what the type holds in this view and what the preview said is not loaded; no number is made for it
-          const loadedCount = { value: expansion.types.get(type)?.loaded ?? 0, quality: 'exact' as const, scope: 'loaded in this view' };
+          const loadedCount = loadedOf(graph, node).byType.get(type) ?? { value: 0, quality: 'exact' as const, scope: 'loaded in this view' };
           const left = notLoadedOf(preview?.byNeighborType.find((entry) => entry.entityType === type)?.count, loadedCount);
           return (
             <div key={type} className="neighbor-types-note supernode-withheld" role="status" aria-label={`${displayNameOf(liveProfile, type)}: ${WITHHELD_TITLE}`}>
