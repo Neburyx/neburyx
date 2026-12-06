@@ -196,4 +196,19 @@ describe('the band of cut values in a sorted table', () => {
       4900 * ROW_HEIGHT,
     );
   });
+
+  it('is not where the one tab stop stands: with the band first, the first row has it', () => {
+    render(<Harness rows={rowsOf(3)} before={0} />);
+    const stops = screen.getAllByRole('row').filter((row) => row.getAttribute('tabindex') === '0');
+    expect(stops.map((row) => row.querySelector('[role="rowheader"]')?.textContent)).toEqual(['item 0']);
+  });
+
+  it('puts the tab stop on a row, not the band, when the row it stood on goes next to the band', () => {
+    const view = render(<Harness rows={rowsOf(4)} before={2} />);
+    act(() => rowFor('item 1').focus());
+    view.rerender(<Harness rows={[...rowsOf(4)].filter((row) => row.key !== 'item 1')} before={1} />);
+    const stops = screen.getAllByRole('row').filter((row) => row.getAttribute('tabindex') === '0');
+    expect(stops).toHaveLength(1);
+    expect(stops[0]?.hasAttribute('data-band')).toBe(false);
+  });
 });

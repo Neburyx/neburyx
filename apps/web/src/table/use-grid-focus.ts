@@ -76,7 +76,9 @@ export function useGridFocus({ keys, columns, scroller, height, layout, onEmptie
   // the place is kept up with the item, so that the nearest row is known when the item goes
   if (at >= 0 && held.row !== HEADING_ROW && held.row !== at) setHeld({ ...held, row: at });
   const nearest = Math.max(0, Math.min(held.row, keys.length - 1));
-  const row = held.row === HEADING_ROW ? HEADING_ROW : at >= 0 ? at : held.key === undefined ? nearest : rowAfterGone(held.key, keys, keysBefore.current, nearest);
+  const landed = held.row === HEADING_ROW ? HEADING_ROW : at >= 0 ? at : held.key === undefined ? nearest : rowAfterGone(held.key, keys, keysBefore.current, nearest);
+  // the band is no place: a place that lands on it is the next line, or the one before at the end
+  const row = landed === HEADING_ROW || isBand?.(landed) !== true ? landed : isBand?.(landed + 1) !== true && landed + 1 < keys.length ? landed + 1 : Math.max(0, landed - 1);
   const column = held.columnId === undefined ? undefined : columnOf(held.columnId, columns, shownBefore.current);
   // the place is kept up with its column too: a column that went is replaced in the place by the one it moved to, so later renders keep it there
   if (held.columnId !== undefined && column !== undefined && columns[column] !== held.columnId) setHeld({ ...held, column, columnId: columns[column] });
