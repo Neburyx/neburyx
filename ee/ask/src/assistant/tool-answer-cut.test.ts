@@ -216,6 +216,57 @@ describe('the first reading of an element, in the order the reads were made', ()
     expect(assembled.propertyKeys?.get('r1')).toEqual(['status']);
   });
 
+  describe('a starter read and a note on the same element', () => {
+    const ref = nodeOf('A-1').ref;
+    const note = { tool: 'ai-notes' as const, written: { sentences: [{ text: 'A note.', citations: [{ kind: 'entity' as const, ref, title: 'Ana Si', shownTitle: 'Ana Si…', titleCut: { limit: 6 }, type: anchorType }] }], notRead: 0 } };
+    const prop = (key: string, value: string) => ({ key, value, dataClass: 'text' as const, masked: false });
+    const starterOf = (title: string, properties: object[]) => ({
+      tool: 'get_elements' as const,
+      starter: { kind: 'elements' as const, listed: listedElements(listing([{ ...cutNode('A-1', title), properties }])) ?? new Map(), notRead: [], partial: false, unlisted: 0 },
+    });
+    const sharedOf = (properties: object[]) => ({ tool: 'shared' as const, result: listing([{ ...cutNode('A-1', 'Ana Si'), properties }]) });
+
+    it('adds the fields of a starter read with the same title to the note-made key, and changes neither its title nor its cut label', () => {
+      const { assembled } = assembleResults([note, starterOf('Ana Si', [prop('status', 'reviewed')])]);
+      expect(assembled.lines.get('r1')).toContain('read by key');
+      expect(assembled.lines.get('r1')).toContain('reviewed');
+      expect(assembled.propertyKeys?.get('r1')).toEqual(['status']);
+      expect(assembled.sentValues?.get('r1')?.map((value) => value.text)).toContain('reviewed');
+      expect(assembled.keys.get('r1')).toMatchObject({ title: 'Ana Si' });
+      expect(assembled.cutFacts?.get('r1')).toMatchObject({ title: 'Ana Si', titleCut: { limit: 6 } });
+      expect(checkedTextOf(assembled).cuts?.get('r1')).toEqual(['Ana Si']);
+    });
+
+    it('adds nothing from a starter read with another title: the first reading stays whole', () => {
+      const { assembled } = assembleResults([note, starterOf('Ana Silva Brown', [prop('status', 'reviewed')])]);
+      expect(assembled.lines.get('r1')).not.toContain('reviewed');
+      expect(assembled.propertyKeys?.get('r1')).toBeUndefined();
+      expect(assembled.keys.get('r1')).toMatchObject({ title: 'Ana Si' });
+      expect(assembled.cutFacts?.get('r1')).toMatchObject({ title: 'Ana Si' });
+    });
+
+    it('closes the key to later non-starter reads once a starter read has added its fields, so no property it added is replaced', () => {
+      const { assembled } = assembleResults([note, starterOf('Ana Si', [prop('status', 'reviewed')]), sharedOf([prop('owner', 'Bo')])]);
+      expect(assembled.propertyKeys?.get('r1')).toEqual(['status']);
+      expect(assembled.lines.get('r1')).toContain('reviewed');
+      expect(assembled.lines.get('r1')).not.toContain('owner');
+      expect(assembled.sentValues?.get('r1')?.map((value) => value.text)).toContain('reviewed');
+    });
+
+    it('lists a new element that holds no node through the shared line writer: the cut marker in the line and the cut flag in the checked evidence', () => {
+      const end = (stableId: string, title: string, cut: boolean) => ({ ref: nodeOf(stableId).ref, title, type: anchorType, ...(cut ? { truncated: { limit: 6 } } : {}) });
+      const detail = { templateId: 'derived-edge-support', result: {
+        ref: { sourceId: ref.sourceId, derived: { ruleId: 'r1', from: ref, to: nodeOf('A-2').ref } },
+        type: 'LINKS', semantics: 'derived', rule: { id: 'r1', version: 1 }, from: end('A-1', 'Ana Si', true), to: end('A-2', 'Bo', false),
+        supports: { count: { quality: 'exact', value: 0, scope: 's' }, groups: [] }, qualityFlags: [], warnings: [],
+      } } as unknown as AskRunResult;
+      const viaStarter = assembleResults([{ tool: 'get_elements', starter: { kind: 'elements', listed: listedElements(detail) ?? new Map(), notRead: [], partial: false, unlisted: 0 } }]).assembled;
+      expect(viaStarter.lines.get('r1')).toContain('(cut at 6 bytes)');
+      expect(viaStarter.sentValues?.get('r1')?.[0]).toMatchObject({ text: 'Ana Si', truncated: { limit: 6 } });
+      expect(checkedTextOf(viaStarter).cuts?.get('r1')).toEqual(['Ana Si']);
+    });
+  });
+
   it('keeps the first reading with none of its fields mixed with the later one, if the two ever disagree on a title (cut first, whole and different later)', () => {
     const ref = nodeOf('A-1').ref;
     const written = { sentences: [{ text: 'A note.', citations: [{ kind: 'entity' as const, ref, title: 'Ana Si', shownTitle: 'Ana Si…', titleCut: { limit: 6 }, type: anchorType }] }], notRead: 0 };

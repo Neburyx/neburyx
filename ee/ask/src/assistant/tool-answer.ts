@@ -250,16 +250,18 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
           // an element the person already holds keeps its key, its line and its title with the cut mark; a read that adds fields (a starter read, which reads the whole element) adds what it returned that the line did not hold
           const holder = listed.node ?? listed.edge;
           if (holder !== undefined) {
-            if (noteOnly.has(held) && keys.get(held)?.title === listed.title) {
-              // a key a note made holds a title and nothing else: a later read of the same element with the same title adds what it projected (properties, times, member count) to that key; another title adds nothing
-              noteOnly.delete(held);
-              if (read.starter !== undefined) extend(held, listed);
-              else {
-                lines.set(held, `${lines.get(held) ?? ''}${listed.node === undefined ? edgePart(listed, held) : propertyPart(listed)}`);
-                if (listed.edge !== undefined) relationshipEnds.set(held, [[listed.edge.from.entityType, listed.edge.from.stableId], [listed.edge.to.entityType, listed.edge.to.stableId]]);
-                propertyKeys.set(held, valueKeysOf(holder.properties));
-                rankedValues.set(held, rankedOf(holder.properties));
-                sentValues.set(held, [...(sentValues.get(held) ?? []), ...sentValuesOf(holder.properties)]);
+            if (noteOnly.has(held)) {
+              // a key a note made holds a title and nothing else: a later read of the same element with the same title adds what it projected (properties, times, member count) to that key; another title adds nothing, whatever the read
+              if (keys.get(held)?.title === listed.title) {
+                noteOnly.delete(held);
+                if (read.starter !== undefined) extend(held, listed);
+                else {
+                  lines.set(held, `${lines.get(held) ?? ''}${listed.node === undefined ? edgePart(listed, held) : propertyPart(listed)}`);
+                  if (listed.edge !== undefined) relationshipEnds.set(held, [[listed.edge.from.entityType, listed.edge.from.stableId], [listed.edge.to.entityType, listed.edge.to.stableId]]);
+                  propertyKeys.set(held, valueKeysOf(holder.properties));
+                  rankedValues.set(held, rankedOf(holder.properties));
+                  sentValues.set(held, [...(sentValues.get(held) ?? []), ...sentValuesOf(holder.properties)]);
+                }
               }
             } else if (read.starter !== undefined) extend(held, listed);
           }
