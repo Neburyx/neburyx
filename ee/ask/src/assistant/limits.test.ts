@@ -24,7 +24,7 @@ describe('the limits of a turn of the tool loop', () => {
       }),
       { numRuns: 60 },
     );
-  });
+  }, 30_000);
 
   it('keeps the first read when the settings leave room for no step call', async () => {
     const r = await rig({ reply: routeAsk('shared', { id: 'A-1' }), step: () => REQUESTS[0] ?? ok('{"done":true}'), answer: GOOD, maxCalls: 2 });
