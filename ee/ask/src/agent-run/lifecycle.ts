@@ -467,7 +467,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
         throw new RunEnded();
       }
       const entry: AgentRunEntry = parsedEntry.data;
-      usage = { ...usage, steps: usage.steps + (after.steps - before.steps), reads: usage.reads + (after.reads - before.reads), rows: usage.rows + (after.rows - before.rows), refusedSteps: usage.refusedSteps + (refused ? 1 : 0) };
+      usage = { ...usage, steps: usage.steps + Math.max(0, after.steps - before.steps - (refused ? 1 : 0)), reads: usage.reads + (after.reads - before.reads), rows: usage.rows + (after.rows - before.rows), refusedSteps: usage.refusedSteps + (refused ? 1 : 0) };
       const settled = calls.get(key) ?? [];
       const endCause: RunCause | undefined = limitHit ?? LIMIT_CAUSE[answer.entry.limit ?? ''];
       if (entries.length >= deps.limits.steps || referenceCount + entry.references.length > deps.limits.references) {
