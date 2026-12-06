@@ -14,6 +14,8 @@ export const leftOutLabel = (cut: Truncation): string => `Left out · over ${byt
 export const leftOutMarker = (cut: Truncation): string => `[left out: over ${bytesText(cut.limit)}]`;
 
 export const CUT_VALUE_LINE = (cut: Truncation): string => `Only the first ${bytesText(cut.limit)} were read. This is not the whole value.`;
+/** Under a left-out value in the Properties tab: what the label means for comparing and counting. */
+export const LEFT_OUT_WHOLE = 'Left out whole. It is never equal to another value and is never counted as present.';
 export const LEFT_OUT_LINE = 'This value is over the size limit of this read, so it was not returned.';
 
 /** The gate's cut never adds an ellipsis; the web does, once. */

@@ -2710,7 +2710,7 @@ button.primary.status-banner-danger:not(:disabled) {
   align-items: start;
 }
 
-.inspector-row-cut > :last-child {
+.inspector-row-cut > .copy-button-wrap {
   grid-column: 2;
   grid-row: 1;
 }
@@ -2756,4 +2756,10 @@ button.primary.status-banner-danger:not(:disabled) {
   gap: var(--space-8);
   padding: var(--space-4);
   color: var(--color-text-muted);
+}
+
+.inspector-row-cut > .inspector-left-out-whole {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  margin: 0;
 }

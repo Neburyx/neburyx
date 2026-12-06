@@ -36,3 +36,24 @@ describe('the header of a node whose title was cut', () => {
     expect(line.nextElementSibling?.tagName).toBe('CODE');
   });
 });
+
+describe('a left-out property and the copy row in the Properties tab', () => {
+  const leftOut = { ...property('devices', null, 'list', false), truncated: { limit: 1024 } } as GraphProperty;
+
+  it('says it is left out whole, offers Copy ID before Copy all, and says Copy all writes the marker in place of the value', () => {
+    const rig = inspectorRig({ nodes: [entity('n1', [property('holder', 'Jordan'), leftOut])] });
+    select(rig.state, 'n1');
+    fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
+    expect(screen.getByText('Left out whole. It is never equal to another value and is never counted as present.')).toBeTruthy();
+    expect(screen.getByText('Copy all properties writes "[left out: over 1,024 bytes]" in place of the devices value.')).toBeTruthy();
+    const names = [...document.querySelectorAll('.inspector-copy-all button')].map((button) => button.getAttribute('aria-label'));
+    expect(names).toEqual(['Copy ID', 'Copy all properties']);
+  });
+
+  it('adds no left-out sentence to a cut or a whole property', () => {
+    const rig = inspectorRig({ nodes: [entity('n1', [property('holder', 'Jordan'), cut('note', 'Dear claims team')])] });
+    select(rig.state, 'n1');
+    fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
+    expect(screen.queryByText(/Left out whole/)).toBeNull();
+  });
+});

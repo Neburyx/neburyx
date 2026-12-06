@@ -15,6 +15,8 @@ export function copyLabel(property: string): string {
   return `Copy ${property}`;
 }
 export const COPY_ALL = 'Copy all';
+export const COPY_ID_LABEL = 'Copy ID';
+export const COPY_ID = 'Copy ID';
 export const COUNTING_RELATIONSHIP_ENDS = 'Counting relationship ends…';
 export const NOT_COUNTED = 'Relationship ends were not counted.';
 export const SOURCED_RELATIONSHIP_ENDS = 'Sourced relationship ends';
