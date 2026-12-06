@@ -206,8 +206,9 @@ describe.each(SHAPES)('more analyses than workers, $name', (s) => {
   it('runs exactly the runner\'s bound at once and never more, and a waiting run counts its wait against its own deadline', async () => {
     const projection = await projectionOf();
     const first = community(settingsOf(), projection);
+    const queued = community(settingsOf(), projection, undefined, 1);
     await ledger.whenLive(1);
-    const waiting = await community(settingsOf(), projection, undefined, 120);
+    const waiting = await queued;
     expect(waiting.completion).toEqual({ status: 'refused', code: 'deadline' });
     expect((await first).completion.status).toBe('complete');
     expect(ledger.peak()).toBe(1);
