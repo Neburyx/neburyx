@@ -138,6 +138,7 @@ import {
   type SourceTestReport,
   type EdgeReadRef,
 } from '@neburyx/contracts';
+import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema, type LookupDestinationsResponse, type LookupPrepareRequest, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
 
@@ -259,6 +260,14 @@ export interface ApiClient {
   renameInvestigation(id: string, title: string, expectedVersion: number, signal?: AbortSignal): Promise<ApiResult<RenameResponse>>;
   /** Asks the server to build an export of the references given; `key` is the idempotency key, the same text for a retry of the same attempt. */
   createExport(investigationId: string, request: ExportRequest, key: string, signal?: AbortSignal): Promise<ApiResult<CreateExportResponse>>;
+  /** The outside lookup destinations the operator authorized, and whether any is configured. */
+  lookupDestinations(signal?: AbortSignal): Promise<ApiResult<LookupDestinationsResponse>>;
+  /** Prepares one outside lookup: what would be sent and where, with the approval that lets one confirmation send exactly that. Nothing leaves. */
+  lookupPrepare(request: LookupPrepareRequest, signal?: AbortSignal): Promise<ApiResult<LookupPrepareResponse>>;
+  /** Sends one prepared lookup after the person confirmed it; the approval is used up whatever the answer. */
+  lookupSend(approvalToken: string, mask: boolean, signal?: AbortSignal): Promise<ApiResult<LookupSendResponse>>;
+  /** Declines one prepared lookup, so its approval can no longer send. */
+  lookupDeny(approvalToken: string, signal?: AbortSignal): Promise<ApiResult<{ readonly denied: true }>>;
   /** The file of an export, with the name the server gave it. A refusal is the server's own failure. */
   downloadExport(id: string, signal?: AbortSignal): Promise<ApiResult<DownloadedFile>>;
   /** Deletes the caller's investigation when `version` is its version; the answer names the investigation asked for and the date until which it can be restored. */
@@ -578,6 +587,10 @@ export function createApiClient(fetcher: Fetcher = (input, init) => fetch(input,
       const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(investigationId)}/exports`, createExportResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } });
       return result.ok && 'status' in result.value && result.value.status !== 'ready' ? failed('SCHEMA_MISMATCH') : result;
     },
+    lookupDestinations: (signal) => request(fetcher, '/v1/lookup/destinations', lookupDestinationsResponseSchema, signal),
+    lookupPrepare: (body, signal) => request(fetcher, '/v1/lookup/prepare', lookupPrepareResponseSchema, signal, 'POST', body),
+    lookupSend: (approvalToken, mask, signal) => request(fetcher, '/v1/lookup/send', lookupSendResponseSchema, signal, 'POST', { approvalToken, mask }),
+    lookupDeny: (approvalToken, signal) => request(fetcher, '/v1/lookup/deny', lookupDenyResponseSchema, signal, 'POST', { approvalToken }),
     downloadExport: (id, signal) => download(fetcher, `/v1/exports/${encodeURIComponent(id)}/download`, signal),
     deleteInvestigation: async (id, version, signal) => {
       const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(id)}`, deleteInvestigationResponseSchema, signal, 'DELETE', undefined, { headers: { 'if-match': `"${version}"` } });
