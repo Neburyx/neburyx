@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useEdgeReadStore } from '../evidence/edge-read.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { useProfile } from '../canvas/profile-context.js';
@@ -103,6 +103,11 @@ export function ContextMenu() {
     (rows.find((row) => row.getAttribute('aria-disabled') !== 'true') ?? rows[0] ?? panel)?.focus();
   };
 
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    const stops = registered.flatMap((item) => (item.watches === undefined ? [] : [item.watches.subscribe(redraw)]));
+    return () => stops.forEach((stop) => stop());
+  }, [registered]);
   const openedFor = useRef<OpenMenu | undefined>(undefined);
   useEffect(() => {
     if (open === undefined || openedFor.current === open) return;

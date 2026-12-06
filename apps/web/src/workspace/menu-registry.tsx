@@ -92,6 +92,8 @@ export interface MenuItemShape {
   readonly disabledNote?: (context: MenuContext) => { readonly tag: string; readonly reason: string };
   /** An item that is listed only in the menu of this surface; without one it is listed wherever its kind's menu opens. */
   readonly surface?: MenuSurface;
+  /** A store the item's state depends on: an open menu is drawn again when it changes. */
+  readonly watches?: ReadableStore<unknown>;
   /** Called when a menu this item could be listed in opens, with what the menu is about, so a feature can bring what the item's state depends on up to date; it must be cheap and never throw. */
   readonly onMenuOpen?: (context: MenuContext) => void;
   /** The id of the registered key binding whose keys the row shows as its hint: the hint is the binding's, so it cannot name a key that does nothing. */

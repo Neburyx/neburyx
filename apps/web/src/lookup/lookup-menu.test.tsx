@@ -138,9 +138,9 @@ describe('Look up outside… in the menus', () => {
   });
 
   describe('the list read again where the menu opens', () => {
-    async function reopened() {
+    async function reopened(start: { readonly listed?: boolean } = {}) {
       let clock = 1_000;
-      let answer = configured({ ...REGISTRY, entityTypes: ['Other'] });
+      let answer = configured({ ...REGISTRY, entityTypes: [start.listed === true ? TYPE : 'Other'] });
       const reads = vi.fn(async () => ({ ok: true as const, value: answer }));
       const client = fakeClient({ lookupDestinations: reads as never });
       const store = createLookupStore(() => clock);
@@ -153,10 +153,11 @@ describe('Look up outside… in the menus', () => {
       show(state, {}, registry);
       const menu = () => act(() => state.presentation.setOpenMenu({ kind: 'node', key: elementKey(subject), x: 40, y: 40, leaveOut: [] }));
       const shut = () => act(() => state.presentation.setOpenMenu(undefined));
-      return { reads, menu, shut, add: () => void (answer = configured({ ...REGISTRY, entityTypes: [TYPE] })), later: (ms: number) => void (clock += ms) };
+      return { reads, menu, shut, add: () => void (answer = configured({ ...REGISTRY, entityTypes: [TYPE] })),
+        remove: () => void (answer = configured({ ...REGISTRY, entityTypes: ['Other'] })), later: (ms: number) => void (clock += ms) };
     }
 
-    it('lists a destination added after the first read at the opening after the one that read it again', async () => {
+    it('lists a destination added after the first read in the menu that is already open, when the read returns, without moving the focus', async () => {
       const { reads, menu, shut, add, later } = await reopened();
       menu();
       expect(screen.queryByRole('menuitem', { name: 'Look up outside…' })).toBeNull();
@@ -164,11 +165,21 @@ describe('Look up outside… in the menus', () => {
       add();
       later(30_000);
       menu();
-      await act(async () => undefined);
-      shut();
-      menu();
+      const focused = document.activeElement;
       await screen.findByRole('menuitem', { name: 'Look up outside…' });
       expect(reads).toHaveBeenCalledTimes(2);
+      expect(document.activeElement).toBe(focused);
+    });
+
+    it('takes the item out of the open menu when the destination is gone at the read', async () => {
+      const { menu, shut, remove, later } = await reopened({ listed: true });
+      menu();
+      expect(screen.getByRole('menuitem', { name: 'Look up outside…' })).toBeTruthy();
+      shut();
+      remove();
+      later(30_000);
+      menu();
+      await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Look up outside…' })).toBeNull());
     });
 
     it('reads nothing at an opening within 30 seconds of the last read', async () => {
