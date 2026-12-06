@@ -5,7 +5,7 @@ import { PATHS_HOPS_MAX, PATHS_RESULTS_MAX, type GraphEdge, type GraphNode, type
 import type { GateOperation } from '@neburyx/ee-ai-runtime';
 import { isHostResume, type HostTool } from './host-dispatch.js';
 import { edgeElement, edgeKeyOf, entityKey, nodeElement } from './starter-get-elements.js';
-import { withScopedEnds, withSourceInEnds, type TurnTokens } from './starter-ends.js';
+import { resolveEnds, withScopedEnds, withSourceInEnds, type TurnTokens } from './starter-ends.js';
 import { pathToolSpec } from './starter-specs.js';
 
 type Element = Extract<ReadResult, { status: 'ok' }>['elements'][number];
@@ -145,6 +145,7 @@ export function findPathsTool(options: { readonly sourceId: string; readonly rel
         return inner.run(bounded(args), ...rest);
       },
     }, sourceId, ['from', 'to'], options.tokens),
+    resolve: ((args) => resolveEnds(args, ['from', 'to'], options.tokens)) satisfies NonNullable<HostTool['resolve']>,
     parametersOf: ((args) => spec.toParameters(bounded(withSourceInEnds(args, sourceId, ['from', 'to'], options.tokens)))) satisfies NonNullable<HostTool['parametersOf']>,
     wait: ((args, result) => {
       const heavy = omittedOf(result).find((entry) => entry.code === 'heavy');

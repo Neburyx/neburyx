@@ -55,6 +55,8 @@ export interface HostTool {
   readonly describe?: (args: Readonly<Record<string, unknown>>, result: ToolResult | undefined) => readonly string[];
   /** Recognises a result that is a wait for the analyst's decision (a heavy search, read as an estimate only) and describes what the decision needs: the ends, the estimate, the continue limit, the relationship types it was probed with. A wait is never given to the model as a result. */
   readonly wait?: (args: Readonly<Record<string, unknown>>, result: ToolResult) => Readonly<Record<string, unknown>> | undefined;
+  /** The arguments with the keys of the turn the model named replaced by what they stood for: the host parses, records and stores a wait's request from these, so a later decision never depends on a table that has changed. */
+  readonly resolve?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
   /** The parameters the tool sends for its arguments, to bind a wait's continuation to exactly what was probed. */
   readonly parametersOf?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
   /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. `silent` keeps the notes of what did not resolve out of the text the model reads: a tool whose results the model may not count sets it. */
@@ -479,9 +481,10 @@ export function createHostDispatch(options: HostDispatchOptions) {
       return { text: UNKNOWN_TOOL_TEXT, stepId, outcome: 'not-offered' };
     }
     const { tool, dispatchId, name: toolName } = owner;
+    const asked = tool.resolve === undefined ? toolRequest : { ...toolRequest, args: tool.resolve(toolRequest.args) };
     const known = new Set(Object.keys(tool.implementation.schema.shape));
-    const extra = Object.keys(toolRequest.args).filter((name) => !known.has(name));
-    const parsed = tool.implementation.schema.safeParse(toolRequest.args);
+    const extra = Object.keys(asked.args).filter((name) => !known.has(name));
+    const parsed = tool.implementation.schema.safeParse(asked.args);
     if (extra.length > 0 || !parsed.success) {
       const named = parsed.success ? [] : parsed.error.issues.flatMap((issue) => (issue.code === 'unrecognized_keys' ? issue.keys : [String(issue.path[0] ?? 'arguments')]));
       const fields = [...new Set([...extra, ...named])].map((name) => (known.has(name) || SCOPE_FIELDS.has(name) ? name : 'field'));
@@ -615,7 +618,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     // a wait exists only once its event is durably written: a failed write throws above and leaves nothing to confirm
     if (held !== undefined && waitDetail !== undefined) {
       issued.set(held.token, { operation: tool.operation ?? '', parametersKey: JSON.stringify(canonical(tool.parametersOf?.(args) ?? {})) });
-      waits.set(held.waitId, { request: toolRequest, tool: toolName, detail: waitDetail, token: held.token });
+      waits.set(held.waitId, { request: asked, tool: toolName, detail: waitDetail, token: held.token });
     }
     tool.settled?.(true);
     return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId, outcome };

@@ -6,7 +6,7 @@ import { type ExpandResponse, type GraphEdge, type TypeDescriptions } from '@neb
 import type { GateAnswer, GateOperation, GatePage, Projected } from '@neburyx/ee-ai-runtime';
 import type { HostTool } from './host-dispatch.js';
 import { edgeElement, nodeElement } from './starter-get-elements.js';
-import { withScopedEnds, type TurnTokens } from './starter-ends.js';
+import { resolveEnds, withScopedEnds, type TurnTokens } from './starter-ends.js';
 import { expandToolSpec } from './starter-specs.js';
 
 type Element = Extract<ReadResult, { status: 'ok' }>['elements'][number];
@@ -180,6 +180,7 @@ export function expandTool(options: { readonly sourceId: string; readonly names:
     operation: expandOperation(options.names, { pageSize: options.pageSize }),
     wrap: (implementation: ToolImplementation): ToolImplementation => withScopedEnds(withExpandChecks(closed(implementation), options.sourceId), options.sourceId, ['entity'], options.tokens),
     reads: EXPAND_GATE_READS,
+    resolve: ((args) => resolveEnds(args, ['entity'], options.tokens)) satisfies NonNullable<HostTool['resolve']>,
     /** Names of the mapping only, and only those the mapping lists (a type the model made up is never recorded); an empty relationship subset is recorded as none named, never as the whole list. */
     names: ((args) => ({
       neighbourType: listed(args.neighbourTypes, neighbourTypes),

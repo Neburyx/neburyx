@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { UNKNOWN_TOOL_TEXT } from './host-dispatch.js';
 import { PATHS_NOT_SHOWN_CODE, findPathsOperation, findPathsTool } from './starter-find-paths.js';
+import { NOT_AN_ENTITY_KEY_CODE, type TurnElement, type TurnTokens } from './starter-ends.js';
 import { SOURCE, hostRig } from './testing/host-rig.js';
 
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
@@ -66,8 +67,8 @@ const world = (pack: Pack, masked: readonly string[] = []): AskRun => {
   return answered(ids.map((id) => gNode(pack, id, masked.includes(id))), [gEdge(pack, 'l-1', 'a-1', 'm-1'), gEdge(pack, 'l-2', 'm-1', 'a-2')], [{ steps: [step(pack, 'a-1', 'm-1'), step(pack, 'm-1', 'a-2')] }]);
 };
 
-function rig(pack: Pack, run: NonNullable<Parameters<typeof hostRig>[0]>['run'] = () => world(pack), writer: 'ok' | 'rejects' | 'none' = 'ok', types: readonly string[] = pack.rels, limits = LIMITS, over: Parameters<typeof hostRig>[1] = {}) {
-  const starter = findPathsTool({ sourceId: SOURCE, relationshipTypes: types, limits, record: () => 'c1' });
+function rig(pack: Pack, run: NonNullable<Parameters<typeof hostRig>[0]>['run'] = () => world(pack), writer: 'ok' | 'rejects' | 'none' = 'ok', types: readonly string[] = pack.rels, limits = LIMITS, over: Parameters<typeof hostRig>[1] = {}, tokens?: TurnTokens) {
+  const starter = findPathsTool({ sourceId: SOURCE, relationshipTypes: types, limits, record: () => 'c1', ...(tokens === undefined ? {} : { tokens }) });
   const made = hostRig({ run }, { operations: [findPathsOperation(types)], bindings: { find_paths: { operation: 'find_paths_between' } }, ...over }, writer, starter);
   return { ...made, starter };
 }
@@ -539,5 +540,63 @@ describe.each(PACKS)('find_paths when the product already binds its name or the 
     expect(parseAuditDetail(built.events[0]?.detail).step).toMatchObject({ dispatchId: 'starter-paths', tool: 'find_paths', outcome: 'ok' });
     for (const bound of ['find_paths', 'shortest-paths']) expect(await built.dispatch.dispatch({ callId: `c-${bound}`, name: bound, args: { ...ENDS(pack) } }, control())).toBe(UNKNOWN_TOOL_TEXT);
     expect(built.calls.runs).toHaveLength(1);
+  });
+});
+
+/** The turn's one table as the host holds it: a test may swap what the getter returns to stand for a later model request. */
+function heldTable(initial: Record<string, TurnElement>) {
+  let held = new Map(Object.entries(initial));
+  return { tokens: (() => held) as TurnTokens, swap: (next: Record<string, TurnElement>) => (held = new Map(Object.entries(next))) };
+}
+const entityOf = (pack: Pack, id: string): TurnElement => ({ kind: 'entity', ref: { entityType: pack.entity, stableId: id } });
+const hashesOf = (events: readonly { readonly detail?: unknown }[]) => stepsOf(events).map((step) => JSON.stringify(step?.parameters));
+
+describe.each(PACKS)('find_paths with the keys of the turn on the $name pack', (pack) => {
+  const table = () => heldTable({ n3: entityOf(pack, 'a-1'), n4: entityOf(pack, 'a-2'), r1: { kind: 'relationship', ref: { entityType: pack.entity, stableId: 'l-1' } } });
+
+  it('reads the elements the model saw for its keys, and the same as for the same ends named by type and stable ID', async () => {
+    const byKey = rig(pack, () => world(pack), 'ok', pack.rels, LIMITS, {}, table().tokens);
+    const byName = rig(pack);
+    expect((await result(byKey.dispatch, { from: 'n3', to: 'n4' })).status).toBe('ok');
+    await result(byName.dispatch, ENDS(pack));
+    expect(byKey.calls.runs).toEqual(byName.calls.runs);
+  });
+
+  it('records a key and the element it names as the same ends in the step event', async () => {
+    const byKey = rig(pack, () => world(pack), 'ok', pack.rels, LIMITS, {}, table().tokens);
+    const byName = rig(pack);
+    await result(byKey.dispatch, { from: 'n3', to: 'n4' });
+    await result(byName.dispatch, ENDS(pack));
+    expect(hashesOf(byKey.events)).toEqual(hashesOf(byName.events));
+  });
+
+  it('refuses a key of another turn, a key of a relationship and a raw ID in fixed words before any read', async () => {
+    for (const to of ['n9', 'r1', 'a-2']) {
+      const { dispatch, calls } = rig(pack, () => world(pack), 'ok', pack.rels, LIMITS, {}, table().tokens);
+      expect(await result(dispatch, { from: 'n3', to })).toEqual({ status: 'failed', code: NOT_AN_ENTITY_KEY_CODE });
+      expect(calls.runs).toHaveLength(0);
+      expect(calls.runner).toHaveLength(0);
+    }
+  });
+
+  it('resolves the keys of a request when it is made: a wait by key is confirmed on the element it named, whatever the table says by then', async () => {
+    const held = table();
+    const { dispatch, calls } = rig(pack, heavyThenPaths(pack), 'ok', pack.rels, LIMITS, {}, held.tokens);
+    await textOf(dispatch, { from: 'n3', to: 'n4' });
+    const [wait] = dispatch.waits();
+    // a later model request: the same keys now name other elements, and one is gone
+    held.swap({ n3: entityOf(pack, 'zz-1') });
+    const resolved = await dispatch.resume(wait?.waitId ?? '', 'confirm', control());
+    expect(resolved.status).toBe('resumed');
+    expect(calls.runs).toHaveLength(2);
+    expect(JSON.stringify(calls.runs[1])).toContain('a-1');
+    expect(JSON.stringify(calls.runs[1])).toContain('a-2');
+    expect(JSON.stringify(calls.runs[1])).not.toContain('zz-1');
+  });
+
+  it('offers the same schema and words without a table, and refuses a key as an argument that is not offered', async () => {
+    const { dispatch, calls } = rig(pack);
+    expect(await result(dispatch, { from: 'n3', to: 'n4' })).toMatchObject({ status: 'failed', code: 'invalid-arguments' });
+    expect(calls.runs).toHaveLength(0);
   });
 });

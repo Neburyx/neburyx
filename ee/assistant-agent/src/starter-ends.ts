@@ -51,3 +51,14 @@ export function withScopedEnds(inner: ToolImplementation, sourceId: string, fiel
     },
   };
 }
+
+/** The arguments with each key of this turn replaced by the element it named, as an end of an entity type and a stable ID: what the host stores for a wait and hashes for the step event, so a decision made in a later request never looks a key up again. A string the table does not hold for an entity is left as it is; the tool refuses it. */
+export function resolveEnds(args: Readonly<Record<string, unknown>>, fields: readonly string[], tokens: TurnTokens | undefined): Record<string, unknown> {
+  if (tokens === undefined) return { ...args };
+  return Object.fromEntries(
+    Object.entries(args).map(([name, value]) => {
+      const held = fields.includes(name) && typeof value === 'string' ? tokens().get(value) : undefined;
+      return [name, held?.kind === 'entity' ? { entityType: held.ref.entityType, stableId: held.ref.stableId } : value];
+    }),
+  );
+}
