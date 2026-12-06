@@ -92,7 +92,7 @@ describe('a Community start', () => {
       portOverride: 0,
       extensionLoader: { load: async () => probeOf([]) },
     };
-    const result = await start({ DATABASE_URL, NEBURYX_CONFIG: plainFile }, io);
+    const result = await start({ DATABASE_URL, NEBURYX_CONFIG: plainFile, NEBURYX_AGENT_ENABLED: 'off' }, io);
     expect(result.exitCode).toBe(0);
     if (result.exitCode !== 0) return;
     const answer = await result.app.inject({ url: PROBE_URL });

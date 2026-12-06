@@ -35,6 +35,8 @@ export interface ExtensionRequest {
   readonly caseSummarizer: CaseSummarizer;
   /** The caller's policy version for a source, as the application holds it; absent, a route that binds a record to it refuses. */
   readonly policyVersion?: (sourceId: string) => string;
+  /** The version of the mapping of a source as the application holds it now (its configuration hash); absent, no version is readable. */
+  readonly mappingVersion?: (sourceId: string) => string;
   /** Aborted when the client gives up the request. */
   readonly signal: AbortSignal;
   /** Sends an event to the client of a streamed request: the name of one of the route's `stream.events` and its members, checked against that event's schema. Absent unless the route declares a stream and the client asked for one. Nothing sent here is logged. */
@@ -264,6 +266,8 @@ export interface ConfigureContext {
   readonly sourceIds: readonly string[];
   /** Which AI features are on, as the application decided from the environment; absent, all are on. */
   readonly features?: { readonly ask: boolean; readonly summary: boolean; readonly assistant: boolean };
+  /** Whether the agent is wanted (the build has it and the switch is not `off`), whether the operator set the switch `on` explicitly, which turns an agent that cannot be configured into a start-up stop, and whether the extension is loaded for the agent alone, when the provider features' routes are not mounted. Absent, no agent is composed. */
+  readonly agent?: { readonly wanted: boolean; readonly explicit: boolean; readonly only: boolean };
   readonly budgets?: Readonly<Record<string, ConfigureSourceBudgets>>;
   /** The types of each source with the description the mapping gives each, so that the extension can say at start-up which descriptions it will not use. */
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
@@ -306,11 +310,15 @@ export interface StoreContext {
   /** Makes the version 7 uuid of a row. */
   readonly newId: () => string;
   readonly onConnectionError: () => void;
+  /** The configured time the durable audit writer is given for one event (`NEBURYX_AUDIT_WRITE_TIMEOUT_MS`); absent, the ceiling of that setting. */
+  readonly auditWriteTimeoutMs?: number;
 }
 
 export interface MountedStores {
   /** Ends the stores' connections and timers; a second call does nothing. */
   close(): Promise<void>;
+  /** Ends the runs this process owns, each with its closing event, and closes their stores; called first on shutdown, while the sources and the audit queues are still open. */
+  stopRuns?(): Promise<void>;
 }
 
 export interface ProfileExtension {

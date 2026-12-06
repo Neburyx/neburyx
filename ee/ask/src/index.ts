@@ -37,6 +37,7 @@ import type { AssistantInstructions } from './assistant/instructions.js';
 import { loadAssistantInstructions } from './assistant/load-instructions.js';
 import { readAssistantSettings, rowsAllowed, type AssistantSettings } from './assistant/settings.js';
 import { readRunSettings, type RunSettings } from './agent-run/settings.js';
+import { configureAgent, openAgentRuntime, type AgentPlanSource, type AgentRuntime, type AgentRuntimeParts, type AgentState, type AgentStoreFactories } from './agent/compose.js';
 import { guardAiRouteGroup } from './route-guard.js';
 import { assistantProviderConfiguration } from './assistant/provider-configuration.js';
 import { createAssistantRouter } from './assistant/router.js';
@@ -121,6 +122,10 @@ export interface EnterpriseExtension extends ProfileExtension {
   readonly auditSink: () => AuditSink | undefined;
   /** The model behind the audit: defined once the configuration exists; a call is refused at call time when no durable writer is attached, so no route reaches the provider without the audit. */
   readonly model: () => AuditedModelCall | undefined;
+  /** The agent as `configure` left it: not composed, unavailable with the reason `not configured`, or configured. */
+  readonly agentState: () => AgentState;
+  /** The agent's lifecycle and routes, once its stores are open; undefined before and while the agent is not configured. */
+  readonly agentRuntime: () => AgentRuntime | undefined;
 }
 
 interface EnterpriseExtensionOptions {
@@ -147,6 +152,12 @@ interface EnterpriseExtensionOptions {
   readonly checks?: CheckRunner;
   /** The features that are off; each is on unless named. Only a test sets this until the settings that turn a feature off exist. */
   readonly features?: Partial<AiFeatureSwitches>;
+  /** Only a test sets this: the agent's plan, to see an unbuildable or oversized one. */
+  readonly agentPlan?: AgentPlanSource;
+  /** Only a test sets this: the agent's run store and run audit reader, which otherwise each open a pool of their own. */
+  readonly agentStores?: AgentStoreFactories;
+  /** Only a test sets this: sees the lifecycle's members as they are composed. */
+  readonly onAgentCompose?: AgentRuntimeParts['onCompose'];
 }
 
 export function createEnterpriseExtension(options: EnterpriseExtensionOptions = {}): EnterpriseExtension {
@@ -186,6 +197,10 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   const screenings = createScreeningStore(options.now === undefined ? {} : { now: options.now });
   let retentionTimer: ReturnType<typeof setInterval> | undefined;
   let runs: RunStore | undefined;
+  let agentState: AgentState = { status: 'off' };
+  /** The extension is loaded for the agent alone: the provider features' routes are not mounted. */
+  let agentOnly = false;
+  let agentRuntime: AgentRuntime | undefined;
   const reportFailure = createFailureReporter(() => logger);
   /** The text model of the model runtime as the provider the audited call takes. */
   const textProviderOf = (given: Parameters<typeof createTextModel>[0]): ModelProvider => productProviderOf(createTextModel(given));
@@ -278,6 +293,11 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       // a refused start, or one with the assistant off, leaves tracing off whatever an earlier configuration set
       applyTracingSetting(false);
       if (context.features !== undefined) features = featureSwitches(context.features);
+      agentOnly = context.agent?.only === true;
+      const agent = configureAgent(env, context, options.agentPlan);
+      if (!agent.ok) return { ok: false, problems: agent.problems };
+      agentState = agent.state;
+      if (agent.state.status === 'not-configured') logger?.warn({ event: 'agent.not_configured', cause: agent.state.cause }, 'the agent cannot be configured here, so it is unavailable');
       const askConfigured = features.ask ? await configureAsk(env) : undefined;
       const providerConfigured = askConfigured ?? (features.summary || features.assistant ? await configureProvider(env) : undefined);
       assistantSettings = undefined;
@@ -356,7 +376,14 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       recordQueue = queue;
     },
     model: modelOf,
-    aiAvailability: () => ({ ask: { available: features.ask && askClassifier() !== undefined }, summary: { available: features.summary && caseSummarizer()?.availability().available === true }, assistant: assistantRouter() !== undefined && assistantSettings !== undefined ? { available: true, messageWords: assistantSettings.maxMessageWords, model: assistantSettings.model } : { available: false } }),
+    agentState: () => agentState,
+    agentRuntime: () => agentRuntime,
+    aiAvailability: () => ({
+      ask: { available: features.ask && askClassifier() !== undefined },
+      summary: { available: features.summary && caseSummarizer()?.availability().available === true },
+      assistant: assistantRouter() !== undefined && assistantSettings !== undefined ? { available: true, messageWords: assistantSettings.maxMessageWords, model: assistantSettings.model } : { available: false },
+      ...(agentState.status === 'off' ? {} : { agent: { available: agentRuntime !== undefined } }),
+    }),
     openStores(context) {
       const store = features.ask ? (options.runStore ?? createPgRunStore)(context) : undefined;
       runs = store === undefined ? undefined : queuedRunStore(store, () => recordQueue);
@@ -366,6 +393,11 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       assistantRuns = assistantStore === undefined ? undefined : queuedAssistantRunStore(assistantStore, () => recordQueue);
       assistantThreads = features.assistant ? (options.assistantThreadStore ?? createPgAssistantThreadStore)(context) : undefined;
       assistantPending = features.assistant ? (options.assistantPendingStore ?? createPgAssistantPendingStore)(context) : undefined;
+      agentRuntime =
+        agentState.status === 'configured'
+          ? openAgentRuntime({ configuration: agentState.configuration, context, durable: () => durableAudit, queued: () => queuedAudit, logger: () => logger, ...(options.agentStores === undefined ? {} : { stores: options.agentStores }), ...(options.now === undefined ? {} : { now: options.now }), ...(options.onAgentCompose === undefined ? {} : { onCompose: options.onAgentCompose }) })
+          : undefined;
+      const openedAgent = agentRuntime;
       const removals: (() => void)[] = [];
       if (summaryStore !== undefined) {
         removals.push(() => {
@@ -392,13 +424,19 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       // one close ends every pool, and a failure to end one does not leave the others open
       let closing: Promise<void> | undefined;
       return {
+        stopRuns: async () => {
+          await openedAgent?.stop();
+        },
         close: () =>
-          (closing ??= (retentionTimer === undefined ? undefined : clearInterval(retentionTimer), Promise.allSettled([store?.close(), summaryStore?.close(), assistantStore?.close(), assistantThreads?.close(), assistantPending?.close()]).then((results) => {
+          (closing ??= (retentionTimer === undefined ? undefined : clearInterval(retentionTimer), Promise.allSettled([store?.close(), summaryStore?.close(), assistantStore?.close(), assistantThreads?.close(), assistantPending?.close(), openedAgent?.stop()]).then((results) => {
             const failed = results.find((result) => result.status === 'rejected');
             if (failed?.status === 'rejected') throw failed.reason;
           }))),
       };
     },
-    routeGroups: [{ routes: guarded.flatMap((group) => group.routes) }],
+    // read when the application mounts the routes, after `configure` and `openStores`: an agent-only load mounts no route of the provider features, and the agent's routes only once its stores are open
+    get routeGroups() {
+      return [{ routes: [...(agentOnly ? [] : guarded.flatMap((group) => group.routes)), ...(agentRuntime?.routes ?? [])] }];
+    },
   };
 }

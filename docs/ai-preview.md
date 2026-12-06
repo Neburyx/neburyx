@@ -12,6 +12,8 @@ These three are read only when a provider key (`NEBURYX_ASK_API_KEY` or `NEBURYX
 
 Ask needs its folder of intents (`NEBURYX_ASK_MAPPING_FOLDER`, see [The Ask folder](#the-ask-folder)): with Ask on and a key set but no folder, the start stops and names the setting. Set `NEBURYX_ASK_ENABLED=off` for a deployment that wants only the summary. With Ask off the assistant uses the folder when it can be loaded and validated; when it cannot (the folder is missing or unreadable, or its contents fail the checks below), the whole folder is left out, the start goes on with a logged warning that names no intent and no query text, and the assistant's `ask` route answers that Ask is not set up for the source. Every statement below that the start stops applies when Ask is on. The summary also needs its token key file before it is available (see [`GET /v1/ai/status`](#checking-it)).
 
+**The agent.** The agent looks around a selection with a fixed plan and calls no model, so it needs no provider key. With no provider key, Ask, the summary and the assistant are off and the agent runs alone: their routes are not there, and `GET /v1/ai/status` reports the three as not available. The agent is available only in a build that includes it and where it can be configured: the mapping has a source and the run's steps setting holds every step of the plan. Where it cannot be configured it is reported as not available and the start goes on. `NEBURYX_AGENT_ENABLED` turns it off (`off`) or requires it (`on`: the start stops when the build has no agent or it cannot be configured); empty or unset leaves it on where it can run. Unlike the three settings above, `NEBURYX_AGENT_ENABLED` is checked with or without a provider key: a value that is neither `on` nor `off` stops the start and names the variable, never the value. The agent's run settings (see the table under [The assistant](#the-assistant)) are checked the same way, whether or not the agent is on.
+
 **The older switch.** `NEBURYX_PROFILE=enterprise` together with `ai.preview: true` in the mapping file still means what it meant beyond these three features: the edition `GET /v1/me` reports and the enterprise audit events of every read. With only one of the two, the `api` and `migrate` commands stop and say which is missing. It no longer decides whether Ask, the summary or the assistant is available.
 
 ## What to set in the mapping file
@@ -293,6 +295,7 @@ The assistant's settings are read when a provider key is set and the assistant i
 | `NEBURYX_AGENT_RUN_ROWS` (rows one agent run may read) | 2000 | 20000 |
 | `NEBURYX_AGENT_RUN_REFERENCES` (element references one agent run may keep in its record) | 2000 | 20000 |
 | `NEBURYX_AGENT_RUN_WAIT_EXPIRY_MS` (how long a step waits for the investigator's decision before it is dropped and the run goes on) | 600000 | 1800000 |
+| `NEBURYX_AGENT_HEAVY_STEP_PERCENT` (the share of a run's reads, in percent, above which one step is heavy and waits for the investigator) | 25 | 100 |
 | `NEBURYX_ASSISTANT_PROMPT_FILE` | the file shipped with the product | |
 | `NEBURYX_ASSISTANT_VIEW_PROMPT_FILE` | `assistant-view.md`, shipped with the product | |
 | `NEBURYX_ASSISTANT_OVERVIEW_PROMPT_FILE` | `assistant-overview.md`, shipped with the product | |

@@ -54,7 +54,7 @@ const startIo = (): StartIo => ({
 
 describe('the real enterprise extension in a start', () => {
   it('answers the status with every feature unavailable, and registers no other route under /v1/ai, when the switch is off', async () => {
-    const result = await start({ DATABASE_URL, NEBURYX_CONFIG: plainFile }, startIo());
+    const result = await start({ DATABASE_URL, NEBURYX_CONFIG: plainFile, NEBURYX_AGENT_ENABLED: 'off' }, startIo());
     expect(result.exitCode).toBe(0);
     if (result.exitCode !== 0) return;
     const answer = await result.app.inject({ url: '/v1/ai/status' });
@@ -66,7 +66,7 @@ describe('the real enterprise extension in a start', () => {
   });
 
   it('answers 200 with the status, Ask available and the summary not until its key is set, and declares the principal permission when the switch is on', async () => {
-    const result = await start({ DATABASE_URL, NEBURYX_CONFIG: previewFile, NEBURYX_PROFILE: 'enterprise', ...ASK_ENV }, startIo());
+    const result = await start({ DATABASE_URL, NEBURYX_CONFIG: previewFile, NEBURYX_PROFILE: 'enterprise', ...ASK_ENV, NEBURYX_AGENT_ENABLED: 'off' }, startIo());
     expect(result.exitCode).toBe(0);
     if (result.exitCode !== 0) return;
     const answer = await result.app.inject({ url: '/v1/ai/status' });

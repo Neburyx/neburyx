@@ -235,7 +235,7 @@ describe('the enterprise extension at start', () => {
 
   it('never calls the loader and mounts nothing when the switch is off', async () => {
     const rig = run(async () => extensionWith(route()));
-    const result = await start(OFF, rig.io);
+    const result = await start({ ...OFF, NEBURYX_AGENT_ENABLED: 'off' }, rig.io);
     expect(result.exitCode).toBe(0);
     if (result.exitCode !== 0) return;
     expect(rig.calls.loads).toBe(0);
@@ -392,10 +392,10 @@ describe('the enterprise extension at start', () => {
 
     it('calls configure once, with the settings, the environment and the source ids, before the store is opened', async () => {
       const rig = configuring(async () => ({ ok: true }));
-      const result = await start(CONFIGURED, rig.io);
+      const result = await start({ ...CONFIGURED, NEBURYX_AGENT_ENABLED: 'off' }, rig.io);
       expect(result.exitCode).toBe(0);
       expect(rig.events).toEqual(['configure', 'open-store']);
-      expect(rig.calls).toEqual([{ settings: AI, env: CONFIGURED, context: { sourceIds: [], budgets: {}, typeDescriptions: {}, features: { ask: true, summary: true, assistant: false } } }]);
+      expect(rig.calls).toEqual([{ settings: AI, env: { ...CONFIGURED, NEBURYX_AGENT_ENABLED: 'off' }, context: { sourceIds: [], budgets: {}, typeDescriptions: {}, features: { ask: true, summary: true, assistant: false } } }]);
       if (result.exitCode === 0) await result.app.close();
     });
 
@@ -455,7 +455,7 @@ describe('the enterprise extension at start', () => {
       const off = join(folder, 'off-bad-share.yaml');
       writeFileSync(off, stringify({ sources: [], ai: { preview: false } }));
       const rig = configuring(async () => ({ ok: true }));
-      const result = await start({ ...DATABASE_ENV, NEBURYX_CONFIG: off, NEBURYX_AI_MAX_SLOT_SHARE: 'SENTINEL-SHARE' }, rig.io);
+      const result = await start({ ...DATABASE_ENV, NEBURYX_CONFIG: off, NEBURYX_AI_MAX_SLOT_SHARE: 'SENTINEL-SHARE', NEBURYX_AGENT_ENABLED: 'off' }, rig.io);
       expect(result.exitCode).toBe(0);
       expect(rig.errors.join('')).toBe('');
       if (result.exitCode === 0) await result.app.close();
@@ -465,7 +465,7 @@ describe('the enterprise extension at start', () => {
       const offWithFolder = join(folder, 'off-with-folder.yaml');
       writeFileSync(offWithFolder, stringify({ sources: [], ai: { preview: false } }));
       const rig = configuring(async () => ({ ok: true }));
-      const result = await start({ ...DATABASE_ENV, NEBURYX_CONFIG: offWithFolder, NEBURYX_ASK_MAPPING_FOLDER: '/tmp/ask-folder-not-read', NEBURYX_ASK_ENABLED: 'SENTINEL' }, rig.io);
+      const result = await start({ ...DATABASE_ENV, NEBURYX_CONFIG: offWithFolder, NEBURYX_ASK_MAPPING_FOLDER: '/tmp/ask-folder-not-read', NEBURYX_ASK_ENABLED: 'SENTINEL', NEBURYX_AGENT_ENABLED: 'off' }, rig.io);
       expect(result.exitCode).toBe(0);
       expect(rig.events).toEqual(['open-store']);
       if (result.exitCode === 0) await result.app.close();
@@ -735,7 +735,7 @@ describe('the enterprise extension at start', () => {
         expect(askOff.configured).toEqual([{ features: { ask: false, summary: true, assistant: true } }]);
         if (first.exitCode === 0) await first.app.close();
         const bothOff = withCalls();
-        const second = await start({ ...KEY_ONLY, NEBURYX_ASK_ENABLED: 'off', NEBURYX_SUMMARY_ENABLED: 'off', NEBURYX_ASSISTANT_ENABLED: 'off' }, bothOff.io);
+        const second = await start({ ...KEY_ONLY, NEBURYX_ASK_ENABLED: 'off', NEBURYX_SUMMARY_ENABLED: 'off', NEBURYX_ASSISTANT_ENABLED: 'off', NEBURYX_AGENT_ENABLED: 'off' }, bothOff.io);
         expect(second.exitCode).toBe(0);
         expect(bothOff.calls).toEqual([]);
         if (second.exitCode === 0) {
@@ -751,7 +751,7 @@ describe('the enterprise extension at start', () => {
         expect(rig.errors.join('')).toBe('invalid configuration: NEBURYX_SUMMARY_ENABLED must be on or off\n');
         expect(rig.calls).toEqual([]);
         const none = withCalls();
-        const result = await start({ ...DATABASE_ENV, NEBURYX_SUMMARY_ENABLED: 'SENTINEL-FLAG' }, none.io);
+        const result = await start({ ...DATABASE_ENV, NEBURYX_SUMMARY_ENABLED: 'SENTINEL-FLAG', NEBURYX_AGENT_ENABLED: 'off' }, none.io);
         expect(result.exitCode).toBe(0);
         expect(none.calls).toEqual([]);
         if (result.exitCode === 0) await result.app.close();
@@ -785,7 +785,7 @@ describe('the enterprise extension at start', () => {
         const calls: string[] = [];
         const extension: ProfileExtension = { ...extensionWith(route()), configure: async () => (calls.push('configure'), { ok: true }), openStores: () => (calls.push('sink'), { close: async () => undefined }) };
         const base = io({ portOverride: 0, extensionLoader: { load: async () => (calls.push('load'), extension) } });
-        const result = await start({ ...DATABASE_ENV, NEBURYX_CONFIG: config }, base.io);
+        const result = await start({ ...DATABASE_ENV, NEBURYX_CONFIG: config, NEBURYX_AGENT_ENABLED: 'off' }, base.io);
         expect(result.exitCode).toBe(0);
         expect(calls).toEqual([]);
         if (result.exitCode === 0) await result.app.close();

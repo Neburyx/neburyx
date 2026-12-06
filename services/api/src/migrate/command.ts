@@ -1,3 +1,4 @@
+import { checkAgentSettings } from '@neburyx/contracts';
 import { extensionWanted, readAiEnablement } from '../profile/ai-enablement.js';
 import { resolve } from 'node:path';
 import { ConfigError } from '../config.js';
@@ -53,14 +54,22 @@ export async function runMigrateCommand(env: Readonly<Record<string, string | un
     return 1;
   }
 
+  const agentSettings = checkAgentSettings(env);
+  if (!agentSettings.ok) {
+    for (const problem of agentSettings.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
+    return 1;
+  }
   const enabling = readAiEnablement(env);
   if (!enabling.ok) {
     for (const problem of enabling.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
     return 1;
   }
+  const loader = io.extensionLoader ?? registeredExtensionLoader();
+  // the one load decision of the start: the agent's migrations run wherever the agent would be composed
+  const agentWanted = agentSettings.agent !== 'off' && loader !== undefined;
   let eeDirectory: string | undefined;
-  if (extensionWanted(enabling.enablement, decision.state === 'on')) {
-    const loaded = await loadProfileExtension(io.extensionLoader ?? registeredExtensionLoader());
+  if (extensionWanted(enabling.enablement, decision.state === 'on', agentWanted)) {
+    const loaded = await loadProfileExtension(loader);
     if (!loaded.ok) {
       io.stderr.write(`${loaded.message}\n`);
       return 1;

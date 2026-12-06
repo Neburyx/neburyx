@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { accessSync, constants, existsSync, statSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AGENT_ENABLED_VARIABLE, checkAgentSettings } from '@neburyx/contracts';
 import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, ProfileExtension, RecordJob } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
@@ -28,7 +29,7 @@ import { createAppStore, STORE_QUERY_TIMEOUT_MS, STORE_STATEMENT_TIMEOUT_MS, typ
 import { createAddressCache, lookupStream } from './db/lookup.js';
 import { POOL_SIZE } from './db/pool.js';
 import { uuidv7 } from './identity/uuid.js';
-import { extensionWanted, readAiEnablement } from './profile/ai-enablement.js';
+import { extensionWanted, providerFeaturesWanted, readAiEnablement } from './profile/ai-enablement.js';
 import { readAiSlotShare } from './seams/ai-share.js';
 import { communitySeams } from './seams/community-seams.js';
 import { privilegedAuditOf } from './seams/seams.js';
@@ -257,6 +258,12 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     return { exitCode: 1 };
   }
 
+  // the agent's settings are checked whatever its switch says and whether or not the extension is loaded
+  const agentSettings = checkAgentSettings(env);
+  if (!agentSettings.ok) {
+    for (const problem of agentSettings.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
+    return { exitCode: 1 };
+  }
   const enabling = readAiEnablement(env);
   if (!enabling.ok) {
     for (const problem of enabling.problems) io.stderr.write(`invalid configuration: ${problem}\n`);
@@ -268,9 +275,15 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     io.stderr.write('invalid configuration: an AI provider key is set but this build has no AI code\n');
     return { exitCode: 1 };
   }
+  if (agentSettings.agent === 'on' && loader === undefined) {
+    io.stderr.write(`invalid configuration: ${AGENT_ENABLED_VARIABLE} is on but this build has no agent code\n`);
+    return { exitCode: 1 };
+  }
+  const agentWanted = agentSettings.agent !== 'off' && loader !== undefined;
+  const agentOnly = agentWanted && !providerFeaturesWanted(enablement, decision.state === 'on');
   let extension: ProfileExtension | undefined;
   let aiShare: number | undefined;
-  if (extensionWanted(enablement, decision.state === 'on')) {
+  if (extensionWanted(enablement, decision.state === 'on', agentWanted)) {
     const loaded = await loadProfileExtension(loader);
     if (!loaded.ok) {
       if (loaded.cause !== undefined) io.logger.error({ event: 'profile.extension_load_failed', cause: loaded.cause }, 'enterprise extension could not be loaded');
@@ -289,7 +302,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     if (extension.configure !== undefined) {
       let outcome;
       try {
-        outcome = await extension.configure(mapping.ai ?? {}, env, { sourceIds: mapping.sources.map((source) => source.id), budgets: configureBudgets(mapping.sources), typeDescriptions: Object.fromEntries(mapping.sources.map((source) => [source.id, typeDescriptionsOf(source)])), features: { ask: enablement.ask, summary: enablement.summary, assistant: enablement.providerConfigured && enablement.assistant } });
+        outcome = await extension.configure(mapping.ai ?? {}, env, { sourceIds: mapping.sources.map((source) => source.id), budgets: configureBudgets(mapping.sources), typeDescriptions: Object.fromEntries(mapping.sources.map((source) => [source.id, typeDescriptionsOf(source)])), features: agentOnly ? { ask: false, summary: false, assistant: false } : { ask: enablement.ask, summary: enablement.summary, assistant: enablement.providerConfigured && enablement.assistant }, ...(agentWanted ? { agent: { wanted: true, explicit: agentSettings.agent === 'on', only: agentOnly } } : {}) });
       } catch (error) {
         io.logger.error({ event: 'profile.extension_configure_failed', cause: causeOf(error) }, 'enterprise extension could not be configured');
         io.stderr.write(`${EXTENSION_CONFIGURE_FAILED_MESSAGE}\n`);
@@ -367,6 +380,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       queryTimeoutMs: Math.min(STORE_QUERY_TIMEOUT_MS, config.auditWriteTimeoutMs),
       newId: uuidv7,
       onConnectionError: () => io.logger.warn({ event: 'database.connection_error' }, 'database connection error'),
+      auditWriteTimeoutMs: config.auditWriteTimeoutMs,
       onWriteRefused: (fields) => io.logger.warn({ event: 'audit.write_refused', ...fields }, 'an audit event that must be stored was refused'),
       batchWaitMs: config.auditBatchWaitMs,
       batchMaxRows: config.auditBatchRows,
@@ -439,6 +453,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       seams,
       extension,
       previewOn: extension !== undefined,
+      agentOnly,
       extensionAudit: audit.queue.sink,
       patternHistory: historyQueue.sink,
       auditCounts: () => combinedCounts(queues),
@@ -464,6 +479,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
         await firstContact?.drain();
       },
       closeSources: async () => {
+        // the runs end first, each with its closing event, while the sources and the audit queues still take it
+        await openedStores?.stopRuns?.();
         await gate.close();
         await stopQueues([auditQueue, copyQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
         await openedStores?.close();
@@ -521,6 +538,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     if (app) await app.close();
     else {
       await jobs?.stop();
+      await openedStores?.stopRuns?.();
       await sourceGate?.close();
       await stopQueues([auditQueue, copyQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
       await openedStores?.close();

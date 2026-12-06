@@ -93,7 +93,7 @@ describe('the stores of the preview in a start', () => {
 
   it('is not opened when the switch is off, and the audit of the seams still goes to the built-in store', async () => {
     const { io, contexts, recorded, seams } = rig();
-    const result = await start({ DATABASE_URL, NEBURYX_CONFIG: plainFile }, io);
+    const result = await start({ DATABASE_URL, NEBURYX_CONFIG: plainFile, NEBURYX_AGENT_ENABLED: 'off' }, io);
     expect(result.exitCode).toBe(0);
     if (result.exitCode !== 0) return;
     expect(contexts).toEqual([]);

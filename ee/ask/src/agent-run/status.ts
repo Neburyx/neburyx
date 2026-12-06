@@ -16,7 +16,8 @@ export interface AgentRunStatusOptions {
   readonly reap?: (userId: string) => Promise<number>;
   /** Removes the rows past their expiry (a read is one of the places it runs, there is no timer). Absent, an expired row is still never shown. */
   readonly expire?: () => Promise<number>;
-  readonly currentBinding: (request: ExtensionRequest, sourceId: string) => CurrentBinding | undefined | Promise<CurrentBinding | undefined>;
+  /** Also given the mask the run was bound to, for a host whose current mask of a run is the one it started with. */
+  readonly currentBinding: (request: ExtensionRequest, sourceId: string, boundMask: boolean) => CurrentBinding | undefined | Promise<CurrentBinding | undefined>;
 }
 
 const IN_PROGRESS = new Set(['running', 'waiting']);
@@ -78,7 +79,7 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
         row = await options.store.get(runId);
       }
       if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigation.id || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
-      const current = await options.currentBinding(request, row.sourceId);
+      const current = await options.currentBinding(request, row.sourceId, row.mask);
       const matches = current !== undefined && current.policyVersion === row.policyVersion && current.mappingVersion === row.mappingVersion && current.mask === row.mask;
       return statusOf(row, nowMs, matches);
     },

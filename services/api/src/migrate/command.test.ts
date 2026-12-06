@@ -40,8 +40,8 @@ describe('the migrate command and the AI extension', () => {
   });
 
   it('applies none with no provider or with all three features off, and applies them for the assistant alone', async () => {
-    expect((await run({})).loaded).toBe(0);
-    expect((await run({ NEBURYX_ASK_API_KEY: 'k', NEBURYX_ASK_ENABLED: 'off', NEBURYX_SUMMARY_ENABLED: 'off', NEBURYX_ASSISTANT_ENABLED: 'off' })).loaded).toBe(0);
+    expect((await run({ NEBURYX_AGENT_ENABLED: 'off' })).loaded).toBe(0);
+    expect((await run({ NEBURYX_ASK_API_KEY: 'k', NEBURYX_ASK_ENABLED: 'off', NEBURYX_SUMMARY_ENABLED: 'off', NEBURYX_ASSISTANT_ENABLED: 'off', NEBURYX_AGENT_ENABLED: 'off' })).loaded).toBe(0);
     expect(applied.calls).toEqual([{}, {}]);
     expect((await run({ NEBURYX_ASK_API_KEY: 'k', NEBURYX_ASK_ENABLED: 'off', NEBURYX_SUMMARY_ENABLED: 'off' })).loaded).toBe(1);
     expect(applied.calls).toEqual([{}, {}, { eeDirectory: EE_FOLDER }]);

@@ -36,7 +36,7 @@ describe('a run setting that the server does not allow', () => {
 
 describe('the run settings', () => {
   it('have a default and a server ceiling each, and the defaults apply when nothing is set or the value is empty', () => {
-    expect(readRunSettings({})).toEqual({ ok: true, settings: { limits: DEFAULT_RUN_LIMITS, waitExpiryMs: DEFAULT_WAIT_EXPIRY_MS } });
+    expect(readRunSettings({})).toEqual({ ok: true, settings: { limits: DEFAULT_RUN_LIMITS, waitExpiryMs: DEFAULT_WAIT_EXPIRY_MS, heavyStepPercent: 25 } });
     expect(readRunSettings({ [RUN_VARIABLES.reads]: '  ' })).toMatchObject({ ok: true, settings: { limits: { reads: DEFAULT_RUN_LIMITS.reads } } });
     for (const key of KEYS) expect(RUN_RANGES[key].min).toBeLessThan(RUN_RANGES[key].max);
     expect(DEFAULT_RUN_LIMITS.reads).toBeLessThanOrEqual(RUN_RANGES.reads.max);

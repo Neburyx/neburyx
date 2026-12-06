@@ -155,6 +155,29 @@ function positiveWholeNumber(env: Env, name: string, fallback: number, problems:
   return parsed;
 }
 
+/** The limits of one analysis and the workers of its runner, by the assistant's own rules: read for the assistant and, in every load that composes it, for the agent. A problem names the variable and its range, never the value. */
+function analysisSettingsOf(env: Env, problems: string[]): AnalysisSettings {
+  const analysisLimit = (variable: string, key: keyof typeof ANALYSIS_LIMIT_DEFAULTS): number => wholeNumber(env, variable, { min: 1, max: ANALYSIS_LIMIT_CEILINGS[key] }, ANALYSIS_LIMIT_DEFAULTS[key], problems);
+  return {
+    limits: {
+      maxElements: analysisLimit(ASSISTANT_VARIABLES.analysisMaxElements, 'maxElements'),
+      maxEdges: analysisLimit(ASSISTANT_VARIABLES.analysisMaxEdges, 'maxEdges'),
+      maxPathLength: analysisLimit(ASSISTANT_VARIABLES.analysisMaxPathLength, 'maxPathLength'),
+      maxCycles: analysisLimit(ASSISTANT_VARIABLES.analysisMaxCycles, 'maxCycles'),
+      maxSteps: analysisLimit(ASSISTANT_VARIABLES.analysisMaxSteps, 'maxSteps'),
+      deadlineMs: analysisLimit(ASSISTANT_VARIABLES.analysisDeadlineMs, 'deadlineMs'),
+    },
+    maxWorkers: wholeNumber(env, ASSISTANT_VARIABLES.analysisMaxWorkers, { min: 1, max: ANALYSIS_WORKERS_CEILING }, ANALYSIS_DEFAULT_WORKERS, problems),
+  };
+}
+
+/** The analysis settings alone, for the agent: the same rules and messages as the assistant's. */
+export function readAnalysisSettings(env: Env): { readonly ok: true; readonly settings: AnalysisSettings } | { readonly ok: false; readonly problems: readonly string[] } {
+  const problems: string[] = [];
+  const settings = analysisSettingsOf(env, problems);
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: Object.freeze(settings) };
+}
+
 /** Reads the assistant's settings from the environment; a problem names the variable and the accepted range, never the value. The result is frozen. */
 export function readAssistantSettings(env: Env): AssistantSettingsRead {
   const problems: string[] = [];
@@ -168,18 +191,7 @@ export function readAssistantSettings(env: Env): AssistantSettingsRead {
   const screeningComparisons = wholeNumber(env, ASSISTANT_VARIABLES.screeningComparisons, RANGES.screeningComparisons, DEFAULTS.screeningComparisons, problems);
   const screeningMatches = wholeNumber(env, ASSISTANT_VARIABLES.screeningMatches, RANGES.screeningMatches, DEFAULTS.screeningMatches, problems);
   const concurrentReads = wholeNumber(env, ASSISTANT_VARIABLES.concurrentReads, RANGES.concurrentReads, DEFAULTS.concurrentReads, problems);
-  const analysisLimit = (variable: string, key: keyof typeof ANALYSIS_LIMIT_DEFAULTS): number => wholeNumber(env, variable, { min: 1, max: ANALYSIS_LIMIT_CEILINGS[key] }, ANALYSIS_LIMIT_DEFAULTS[key], problems);
-  const analysis: AnalysisSettings = {
-    limits: {
-      maxElements: analysisLimit(ASSISTANT_VARIABLES.analysisMaxElements, 'maxElements'),
-      maxEdges: analysisLimit(ASSISTANT_VARIABLES.analysisMaxEdges, 'maxEdges'),
-      maxPathLength: analysisLimit(ASSISTANT_VARIABLES.analysisMaxPathLength, 'maxPathLength'),
-      maxCycles: analysisLimit(ASSISTANT_VARIABLES.analysisMaxCycles, 'maxCycles'),
-      maxSteps: analysisLimit(ASSISTANT_VARIABLES.analysisMaxSteps, 'maxSteps'),
-      deadlineMs: analysisLimit(ASSISTANT_VARIABLES.analysisDeadlineMs, 'deadlineMs'),
-    },
-    maxWorkers: wholeNumber(env, ASSISTANT_VARIABLES.analysisMaxWorkers, { min: 1, max: ANALYSIS_WORKERS_CEILING }, ANALYSIS_DEFAULT_WORKERS, problems),
-  };
+  const analysis = analysisSettingsOf(env, problems);
   const contextTurns = wholeNumber(env, ASSISTANT_VARIABLES.contextTurns, RANGES.contextTurns, DEFAULTS.contextTurns, problems);
   const contextText = switchOf(env, ASSISTANT_VARIABLES.contextText, true, problems);
   const maxMessageWords = wholeNumber(env, ASSISTANT_VARIABLES.maxMessageWords, RANGES.maxMessageWords, DEFAULTS.maxMessageWords, problems);

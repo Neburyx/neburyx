@@ -93,6 +93,8 @@ export interface AppOptions {
   readonly persistedPayloads?: readonly PersistedPayload[] | undefined;
   /** Whether the routes of the extension answer, which they are told; absent, they are told they are off. */
   readonly previewOn?: boolean | undefined;
+  /** The extension is loaded for the agent alone: the provider features answer as when no extension is loaded. */
+  readonly agentOnly?: boolean | undefined;
   /** Where the events of the pattern history are handed to be written; absent, the store writes each at once and an event it cannot write is dropped. */
   readonly patternHistory?: PatternHistory;
   /** What `/readyz` reports of the audit writers of this process; absent, all zero. */
@@ -415,8 +417,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(options.extension?.aiAvailability?.() ?? { ask: { available: false }, summary: { available: false }, assistant: { available: false } }));
 
-  // the assistant answers that it is not available while no AI code is loaded (no provider, or every AI feature off); with the code loaded its own route answers
-  if (options.extension === undefined) {
+  // the assistant answers that it is not available while no AI code is loaded for it (no provider, or every AI feature off, the extension loaded for the agent alone or not at all); with the code loaded its own route answers
+  if (options.extension === undefined || options.agentOnly === true) {
     app.post('/v1/assistant/turns', { config: { permission: 'principal' } }, async () => {
       throw new AppError('ACCESS_DENIED', { reason: 'ai-off' });
     });
@@ -460,6 +462,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       typeDescriptions: (sourceId) => typeDescriptionsOf(mapping.sources.find((source) => source.id === sourceId)),
       sensitiveKeys: (sourceId) => sensitiveKeysOf(mapping.sources.find((source) => source.id === sourceId)),
       sensitivityVersion: (sourceId) => sensitivityVersionOf(mapping.sources.find((source) => source.id === sourceId)),
+      // a source that is no longer in the mapping has no version, so nothing bound to one matches it
+      mappingVersion: (sourceId) => mapping.sources.find((source) => source.id === sourceId)?.configHash ?? '',
       watchlistsFor: ({ signal }) => createWatchlistsCapability(options.watchlists ?? EMPTY_WATCHLISTS, signal),
       screeningRoles: (sourceId) => screeningRolesOf(mapping.sources.find((source) => source.id === sourceId)),
       analysisRoles: (sourceId) => analysisRolesOf(mapping.sources.find((source) => source.id === sourceId)),

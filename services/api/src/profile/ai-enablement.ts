@@ -27,7 +27,12 @@ export function readAiEnablement(env: Env): AiEnablementRead {
   return problems.length > 0 ? { ok: false, problems } : { ok: true, enablement };
 }
 
-/** Whether the enterprise extension is loaded: the old switch is on, or a provider is configured and Ask, the summary or the assistant is on. */
-export function extensionWanted(enablement: AiEnablement, oldSwitchOn: boolean): boolean {
+/** Whether the provider features want the extension: the old switch is on, or a provider is configured and Ask, the summary or the assistant is on. Where this is false and the agent loads the extension, the load is the agent's alone. */
+export function providerFeaturesWanted(enablement: AiEnablement, oldSwitchOn: boolean): boolean {
   return oldSwitchOn || (enablement.providerConfigured && (enablement.ask || enablement.summary || enablement.assistant));
+}
+
+/** Whether the enterprise extension is loaded: the provider features want it, or the agent does (the build has the extension and `NEBURYX_AGENT_ENABLED` is not `off`). With the agent not wanted the answer is the provider features' alone. */
+export function extensionWanted(enablement: AiEnablement, oldSwitchOn: boolean, agentWanted = false): boolean {
+  return providerFeaturesWanted(enablement, oldSwitchOn) || agentWanted;
 }
