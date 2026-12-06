@@ -19,16 +19,16 @@ describe('the result as plain text', () => {
       { indent: 0, text: 'nested:' },
       { indent: 1, text: 'rating: low' },
       { indent: 1, text: 'tags:' },
-      { indent: 2, text: '1: x' },
-      { indent: 2, text: '2: y' },
+      { indent: 2, text: 'x' },
+      { indent: 2, text: 'y' },
     ]);
     expect(items[0]?.rows).toEqual([
       { indent: 0, label: 'name', value: 'A' },
       { indent: 0, label: 'nested', value: '' },
       { indent: 1, label: 'rating', value: 'low' },
       { indent: 1, label: 'tags', value: '' },
-      { indent: 2, label: '1', value: 'x' },
-      { indent: 2, label: '2', value: 'y' },
+      { indent: 2, label: '', value: 'x' },
+      { indent: 2, label: '', value: 'y' },
     ]);
     expect(items[1]).toMatchObject({ number: 2, of: 2 });
     expect(items[1]?.lines.map((line) => line.text)).toEqual(['other: 1', 'flag: true', 'none: null']);
@@ -60,6 +60,18 @@ describe('the result as plain text', () => {
     expect(item?.truncated).toEqual(['long']);
     expect(item?.lines[1]?.text).toBe(`long: ${'x'.repeat(2000)}`);
     expect(item?.lines[0]?.text).toBe('short: ok');
+  });
+
+  it('shows a list as plain lines under its key, with no number, and names the key that holds a cut entry of it', () => {
+    const [item] = shownItems(found({ Officers: ['Alex', { role: 'director', name: 'Sam' }, 'y'.repeat(2500)] }));
+    expect(item?.rows.map((row) => [row.indent, row.label, row.value === 'y'.repeat(2000) ? 'cut' : row.value])).toEqual([
+      [0, 'Officers', ''],
+      [1, '', 'Alex'],
+      [2, 'role', 'director'],
+      [2, 'name', 'Sam'],
+      [1, '', 'cut'],
+    ]);
+    expect(item?.truncated).toEqual(['Officers']);
   });
 
   it('removes control and direction characters from keys and values, and renders no markup and makes no link', () => {

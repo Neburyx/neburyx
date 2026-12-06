@@ -32,7 +32,7 @@ describe('a found answer', () => {
     sizeBytes: 1025,
     items: [
       item(1, 3, [{ indent: 0, label: 'Registered business', value: 'Lee Holdings Ltd' }, { indent: 0, label: 'Status', value: 'Active since 2019' }, { indent: 0, label: 'Registry: status', value: 'open' }]),
-      item(2, 3, [{ indent: 0, label: 'Officers', value: '' }, { indent: 1, label: '1', value: 'Alex Example · director' }, { indent: 1, label: '2026', value: 'filed' }, { indent: 2, label: 'when', value: 'now: later' }]),
+      item(2, 3, [{ indent: 0, label: 'Officers', value: '' }, { indent: 1, label: '', value: 'Alex Example · director' }, { indent: 1, label: '2026', value: 'filed' }, { indent: 2, label: 'when', value: 'now: later' }]),
       item(3, 3, [{ indent: 0, label: 'Notes', value: 'x'.repeat(30) }], ['Notes']),
     ],
   });
@@ -70,7 +70,7 @@ describe('a found answer', () => {
     expect(within(second).getByText('Officers')).toBeTruthy();
     expect(within(second).getByText('2026: filed')).toBeTruthy();
     expect(within(second).getByText('when: now: later').getAttribute('style')).toContain('--lookup-indent: 1');
-    expect(within(second).getByText('1: Alex Example · director').getAttribute('style')).toContain('--lookup-indent: 0');
+    expect(within(second).getByText('Alex Example · director').getAttribute('style')).toContain('--lookup-indent: 0');
     expect(within(screen.getByRole('region', { name: 'Item 1 of 3' })).getByText('Lee Holdings Ltd')).toBeTruthy();
     // a key that holds the separator stays whole, as the host sent it
     expect(within(screen.getByRole('region', { name: 'Item 1 of 3' })).getByText('Registry: status')).toBeTruthy();

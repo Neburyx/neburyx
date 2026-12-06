@@ -30,26 +30,27 @@ function scalar(value: unknown): string {
 function linesOf(data: Readonly<Record<string, unknown>>): { readonly lines: Item['lines']; readonly rows: Item['rows']; readonly truncated: string[] } {
   const rows: Item['rows'] = [];
   const truncated: string[] = [];
-  const put = (indent: number, label: string, text: string): void => {
+  const put = (indent: number, label: string, text: string, owner: string): void => {
     const shown = plain(text);
     const name = plain(label);
-    if (shown.cut) truncated.push(name.text);
+    // an entry of a list has no key of its own: a cut one is named by the key that holds the list
+    if (shown.cut) truncated.push(name.text === '' ? plain(owner).text : name.text);
     rows.push({ indent, label: name.text, value: shown.text });
   };
-  const walk = (value: unknown, indent: number, label: string): void => {
+  const walk = (value: unknown, indent: number, label: string, owner: string): void => {
     if (typeof value === 'object' && value !== null) {
       if (indent >= MAX_DEPTH) {
-        put(indent, label, '(more values are not shown)');
+        put(indent, label, '(more values are not shown)', owner);
         return;
       }
       if (label !== '') rows.push({ indent, label: plain(label).text, value: '' });
-      if (Array.isArray(value)) value.forEach((entry: unknown, index) => walk(entry, indent + 1, `${index + 1}`));
-      else for (const [key, entry] of Object.entries(value)) walk(entry, indent + 1, key);
+      if (Array.isArray(value)) value.forEach((entry: unknown) => walk(entry, indent + 1, '', label === '' ? owner : label));
+      else for (const [key, entry] of Object.entries(value)) walk(entry, indent + 1, key, key);
       return;
     }
-    put(indent, label, scalar(value));
+    put(indent, label, scalar(value), owner);
   };
-  for (const [key, value] of Object.entries(data)) walk(value, 0, key);
+  for (const [key, value] of Object.entries(data)) walk(value, 0, key, key);
   // the deprecated flat lines are the sanitized rows joined, so the two always agree
   const lines: Item['lines'] = rows.map((row) => ({ indent: row.indent, text: row.label === '' ? row.value : row.value === '' ? `${row.label}:` : `${row.label}: ${row.value}` }));
   return { lines, rows, truncated };
