@@ -1073,6 +1073,17 @@
   font-size: var(--font-size-small);
 }
 
+.table-band-row {
+  display: block;
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral-text);
+  font-size: var(--font-size-small);
+}
+
+.table-band-cell {
+  padding: var(--space-4) var(--space-8);
+}
+
 .table-cut-matched {
   display: inline;
   margin-left: var(--space-8);

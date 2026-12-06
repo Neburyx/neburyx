@@ -20,8 +20,17 @@ export interface TableGroups<Row> {
   readonly reveal?: ((item: string) => boolean) | undefined;
 }
 
-/** One line the table draws: a row, or while grouped a group row or a row of an expanded group. */
-type TableLine<Row> = { readonly kind: 'row'; readonly key: string; readonly row: Row; readonly group?: undefined } | TreeEntry<Row>;
+/** A band between the rows of a sorted table: not a row, and never a place the focus or the selection stops at; `before` is the place of the row it stands before. */
+export interface TableBand {
+  readonly before: number;
+  readonly text: string;
+}
+
+/** The key of the band line: no row has it. */
+const BAND_KEY = '\u0000band';
+
+/** One line the table draws: a row, or while grouped a group row or a row of an expanded group, or the band of a sorted table. */
+type TableLine<Row> = { readonly kind: 'row'; readonly key: string; readonly row: Row; readonly group?: undefined } | TreeEntry<Row> | { readonly kind: 'band'; readonly key: string; readonly text: string; readonly group?: undefined };
 
 export interface TableLines<Row> {
   readonly lines: readonly TableLine<Row>[];
@@ -47,8 +56,16 @@ export function withDrawnSummaries<Row>(groups: TableGroups<Row>, viewWidth: num
   return { ...groups, drawn: new Map([...groups.summaries].map(([key, lines]) => [key, wrapSummaries(lines, width, measure)])) };
 }
 
+/** A band is a little lower than a row. */
+export const bandHeight = (rowHeight: number): number => Math.round(rowHeight * 0.75);
+
 /** The lines of a table of `rows`, ungrouped or grouped, with where each stands. */
-export function tableLines<Row extends { readonly key: string }>(rows: readonly Row[], groups: TableGroups<Row> | undefined, rowHeight: number): TableLines<Row> {
+export function tableLines<Row extends { readonly key: string }>(rows: readonly Row[], groups: TableGroups<Row> | undefined, rowHeight: number, band?: TableBand): TableLines<Row> {
+  if (groups === undefined && band !== undefined && band.before >= 0 && band.before <= rows.length) {
+    const lines: TableLine<Row>[] = rows.map((row) => ({ kind: 'row', key: row.key, row }));
+    lines.splice(band.before, 0, { kind: 'band', key: BAND_KEY, text: band.text });
+    return { lines, keys: lines.map((line) => line.key), layout: entryLayout(lines.map((line) => (line.kind === 'band' ? bandHeight(rowHeight) : rowHeight))), groups };
+  }
   if (groups === undefined) {
     return { lines: rows.map((row) => ({ kind: 'row', key: row.key, row })), keys: rows.map((row) => row.key), layout: evenLayout(rows.length, rowHeight), groups };
   }

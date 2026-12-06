@@ -1,3 +1,4 @@
+import { cutBandOf } from './cut-counts.js';
 import type { RefObject } from 'react';
 import type { GraphEdge, SourceProfile } from '@neburyx/contracts';
 import { useClientState } from '../state/context.js';
@@ -105,5 +106,5 @@ interface RelationshipTableProps {
 export function RelationshipTable({ rows, columns, label, scroller, shown, compact, sort, onSort, funnels, onEmptied, groups }: RelationshipTableProps) {
   const state = useClientState();
   const changed = useStoreSelector(state.investigation, (held) => isSourceChanged(held.record?.sourceState));
-  return <SelectableTable label={label} layout="table-relationships" columns={columns} inspect={changed ? NO_INSPECT : INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} groups={groups} />;
+  return <SelectableTable label={label} layout="table-relationships" columns={columns} inspect={changed ? NO_INSPECT : INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} groups={groups} band={groups === undefined ? cutBandOf(rows, columns, shown, sort) : undefined} />;
 }

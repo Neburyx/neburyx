@@ -306,6 +306,7 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
   const relationshipGrouping = useTableGrouping({ tab: 'relationships', grouping: groupings.relationships?.grouping, typeCell: relationshipTypeCell, reader: relationshipRead, properties: relationshipProperties, shown: relationshipShown, masked: relationshipListedMasked });
   const entityGroups = useTabGroups({ tab: 'entities', rows: orderedRows, grouping: groupings.entities, cellOf: entityGrouping.cellOf, summariesOf: entityGrouping.summariesOf, narrow, say: sayGroup });
   const relationshipGroups = useTabGroups({ tab: 'relationships', rows: orderedLinks, grouping: groupings.relationships, cellOf: relationshipGrouping.cellOf, summariesOf: relationshipGrouping.summariesOf, narrow, say: sayGroup });
+  const grouped = (tab === 'entities' ? entityGroups : relationshipGroups) !== undefined;
   const groupChoices = tab === 'entities' ? entityGrouping.choices : relationshipGrouping.choices;
   const groupBy = (id: string): void => {
     const choice = groupChoices.find((candidate) => candidate.id === id);
@@ -481,7 +482,7 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
       {narrow ? controls : null}
       {tab !== 'relationships' || drill.bar === undefined ? null : <DrillBar name={drill.bar.name} listed={drill.listed.length} total={links.length} onBack={drill.bar.back} onShowAll={drill.bar.showAll} />}
       {tab !== 'relationships' || drill.gone === undefined ? null : <GoneBar name={drill.gone.name} total={links.length} onDismiss={drill.gone.dismiss} />}
-      {phase.kind !== 'ready' || cutCounts.sorted === 0 ? null : <p className="table-cut-band">{cutBand(cutCounts.sorted)}</p>}
+      {phase.kind !== 'ready' || cutCounts.sorted === 0 || !grouped ? null : <p className="table-cut-band">{cutBand(cutCounts.sorted)}</p>}
       {narrowingNote.text === '' ? null : <NoteBar note={narrowingNote.text} onDismiss={narrowingNote.dismiss} />}
       {note.said === '' ? null : <NoteBar note={note.said} onDismiss={dismissNote} />}
       <SelectionAnnouncer ref={announcer} within={drawer} nameOf={(key) => names.get(key)} />

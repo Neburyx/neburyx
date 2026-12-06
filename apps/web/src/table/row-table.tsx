@@ -11,7 +11,7 @@ import { ShowRowContext } from './row-openers.js';
 import { COMPACT_ROW_HEIGHT, ROW_HEIGHT, rowWindow, scrollShowing, UNMEASURED_HEIGHT, type RowLayout } from './row-window.js';
 import { GROUP_COPY, groupCount } from './group-copy.js';
 import type { RowGroup } from './row-groups.js';
-import { drawnSummaries, tableLines, type TableGroups, type TableLines } from './table-lines.js';
+import { drawnSummaries, tableLines, type TableBand, type TableGroups, type TableLines } from './table-lines.js';
 import { keyboardFocused, useCutTip } from './cut-tip.js';
 import { publishTableSets } from '../dev/table-readout.js';
 import { treeLevel, treeRowCount, treeRowIndex } from './group-tree.js';
@@ -64,6 +64,8 @@ export interface TableProps<Row extends { readonly key: string }> {
   readonly shown: readonly ColumnSpec[];
   readonly compact: boolean;
   readonly rows: readonly Row[];
+  /** A sorted table with cut values: the band that stands before the first of them, among the rows. */
+  readonly band?: TableBand | undefined;
   readonly scroller: RefObject<HTMLElement | null>;
   /** Absent where rows cannot be selected. */
   readonly marks?: RowMarks;
@@ -195,7 +197,7 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
     if (groups === undefined) return firstRows.get(key);
     return groups.id === id ? undefined : keys[0];
   };
-  const focus = useGridFocus({ keys, columns: columns.map((column) => column.id), scroller, height, layout, onEmptied, isGroup: (row) => lines[row]?.kind === 'group', standIn });
+  const focus = useGridFocus({ keys, columns: columns.map((column) => column.id), scroller, height, layout, onEmptied, isGroup: (row) => lines[row]?.kind === 'group', isBand: (row) => lines[row]?.kind === 'band', standIn });
   const { start, end } = rowWindow(layout, scrollTop, height);
   const showRow = useContext(ShowRowContext);
   const revealing = useRef(false);
@@ -309,6 +311,15 @@ export function RowTable<Row extends { readonly key: string }>({ label, layout: 
         {drawn.map((index) => {
           const line = lines[index];
           if (line === undefined) return null;
+          if (line.kind === 'band') {
+            return (
+              <div key={line.key} role="row" aria-rowindex={treeRowIndex(index)} className="table-row table-band-row" style={{ top: layout.top(index), height: layout.height(index) }} data-band="">
+                <div role="gridcell" aria-colspan={columns.length} className="table-band-cell">
+                  {line.text}
+                </div>
+              </div>
+            );
+          }
           if (line.kind === 'group') {
             const { group, expanded } = line;
             return (

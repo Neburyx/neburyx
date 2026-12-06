@@ -21,6 +21,8 @@ interface Options {
   readonly onEmptied?: (() => boolean) | undefined;
   /** Whether a line is a group row, which has no cell stops. */
   readonly isGroup?: ((row: number) => boolean) | undefined;
+  /** A line that is no place of the grid: a step onto it goes on to the next line the same way. */
+  readonly isBand?: ((row: number) => boolean) | undefined;
   /** The line that takes the place of a held line that is gone, by key, when there is one: a group row's first row as the grouping is removed. */
   readonly standIn?: ((key: string) => string | undefined) | undefined;
 }
@@ -58,7 +60,7 @@ function rowAfterGone(key: string, keys: readonly string[], before: readonly str
 /**
  * The one place of the grid the Tab key reaches, and where the arrows move it. The place follows its item when rows change, and goes to the nearest row when the item is gone; if the grid held the focus, it keeps it.
  */
-export function useGridFocus({ keys, columns, scroller, height, layout, onEmptied, isGroup, standIn }: Options) {
+export function useGridFocus({ keys, columns, scroller, height, layout, onEmptied, isGroup, isBand, standIn }: Options) {
   const [held, setHeld] = useState<Held>({ row: 0, column: undefined, key: undefined, columnId: undefined });
   const shownBefore = useRef(columns);
   const keysBefore = useRef(keys);
@@ -115,8 +117,19 @@ export function useGridFocus({ keys, columns, scroller, height, layout, onEmptie
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const step = nextSpot(spot, event.key, { rows: keys.length, columns: columns.length, page: (from, down) => pageFrom(layout, from, down, height) });
+    let step = nextSpot(spot, event.key, { rows: keys.length, columns: columns.length, page: (from, down) => pageFrom(layout, from, down, height) });
     if (step === undefined) return;
+    if (step.row !== HEADING_ROW && isBand?.(step.row) === true) {
+      const direction = spot.row !== HEADING_ROW && step.row < spot.row ? -1 : 1;
+      const beyond = step.row + direction;
+      // nothing past the band on that side: the place stays where it is, and the key still does nothing else
+      if (beyond < 0 || beyond >= keys.length || isBand?.(beyond) === true) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      step = { ...step, row: beyond };
+    }
     // a group row is one stop: the focus rests on the row, never in a cell of it
     const next = step.row !== HEADING_ROW && isGroup?.(step.row) === true ? { row: step.row, column: undefined } : step;
     event.preventDefault();

@@ -1,3 +1,4 @@
+import { cutBandOf } from './cut-counts.js';
 import { Fragment, type RefObject } from 'react';
 import type { GraphNode, SourceProfile } from '@neburyx/contracts';
 import { InspectButton, ObservedTime, PropertyValue, Value } from './cells.js';
@@ -117,5 +118,5 @@ interface EntityTableProps {
 }
 
 export function EntityTable({ rows, columns, label, scroller, shown, compact, sort, onSort, funnels, onEmptied, groups }: EntityTableProps) {
-  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} groups={groups} />;
+  return <SelectableTable label={label} layout="table-entities" columns={columns} inspect={INSPECT} shown={shown} compact={compact} rows={rows} scroller={scroller} sort={sort} onSort={onSort} funnels={funnels} onEmptied={onEmptied} groups={groups} band={groups === undefined ? cutBandOf(rows, columns, shown, sort) : undefined} />;
 }

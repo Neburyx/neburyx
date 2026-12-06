@@ -34,7 +34,7 @@ async function setup(withMask = false) {
 }
 const noteCells = (): string[] => {
   const at = within(grid()).getAllByRole('columnheader').indexOf(heading('p-note'));
-  return within(grid()).getAllByRole('row').slice(1).map((row) => row.querySelector(`[data-column="${at}"]`)?.textContent ?? '');
+  return within(grid()).getAllByRole('row').slice(1).filter((row) => !row.hasAttribute('data-band')).map((row) => row.querySelector(`[data-column="${at}"]`)?.textContent ?? '');
 };
 
 describe('cut values in the table', () => {
@@ -53,6 +53,15 @@ describe('cut values in the table', () => {
     fireEvent.keyDown(heading('p-note'), { key: 'Enter' });
     expect(noteCells()).toEqual(['Zulu', 'Apple', 'Bravo…Cut', 'Left out · over 2,048 bytes']);
     expect(rowTitles()).toHaveLength(4);
+  });
+
+  it('draws the band as a row between the whole values and the cut ones, and not as a strip above the table', async () => {
+    await setup();
+    fireEvent.keyDown(heading('p-note'), { key: 'Enter' });
+    const rows = within(grid()).getAllByRole('row').slice(1);
+    expect(rows.map((row) => row.hasAttribute('data-band'))).toEqual([false, false, true, false, false]);
+    expect(rows[2]?.textContent).toBe('Cut values · 2 · exact · not compared with each other or with whole values');
+    expect(document.querySelector('.table-cut-band')).toBeNull();
   });
 
   it('shows the tip on focus of the Cut mark, and Escape closes it', async () => {
