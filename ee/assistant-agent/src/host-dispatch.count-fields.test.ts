@@ -54,7 +54,7 @@ describe('the numbers a step event writes in the clear', () => {
     const { dispatch, events } = hostRig({ signal: request.signal });
     dispatch.addTool(counted(() => (request.abort('cancel'), Promise.reject(new DOMException('aborted', 'AbortError')))));
     await expect(dispatch.dispatch({ callId: 'c-1', name: 'probe', args: ARGS }, control())).rejects.toThrow('aborted');
-    expect(stepOf(events[0])).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    expect(stepOf(events[0])).toMatchObject({ outcome: 'cancelled', codes: ['cancelled'] });
     expectCountsOnlyDeclared(events);
   });
 
