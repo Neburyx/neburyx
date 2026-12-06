@@ -147,6 +147,26 @@ describe('the table of the agent runs', () => {
     });
   });
 
+  it('appends the entries and sets the leads of a run only for the owner of an unlapsed lease, keeps them for a result and clears them without one', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const kept = run();
+      await store.insert(kept);
+      await store.release(kept.id, 'owner-a');
+      const entry = (stepId: string) => ({ stepId, tool: 'a_tool', kind: 'read' as const, outcome: 'ok' as const, coverage: ['exact' as const], cost: { reads: 1, pages: 1, rows: 3, timeMs: 2 }, references: ['ref-1'] });
+      expect(await store.appendEntry(kept.id, 'owner-b', entry('s0'))).toBe(false);
+      expect(await store.appendEntry(kept.id, 'owner-a', entry('s1'))).toBe(true);
+      expect(await store.appendEntry(kept.id, 'owner-a', entry('s2'))).toBe(true);
+      expect(await store.setLeads(kept.id, 'owner-b', [])).toBe(false);
+      expect(await store.setLeads(kept.id, 'owner-a', [{ reason: 'partly-read', references: ['ref-1'] }])).toBe(true);
+      expect((await store.get(kept.id))?.entries.map((each) => each.stepId)).toEqual(['s1', 's2']);
+      await store.claimEnd(kept.id, 'owner-a', 'finished', undefined);
+      expect(await store.appendEntry(kept.id, 'owner-a', entry('s3'))).toBe(false);
+      await store.finalize(kept.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 86_400_000, summary: SUMMARY, usage: USAGE });
+      expect(await store.get(kept.id)).toMatchObject({ recordCleared: false, leads: [{ reason: 'partly-read', references: ['ref-1'] }] });
+    });
+  });
+
   it('is removed with its investigation', async () => {
     const database = await seeded();
     await withStores(database, async (store) => {

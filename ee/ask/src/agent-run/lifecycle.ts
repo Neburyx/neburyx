@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ExtensionRefusal, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { agentRunEntrySchema, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import type { createHostDispatch } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 import {
@@ -41,6 +41,8 @@ export type StepAnswer = { readonly ok: true; readonly text: string; readonly st
 export interface RunHandle {
   readonly signal: AbortSignal;
   step(key: string, call: StepRequest): Promise<StepAnswer>;
+  /** Sets the leads of the run's record: value-free reason codes and references the record already holds. Answers the reason it refused, never a partial write. */
+  setLeads(leads: readonly AgentRunLead[]): Promise<{ readonly ok: true } | { readonly ok: false; readonly code: 'invalid-leads' | 'record-size' | 'run-stopped' }>;
 }
 
 export type RunPlan = (run: RunHandle) => Promise<PlanResult>;
@@ -64,6 +66,8 @@ export interface RunDispatchContext {
   readonly limits: RunLimits;
   readonly runCeilings: { readonly steps: number; readonly reads: number; readonly rows: number };
   readonly usage: () => { readonly steps: number; readonly reads: number; readonly rows: number };
+  /** The dispatch reports each model call it makes within the run here; the run counts it exactly, and the plan can never set the count. */
+  readonly modelCall: () => void;
 }
 
 export interface AgentRunDeps {
@@ -253,9 +257,17 @@ export function createAgentRuns(deps: AgentRunDeps) {
       request: { ...request, signal: controller.signal },
       scope: { sourceId: binding.sourceId, investigationId: binding.investigationId, mask: binding.mask },
       limits: deps.limits,
+      modelCall: () => {
+        if (ending) return;
+        usage = { ...usage, modelCalls: usage.modelCalls + 1 };
+        void persist().catch(() => undefined);
+      },
       runCeilings: { steps: deps.limits.steps, reads: deps.limits.reads, rows: deps.limits.rows },
       usage: () => ({ steps: usage.steps, reads: usage.reads, rows: usage.rows }),
     });
+    const entries: AgentRunEntry[] = [];
+    const recorded = new Set<string>();
+    let referenceCount = 0;
     const control: StepControl = { stop: false, calls: 0, extra: 0, answerOnly: false, answered: false };
     const declared = new Set(descriptor.steps.map((step) => step.key));
     let chain: Promise<unknown> = Promise.resolve();
@@ -263,6 +275,12 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const takeStep = async (key: string, call: StepRequest): Promise<StepAnswer> => {
       if (!declared.has(key)) return { ok: false, code: 'undeclared-key' };
       if (ending || controller.signal.aborted) return { ok: false, code: 'run-stopped' };
+      const current = await deps.resolveScope(request, input.investigationId).catch(() => ({ status: 'not-available' as const }));
+      const same = current.status === 'ok' && current.scope.policyVersion === binding.policyVersion && current.scope.mappingVersion === binding.mappingVersion && current.scope.mask === binding.mask && current.scope.sourceId === binding.sourceId;
+      if (!same) {
+        await endRun('cancelled', 'access-lost');
+        throw new RunEnded();
+      }
       const list = calls.get(key) ?? [];
       const index = list.length;
       calls.set(key, [...list, { state: 'running' }]);
@@ -279,8 +297,32 @@ export function createAgentRuns(deps: AgentRunDeps) {
       }
       const after = dispatch.counts();
       const refused = REFUSED_OUTCOMES.has(answer.outcome);
+      const parsedEntry = agentRunEntrySchema.safeParse({ stepId: answer.stepId, tool: answer.entry.tool, ...(answer.entry.kind === undefined ? {} : { kind: answer.entry.kind }), outcome: answer.outcome, coverage: answer.entry.coverage, cost: answer.entry.cost, references: answer.entry.references });
+      if (!parsedEntry.success) {
+        await endRun('failed', 'dispatch-error');
+        throw new RunEnded();
+      }
+      const entry: AgentRunEntry = parsedEntry.data;
       usage = { ...usage, steps: usage.steps + (after.steps - before.steps), reads: usage.reads + (after.reads - before.reads), rows: usage.rows + (after.rows - before.rows), refusedSteps: usage.refusedSteps + (refused ? 1 : 0) };
       const settled = calls.get(key) ?? [];
+      if (entries.length >= deps.limits.steps || referenceCount + entry.references.length > deps.limits.references) {
+        calls.set(key, settled.map((call, at) => (at === index ? { state: 'stopped' as const } : call)));
+        await endRun('limit-reached', 'record-size');
+        throw new RunEnded();
+      }
+      let appended = false;
+      try {
+        appended = await store.appendEntry(id, ownerId, entry);
+      } catch {
+        appended = false;
+      }
+      if (!appended) {
+        await endRun('failed', 'store');
+        throw new RunEnded();
+      }
+      entries.push(entry);
+      for (const each of entry.references) recorded.add(each);
+      referenceCount += entry.references.length;
       const finalState = stepStateOf(answer.outcome, controller.signal.aborted);
       const rowsRead = after.rows - before.rows;
       const count: StepCount | undefined = finalState === 'done' ? { value: rowsRead, quality: 'exact' } : finalState === 'partial' ? { value: rowsRead, quality: 'lowerBound' } : undefined;
@@ -293,6 +335,30 @@ export function createAgentRuns(deps: AgentRunDeps) {
       signal: controller.signal,
       step: (key, call) => {
         const next = chain.then(() => takeStep(key, call));
+        chain = next.catch(() => undefined);
+        return next;
+      },
+      setLeads: (leads) => {
+        const next = chain.then(async () => {
+          if (ending || controller.signal.aborted) return { ok: false as const, code: 'run-stopped' as const };
+          if (Array.isArray(leads) && leads.length > AGENT_RUN_MAX_LEADS) {
+            await endRun('limit-reached', 'record-size');
+            return { ok: false as const, code: 'record-size' as const };
+          }
+          const parsedLeads = agentRunLeadsSchema.safeParse(leads);
+          if (!parsedLeads.success || !descriptor.steps.some((step) => step.producesLeads) || parsedLeads.data.some((lead) => lead.references.some((reference) => !recorded.has(reference)))) return { ok: false as const, code: 'invalid-leads' as const };
+          let held = false;
+          try {
+            held = await store.setLeads(id, ownerId, parsedLeads.data);
+          } catch {
+            held = false;
+          }
+          if (!held) {
+            await endRun('failed', 'store');
+            return { ok: false as const, code: 'run-stopped' as const };
+          }
+          return { ok: true as const };
+        });
         chain = next.catch(() => undefined);
         return next;
       },

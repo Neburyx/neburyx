@@ -108,6 +108,17 @@ describe('references are resolved by the host before a tool runs', () => {
     expect(text).toContain('Not resolved: 1');
   });
 
+  it('gives the step entry only the keys the gate resolved, and a refused call a zero cost and no references', async () => {
+    const { dispatch } = withTool();
+    const done = await dispatch.run(call('count_keys', { keys: [key('a-1'), JSON.stringify(['node', 'other', 'Item', 'a-2'])] }), control());
+    expect(done.entry.references).toEqual([key('a-1')]);
+    expect(done.entry.kind).toBe('analysis');
+    const refused = await dispatch.run(call('no_such_tool', {}), control());
+    expect(refused.entry).toEqual({ tool: 'unknown', kind: undefined, coverage: [], cost: { reads: 0, pages: 0, rows: 0, timeMs: 0 }, references: [] });
+    const invalid = await dispatch.run(call('count_keys', { keys: 7 }), control());
+    expect(invalid.entry).toMatchObject({ kind: 'analysis', references: [], cost: { reads: 0, pages: 0, rows: 0 } });
+  });
+
   it('tells the model what the gate left out of a partial reference read, with its count label', async () => {
     const { dispatch } = hostRig({ reading: (refs) => ({ nodes: refs.entities.map((entity) => node(entity.stableId)), edges: [], unresolved: 0, omitted: true, notRetrieved: { quality: 'lowerBound', value: 9, scope: 'not-retrieved' }, uncounted: 0 }) });
     const seen: Record<string, unknown>[] = [];

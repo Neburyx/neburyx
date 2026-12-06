@@ -1,4 +1,4 @@
-import type { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES } from '@neburyx/contracts';
+import type { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, AgentRunEntry, AgentRunLead } from '@neburyx/contracts';
 
 export type EndedState = (typeof AGENT_RUN_ENDED_STATES)[number];
 export type RunCause = (typeof AGENT_RUN_CAUSES)[number];
@@ -90,6 +90,9 @@ export interface RunRow extends RunBinding {
   readonly waitExpiresAtMs: number | undefined;
   readonly waitedMs: number;
   readonly summary: readonly SummaryEntry[];
+  /** The record of the run: one entry for each step that ended, in order, and the leads. Cleared when the run ended without a result. */
+  readonly entries: readonly AgentRunEntry[];
+  readonly leads: readonly AgentRunLead[];
   readonly recordCleared: boolean;
 }
 

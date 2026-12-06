@@ -57,7 +57,7 @@ function rig(over: Partial<AgentRunDeps> = {}): Rig {
         run: async () => {
           if (dispatch.throws !== undefined) throw dispatch.throws;
           steps += 1;
-          return { text: 'ok', stepId: `step-${steps}`, outcome: dispatch.outcome as 'ok' };
+          return { text: 'ok', stepId: `step-${steps}`, outcome: dispatch.outcome as 'ok', entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: { reads: 1, pages: 1, rows: 3, timeMs: 1 }, references: [`ref-${steps}`] } };
         },
         counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
       };

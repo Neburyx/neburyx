@@ -3,7 +3,7 @@ export { DEFAULT_TOOL_NAMES, SUPERSEDED_TEXT, ACCEPTED_TEXT, createCheckedAnswer
 export type { BaseChatModel as AgentChatModel } from '@langchain/core/language_models/chat_models';
 export { TRACING_OPT_IN_VARIABLE, applyTracingSetting, readTracingOptIn, tracingNotice, type TracingOutcome } from './tracing-guard.js';
 export { AUDITED_MODEL_NAME, AuditedModelFailure, auditChatModel, createAuditedChatModel, createAuditedOpenAiChatModel, failureCodeOf, libraryHookOf, registerProfiles, systemTextOf, usageOf, type AuditedChatModelOptions, type AuditedOpenAiChatModelOptions, type CallTrace, type ChatCallHook } from './chat-port.js';
-export { STEP_ACTION, createHostDispatch, createStepLedger, recordStepCounts, stepReferences, type HostDispatchOptions, type HostTool, type ProductOutcome, type RefusedCall, type RunCeilings, type WaitDecision, type WaitResolution, type StepReferences, isHostResume } from './host-dispatch.js';
+export { STEP_ACTION, createHostDispatch, createStepLedger, recordStepCounts, stepReferences, type HostDispatchOptions, type HostTool, type ProductOutcome, type RefusedCall, type RunCeilings, type WaitDecision, type WaitResolution, type StepReferences, type StepEntry, isHostResume } from './host-dispatch.js';
 export type { ResolvedReference } from './host-references.js';
 export { CeilingSettingError, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
 export { createEvidenceStore, getElementsOperation, getElementsTool } from './starter-get-elements.js';

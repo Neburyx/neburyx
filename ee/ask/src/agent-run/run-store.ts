@@ -1,3 +1,4 @@
+import type { AgentRunEntry, AgentRunLead } from '@neburyx/contracts';
 import { LEASE_MS, type EndedState, type RunBinding, type RunCause, type RunLimits, type RunRow, type RunUsage, type SummaryEntry } from './model.js';
 
 /** What a failed statement says: a fixed message, never the driver's text or a stored value. */
@@ -43,6 +44,10 @@ export interface AgentRunStore {
   remove(id: string, ownerId: string): Promise<boolean>;
   /** Writes the usage and the step summary of a run the owner still holds. */
   progress(id: string, ownerId: string, usage: RunUsage, summary: readonly SummaryEntry[]): Promise<boolean>;
+  /** Adds one entry to the record of a run the owner still holds, in the step's order. */
+  appendEntry(id: string, ownerId: string, entry: AgentRunEntry): Promise<boolean>;
+  /** Sets the leads of the record of a run the owner still holds. */
+  setLeads(id: string, ownerId: string, leads: readonly AgentRunLead[]): Promise<boolean>;
   /** Extends the lease of a run the owner still holds. */
   renew(id: string, ownerId: string): Promise<boolean>;
   /** Claims the end: one compare-and-set moves the row to the closing marker holding the intended state and cause. */
@@ -58,7 +63,7 @@ export interface AgentRunStore {
   now(): Promise<number>;
 }
 
-type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now';
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now';
 
 export interface MemoryAgentRunStore extends AgentRunStore {
   readonly rows: Map<string, RunRow>;
@@ -112,6 +117,8 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         waitStartedAtMs: undefined,
         waitExpiresAtMs: undefined,
         waitedMs: 0,
+        entries: [],
+        leads: [],
         recordCleared: false,
       });
       return Promise.resolve({ status: 'inserted' });
@@ -149,6 +156,28 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       rows.set(id, { ...row, usage, summary });
       return Promise.resolve(true);
     },
+    appendEntry: (id, ownerId, entry) => {
+      try {
+        check('appendEntry');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = held(id, ownerId);
+      if (row === undefined || row.closing !== undefined || !inProgress(row)) return Promise.resolve(false);
+      rows.set(id, { ...row, entries: [...row.entries, entry] });
+      return Promise.resolve(true);
+    },
+    setLeads: (id, ownerId, leads) => {
+      try {
+        check('setLeads');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = held(id, ownerId);
+      if (row === undefined || row.closing !== undefined || !inProgress(row)) return Promise.resolve(false);
+      rows.set(id, { ...row, leads });
+      return Promise.resolve(true);
+    },
     renew: (id, ownerId) => {
       try {
         check('renew');
@@ -179,7 +208,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       const row = rows.get(id);
       if (row === undefined || row.ownerId !== ownerId || row.closing === undefined) return Promise.resolve(false);
-      rows.set(id, { ...row, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord });
+      rows.set(id, { ...row, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord, entries: outcome.clearRecord ? [] : row.entries, leads: outcome.clearRecord ? [] : row.leads });
       return Promise.resolve(true);
     },
     enterWait: (id, ownerId, expiresInMs) => {

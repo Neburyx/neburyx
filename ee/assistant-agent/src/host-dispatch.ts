@@ -77,6 +77,17 @@ export interface HostTool {
   readonly settled?: (recorded: boolean) => void;
 }
 
+/** What one step came to, as the run record keeps it: the event's own fields and the keys of the references the gate authorized for the step, never a value. A step refused before dispatch has a zero cost and no references. */
+export interface StepEntry {
+  readonly tool: string;
+  readonly kind: AssistantStepAuditDetail['kind'];
+  readonly coverage: readonly CountQuality[];
+  readonly cost: { readonly reads: number; readonly pages: number; readonly rows: number; readonly timeMs: number };
+  readonly references: readonly string[];
+}
+
+const NO_COST = { reads: 0, pages: 0, rows: 0, timeMs: 0 } as const;
+
 export interface HostDispatchOptions {
   readonly request: ExtensionRequest;
   readonly scope: { readonly sourceId: string; readonly investigationId?: string; readonly mask: boolean };
@@ -490,12 +501,12 @@ export function createHostDispatch(options: HostDispatchOptions) {
   };
 
   const waits = new Map<string, HeldWait>();
-  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome; /** The ceiling that refused the call, or that kept the rest of the turn for the answer when the call ran. */ readonly ceiling?: string }> => {
+  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome; /** The ceiling that refused the call, or that kept the rest of the turn for the answer when the call ran. */ readonly ceiling?: string; readonly entry: StepEntry }> => {
     const stepId = ledger.mintStepId();
     const owner = ownerOf(toolRequest.name);
     if (owner === undefined) {
       await write(refusedDetail(stepId, 'unknown', undefined, 'none', 'not-offered'));
-      return { text: UNKNOWN_TOOL_TEXT, stepId, outcome: 'not-offered' };
+      return { text: UNKNOWN_TOOL_TEXT, stepId, outcome: 'not-offered', entry: { tool: 'unknown', kind: undefined, coverage: [], cost: NO_COST, references: [] } };
     }
     const { tool, dispatchId, name: toolName } = owner;
     const asked = resolvedRequest(tool, toolRequest);
@@ -506,11 +517,11 @@ export function createHostDispatch(options: HostDispatchOptions) {
       const named = parsed.success ? [] : parsed.error.issues.flatMap((issue) => (issue.code === 'unrecognized_keys' ? issue.keys : [String(issue.path[0] ?? 'arguments')]));
       const fields = [...new Set([...extra, ...named])].map((name) => (known.has(name) || SCOPE_FIELDS.has(name) ? name : 'field'));
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'invalid-arguments', { fields }));
-      return { text: INVALID_ARGUMENTS_TEXT, stepId, outcome: 'invalid-arguments' };
+      return { text: INVALID_ARGUMENTS_TEXT, stepId, outcome: 'invalid-arguments', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
     }
     if (request.signal.aborted) {
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'refused'));
-      return { text: 'Not run: the request was cancelled.', stepId, outcome: 'refused' };
+      return { text: 'Not run: the request was cancelled.', stepId, outcome: 'refused', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
     }
     const blocked = ceilingFor(tool, parsed.data);
     if (blocked !== undefined) {
@@ -520,7 +531,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         keptForAnswerBy ??= blocked;
       }
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'over-ceiling', { ceiling: blocked }));
-      return { text: overCeilingText(blocked), stepId, outcome: 'over-ceiling', ceiling: blocked };
+      return { text: overCeilingText(blocked), stepId, outcome: 'over-ceiling', ceiling: blocked, entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
     }
     const clamped: string[] = [];
     const args = { ...parsed.data };
@@ -650,8 +661,15 @@ export function createHostDispatch(options: HostDispatchOptions) {
       throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
     }
     tool.settled?.(true);
+    const entry: StepEntry = {
+      tool: toolName,
+      kind: tool.kind,
+      coverage: [...new Set(allQualities)],
+      cost: denied ? { ...NO_COST, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.pages, rows: returned, timeMs: Math.max(0, now() - started) },
+      references: step.references === undefined ? [] : step.references.resolved.map((reference) => reference.key),
+    };
     const keptFor = stepsReached ? 'steps' : rowsReached ? 'rows' : undefined;
-    return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId, outcome, ...(keptFor === undefined ? {} : { ceiling: keptFor }) };
+    return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId, outcome, ...(keptFor === undefined ? {} : { ceiling: keptFor }), entry };
   };
 
   return {

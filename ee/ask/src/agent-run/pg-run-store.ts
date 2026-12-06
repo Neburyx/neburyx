@@ -17,6 +17,8 @@ const HELD = `id = $1 AND owner_id = $2 AND lease_until > now()`;
 const RELEASE = `UPDATE agent_runs SET released = true WHERE ${HELD} AND released = false RETURNING id`;
 const REMOVE = 'DELETE FROM agent_runs WHERE id = $1 AND owner_id = $2 AND released = false RETURNING id';
 const PROGRESS = `UPDATE agent_runs SET usage_reads = $3, usage_steps = $4, usage_rows = $5, usage_refused_steps = $6, usage_model_calls = $7, step_summary = $8::jsonb WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
+const APPEND = `UPDATE agent_runs SET steps = steps || $3::jsonb WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
+const SET_LEADS = `UPDATE agent_runs SET leads = $3::jsonb WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
 const RENEW = `UPDATE agent_runs SET lease_until = now() + $3::int * interval '1 millisecond' WHERE ${HELD} AND ${IN_PROGRESS} RETURNING id`;
 const CLAIM = `UPDATE agent_runs SET closing_state = $3, closing_cause = $4 WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
 const FINALIZE = `UPDATE agent_runs SET state = $3, cause = $4, closing_state = NULL, closing_cause = NULL, ended_at = now(), expires_at = now() + $5::int * interval '1 millisecond',
@@ -67,6 +69,8 @@ function rowOf(found: Readonly<Record<string, unknown>>): RunRow {
     waitExpiresAtMs: optionalMs(found['wait_expires_ms']),
     waitedMs: count(found['waited_ms']),
     summary: found['step_summary'] as RunRow['summary'],
+    entries: Array.isArray(found['steps']) ? (found['steps'] as RunRow['entries']) : [],
+    leads: Array.isArray(found['leads']) ? (found['leads'] as RunRow['leads']) : [],
     recordCleared: Array.isArray(found['steps']) && (found['steps'] as unknown[]).length === 0 && found['state'] !== 'running' && found['state'] !== 'waiting',
   };
 }
@@ -116,6 +120,8 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     release: (id, ownerId) => changed(RELEASE, [id, ownerId]),
     remove: (id, ownerId) => changed(REMOVE, [id, ownerId]),
     progress: (id, ownerId, usage, summary) => changed(PROGRESS, [id, ownerId, usage.reads, usage.steps, usage.rows, usage.refusedSteps, usage.modelCalls, JSON.stringify(summary)]),
+    appendEntry: (id, ownerId, entry) => changed(APPEND, [id, ownerId, JSON.stringify([entry])]),
+    setLeads: (id, ownerId, leads) => changed(SET_LEADS, [id, ownerId, JSON.stringify(leads)]),
     renew: (id, ownerId) => changed(RENEW, [id, ownerId, LEASE_MS]),
     claimEnd: (id, ownerId, state, cause) => changed(CLAIM, [id, ownerId, state, cause ?? null]),
     finalize: (id, ownerId, outcome) => changed(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary)]),
