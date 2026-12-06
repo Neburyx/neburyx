@@ -102,7 +102,7 @@ describe('the references a step entry names', () => {
 
   it('names a supplied input the gate resolved once, even when the step also cites it, and leaves out a supplied key the gate did not resolve', async () => {
     const { dispatch } = hostRig({ reading: () => reading([node('a-1')]) });
-    dispatch.addTool({ ...referringTool([], true), kind: 'read' });
+    dispatch.addTool({ ...referringTool([], true), kind: 'read', rowsAtMost: () => 1 });
     const ran = await dispatch.run({ callId: 'c-1', name: 'refer', args: { keys: [key('a-1'), key('gone')] } }, control());
     expect(ran.entry.references).toEqual([key('a-1')]);
   });
@@ -146,6 +146,7 @@ describe('the cost and references of a step entry, by whether the step began wor
   const deniedRead = (path: 'returned' | 'thrown'): HostTool => ({
     ...referringTool([], true),
     kind: 'read',
+    rowsAtMost: () => 1,
     implementation: {
       ...referringTool([], true).implementation,
       run: () => (path === 'returned' ? Promise.resolve({ status: 'refused', code: 'not-found' }) : Promise.reject(new ExtensionRefusal({ code: 'NOT_FOUND' }))),

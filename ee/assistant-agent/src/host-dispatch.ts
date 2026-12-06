@@ -82,8 +82,10 @@ export interface HostTool {
   readonly parametersOf?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
   /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. `silent` keeps the notes of what did not resolve out of the text the model reads: a tool whose results the model may not count sets it. */
   readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number; readonly silent?: boolean; /** Turns a name the model was given for an element of this turn (its key in the text it read) into the view key the gate resolves; undefined for a name it does not hold. With a translation, only a name it holds counts: any other string, a raw view key included, stands for a key that resolves to nothing, so it comes back as one unavailable reference of its own, and a call with none held is refused as unresolved. */ readonly translate?: (name: string) => string | undefined };
-  /** The most rows one call can return, from its arguments: a call that would pass the rows left of the turn or of the run with all of them is refused before any read. */
+  /** The most rows one call can return, from the arguments it runs with: a read is admitted only when this fits the rows the turn and the run have left, and holds it until it ends. A read tool without it is refused at registration. */
   readonly rowsAtMost?: (args: Readonly<Record<string, unknown>>) => number;
+  /** For a read whose bound may be lowered to fit the rows left: the argument lowered on a first read (never on a confirmed wait), its effective value, and the rows one unit of it may return. */
+  readonly lowersToFit?: { readonly argument: string; readonly effective: (args: Readonly<Record<string, unknown>>) => number; readonly rowsPerUnit: (args: Readonly<Record<string, unknown>>) => number };
   /** The arguments the step's event writes as a count (a limit, a hop or page count); every other argument, a number included, is written as its keyed hash. */
   readonly countFields?: readonly string[];
   /** Called once for each step of the tool that ran, after the step's event was stored (`true`) or when the step could not be recorded or ended in an error (`false`), inside that step's own scope, so a `StepSlot` reads what the step set: a tool that keeps a result for the person holds it back until then. */
@@ -177,6 +179,8 @@ interface Step {
   pending: number;
   /** The dimension of the last refusal of a charge in this step. */
   refusedBy?: string;
+  /** The rows this step holds against the rows left from its admission until it ends. */
+  heldRows: number;
 }
 
 /** Whether the step now running was started by the host's resume of a wait, so a tool may take the continuation it was given. A model's own continuation never runs in such a step. */
@@ -466,6 +470,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
   /** Steps stopped by the signal whose event could not be stored: counted, so the caller can say its step events are unconfirmed. */
   let unrecorded = 0;
   let pagesSpent = 0;
+  /** Rows held by admitted steps that have not yet ended, against the rows left of the turn and the run. */
+  let rowsHeld = 0;
   /** Pages reserved by steps whose reads are in flight: counted against the turn's ceiling at once, so a concurrent step cannot take the slot a read is using. */
   let pagesReserved = 0;
   let readsSpent = 0;
@@ -578,6 +584,28 @@ export function createHostDispatch(options: HostDispatchOptions) {
     const produced = tool.kind === 'read' ? (result === undefined ? [] : viewKeysOf(refsOfCitations(result)).filter((key) => authorized.has(key))) : [...authorized];
     return [...new Set([...(step.references?.resolved.map((reference) => reference.key) ?? []), ...produced])];
   };
+  /** The rows a read may still return: the lower of what the turn and the run have left, less what admitted steps still hold, and the ceiling that is lower; none when neither has a row ceiling. */
+  const rowsLeft = (): { readonly left: number; readonly ceiling: 'rows' | 'run-rows' } | undefined => {
+    const usage = options.usage?.() ?? { steps: 0, reads: 0, rows: 0 };
+    const run = options.runCeilings ?? {};
+    const turn = ceilings.rows === undefined ? undefined : ceilings.rows - rows - rowsHeld;
+    const whole = run.rows === undefined ? undefined : run.rows - usage.rows - rows - rowsHeld;
+    if (turn !== undefined && (whole === undefined || turn <= whole)) return { left: turn, ceiling: 'rows' };
+    return whole === undefined ? undefined : { left: whole, ceiling: 'run-rows' };
+  };
+  /** Admits a read by the most rows it can return for the arguments it runs with: it fits and holds them, or (a first read whose tool may lower its bound) the argument is lowered to the largest value that fits, or it is refused by the lower ceiling. */
+  const admitRows = (tool: HostTool, args: Record<string, unknown>, resuming: boolean): { readonly hold: number; readonly ceiling?: string; readonly lowered?: string } => {
+    const most = tool.rowsAtMost?.(args);
+    if (most === undefined) return { hold: 0 };
+    const room = rowsLeft();
+    if (room === undefined || most <= room.left) return { hold: most };
+    const lowering = resuming ? undefined : tool.lowersToFit;
+    const units = lowering === undefined ? 0 : Math.floor(room.left / Math.max(1, lowering.rowsPerUnit(args)));
+    if (lowering === undefined || units < 1) return { hold: 0, ceiling: room.ceiling };
+    const from = lowering.effective(args);
+    args[lowering.argument] = units;
+    return { hold: tool.rowsAtMost?.(args) ?? most, lowered: `${lowering.argument} ${from} to ${units} (the ${room.ceiling} ceiling)` };
+  };
   const readsGate = (tool: HostTool): boolean => tool.kind === 'read' || tool.references !== undefined;
   const ceilingFor = (tool: HostTool, args: Readonly<Record<string, unknown>>): string | undefined => {
     const usage = options.usage?.() ?? { steps: 0, reads: 0, rows: 0 };
@@ -587,11 +615,6 @@ export function createHostDispatch(options: HostDispatchOptions) {
     if (ceilings.rows !== undefined && rows >= ceilings.rows) return 'rows';
     if (run.steps !== undefined && usage.steps + steps >= run.steps) return 'run-steps';
     if (run.rows !== undefined && usage.rows + rows >= run.rows) return 'run-rows';
-    const most = tool.rowsAtMost?.(args);
-    if (most !== undefined) {
-      if (ceilings.rows !== undefined && rows + most > ceilings.rows) return 'rows';
-      if (run.rows !== undefined && usage.rows + rows + most > run.rows) return 'run-rows';
-    }
     if (readsGate(tool)) {
       if (run.reads !== undefined && usage.reads + readsSpent + (tool.reads ?? 1) > run.reads) return 'run-reads';
       if (reading >= ceilings.concurrentReads) return 'concurrent-reads';
@@ -605,6 +628,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
   };
 
   const settle = (tool: HostTool, step: Step, recorded: boolean): void => {
+    rowsHeld -= step.heldRows;
+    step.heldRows = 0;
     stepStore.run(step, () => tool.settled?.(recorded));
   };
   /** The step that last ended in an error after its event was stored, with its entry, until its caller takes it; a new step clears it. */
@@ -669,30 +694,40 @@ export function createHostDispatch(options: HostDispatchOptions) {
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'refused', tool.kind === 'analysis' ? { codes: [code] } : {}));
       return { text: tool.kind === 'analysis' ? JSON.stringify({ status: 'refused', code }) : 'Not run: the request was cancelled.', stepId, outcome: 'refused', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
     }
-    const blocked = ceilingFor(tool, parsed.data);
-    if (blocked !== undefined) {
+    const refuseOver = async (blocked: string) => {
       reached ??= blocked;
       if (blocked === 'steps' || blocked === 'run-steps' || blocked === 'rows' || blocked === 'run-rows') {
         control.answerOnly = true;
         keptForAnswerBy ??= blocked;
       }
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'over-ceiling', { ceiling: blocked }));
-      return { text: overCeilingText(blocked), stepId, outcome: 'over-ceiling', ceiling: blocked, entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [], limit: blocked } };
-    }
+      return { text: overCeilingText(blocked), stepId, outcome: 'over-ceiling' as const, ceiling: blocked, entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [], limit: blocked } };
+    };
+    const blocked = ceilingFor(tool, parsed.data);
+    if (blocked !== undefined) return refuseOver(blocked);
     const clamped: string[] = [];
     const args = { ...parsed.data };
-    if (resumeWith !== undefined) args.continuation = resumeWith;
-    for (const clamp of tool.clamps ?? []) {
-      const asked = args[clamp.argument];
-      const max = clamp.ceiling === 'hops' ? Math.min(clamp.max, ceilings.hops) : clamp.max;
-      if (typeof asked === 'number' && asked > max) {
-        args[clamp.argument] = max;
-        clamped.push(`${clamp.argument} ${asked} to ${max} (the ${clamp.ceiling} ceiling)`);
+    // a confirmed wait runs with exactly the parameters it probed with: nothing is clamped or lowered again
+    if (resumeWith === undefined) {
+      for (const clamp of tool.clamps ?? []) {
+        const asked = args[clamp.argument];
+        const max = clamp.ceiling === 'hops' ? Math.min(clamp.max, ceilings.hops) : clamp.max;
+        if (typeof asked === 'number' && asked > max) {
+          args[clamp.argument] = max;
+          clamped.push(`${clamp.argument} ${asked} to ${max} (the ${clamp.ceiling} ceiling)`);
+        }
       }
     }
+    const admitted = admitRows(tool, args, resumeWith !== undefined);
+    if (admitted.ceiling !== undefined) return refuseOver(admitted.ceiling);
+    if (admitted.lowered !== undefined) clamped.push(admitted.lowered);
+    rowsHeld += admitted.hold;
+    /** The parameters the step runs with, after every clamp: what a wait keeps and a confirm replays. */
+    const effective = { ...args };
+    if (resumeWith !== undefined) args.continuation = resumeWith;
     steps += 1;
     const started = now();
-    const step: Step = { reads: 0, pages: 0, pending: 0, ...(resumeWith === undefined ? {} : { resume: true }) };
+    const step: Step = { reads: 0, pages: 0, pending: 0, heldRows: admitted.hold, ...(resumeWith === undefined ? {} : { resume: true }) };
     if (readsGate(tool)) reading += 1;
     let text: string;
     const unresolved: string[] = [];
@@ -803,7 +838,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     // a wait exists only once its event is durably written: a failed write throws above and leaves nothing to confirm
     if (held !== undefined && waitDetail !== undefined) {
       issued.set(held.token, { operation: tool.operation ?? '', parametersKey: JSON.stringify(canonical(tool.parametersOf?.(args) ?? {})) });
-      waits.set(held.waitId, { request: asked, tool: toolName, detail: waitDetail, token: held.token });
+      waits.set(held.waitId, { request: { ...asked, args: effective }, tool: toolName, detail: waitDetail, token: held.token });
     }
     if (result?.status === 'failed' && result.code === 'audit-unavailable') {
       settle(tool, step, false);
@@ -836,6 +871,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
     entries: () => tools.entries(),
     readTool: (spec: ReadToolSpec): ToolImplementation | undefined => readDispatch.tool(spec),
     addTool(tool: HostTool, starter: StarterOptions = {}): boolean {
+      // a read is admitted by the rows it can return: a read tool that declares no bound is never registered
+      if (tool.kind === 'read' && tool.rowsAtMost === undefined) return false;
       const offeredBefore = tools.offers().length;
       const outcome = tools.addStarter(tool.implementation, starter);
       if (!outcome.ok) return false;

@@ -1,4 +1,4 @@
-import { parseAuditDetail, type AskSearchableType, type ExpandResponse, type GraphNode } from '@neburyx/contracts';
+import { SEARCH_GROUP_CAP, parseAuditDetail, type AskSearchableType, type ExpandResponse, type GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { EXPAND_GATE_READS, expandNamesOf, expandTool } from './starter-expand.js';
 import { createCoverageStore } from './starter-coverage.js';
@@ -71,7 +71,7 @@ function endless(names: Names, counted: { gate: number }, hold?: { current?: Pro
   });
 }
 
-function rig(names: Names, over: { hold?: { current?: Promise<void>; started?: () => void }; reads?: number; pages?: number; steps?: number; run?: { reads: number }; usage?: number } = {}) {
+function rig(names: Names, over: { hold?: { current?: Promise<void>; started?: () => void }; reads?: number; rows?: number; pages?: number; steps?: number; run?: { reads: number }; usage?: number } = {}) {
   const counted = { gate: 0 };
   const types: AskSearchableType[] = [{ entityType: names.entity, exact: [names.property], related: [] }];
   const evidence = createEvidenceStore(() => ({ record: async () => undefined }));
@@ -84,19 +84,19 @@ function rig(names: Names, over: { hold?: { current?: Promise<void>; started?: (
     {
       operations: [search.operation, expand.operation, getElementsOperation()],
       bindings: { search_entities: { operation: 'search_entities' }, expand: { operation: 'expand_neighbours' }, get_elements: { operation: 'get_elements' } },
-      ceilings: { steps: over.steps ?? 12, reads: over.reads ?? SEARCH_GATE_READS + EXPAND_GATE_READS, pages: over.pages ?? 20, concurrentReads: over.hold === undefined ? 1 : 2, references: 100, hops: 4 },
+      ceilings: { steps: over.steps ?? 12, reads: over.reads ?? SEARCH_GATE_READS + EXPAND_GATE_READS, pages: over.pages ?? 20, concurrentReads: over.hold === undefined ? 1 : 2, references: 100, hops: 4, ...(over.rows === undefined ? {} : { rows: over.rows }) },
       ...(over.run === undefined ? {} : { runCeilings: over.run, usage: () => ({ steps: 0, reads: over.usage ?? 0, rows: 0 }) }),
     },
     'ok',
-    { spec: search.spec, wrap: search.wrap, counts: search.counts, reads: search.reads, operation: 'search_entities' },
+    { spec: search.spec, wrap: search.wrap, counts: search.counts, reads: search.reads, operation: 'search_entities', rowsAtMost: search.rowsAtMost },
   );
   for (const tool of [
-    { spec: expand.spec, wrap: expand.wrap, counts: expand.counts, reads: expand.reads, operation: 'expand_neighbours' },
-    { spec: elements.spec, wrap: elements.wrap, counts: elements.counts, reads: undefined, operation: 'get_elements' },
+    { spec: expand.spec, wrap: expand.wrap, counts: expand.counts, reads: expand.reads, operation: 'expand_neighbours', rowsAtMost: expand.rowsAtMost },
+    { spec: elements.spec, wrap: elements.wrap, counts: elements.counts, reads: undefined, operation: 'get_elements', rowsAtMost: elements.rowsAtMost },
   ]) {
     const implementation = made.dispatch.readTool(tool.spec);
     if (implementation === undefined) throw new Error('a starter tool is not bound');
-    made.dispatch.addTool({ implementation: tool.wrap(implementation), kind: 'read', operation: tool.operation, counts: tool.counts, ...(tool.reads === undefined ? {} : { reads: tool.reads }) });
+    made.dispatch.addTool({ implementation: tool.wrap(implementation), kind: 'read', rowsAtMost: tool.rowsAtMost, operation: tool.operation, counts: tool.counts, ...(tool.reads === undefined ? {} : { reads: tool.reads }) });
   }
   return { ...made, counted };
 }
@@ -111,6 +111,20 @@ const searchArgs = (names: Names, more: Record<string, unknown> = {}) => ({ prop
 const expandArgs = (names: Names, more: Record<string, unknown> = {}) => ({ entity: { entityType: names.entity, stableId: 'hub' }, neighbourTypes: [names.neighbour], ...more });
 
 describe.each(MAPPINGS)('the budget of the starter read tools on the $name', (names) => {
+  it('admits a search and an expansion with exactly one page of rows left under a page ceiling above one, and refuses either one row short before any gate call', async () => {
+    const search = rig(names, { rows: SEARCH_GROUP_CAP, pages: 3 });
+    expect((await run(search, 'search_entities', searchArgs(names))).body.status).toBe('partial');
+    expect(search.counted.gate).toBe(1);
+    const expand = rig(names, { rows: 1, pages: 3 });
+    expect((await run(expand, 'expand', expandArgs(names))).body.status).toBe('partial');
+    expect(expand.counted.gate).toBe(1);
+    const short = rig(names, { rows: SEARCH_GROUP_CAP - 1, pages: 3 });
+    const refused = await run(short, 'search_entities', searchArgs(names));
+    expect(refused.text).toContain('rows');
+    expect(short.counted.gate).toBe(0);
+    expect(stepOf(short.events[0])).toMatchObject({ outcome: 'over-ceiling', cost: { reads: 0, pages: 0, rows: 0 } });
+  });
+
   it('stops repeated paging at the reads budget: the last read says so, no gate call follows, and gate calls never exceed the units spent', async () => {
     const made = rig(names, { reads: SEARCH_GATE_READS + EXPAND_GATE_READS });
     const outcomes: string[] = [];

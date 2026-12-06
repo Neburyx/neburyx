@@ -20,6 +20,7 @@ const stepOf = (event: { readonly detail?: unknown } | undefined) => parseAuditD
 function throwing(error: () => unknown, kind: HostTool['kind'] = 'analysis', name = 'breaks'): HostTool {
   return {
     kind,
+    ...(kind === 'read' ? { rowsAtMost: () => 1 } : {}),
     implementation: {
       descriptor: { name, version: '1.0.0', kind: kind === 'read' ? 'read' : 'analysis', costClass: 'low', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, outputSchema: { type: 'object', properties: {}, additionalProperties: false } },
       description: 'Breaks.',

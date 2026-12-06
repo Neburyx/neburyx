@@ -133,6 +133,13 @@ export function findPathsTool(options: { readonly sourceId: string; readonly rel
     spec,
     operation: 'find_paths_between',
     countFields: ['maxHops', 'maxPaths'] as const,
+    /** The paths as the tool runs them times the hop bound: a path counts at most one relationship per hop. */
+    rowsAtMost: ((args) => {
+      const ran = bounded(args) as { readonly maxHops: number; readonly maxPaths: number };
+      return ran.maxPaths * ran.maxHops;
+    }) satisfies NonNullable<HostTool['rowsAtMost']>,
+    /** On a first read, the path limit is lowered to fit the rows left; a confirmed wait is never changed. */
+    lowersToFit: { argument: 'maxPaths', rowsPerUnit: (args: Readonly<Record<string, unknown>>) => (bounded(args) as { readonly maxHops: number }).maxHops, effective: (args: Readonly<Record<string, unknown>>) => (bounded(args) as { readonly maxPaths: number }).maxPaths },
     clamps: [
       { argument: 'maxHops', ceiling: 'hops', max: limits.maxHops },
       { argument: 'maxPaths', ceiling: 'paths', max: limits.maxPaths },

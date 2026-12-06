@@ -140,6 +140,8 @@ export function searchEntitiesTool(options: { readonly types: readonly AskSearch
     operation: searchEntitiesOperation(options.types),
     wrap: (inner: ToolImplementation): ToolImplementation => withValueBound(closedSchema(inner, properties)),
     reads: SEARCH_GATE_READS,
+    /** One page at most: the operation's page cap; the dispatch never reads past the one page the host sized. */
+    rowsAtMost: (() => SEARCH_GROUP_CAP) satisfies NonNullable<HostTool['rowsAtMost']>,
     names: ((args) => ({ searchProperty: typeof args.property === 'string' && properties.includes(args.property) ? [args.property] : [] })) satisfies NonNullable<HostTool['names']>,
     counts: ((args) => ({ valueLength: typeof args.value === 'string' ? [...args.value].length : 0 })) satisfies NonNullable<HostTool['counts']>,
   };

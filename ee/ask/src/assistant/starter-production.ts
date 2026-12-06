@@ -22,7 +22,7 @@ export function productStarterOffer(parts: { readonly settings: () => AssistantS
       // each turn keeps its own evidence of what the tool read, and the tool refuses to read when the turn's audit writer is gone
       const store = createEvidenceStore(parts.durable);
       const elements = getElementsTool({ sourceId: scope.sourceId, record: store.record });
-      return [{ spec: elements.spec, wrap: elements.wrap, counts: elements.counts, operation: 'get_elements', rowsAtMost: (args) => (Array.isArray(args.entities) ? args.entities.length : 0) + (Array.isArray(args.relationships) ? args.relationships.length : 0) }];
+      return [{ spec: elements.spec, wrap: elements.wrap, counts: elements.counts, operation: 'get_elements', rowsAtMost: elements.rowsAtMost }];
     },
     ceilings: (sourceId) => {
       const settings = parts.settings();

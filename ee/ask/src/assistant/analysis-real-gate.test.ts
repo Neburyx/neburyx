@@ -101,7 +101,7 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
     const starter = getElementsTool({ sourceId: 'demo', record: evidence.record });
     const implementation = dispatch.readTool(starter.spec);
     if (implementation === undefined) throw new Error('the dispatch holds no reader');
-    dispatch.addTool({ implementation: starter.wrap(implementation), kind: 'read', operation: 'get_elements', counts: starter.counts });
+    dispatch.addTool({ implementation: starter.wrap(implementation), kind: 'read', operation: 'get_elements', rowsAtMost: starter.rowsAtMost, counts: starter.counts });
     const inputs: AnalysisInput[] = [];
     const install = installAnalysisTools({
       dispatch,

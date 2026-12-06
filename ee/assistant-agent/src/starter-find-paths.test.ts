@@ -392,6 +392,19 @@ describe.each(PACKS)('find_paths heavy waits on the $name pack', (pack) => {
     expect(dispatch.waits()).toHaveLength(1);
   });
 
+  it('keeps the effective parameters a clamped wait probed with and replays exactly those on confirm, never the request from before the clamp', async () => {
+    const { dispatch, calls } = rig(pack, heavyThenPaths(pack), 'ok', pack.rels, { maxHops: LIMITS.maxHops, maxPaths: 5 });
+    const probed = await textOf(dispatch, { ...ENDS(pack), maxPaths: 20 });
+    expect(probed).toContain('Limit clamped: maxPaths 20 to 5');
+    const [wait] = dispatch.waits();
+    const resolved = await dispatch.resume(wait?.waitId ?? '', 'confirm', control());
+    expect(resolved.status).toBe('resumed');
+    // the confirm runs the probed read, as it was probed: nothing is clamped again, and the gate is given the same parameters
+    expect(resolved.status === 'resumed' ? resolved.text : '').not.toContain('Limit clamped');
+    expect(calls.runs).toHaveLength(2);
+    expect((calls.runs[1] as { params: unknown }).params).toEqual((calls.runs[0] as { params: unknown }).params);
+  });
+
   it('confirms with the host: the earlier read is a continuation of the same read, the path read runs once with exactly the relationship types the wait named, and its result is the one of a normal read', async () => {
     const { dispatch, calls, events } = rig(pack, heavyThenPaths(pack));
     const subset = [pack.rels[1] ?? ''];
@@ -522,7 +535,7 @@ describe.each(PACKS)('find_paths when the product already binds its name or the 
     const built = hostRig({ run: () => world(pack) }, { operations: [findPathsOperation(pack.rels)], bindings: { find_paths: { operation: 'find_paths_between' } }, reserved: ['find_paths', 'shortest-paths'] });
     const implementation = built.dispatch.readTool(starter.spec);
     if (implementation === undefined) throw new Error('the tool was not built');
-    const tool = { implementation: starter.wrap(implementation), kind: 'read' as const, operation: starter.operation, counts: starter.counts, clamps: starter.clamps, describe: starter.describe };
+    const tool = { implementation: starter.wrap(implementation), kind: 'read' as const, operation: starter.operation, counts: starter.counts, clamps: starter.clamps, describe: starter.describe, rowsAtMost: starter.rowsAtMost, lowersToFit: starter.lowersToFit };
     return { ...built, tool };
   };
   const names = (built: ReturnType<typeof made>) => built.dispatch.offers().map((offer) => offer.name);
@@ -616,5 +629,70 @@ describe.each(PACKS)('find_paths with the keys of the turn on the $name pack', (
     const { dispatch, calls } = rig(pack);
     expect(await result(dispatch, { from: 'n3', to: 'n4' })).toMatchObject({ status: 'failed', code: 'invalid-arguments' });
     expect(calls.runs).toHaveLength(0);
+  });
+});
+
+describe.each(PACKS)('find_paths admitted by the rows left on the $name pack', (pack) => {
+  const ceilings = (rows: number) => ({ ceilings: { steps: 4, reads: 6, pages: 5, concurrentReads: 1, references: 100, hops: 4, rows } as never });
+  const capped = () => ({ ...world(pack), result: { templateId: 'shortest-paths', result: { ...(world(pack) as unknown as { result: { result: object } }).result.result, capReached: true } } }) as unknown as AskRun;
+
+  it('lowers maxPaths on a first read to the most whose bound fits the rows the turn has left, and the gate is given the lowered limit', async () => {
+    const { dispatch, calls } = rig(pack, capped, 'ok', pack.rels, LIMITS, ceilings(9));
+    const text = await textOf(dispatch, { ...ENDS(pack), maxHops: 2, maxPaths: 10 });
+    expect(sentParams(calls)).toMatchObject({ maxHops: 2, limit: 4 });
+    expect(text).toContain('Limit clamped: maxPaths 10 to 4 (the rows ceiling)');
+    // the lowered read that stopped at its limit says more exist, as a lower bound, never as all there is
+    const out = JSON.parse(text.split('\n')[0] ?? '') as Out;
+    expect(out.status).toBe('partial');
+    expect(out.omitted).toContainEqual(expect.objectContaining({ code: 'more-paths', count: expect.objectContaining({ quality: 'lowerBound' }) }));
+  });
+
+  it('tells a lowered read that found every path apart from one that stopped at its limit', async () => {
+    const { dispatch } = rig(pack, () => world(pack), 'ok', pack.rels, LIMITS, ceilings(9));
+    const text = await textOf(dispatch, { ...ENDS(pack), maxHops: 2, maxPaths: 10 });
+    const out = JSON.parse(text.split('\n')[0] ?? '') as Out;
+    expect(text).toContain('Limit clamped: maxPaths 10 to 4');
+    expect(out.status).toBe('ok');
+    expect(JSON.stringify(out.omitted ?? [])).not.toContain('more-paths');
+  });
+
+  it('lowers by the rows the run has left when those are fewer than the turn\'s', async () => {
+    const { dispatch, calls } = rig(pack, () => world(pack), 'ok', pack.rels, LIMITS, { ...ceilings(100), runCeilings: { rows: 20 }, usage: () => ({ steps: 0, reads: 0, rows: 14 }) });
+    const text = await textOf(dispatch, { ...ENDS(pack), maxHops: 2, maxPaths: 10 });
+    expect(sentParams(calls).limit).toBe(3);
+    expect(text).toContain('Limit clamped: maxPaths 10 to 3 (the run-rows ceiling)');
+  });
+
+  it('refuses before any gate call a read whose bound passes the rows left even at one path, and its entry names the limit', async () => {
+    const { dispatch, calls, events } = rig(pack, () => world(pack), 'ok', pack.rels, LIMITS, ceilings(1));
+    const refused = await dispatch.run(call({ ...ENDS(pack), maxHops: 2, maxPaths: 10 }), control());
+    expect(refused).toMatchObject({ outcome: 'over-ceiling', ceiling: 'rows', entry: { limit: 'rows', cost: { reads: 0, pages: 0, rows: 0 } } });
+    expect(calls.runs).toHaveLength(0);
+    expect(stepsOf(events)).toMatchObject([{ outcome: 'over-ceiling', cost: { reads: 0, pages: 0, rows: 0 } }]);
+  });
+
+  it('confirms a wait whose limit was lowered with exactly the limit it probed with, while that still fits', async () => {
+    const { dispatch, calls } = rig(pack, heavyThenPaths(pack), 'ok', pack.rels, LIMITS, ceilings(9));
+    expect(await textOf(dispatch, { ...ENDS(pack), maxHops: 2, maxPaths: 10 })).toContain('Limit clamped: maxPaths 10 to 4');
+    const [wait] = dispatch.waits();
+    const resolved = await dispatch.resume(wait?.waitId ?? '', 'confirm', control());
+    expect(resolved.status).toBe('resumed');
+    expect(calls.runs).toHaveLength(2);
+    expect((calls.runs[1] as { params: { limit: number } }).params.limit).toBe(4);
+    expect((calls.runs[1] as { params: unknown }).params).toEqual((calls.runs[0] as { params: unknown }).params);
+    expect(calls.continuing).toEqual([false, true]);
+  });
+
+  it('refuses before any gate call the confirm of a lowered wait once its probed limit no longer fits, and never lowers it again', async () => {
+    let used = 0;
+    const { dispatch, calls, events } = rig(pack, heavyThenPaths(pack), 'ok', pack.rels, LIMITS, { ...ceilings(100), runCeilings: { rows: 9 }, usage: () => ({ steps: 0, reads: 0, rows: used }) });
+    expect(await textOf(dispatch, { ...ENDS(pack), maxHops: 2, maxPaths: 10 })).toContain('Limit clamped: maxPaths 10 to 4');
+    used = 5;
+    const [wait] = dispatch.waits();
+    const resolved = await dispatch.resume(wait?.waitId ?? '', 'confirm', control());
+    expect(resolved.status).not.toBe('resumed');
+    expect(calls.runs).toHaveLength(1);
+    expect(stepsOf(events).map((step) => step?.outcome)).toEqual(['waited', 'over-ceiling']);
+    expect(stepsOf(events)[1]).toMatchObject({ cost: { reads: 0, pages: 0, rows: 0 } });
   });
 });

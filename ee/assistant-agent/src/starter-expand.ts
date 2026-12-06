@@ -180,6 +180,8 @@ export function expandTool(options: { readonly sourceId: string; readonly names:
     operation: expandOperation(options.names, { pageSize: options.pageSize }),
     wrap: (implementation: ToolImplementation): ToolImplementation => withScopedEnds(withExpandChecks(closed(implementation), options.sourceId), options.sourceId, ['entity'], options.tokens),
     reads: EXPAND_GATE_READS,
+    /** One page at most: the host's page size; more left is a page stop, and the kit follows no further page. */
+    rowsAtMost: (() => options.pageSize) satisfies NonNullable<HostTool['rowsAtMost']>,
     resolve: ((args) => resolveEnds(args, ['entity'], options.tokens)) satisfies NonNullable<HostTool['resolve']>,
     /** Names of the mapping only, and only those the mapping lists (a type the model made up is never recorded); an empty relationship subset is recorded as none named, never as the whole list. */
     names: ((args) => ({

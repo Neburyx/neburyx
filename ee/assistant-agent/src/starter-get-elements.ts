@@ -245,6 +245,8 @@ export function getElementsTool(options: { readonly sourceId: string; readonly r
   return {
     spec: getElementsSpec({ record: options.record }),
     wrap: (implementation: ToolImplementation): ToolImplementation => withSourceCheck(implementation, options.sourceId),
+    /** The keys asked for: an element read by reference is one row at most. */
+    rowsAtMost: ((args) => (Array.isArray(args.entities) ? args.entities.length : 0) + (Array.isArray(args.relationships) ? args.relationships.length : 0)) satisfies NonNullable<HostTool['rowsAtMost']>,
     counts: ((args) => ({ references: (Array.isArray(args.entities) ? args.entities.length : 0) + (Array.isArray(args.relationships) ? args.relationships.length : 0) })) satisfies NonNullable<HostTool['counts']>,
   };
 }
