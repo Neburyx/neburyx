@@ -9,10 +9,10 @@ import { afterLastRow, ENTITY_TYPES_COLUMN, entityHitsOf } from './search-templa
 export const SEARCH_PREFIX_ID = 'entity-search-prefix';
 
 /** The sort a prefix cursor binds: the matched value, then the element ID. */
-export const PREFIX_SORT = 'matchedValue';
+const PREFIX_SORT = 'matchedValue';
 
 /** The column of a prefix row that holds the value the target matched: the position of the page after this one is read from it and it never reaches an answer. */
-export const MATCHED_COLUMN = 'matched';
+const MATCHED_COLUMN = 'matched';
 
 const BRANCH_RETURN = `RETURN n, n.@property AS ${MATCHED_COLUMN}, @entityType AS entityType`;
 const PREFIX_FILTER = 'n.@property STARTS WITH $text AND n.@property <> $text';
