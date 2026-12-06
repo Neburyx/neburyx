@@ -3,7 +3,7 @@ import type { Count, EdgeRef, ElementRef, GraphEdge, GraphNode, GraphProperty } 
 import { listOf, type Listed, type ListedElements } from '../summary/core.js';
 import type { TypedRemainder } from '../case-summary/assemble.js';
 import type { HostCount } from '@neburyx-kit/grounded-answers';
-import { analysisInputSizeOf } from '@neburyx/ee-assistant-agent';
+import { analysisInputSizeOf, analysisKeyScopesOf } from '@neburyx/ee-assistant-agent';
 import { figure, phraseOf, QUALITY_WORDS } from './coverage.js';
 
 type Ok = Extract<ToolResult, { status: 'ok' | 'partial' }>;
@@ -33,6 +33,8 @@ interface AnalysisFinding {
   readonly through: number;
   /** The figures the line writes, each exact as the result gives it. */
   readonly figures: readonly number[];
+  /** The counts of the finding the line writes, each with the quality and scope the result gives it. */
+  readonly labelled?: readonly { readonly name: string; readonly count: CoverageCount }[];
   /** A ranked node's score under its measure, as the line writes it. */
   readonly ranked?: { readonly measure: string; readonly score: string };
 }
@@ -47,6 +49,8 @@ export interface AnalysisRead {
   readonly counts: readonly { readonly name: string; readonly count: CoverageCount }[];
   /** The nodes and links the analysis used, when the step said them. */
   readonly input?: { readonly nodes: number; readonly edges: number };
+  /** What the finding line says beside its counts: a part of the result that is not covered or found none, and the keys an identifier value was compared within. */
+  readonly parts: readonly string[];
   readonly notRead: ElementsRead['notRead'];
   readonly unlisted: number;
 }
@@ -175,11 +179,95 @@ function rankingOf(output: Readonly<Record<string, unknown>>): AnalysisFinding[]
   return [...ranked, ...groups];
 }
 
+/** The name of a count as a line writes it: `inLinks` gives `links in`. */
+const COUNT_NAMES: Readonly<Record<string, string>> = { inLinks: 'links in', outLinks: 'links out' };
+const countNameOf = (name: string): string => COUNT_NAMES[name] ?? name.replace(/([a-z])([A-Z])/gu, '$1 $2').toLowerCase();
+
+/** The counts of one entry of a result, each with its own quality and scope; an entry that is not a count is left out. */
+const labelledOf = (counts: unknown): { readonly name: string; readonly count: CoverageCount }[] =>
+  (Array.isArray(counts) ? counts : []).filter(isRecord).flatMap((entry) => {
+    const count = countOfResult(entry.count);
+    return typeof entry.name === 'string' && count !== undefined ? [{ name: countNameOf(entry.name), count }] : [];
+  });
+
+/** The counts of a finding as its line writes them: the figure, and the quality when it is not exact. */
+const labelledWords = (counts: readonly { readonly name: string; readonly count: CoverageCount }[]): string =>
+  counts.map(({ name, count }) => (count.value === undefined ? `${name} ${QUALITY_WORDS.unknown}` : `${name} ${phraseOf(count.quality, count.value)}${count.quality === 'exact' ? '' : ` (${QUALITY_WORDS[count.quality]})`}`)).join(', ');
+
+/** An amount as the projection converted it: its value and unit, written as the result gives them; anything else is no amount. */
+const amountOf = (value: unknown): string | undefined => (isRecord(value) && typeof value.value === 'string' && typeof value.unit === 'string' ? `${value.value} ${value.unit}` : undefined);
+
+function flowOf(output: Readonly<Record<string, unknown>>): AnalysisFinding[] {
+  const fan = (field: string, words: string): AnalysisFinding[] =>
+    (Array.isArray(output[field]) ? (output[field] as unknown[]) : []).filter(isRecord).flatMap((entry) => {
+      const node = elementRefOf(entry.node);
+      if (node === undefined) return [];
+      const labelled = labelledOf(entry.counts);
+      return [{ words: `${words}${entry.status === 'undetermined' ? ' undetermined' : ''}${labelled.length === 0 ? '' : `: ${labelledWords(labelled)}`}`, nodes: [node], edges: [], through: 0, figures: [], labelled }];
+    });
+  const moves = (Array.isArray(output.rapidMovement) ? output.rapidMovement : []).filter(isRecord).flatMap((entry): AnalysisFinding[] => {
+    const node = elementRefOf(entry.node);
+    const moved = amountOf(entry.moved);
+    if (node === undefined || moved === undefined) return [];
+    const labelled = labelledOf(entry.counts);
+    return [{ words: `rapid movement of ${moved}${labelled.length === 0 ? '' : `: ${labelledWords(labelled)}`}`, nodes: [node], edges: [], through: 0, figures: [], labelled }];
+  });
+  return [...fan('fanIn', 'fan-in'), ...fan('fanOut', 'fan-out'), ...moves];
+}
+
+function sharedOf(output: Readonly<Record<string, unknown>>): AnalysisFinding[] {
+  // a group's shared value is a value of the source: the line names the group's elements and its counts, and the value stays on the identifiers' own lines
+  return (Array.isArray(output.groups) ? output.groups : []).filter(isRecord).flatMap((group): AnalysisFinding[] => {
+    const actors = (Array.isArray(group.actors) ? group.actors : []).flatMap((ref) => elementRefOf(ref) ?? []);
+    const identifiers = (Array.isArray(group.identifiers) ? group.identifiers : []).flatMap((ref) => elementRefOf(ref) ?? []);
+    if (actors.length === 0) return [];
+    const labelled = labelledOf(group.counts);
+    return [{ words: `${group.basis === 'value' ? 'actors sharing an identifier value' : 'actors sharing an identifier'}${labelled.length === 0 ? '' : `: ${labelledWords(labelled)}`}`, nodes: [...actors, ...identifiers], edges: [], through: 0, figures: [], labelled }];
+  });
+}
+
+/** The skipped entries of a result as counts of the finding line, each with its own label. */
+const skippedOf = (value: unknown, part: string): { readonly name: string; readonly count: CoverageCount }[] =>
+  (Array.isArray(value) ? value : []).filter(isRecord).flatMap((entry) => {
+    const count = countOfResult(entry.count);
+    return typeof entry.code === 'string' && count !== undefined ? [{ name: `${part}skipped (${codeWords(entry.code)})`, count }] : [];
+  });
+
+/**
+ * What the finding line says of one part of `flow_summary`: a part that did not run or stopped with neither a finding nor a count is not covered, and gives no count, no zero and no "none"; one that stopped after findings or with a count keeps them, partial, with its omissions;
+ * one that completed with no finding found none in the input, exact within the input.
+ */
+function flowPart(name: string, prefix: string, found: number, ran: boolean, omitted: readonly { readonly code: string; readonly count?: unknown }[]): { readonly parts: readonly string[]; readonly counts: readonly { readonly name: string; readonly count: CoverageCount }[] } {
+  const stops = omitted.filter((entry) => entry.code.startsWith(prefix));
+  if (stops.length > 0 && found === 0 && stops.every((entry) => entry.count === undefined) && !ran) return { parts: [`${name}: not covered (${stops.map((entry) => codeWords(entry.code)).join(', ')})`], counts: [] };
+  if (stops.length > 0) return { parts: [], counts: [] };
+  return { parts: found === 0 ? [`${name}: none found in the input`] : [], counts: [{ name, count: { quality: 'exact', value: found, scope: 'input' } }] };
+}
+
 /** The counts of an analysis's result the finding line writes, by name: never a count the result does not give. */
 const ANALYSIS_COUNTS: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
   find_cycles: [['cycleCount', 'cycles']],
   rank_and_group: [['nodeCount', 'nodes ranked over'], ['rankedCount', 'nodes ranked'], ['groupCount', 'groups']],
 };
+
+type Parts = { readonly parts: readonly string[]; readonly counts: readonly { readonly name: string; readonly count: CoverageCount }[] };
+
+/** The parts of a `flow_summary` result: fan-in and fan-out, then rapid movement, each covered, found none or not covered, and the links each skipped, counted by code and never shown. */
+function flowParts(output: Readonly<Record<string, unknown>>, result: Ok): Parts {
+  const omitted = result.status === 'partial' ? result.omitted : [];
+  const length = (field: string): number => (Array.isArray(output[field]) ? (output[field] as unknown[]).length : 0);
+  const skipped = isRecord(output.skipped) ? output.skipped : {};
+  const fan = flowPart('fan-in and fan-out', 'fan-', length('fanIn') + length('fanOut'), Array.isArray(skipped.fan) && skipped.fan.length > 0, omitted);
+  const moves = flowPart('rapid movement', 'rapid-movement-', length('rapidMovement'), Array.isArray(skipped.rapidMovement) && skipped.rapidMovement.length > 0, omitted);
+  return { parts: [...fan.parts, ...moves.parts], counts: [...fan.counts, ...moves.counts, ...skippedOf(skipped.fan, 'fan-in and fan-out '), ...skippedOf(skipped.rapidMovement, 'rapid movement ')] };
+}
+
+/** The parts of a `shared_identifiers` result: the keys an identifier value was compared within, each with its scope and never a value, or that no value was mapped; and the identifiers each skipped, counted by code. */
+function sharedParts(output: Readonly<Record<string, unknown>>, sentences: readonly string[]): Parts {
+  const scopes = analysisKeyScopesOf(sentences);
+  const parts = scopes === undefined ? [] : scopes.length === 0 || output.valueKeyConfigured === false ? ['no identifier value mapped: groups by shared identifier only'] : [`values compared only within: ${scopes.join('; ')}`];
+  return { parts, counts: skippedOf(output.skipped, '') };
+}
 
 /** The findings of an analysis result, in the product's terms; a result that is no usable result of an analysis tool is nothing. `sentences` are the step's own sentences after the result, read for the input's size only. */
 export function analysisReadOf(tool: string, text: string, sentences: readonly string[]): AnalysisRead | undefined {
@@ -193,14 +281,15 @@ export function analysisReadOf(tool: string, text: string, sentences: readonly s
   const result: Ok = parsed.value;
   const output = result.output;
   if (!isRecord(output)) return undefined;
-  const findings = tool === 'find_cycles' ? cyclesOf(output) : tool === 'rank_and_group' ? rankingOf(output) : undefined;
+  const findings = tool === 'find_cycles' ? cyclesOf(output) : tool === 'rank_and_group' ? rankingOf(output) : tool === 'flow_summary' ? flowOf(output) : tool === 'shared_identifiers' ? sharedOf(output) : undefined;
   if (findings === undefined) return undefined;
-  const counts = (ANALYSIS_COUNTS[tool] ?? []).flatMap(([field, name]) => {
+  const fixed = (ANALYSIS_COUNTS[tool] ?? []).flatMap(([field, name]) => {
     const count = countOfResult(output[field]);
     return count === undefined ? [] : [{ name, count }];
   });
+  const extra = tool === 'flow_summary' ? flowParts(output, result) : tool === 'shared_identifiers' ? sharedParts(output, sentences) : { parts: [], counts: [] };
   const input = analysisInputSizeOf(sentences);
-  return { kind: 'analysis', tool, listed: listOf([]), partial: result.status === 'partial', findings, counts, ...(input === undefined ? {} : { input }), notRead: notReadOf(result), unlisted: findings.reduce((sum, finding) => sum + finding.through, 0) };
+  return { kind: 'analysis', tool, listed: listOf([]), partial: result.status === 'partial', findings, counts: [...fixed, ...extra.counts], parts: extra.parts, ...(input === undefined ? {} : { input }), notRead: notReadOf(result), unlisted: findings.reduce((sum, finding) => sum + finding.through, 0) };
 }
 
 const codeWords = (code: string): string => code.replaceAll('-', ' ');
@@ -230,7 +319,7 @@ function analysisFinding(read: AnalysisRead): string {
   const omitted = omissionsOf(read).map((entry) => (entry.label.quality === 'unknown' ? `left out (${codeWords(entry.code)})` : `${figureOf(entry.label)} left out (${codeWords(entry.code)}) · ${QUALITY_WORDS[entry.label.quality]}`));
   const input = read.input === undefined ? [] : [`input: ${figure(read.input.nodes)} nodes and ${figure(read.input.edges)} links · exact within the input`];
   const through = read.unlisted === 0 ? [] : [`${read.unlisted === 1 ? 'one link through an intermediary' : 'links through an intermediary'} not listed`];
-  return [`${figure(read.findings.length)} findings${read.partial ? ' · partial' : ''} · exact within the input`, ...input, ...read.counts.map((entry) => analysisCountWords(entry.name, entry.count)), ...omitted, ...through].join(' · ');
+  return [`${figure(read.findings.length)} findings${read.partial ? ' · partial' : ''} · exact within the input`, ...input, ...read.counts.map((entry) => analysisCountWords(entry.name, entry.count)), ...read.parts, ...omitted, ...through].join(' · ');
 }
 
 /** The finding line of a read: the elements it lists, exact, and each omission with its own label. */
@@ -242,6 +331,14 @@ export function starterFinding(read: StarterRead): string {
 
 const coverageLabels = (read: ElementsRead): readonly HostCount['label'][] =>
   read.coverage === undefined ? [] : [read.coverage.retrieved, read.coverage.notRetrieved].map((count) => (count.value === undefined || count.quality === 'unknown' ? { quality: 'unknown' as const, scope: count.scope } : { quality: count.quality, value: count.value, scope: count.scope }));
+
+/** The count entries of the counts a finding's line writes, each with the label the result gives it and, when it is not exact, the phrase the line writes it with. */
+export function analysisFindingCounts(finding: AnalysisRead['findings'][number], key: string): readonly HostCount[] {
+  return (finding.labelled ?? []).map(({ count }): HostCount => {
+    const label: HostCount['label'] = count.value === undefined || count.quality === 'unknown' ? { quality: 'unknown', scope: count.scope } : { quality: count.quality, value: count.value, scope: count.scope };
+    return { key, label, ...(label.quality === 'unknown' || label.quality === 'exact' ? {} : { phrase: figureOf(label) }) };
+  });
+}
 
 /** The count entries of the figures the finding line writes, each with the label the line gives it. */
 export function starterCounts(read: StarterRead, key: string): readonly HostCount[] {

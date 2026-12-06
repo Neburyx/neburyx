@@ -109,7 +109,7 @@ const KEYED_ELEMENTS_MAX = 25;
 export const keyedElementsSchema = (max: number) => z.strictObject({ keys: z.array(z.string().min(1)).min(1).max(max) });
 export const KEYED_ELEMENTS_DESCRIPTION = 'Reads the elements named by the keys of the latest lines (such as n1 or r2), with their property values as the source holds them, masked as asked. Use it for the elements of the lines when a line does not show what you need. Only the keys of the latest result are read.';
 /** The label of a starter tool in its read line and step line. */
-export const STARTER_LABELS: Readonly<Record<string, string>> = { [KEYED_ELEMENTS_TOOL]: 'elements by key', find_cycles: 'cycles', rank_and_group: 'ranking and groups' };
+export const STARTER_LABELS: Readonly<Record<string, string>> = { [KEYED_ELEMENTS_TOOL]: 'elements by key', find_cycles: 'cycles', rank_and_group: 'ranking and groups', flow_summary: 'flow of value', shared_identifiers: 'shared identifiers' };
 
 /** The arguments of the tool for the keys the model named: the entities and the relationships of the latest lines, and how many keys name a relationship of a form the tool cannot be asked for (a derived one). A key that names no line is left out, and a call that names none reaches the dispatch with no reference, which refuses it as it refuses any call. */
 export function elementsOfKeys(keys: unknown, held: AssembledText['keys']): { readonly args: Record<string, unknown>; readonly unreadable: number } {

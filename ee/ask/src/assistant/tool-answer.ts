@@ -14,7 +14,7 @@ import { noteOfTable, unitsOfTable } from './blocks.js';
 import type { NoteSentence, StepScope } from './tool-step.js';
 import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
 import { refId } from '../summary/title.js';
-import { starterCounts, starterFinding, type StarterRead } from './starter-read.js';
+import { analysisFindingCounts, starterCounts, starterFinding, type StarterRead } from './starter-read.js';
 
 export interface ReadDone {
   readonly tool: string;
@@ -338,6 +338,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
       readElements.set(key, [...nodeKeys, ...edgeKeys]);
       lines.set(key, `${key}: ${finding.words}: ${nodeKeys.join(', ')}${edgeKeys.length === 0 ? '' : ` by ${edgeKeys.join(', ')}`}${finding.through === 0 ? '' : ` and ${finding.through === 1 ? 'one link' : `${figure(finding.through)} links`} through an intermediary`}`);
       for (const value of finding.figures) counts.push({ key, label: { quality: 'exact', value, scope: 'input' } });
+      counts.push(...analysisFindingCounts(finding, key));
       const { ranked } = finding;
       const [node] = nodeKeys;
       if (ranked !== undefined && node !== undefined) {

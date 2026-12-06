@@ -1,7 +1,7 @@
 import { DEFAULT_LIMITS, DEFAULT_MAX_WORKERS, LIMIT_CEILINGS } from '@neburyx-kit/agent-kit';
 import { parseProjection } from '@neburyx-kit/contracts';
 import { describe, expect, it } from 'vitest';
-import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisInputSizeOf, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettingNames } from './starter-analysis.js';
+import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisInputSizeOf, analysisKeyScopesOf, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettingNames } from './starter-analysis.js';
 import { analysisRunnerForTest } from './testing.js';
 
 const NAMES: AnalysisSettingNames = { maxElements: 'S_ELEMENTS', maxEdges: 'S_EDGES', maxPathLength: 'S_PATH', maxCycles: 'S_CYCLES', maxSteps: 'S_STEPS', deadlineMs: 'S_DEADLINE', maxWorkers: 'S_WORKERS' };
@@ -80,5 +80,13 @@ describe('the size of the input an analysis used, from its sentences', () => {
     expect(analysisInputSizeOf([])).toBeUndefined();
     expect(analysisInputSizeOf(['{"status":"refused","code":"cancelled"}'])).toBeUndefined();
     expect(analysisInputSizeOf(['It says The input read holds 4 nodes and 3 links.'])).toBeUndefined();
+  });
+});
+
+describe('the keys shared_identifiers compared values within, from its sentences', () => {
+  it('reads each key with its scope, none where no value was mapped, and nothing where no sentence says either', () => {
+    expect(analysisKeyScopesOf(['The input read holds 4 nodes and 2 links; the result lists 1 findings.', 'Values were compared only within these keys: k:class:c (one data class: t1, t2); k:type:t3 (one entity type: t3). A masked or unavailable value is never grouped.'])).toEqual(['k:class:c (one data class: t1, t2)', 'k:type:t3 (one entity type: t3)']);
+    expect(analysisKeyScopesOf(['No identifier value was mapped, so only the groups of actors that share an identifier node are reported.'])).toEqual([]);
+    expect(analysisKeyScopesOf(['{"status":"refused","code":"cancelled"}'])).toBeUndefined();
   });
 });

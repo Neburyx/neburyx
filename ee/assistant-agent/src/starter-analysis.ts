@@ -294,6 +294,20 @@ function sentencesOf(input: AnalysisInputOk, result: ToolResult, extra: readonly
   return { all: [size, READ_NOTE, ...leftOutSentence(input.retrieval), ...stopped, ...lists, ...extra], input: [`${read}.`, READ_NOTE, ...leftOutSentence(input.retrieval)] };
 }
 
+const NO_VALUE_KEY = 'No identifier value was mapped, so only the groups of actors that share an identifier node are reported.';
+const KEY_SCOPES_OPENING = 'Values were compared only within these keys: ';
+const KEY_SCOPES_JOIN = '; ';
+const KEY_SCOPES_CLOSING = '. A masked or unavailable value is never grouped.';
+
+/** The keys whose values `shared_identifiers` compared, each with its scope (one data class or one entity type, never a value), from the sentence the step gives the model; none when no value was mapped, and undefined when no sentence says either (the tool did not run). */
+export function analysisKeyScopesOf(sentences: readonly string[]): readonly string[] | undefined {
+  for (const sentence of sentences) {
+    if (sentence === NO_VALUE_KEY) return [];
+    if (sentence.startsWith(KEY_SCOPES_OPENING) && sentence.endsWith(KEY_SCOPES_CLOSING)) return sentence.slice(KEY_SCOPES_OPENING.length, sentence.length - KEY_SCOPES_CLOSING.length).split(KEY_SCOPES_JOIN);
+  }
+  return undefined;
+}
+
 const INPUT_SIZE = /^(?:The input read holds (\d+) nodes and (\d+) links|The gate returned \d+ nodes and \d+ links; the analysis used (\d+) nodes and (\d+) links)[;.]/u;
 
 /** The nodes and links an analysis used, from the sentence the step gives the model after its result: the host renders them in its own line, and nothing else of the sentences is read. Undefined when no sentence states them (a stop before the input was read). */
@@ -499,7 +513,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     }
     const result: ToolResult = runs.length === 0 ? { status: 'refused', code: 'deadline' } : withInputStop(mergeRuns(runs, notStarted, keys.length > 0), input);
     const scopes = input.report.identifierKeys.map((entry) => `${entry.key} (${entry.scope === 'class' ? 'one data class' : 'one entity type'}: ${entry.entityTypes.join(', ')})`);
-    const valueSentence = runs.length === 0 ? [] : keys.length === 0 ? ['No identifier value was mapped, so only the groups of actors that share an identifier node are reported.'] : [`Values were compared only within these keys: ${scopes.join('; ')}. A masked or unavailable value is never grouped.`];
+    const valueSentence = runs.length === 0 ? [] : keys.length === 0 ? [NO_VALUE_KEY] : [`${KEY_SCOPES_OPENING}${scopes.join(KEY_SCOPES_JOIN)}${KEY_SCOPES_CLOSING}`];
     const said = sentencesOf(input, result, valueSentence);
     return { result, sentences: said.all, inputSentences: said.input, scopes: keyScopes };
   });
