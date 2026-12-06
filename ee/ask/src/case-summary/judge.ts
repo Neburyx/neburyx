@@ -1,4 +1,4 @@
-import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type CheckOutcome, type HeavyCheck, type HostDescription, type HostApplicationRead, type HostElement, type HostEvidence, type HostRead, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
+import { JUDGE_MODULE, checkedTextOf as checkedTextOfLibrary, parseJudged, type CheckedText, type CheckedTextFailure, type CheckedTextOptions, type CheckOutcome, type HeavyCheck, type HostDescription, type HostApplicationRead, type HostElement, type HostEvidence, type HostRead, type HostRankedProperty, type HostSentValue, type JudgeInput, type Judged } from '@neburyx-kit/grounded-answers';
 import { SENSITIVE_TITLE_KEY, type EdgeRef, type SummarySentence } from '@neburyx/contracts';
 import { SAYS_CUT, cutsOf, type AssembledText } from './assemble.js';
 import { judgeSentences } from './checks.js';
@@ -110,6 +110,10 @@ export function evidenceOf(assembled: AssembledText, instructions?: string, desc
     };
   });
   const stated = assembled.statedRemainders ?? new Map();
+  const partsOf = (key: string): { readonly parts?: HostRead['parts'] } => {
+    const parts = assembled.readParts?.get(key);
+    return parts === undefined ? {} : { parts };
+  };
   const listedOf = (key: string, path: (at: number) => string): HostApplicationRead['listed'][number][] =>
     (assembled.readElements?.get(key) ?? []).map((element, at) => {
       const held = assembled.keys.get(element);
@@ -122,9 +126,9 @@ export function evidenceOf(assembled: AssembledText, instructions?: string, desc
     const phrases = remainder.phrases === undefined ? {} : { phrases: remainder.phrases };
     // a coverage line (`c1`) lists no element
     if (COVERAGE_LINE.test(key)) return { record: { kind: 'coverage', key, coverage: remainder.coverage }, line, ...phrases };
-    return { record: { kind: 'read', key, listed: listedOf(key, (at) => `reads.${position}.record.listed.${at}`), coverage: remainder.coverage }, line, ...phrases };
+    return { record: { kind: 'read', key, listed: listedOf(key, (at) => `reads.${position}.record.listed.${at}`), coverage: remainder.coverage }, line, ...phrases, ...partsOf(key) };
   });
-  const applicationReads = (assembled.readLineKeys ?? []).filter((key) => !stated.has(key)).map((key, position): HostApplicationRead => ({ key, line: assembled.lines.get(key) ?? '', listed: listedOf(key, (at) => `applicationReads.${position}.listed.${at}`) }));
+  const applicationReads = (assembled.readLineKeys ?? []).filter((key) => !stated.has(key)).map((key, position): HostApplicationRead => ({ key, line: assembled.lines.get(key) ?? '', listed: listedOf(key, (at) => `applicationReads.${position}.listed.${at}`), ...partsOf(key) }));
   return {
     text: assembled.text,
     elements,
@@ -141,8 +145,8 @@ export function evidenceOf(assembled: AssembledText, instructions?: string, desc
  * What the checks read of the text, without the references each key stands for, which a worker thread would have to copy; with the instructions, the words the model was told to use. Built by the library from the elements of the
  * text; its evidence is refused by throwing `CheckedTextRefused`.
  */
-export function checkedTextOf(assembled: AssembledText, instructions?: string, descriptions: readonly HostDescription[] = []): CutAwareText {
-  const built = checkedTextOfLibrary(evidenceOf(assembled, instructions, descriptions));
+export function checkedTextOf(assembled: AssembledText, instructions?: string, descriptions: readonly HostDescription[] = [], options?: CheckedTextOptions): CutAwareText {
+  const built = checkedTextOfLibrary(evidenceOf(assembled, instructions, descriptions), options);
   if (!built.ok) throw new CheckedTextRefused(built.failure);
   const { value } = built;
   return {
@@ -163,6 +167,10 @@ export function checkedTextOf(assembled: AssembledText, instructions?: string, d
     ...(assembled.sentValues === undefined || value.elementValues === undefined ? {} : { elementValues: value.elementValues }),
     ...(value.remainders === undefined ? {} : { remainders: value.remainders }),
     ...(value.omittedRemainders === undefined ? {} : { omittedRemainders: value.omittedRemainders }),
+    ...(value.lineCounts === undefined ? {} : { lineCounts: value.lineCounts }),
+    ...(value.readParts === undefined ? {} : { readParts: value.readParts }),
+    ...(value.scopeWords === undefined ? {} : { scopeWords: value.scopeWords }),
+    ...(value.comparisons === undefined ? {} : { comparisons: value.comparisons }),
     ...(cutsOf(assembled.sentValues, assembled.cutFacts) === undefined ? {} : { cuts: cutsOf(assembled.sentValues, assembled.cutFacts) }),
   };
 }

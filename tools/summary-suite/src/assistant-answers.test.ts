@@ -112,8 +112,8 @@ const PATHS = [['the answer from the view', viewPath], ['the answer after tool s
 describe.each(PATHS)('%s, over a labelled view, with the product’s own checks', (_name, path) => {
   it('drops a sentence that cites nothing and one that cites a key nobody sent, and keeps the cited one beside them', async () => {
     const evidence = await viewOf(labelled);
-    const good: SummarySentence = { text: 'There were ~40 (estimated) transfers.', cites: [evidence.estimated] };
-    expect(await path(undefined, sentencesOf(good, { text: 'Something else is listed.', cites: [] }, { text: 'A ghost is listed.', cites: ['n99'] }), evidence)).toEqual(['There were ~40 (estimated) transfers.']);
+    const good: SummarySentence = { text: 'There were ~40 (estimated) transfers between them.', cites: [evidence.estimated] };
+    expect(await path(undefined, sentencesOf(good, { text: 'Something else is listed.', cites: [] }, { text: 'A ghost is listed.', cites: ['n99'] }), evidence)).toEqual(['There were ~40 (estimated) transfers between them.']);
   });
 
   it('drops a sentence with a number its cited line does not hold, and the canary shows it when the test of the numbers is taken out', async () => {

@@ -317,14 +317,13 @@ describe('the analysis tools in the live turn: what the answer may say', () => {
     }
   });
 
-  // the checker has no rule of scope for a figure of a read line, so it accepts a figure of the input stated as a total of the source; the refusal is a change of the checker, recorded apart, and these cases turn green with it
-  it.fails('refuses an exact figure of the input stated as a total of the source', async () => {
+  it('refuses an exact figure of the input stated as a total of the source', async () => {
     const text = 'The source holds exactly 1 cycle in total.';
     const { outcome } = await turnOf({ calls: [[byId()], [cycles()]], answer: answerOn(text, ['s2']) });
     expect(JSON.stringify(outcome)).not.toContain(text);
   });
 
-  it.fails('refuses a labelled lower bound of the input stated as a total of the source', async () => {
+  it('refuses a labelled lower bound of the input stated as a total of the source', async () => {
     const text = 'The source holds ≥ 1 cycle in total.';
     const { outcome } = await turnOf({ calls: [[byId('K-1')], [cycles()]], answer: answerOn(text, ['s2']) });
     expect(JSON.stringify(outcome)).not.toContain(text);

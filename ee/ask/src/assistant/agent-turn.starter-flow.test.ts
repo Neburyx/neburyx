@@ -158,9 +158,9 @@ describe.each(SHAPES)('flow_summary and shared_identifiers in the live turn, $na
     it('accepts a sentence that cites the finding and the element it names, and refuses a figure or a key no line holds', async () => {
       const first = await turnOf({ shape: s, calls: [[byId], [flow]] });
       const z = keyOf(toolTexts(first.model, 'flow_summary'), 'Z');
-      const right = await turnOf({ shape: s, calls: [[byId], [flow]], answer: answerOn('Element Z receives from 2 counterparts.', [z, 's3']) });
-      expect(JSON.stringify(right.outcome)).toContain('receives from 2 counterparts.');
-      for (const [text, cites] of [['Element Z receives from 3 counterparts.', [z, 's3']], ['Element Z receives from 2 counterparts.', [z, 's9']]] as const) {
+      const right = await turnOf({ shape: s, calls: [[byId], [flow]], answer: answerOn('Element Z receives from 2 counterparts in the input.', [z, 's3']) });
+      expect(JSON.stringify(right.outcome)).toContain('receives from 2 counterparts in the input.');
+      for (const [text, cites] of [['Element Z receives from 2 counterparts.', [z, 's3']], ['Element Z receives from 2 counterparts in total.', [z, 's3']], ['Element Z receives from 3 counterparts in the input.', [z, 's3']], ['Element Z receives from 2 counterparts in the input.', [z, 's9']]] as const) {
         const { outcome } = await turnOf({ shape: s, calls: [[byId], [flow]], answer: answerOn(text, [...cites]) });
         expect(JSON.stringify(outcome)).not.toContain(text);
       }
@@ -226,8 +226,7 @@ describe('the rapid movement part of flow_summary, through the checked answer', 
     for (const sentence of NONE) expect(stopped.kept(sentence)).toBe(false);
   });
 
-  // the checker's absence rule knows kinds and types of elements only, so it accepts this sentence for a part that was not covered; the refusal is a change of the checker, recorded apart, and this case turns green with it
-  it.fails('refuses a sentence of absence with no figure for a part that is not covered', () => {
+  it('refuses a sentence of absence with no figure for a part that is not covered', () => {
     const notRun = judgedOf(resultOf('partial', { fan: [] }, [{ code: 'rapid-movement-deadline' }]));
     expect(notRun.kept('No rapid movement was found.')).toBe(false);
   });

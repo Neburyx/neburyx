@@ -195,7 +195,7 @@ describe('the answer after tool steps', () => {
   };
 
   it('drops a number of a read whose count is a lower bound when the sentence leaves out the phrase of the line, and keeps it with the phrase', async () => {
-    expect(await survivors(lowerBoundResult, { text: 'The second read found 149 more.', cites: ['s2'] }, { text: 'The second read found ≥ 149 more.', cites: ['s2'] })).toEqual(['The second read found ≥ 149 more.']);
+    expect(await survivors(lowerBoundResult, { text: 'The second read found 149 more not yet retrieved.', cites: ['s2'] }, { text: 'The second read found ≥ 149 more.', cites: ['s2'] }, { text: 'The second read found ≥ 149 more not yet retrieved.', cites: ['s2'] })).toEqual(['The second read found ≥ 149 more not yet retrieved.']);
   });
 
   it('drops a number of a read whose count is not known', async () => {
@@ -203,7 +203,7 @@ describe('the answer after tool steps', () => {
   });
 
   it('takes the keys of the reads out of a sentence in brackets and removes a sentence that uses one in its grammar', async () => {
-    expect(await survivors(zeroResult, { text: 'Account A-1 is listed (r1).', cites: ['r1'] }, { text: 'The second read found 0 matches (s2).', cites: ['s2'] }, { text: 'r1 shares a phone with r2.', cites: ['r1', 'r2'] })).toEqual(['Account A-1 is listed.', 'The second read found 0 matches.']);
+    expect(await survivors(zeroResult, { text: 'Account A-1 is listed (r1).', cites: ['r1'] }, { text: 'The second read found 0 matches in the read (s2).', cites: ['s2'] }, { text: 'r1 shares a phone with r2.', cites: ['r1', 'r2'] })).toEqual(['Account A-1 is listed.', 'The second read found 0 matches in the read.']);
   });
 
   it('removes a sentence that cites only the line of a read and names an element that read does not list, and keeps it when it cites that element too', async () => {

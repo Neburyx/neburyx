@@ -1,5 +1,5 @@
 import { canonicalText } from '../questions/canonical.js';
-import { decimalKey, temporalKey, type HostCount, type HostRead, type HostTypology, type RankedProperty } from '@neburyx-kit/grounded-answers';
+import { decimalKey, temporalKey, type HostCount, type HostRead, type HostTypology, type RankedProperty, type ReadPart } from '@neburyx-kit/grounded-answers';
 import { RELATIONSHIP_COUNT_LABEL, SENSITIVE_TITLE_KEY } from '@neburyx/contracts';
 import type { ShownEnds } from '../summary/core.js';
 import { edgeEnds, edgeTitle, endsTitleCut, refId, shownEdgeTitle } from '../summary/title.js';
@@ -46,6 +46,8 @@ export interface AssembledText {
   readonly readLineKeys?: readonly string[];
   /** The remainder each source read states, by the key of the read's own line (`s1`, …): the reads that state none have no entry. */
   readonly statedRemainders?: ReadonlyMap<string, TypedRemainder>;
+  /** The parts of what an analysis examined, each with how far, by the key of each line it wrote: a sentence of absence that cites one must name a part examined in full. */
+  readonly readParts?: ReadonlyMap<string, readonly ReadPart[]>;
   /** The typology lines of the reads, as the library takes them: each with its key and its whole line. */
   readonly typology?: readonly HostTypology[];
   /** Whether any line carries the value of a property of an element, masked or not, as opposed to its name, type and structure. */

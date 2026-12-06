@@ -180,8 +180,7 @@ describe.each(packs)('shared_identifiers over the roles of the %s pack', (pack) 
     expect(kept('The analysis left out ≥ 1 identifier on a stop list.')).toBe(true);
   });
 
-  // the checker reads no part of a finding line as a scope of its absence claims, so "none found" over an input whose only shared identifier was on the stop list is kept; the refusal comes with the checker's line parts (grounded-answers 0.3.0) and this case turns green with its pin
-  it.runIf(listedType !== undefined).fails('refuses a claim that no identifier is shared when the only shared one was on the stop list', async () => {
+  it.runIf(listedType !== undefined)('refuses a claim that no identifier is shared when the only shared one was on the stop list', async () => {
     const kept = keptOn((await listedOnly()).text);
     expect(kept('No shared identifier was found.')).toBe(false);
   });

@@ -24,9 +24,9 @@ export function withEvidence(view: SummaryReading): SummaryReading {
     nodes: [first, marked, ...view.nodes.slice(2)],
     edges: [
       ...view.edges,
-      counted(COUNT_TYPES.estimated, count({ value: 40, quality: 'estimated', scope: 'coverage' })),
-      counted(COUNT_TYPES.lowerBound, count({ value: 500, quality: 'lowerBound', scope: 'coverage' })),
-      counted(COUNT_TYPES.unknown, count({ quality: 'unknown', scope: 'coverage' })),
+      counted(COUNT_TYPES.estimated, count({ value: 40, quality: 'estimated', scope: 'members' })),
+      counted(COUNT_TYPES.lowerBound, count({ value: 500, quality: 'lowerBound', scope: 'members' })),
+      counted(COUNT_TYPES.unknown, count({ quality: 'unknown', scope: 'members' })),
     ],
   };
 }

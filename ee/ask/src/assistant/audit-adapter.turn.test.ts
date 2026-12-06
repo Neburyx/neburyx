@@ -40,13 +40,13 @@ describe('a tool-using assistant turn whose model calls are audited through the 
     expect(r.adapter?.skipped()).toEqual({ 'tool-call': 0, 'operation-call': 0 });
     const base = { actorId: 'p-1', actorRole: 'investigator', result: 'success', sourceId: 'demo', investigationId: 'inv-1', traceId: 'tr-1' };
     const ai = { runId: 'RUN-ID', cacheReadTokens: 'unknown', cacheWriteTokens: 'unknown' };
-    const agent = { ...base, action: 'assistant.agent', detail: { ai: { ...ai, modelRef: 'configured-model', promptId: 'assistant.agent', promptVersion: '1', promptSha256: 'c5a6713fb7211f19ca65b54da0224d812009944cdc076ba9eed0bfc8fe87f32b', tokensIn: 'unknown', tokensOut: 'unknown' } } };
+    const agent = { ...base, action: 'assistant.agent', detail: { ai: { ...ai, modelRef: 'configured-model', promptId: 'assistant.agent', promptVersion: '1', promptSha256: 'ab922d00562ee4ed5bc491f253047ca03df5fd2de795ecb7b9fcc749272bce17', tokensIn: 'unknown', tokensOut: 'unknown' } } };
     expect(r.events.map((event) => JSON.parse(JSON.stringify(event).split(String(runId)).join('RUN-ID')))).toEqual([
       { ...base, action: 'assistant.route', detail: { ai: { ...ai, modelRef: 'fixture-model', promptId: 'assistant.route', promptVersion: '12', promptSha256: 'dbcbfeceb5c388c4438b1719bdf0145248c8a39bd8c6f2bd757f15a73876e564', tokensIn: 20, tokensOut: 10 } } },
       agent,
       { ...base, action: 'assistant.turn.step', detail: { step: { stepId: expect.any(String), dispatchId: 'product-1', tool: 'view', kind: 'view', parameters: [], outcome: 'ok', cost: { reads: 1, pages: 0, rows: expect.any(Number), timeMs: expect.any(Number) } } } },
       agent,
-      { ...base, action: 'assistant.turn.closed', detail: { turn: { route: 'view', outcome: 'answered', steps: 1, citedElements: 1, modelCalls: 3, propertyValuesSent: false, modelRef: 'configured-model', promptId: 'assistant.agent', promptVersion: '1', instructionsSha256: 'c5a6713fb7211f19ca65b54da0224d812009944cdc076ba9eed0bfc8fe87f32b', tokensIn: 'unknown', tokensOut: 'unknown', runId: 'RUN-ID' } } },
+      { ...base, action: 'assistant.turn.closed', detail: { turn: { route: 'view', outcome: 'answered', steps: 1, citedElements: 1, modelCalls: 3, propertyValuesSent: false, modelRef: 'configured-model', promptId: 'assistant.agent', promptVersion: '1', instructionsSha256: 'ab922d00562ee4ed5bc491f253047ca03df5fd2de795ecb7b9fcc749272bce17', tokensIn: 'unknown', tokensOut: 'unknown', runId: 'RUN-ID' } } },
     ]);
   });
 
