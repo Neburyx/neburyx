@@ -32,6 +32,14 @@ const keysetOrder = (variable: string): RegExp => new RegExp(`ORDER\\s+BY\\s+ele
 const CURSOR_OR_SORT = /\$cursor(?![\w$])|ORDER\s+BY/;
 /** The sort a search template's cursor binds. */
 const SEARCH_SORT = 'elementId';
+/** The sort the prefix search's cursor binds: the matched value of the target, then the element ID. */
+const PREFIX_SORT = 'matchedValue';
+/** The parts of an ordered prefix branch: the rest of the entities that share the last value, in element ID order, and the values after it, in the order the index serves; each cut at one more than the page. */
+const PREFIX_TIE_PART = /\$cursor\s+IS\s+NOT\s+NULL\s+AND\s+n\.@property\s*=\s*\$cursor\.value\s+AND\s+elementId\(n\)\s*>\s*\$cursor\.after\s+WITH\s+n\s+ORDER\s+BY\s+elementId\(n\)\s+LIMIT\s+\$limit\s*\+\s*1(?![\w$])/;
+const PREFIX_VALUE_PART = /n\.@property\s*>\s*coalesce\(\$cursor\.value,\s*\$text\)\s+AND\s+n\.@property\s*<\s*\$upper\s+WITH\s+n\s+ORDER\s+BY\s+n\.@property,\s*elementId\(n\)\s+LIMIT\s+\$limit\s*\+\s*1(?![\w$])/;
+/** A branch of a target with no ordered index: first page only, capped and unsorted. */
+const PREFIX_UNORDERED = /^MATCH\s+\(n:@label\)\s+WHERE\s+\$cursor\s+IS\s+NULL\s+AND\b/;
+const PREFIX_STATEMENT_ORDER = /ORDER\s+BY\s+lowest,\s*elementId\(n\)\s+LIMIT\s+\$limit\s*\+\s*1(?![\w$])/;
 
 interface Shape {
   readonly properties: ReadonlyMap<string, string | undefined>;
@@ -141,11 +149,27 @@ function checkSearchCut(definition: TemplateDefinition, branches: NonNullable<Te
     if ([branches.value, branches.text, definition.cypher].some((text) => CURSOR_OR_SORT.test(text))) throw new CatalogError(definition.id, 'has search branches, is not paged and reads a cursor or sorts before its limit');
     return;
   }
+  if (definition.sort === PREFIX_SORT && variable === 'n') {
+    checkPrefixCut(definition, branches);
+    return;
+  }
   if (definition.sort !== SEARCH_SORT || definition.nextPosition === undefined) throw new CatalogError(definition.id, 'has search branches and is not paged by element ID');
   for (const text of [branches.value, branches.text]) {
     if (!keysetFilter(variable).test(text) || !keysetOrder(variable).test(text)) throw new CatalogError(definition.id, `has a branch text that does not read the page after the cursor in ORDER BY elementId(${variable}) LIMIT $limit + 1`);
   }
   if (!keysetOrder(variable).test(definition.cypher)) throw new CatalogError(definition.id, `has search branches and its Cypher is not cut in ORDER BY elementId(${variable}) LIMIT $limit + 1`);
+}
+
+/**
+ * A paged prefix search reads every target of an ordered index in the order of its matched value and no other: the rest of the entities that share the last value, then the values after it, each cut
+ * at one more than the page before the statement cuts the union in the same order; a target with no ordered index is read on the first page only, capped and unsorted. A branch that sorts by anything
+ * else, or does not cut before it sorts, would read every match.
+ */
+function checkPrefixCut(definition: TemplateDefinition, branches: NonNullable<TemplateDefinition['searchBranches']>): void {
+  if (definition.nextPosition === undefined || !definition.positionValues?.includes('value')) throw new CatalogError(definition.id, 'is paged by the matched value and does not say where the next page starts and that its position holds a value');
+  if (!PREFIX_TIE_PART.test(branches.value) || !PREFIX_VALUE_PART.test(branches.value)) throw new CatalogError(definition.id, 'has an ordered branch text that does not read the page after the cursor in the order of the matched value, cut at LIMIT $limit + 1');
+  if (!PREFIX_UNORDERED.test(branches.text) || /ORDER\s+BY/.test(branches.text)) throw new CatalogError(definition.id, 'has an unordered branch text that is not read on the first page only, or sorts before its limit');
+  if (!PREFIX_STATEMENT_ORDER.test(definition.cypher)) throw new CatalogError(definition.id, 'has search branches and its Cypher is not cut in ORDER BY the matched value, element ID LIMIT $limit + 1');
 }
 
 /**

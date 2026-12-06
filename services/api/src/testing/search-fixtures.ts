@@ -81,6 +81,8 @@ export function searchModelOf(stored: readonly StoredNode[], observeBranch: (row
     if (call.templateId === 'search-facets') return Promise.resolve(facetAnswer(call, stored, relationships, observeBranch));
     const evidenceInner = EVIDENCE_STATEMENT.exec(call.cypher)?.[1];
     if (evidenceInner !== undefined) return Promise.resolve(evidenceAnswer(evidenceInner, call, relationships, observeBranch));
+    const prefixInner = PREFIX_STATEMENT.exec(call.cypher)?.[1];
+    if (prefixInner !== undefined) return Promise.resolve(prefixAnswer(prefixInner, call, stored, observeBranch));
     const statement = /^CALL \{ (.*) \} WITH n, collect\(DISTINCT entityType\) AS entityTypes( ORDER BY elementId\(n\))? LIMIT \$limit \+ 1 RETURN n, entityTypes$/.exec(call.cypher);
     const inner = statement?.[1];
     if (inner === undefined) throw new Error('the statement is not the search statement');
@@ -89,6 +91,53 @@ export function searchModelOf(stored: readonly StoredNode[], observeBranch: (row
     const found = (statement?.[2] === undefined ? nodes : nodes.sort((first, second) => byElementId(first.node, second.node))).slice(0, call.rowLimit);
     return Promise.resolve({ status: 'rows', rows: found.map(({ node, entityTypes }) => ({ n: plainNode([node.label, ...(node.alsoLabels ?? [])], node.properties, node.elementId), entityTypes })) });
   };
+}
+
+const PREFIX_STATEMENT = /^CALL \{ (.*) \} WITH n, collect\(DISTINCT entityType\) AS entityTypes, min\(matched\) AS lowest ORDER BY lowest, elementId\(n\) LIMIT \$limit \+ 1 RETURN n, entityTypes, lowest AS matched$/;
+const PREFIX_RETURN = ' LIMIT \\$limit \\+ 1 RETURN n, n\\.`\\2` AS matched, \\$branchEntityTypes\\[(\\d+)\\] AS entityType$';
+const PREFIX_TIE = new RegExp('^MATCH \\(n:`([^`]+)`\\) WHERE \\$cursor IS NOT NULL AND n\\.`([^`]+)` = \\$cursor\\.value AND elementId\\(n\\) > \\$cursor\\.after WITH n ORDER BY elementId\\(n\\)' + PREFIX_RETURN);
+const PREFIX_AFTER = new RegExp('^MATCH \\(n:`([^`]+)`\\) WHERE n\\.`([^`]+)` > coalesce\\(\\$cursor\\.value, \\$text\\) AND n\\.`\\2` < \\$upper WITH n ORDER BY n\\.`\\2`, elementId\\(n\\)' + PREFIX_RETURN);
+const PREFIX_FIRST = new RegExp('^MATCH \\(n:`([^`]+)`\\) WHERE \\$cursor IS NULL AND n\\.`([^`]+)` STARTS WITH \\$text AND n\\.`\\2` <> \\$text WITH n' + PREFIX_RETURN);
+
+/**
+ * The model of the prefix statement: a target with an ordered index reads the rest of the entities that share the cursor's value (element ID order) and the values after it (value order), each
+ * cut at the limit plus one; a target with a TEXT index only reads on the first page, unsorted; the statement keeps one row for a node, placed by its lowest value, cut at the limit plus one.
+ */
+function prefixAnswer(inner: string, call: ExecuteCall, stored: readonly StoredNode[], observeBranch: (rows: number) => void): ExecuteOutcome {
+  const text = call.parameters['text'];
+  const cursor = call.parameters['cursor'];
+  const after = typeof cursor === 'object' && cursor !== null && 'after' in cursor && typeof cursor.after === 'string' ? cursor.after : undefined;
+  const value = typeof cursor === 'object' && cursor !== null && 'value' in cursor && typeof cursor.value === 'string' ? cursor.value : undefined;
+  const valueOf = (node: StoredNode, property: string): string => String(node.properties[property]);
+  const found = new Map<string, { readonly node: StoredNode; readonly entityTypes: string[]; lowest: string }>();
+  for (const branch of inner.split(' UNION ')) {
+    const tie = PREFIX_TIE.exec(branch);
+    const later = PREFIX_AFTER.exec(branch);
+    const first = PREFIX_FIRST.exec(branch);
+    const match = tie ?? later ?? first;
+    if (match === null) throw new Error('a branch is not the prefix branch');
+    const [, label, property, position] = match;
+    if (label === undefined || property === undefined || position === undefined || typeof text !== 'string') throw new Error('a prefix branch has no label, property or text');
+    const entityType = branchEntityTypeOf(call, position);
+    const hasLabel = (node: StoredNode): boolean => node.label === label || node.alsoLabels?.includes(label) === true;
+    const starts = (node: StoredNode): boolean => hasLabel(node) && typeof node.properties[property] === 'string' && valueOf(node, property).startsWith(text) && valueOf(node, property) !== text;
+    let read: StoredNode[];
+    if (tie !== null) read = cursor === null || cursor === undefined ? [] : stored.filter((node) => hasLabel(node) && node.properties[property] === value && after !== undefined && node.elementId > after).sort(byElementId).slice(0, call.rowLimit);
+    else if (later !== null) read = stored.filter((node) => starts(node) && valueOf(node, property) > (value ?? text)).sort((a, b) => (valueOf(a, property) < valueOf(b, property) ? -1 : valueOf(a, property) > valueOf(b, property) ? 1 : byElementId(a, b))).slice(0, call.rowLimit);
+    else read = cursor === null || cursor === undefined ? stored.filter(starts).slice(0, call.rowLimit) : [];
+    observeBranch(read.length);
+    for (const node of read) {
+      const matched = valueOf(node, property);
+      const known = found.get(node.elementId);
+      if (known === undefined) found.set(node.elementId, { node, entityTypes: [entityType], lowest: matched });
+      else {
+        if (!known.entityTypes.includes(entityType)) known.entityTypes.push(entityType);
+        if (matched < known.lowest) known.lowest = matched;
+      }
+    }
+  }
+  const rows = [...found.values()].sort((a, b) => (a.lowest < b.lowest ? -1 : a.lowest > b.lowest ? 1 : byElementId(a.node, b.node))).slice(0, call.rowLimit);
+  return { status: 'rows', rows: rows.map(({ node, entityTypes, lowest }) => ({ n: plainNode([node.label, ...(node.alsoLabels ?? [])], node.properties, node.elementId), entityTypes, matched: lowest })) };
 }
 
 /** The nodes of the branches of a search statement, each with the entity types of the branches that matched it: each branch matches the label and property and reads no more than its own limit, and the statement keeps one row for a node. */

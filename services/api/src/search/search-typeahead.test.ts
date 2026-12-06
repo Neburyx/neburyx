@@ -111,7 +111,7 @@ describe('the startsWith group', () => {
   });
 
   it('counts a lower bound below the cap when the read overflowed and the removal of an exact hit left fewer', async () => {
-    const nodes = [stored('Widget', { widgetId: 'AB', ownerName: 'AB-owner' }, 1), ...widgetsWith('AB-', 9, 2), stored('Widget', { widgetId: 'ZZ-10', ownerName: 'AB-other' }, 20)];
+    const nodes = [stored('Widget', { widgetId: 'AB', ownerName: 'AB!owner' }, 1), ...widgetsWith('AB-', 9, 2), stored('Widget', { widgetId: 'ZZ-10', ownerName: 'AB-other' }, 20)];
     const { app } = await started(nodes, { mapping: searchMappingOf({ budgets: { max_page: 10, default_page: 10 } }) });
     const result = resultOf(await postSearch(app, typeahead('AB')));
     expect(result.cap).toBe(10);

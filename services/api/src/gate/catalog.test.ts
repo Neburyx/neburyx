@@ -191,7 +191,7 @@ describe('the templates of the shipped catalog', () => {
     expect(templates.filter((template) => template.nextPosition !== undefined).length).toBeGreaterThan(0);
   });
 
-  it('page every read that returns a list but the capped type-ahead prefix read, and declare every other one as one aggregate row, as bounded by its input, as the reads whose extra row means a duplicate, or as the capped read', () => {
+  it('page every read that returns a list, and declare every other one as one aggregate row, as bounded by its input, as the reads whose extra row means a duplicate, or as the capped read', () => {
     const cutOf = (cut: string | undefined): string => (cut === 'duplicate' ? 'cut means a duplicate' : cut === 'lowerBound' ? 'cut means a lower bound' : 'undeclared');
     const declared = Object.fromEntries(templates.map((template) => [template.id, template.paged ? 'paged' : template.rows === 'one' ? 'one row' : template.rows === 'bounded' ? 'bounded by its input' : cutOf(template.cutMeans)]));
     expect(declared).toEqual({
@@ -218,7 +218,7 @@ describe('the templates of the shipped catalog', () => {
       'entity-related': 'paged',
       'relationship-evidence': 'paged',
       'search-facets': 'one row',
-      'entity-search-prefix': 'cut means a lower bound',
+      'entity-search-prefix': 'paged',
       'entity-related-context': 'bounded by its input',
       'derived-rule-run': 'cut means a lower bound',
       'shared-attribute': 'cut means a lower bound',

@@ -269,9 +269,17 @@ describe('the startsWith group of the search result', () => {
     ['an unknown count', { ...group, count: { quality: 'unknown', scope: 'search:startsWith' } }],
     ['no list of dropped rows', { nodes: group.nodes, count: group.count, warnings: [] }],
     ['a field the contract does not name', { ...group, cap: 25 }],
-    ['a next cursor, as the group is capped and has no next page', { ...group, count: { value: 25, quality: 'lowerBound', scope: 'search:startsWith' }, nextCursor: 'v1.a.b' }],
+    ['a next cursor with an exact count', { ...group, nextCursor: 'v1.a.b' }],
+    ['a next cursor with no count', { ...group, count: { quality: 'unknown', scope: 'search:startsWith' }, nextCursor: 'v1.a.b' }],
+    ['a target not paged with no property', { ...group, notPaged: [{ entityType: 'widget', property: '' }] }],
   ])('refuses %s', (_name, startsWith) => {
     expect(searchResultSchema.safeParse({ ...typeahead, startsWith }).success).toBe(false);
+  });
+
+  it('takes a lower bound with a next cursor, and the targets that are not paged', () => {
+    const lower = { ...group, count: { value: 25, quality: 'lowerBound', scope: 'search:startsWith' } };
+    expect(searchResultSchema.safeParse({ ...typeahead, startsWith: { ...lower, nextCursor: 'v1.a.b' } }).success).toBe(true);
+    expect(searchResultSchema.safeParse({ ...typeahead, startsWith: { ...lower, notPaged: [{ entityType: 'widget', property: 'note' }] } }).success).toBe(true);
   });
 
   it('takes a lower bound with no cursor', () => {
@@ -572,7 +580,7 @@ describe('the request for the next page of a group', () => {
   const body = { sourceId: 'demo', text: 'AC-1', group: 'exact', cursor: 'v1.a.b' };
 
   it('accepts a group, a cursor, a mask and entity types', () => {
-    for (const group of ['exact', 'related', 'evidence']) expect(searchMoreRequestSchema.safeParse({ ...body, group }).success).toBe(true);
+    for (const group of ['exact', 'related', 'evidence', 'startsWith']) expect(searchMoreRequestSchema.safeParse({ ...body, group }).success).toBe(true);
     expect(searchMoreRequestSchema.safeParse({ ...body, mask: true, entityTypes: ['widget'] }).success).toBe(true);
   });
 
@@ -580,7 +588,6 @@ describe('the request for the next page of a group', () => {
     ['no cursor', { cursor: undefined }],
     ['an empty cursor', { cursor: '' }],
     ['the facets, which are not a group', { group: 'facets' }],
-    ['the startsWith group, which has no next page', { group: 'startsWith' }],
     ['match modes, as the group is the mode', { matchModes: ['exact'] }],
     ['an empty list of entity types', { entityTypes: [] }],
     ['an empty text', { text: '' }],

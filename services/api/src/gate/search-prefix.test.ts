@@ -38,9 +38,14 @@ if (template === undefined) throw new Error('the catalog has no prefix template'
 const WIDGET_ID = { entityType: 'widget', property: 'widgetId', match: 'value' as const };
 const WIDGET_OWNER = { entityType: 'widget', property: 'ownerName', match: 'value' as const };
 const GADGET_ID = { entityType: 'gadget', property: 'gadgetId', match: 'value' as const };
-const BRANCH = (label: string, property: string, position: number): string =>
-  `MATCH (n:\`${label}\`) WHERE n.\`${property}\` STARTS WITH $text AND n.\`${property}\` <> $text WITH n LIMIT $limit + 1 RETURN n, $branchEntityTypes[${position}] AS entityType`;
-const STATEMENT = `CALL { ${BRANCH('Widget', 'widgetId', 0)} UNION ${BRANCH('Gadget', 'gadgetId', 1)} } WITH n, collect(DISTINCT entityType) AS entityTypes LIMIT $limit + 1 RETURN n, entityTypes`;
+const RETURN = (property: string, position: number): string => `RETURN n, n.\`${property}\` AS matched, $branchEntityTypes[${position}] AS entityType`;
+const ORDERED = (label: string, property: string, position: number): string =>
+  `MATCH (n:\`${label}\`) WHERE $cursor IS NOT NULL AND n.\`${property}\` = $cursor.value AND elementId(n) > $cursor.after WITH n ORDER BY elementId(n) LIMIT $limit + 1 ${RETURN(property, position)} UNION ` +
+  `MATCH (n:\`${label}\`) WHERE n.\`${property}\` > coalesce($cursor.value, $text) AND n.\`${property}\` < $upper WITH n ORDER BY n.\`${property}\`, elementId(n) LIMIT $limit + 1 ${RETURN(property, position)}`;
+const UNORDERED = (label: string, property: string, position: number): string =>
+  `MATCH (n:\`${label}\`) WHERE $cursor IS NULL AND n.\`${property}\` STARTS WITH $text AND n.\`${property}\` <> $text WITH n LIMIT $limit + 1 ${RETURN(property, position)}`;
+const AFTER_BRANCHES = 'WITH n, collect(DISTINCT entityType) AS entityTypes, min(matched) AS lowest ORDER BY lowest, elementId(n) LIMIT $limit + 1 RETURN n, entityTypes, lowest AS matched';
+const STATEMENT = `CALL { ${ORDERED('Widget', 'widgetId', 0)} UNION ${ORDERED('Gadget', 'gadgetId', 1)} } ${AFTER_BRANCHES}`;
 
 const entry = (type: IndexEntry['type'], name: string, property: string, constrained = false): IndexEntry => ({ type, entityType: 'NODE', name, property, single: true, state: 'ONLINE', constrained });
 const snapshotOf = (...entries: IndexEntry[]): IndexSnapshot => ({ sourceId: source.id, entries });
@@ -152,27 +157,31 @@ describe('a prefix search whose index is not there', () => {
 describe('the statement of a prefix search', () => {
   const render = (text: string, targets: readonly object[], limit = 25) => renderTemplate(template, template.paramsSchema.parse({ text, targets }), allowlist, limit);
 
-  it('has one branch for each target, joined by UNION, cut by a limit in each branch and one over the combined result, with names from the mapping only, quoted', () => {
+  it('has an ordered branch for each target, joined by UNION, cut by a limit in each part and one over the combined result, with names from the mapping only, quoted', () => {
     const rendered = render('AC', [WIDGET_ID, GADGET_ID]);
     expect(rendered.cypher).toBe(STATEMENT);
-    expect(rendered.parameters).toEqual({ text: 'AC', limit: 25, branchEntityTypes: ['widget', 'gadget'] });
+    expect(rendered.parameters).toEqual({ text: 'AC', upper: 'AD', limit: 25, branchEntityTypes: ['widget', 'gadget'] });
   });
 
-  it('cuts each branch and the combined result before any sort and reads no cursor, so a common prefix never makes the source read every match', () => {
+  it('orders each branch by the matched value and then the element ID, and the combined result by the lowest value, each cut before the next stage', () => {
     const { cypher } = render('AC', [WIDGET_ID, GADGET_ID]);
-    expect(cypher).not.toContain('ORDER BY');
-    expect(cypher).not.toContain('$cursor');
-    expect(cypher.match(/WITH n LIMIT \$limit \+ 1/g)).toHaveLength(2);
+    expect(cypher.match(/WITH n ORDER BY n\.`\w+`, elementId\(n\) LIMIT \$limit \+ 1/g)).toHaveLength(2);
+    expect(cypher.match(/WITH n ORDER BY elementId\(n\) LIMIT \$limit \+ 1/g)).toHaveLength(2);
+    expect(cypher).toContain('ORDER BY lowest, elementId(n) LIMIT $limit + 1');
   });
 
-  it('writes the same branch for the two match forms of a target', () => {
-    expect(render('AC', [{ ...WIDGET_ID, match: 'text' }]).cypher).toBe(render('AC', [WIDGET_ID]).cypher);
+  it('writes a branch of the first page alone for a target held by a TEXT index', () => {
+    const { cypher } = render('AC', [{ ...WIDGET_ID, match: 'text' }]);
+    expect(cypher).toBe(`CALL { ${UNORDERED('Widget', 'widgetId', 0)} } ${AFTER_BRANCHES}`);
   });
 
-  it('leaves out a value equal to the text, as stored and with no function on the property', () => {
+  it('bounds the values after the cursor on both sides by plain comparisons and leaves out a value equal to the text, with no function on the property', () => {
     const { cypher } = render('AC', [WIDGET_ID, GADGET_ID]);
-    expect(cypher.match(/<> \$text/g)).toHaveLength(2);
+    expect(cypher.match(/< \$upper/g)).toHaveLength(2);
+    expect(cypher.match(/> coalesce\(\$cursor\.value, \$text\)/g)).toHaveLength(2);
+    expect(cypher).not.toContain('STARTS WITH');
     for (const word of ['toLower', 'toUpper', 'trim', 'ENDS WITH', 'CONTAINS', '=~', 'normalize']) expect(cypher).not.toContain(word);
+    expect(render('AC', [{ ...WIDGET_ID, match: 'text' }]).cypher.match(/<> \$text/g)).toHaveLength(1);
   });
 
   it.each(['A%', 'A_', 'A\\', "O'", 'x` OR 1=1 // $z @searchBranches(targets)', '%%'])('keeps the typed text %s out of the statement, as a parameter only', (text) => {
@@ -225,22 +234,14 @@ describe('the declaration of the prefix template', () => {
     const declared = searchPrefixTemplate.searchBranches;
     if (declared === undefined) throw new Error('the prefix template declares no branches');
     expect(failure({ searchBranches: { ...declared, value: 'MATCH (n:@label) WHERE n.@property STARTS WITH $text RETURN n, @entityType AS entityType' } })).toBe('the template entity-search-prefix has a branch text with no LIMIT $limit + 1 of its own');
-    expect(failure({ cypher: 'CALL { @searchBranches(targets) } RETURN n' })).toBe('the template entity-search-prefix has search branches and its Cypher has no enclosing LIMIT $limit + 1');
+    expect(failure({ cypher: 'CALL { @searchBranches(targets) } RETURN n' })).toBe('the template entity-search-prefix is paged and its Cypher has no LIMIT $limit + 1');
     expect(failure({ usedProperties: undefined })).toBe('the template entity-search-prefix has search branches and does not name the properties it uses');
   });
 
-  it("is refused when it is paged, or declares another meaning of its cut than a lower bound", () => {
-    expect(failure({ paged: true })).toBe('the template entity-search-prefix is paged and declares rows or cutMeans');
-    expect(failure({ cutMeans: 'duplicate' })).toBe("the template entity-search-prefix has search branches and is neither paged by element ID nor declared cutMeans: 'lowerBound'");
-    expect(failure({ cutMeans: undefined })).toBe("the template entity-search-prefix is not paged and does not declare exactly one of rows: 'one', rows: 'bounded', cutMeans: 'duplicate' or cutMeans: 'lowerBound'");
-  });
-
-  it('answers a read cut at its limit with hasMore and no cursor, and no INTERNAL_ERROR', async () => {
-    const { gate } = rig();
-    const page = await gate.run(prefix({ text: 'AC', targets: [WIDGET_ID, GADGET_ID] }, ONLINE, 1));
-    expect(page).toMatchObject({ hasMore: true });
-    expect(page.nextCursor).toBeUndefined();
-    expect(normalizedOf(page).nodes.map((node) => node.ref.stableId)).toEqual(['AC-12']);
+  it('is refused when it is not paged, or declares a meaning of a cut that only an unpaged template has', () => {
+    expect(failure({ paged: false, sort: undefined })).toMatch(/^the template entity-search-prefix /);
+    expect(failure({ cutMeans: 'lowerBound' })).toMatch(/^the template entity-search-prefix /);
+    expect(failure({ sort: undefined })).toMatch(/^the template entity-search-prefix /);
   });
 
   it('names every target in the properties it uses and in the indexes it needs, any kind of index meeting the need', () => {

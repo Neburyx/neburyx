@@ -1,7 +1,7 @@
 import { contextParamsOf, contextsOf, contextWillRead, planContext, type ContextPlan } from './context-group.js';
 import { evidenceHitsOf, evidenceRowsOf, planEvidence } from './evidence-group.js';
 import { FAILED_FACETS, facetsOf, planFacets } from './facets-group.js';
-import { SEARCH_GROUP_CAP, SEARCH_GROUP_FAILURE_CODES, SEARCH_MATCH_MODES, SEARCH_PAGED_GROUPS, typeaheadTextSchema, type DisabledType, type ErrorCode, type Facets, type GraphNode, type GroupFailure, type RelationshipContext, type SearchFailureGroup, type SearchGroup, type SearchMatchMode, type SearchMoreResult, type SearchPagedGroup, type SearchResult, type StartsWithGroup, type UnreferencedHit, relationshipsOf } from '@neburyx/contracts';
+import { SEARCH_GROUP_CAP, SEARCH_GROUP_FAILURE_CODES, SEARCH_MATCH_MODES, SEARCH_PAGED_GROUPS, typeaheadTextSchema, type DisabledType, type ErrorCode, type Facets, type GraphNode, type GroupFailure, type RelationshipContext, type SearchFailureGroup, type SearchGroup, type SearchMatchMode, type SearchMoreResult, type StartsWithMoreResult, type SearchPagedGroup, type SearchResult, type StartsWithGroup, type UnreferencedHit, relationshipsOf } from '@neburyx/contracts';
 import { AppError, RequestCancelled } from '../errors.js';
 import { exhaustive } from '../gate/exhaustive.js';
 import { propertyIndexOf } from '../gate/index-guard.js';
@@ -65,6 +65,8 @@ interface SearchMoreRequest {
 export interface SearchService {
   search(request: SearchRequest): Promise<SearchResult>;
   more(request: SearchMoreRequest): Promise<SearchMoreResult>;
+  /** The next page of the `startsWith` group: its own method, as Ask resumes the three paged groups only. */
+  moreStartsWith(request: SearchMoreRequest): Promise<StartsWithMoreResult>;
 }
 
 const EXACT_SCOPE = 'search:exact';
@@ -260,20 +262,82 @@ function atLeastHeld(
 const unreferencedField = (hits: readonly UnreferencedHit[]): { readonly unreferenced?: UnreferencedHit[] } => (hits.length === 0 ? {} : { unreferenced: [...hits] });
 
 /**
- * The `startsWith` group: the prefix hits in order, without those the exact group already holds; empty with an unknown count when its read failed, and empty and exact when nothing was read. Its read is
- * capped and has no next page: a cut read is a lower bound of the hits held.
+ * The `startsWith` group: the prefix hits in order of the matched value, without those the exact group already holds; empty with an unknown count when its read failed, and empty and exact when nothing
+ * was read. A cut read is a lower bound of the hits held and carries the cursor of the next page; a target held by a TEXT index alone is read on the first page only, and is named when more was left.
  */
 function startsWithOf(source: SourceModel, item: Normalized | undefined, page: GatePage | undefined, exact: readonly GraphNode[], failed: boolean, targets: readonly SearchTarget[], text: string): StartsWithGroup {
   const held = new Set(exact.map(entityKey));
   const nodes = item === undefined ? [] : inOrder(source, item.nodes).filter((node) => !held.has(entityKey(node)));
   const unreferenced = item?.unreferenced ?? [];
   const dropped: Dropped = item === undefined ? { 'not-mapped': 0, 'ambiguous-type': 0, 'no-stable-id': 0 } : droppedOf([item]);
-  return { nodes, matches: prefixMatchesOf(nodes, targets, text), ...unreferencedField(unreferenced), count: countOf(nodes.length + unreferenced.length, page, STARTS_WITH_SCOPE, failed), dropped, warnings: item === undefined ? [] : item.warnings };
+  const notPaged = page?.hasMore === true ? targets.filter((target) => target.match === 'text').map((target) => ({ entityType: target.entityType, property: target.property })) : [];
+  return {
+    nodes,
+    matches: prefixMatchesOf(nodes, targets, text),
+    ...unreferencedField(unreferenced),
+    count: countOf(nodes.length + unreferenced.length, page, STARTS_WITH_SCOPE, failed),
+    // a read of targets that have no order has no next page: its cursor would read nothing
+    ...(targets.some((target) => target.match === 'value') ? nextOf(page) : {}),
+    ...(notPaged.length === 0 ? {} : { notPaged }),
+    dropped,
+    warnings: item === undefined ? [] : item.warnings,
+  };
 }
 
 export function createSearchService(deps: { readonly gate: Gate; readonly mapping: MappingModel; readonly access: SourceAccess; readonly indexes?: IndexReader; readonly references?: ReferenceKeys; readonly clock?: () => number }): SearchService {
   const clock = deps.clock ?? Date.now;
+  /** The next page of the `startsWith` group: planned as the first page was, for the targets of the exact group, from a fresh read of the schema, so the cursor's parameters are the ones it is bound to. */
+  const startsWithMore = async (request: SearchMoreRequest, source: SourceModel): Promise<StartsWithMoreResult> => {
+    if (request.group !== 'startsWith') throw new AppError('INVALID_REQUEST');
+    if (request.mask || request.property !== undefined || (request.exactRefs ?? []).length > 0 || !typeaheadTextSchema.safeParse(request.text).success) throw new AppError('INVALID_REQUEST');
+    if ((request.entityTypes ?? []).some((type) => !source.entities.some((entity) => entity.type === type))) throw new AppError('INVALID_REQUEST');
+    const candidates = candidatesOf(source, 'exact', false);
+    const snapshot = await readOrFail(candidates.length > 0 ? deps.indexes : undefined, request);
+    const planSnapshot = snapshot === undefined || snapshot === 'unverified' || 'failure' in snapshot ? undefined : snapshot;
+    const targets = planOf(candidates, planSnapshot).targets.filter((target) => request.entityTypes === undefined || request.entityTypes.includes(target.entityType));
+    let page: GatePage;
+    try {
+      page = await runSearch(deps.gate, {
+        traceId: request.traceId,
+        principal: request.principal,
+        sourceId: request.sourceId,
+        templateId: SEARCH_PREFIX_ID,
+        params: { text: request.text, targets },
+        limit: Math.min(SEARCH_GROUP_CAP, source.budgets.maxPage),
+        cursor: request.cursor,
+        mask: false,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+        ...(snapshot === undefined ? {} : { indexes: snapshot }),
+      });
+    } catch (error) {
+      const schemaFailed = snapshot !== undefined && snapshot !== 'unverified' && 'failure' in snapshot;
+      const failure = schemaFailed ? undefined : failureOf('startsWith', error);
+      if (failure === undefined) throw error;
+      return { group: 'startsWith', nodes: [], sourceId: request.sourceId, count: { quality: 'unknown', scope: STARTS_WITH_SCOPE }, dropped: noDropped(), warnings: [], failure };
+    }
+    const item = normalizedOf(page);
+    if (page.held === undefined) throw new AppError('INTERNAL_ERROR');
+    const nodes = inOrder(source, item.nodes);
+    return {
+      group: 'startsWith',
+      sourceId: request.sourceId,
+      nodes,
+      matches: prefixMatchesOf(nodes, targets, request.text),
+      ...unreferencedField(item.unreferenced),
+      count: countOf(page.held, page, STARTS_WITH_SCOPE, false),
+      dropped: droppedOf([item]),
+      warnings: item.warnings,
+      ...nextOf(page),
+    };
+  };
   return {
+    async moreStartsWith(request) {
+      await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: searchExactTemplate.auditAction, rate: 'count' });
+      const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
+      if (source === undefined) throw new AppError('NOT_FOUND');
+      return startsWithMore(request, source);
+    },
+
     async search(request) {
       await deps.access.require({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: searchExactTemplate.auditAction, rate: 'count' });
       const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
@@ -348,7 +412,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       const rest = (['exact', 'related', 'evidence'] as const).filter((group) => group !== first);
       const settled = await Promise.allSettled([
         ...rest.map(start),
-        startsWithRead ? run(SEARCH_PREFIX_ID, exactTargets.map((target) => ({ ...target, match: 'value' as const }))) : none,
+        startsWithRead ? run(SEARCH_PREFIX_ID, exactTargets) : none,
         facetPlan === undefined || facetPlan.probes.length === 0 ? none : runWith(SEARCH_FACETS_ID, { text: request.text, probes: facetPlan.probes }),
       ]);
       // a cancelled request fails as a whole, whichever read saw it: it is never one group's failure
@@ -460,7 +524,6 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
       if (source === undefined) throw new AppError('NOT_FOUND');
       const { group } = request;
-      // the startsWith group is capped and has no next page
       if (!isPagedGroup(group)) throw new AppError('INVALID_REQUEST');
       if ((request.entityTypes ?? []).some((type) => !source.entities.some((entity) => entity.type === type))) throw new AppError('INVALID_REQUEST');
       // the exact matches the page's records are paired with are refused before any read: only the related group takes them, at most the cap of them, each a reference of an entity type of this source

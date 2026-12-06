@@ -15,8 +15,11 @@ export const SEARCH_DISABLED_REASONS = ['index-unavailable', 'index-building', '
 /** The groups of a search answer, in the order the page shows them. */
 export const SEARCH_GROUPS = ['exact', 'related', 'evidence', 'startsWith'] as const;
 
-/** The groups that have a next page; `startsWith` is a capped read whose count is a lower bound when it is cut. */
+/** The groups of a search that page and that an Ask resume can continue. */
 export const SEARCH_PAGED_GROUPS = ['exact', 'related', 'evidence'] as const;
+
+/** The groups `/v1/search/entities/more` reads the next page of: the paged groups of a search, and the `startsWith` group. */
+export const SEARCH_MORE_GROUPS = [...SEARCH_PAGED_GROUPS, 'startsWith'] as const;
 
 /** The match modes a facet counts, and the groups a selection can choose: the order the page shows them. */
 export const SEARCH_MATCH_MODES = ['exact', 'related', 'evidence'] as const;
@@ -240,7 +243,10 @@ export const evidenceGroupSchema = z.strictObject({
 /** The `search` properties of one entity of the starts-with group whose text value starts with the typed text, with the mode of the match, as the server worked it out from the redacted node and the targets of the prefix read. Empty when none can be named (a cut value whose kept start is shorter than the text, for one). It holds the entity's reference and property names only, never a value. */
 export const prefixMatchSchema = z.strictObject({ ref: elementRefSchema, matchedProperties: z.array(z.string().min(1)), mode: z.literal('prefix') });
 
-/** The entities whose `search` property starts with the typed text and are not in the exact group; a lower bound when more were read than the cap, never counted as exact matches. It has no next page. */
+/**
+ * The entities whose `search` property starts with the typed text and are not in the exact group; a lower bound when more were read than the cap, never counted as exact matches. Its next page, when
+ * there is one, is read from `nextCursor` in the order of the matched value.
+ */
 export const startsWithGroupSchema = z.strictObject({
   nodes: z.array(nodeSchema),
   /** One entry for each entity of `nodes`, in the same order; absent in an answer of a server that did not name them. */
@@ -248,6 +254,10 @@ export const startsWithGroupSchema = z.strictObject({
   unreferenced: unreferencedListSchema,
   /** The hits held, the unreferenced ones too. */
   count: groupCountSchema,
+  /** The cursor of the group's next page: present only when the read found more than the page and the position could be signed. */
+  nextCursor: nextCursorSchema.optional(),
+  /** The properties whose matches are on this first page only, because no index of theirs serves an order: the group does not page through them. Absent when there is none. */
+  notPaged: z.array(z.strictObject({ entityType: z.string().min(1), property: z.string().min(1) })).optional(),
   dropped: droppedSchema,
   warnings: z.array(z.string()),
 });
@@ -309,6 +319,7 @@ export const searchResultSchema = z
       ['exactNextCursor', result.exactNextCursor, result.counts.exact],
       ['related', result.related.nextCursor, result.related.count],
       ['evidence', result.evidence.nextCursor, result.evidence.count],
+      ['startsWith', result.startsWith?.nextCursor, result.startsWith?.count],
     ];
     for (const [path, cursor, count] of paged) {
       if (cursor !== undefined && count?.quality !== 'lowerBound') context.addIssue({ code: 'custom', message: 'a group with a next page has a lower-bound count', path: [path] });
@@ -350,13 +361,13 @@ export const searchResultSchema = z
 /**
  * `POST /v1/search/entities/more`: the next page of one group of a search, from the `nextCursor` that group's last page gave. The text, the mask and the entity types are those of the search the cursor
  * came from; a cursor of another group, text, selection, source or person is refused as `CURSOR_INVALIDATED`. The entity types narrow the `exact` and `related` groups as in the search. The `startsWith`
- * group has no next page, so it is not a group of this request.
+ * group pages in the order of the matched value, and its entity types narrow it as the search's selection did.
  */
 export const searchMoreRequestSchema = z
   .strictObject({
     ...requestBase,
     text: searchTextSchema,
-    group: z.enum(SEARCH_PAGED_GROUPS),
+    group: z.enum(SEARCH_MORE_GROUPS),
     cursor: nextCursorSchema,
     entityTypes: selection.entityTypes,
     /**
@@ -419,9 +430,31 @@ export const searchMoreResultSchema = z
     if (result.nextCursor !== undefined && result.count.quality !== 'lowerBound') context.addIssue({ code: 'custom', message: 'a page with a next page has a lower-bound count', path: ['count'] });
   });
 
+/** The next page of the `startsWith` group: entities, each with the properties that start with the text when the server named them, the unreferenced hits and the group's count so far. */
+export const startsWithMoreResultSchema = z
+  .strictObject({ ...moreBase, group: z.literal('startsWith'), nodes: z.array(nodeSchema), matches: z.array(prefixMatchSchema).optional(), unreferenced: unreferencedListSchema })
+  .superRefine((result, context) => {
+    if (result.matches !== undefined && (result.matches.length !== result.nodes.length || result.matches.some((entry, place) => !sameRef(entry.ref, result.nodes[place]?.ref)))) {
+      context.addIssue({ code: 'custom', message: 'the matched properties are one entry for each node of the page, in the same order', path: ['matches'] });
+    }
+    const held = result.nodes.length + (result.unreferenced?.length ?? 0);
+    if (result.failure !== undefined) {
+      if (result.failure.group !== 'startsWith') context.addIssue({ code: 'custom', message: 'a page fails for its own group', path: ['failure', 'group'] });
+      if (held > 0 || result.count.quality !== 'unknown' || result.nextCursor !== undefined) context.addIssue({ code: 'custom', message: 'a failed page has no hit, an unknown count and no cursor', path: ['failure'] });
+      return;
+    }
+    if (result.count.quality === 'unknown') context.addIssue({ code: 'custom', message: 'the count of a page is unknown only when its read failed', path: ['count'] });
+    if (result.nextCursor !== undefined && result.count.quality !== 'lowerBound') context.addIssue({ code: 'custom', message: 'a page with a next page has a lower-bound count', path: ['count'] });
+  });
+
+/** What `/v1/search/entities/more` answers: the next page of a paged group of a search, or of the `startsWith` group. */
+export const searchMoreAnswerSchema = z.union([searchMoreResultSchema, startsWithMoreResultSchema]);
+
 export type SearchRequest = z.infer<typeof searchRequestSchema>;
 export type SearchMoreRequest = z.infer<typeof searchMoreRequestSchema>;
 export type SearchMoreResult = z.infer<typeof searchMoreResultSchema>;
+export type StartsWithMoreResult = z.infer<typeof startsWithMoreResultSchema>;
+export type SearchMoreAnswer = z.infer<typeof searchMoreAnswerSchema>;
 export type SearchResult = z.infer<typeof searchResultSchema>;
 export type DisabledType = z.infer<typeof disabledTypeSchema>;
 export type ExactMatch = z.infer<typeof exactMatchSchema>;
@@ -441,6 +474,7 @@ export type StartsWithGroup = z.infer<typeof startsWithGroupSchema>;
 export type GroupFailure = z.infer<typeof groupFailureSchema>;
 export type SearchGroup = (typeof SEARCH_GROUPS)[number];
 export type SearchPagedGroup = (typeof SEARCH_PAGED_GROUPS)[number];
+export type SearchMoreGroup = (typeof SEARCH_MORE_GROUPS)[number];
 export type SearchFailureGroup = (typeof SEARCH_FAILURE_GROUPS)[number];
 export type SearchMatchMode = (typeof SEARCH_MATCH_MODES)[number];
 export type Facets = z.infer<typeof facetsSchema>;

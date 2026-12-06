@@ -41,7 +41,7 @@ export function normalizeSearch(rows: readonly Row[], _plan?: Plan, context?: No
 export const isNormalized = (item: unknown): item is Normalized => typeof item === 'object' && item !== null && 'nodes' in item && Array.isArray(item.nodes) && 'unreferenced' in item && Array.isArray(item.unreferenced);
 
 /** The hits a page of an entity search holds: its entities and the records it lists with no usable stable ID. */
-function entityHitsOf(items: readonly Item[]): number {
+export function entityHitsOf(items: readonly Item[]): number {
   return items.reduce((sum: number, item) => (isNormalized(item) ? sum + item.nodes.length + item.unreferenced.length : sum), 0);
 }
 

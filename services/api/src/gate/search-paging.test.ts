@@ -122,16 +122,18 @@ describe('the declaration of the search templates', () => {
   const branches = searchExactTemplate.searchBranches;
   if (branches === undefined) throw new Error('the search template has no branches');
 
-  it('declares the type-ahead prefix read capped and not paged: its cut means a lower bound, and no branch nor the union reads a cursor or sorts before its limit', () => {
+  it('declares the prefix read paged, bound to the matched value, with its position holding a value and a cut of LIMIT $limit + 1 in every part and in the union', () => {
     const template = catalog.find(SEARCH_PREFIX_ID);
-    expect(template?.paged).toBe(false);
-    expect(template?.cutMeans).toBe('lowerBound');
-    expect(template?.sort).toBeUndefined();
-    expect(template?.nextPosition).toBeUndefined();
-    for (const text of [template?.searchBranches?.value ?? '', template?.searchBranches?.text ?? '', template?.cypher ?? '']) {
-      expect(text).toContain('LIMIT $limit + 1');
-      expect(text).not.toMatch(/ORDER BY|\$cursor/);
-    }
+    expect(template?.paged).toBe(true);
+    expect(template?.sort).toBe('matchedValue');
+    expect(template?.positionValues).toEqual(['value']);
+    expect(template?.cypher).toContain('ORDER BY lowest, elementId(n) LIMIT $limit + 1');
+    const ordered = template?.searchBranches?.value ?? '';
+    expect(ordered.split(' UNION ')).toHaveLength(2);
+    for (const part of ordered.split(' UNION ')) expect(part).toContain('LIMIT $limit + 1');
+    const unordered = template?.searchBranches?.text ?? '';
+    expect(unordered).toContain('$cursor IS NULL');
+    expect(unordered).not.toMatch(/ORDER BY/);
   });
 
   it('refuses a search template that is not paged, or binds another order, or says no next position', () => {
@@ -155,11 +157,26 @@ describe('the declaration of the search templates', () => {
     const { sort: _sort, nextPosition: _position, ...capped } = { ...searchExactTemplate, paged: false, cutMeans: 'lowerBound' as const };
     const message = 'the template entity-search has search branches, is not paged and reads a cursor or sorts before its limit';
     expect(failure(capped)).toBe(message);
+  });
+
+  it('refuses a prefix template that reads another order, does not cut before it sorts, reads a later page of an unordered target, or names no position value', () => {
     const prefixBranches = searchPrefixTemplate.searchBranches;
     if (prefixBranches === undefined) throw new Error('the prefix template has no branches');
-    const sorted = prefixBranches.value.replace('WITH n LIMIT', 'WITH n ORDER BY elementId(n) LIMIT');
-    expect(failure({ ...searchPrefixTemplate, searchBranches: { ...prefixBranches, value: sorted } })).toBe(message.replace('entity-search', SEARCH_PREFIX_ID));
-    expect(failure({ ...searchPrefixTemplate, cypher: searchPrefixTemplate.cypher.replace('LIMIT', 'ORDER BY elementId(n) LIMIT') })).toBe(message.replace('entity-search', SEARCH_PREFIX_ID));
+    const id = SEARCH_PREFIX_ID;
+    const byElement = prefixBranches.value.replace('ORDER BY n.@property, elementId(n) LIMIT', 'ORDER BY elementId(n) LIMIT');
+    const uncut = prefixBranches.value.replace('WITH n ORDER BY n.@property, elementId(n) LIMIT $limit + 1', 'WITH n ORDER BY n.@property, elementId(n)');
+    const startsWithBound = prefixBranches.value.replace('n.@property > coalesce($cursor.value, $text) AND n.@property < $upper', 'n.@property STARTS WITH $text AND n.@property > coalesce($cursor.value, $text)');
+    const laterPage = prefixBranches.text.replace('$cursor IS NULL AND ', '');
+    const sortedUnordered = prefixBranches.text.replace('WITH n LIMIT', 'WITH n ORDER BY n.@property LIMIT');
+    const orderMessage = `the template ${id} has an ordered branch text that does not read the page after the cursor in the order of the matched value, cut at LIMIT $limit + 1`;
+    const unorderedMessage = `the template ${id} has an unordered branch text that is not read on the first page only, or sorts before its limit`;
+    expect(failure({ ...searchPrefixTemplate, searchBranches: { ...prefixBranches, value: byElement } })).toBe(orderMessage);
+    expect(failure({ ...searchPrefixTemplate, searchBranches: { ...prefixBranches, value: uncut } })).toBe(orderMessage);
+    expect(failure({ ...searchPrefixTemplate, searchBranches: { ...prefixBranches, value: startsWithBound } })).toBe(orderMessage);
+    expect(failure({ ...searchPrefixTemplate, searchBranches: { ...prefixBranches, text: laterPage } })).toBe(unorderedMessage);
+    expect(failure({ ...searchPrefixTemplate, searchBranches: { ...prefixBranches, text: sortedUnordered } })).toBe(unorderedMessage);
+    expect(failure({ ...searchPrefixTemplate, cypher: searchPrefixTemplate.cypher.replace('ORDER BY lowest, elementId(n)', 'ORDER BY elementId(n)') })).toBe(`the template ${id} has search branches and its Cypher is not cut in ORDER BY the matched value, element ID LIMIT $limit + 1`);
+    expect(failure({ ...searchPrefixTemplate, positionValues: [] })).toBe(`the template ${id} is paged by the matched value and does not say where the next page starts and that its position holds a value`);
   });
 
   it('refuses an evidence template that pages by the node and not the relationship', () => {
@@ -278,31 +295,122 @@ describe('a node found through two properties', () => {
   });
 });
 
-describe('the type-ahead prefix read through the gate', () => {
-  const params = { text: 'nee', targets: [{ entityType: 'widget', property: 'nickname', match: 'value' }] };
-  const stored = shuffled(widgetsCarrying('nickname', (index) => `needle-${index}`));
 
-  it('answers a cut read with its rows, hasMore and no cursor, so its count is a lower bound of the rows held', async () => {
+describe('the prefix read through the gate, page by page', () => {
+  const PREFIX = 'nee';
+  const valueOf = (index: number): string => `needle-${String(index).padStart(3, '0')}`;
+  const valueTargets = [{ entityType: 'widget', property: 'nickname', match: 'value' }];
+  const params = { text: PREFIX, targets: valueTargets };
+  const stored = shuffled(widgetsCarrying('nickname', valueOf));
+  const orderedIds = [...stored].sort((first, second) => String(first.properties['nickname']).localeCompare(String(second.properties['nickname']))).map((node) => String(node.properties['widgetId']));
+  const positionOf = (cursor: string | undefined): { readonly after: string; readonly value: string; readonly held: number } => {
+    const position = bodyOf(cursor)['d'];
+    return position as { after: string; value: string; held: number };
+  };
+
+  it('answers the first page in the order of the matched value, with a cursor that holds the last row shown and the value it matched', async () => {
     const { gate, executor } = rig(stored);
+    const page = await gate.run(read(SEARCH_PREFIX_ID, params));
+    expect(nodeIds(page)).toEqual(orderedIds.slice(0, 25));
+    expect(page.hasMore).toBe(true);
+    expect(positionOf(page.nextCursor)).toEqual({ after: expect.any(String), value: valueOf(24), held: 25 });
+    expect(bodyOf(page.nextCursor)).toMatchObject({ o: 'matchedValue', t: SEARCH_PREFIX_ID });
+    expect(executor.calls[0]?.parameters['cursor']).toBeNull();
+  });
+
+  it('reads the rows after the cursor only, so three pages over 61 matches return each once, none skipped, in the order of the value', async () => {
+    const { gate, executor } = rig(stored);
+    const first = await gate.run(read(SEARCH_PREFIX_ID, params));
+    const second = await gate.run(read(SEARCH_PREFIX_ID, params, { cursor: first.nextCursor }));
+    const third = await gate.run(read(SEARCH_PREFIX_ID, params, { cursor: second.nextCursor }));
+    expect([nodeIds(first).length, nodeIds(second).length, nodeIds(third).length]).toEqual([25, 25, 11]);
+    expect([first.hasMore, second.hasMore, third.hasMore]).toEqual([true, true, false]);
+    expect(third.nextCursor).toBeUndefined();
+    expect([...nodeIds(first), ...nodeIds(second), ...nodeIds(third)]).toEqual(orderedIds);
+    expect([first.held, second.held, third.held]).toEqual([25, 50, 61]);
+    expect(executor.calls[1]?.parameters['cursor']).toEqual({ after: positionOf(first.nextCursor).after, value: valueOf(24) });
+  });
+
+  it('reads at most one more than the page for each part of each target, however many entities match', async () => {
+    const reads: number[] = [];
+    const model = searchModelOf(stored, (rows) => reads.push(rows), shuffled(relationships));
+    const counted = new TestExecutor((call) => model(call));
+    const parts = harness({ catalog, executor: counted, modelFor: () => normalizeModelOf(source), allowlistFor: () => allowlist });
+    const first = await parts.gate.run(read(SEARCH_PREFIX_ID, params));
+    await parts.gate.run(read(SEARCH_PREFIX_ID, params, { cursor: first.nextCursor }));
+    expect(reads.length).toBeGreaterThan(0);
+    expect(Math.max(...reads)).toBeLessThanOrEqual(26);
+  });
+
+  it('continues a run of entities that share one value across pages, each once, in element ID order', async () => {
+    const same: StoredNode[] = Array.from({ length: 40 }, (_, index) => ({ elementId: `4:t:${String(index).padStart(2, '0')}`, label: 'Widget', properties: { widgetId: `W-${index}`, nickname: 'needle-same' } }));
+    const after: StoredNode = { elementId: '4:t:99', label: 'Widget', properties: { widgetId: 'W-after', nickname: 'needle-zzz' } };
+    const { gate } = rig(shuffled([...same, after]));
+    const first = await gate.run(read(SEARCH_PREFIX_ID, params));
+    const second = await gate.run(read(SEARCH_PREFIX_ID, params, { cursor: first.nextCursor }));
+    expect(positionOf(first.nextCursor).value).toBe('needle-same');
+    expect([...nodeIds(first), ...nodeIds(second)]).toEqual([...same.map((node) => String(node.properties['widgetId'])), 'W-after']);
+    expect(second.hasMore).toBe(false);
+  });
+
+  it('puts a target with no ordered index on the first page only, and no later page returns its rows', async () => {
+    const gadgets: StoredNode[] = Array.from({ length: 5 }, (_, index) => ({ elementId: `4:g:${index}`, label: 'Gadget', properties: { gadgetId: `GD-${index}`, region: `needle-!${index}` } }));
+    const { gate } = rig(shuffled([...stored, ...gadgets]));
+    const both = { text: PREFIX, targets: [...valueTargets, { entityType: 'gadget', property: 'region', match: 'text' }] };
+    const first = await gate.run(read(SEARCH_PREFIX_ID, both));
+    const second = await gate.run(read(SEARCH_PREFIX_ID, both, { cursor: first.nextCursor }));
+    expect(nodeIds(first).filter((id) => id.startsWith('GD-'))).toHaveLength(5);
+    expect(nodeIds(second).filter((id) => id.startsWith('GD-'))).toEqual([]);
+    expect(nodeIds(second)).toHaveLength(25);
+  });
+
+  it('withholds the cursor of a page that ends on a value over the value bound, and says there is more', async () => {
+    const long = (index: number): string => `${valueOf(index)}-${'x'.repeat(2000)}`;
+    const { gate } = rig(shuffled(widgetsCarrying('nickname', long)));
     const page = await gate.run(read(SEARCH_PREFIX_ID, params));
     expect(page.hasMore).toBe(true);
     expect(page.nextCursor).toBeUndefined();
-    expect(nodeIds(page)).toHaveLength(25);
-    expect(executor.calls).toHaveLength(1);
-    expect(executor.calls[0]?.parameters).not.toHaveProperty('cursor');
+    expect(page.cursorWithheld).toBe(true);
   });
 
-  it('answers a read that is not cut with every match, no more and no cursor', async () => {
-    const { gate } = rig(stored.slice(0, 10));
-    const page = await gate.run(read(SEARCH_PREFIX_ID, params));
-    expect(page.hasMore).toBe(false);
-    expect(page.nextCursor).toBeUndefined();
-    expect(nodeIds(page)).toHaveLength(10);
-  });
-
-  it('refuses a request that carries a cursor as INVALID_REQUEST, without reading', async () => {
+  it('refuses a cursor from another text, source, person, template, mask or with a changed byte, as CURSOR_INVALIDATED and without reading', async () => {
     const { gate, executor } = rig(stored);
-    expect(await codeOf(gate.run(read(SEARCH_PREFIX_ID, params, { cursor: 'v1.a.b' })))).toBe('INVALID_REQUEST');
-    expect(executor.calls).toEqual([]);
+    const first = await gate.run(read(SEARCH_PREFIX_ID, params));
+    const cursor = first.nextCursor ?? '';
+    const changed = cursor.slice(0, 10) + (cursor[10] === 'A' ? 'B' : 'A') + cursor.slice(11);
+    const refused = [
+      read(SEARCH_PREFIX_ID, { ...params, text: 'need' }, { cursor }),
+      read(SEARCH_PREFIX_ID, params, { cursor, sourceId: 'another-source', indexes: { ...ONLINE, sourceId: 'another-source' } }),
+      read(SEARCH_PREFIX_ID, params, { cursor, principal: { ...LOCAL_PRINCIPAL, id: 'another-person' } }),
+      read(SEARCH_EXACT_ID, { text: PREFIX, targets: valueTargets }, { cursor }),
+      read(SEARCH_PREFIX_ID, params, { cursor, mask: true }),
+      read(SEARCH_PREFIX_ID, params, { cursor: changed }),
+    ];
+    const calls = executor.calls.length;
+    for (const request of refused) expect(await codeOf(gate.run(request))).toBe('CURSOR_INVALIDATED');
+    expect(executor.calls).toHaveLength(calls);
+  });
+
+  it('refuses a cursor once it has expired, and a signed position that has no value or element ID of text', async () => {
+    const { gate, executor, clock } = rig(stored);
+    const first = await gate.run(read(SEARCH_PREFIX_ID, params));
+    const body = bodyOf(first.nextCursor);
+    const codec = createCursorCodec({ key: TEST_CURSOR_KEY, clock: clock.now });
+    const binding = { source: String(body['s']), principal: String(body['p']), policyVersion: String(body['pv']), filterHash: String(body['f']), sort: String(body['o']), target: String(body['t']), targetVersion: String(body['tv']) };
+    const after = positionOf(first.nextCursor).after;
+    const positions: readonly CursorPosition[] = [{ after }, { value: 'needle-024' }, { after, value: 7 }, { after: 3, value: 'needle-024' }];
+    const calls = executor.calls.length;
+    for (const position of positions) expect(await codeOf(gate.run(read(SEARCH_PREFIX_ID, params, { cursor: codec.mint(binding, { ...position, held: 25 }) })))).toBe('CURSOR_INVALIDATED');
+    expect(executor.calls).toHaveLength(calls);
+    clock.advance(CURSOR_TTL_MS);
+    expect(await codeOf(gate.run(read(SEARCH_PREFIX_ID, params, { cursor: first.nextCursor })))).toBe('CURSOR_INVALIDATED');
+  });
+
+  it('fails a page that times out with QUERY_TIMEOUT, returns no row, and keeps the cursor of the previous page usable', async () => {
+    let timeouts = 1;
+    const { gate } = rig(stored, (call) => (call.parameters['cursor'] !== null && timeouts-- > 0 ? Promise.resolve({ status: 'timeout' }) : undefined));
+    const first = await gate.run(read(SEARCH_PREFIX_ID, params));
+    expect(await codeOf(gate.run(read(SEARCH_PREFIX_ID, params, { cursor: first.nextCursor })))).toBe('QUERY_TIMEOUT');
+    expect(nodeIds(await gate.run(read(SEARCH_PREFIX_ID, params, { cursor: first.nextCursor })))).toEqual(orderedIds.slice(25, 50));
   });
 });

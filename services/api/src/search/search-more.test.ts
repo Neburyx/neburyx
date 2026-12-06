@@ -64,9 +64,9 @@ describe('POST /v1/search/entities/more refused before any page is read', () => 
     await app.close();
   });
 
-  it('refuses the startsWith group, which is capped and has no next page, and an entity type the mapping does not name, as INVALID_REQUEST and without reading', async () => {
+  it('refuses the startsWith group of a masked request, of a text under 2 characters, with a property or with exact references, and an entity type the mapping does not name, as INVALID_REQUEST and without reading', async () => {
     const { app, executor } = await started();
-    for (const body of [{ group: 'startsWith', cursor: 'v1.a.b' }, { group: 'startsWith', cursor: 'v1.a.b', entityTypes: ['widget'] }, { group: 'exact', cursor: 'v1.a.b', entityTypes: ['nothing'] }]) {
+    for (const body of [{ group: 'startsWith', cursor: 'v1.a.b', mask: true }, { group: 'startsWith', cursor: 'v1.a.b', text: 'n' }, { group: 'startsWith', cursor: 'v1.a.b', entityTypes: ['nothing'] }, { group: 'exact', cursor: 'v1.a.b', entityTypes: ['nothing'] }]) {
       const response = await postMore(app, { sourceId: 'demo', text: TEXT, ...body });
       expect(response.statusCode).toBe(400);
       expect(response.json().error.code).toBe('INVALID_REQUEST');
@@ -193,14 +193,14 @@ describe('the next pages of one group', () => {
     await app.close();
   });
 
-  it('gives the startsWith group of a type-ahead search a lower-bound count and no cursor when its capped read is cut', async () => {
+  it('gives the startsWith group of a type-ahead search a lower-bound count and the cursor of its next page when its read is cut', async () => {
     const { app, executor } = await started();
     const response = await postSearch(app, { sourceId: 'demo', text: 'nee', typeahead: true });
     const answer = searchResultSchema.parse(response.json());
     expect(answer.startsWith?.count).toEqual({ value: 25, quality: 'lowerBound', scope: 'search:startsWith' });
-    expect(answer.startsWith).not.toHaveProperty('nextCursor');
+    expect(answer.startsWith?.nextCursor).toBeDefined();
     expect(prefixCalls(executor)).toHaveLength(1);
-    expect(prefixCalls(executor)[0]?.cypher).not.toMatch(/ORDER BY|\$cursor/);
+    expect(prefixCalls(executor)[0]?.parameters['cursor']).toBeNull();
     await app.close();
   });
 
