@@ -611,6 +611,47 @@ describe('a start with no closing event, judged by when the lease last held', ()
     expect(await later.verify(id)).toBe('unconfirmed');
   });
 
+  it('keeps the verdict of an ended run with no closing event the same just before and just after its row is removed, on the same clock', async () => {
+    const GRACE = 7_000;
+    const w = world();
+    const a = agentOf(w, DEFAULT_RUN_LIMITS, 'owner-a', { auditWriteTimeoutMs: GRACE });
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      return hold;
+    });
+    const before = rowOf(w, id);
+    vi.clearAllTimers();
+    // the run ends well after its last lease start, so the end and the lease differ
+    w.store.advance(10_000);
+    const at = await w.store.now();
+    w.store.rows.set(id, { ...before, state: 'failed', cause: 'audit', closing: undefined, endedAtMs: at, expiresAtMs: at + 600_000, closeLogged: false, expiryLogged: false, recordCleared: false });
+    // just inside the end plus one lease plus the grace
+    w.store.advance(LEASE_MS + GRACE - 1_000);
+    expect(await a.verify(id)).toBe('pending');
+    w.store.drop(id);
+    expect(await a.verify(id)).toBe('pending');
+    w.store.advance(2_000);
+    expect(await a.verify(id)).toBe('unconfirmed');
+  });
+
+  it('answers undefined, never the configured fallback, when the tombstone lookup fails after a configuration change', async () => {
+    const GRACE = 7_000;
+    const w = world();
+    const a = agentOf(w, DEFAULT_RUN_LIMITS, 'owner-a', { auditWriteTimeoutMs: GRACE });
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      return hold;
+    });
+    vi.clearAllTimers();
+    w.store.drop(id);
+    const later = agentOf(w, { ...DEFAULT_RUN_LIMITS, timeMs: 1_000, steps: 1 }, 'owner-b', { auditWriteTimeoutMs: GRACE, waitExpiryMs: 1_000 });
+    w.store.advance(60_000);
+    w.store.failing.add('tombstone');
+    expect(await later.verify(id)).toBeUndefined();
+    w.store.failing.delete('tombstone');
+    expect(await later.verify(id)).toBe('unconfirmed');
+  });
+
   it('stores no unconfirmed event and no expiry event for a failed audit run before the lease and the audit grace have passed, and stores them in that order after', async () => {
     const GRACE = 7_000;
     const w = world();

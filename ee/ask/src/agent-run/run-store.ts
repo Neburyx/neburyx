@@ -146,10 +146,11 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
   };
   const expiryHeld = new Map<string, number>();
   const tombstones = new Map<string, number>();
+  const lastHeld = (row: RunRow): number => (row.state === 'running' || row.state === 'waiting' ? row.leaseUntilMs : (row.endedAtMs ?? row.leaseUntilMs) + LEASE_MS);
   const leaveTombstone = (id: string): void => {
     const row = rows.get(id);
     if (row === undefined) return;
-    tombstones.set(id, row.leaseUntilMs);
+    tombstones.set(id, lastHeld(row));
     rows.delete(id);
   };
   const held = (id: string, ownerId: string): RunRow | undefined => {
@@ -474,7 +475,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         throw new AgentRunStoreError();
       }
       for (const row of gone) {
-        tombstones.set(row.id, row.leaseUntilMs);
+        tombstones.set(row.id, lastHeld(row));
         rows.delete(row.id);
       }
       return gone;

@@ -141,7 +141,7 @@ describe('the table of the agent runs', () => {
       expect(await store.remove(never.id, 'owner-b')).toBe(false);
       expect(await store.remove(never.id, 'owner-a')).toBe(true);
       expect(await store.get(never.id)).toBeUndefined();
-      const ended = run();
+      const ended = run({ userId: OTHER, investigationId: SECOND });
       await store.insert(ended);
       await store.release(ended.id, 'owner-a');
       expect(await store.remove(ended.id, 'owner-a')).toBe(false);
@@ -519,13 +519,23 @@ await store.close();
       const lapsed = await other.takeOver(waiting.id, 'owner-b');
       expect(lapsed).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user', waitDecision: 'decline', summary: SUMMARY });
       expect(await store.tombstone(waiting.id)).toBeUndefined();
-      const leaseUntil = Number((await rows(database.ownerUrl, `SELECT floor(extract(epoch FROM lease_until) * 1000) AS ms FROM agent_runs WHERE id = '${waiting.id}'`))[0]?.['ms']);
+      // the claimed row is still in progress, so its anchor is its lease; an ended row's is its end plus one lease (the finalized case below)
+      const leaseUntil = Number((await rows(database.ownerUrl, `SELECT floor(extract(epoch FROM lease_until) * 1000) AS ms FROM agent_runs WHERE id = '${waiting.id}' AND state IN ('running', 'waiting')`))[0]?.['ms']);
+      // an ended row leaves its end plus one lease: the anchor the verifier uses for it
+      const ended = run({ userId: OTHER, investigationId: SECOND });
+      await store.insert(ended);
+      await store.release(ended.id, 'owner-a');
+      await store.claimEnd(ended.id, 'owner-a', 'failed', 'audit');
+      await store.finalize(ended.id, 'owner-a', { state: 'failed', cause: 'audit', clearRecord: false, expiresInMs: 600_000, summary: SUMMARY, usage: USAGE });
+      const endedAt = Number((await rows(database.ownerUrl, `SELECT floor(extract(epoch FROM ended_at) * 1000) AS ms FROM agent_runs WHERE id = '${ended.id}'`))[0]?.['ms']);
+      await rows(database.ownerUrl, `DELETE FROM agent_runs WHERE id = '${ended.id}'`);
+      expect(await store.tombstone(ended.id)).toEqual({ leaseLastHeldMs: endedAt + 15_000 });
       // the cascade of a deleted investigation removes the row; the tombstone holds the ID and the lease time, nothing else
       await rows(database.ownerUrl, `DELETE FROM investigations WHERE id = '${FIRST}'`);
       expect(await store.get(waiting.id)).toBeUndefined();
       expect(await store.tombstone(waiting.id)).toEqual({ leaseLastHeldMs: leaseUntil });
       const columns = (await rows(database.ownerUrl, `SELECT column_name FROM information_schema.columns WHERE table_name = 'agent_run_tombstones' ORDER BY ordinal_position`)).map((row) => String(row['column_name']));
-      expect(columns).toEqual(['run_id', 'lease_until', 'removed_at']);
+      expect(columns).toEqual(['run_id', 'last_held_at', 'removed_at']);
     });
   });
 

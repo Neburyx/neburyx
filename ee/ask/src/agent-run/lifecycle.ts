@@ -921,9 +921,11 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const { found } = row;
     // a row that is gone: no run stays open longer than its configured limits and waits allow, then the lease and the writer's time
     if (found === undefined) {
-      const stone = await store.tombstone(runId).catch(() => undefined);
+      const stone = await store.tombstone(runId).then((found) => ({ found }), () => undefined);
+      // a failed lookup is not an absent tombstone: it answers undefined, never the fallback
+      if (stone === undefined) return undefined;
       // the tombstone holds when the lease last held, which does not move with the configuration; a run with none is judged by the longest run the limits allow
-      if (stone !== undefined) return graceElapsed(stone.leaseLastHeldMs, at) ? 'unconfirmed' : 'pending';
+      if (stone.found !== undefined) return graceElapsed(stone.found.leaseLastHeldMs, at) ? 'unconfirmed' : 'pending';
       return at - evidence.started.atMs > longestRunMs ? 'unconfirmed' : 'pending';
     }
     return graceElapsed(lastHeldOf(found), at) ? 'unconfirmed' : 'pending';
