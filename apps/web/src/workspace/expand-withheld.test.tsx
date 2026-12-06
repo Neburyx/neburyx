@@ -2,7 +2,7 @@ import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { within } from '@testing-library/react';
-import { answerExpand, answerPreview, inPanel, panelRig, response } from './supernode-kit.js';
+import { answerExpand, answerPreview, inPanel, panelRig, previewOf, response } from './supernode-kit.js';
 
 afterEach(() => cleanup());
 
@@ -72,5 +72,23 @@ describe('the expansion form for a type whose next page was withheld', () => {
     const card = within(inPanel().getByRole('region', { name: 'Node' }));
     expect(card.getAllByText(/1 loaded · .*not loaded/).length).toBeGreaterThan(0);
     expect(card.queryByText(/Narrow the expansion/)).toBeNull();
+  });
+});
+
+describe('the notice of a type whose next page was withheld', () => {
+  it('draws "Next page withheld" as a chip, then the sentence, and a count line made only from counts the form carries, with their labels', async () => {
+    await loaded();
+    const note = inPanel().getByText('Next page withheld').closest('div');
+    expect(inPanel().getByText('Next page withheld').classList.contains('supernode-withheld-chip')).toBe(true);
+    expect(note?.textContent).toContain('kind-b · 1 loaded · 14 not loaded');
+  });
+
+  it('says there is no count when the preview has none, and makes none', async () => {
+    const rig = panelRig();
+    await rig.open();
+    await answerPreview(rig.previews[0], previewOf({ byNeighborType: [{ entityType: 'kind-b', count: { quality: 'unknown', scope: 'x' } }] }));
+    await userEvent.setup().click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
+    await answerExpand(rig.expansions[0], withheld());
+    expect(inPanel().getByText('Next page withheld').closest('div')?.textContent).toContain('1 loaded · not loaded: no count');
   });
 });

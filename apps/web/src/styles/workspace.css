@@ -2763,3 +2763,8 @@ button.primary.status-banner-danger:not(:disabled) {
   grid-row: 3;
   margin: 0;
 }
+
+.supernode-withheld-chip {
+  align-self: flex-start;
+  margin-left: 0;
+}
