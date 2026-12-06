@@ -141,9 +141,12 @@ describe('an answer that holds no text', () => {
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Close', 'Close']);
   });
 
-  it('shows the generic outcome for a failure the flow could not classify, and never a returned value', () => {
+  it('O8: a failure the flow could not classify says the lookup did not complete, claims nothing of the destination, and has Confirmed in place of Sent', () => {
     show(none({}, { kind: 'no-answer' }));
-    expect(text()).toContain('The destination was unavailable. Nothing was returned.');
+    expect(text()).toContain('The lookup did not complete. Nothing was returned.');
+    expect(text()).toContain('The request failed before an answer came back. Try again, or tell your administrator if it keeps happening.');
+    expect(text()).toContain('Confirmedname, country · 22:21 UTC');
+    expect(text()).not.toMatch(/unavailable|Sent|KB/);
   });
 });
 

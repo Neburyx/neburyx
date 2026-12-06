@@ -63,7 +63,7 @@ function noticeOf(state: PanelState): NoticeText {
   const { outcome } = state;
   if (outcome.kind === 'unconfirmed') return OUTCOME_NOTICES.unconfirmed;
   if (outcome.kind === 'cancelled') return OUTCOME_NOTICES.cancelled;
-  if (outcome.kind === 'no-answer') return OUTCOME_NOTICES.unavailable;
+  if (outcome.kind === 'no-answer') return OUTCOME_NOTICES.notComplete;
   const { answer } = outcome;
   if (answer.outcome === 'not-found') return OUTCOME_NOTICES.notFound(answer.destination.host);
   if (answer.outcome === 'timed-out' && answer.timeoutSeconds !== undefined) return OUTCOME_NOTICES.timedOut(answer.timeoutSeconds);
@@ -120,8 +120,8 @@ export function LookupPanel({ state, onClose }: Props) {
             </dd>
           </div>
           <div>
-            <dt>{PANEL_COPY.sent}</dt>
-            <dd>{`${state.parameterNames.join(', ')} · confirmed ${utcTime(state.confirmedAt)}`}</dd>
+            <dt>{outcome.kind === 'no-answer' ? PANEL_COPY.confirmed : PANEL_COPY.sent}</dt>
+            <dd>{outcome.kind === 'no-answer' ? `${state.parameterNames.join(', ')} · ${utcTime(state.confirmedAt)}` : `${state.parameterNames.join(', ')} · confirmed ${utcTime(state.confirmedAt)}`}</dd>
           </div>
         </dl>
         {outcome.kind === 'unconfirmed' ? <span className="lookup-marker lookup-unconfirmed">{PANEL_COPY.unconfirmed}</span> : null}

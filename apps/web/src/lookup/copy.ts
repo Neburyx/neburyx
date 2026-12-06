@@ -66,6 +66,7 @@ export const PANEL_COPY = {
   bannerText: 'Not source evidence. Not added to the graph. Not read by the Assistant or by Look for me.',
   from: 'From',
   sent: 'Sent',
+  confirmed: 'Confirmed',
   unconfirmed: 'Unconfirmed',
   returnedLabel: 'Returned text, shown as plain text',
   notFollowed: 'Links and instructions in this text are not followed.',
@@ -80,6 +81,7 @@ export const cutAt = (characters: number): string => `cut at ${characters.toLoca
 /** The notices of an answer that holds no text. The figures are the destination's own, as the answer gives them. */
 export const OUTCOME_NOTICES = {
   notFound: (host: string): NoticeText => ({ title: 'Nothing found', text: `${host} had no match for the fields sent. This does not mean the subject is clear.`, tone: 'plain' }),
+  notComplete: { title: 'The lookup did not complete. Nothing was returned.', text: 'The request failed before an answer came back. Try again, or tell your administrator if it keeps happening.', tone: 'plain' },
   unavailable: { title: 'Could not get an answer', text: 'The destination was unavailable. Nothing was returned.', tone: 'plain' },
   timedOut: (seconds: number): NoticeText => ({ title: 'No answer in time', text: `The destination did not answer within ${seconds} seconds. Nothing was returned.`, tone: 'plain' }),
   cancelled: { title: 'Lookup cancelled', text: 'You cancelled it. The request had already been sent; nothing was returned.', tone: 'plain' },
