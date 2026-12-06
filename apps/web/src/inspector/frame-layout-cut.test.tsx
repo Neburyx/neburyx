@@ -11,11 +11,12 @@ describe('the order of a cut property and the copy line in the Properties tab', 
     select(rig.state, 'n1');
     fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
     const tab = document.querySelector('.inspector-properties');
-    const children = [...(tab?.children ?? [])].map((child) => child.className);
-    const rows = children.indexOf('inspector-rows');
+    const children = [...(tab?.children ?? [])];
+    const at = (name: string): number => children.findIndex((child) => child.classList.contains(name));
+    const rows = at('inspector-rows');
     expect(rows).toBeGreaterThanOrEqual(0);
-    expect(children.indexOf('inspector-copy-all')).toBeGreaterThan(rows);
-    expect(children.indexOf('cut-line')).toBeGreaterThan(children.indexOf('inspector-copy-all'));
+    expect(at('inspector-copy-all')).toBeGreaterThan(rows);
+    expect(at('cut-line')).toBeGreaterThan(at('inspector-copy-all'));
     const plain = [...document.querySelectorAll('.inspector-row')].find((row) => row.querySelector('dt')?.textContent === 'holder');
     const marked = [...document.querySelectorAll('.inspector-row')].find((row) => row.querySelector('dt')?.textContent === 'note');
     expect(plain?.classList.contains('inspector-row-cut')).toBe(false);

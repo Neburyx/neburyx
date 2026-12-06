@@ -2725,6 +2725,11 @@ button.primary.status-banner-danger:not(:disabled) {
   align-items: flex-start;
 }
 
+.inspector-row-cut .cut-value-text,
+.inspector-row-cut .cut-value-left-out {
+  align-self: stretch;
+}
+
 .cut-chip-no-reference {
   background: var(--color-danger-surface);
   color: var(--color-danger);
