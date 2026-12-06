@@ -1,7 +1,7 @@
 import { FLOW_SUMMARY_COVERAGE_KEY } from '@neburyx-kit/agent-kit';
 import { flowSummaryBehaviourFailures, flowSummaryContractCases, sharedIdentifiersContractCases, toolContractFailures } from '@neburyx-kit/agent-kit/testing';
 import type { Projection } from '@neburyx-kit/contracts';
-import { parseAuditDetail, type GraphEdge, type GraphNode } from '@neburyx/contracts';
+import { entityViewKey, parseAuditDetail, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { ANALYSIS_LIMIT_DEFAULTS, starterAnalysisTools } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it } from 'vitest';
 import { SHAPES, analysisRig, link, node, prop, rolesOf, runnerFor, type Shape } from '../testing/analysis-rig.js';
@@ -88,6 +88,23 @@ describe.each(SHAPES)('flow_summary, $name', (s) => {
     expect(text).toContain('masked, unavailable or unreadable: 1 (exact)');
     expect(text).toContain('Unavailable values in the input: 1 (exact)');
     expect(parseAuditDetail(rig.events[0]?.detail).step?.parameters).toEqual(expect.arrayContaining([{ name: 'omittedAmounts', count: 1, quality: 'exact' }, { name: 'unavailableValues', count: 1, quality: 'exact' }]));
+  });
+
+  it('names in the run record the elements its input reads returned in this step, and not an earlier reference the gate withholds on the re-read', async () => {
+    const returned: { nodes: GraphNode[]; edges: GraphEdge[] } = { nodes: [], edges: [] };
+    const rig = make(flows, {
+      reader: (refs) => {
+        const held = (ref: GraphNode['ref']) => ref.stableId !== z.ref.stableId && refs.entities.some((asked) => asked.stableId === ref.stableId);
+        returned.nodes = nodes.filter((entity) => held(entity.ref));
+        returned.edges = flows.filter((edge) => 'stableId' in edge.ref && edge.ref.from !== z.ref.stableId && edge.ref.to !== z.ref.stableId && refs.edges.some((asked) => asked.stableId === ('stableId' in edge.ref ? edge.ref.stableId : '')));
+        return { nodes: returned.nodes, edges: returned.edges, unresolved: 0, omitted: true, notRetrieved: { quality: 'exact', value: 0, scope: 'page' }, uncounted: 0 };
+      },
+    });
+    const ran = await rig.dispatch.run({ callId: 'c-1', name: 'flow_summary', args: WINDOW }, { stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
+    expect(returned.nodes.length).toBeGreaterThan(0);
+    expect(ran.entry.references).toEqual(expect.arrayContaining(returned.nodes.map((entity) => entityViewKey(entity.ref))));
+    expect(ran.entry.references).toHaveLength(returned.nodes.length + returned.edges.length);
+    expect(ran.entry.references).not.toContain(entityViewKey(z.ref));
   });
 
   it('writes the declared thresholds as counts in the step event and hashes the window', async () => {

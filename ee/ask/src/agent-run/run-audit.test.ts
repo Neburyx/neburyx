@@ -293,7 +293,11 @@ describe('no value of the source, the question or the plan reaches any record or
     expect(rank?.parameters?.find((parameter) => parameter.name === 'figure')).toEqual({ name: 'figure', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const refusal = answers.at(-1);
     expect(refusal).toMatchObject({ ok: true, outcome: 'invalid-arguments' });
-    const serial = JSON.stringify([stepEvents(w), w.lifecycle, w.queued, rowOf(w, id), statusOf(rowOf(w, id), 0, true), refusal, logged]);
+    // the record names the elements the gate returned by reference, as the run record's keys, and holds nothing else of them
+    const row = rowOf(w, id);
+    expect([...new Set(row.entries.flatMap((entry) => entry.references))]).toEqual([JSON.stringify(['node', 'src-1', 'Item', SECRET_ENTITY])]);
+    const unreferenced = { ...row, entries: row.entries.map((entry) => ({ ...entry, references: [] })) };
+    const serial = JSON.stringify([stepEvents(w), w.lifecycle, w.queued, unreferenced, statusOf(row, 0, true), refusal, logged]);
     for (const secret of [String(SECRET_NUMBER), SECRET_ENTITY, SECRET_VALUE, SECRET_TITLE, QUESTION_TEXT, PLAN_TEXT]) expect(serial).not.toContain(secret);
   });
 });

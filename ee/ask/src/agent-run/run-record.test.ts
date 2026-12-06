@@ -21,7 +21,7 @@ interface Rig {
   readonly durable: AuditEvent[];
   readonly scope: { current: ScopeResolution };
   readonly contexts: RunDispatchContext[];
-  readonly output: { outcome: string; refs: (step: number) => string[]; cost: { reads: number; pages: number; rows: number; timeMs: number } };
+  readonly output: { outcome: string; refs: (step: number) => string[]; cost: { reads: number; pages: number; rows: number; timeMs: number }; limit?: string };
 }
 
 const OK_SCOPE: ScopeResolution = { status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } };
@@ -46,7 +46,7 @@ function rig(limits: RunLimits = DEFAULT_RUN_LIMITS): Rig {
         run: async () => {
           steps += 1;
           const refused = output.outcome === 'over-ceiling';
-          return { text: VALUE, stepId: `step-${steps}`, outcome: output.outcome as 'ok', entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: refused ? { reads: 0, pages: 0, rows: 0, timeMs: 0 } : output.cost, references: refused ? [] : output.refs(steps) } };
+          return { text: VALUE, stepId: `step-${steps}`, outcome: output.outcome as 'ok', entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: refused ? { reads: 0, pages: 0, rows: 0, timeMs: 0 } : output.cost, references: refused ? [] : output.refs(steps), ...(output.limit === undefined ? {} : { limit: output.limit }) } };
         },
         counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
       };
@@ -133,6 +133,40 @@ describe('the bound of the record', () => {
     expect(row).toMatchObject({ state: 'limit-reached', cause: 'record-size', recordCleared: false });
     expect(row.entries).toHaveLength(1);
     expect(reached).toBe('ended');
+  });
+
+  it('ends limit-reached with record-size, never dispatch-error, when one step produces more references than an entry holds, and stores none of that step', async () => {
+    const r = rig({ ...DEFAULT_RUN_LIMITS, references: 10_000 });
+    r.output.refs = (step) => (step === 1 ? ['ref-1a'] : Array.from({ length: 2_001 }, (_, at) => `ref-${step}-${at}`));
+    const id = await finished(r, async (run) => {
+      await run.step('look', call);
+      await run.step('rank', call);
+      return 'finished';
+    });
+    expect(rowOf(r, id)).toMatchObject({ state: 'limit-reached', cause: 'record-size' });
+    expect(rowOf(r, id).entries.map((entry) => entry.references)).toEqual([['ref-1a']]);
+  });
+
+  it('keeps the precedence of an ending limit the step already reached over the record\'s size', async () => {
+    const r = rig({ ...DEFAULT_RUN_LIMITS, references: 10_000 });
+    r.output.refs = () => Array.from({ length: 2_001 }, (_, at) => `ref-${at}`);
+    r.output.limit = 'run-reads';
+    const id = await finished(r, async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    });
+    expect(rowOf(r, id)).toMatchObject({ state: 'limit-reached', cause: 'reads' });
+    expect(rowOf(r, id).entries).toEqual([]);
+  });
+
+  it('still ends failed with dispatch-error on an entry that is malformed for another reason', async () => {
+    const r = rig();
+    r.output.refs = () => ['x'.repeat(600)];
+    const id = await finished(r, async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    });
+    expect(rowOf(r, id)).toMatchObject({ state: 'failed', cause: 'dispatch-error' });
   });
 
   it('ends limit-reached with record-size when the entries would pass the steps limit, and writes the closing event once', async () => {

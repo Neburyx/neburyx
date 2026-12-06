@@ -3,11 +3,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createReadDispatch, createToolSet, createTurnBudget, READS, type AgentControl, type Budget, type ReadToolSpec, type StarterOptions, type ToolImplementation, type ToolOffer, type ToolRefusal, type ToolRequest } from '@neburyx-kit/agent-kit';
 import { parseToolResult, type Reader, type ToolResult } from '@neburyx-kit/contracts';
-import { ASSISTANT_STEP_CODES, ExtensionRefusal, assistantStepAuditDetailSchema, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { ASSISTANT_STEP_CODES, ExtensionRefusal, assistantStepAuditDetailSchema, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ElementRefs, type ExtensionRequest } from '@neburyx/contracts';
 import { createGateReader, gateClientOf, type GateOperation } from '@neburyx/ee-ai-runtime';
 import { checkCeilings, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
 import { resolveReferences, type ResolvedReference } from './host-references.js';
-import { refsOfCitations, type ReadRecord } from './read-record.js';
+import { refsOfCitations, refsOfRead, viewKeysOf, type ReadRecord } from './read-record.js';
 
 const PAGES = 'pages';
 const CONCURRENT_READS = 'concurrent-reads';
@@ -158,6 +158,8 @@ interface Step {
   /** Set while the host itself resumes a wait: the library's continuation is the host's, never a model's. */
   resume?: boolean;
   references?: StepReferences;
+  /** The view keys of the elements the gate returned to this step (each page of its reads, each reference it resolved, each input read of an analysis): what its entry may name. */
+  authorized?: Set<string>;
   /** Counts a tool adds to the step's event by name, and the qualities they carry; never shown to the model. */
   counts?: Readonly<Record<string, number>>;
   qualities?: readonly CountQuality[];
@@ -195,6 +197,14 @@ interface HeldWait {
 
 export type WaitDecision = 'confirm' | 'skip' | 'cancel';
 export type WaitResolution = { readonly status: 'resumed' | 'refused'; readonly outcome: AssistantStepOutcome; readonly text: string; readonly stepId: string } | { readonly status: 'skipped' | 'cancelled' | 'unknown-wait' };
+
+/** Notes the elements the gate returned to the step that is running, so its entry may name them; outside a step it does nothing. */
+export function authorizeStepElements(refs: ElementRefs): void {
+  const step = stepStore.getStore();
+  if (step === undefined) return;
+  step.authorized ??= new Set<string>();
+  for (const key of viewKeysOf(refs)) step.authorized.add(key);
+}
 
 /** The references of the step that is running, as the host resolved them; undefined outside a step and for a tool that names none. */
 export const stepReferences = (): StepReferences | undefined => stepStore.getStore()?.references;
@@ -506,13 +516,20 @@ export function createHostDispatch(options: HostDispatchOptions) {
   /** Admits one gate read an analysis step makes to read its input again: it counts against the turn's and the run's read ceilings, and is not a read of the step's own, whose event stays at zero reads. */
   const admitRead = (): boolean => chargeReads(1, false, false).ok;
   const spending: Budget = { spend: (dimension, amount) => (dimension === READS ? chargeReads(amount ?? 1, true) : budget.spend(dimension, amount)) };
-  const reader = options.reader ?? createGateReader({ gate: gateClientOf(request), binding: scope, operations: options.operations ?? [], spendReads: (units) => {
+  const gateReader = options.reader ?? createGateReader({ gate: gateClientOf(request), binding: scope, operations: options.operations ?? [], spendReads: (units) => {
       const spent = chargeReads(units, false);
       // the page the dispatch admitted ran no page when the rest of its charge is refused
       const step = stepStore.getStore();
       if (!spent.ok) releasePages(step);
       return spent.ok;
     }, continuation: { verify: verifyContinuation } });
+  const reader: Reader = {
+    read: async (readRequest, readSignal) => {
+      const read = await gateReader.read(readRequest, readSignal);
+      authorizeStepElements(refsOfRead(read));
+      return read;
+    },
+  };
   const readDispatch = createReadDispatch({
     operations: (options.operations ?? []).map((operation) => operation.descriptor),
     reader,
@@ -548,6 +565,12 @@ export function createHostDispatch(options: HostDispatchOptions) {
   const refusedDetail = (stepId: string, name: string, tool: HostTool | undefined, dispatchId: string, outcome: AssistantStepOutcome, extra: { readonly fields?: string[]; readonly ceiling?: string; readonly codes?: string[] } = {}): AssistantStepAuditDetail =>
     ledger.refusedDetail(stepId, name, tool?.kind, dispatchId, outcome, extra);
 
+  /** The references an entry names: the inputs the gate resolved for the step, then, for a read, the elements it cites that the gate returned to it, and, for any other kind, every element the gate returned to it; each once. */
+  const referencesOf = (tool: HostTool, step: Step, result: ToolResult | undefined): readonly string[] => {
+    const authorized = step.authorized ?? new Set<string>();
+    const produced = tool.kind === 'read' ? (result === undefined ? [] : viewKeysOf(refsOfCitations(result)).filter((key) => authorized.has(key))) : [...authorized];
+    return [...new Set([...(step.references?.resolved.map((reference) => reference.key) ?? []), ...produced])];
+  };
   const readsGate = (tool: HostTool): boolean => tool.kind === 'read' || tool.references !== undefined;
   const ceilingFor = (tool: HostTool, args: Readonly<Record<string, unknown>>): string | undefined => {
     const usage = options.usage?.() ?? { steps: 0, reads: 0, rows: 0 };
@@ -684,6 +707,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
           if (resolution.resolved.length === 0) return REFERENCES_NOT_RESOLVED_TEXT;
           args[references.argument] = resolution.resolved.map((entry) => entry.key);
           step.references = { requested: [...new Set(keys.filter((key): key is string => typeof key === 'string'))], resolved: resolution.resolved };
+          step.authorized ??= new Set<string>();
+          for (const entry of resolution.resolved) step.authorized.add(entry.key);
           if (resolution.notResolved > 0 && references.silent !== true) unresolved.push(`Not resolved: ${resolution.notResolved} of the references named no element you can read here.`);
           if (references.silent !== true) for (const note of resolution.notes) if (note.code === 'gate') unresolved.push(`The reference reads ended early: ${note.gate}.`);
           if (references.silent !== true && resolution.status === 'partial' && resolution.notRetrieved !== undefined) {
@@ -777,7 +802,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       kind: tool.kind,
       coverage: [...new Set(allQualities)],
       cost: denied ? { ...NO_COST, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.pages, rows: returned, timeMs: Math.max(0, now() - started) },
-      references: step.references === undefined ? [] : step.references.resolved.map((reference) => reference.key),
+      references: referencesOf(tool, step, waitDetail === undefined ? result : undefined),
       ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }),
     };
     const keptFor = stepsReached ? 'steps' : rowsReached ? 'rows' : undefined;

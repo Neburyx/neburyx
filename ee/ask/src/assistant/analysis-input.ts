@@ -1,6 +1,6 @@
 import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, combineCoverage, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import type { CountLabel } from '@neburyx-kit/contracts';
-import { gateCodeOf, type AnalysisRetrieval } from '@neburyx/ee-assistant-agent';
+import { authorizeStepElements, gateCodeOf, type AnalysisRetrieval } from '@neburyx/ee-assistant-agent';
 import { buildProjection, type ProjectionInput, type ProjectionOutcome } from './projection/build.js';
 import type { ProjectionRoles } from './projection/roles.js';
 
@@ -90,6 +90,14 @@ function chunksOf(refs: ElementRefs): ElementRefs[] {
 
 const keyOfNode = (node: GraphNode): string => canonical(node.ref);
 
+/** The gate references of what one input read returned, for the step's record. */
+const refsOfReading = (reading: SummaryReading): ElementRefs => ({
+  entities: reading.nodes.map((node) => node.ref),
+  edges: reading.edges.flatMap((edge) => ('stableId' in edge.ref ? [edge.ref] : [])),
+  aggregates: reading.edges.flatMap((edge) => ('aggregate' in edge.ref ? [edge.ref] : [])),
+  derived: reading.edges.flatMap((edge) => ('derived' in edge.ref ? [edge.ref] : [])),
+});
+
 /** Whether a link came back in a call other than one in which an end of it did: the count of what was not retrieved is made for each call alone, so such a link is missing there, and the joined count cannot be trusted. */
 function splitAcrossCalls(nodeCalls: ReadonlyMap<string, ReadonlySet<number>>, edgeCalls: ReadonlyMap<string, { readonly edge: GraphEdge; readonly calls: ReadonlySet<number> }>): boolean {
   for (const { edge, calls } of edgeCalls.values()) {
@@ -165,6 +173,7 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
       held.calls.add(call);
       edgeCalls.set(key, held);
     }
+    authorizeStepElements(refsOfReading(reading));
     notRetrieved.push(reading.notRetrieved);
     uncounted += reading.uncounted;
     unresolved += reading.unresolved;

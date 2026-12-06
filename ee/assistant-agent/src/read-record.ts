@@ -1,5 +1,5 @@
-import type { ElementRefs } from '@neburyx/contracts';
-import type { ToolResult } from '@neburyx-kit/contracts';
+import { entityViewKey, type ElementRefs } from '@neburyx/contracts';
+import type { ReadResult, ToolResult } from '@neburyx-kit/contracts';
 
 /** The references of the elements the registered reads of one turn returned, kept in memory for the unit the caller supplies (the turn today) so that an analysis may read them again through the gate. References only: never a value, never stored, never logged. */
 export interface ReadRecord {
@@ -36,17 +36,39 @@ function refsOf<T>(held: ReadonlyMap<string, { readonly kind: string; readonly r
   return [...held.values()].filter((entry) => entry.kind === kind).map((entry) => entry.ref).filter(guard);
 }
 
-/** The gate references the element citations of a tool result name: an entity, a stored relationship, an aggregate or a derived one. A link through an intermediary names no gate reference of its own and is left out. */
-export function refsOfCitations(result: ToolResult): ElementRefs {
+type CitedRef = Extract<Extract<ToolResult, { status: 'ok' }>['citations'][number], { kind: 'element' }>['ref'];
+
+/** The gate references of element references as the library names them: an entity, a stored relationship, an aggregate or a derived one. A link through an intermediary names no gate reference of its own and is left out. */
+function gateRefsOf(named: readonly CitedRef[]): ElementRefs {
   const refs: { entities: ElementRefs['entities'][number][]; edges: ElementRefs['edges'][number][]; aggregates: ElementRefs['aggregates'][number][]; derived: ElementRefs['derived'][number][] } = { entities: [], edges: [], aggregates: [], derived: [] };
-  if (result.status !== 'ok' && result.status !== 'partial') return refs;
-  for (const citation of result.citations) {
-    if (citation.kind !== 'element') continue;
-    const { ref } = citation;
+  for (const ref of named) {
     if (!('form' in ref)) refs.entities.push({ sourceId: ref.sourceId, entityType: ref.entityType, stableId: ref.stableId });
     else if (ref.form === 'stored') refs.edges.push({ sourceId: ref.sourceId, type: ref.type, from: ref.from, to: ref.to, stableId: ref.stableId });
     else if (ref.form === 'aggregate') refs.aggregates.push({ sourceId: ref.sourceId, aggregate: { type: ref.type, from: ref.from, to: ref.to } });
     else if (ref.form === 'derived') refs.derived.push({ sourceId: ref.sourceId, derived: { ruleId: ref.ruleId, from: ref.from, to: ref.to } });
   }
   return refs;
+}
+
+/** The gate references the element citations of a tool result name; a link through an intermediary names none. */
+export function refsOfCitations(result: ToolResult): ElementRefs {
+  if (result.status !== 'ok' && result.status !== 'partial') return { entities: [], edges: [], aggregates: [], derived: [] };
+  return gateRefsOf(result.citations.flatMap((citation) => (citation.kind === 'element' ? [citation.ref] : [])));
+}
+
+/** The gate references of the elements a read through the gate returned. */
+export function refsOfRead(result: ReadResult): ElementRefs {
+  return result.status === 'ok' || result.status === 'partial' ? gateRefsOf(result.elements.map((element) => element.ref)) : { entities: [], edges: [], aggregates: [], derived: [] };
+}
+
+/** The keys of gate references in the view-key format of the run record (`packages/contracts/src/view-keys.ts`), each once. */
+export function viewKeysOf(refs: ElementRefs): string[] {
+  return [
+    ...new Set([
+      ...refs.entities.map((ref) => entityViewKey(ref)),
+      ...refs.edges.map((ref) => JSON.stringify(['edge', ref.sourceId, 'stored', ref.type, ref.from, ref.to, ref.stableId])),
+      ...refs.aggregates.map((ref) => JSON.stringify(['edge', ref.sourceId, 'aggregate', ref.aggregate.type, entityViewKey(ref.aggregate.from), entityViewKey(ref.aggregate.to)])),
+      ...refs.derived.map((ref) => JSON.stringify(['edge', ref.sourceId, 'derived', ref.derived.ruleId, entityViewKey(ref.derived.from), entityViewKey(ref.derived.to)])),
+    ]),
+  ];
 }

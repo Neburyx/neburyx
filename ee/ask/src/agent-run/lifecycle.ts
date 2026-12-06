@@ -708,15 +708,17 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const after = dispatch.counts();
       const refused = REFUSED_OUTCOMES.has(answer.outcome);
       const parsedEntry = agentRunEntrySchema.safeParse({ stepId: answer.stepId, tool: answer.entry.tool, ...(answer.entry.kind === undefined ? {} : { kind: answer.entry.kind }), outcome: answer.outcome, coverage: answer.entry.coverage, cost: answer.entry.cost, references: answer.entry.references });
-      if (!parsedEntry.success) {
+      // more references than an entry holds is the record's size, as the run's allowance is; any other malformed entry is the dispatch's error
+      const overEntryMaximum = !parsedEntry.success && parsedEntry.error.issues.every((issue) => issue.code === 'too_big' && issue.path.length === 1 && issue.path[0] === 'references');
+      if (!parsedEntry.success && !overEntryMaximum) {
         await endRun('failed', 'dispatch-error');
         throw new RunEnded();
       }
-      const entry: AgentRunEntry = parsedEntry.data;
+      const entry: AgentRunEntry | undefined = parsedEntry.success ? parsedEntry.data : undefined;
       usage = { ...usage, steps: usage.steps + Math.max(0, after.steps - before.steps - (refused ? 1 : 0)), reads: usage.reads + (after.reads - before.reads), rows: usage.rows + (after.rows - before.rows), refusedSteps: usage.refusedSteps + (refused ? 1 : 0) };
       const settled = calls.get(key) ?? [];
       const endCause: RunCause | undefined = limitHit ?? LIMIT_CAUSE[answer.entry.limit ?? ''];
-      if (entries.length >= deps.limits.steps || referenceCount + entry.references.length > deps.limits.references) {
+      if (entry === undefined || entries.length >= deps.limits.steps || referenceCount + entry.references.length > deps.limits.references) {
         calls.set(key, settled.map((call, at) => (at === index ? { state: 'stopped' as const } : call)));
         await endRun('limit-reached', endCause ?? 'record-size');
         throw new RunEnded();

@@ -1,7 +1,9 @@
+import { readViewKeys } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { stepReferences, type HostTool, type StepReferences } from './host-dispatch.js';
-import { SOURCE, hostRig, node, reading } from './testing/host-rig.js';
+import { authorizeStepElements, stepReferences, type HostTool, type StepReferences } from './host-dispatch.js';
+import { viewKeysOf } from './read-record.js';
+import { SOURCE, hostRig, itemsSpec, node, reading } from './testing/host-rig.js';
 
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
 const key = (id: string): string => JSON.stringify(['node', SOURCE, 'Item', id]);
@@ -64,5 +66,73 @@ describe('the references a step resolved, for the tool of that step', () => {
     expect(mixed.seen[0]?.requested).toEqual([key('a-1'), JSON.stringify(['unresolved', 1]), JSON.stringify(['unresolved', 2])]);
     // with a translation, the raw view key is no name the model was given, so it is refused as well
     expect((await run([key('a-1')])).text).toContain('references-not-resolved');
+  });
+});
+
+describe('the references a step entry names', () => {
+  const ids = (...names: string[]) => names.map((id) => ({ sourceId: SOURCE, entityType: 'Item', stableId: id }));
+  /** The rig's read, whose result also cites the elements the wrapper adds and, when asked, is partial. */
+  const citing = (extra: readonly string[], partial = false) => hostRig({}, {}, 'ok', {
+    spec: itemsSpec,
+    wrap: (inner) => ({
+      ...inner,
+      run: async (args, ...rest) => {
+        const result = await inner.run(args, ...rest);
+        if (result.status !== 'ok' && result.status !== 'partial') return result;
+        const citations = [...result.citations, ...ids(...extra).map((ref) => ({ kind: 'element' as const, ref }))];
+        return partial ? { ...result, status: 'partial', citations, omitted: [{ code: 'more-available' }] } : { ...result, citations };
+      },
+    }),
+  });
+
+  it('names the elements a read cites that the gate returned to it, each once, for an ok and a partial result', async () => {
+    for (const partial of [false, true]) {
+      const { dispatch } = citing(['a-1'], partial);
+      const ran = await dispatch.run({ callId: 'c-1', name: 'get_elements', args: { entities: ids('a-1', 'a-2') } }, control());
+      expect(ran.outcome).toBe(partial ? 'partial' : 'ok');
+      expect(ran.entry.references).toEqual([key('a-1'), key('a-2')]);
+    }
+  });
+
+  it('leaves out a well-formed citation of an element the gate did not return in this step', async () => {
+    const { dispatch } = citing(['x-9']);
+    const ran = await dispatch.run({ callId: 'c-1', name: 'get_elements', args: { entities: ids('a-1') } }, control());
+    expect(ran.entry.references).toEqual([key('a-1')]);
+  });
+
+  it('names a supplied input the gate resolved once, even when the step also cites it, and leaves out a supplied key the gate did not resolve', async () => {
+    const { dispatch } = hostRig({ reading: () => reading([node('a-1')]) });
+    dispatch.addTool({ ...referringTool([], true), kind: 'read' });
+    const ran = await dispatch.run({ callId: 'c-1', name: 'refer', args: { keys: [key('a-1'), key('gone')] } }, control());
+    expect(ran.entry.references).toEqual([key('a-1')]);
+  });
+
+  it('names for an analysis every element its input reads returned in this step, and nothing it only cites', async () => {
+    const { dispatch } = hostRig();
+    dispatch.addTool({
+      kind: 'analysis',
+      implementation: {
+        descriptor: { name: 'scan', version: '1.0.0', kind: 'analysis', costClass: 'low', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, outputSchema: { type: 'object', properties: { count: { type: 'integer' } }, required: ['count'], additionalProperties: false } },
+        description: 'Scans its input.',
+        schema: z.strictObject({}),
+        run: async () => {
+          authorizeStepElements({ entities: ids('b-1', 'b-2'), edges: [], aggregates: [], derived: [] });
+          return { status: 'ok', output: { count: 2 }, citations: [{ kind: 'element', ref: ids('x-9')[0] ?? { sourceId: SOURCE, entityType: 'Item', stableId: 'x-9' } }] };
+        },
+      },
+    });
+    const ran = await dispatch.run({ callId: 'c-1', name: 'scan', args: {} }, control());
+    expect(ran.entry.references).toEqual([key('b-1'), key('b-2')]);
+    authorizeStepElements({ entities: ids('c-1'), edges: [], aggregates: [], derived: [] });
+    const again = await dispatch.run({ callId: 'c-2', name: 'scan', args: {} }, control());
+    expect(again.entry.references).toEqual([key('b-1'), key('b-2')]);
+  });
+
+  it('writes a relationship in the record\'s key format', () => {
+    const edge = { sourceId: SOURCE, type: 'LINK', from: 'a-1', to: 'a-2', stableId: 'e-1' };
+    const end = (id: string) => ({ sourceId: SOURCE, entityType: 'Item', stableId: id });
+    const keys = viewKeysOf({ entities: [], edges: [edge], aggregates: [{ sourceId: SOURCE, aggregate: { type: 'LINK', from: end('a-1'), to: end('a-2') } }], derived: [{ sourceId: SOURCE, derived: { ruleId: 'r-1', from: end('a-1'), to: end('a-2') } }] });
+    expect(readViewKeys(keys, SOURCE)).toMatchObject({ ok: true, refs: { edges: [edge] } });
+    expect(keys).toHaveLength(3);
   });
 });
