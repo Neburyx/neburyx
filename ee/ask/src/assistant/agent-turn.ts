@@ -367,7 +367,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, steps, rows, limited });
           const before = starterSpent();
           // the model names elements by the keys of the latest lines; the references the keys stand for are the turn's, never the model's
-          const named = byKeys ? { ...toolRequest, args: elementsOfKeys(args.keys, assembleResults(reads, view?.assembled).assembled.keys) } : toolRequest;
+          const named = byKeys ? { ...toolRequest, args: elementsOfKeys(args.keys, shownTokens) } : toolRequest;
           const ran = await starter?.dispatch.run(named, control);
           if (ran === undefined) return LIMIT_TEXT;
           const after = starterSpent();

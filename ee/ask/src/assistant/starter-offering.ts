@@ -5,8 +5,8 @@ export type StarterRead = { readonly kind: 'elements' } | { readonly kind: 'temp
 
 /**
  * The starter read tools of agent mode, each with the gate read it makes. Two tools are twins when they run the same gate service with the same meaning of parameters: a starter tool that runs a catalog template has the
- * template tool of that template as its twin. The Assistant keeps its product tools and is offered no starter tool, so a twin pair is never offered twice; `find_paths` runs the template of the product tool `shortest-paths`, so the Assistant is offered `shortest-paths` and agent mode `find_paths`; `get_elements` runs an element read that no product tool runs
- * (`entity` runs another template, `view` reads the current view), so it has no twin and is agent mode's only.
+ * template tool of that template as its twin. The Assistant keeps its product tools and is offered no starter tool that has a twin, so a twin pair is never offered twice; `find_paths` runs the template of the product tool `shortest-paths`, so the Assistant is offered `shortest-paths` and agent mode `find_paths`; `get_elements` runs an element read that no product tool runs
+ * (`entity` runs another template, `view` reads the current view), so it has no twin; the Assistant is offered it too (`ASSISTANT_STARTER_TOOLS`), by keys.
  */
 export const STARTER_READS: readonly { readonly name: string; readonly read: StarterRead }[] = [
   { name: 'get_elements', read: { kind: 'elements' } },
@@ -14,6 +14,9 @@ export const STARTER_READS: readonly { readonly name: string; readonly read: Sta
   { name: 'expand', read: { kind: 'template', template: 'expand' } },
   { name: 'find_paths', read: { kind: 'template', template: 'shortest-paths' } },
 ];
+
+/** The starter tools the Assistant is offered beside its product tools: a read with no twin, by the keys of its latest lines. Every other starter tool stays agent mode's. */
+const ASSISTANT_STARTER_TOOLS: readonly string[] = ['get_elements'];
 
 /** The product (template) tools that run the same gate read as a starter tool. */
 export function twinsOf(starter: { readonly read: StarterRead }): readonly string[] {
@@ -32,7 +35,7 @@ export function offeredTwiceFailures(names: readonly string[]): string[] {
   const failures: string[] = [];
   const offered = new Set(names);
   for (const { starter, twins } of STARTER_TWINS) {
-    if (offered.has(starter) && !twins.includes(starter)) failures.push(`the starter tool "${starter}" is offered to the Assistant`);
+    if (offered.has(starter) && !twins.includes(starter) && !ASSISTANT_STARTER_TOOLS.includes(starter)) failures.push(`the starter tool "${starter}" is offered to the Assistant`);
     for (const twin of twins) if (twin !== starter && offered.has(starter) && offered.has(twin)) failures.push(`"${starter}" and its twin "${twin}" are both offered`);
   }
   return failures;

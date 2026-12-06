@@ -78,6 +78,12 @@ describe('get_elements in the live turn', () => {
     expect(r.elementReads).toHaveLength(1);
   });
 
+  it('takes the keys of the lines the model was shown: a key of a read made in the same reply is not one yet, and the call is refused with one event', async () => {
+    const { r } = await turnOf({ calls: [[view, elements(['n1'])]] });
+    expect(stepsOf(r.events).map((step) => [step?.tool, step?.outcome])).toEqual([['view', 'ok'], ['get_elements', 'invalid-arguments']]);
+    expect(r.elementReads).toHaveLength(1);
+  });
+
   it('refuses a read before any line holds a key, and the answer that follows is judged as it is today', async () => {
     const { r, outcome } = await turnOf({ calls: [[elements(['n1'])]] });
     expect(stepsOf(r.events).map((step) => step?.outcome)).toEqual(['invalid-arguments']);

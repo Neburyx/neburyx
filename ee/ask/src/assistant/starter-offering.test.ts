@@ -62,7 +62,7 @@ describe('the starter read tools and the tools the Assistant is offered', () => 
   });
 
   it('fail a list that offers a starter tool to the Assistant, or a pair under two names', () => {
-    expect(offeredTwiceFailures([...ALLOWED_TOOL_NAMES, 'get_elements'])).toEqual(['the starter tool "get_elements" is offered to the Assistant']);
+    expect(offeredTwiceFailures([...ALLOWED_TOOL_NAMES, 'get_elements'])).toEqual([]);
     expect(offeredTwiceFailures([...ALLOWED_TOOL_NAMES, 'search_entities'])).toEqual(['the starter tool "search_entities" is offered to the Assistant', '"search_entities" and its twin "search" are both offered']);
     expect(offeredTwiceFailures(['search', 'expand', 'shortest-paths'])).toEqual([]);
     expect(offeredTwiceFailures([...ALLOWED_TOOL_NAMES, 'find_paths'])).toEqual(['the starter tool "find_paths" is offered to the Assistant', '"find_paths" and its twin "shortest-paths" are both offered']);

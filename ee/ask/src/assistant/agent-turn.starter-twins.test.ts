@@ -5,6 +5,7 @@ import { parseAuditDetail } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { BODY, VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, rig } from '../testing/assistant-rig.js';
+import { offeredTwiceFailures } from './starter-offering.js';
 import { productStarterOffer } from './starter-production.js';
 import { readAssistantSettings } from './settings.js';
 
@@ -33,6 +34,7 @@ describe('a read that a starter tool could also make is made by the product tool
     for (const twin of ['search', 'expand', 'shortest-paths']) expect(names).toContain(twin);
     for (const twin of ['search_entities', 'find_paths', 'expand_starter', 'search_starter']) expect(names).not.toContain(twin);
     expect(names).toContain('get_elements');
+    expect(offeredTwiceFailures(names)).toEqual([]);
   });
 
   it('refuses a call to the name of a starter twin as not offered, with one event and nothing read', async () => {
