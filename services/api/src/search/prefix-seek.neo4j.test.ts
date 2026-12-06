@@ -1,5 +1,6 @@
 import neo4j from 'neo4j-driver';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { prefixUpperBoundOf, searchPrefixTemplate } from '../gate/templates/search-prefix.js';
 import { runAdmin, runAll, startNeo4j, NEO4J_SERIES, type RunningNeo4j } from '../testing/neo4j-server.js';
 
 let server: RunningNeo4j;
@@ -57,6 +58,30 @@ const names = (outcome: Profiled): string => outcome.operators.map((operator) =>
 const seeks = (outcome: Profiled): number => outcome.operators.filter((operator) => SEEKS.test(operator.name)).length;
 const scans = (outcome: Profiled): boolean => outcome.operators.some((operator) => SCANS.test(operator.name));
 const totalHits = (outcome: Profiled): number => outcome.operators.reduce((sum, operator) => sum + operator.dbHits, 0);
+
+const PAGED_CEILING = 1000;
+
+interface PageRead {
+  readonly profiled: Profiled;
+  readonly next: { readonly value: string; readonly after: string } | undefined;
+}
+
+/** One page of the paged prefix statement as the gate compiles it, for each property of the label as one target, read from the cursor given. */
+async function pagedPage(label: string, properties: readonly string[], text: string, cursor: { readonly value: string; readonly after: string } | null): Promise<PageRead> {
+  const branches = properties.map((property) => (searchPrefixTemplate.searchBranches?.value ?? '').replaceAll('@label', label).replaceAll('@property', property).replaceAll('@entityType', "'t'"));
+  const cypher = searchPrefixTemplate.cypher.replace('@searchBranches(targets)', branches.join(' UNION '));
+  const parameters = { text, limit: neo4j.int(LIMIT), cursor, upper: prefixUpperBoundOf(text) };
+  const session = server.admin.session({ database: server.database });
+  try {
+    const profiled = await session.run(`PROFILE ${cypher}`, parameters);
+    const rows = profiled.records;
+    const last = rows[LIMIT - 1];
+    const next = rows.length > LIMIT && last !== undefined ? { value: String(last.get('lowest')), after: String(last.get('n').elementId) } : undefined;
+    return { profiled: { operators: flatten(profiled.summary.profile), rows: rows.length }, next };
+  } finally {
+    await session.close();
+  }
+}
 
 const VALUES = ['AC-1', 'AC-1001', 'AC-10010', 'AC-1002', 'AC-2001', '123456', 'A%B', 'A_B', 'A\\B', "O'B", 'ac-1001'];
 
@@ -152,5 +177,19 @@ describe(`the prefix statement on ${NEO4J_SERIES}`, () => {
     const outcome = await profile(wrap(branch(`PfxM${size}`, 'a'), branch(`PfxM${size}`, 'b')), 'SAME-');
     expect(outcome.rows).toBe(rows);
     expect(seeks(outcome), names(outcome)).toBe(2);
+  });
+
+  it('reads a page of the paged statement for a prefix thousands of entities carry within a ceiling, on the first page and after a cursor, and sorts no more than the rows its parts cut', async () => {
+    const first = await pagedPage('PfxCommon', ['a', 'b'], 'common-', null);
+    expect(first.profiled.rows).toBe(LIMIT + 1);
+    expect(first.next).toBeDefined();
+    const second = await pagedPage('PfxCommon', ['a', 'b'], 'common-', first.next ?? null);
+    for (const [name, page] of [['first', first.profiled], ['second', second.profiled]] as const) {
+      expect(totalHits(page), `${name}: ${names(page)}`).toBeLessThan(PAGED_CEILING);
+      expect(seeks(page), `${name}: ${names(page)}`).toBeGreaterThanOrEqual(2);
+      expect(scans(page), `${name}: ${names(page)}`).toBe(false);
+      const widest = Math.max(...page.operators.map((operator) => operator.rows));
+      expect(widest, `${name}: ${names(page)}`).toBeLessThanOrEqual(4 * (LIMIT + 1));
+    }
   });
 });
