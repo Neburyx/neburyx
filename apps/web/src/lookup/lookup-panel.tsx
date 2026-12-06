@@ -22,6 +22,23 @@ function splitLine(text: string): { readonly label: string; readonly value: stri
   return text.endsWith(':') ? { label: text.slice(0, -1), value: '' } : { label: '', value: text };
 }
 
+interface Entry {
+  readonly label: string;
+  readonly value: string;
+  readonly nested: { readonly indent: number; readonly text: string }[];
+}
+
+/** The lines of an item as the frame draws them: a top-level key and its value in two columns, and what is nested under it as plain lines in the value column, a list entry without its number. */
+function entriesOf(lines: Item['lines']): Entry[] {
+  const entries: Entry[] = [];
+  for (const line of lines) {
+    const last = entries[entries.length - 1];
+    if (line.indent > 0 && last !== undefined) last.nested.push({ indent: line.indent - 1, text: line.text.replace(/^\d+: /, '') });
+    else entries.push({ ...splitLine(line.text), nested: [] });
+  }
+  return entries;
+}
+
 function ItemBlock({ item }: { readonly item: Item }) {
   return (
     <section className="lookup-item" aria-label={itemHeading(item.number, item.of)}>
@@ -30,15 +47,19 @@ function ItemBlock({ item }: { readonly item: Item }) {
         <span className="lookup-marker">{PANEL_COPY.outsideMaterial}</span>
       </header>
       <dl className="lookup-rows">
-        {item.lines.map((line, index) => {
-          const { label, value } = splitLine(line.text);
-          return (
-            <div key={index} className="lookup-row" style={{ '--lookup-indent': line.indent } as React.CSSProperties}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          );
-        })}
+        {entriesOf(item.lines).map((entry, index) => (
+          <div key={index} className="lookup-row">
+            <dt>{entry.label}</dt>
+            <dd>
+              {entry.value === '' ? null : <span className="lookup-line">{entry.value}</span>}
+              {entry.nested.map((line, at) => (
+                <span key={at} className="lookup-line" style={{ '--lookup-indent': line.indent } as React.CSSProperties}>
+                  {line.text}
+                </span>
+              ))}
+            </dd>
+          </div>
+        ))}
       </dl>
       {item.truncated.length === 0 ? null : (
         <p className="lookup-cut">

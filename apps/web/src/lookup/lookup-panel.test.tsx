@@ -56,7 +56,8 @@ describe('a found answer', () => {
     const second = screen.getByRole('region', { name: 'Item 2 of 3' });
     expect(within(second).getByText('Outside material')).toBeTruthy();
     expect(within(second).getByText('Officers')).toBeTruthy();
-    expect(within(second).getByText('Alex Example · director').closest('.lookup-row')?.getAttribute('style')).toContain('--lookup-indent: 1');
+    expect(within(second).getByText('Alex Example · director').getAttribute('style')).toContain('--lookup-indent: 0');
+    expect(within(second).queryByText('1')).toBeNull();
     expect(within(screen.getByRole('region', { name: 'Item 1 of 3' })).getByText('Lee Holdings Ltd')).toBeTruthy();
     const third = screen.getByRole('region', { name: 'Item 3 of 3' });
     expect(third.textContent).toContain('Truncated');
