@@ -33,6 +33,9 @@ export function MatchCard({ number, match, answer, mask, personal, keyProperties
   const { shown, more } = detailsOf(match, answer, mask, personal, keyProperties);
   const titles = new Map(answer.nodes.flatMap((node) => (node.display.title.trim() === '' ? [] : [[elementKey(node.ref), shownTitle(node.display)] as const])));
   const titleOf = (ref: PatternMatch['match']): string => titles.get(elementKey(ref)) ?? (mask || keyed(ref.entityType) ? RUN_COPY.hiddenEntity : ref.stableId);
+  const rows = [...shown, ...(all ? more : [])];
+  const whole = rows.filter((row) => row.cut === undefined);
+  const cutRows = rows.filter((row) => row.cut !== undefined);
   const withEvidence = edgesOfMatch(match, answer).filter((edge) => edge.evidenceRefs.length > 0);
   return (
     <li className="run-card run-match">
@@ -58,21 +61,34 @@ export function MatchCard({ number, match, answer, mask, personal, keyProperties
           </li>
         ))}
       </ol>
-      {shown.length === 0 && !(all && more.length > 0) ? null : (
-        <dl className="run-details" id={detailsId}>
-          {[...shown, ...(all ? more : [])].map((row, index) => (
-            <div key={`${row.label}-${index}`} className="run-detail">
-              <dt>{row.label}</dt>
-              <dd>
-                {row.leftOut === true ? null : row.value}
-                {row.cut === undefined ? null : <span className="badge cut-chip run-detail-cut">{row.leftOut === true ? leftOutLabel(row.cut) : cutLabel(row.cut)}</span>}
-              </dd>
-            </div>
-          ))}
-        </dl>
+      {rows.length === 0 ? null : (
+        <div>
+          {whole.length === 0 ? null : (
+            <dl className="run-details" id={detailsId}>
+              {whole.map((row, index) => (
+                <div key={`${row.label}-${index}`} className="run-detail">
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {cutRows.length === 0 ? null : (
+            // a value that was cut or left out is told as one line, with its label under it
+            <ul className="run-details run-details-cut" id={whole.length === 0 ? detailsId : undefined}>
+              {cutRows.map((row, index) => (
+                <li key={`${row.label}-${index}`} className="run-detail-line">
+                  {titleOf(match.match)}: {row.label}
+                  {row.leftOut === true ? null : <> is “{row.value}”</>}
+                  {row.cut === undefined ? null : <span className="badge cut-chip run-detail-cut">{row.leftOut === true ? leftOutLabel(row.cut) : cutLabel(row.cut)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       {more.length === 0 ? null : (
-        <button type="button" className="link run-details-toggle" aria-expanded={all} aria-controls={shown.length === 0 && !all ? undefined : detailsId} onClick={() => setAll((was) => !was)}>
+        <button type="button" className="link run-details-toggle" aria-expanded={all} aria-controls={rows.length === 0 ? undefined : detailsId} onClick={() => setAll((was) => !was)}>
           {all ? RUN_COPY.showFewerProperties : RUN_COPY.showAllProperties(shown.length + more.length)}
         </button>
       )}

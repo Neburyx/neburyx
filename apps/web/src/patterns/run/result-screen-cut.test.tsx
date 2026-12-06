@@ -42,6 +42,6 @@ describe('the label of a cut detail in a match', () => {
     await settle();
     const chip = inRun().getByText('Cut at 1,024 bytes');
     expect(chip.classList.contains('run-detail-cut')).toBe(true);
-    expect(chip.closest('dd')?.textContent).toContain('Dear claims');
+    expect(chip.closest('li')?.textContent).toContain('note is “Dear claims');
   });
 });

@@ -747,6 +747,17 @@
   overflow-wrap: anywhere;
 }
 
+.run-details-cut {
+  padding: 0;
+  list-style: none;
+}
+
+.run-detail-line {
+  color: var(--color-text-strong);
+  font-size: var(--font-size-body);
+  overflow-wrap: anywhere;
+}
+
 .run-details-toggle {
   align-self: flex-start;
 }
