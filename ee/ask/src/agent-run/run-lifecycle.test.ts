@@ -61,7 +61,7 @@ function rig(over: Partial<AgentRunDeps> = {}): Rig {
           steps += 1;
           return { text: 'ok', stepId: `step-${steps}`, outcome: dispatch.outcome as 'ok', entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: { reads: 1, pages: 1, rows: 3, timeMs: 1 }, references: [`ref-${steps}`] } };
         },
-        counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
+        counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }), takeFailedStep: () => undefined,
       };
     },
     limits: DEFAULT_RUN_LIMITS,
@@ -108,7 +108,7 @@ describe('a start that is refused', () => {
             steps += 1;
             return { text: 'ok', stepId: `s-${steps}`, outcome: 'ok' as const, entry: { tool: 'a_tool', kind: 'read' as const, coverage: [...coverage], cost: { reads: 1, pages: 1, rows: 3, timeMs: 1 }, references: [`ref-${steps}`] } };
           },
-          counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
+          counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }), takeFailedStep: () => undefined,
         }),
       });
       const started = await createAgentRuns(r.deps).start(input(async (run) => {
@@ -132,7 +132,7 @@ describe('a start that is refused', () => {
           steps += 1;
           return { text: 'ok', stepId: `s-${steps}`, outcome: 'ok' as const, entry: { tool: 'a_tool', kind: 'read' as const, coverage: [...coverage], cost: { reads: 1, pages: 1, rows: 3, timeMs: 1 }, references: [`ref-${steps}`] } };
         },
-        counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
+        counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }), takeFailedStep: () => undefined,
       }),
     });
     const started = await createAgentRuns(r.deps).start(input(async (run) => {

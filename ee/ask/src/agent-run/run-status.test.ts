@@ -39,7 +39,7 @@ function rig(): { deps: AgentRunDeps; store: MemoryAgentRunStore } {
         steps += 1;
         return { text: 'ok', stepId: `step-${steps}`, outcome: 'ok' as const, entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: { reads: 1, pages: 1, rows: 3, timeMs: 1 }, references: [`ref-${steps}`] } };
       },
-      counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
+      counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }), takeFailedStep: () => undefined,
     }),
     limits: DEFAULT_RUN_LIMITS,
     ownerId: 'owner-1',

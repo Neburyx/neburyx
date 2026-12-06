@@ -52,7 +52,7 @@ function rig(limits: RunLimits = DEFAULT_RUN_LIMITS, over: Partial<AgentRunDeps>
           if (!refused) steps += 1;
           return { text: 'text', stepId: `step-${dispatched.count}`, outcome: outcome as 'ok', entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: { reads: refused ? 0 : 1, pages: 0, rows: refused ? 0 : 3, timeMs: 1 }, references: refused ? [] : [`ref-${dispatched.count}`], ...(limit === undefined ? {} : { limit }) } };
         },
-        counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
+        counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }), takeFailedStep: () => undefined,
       };
     },
     limits,

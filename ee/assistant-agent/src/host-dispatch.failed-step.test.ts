@@ -208,3 +208,47 @@ describe('the read an analysis step is admitted', () => {
     expect([run.dispatch.admitRead(), run.dispatch.admitRead()]).toEqual([true, false]);
   });
 });
+
+describe('the entry of a step that ends in an error after it ran', () => {
+  const breaksAfterRead = (signal?: AbortController) => hostRig(signal === undefined ? {} : { signal: signal.signal }, {}, 'ok', {
+    spec: itemsSpec,
+    wrap: (inner) => ({
+      ...inner,
+      run: async (args, ...rest) => {
+        await inner.run(args, ...rest);
+        signal?.abort('cancel');
+        throw new Error('broke after the read');
+      },
+    }),
+  });
+
+  it('is held for the caller once, with the step ID, outcome and cost of its stored event, zero rows and the references the gate returned', async () => {
+    const { dispatch, events } = breaksAfterRead();
+    await expect(dispatch.run({ callId: 'c-1', name: 'get_elements', args: { entities: [ELEMENT] } }, control())).rejects.toThrow('broke after the read');
+    const step = stepOf(events[0]);
+    const failed = dispatch.takeFailedStep();
+    expect(failed).toEqual({ stepId: step?.stepId, outcome: 'failed', entry: { tool: 'get_elements', kind: 'read', coverage: [], cost: step?.cost, references: [] } });
+    expect(failed?.entry.cost).toMatchObject({ reads: 1, pages: 1, rows: 0 });
+    expect(dispatch.takeFailedStep()).toBeUndefined();
+  });
+
+  it('records the page cost its event records for a read the signal stopped: none, since nothing of it is used', async () => {
+    const { dispatch, events } = breaksAfterRead(new AbortController());
+    await expect(dispatch.run({ callId: 'c-1', name: 'get_elements', args: { entities: [ELEMENT] } }, control())).rejects.toThrow('broke after the read');
+    const failed = dispatch.takeFailedStep();
+    expect(failed?.outcome).toBe(stepOf(events[0])?.outcome);
+    expect(failed?.entry.cost).toEqual(stepOf(events[0])?.cost);
+    expect(failed?.entry.cost).toMatchObject({ reads: 0, pages: 0, rows: 0 });
+  });
+
+  it('is gone when the next step starts, and there is none for a step whose event could not be stored', async () => {
+    const { dispatch } = breaksAfterRead();
+    await expect(dispatch.run({ callId: 'c-1', name: 'get_elements', args: { entities: [ELEMENT] } }, control())).rejects.toThrow();
+    await dispatch.run({ callId: 'c-2', name: 'no_such_tool', args: {} }, control());
+    expect(dispatch.takeFailedStep()).toBeUndefined();
+    const down = hostRig({}, {}, 'rejects');
+    down.dispatch.addTool(throwing(() => new Error('boom')));
+    await expect(down.dispatch.run({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(down.dispatch.takeFailedStep()).toBeUndefined();
+  });
+});

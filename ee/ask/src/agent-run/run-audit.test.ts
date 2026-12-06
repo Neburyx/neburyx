@@ -73,7 +73,7 @@ function agentOf(w: World, limits: RunLimits = DEFAULT_RUN_LIMITS, ownerId = 'ow
         'ok',
       );
       w.rigs.push(rig);
-      return { run: (toolRequest, control) => rig.dispatch.run(toolRequest, control), counts: () => rig.dispatch.counts() };
+      return { run: (toolRequest, control) => rig.dispatch.run(toolRequest, control), counts: () => rig.dispatch.counts(), takeFailedStep: () => rig.dispatch.takeFailedStep() };
     },
     limits,
     ownerId,

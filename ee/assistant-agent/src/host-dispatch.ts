@@ -103,6 +103,13 @@ export interface StepEntry {
 
 const NO_COST = { reads: 0, pages: 0, rows: 0, timeMs: 0 } as const;
 
+/** A step that ended in an error after it ran and whose event was stored: what the run record keeps for it. */
+export interface FailedStep {
+  readonly stepId: string;
+  readonly outcome: AssistantStepOutcome;
+  readonly entry: StepEntry;
+}
+
 export interface HostDispatchOptions {
   readonly request: ExtensionRequest;
   readonly scope: { readonly sourceId: string; readonly investigationId?: string; readonly mask: boolean };
@@ -600,6 +607,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
   const settle = (tool: HostTool, step: Step, recorded: boolean): void => {
     stepStore.run(step, () => tool.settled?.(recorded));
   };
+  /** The step that last ended in an error after its event was stored, with its entry, until its caller takes it; a new step clears it. */
+  let failed: FailedStep | undefined;
   const failedStep = async (error: unknown, at: { readonly step: Step; readonly stepId: string; readonly tool: HostTool; readonly toolName: string; readonly dispatchId: string; readonly args: Readonly<Record<string, unknown>>; readonly started: number }): Promise<void> => {
     const { step, tool } = at;
     settle(tool, step, false);
@@ -613,6 +622,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     const why = stopOf();
     const outcome: AssistantStepOutcome = denied ? 'denied' : !stopped ? 'failed' : tool.kind === 'analysis' ? 'refused' : (why ?? 'failed');
     const codes = tool.kind !== 'analysis' || denied ? [] : stopped ? [why ?? 'cancelled'] : ['unexpected-error'];
+    const cost = denied || unread ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - at.started) } : { reads: step.reads, pages: step.pages, rows: 0, timeMs: Math.max(0, now() - at.started) };
     try {
       await write({
         stepId: at.stepId,
@@ -623,7 +633,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         parameters: parametersOf(at.args, tool.countFields) ?? [],
         outcome,
         ...(codes.length === 0 ? {} : { codes }),
-        cost: denied || unread ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - at.started) } : { reads: step.reads, pages: step.pages, rows: 0, timeMs: Math.max(0, now() - at.started) },
+        cost,
         ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
         ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }),
       });
@@ -631,9 +641,11 @@ export function createHostDispatch(options: HostDispatchOptions) {
       unrecorded += 1;
       throw writeError;
     }
+    failed = { stepId: at.stepId, outcome, entry: { tool: at.toolName, kind: tool.kind, coverage: [], cost, references: referencesOf(tool, step, undefined), ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }) } };
   };
   const waits = new Map<string, HeldWait>();
   const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome; /** The ceiling that refused the call, or that kept the rest of the turn for the answer when the call ran. */ readonly ceiling?: string; readonly entry: StepEntry }> => {
+    failed = undefined;
     const stepId = ledger.mintStepId();
     const owner = ownerOf(toolRequest.name);
     if (owner === undefined) {
@@ -851,6 +863,12 @@ export function createHostDispatch(options: HostDispatchOptions) {
       return outcome === 'ok' || outcome === 'partial' || outcome === 'waited' ? { status: 'resumed', outcome, ...done } : { status: 'refused', outcome, ...done };
     },
     dispatch: async (toolRequest: ToolRequest, control: AgentControl): Promise<string> => (await run(toolRequest, control)).text,
+    /** The step that last ended in an error after its event was stored, with the entry the run record keeps for it; taken once, and gone when the next step starts. A step whose event was not stored leaves none. */
+    takeFailedStep: (): FailedStep | undefined => {
+      const taken = failed;
+      failed = undefined;
+      return taken;
+    },
     counts: (): { readonly steps: number; readonly rows: number; readonly reads: number; readonly reached: typeof reached; readonly unrecorded?: number } => ({ steps, rows, reads: readsSpent, reached, unrecorded }),
   };
 }

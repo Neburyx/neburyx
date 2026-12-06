@@ -48,7 +48,7 @@ function rig(limits: RunLimits = DEFAULT_RUN_LIMITS): Rig {
           const refused = output.outcome === 'over-ceiling';
           return { text: VALUE, stepId: `step-${steps}`, outcome: output.outcome as 'ok', entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: refused ? { reads: 0, pages: 0, rows: 0, timeMs: 0 } : output.cost, references: refused ? [] : output.refs(steps), ...(output.limit === undefined ? {} : { limit: output.limit }) } };
         },
-        counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
+        counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }), takeFailedStep: () => undefined,
       };
     },
     limits,

@@ -86,7 +86,7 @@ export interface AgentRunDeps {
   /** Writes a loss-tolerant event: it returns at once and a failed write never changes an answer. */
   readonly queue: (event: AuditEvent) => void;
   readonly resolveScope: (request: StartRequest, investigationId: string) => Promise<ScopeResolution>;
-  readonly createDispatch: (context: RunDispatchContext) => Pick<HostDispatch, 'run' | 'counts'>;
+  readonly createDispatch: (context: RunDispatchContext) => Pick<HostDispatch, 'run' | 'counts' | 'takeFailedStep'>;
   readonly limits: RunLimits;
   readonly waitExpiryMs?: number;
   readonly ownerId?: string;
@@ -456,6 +456,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
     /** Steps stopped by the signal whose event the dispatch could not store: the closing event says so. */
     let unconfirmedSteps = 0;
     const stepsInFlight = new Set<Promise<void>>();
+    /** The writes of the row after a step (its entry and the usage): a close waits for them as for the step, and one that failed or is still pending at the bound ends the run `failed` with cause `store`, never `audit`, since the step's event is durable. */
+    const writesInFlight = new Set<Promise<void>>();
+    let storeFailed = false;
     let waitingNow = false;
     const stopHeartbeat = (): void => {
       if (heartbeat !== undefined) clearInterval(heartbeat);
@@ -486,12 +489,13 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
     /** Gives a step stopped by the signal the time to store its own event before the closing event is written, so the closing event can say whether it was stored. */
     const settleSteps = async (): Promise<void> => {
-      if (stepsInFlight.size === 0) return;
+      if (stepsInFlight.size === 0 && writesInFlight.size === 0) return;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([Promise.all([...stepsInFlight]), new Promise<void>((resolve) => (timer = setTimeout(resolve, STEP_STOP_WAIT_MS)))]);
+      await Promise.race([Promise.all([...stepsInFlight, ...writesInFlight]), new Promise<void>((resolve) => (timer = setTimeout(resolve, STEP_STOP_WAIT_MS)))]);
       if (timer !== undefined) clearTimeout(timer);
       // a step whose event write is still pending is not confirmed either: the closing event says so and the run fails closed
       unconfirmedSteps += stepsInFlight.size;
+      if (writesInFlight.size > 0) storeFailed = true;
     };
 
     /** The transition out of a wait that is in progress: a close waits for it, so it never finalizes from a summary older than the one the row already holds. */
@@ -505,8 +509,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
       await settleSteps();
       if (!withinLeave) await leaving;
       // a step the signal stopped whose own event could not be stored leaves the audit short of the run: the run ends failed with cause audit and its result is withheld
-      const state: EndedState = unconfirmedSteps > 0 ? 'failed' : intended;
-      const cause: RunCause | undefined = unconfirmedSteps > 0 ? 'audit' : intendedCause;
+      const state: EndedState = unconfirmedSteps > 0 || storeFailed ? 'failed' : intended;
+      const cause: RunCause | undefined = unconfirmedSteps > 0 ? 'audit' : storeFailed ? 'store' : intendedCause;
       let claimed: boolean;
       try {
         claimed = await store.claimEnd(id, ownerId, state, cause);
@@ -545,7 +549,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
     /** Writes of usage and summary go one after another, each with the latest figures, so a slow write never lands after a newer one and a count never decreases. */
     let writes: Promise<void> = Promise.resolve();
-    const persist = (): Promise<void> => {
+    const persist = (onFailure?: () => void): Promise<void> => {
       const next = writes.then(async () => {
         let held = false;
         try {
@@ -554,6 +558,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
           held = false;
         }
         if (!held) {
+          onFailure?.();
           await endRun('failed', 'store');
           throw new RunEnded();
         }
@@ -678,6 +683,21 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const before = dispatch.counts();
       let answer: Awaited<ReturnType<HostDispatch['run']>>;
       inFlight += 1;
+      // the writes of the row after the step (its entry and the usage) are tracked from the start, so a close that begins while the step runs waits for them as well as for the dispatch
+      let writesDone: () => void = () => undefined;
+      const writing = new Promise<void>((resolve) => (writesDone = resolve));
+      writesInFlight.add(writing);
+      void writing.then(() => writesInFlight.delete(writing));
+      /** Ends the run once this step's writes are settled, so the close never waits on the step that closes it. */
+      const end = (state: EndedState, cause: RunCause | undefined): Promise<EndedState | undefined> => {
+        writesDone();
+        return endRun(state, cause);
+      };
+      /** A write of the row after a durable step event failed: the run ends `failed` with cause `store`, in place of a cause a close under way has not yet written. */
+      const writeFailed = (): void => {
+        storeFailed = true;
+        writesDone();
+      };
       const running = dispatch.run(call, control);
       const tracked = running.then(
         () => undefined,
@@ -690,63 +710,87 @@ export function createAgentRuns(deps: AgentRunDeps) {
       );
       stepsInFlight.add(tracked);
       void tracked.then(() => stepsInFlight.delete(tracked));
+      /** Appends a step's entry within the record's bounds and counts it in the usage; what it answers says how the run goes on. */
+      const appendStep = async (step: { readonly stepId: string; readonly outcome: string; readonly entry: Awaited<ReturnType<HostDispatch['run']>>['entry'] }): Promise<{ readonly kept: AgentRunEntry } | 'over' | 'malformed' | 'store'> => {
+        const after = dispatch.counts();
+        const refused = REFUSED_OUTCOMES.has(step.outcome);
+        const parsedEntry = agentRunEntrySchema.safeParse({ stepId: step.stepId, tool: step.entry.tool, ...(step.entry.kind === undefined ? {} : { kind: step.entry.kind }), outcome: step.outcome, coverage: step.entry.coverage, cost: step.entry.cost, references: step.entry.references });
+        // more references than an entry holds is the record's size, as the run's allowance is; any other malformed entry is the dispatch's error
+        const overEntryMaximum = !parsedEntry.success && parsedEntry.error.issues.every((issue) => issue.code === 'too_big' && issue.path.length === 1 && issue.path[0] === 'references');
+        if (!parsedEntry.success && !overEntryMaximum) return 'malformed';
+        const entry: AgentRunEntry | undefined = parsedEntry.success ? parsedEntry.data : undefined;
+        usage = { ...usage, steps: usage.steps + Math.max(0, after.steps - before.steps - (refused ? 1 : 0)), reads: usage.reads + (after.reads - before.reads), rows: usage.rows + (after.rows - before.rows), refusedSteps: usage.refusedSteps + (refused ? 1 : 0) };
+        if (entry === undefined || entries.length >= deps.limits.steps || referenceCount + entry.references.length > deps.limits.references) return 'over';
+        let appended = false;
+        try {
+          appended = await store.appendEntry(id, ownerId, entry);
+        } catch {
+          appended = false;
+        }
+        if (!appended) return 'store';
+        entries.push(entry);
+        for (const each of entry.references) recorded.add(each);
+        referenceCount += entry.references.length;
+        return { kept: entry };
+      };
       try {
-        answer = await running;
-      } catch (error) {
-        const failed = calls.get(key) ?? [];
-        const stopped = limitHit !== undefined || controller.signal.aborted;
-        // a step the signal stopped has its own event when the dispatch could store it, and it then counts as a step, with what it read, so the closing counts equal the step events
-        const stoppedCounts = dispatch.counts();
-        if (stopped && !isAuditFailure(error) && (stoppedCounts.unrecorded ?? 0) === (before.unrecorded ?? 0)) usage = { ...usage, steps: usage.steps + Math.max(0, stoppedCounts.steps - before.steps), reads: usage.reads + (stoppedCounts.reads - before.reads), rows: usage.rows + (stoppedCounts.rows - before.rows) };
-        calls.set(key, failed.map((call, at) => (at === index ? { state: stopped ? ('stopped' as const) : ('failed' as const) } : call)));
+        try {
+          answer = await running;
+        } catch (error) {
+          const failed = calls.get(key) ?? [];
+          const stopped = limitHit !== undefined || controller.signal.aborted;
+          calls.set(key, failed.map((call, at) => (at === index ? { state: stopped ? ('stopped' as const) : ('failed' as const) } : call)));
+          inFlight -= 1;
+          // a step that ran and whose own event was stored has its entry in the record, in its order, and counts in the usage, so the closing counts equal the step events; one whose event was not stored has none
+          const carried = dispatch.takeFailedStep();
+          const appended = carried === undefined ? undefined : await appendStep(carried);
+          if (appended === 'store') {
+            writeFailed();
+            await endRun('failed', 'store');
+          } else if (appended !== undefined && typeof appended !== 'string') {
+            await persist(writeFailed).catch((failure: unknown) => {
+              if (!(failure instanceof RunEnded)) throw failure;
+            });
+          }
+          if (limitHit !== undefined) await end('limit-reached', limitHit);
+          else if (appended === 'over') await end('limit-reached', 'record-size');
+          else await end('failed', isAuditFailure(error) ? 'audit' : 'dispatch-error');
+          throw new RunEnded();
+        }
         inFlight -= 1;
-        if (limitHit !== undefined) await endRun('limit-reached', limitHit);
-        else await endRun('failed', isAuditFailure(error) ? 'audit' : 'dispatch-error');
-        throw new RunEnded();
+        const after = dispatch.counts();
+        const settled = calls.get(key) ?? [];
+        const endCause: RunCause | undefined = limitHit ?? LIMIT_CAUSE[answer.entry.limit ?? ''];
+        const appended = await appendStep(answer);
+        if (appended === 'malformed') {
+          await end('failed', 'dispatch-error');
+          throw new RunEnded();
+        }
+        if (appended === 'over') {
+          calls.set(key, settled.map((call, at) => (at === index ? { state: 'stopped' as const } : call)));
+          await end('limit-reached', endCause ?? 'record-size');
+          throw new RunEnded();
+        }
+        if (appended === 'store') {
+          writeFailed();
+          await endRun('failed', 'store');
+          throw new RunEnded();
+        }
+        const stopped = controller.signal.aborted || limitHit === 'time';
+        const finalState = stepStateOf(answer.outcome, stopped);
+        const rowsRead = after.rows - before.rows;
+        const count = countOf(finalState, rowsRead, appended.kept.coverage);
+        calls.set(key, settled.map((call, at) => (at === index ? { state: finalState, ...(count === undefined ? {} : { count }) } : call)));
+        await persist(writeFailed);
+        writesDone();
+        if (endCause !== undefined) {
+          await endRun('limit-reached', endCause);
+          throw new RunEnded();
+        }
+        return { ok: true, text: answer.text, stepId: answer.stepId, outcome: answer.outcome };
+      } finally {
+        writesDone();
       }
-      inFlight -= 1;
-      const after = dispatch.counts();
-      const refused = REFUSED_OUTCOMES.has(answer.outcome);
-      const parsedEntry = agentRunEntrySchema.safeParse({ stepId: answer.stepId, tool: answer.entry.tool, ...(answer.entry.kind === undefined ? {} : { kind: answer.entry.kind }), outcome: answer.outcome, coverage: answer.entry.coverage, cost: answer.entry.cost, references: answer.entry.references });
-      // more references than an entry holds is the record's size, as the run's allowance is; any other malformed entry is the dispatch's error
-      const overEntryMaximum = !parsedEntry.success && parsedEntry.error.issues.every((issue) => issue.code === 'too_big' && issue.path.length === 1 && issue.path[0] === 'references');
-      if (!parsedEntry.success && !overEntryMaximum) {
-        await endRun('failed', 'dispatch-error');
-        throw new RunEnded();
-      }
-      const entry: AgentRunEntry | undefined = parsedEntry.success ? parsedEntry.data : undefined;
-      usage = { ...usage, steps: usage.steps + Math.max(0, after.steps - before.steps - (refused ? 1 : 0)), reads: usage.reads + (after.reads - before.reads), rows: usage.rows + (after.rows - before.rows), refusedSteps: usage.refusedSteps + (refused ? 1 : 0) };
-      const settled = calls.get(key) ?? [];
-      const endCause: RunCause | undefined = limitHit ?? LIMIT_CAUSE[answer.entry.limit ?? ''];
-      if (entry === undefined || entries.length >= deps.limits.steps || referenceCount + entry.references.length > deps.limits.references) {
-        calls.set(key, settled.map((call, at) => (at === index ? { state: 'stopped' as const } : call)));
-        await endRun('limit-reached', endCause ?? 'record-size');
-        throw new RunEnded();
-      }
-      let appended = false;
-      try {
-        appended = await store.appendEntry(id, ownerId, entry);
-      } catch {
-        appended = false;
-      }
-      if (!appended) {
-        await endRun('failed', 'store');
-        throw new RunEnded();
-      }
-      entries.push(entry);
-      for (const each of entry.references) recorded.add(each);
-      referenceCount += entry.references.length;
-      const stopped = controller.signal.aborted || limitHit === 'time';
-      const finalState = stepStateOf(answer.outcome, stopped);
-      const rowsRead = after.rows - before.rows;
-      const count = countOf(finalState, rowsRead, entry.coverage);
-      calls.set(key, settled.map((call, at) => (at === index ? { state: finalState, ...(count === undefined ? {} : { count }) } : call)));
-      await persist();
-      if (endCause !== undefined) {
-        await endRun('limit-reached', endCause);
-        throw new RunEnded();
-      }
-      return { ok: true, text: answer.text, stepId: answer.stepId, outcome: answer.outcome };
     };
 
     const handle: RunHandle = {

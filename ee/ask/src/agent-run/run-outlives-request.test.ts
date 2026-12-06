@@ -39,7 +39,7 @@ describe('a run outlives the HTTP request that started it', () => {
         seen.push(context);
         const request = { ...template.request, principalId: context.request.principalId, principalRole: context.request.principalRole, traceId: context.request.traceId, signal: context.request.signal };
         const rig = hostRig({ reading: () => reading([node('a-1')]) }, { request, scope: { ...context.scope }, durable: () => durableSink, deadline: context.deadline, runCeilings: context.runCeilings, usage: context.usage });
-        return { run: (call, control) => rig.dispatch.run(call, control), counts: () => rig.dispatch.counts() };
+        return { run: (call, control) => rig.dispatch.run(call, control), counts: () => rig.dispatch.counts(), takeFailedStep: () => rig.dispatch.takeFailedStep() };
       },
       limits: DEFAULT_RUN_LIMITS,
       ownerId: 'owner-a',
@@ -86,7 +86,7 @@ describe('a run outlives the HTTP request that started it', () => {
       durable: () => ({ record: async () => undefined }) as unknown as AuditSink,
       queue: () => undefined,
       resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: SOURCE, mask: true, policyVersion: 'p1', mappingVersion: 'm1' } }),
-      createDispatch: () => ({ run: () => Promise.reject(new Error('unused')), counts: () => ({ steps: 0, rows: 0, reads: 0, reached: undefined }) }),
+      createDispatch: () => ({ run: () => Promise.reject(new Error('unused')), counts: () => ({ steps: 0, rows: 0, reads: 0, reached: undefined }), takeFailedStep: () => undefined }),
       limits: DEFAULT_RUN_LIMITS,
     });
     let abortedMidRun: boolean | undefined;

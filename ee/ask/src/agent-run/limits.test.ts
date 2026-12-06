@@ -68,7 +68,7 @@ describe('the run settings', () => {
       durable: () => ({ record: (event: AuditEvent) => Promise.resolve(void events.push(event)) }) as unknown as AuditSink,
       queue: () => undefined,
       resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 's', mask: false, policyVersion: 'p', mappingVersion: 'm' } }),
-      createDispatch: () => ({ run: () => Promise.reject(new Error('no step')), counts: () => ({ steps: 0, rows: 0, reads: 0, reached: undefined }) }),
+      createDispatch: () => ({ run: () => Promise.reject(new Error('no step')), counts: () => ({ steps: 0, rows: 0, reads: 0, reached: undefined }), takeFailedStep: () => undefined }),
       limits: read.settings.limits,
     });
     const request = { principalId: '0192f000-0000-7000-8000-000000000001', principalRole: 'investigator', previewOn: true, traceId: 't' } as unknown as StartRequest;

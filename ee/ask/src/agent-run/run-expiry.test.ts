@@ -38,7 +38,7 @@ function agentOf(w: World, over: { hook?: Parameters<typeof createAgentRuns>[0][
         steps += 1;
         return { text: 't', stepId: `s-${steps}`, outcome: 'ok' as const, entry: { tool: 'a_tool', kind: 'read' as const, coverage: ['exact' as const], cost: { reads: 1, pages: 0, rows: 1, timeMs: 1 }, references: [`r-${steps}`] } };
       },
-      counts: () => ({ steps, rows: steps, reads: steps, reached: undefined }),
+      counts: () => ({ steps, rows: steps, reads: steps, reached: undefined }), takeFailedStep: () => undefined,
     }),
     limits: DEFAULT_RUN_LIMITS,
     ownerId: over.ownerId ?? 'owner-a',
