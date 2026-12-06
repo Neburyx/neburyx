@@ -150,7 +150,8 @@ export function starterReadOf(text: string): ElementsRead | undefined {
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const elementRefOf = (value: unknown): ElementRef | undefined => (isRecord(value) && typeof value.sourceId === 'string' && typeof value.entityType === 'string' && typeof value.stableId === 'string' ? { sourceId: value.sourceId, entityType: value.entityType, stableId: value.stableId } : undefined);
-const countOfResult = (value: unknown): CoverageCount | undefined => (isRecord(value) && typeof value.quality === 'string' && value.quality in QUALITY_WORDS && typeof value.scope === 'string' ? coverageCountOf({ quality: value.quality as Quality, scope: value.scope, ...(typeof value.value === 'number' ? { value: value.value } : {}) }) : undefined);
+const isQuality = (value: unknown): value is Quality => typeof value === 'string' && Object.hasOwn(QUALITY_WORDS, value);
+const countOfResult = (value: unknown): CoverageCount | undefined => (isRecord(value) && isQuality(value.quality) && typeof value.scope === 'string' ? coverageCountOf({ quality: value.quality, scope: value.scope, ...(typeof value.value === 'number' ? { value: value.value } : {}) }) : undefined);
 /** A score as the line writes it and the check holds it: four significant figures. */
 const scoreText = (score: number): string => String(Number(score.toPrecision(4)));
 
@@ -199,7 +200,7 @@ const amountOf = (value: unknown): string | undefined => (isRecord(value) && typ
 
 function flowOf(output: Readonly<Record<string, unknown>>): AnalysisFinding[] {
   const fan = (field: string, words: string): AnalysisFinding[] =>
-    (Array.isArray(output[field]) ? (output[field] as unknown[]) : []).filter(isRecord).flatMap((entry) => {
+    (Array.isArray(output[field]) ? output[field] : []).filter(isRecord).flatMap((entry) => {
       const node = elementRefOf(entry.node);
       if (node === undefined) return [];
       const labelled = labelledOf(entry.counts);
@@ -255,7 +256,10 @@ type Parts = { readonly parts: readonly string[]; readonly counts: readonly { re
 /** The parts of a `flow_summary` result: fan-in and fan-out, then rapid movement, each covered, found none or not covered, and the links each skipped, counted by code and never shown. */
 function flowParts(output: Readonly<Record<string, unknown>>, result: Ok): Parts {
   const omitted = result.status === 'partial' ? result.omitted : [];
-  const length = (field: string): number => (Array.isArray(output[field]) ? (output[field] as unknown[]).length : 0);
+  const length = (field: string): number => {
+    const list = output[field];
+    return Array.isArray(list) ? list.length : 0;
+  };
   const skipped = isRecord(output.skipped) ? output.skipped : {};
   const fan = flowPart('fan-in and fan-out', 'fan-', length('fanIn') + length('fanOut'), Array.isArray(skipped.fan) && skipped.fan.length > 0, omitted);
   const moves = flowPart('rapid movement', 'rapid-movement-', length('rapidMovement'), Array.isArray(skipped.rapidMovement) && skipped.rapidMovement.length > 0, omitted);
@@ -314,12 +318,22 @@ const coverageParts = (read: ElementsRead): readonly string[] =>
 /** A count of an analysis as its line writes it: exact within the input only when the result says exact, and every other count with its own quality. */
 const analysisCountWords = (name: string, count: CoverageCount): string => (count.value === undefined ? `${name}: ${QUALITY_WORDS.unknown}` : `${name}: ${phraseOf(count.quality, count.value)} · ${count.quality === 'exact' ? 'exact within the input' : QUALITY_WORDS[count.quality]}`);
 
+/**
+ * The findings of an analysis as the finding line writes them: exact within the input for a whole result; for a partial one (a limit, a list cut for display, a read budget), the findings listed are only a lower bound of those
+ * in the input, so the count is written and held as a lower bound.
+ */
+const findingsLabel = (read: AnalysisRead): HostCount['label'] => ({ quality: read.partial ? 'lowerBound' : 'exact', value: read.findings.length, scope: 'input' });
+const findingsWords = (read: AnalysisRead): string => {
+  const noun = read.findings.length === 1 ? 'finding' : 'findings';
+  return read.partial ? `${phraseOf('lowerBound', read.findings.length)} ${noun} · partial · ${QUALITY_WORDS.lowerBound}` : `${figure(read.findings.length)} ${noun} · exact within the input`;
+};
+
 /** The finding line of an analysis: its findings and the input's size, exact within the input, each count of the result with its own label, and each omission by its code, with its count only where the result gives one. */
 function analysisFinding(read: AnalysisRead): string {
   const omitted = omissionsOf(read).map((entry) => (entry.label.quality === 'unknown' ? `left out (${codeWords(entry.code)})` : `${figureOf(entry.label)} left out (${codeWords(entry.code)}) · ${QUALITY_WORDS[entry.label.quality]}`));
   const input = read.input === undefined ? [] : [`input: ${figure(read.input.nodes)} nodes and ${figure(read.input.edges)} links · exact within the input`];
   const through = read.unlisted === 0 ? [] : [`${read.unlisted === 1 ? 'one link through an intermediary' : 'links through an intermediary'} not listed`];
-  return [`${figure(read.findings.length)} findings${read.partial ? ' · partial' : ''} · exact within the input`, ...input, ...read.counts.map((entry) => analysisCountWords(entry.name, entry.count)), ...read.parts, ...omitted, ...through].join(' · ');
+  return [findingsWords(read), ...input, ...read.counts.map((entry) => analysisCountWords(entry.name, entry.count)), ...read.parts, ...omitted, ...through].join(' · ');
 }
 
 /** The finding line of a read: the elements it lists, exact, and each omission with its own label. */
@@ -349,7 +363,8 @@ export function starterCounts(read: StarterRead, key: string): readonly HostCoun
       const label: HostCount['label'] = count.value === undefined || count.quality === 'unknown' ? { quality: 'unknown', scope: count.scope } : { quality: count.quality, value: count.value, scope: count.scope };
       return { key, label, ...(label.quality === 'unknown' || label.quality === 'exact' ? {} : { phrase: figureOf(label) }) };
     });
-    return [exact(read.findings.length), ...(read.input === undefined ? [] : [exact(read.input.nodes), exact(read.input.edges)]), ...labelled, ...omissions];
+    const findings = findingsLabel(read);
+    return [{ key, label: findings, ...(findings.quality === 'exact' ? {} : { phrase: figureOf(findings) }) }, ...(read.input === undefined ? [] : [exact(read.input.nodes), exact(read.input.edges)]), ...labelled, ...omissions];
   }
   return [
     { key, label: { quality: 'exact', value: read.listed.size, scope: 'page' } },

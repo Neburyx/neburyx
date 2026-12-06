@@ -46,6 +46,15 @@ describe('the testing entry of the assistant agent package', () => {
     expect(check('ee/assistant-agent/src/testing.ts', `import { buildAnalysisRunner } from './starter-analysis.js';\n${helper}`)).toEqual([]);
   });
 
+  it('refuses the runner builder named in a production file but the analysis module and the testing module', () => {
+    const use = "import { buildAnalysisRunner } from './starter-analysis.js';";
+    expect(check('ee/assistant-agent/src/host-dispatch.ts', use)).toEqual(['ee/assistant-agent/src/host-dispatch.ts:1 buildAnalysisRunner']);
+    expect(check('ee/ask/src/assistant/agent-turn.ts', "import { buildAnalysisRunner } from '@neburyx/ee-assistant-agent';")).toEqual(['ee/ask/src/assistant/agent-turn.ts:1 buildAnalysisRunner']);
+    expect(check('ee/assistant-agent/src/starter-analysis.ts', 'export const buildAnalysisRunner = () => {};')).toEqual([]);
+    expect(check('ee/assistant-agent/src/testing.ts', use)).toEqual([]);
+    expect(check('ee/ask/src/assistant/agent-turn.test.ts', use)).toEqual([]);
+  });
+
   it('passes on the real tree', () => {
     const real = loadTree(repoRoot, { include: AGENT_TESTING_SCAN_ROOTS });
     expect(real.map((file) => file.path)).toEqual(expect.arrayContaining(['ee/assistant-agent/src/testing.ts', 'ee/ask/src/testing/analysis-rig.ts']));

@@ -1,5 +1,5 @@
 import type { Listed } from '../summary/core.js';
-import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type GraphProperty, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence } from '@neburyx/contracts';
+import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type GraphProperty, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence, type EdgeRef, type ElementRef } from '@neburyx/contracts';
 import type { CheckedText, HostCount, HostTypology, RankedProperty } from '@neburyx-kit/grounded-answers';
 import { type AssembledText, type CutFacts, countLabelOf, cutMark, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
 import { retrievalLine, viewCoverageOf } from '../case-summary/coverage.js';
@@ -128,7 +128,7 @@ const withDegreeCounts = (run: AskRunResult, names?: ReadonlyMap<string, string>
   return counts === undefined ? coverageOf(run) : `${coverageOf(run)} · ${counts}`;
 };
 const findingOf = (read: ReadDone, names?: ReadonlyMap<string, string>): string => (read.typology !== undefined ? linesPhrase(read.typology.length) : read.starter !== undefined ? starterFinding(read.starter) : read.written !== undefined ? `${sentencesPhrase(read.written.sentences.length)}${read.written.notRead > 0 ? `, ${read.written.notRead} ${read.written.notRead === 1 ? 'entry' : 'entries'} not read` : ''}` : read.result === undefined ? 'found nothing' : withDegreeCounts(read.result, names));
-const readLine = (key: string, read: ReadDone, names?: ReadonlyMap<string, string>): string => `${key}: ${read.starter?.kind === 'analysis' ? 'analysis of the input read' : 'read'} of ${read.label ?? read.tool}: ${findingOf(read, names)}`;
+const readLine = (key: string, read: ReadDone, names?: ReadonlyMap<string, string>): string => (read.starter?.kind === 'analysis' ? `${key}: analysis of ${read.label ?? read.tool} over the input read: ${findingOf(read, names)}` : `${key}: read of ${read.label ?? read.tool}: ${findingOf(read, names)}`);
 
 /**
  * The lines the model may cite. The elements the reads listed, once each (those of a view keep the view's keys, the reads' are r1, r2, ...): the type and the title as the result gave them (masked as it was asked). A read of the built-in elements tool adds the property values it returned, each with its own cut or masked marker. Then one line for each read, written by the server (s1, s2, ...): what the read found with its count and its quality, so that a sentence can state that a read found nothing and the numbers of the
@@ -321,13 +321,14 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
   });
   // the findings of an analysis: one line each after the reads' own lines, citing by their keys the elements the finding names; an element no line holds yet is given a key, as a note's is
   const findingKeys: string[] = [];
+  const scored = new Set<string>();
   for (const read of reads) {
     if (read.starter?.kind !== 'analysis') continue;
     for (const finding of read.starter.findings) {
       const key = `s${reads.length + findingKeys.length + 1}`;
       findingKeys.push(key);
-      const keyOf = (ref: ElementKey['ref']): string => {
-        const id = refId(ref as never);
+      const keyOf = (ref: ElementRef | EdgeRef): string => {
+        const id = refId(ref);
         const held = seen.get(id);
         if (held !== undefined && held !== '') return held;
         seen.delete(id);
@@ -341,12 +342,15 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
       counts.push(...analysisFindingCounts(finding, key));
       const { ranked } = finding;
       const [node] = nodeKeys;
-      if (ranked !== undefined && node !== undefined) {
-        // the score is sent on the node's own line as a value of the analysis, so that the checks compare it as they compare any value the line sends; it takes the place of a property of the same name
+      const scoredKey = node === undefined || ranked === undefined ? '' : `${node}\u0000${ranked.measure}`;
+      // a property of the source with the measure's name keeps its value and its line: the score stays on the finding line only
+      const fromSource = ranked !== undefined && node !== undefined && !scored.has(scoredKey) && (sentValues.get(node) ?? []).some((value) => value.key === ranked.measure);
+      if (ranked !== undefined && node !== undefined && !fromSource) {
+        // the score is sent on the node's own line as a value of the analysis, so that the checks compare it as they compare any value the line sends; a later ranking by the same measure replaces it
         const score: GraphProperty = { key: ranked.measure, dataClass: 'number', masked: false, value: Number(ranked.score) };
-        const segment = `analysis: ${propertiesOf([score]).text}`;
-        const line = lines.get(node) ?? '';
-        if (!line.includes(segment)) lines.set(node, `${line} | ${segment}`);
+        const [head = '', ...segments] = (lines.get(node) ?? '').split(' | ');
+        lines.set(node, [head, ...segments.filter((segment) => !segment.startsWith(`analysis: ${ranked.measure}: `)), `analysis: ${propertiesOf([score]).text}`].join(' | '));
+        scored.add(scoredKey);
         rankedValues.set(node, [...(rankedValues.get(node) ?? []).filter((value) => value.key !== ranked.measure), ...rankedOf([score])]);
         sentValues.set(node, [...(sentValues.get(node) ?? []).filter((value) => value.key !== ranked.measure), ...sentValuesOf([score])]);
         propertyKeys.set(node, [...new Set([...(propertyKeys.get(node) ?? []), ranked.measure])]);

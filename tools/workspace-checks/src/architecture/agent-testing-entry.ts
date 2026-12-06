@@ -12,6 +12,9 @@ const TESTING_MODULE = `${PACKAGE}/testing`;
 /** Whether a file can name the testing module: its text holds the word, or an escape that could write a letter of it. */
 const CAN_NAME_TESTING = /testing|\\/;
 const HELPER = /\banalysisRunnerForTest\b/;
+/** The runner builder with its injectable clock and worker, which only the analysis module and the testing module name. */
+const BUILDER = /\bbuildAnalysisRunner\b/;
+const BUILDER_HOME = `${PACKAGE}/starter-analysis.ts`;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 /** The test-support folders, which only tests import, as the other import checks treat them. */
 const TEST_SUPPORT: readonly string[] = ['ee/ask/src/testing', 'services/api/src/testing', `${PACKAGE}/testing`];
@@ -32,6 +35,10 @@ export function checkAgentTestingEntry(files: readonly SourceFile[], read: typeo
     if (inPackage) {
       const line = file.text.split('\n').findIndex((text) => HELPER.test(text));
       if (line !== -1) violations.push({ rule: 'agent-testing-entry', file: file.path, line: line + 1, specifier: 'analysisRunnerForTest', reason: 'the runner made for tests is written only in the testing module of the package' });
+    }
+    if (file.path !== BUILDER_HOME) {
+      const line = file.text.split('\n').findIndex((text) => BUILDER.test(text));
+      if (line !== -1) violations.push({ rule: 'agent-testing-entry', file: file.path, line: line + 1, specifier: 'buildAnalysisRunner', reason: 'the runner builder is named only in the analysis module and the testing module of the package' });
     }
     if (!CAN_NAME_TESTING.test(file.text)) continue;
     for (const ref of read(file.path, file.text)) {

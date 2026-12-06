@@ -24,7 +24,7 @@ const answerOn = (text: string, cites: string[]) => ({ name: 'answer', args: { b
 const stepsOf = (events: readonly AuditEvent[]) => events.filter((event) => event.action === STEP_ACTION).map((event) => parseAuditDetail(event.detail).step);
 
 const prop = (key: string, value: unknown, dataClass: GraphProperty['dataClass'] = 'text', masked = false): GraphProperty => ({ key, ...(masked ? {} : { value }), dataClass, masked });
-const nodeOf = (type: string, stableId: string, properties: GraphProperty[] = []): GraphNode => ({ ref: { sourceId: SOURCE, entityType: type, stableId }, display: { title: `Party ${stableId}`, type }, properties, qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
+const nodeOf = (type: string, stableId: string, properties: GraphProperty[] = []): GraphNode => ({ ref: { sourceId: SOURCE, entityType: type, stableId }, display: { title: `Element ${stableId}`, type }, properties, qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
 const linkOf = (type: string, from: GraphNode, to: GraphNode, stableId: string, properties: GraphProperty[] = []): GraphEdge => ({ ref: { sourceId: SOURCE, type, from: from.ref.entityType, to: to.ref.entityType, stableId }, from: from.ref, to: to.ref, type, direction: 'from-to', semantics: 'stored', properties, evidenceRefs: [], qualityFlags: [] });
 
 /** The roles a mapping of the shape gives, as the application reads them from the mapping: the actors, the identifier with its value and class, and the value link with its time. */
@@ -91,7 +91,7 @@ const toolTexts = (model: unknown, name: string): string => {
   const texts = calls.map((call) => call.messages.filter((message) => message.type === 'tool' && message.name === name).map((message) => (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))));
   return (texts.findLast((found) => found.length > 0) ?? []).join('\n');
 };
-const keyOf = (text: string, id: string): string => new RegExp(`^(r\\d+): [^\\n]*Party ${id}(?![\\w-])`, 'mu').exec(text)?.[1] ?? 'none';
+const keyOf = (text: string, id: string): string => new RegExp(`^(r\\d+): [^\\n]*Element ${id}(?![\\w-])`, 'mu').exec(text)?.[1] ?? 'none';
 
 describe.each(SHAPES)('flow_summary and shared_identifiers in the live turn, $name', (s) => {
   describe('where they are offered', () => {
@@ -131,7 +131,7 @@ describe.each(SHAPES)('flow_summary and shared_identifiers in the live turn, $na
       expect(text).not.toContain('"fanIn"');
       expect(text).not.toContain('"status"');
       const z = keyOf(text, 'Z');
-      expect(text).toMatch(new RegExp(`^s2: analysis of the input read of flow of value: 2 findings · exact within the input · input: 8 nodes and 5 links · exact within the input · fan-in and fan-out: 1 · exact within the input · rapid movement: 1 · exact within the input$`, 'mu'));
+      expect(text).toMatch(new RegExp(`^s2: analysis of flow of value over the input read: 2 findings · exact within the input · input: 8 nodes and 5 links · exact within the input · fan-in and fan-out: 1 · exact within the input · rapid movement: 1 · exact within the input$`, 'mu'));
       expect(text).toMatch(new RegExp(`^s3: fan-in: links 2, counterparts 2: ${z}$`, 'mu'));
       expect(text).toMatch(new RegExp(`^s4: rapid movement of 95 xu: links in 1, links out 1: ${z}$`, 'mu'));
     });
@@ -147,7 +147,7 @@ describe.each(SHAPES)('flow_summary and shared_identifiers in the live turn, $na
       const { model } = await turnOf({ shape: s, calls: [[byId], [shared]] });
       const text = toolTexts(model, 'shared_identifiers');
       expect(text).not.toContain('"groups"');
-      expect(text).toMatch(new RegExp(`^s2: analysis of the input read of shared identifiers: 1 findings · exact within the input · input: 8 nodes and 5 links · exact within the input · values compared only within: identifier_value:class:phone \\(one data class: ${s.ident}\\)$`, 'mu'));
+      expect(text).toMatch(new RegExp(`^s2: analysis of shared identifiers over the input read: 1 finding · exact within the input · input: 8 nodes and 5 links · exact within the input · values compared only within: identifier_value:class:phone \\(one data class: ${s.ident}\\)$`, 'mu'));
       const group = /^s3: [^\n]*$/mu.exec(text)?.[0] ?? '';
       expect(group).toMatch(/^s3: actors sharing an identifier value: actors 2, identifiers 2: r\d+, r\d+, r\d+, r\d+$/u);
       expect(group).not.toContain('555');
@@ -158,9 +158,9 @@ describe.each(SHAPES)('flow_summary and shared_identifiers in the live turn, $na
     it('accepts a sentence that cites the finding and the element it names, and refuses a figure or a key no line holds', async () => {
       const first = await turnOf({ shape: s, calls: [[byId], [flow]] });
       const z = keyOf(toolTexts(first.model, 'flow_summary'), 'Z');
-      const right = await turnOf({ shape: s, calls: [[byId], [flow]], answer: answerOn('Party Z receives from 2 counterparts.', [z, 's3']) });
+      const right = await turnOf({ shape: s, calls: [[byId], [flow]], answer: answerOn('Element Z receives from 2 counterparts.', [z, 's3']) });
       expect(JSON.stringify(right.outcome)).toContain('receives from 2 counterparts.');
-      for (const [text, cites] of [['Party Z receives from 3 counterparts.', [z, 's3']], ['Party Z receives from 2 counterparts.', [z, 's9']]] as const) {
+      for (const [text, cites] of [['Element Z receives from 3 counterparts.', [z, 's3']], ['Element Z receives from 2 counterparts.', [z, 's9']]] as const) {
         const { outcome } = await turnOf({ shape: s, calls: [[byId], [flow]], answer: answerOn(text, [...cites]) });
         expect(JSON.stringify(outcome)).not.toContain(text);
       }
@@ -199,12 +199,13 @@ describe.each(SHAPES)('flow_summary and shared_identifiers in the live turn, $na
 });
 
 describe('the rapid movement part of flow_summary, through the checked answer', () => {
-  const z = { sourceId: SOURCE, entityType: 'party', stableId: 'Z' };
+  const [{ party }] = SHAPES as [Shape];
+  const z = { sourceId: SOURCE, entityType: party, stableId: 'Z' };
   const fanIn = [{ node: z, direction: 'in', status: 'fan', counts: [{ name: 'links', count: { quality: 'exact', value: 2, scope: 'members' } }, { name: 'counterparts', count: { quality: 'exact', value: 2, scope: 'input' } }] }];
   const coverage = { scope: 'input', retrieved: { quality: 'exact', value: 3, scope: 'input' }, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' }, uncounted: 0 };
   const SIZE = 'The input read holds 4 nodes and 3 links; the result lists 1 findings.';
   const resultOf = (status: 'ok' | 'partial', skipped: Record<string, unknown>, omitted: unknown[] = []) => JSON.stringify({ status, output: { fanIn, fanOut: [], rapidMovement: [], skipped }, citations: [{ kind: 'coverage', key: 'c1' }], coverage, ...(status === 'partial' ? { omitted } : {}) });
-  const product: AskRunResult = askRunResultSchema.parse({ templateId: 'file-query', result: { status: 'ok', intent: 'byId', count: { quality: 'exact', value: 1, scope: 'rows' }, nodes: [nodeOf('party', 'Z')], edges: [], notices: [], warnings: [] } });
+  const product: AskRunResult = askRunResultSchema.parse({ templateId: 'file-query', result: { status: 'ok', intent: 'byId', count: { quality: 'exact', value: 1, scope: 'rows' }, nodes: [nodeOf(party, 'Z')], edges: [], notices: [], warnings: [] } });
   const judgedOf = (text: string) => {
     const starter = analysisReadOf('flow_summary', text, [SIZE]);
     if (starter === undefined) throw new Error('the result is not a usable result');
@@ -225,6 +226,12 @@ describe('the rapid movement part of flow_summary, through the checked answer', 
     for (const sentence of NONE) expect(stopped.kept(sentence)).toBe(false);
   });
 
+  // the checker's absence rule knows kinds and types of elements only, so it accepts this sentence for a part that was not covered; the refusal is a change of the checker, recorded apart, and this case turns green with it
+  it.fails('refuses a sentence of absence with no figure for a part that is not covered', () => {
+    const notRun = judgedOf(resultOf('partial', { fan: [] }, [{ code: 'rapid-movement-deadline' }]));
+    expect(notRun.kept('No rapid movement was found.')).toBe(false);
+  });
+
   it('keeps a part that stopped with a labelled count partial: the figure is accepted with its label and refused stated bare or as exact', () => {
     const counted = judgedOf(resultOf('partial', { fan: [], rapidMovement: [] }, [{ code: 'rapid-movement-limit-steps', count: { quality: 'lowerBound', value: 3, scope: 'not-retrieved' } }]));
     expect(counted.line).toContain('· partial ·');
@@ -233,6 +240,25 @@ describe('the rapid movement part of flow_summary, through the checked answer', 
     expect(counted.kept('The analysis left ≥ 3 out.')).toBe(true);
     expect(counted.kept('The analysis left 3 out.')).toBe(false);
     expect(counted.kept('The analysis left exactly 3 out.')).toBe(false);
+  });
+
+  it('gives each unit of rapid movement its own line and never adds amounts across units; an answer may state an amount a line gives', () => {
+    const counts = [{ name: 'inLinks', count: { quality: 'exact', value: 1, scope: 'members' } }, { name: 'outLinks', count: { quality: 'exact', value: 1, scope: 'members' } }];
+    const moves = [{ node: z, unit: 'xu', moved: { value: '95', unit: 'xu' }, counts }, { node: z, unit: 'yu', moved: { value: '40', unit: 'yu' }, counts }];
+    const starter = analysisReadOf('flow_summary', JSON.stringify({ status: 'ok', output: { fanIn: [], fanOut: [], rapidMovement: moves, skipped: { fan: [], rapidMovement: [] } }, citations: [{ kind: 'coverage', key: 'c1' }], coverage }), [SIZE]);
+    if (starter === undefined) throw new Error('the result is not a usable result');
+    const { assembled } = assembleResults([{ tool: 'byId', result: product }, { tool: 'flow_summary', starter }]);
+    const lines = [...assembled.lines.entries()];
+    const xu = lines.find(([, line]) => line.includes('rapid movement of 95 xu'));
+    const yu = lines.find(([, line]) => line.includes('rapid movement of 40 yu'));
+    expect(xu?.[0]).toBeDefined();
+    expect(yu?.[0]).toBeDefined();
+    expect(xu?.[0]).not.toBe(yu?.[0]);
+    expect(lines.map(([, line]) => line).join('\n')).not.toMatch(/\b135\b/u);
+    const checked = checkedTextOf(assembled);
+    const kept = (sentence: string, cites: string[]) => judgeSentences([{ text: sentence, cites }], checked).kept.length === 1;
+    expect(kept('Element Z passed on 95 xu within the window.', ['r1', xu?.[0] ?? 'none'])).toBe(true);
+    expect(kept('Element Z passed on 135 xu within the window.', ['r1', xu?.[0] ?? 'none', yu?.[0] ?? 'none'])).toBe(false);
   });
 
   it('says a part that completed with no finding found none in the input, exact within the input', () => {

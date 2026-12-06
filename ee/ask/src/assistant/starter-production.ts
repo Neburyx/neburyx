@@ -27,10 +27,11 @@ export function productStarterOffer(parts: { readonly settings: () => AssistantS
       return [{ spec: elements.spec, wrap: elements.wrap, counts: elements.counts, operation: 'get_elements', rowsAtMost: elements.rowsAtMost }];
     },
     analysis: ({ scope, dispatch, held }) => {
-      // offered only where the turn reads within an investigation through its reader: the input is read again through the gate, as the investigation's elements
+      // offered only where the turn reads within an investigation through its reader and the gate can authorize the source and the investigation, as for get_elements: the input is read again through the gate, as the investigation's elements
       const settings = parts.settings();
       const { investigationId } = scope;
-      if (settings === undefined || investigationId === undefined || gateClientOf(scope.request).readElements === undefined) return;
+      const gate = gateClientOf(scope.request);
+      if (settings === undefined || investigationId === undefined || gate.readElements === undefined || gate.sourceReadable === undefined || gate.investigationReadable === undefined) return;
       const bound = { sourceId: scope.sourceId, investigationId, mask: scope.mask };
       const { limits } = settings.analysis;
       installAnalysisTools({

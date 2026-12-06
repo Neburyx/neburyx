@@ -5,6 +5,12 @@ import { mergeRuns } from './analysis-merge.js';
 import { MAX_NAMES, StepSlot, gateCodeOf, recordStepCounts, type HostTool } from './host-dispatch.js';
 
 /** The library's own figures, read from agent-kit and never copied: the limits of one analysis, the ceilings above which a request is refused, and the workers one runner may use. */
+/** The parts of the sentence that gives the input's size, which `analysisInputSizeOf` reads back. */
+const INPUT_HOLDS = 'The input read holds';
+const GATE_RETURNED = 'The gate returned';
+const ANALYSIS_USED = 'the analysis used';
+const sizeWords = (nodes: number, edges: number): string => `${nodes} nodes and ${edges} links`;
+
 export const ANALYSIS_LIMIT_DEFAULTS: Limits = DEFAULT_LIMITS;
 export const ANALYSIS_LIMIT_CEILINGS: Limits = LIMIT_CEILINGS;
 export const ANALYSIS_DEFAULT_WORKERS: number = DEFAULT_MAX_WORKERS;
@@ -286,7 +292,7 @@ const rapidMovementStopped = (result: ToolResult): boolean => result.status === 
 function sentencesOf(input: AnalysisInputOk, result: ToolResult, extra: readonly string[]): Sentences {
   const used = { nodes: input.projection.nodes.length, edges: input.projection.edges.length };
   const differs = used.nodes !== input.retrieval.nodes || used.edges !== input.retrieval.edges;
-  const read = differs ? `The gate returned ${input.retrieval.nodes} nodes and ${input.retrieval.edges} links; the analysis used ${used.nodes} nodes and ${used.edges} links` : `The input read holds ${used.nodes} nodes and ${used.edges} links`;
+  const read = differs ? `${GATE_RETURNED} ${sizeWords(input.retrieval.nodes, input.retrieval.edges)}; ${ANALYSIS_USED} ${sizeWords(used.nodes, used.edges)}` : `${INPUT_HOLDS} ${sizeWords(used.nodes, used.edges)}`;
   const size = result.status === 'refused' ? `${read}; the analysis was refused with the code ${result.code} and gives no findings, which says nothing about what the input holds.` : `${read}; the result lists ${findingsOf(result)} findings${rapidMovementStopped(result) ? ' in the parts that were done' : ''}.`;
   const stopped = result.status === 'partial' ? [`The analysis stopped early or its lists were cut: ${result.omitted.map((entry) => (entry.count === undefined ? entry.code : `${entry.code} ${labelText(entry.count)}`)).join(', ')}. What it left out is not counted as none.`] : [];
   const cuts = displayCuts(result);
@@ -308,7 +314,8 @@ export function analysisKeyScopesOf(sentences: readonly string[]): readonly stri
   return undefined;
 }
 
-const INPUT_SIZE = /^(?:The input read holds (\d+) nodes and (\d+) links|The gate returned \d+ nodes and \d+ links; the analysis used (\d+) nodes and (\d+) links)[;.]/u;
+const SIZE = String.raw`(\d+) nodes and (\d+) links`;
+const INPUT_SIZE = new RegExp(`^(?:${INPUT_HOLDS} ${SIZE}|${GATE_RETURNED} \\d+ nodes and \\d+ links; ${ANALYSIS_USED} ${SIZE})[;.]`, 'u');
 
 /** The nodes and links an analysis used, from the sentence the step gives the model after its result: the host renders them in its own line, and nothing else of the sentences is read. Undefined when no sentence states them (a stop before the input was read). */
 export function analysisInputSizeOf(sentences: readonly string[]): { readonly nodes: number; readonly edges: number } | undefined {

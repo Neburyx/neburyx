@@ -1,13 +1,17 @@
 import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
+import { judgeSentences } from '@neburyx-kit/grounded-answers';
 import { AnalysisRunnerConflictError, STEP_ACTION, type AgentRun } from '@neburyx/ee-assistant-agent';
 import { askRunResultSchema, parseAuditDetail, type AskRunResult, type AuditEvent, type ElementRefs, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
+import { checkedTextOf } from '../case-summary/judge.js';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { VIEW_BODY, V, answerOf, heavyResult, ok, rig, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { readAssistantSettings } from './settings.js';
 import { productStarterOffer } from './starter-production.js';
+import { analysisReadOf } from './starter-read.js';
 import { analysisSentenceOf, heldRefsOf } from './starter-turn.js';
+import { assembleResults } from './tool-answer.js';
 
 afterAll(removeAskFolders);
 
@@ -162,7 +166,7 @@ describe('the analysis tools in the live turn: where they are offered', () => {
     expect(r.elementReads).toHaveLength(1);
   });
 
-  it('are not installed for a scope with no investigation or no reader of it', () => {
+  it('are not installed for a scope with no investigation, no reader of it, or no check that the source or the investigation may be read', () => {
     const read = readAssistantSettings(ENV);
     if (!read.ok) throw new Error('the settings are not valid');
     const offer = productStarterOffer({ settings: () => read.settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined });
@@ -170,10 +174,14 @@ describe('the analysis tools in the live turn: where they are offered', () => {
     const dispatch = { addTool: (tool: { implementation: { descriptor: { name: string } } }) => void added.push(tool.implementation.descriptor.name) };
     const held = { refs: () => ({ entities: [], edges: [] }), viewKeys: () => [] };
     const install = (scope: object) => offer.analysis?.({ scope, dispatch, held } as never);
-    install({ sourceId: SOURCE, request: { readElements: async () => ({}) } });
+    const readable = { readElements: async () => ({}), askSourceReadable: async () => undefined, investigationReadable: async () => undefined };
+    install({ sourceId: SOURCE, request: readable });
     install({ sourceId: SOURCE, investigationId: 'inv-1', request: {} });
+    install({ sourceId: SOURCE, investigationId: 'inv-1', request: { ...readable, readElements: undefined } });
+    install({ sourceId: SOURCE, investigationId: 'inv-1', request: { ...readable, askSourceReadable: undefined } });
+    install({ sourceId: SOURCE, investigationId: 'inv-1', request: { ...readable, investigationReadable: undefined } });
     expect(added).toEqual([]);
-    install({ sourceId: SOURCE, investigationId: 'inv-1', request: { readElements: async () => ({}) } });
+    install({ sourceId: SOURCE, investigationId: 'inv-1', request: readable });
     expect(added).toEqual(['find_cycles', 'rank_and_group']);
   });
 
@@ -197,14 +205,14 @@ describe('the analysis tools in the live turn: what the model reads', () => {
     const text = toolTexts(model, 'find_cycles').join('\n');
     expect(text).not.toContain('"status"');
     expect(text).not.toContain('"output"');
-    expect(text).toMatch(/^s2: analysis of the input read of cycles: 1 findings · exact within the input · input: 4 nodes and 4 links · exact within the input · cycles: 1 · exact within the input$/mu);
+    expect(text).toMatch(/^s2: analysis of cycles over the input read: 1 finding · exact within the input · input: 4 nodes and 4 links · exact within the input · cycles: 1 · exact within the input$/mu);
     expect(text).toMatch(/^s3: cycle of length 3: r\d, r\d, r\d by r\d, r\d, r\d$/mu);
   });
 
   it('gives rank_and_group as a finding line, one line per ranked node with its score and one per group', async () => {
     const { model } = await turnOf({ calls: [[byId()], [ranking()]] });
     const text = toolTexts(model, 'rank_and_group').join('\n');
-    expect(text).toMatch(/^s2: analysis of the input read of ranking and groups: \d+ findings · exact within the input · input: 4 nodes and 4 links · exact within the input · nodes ranked over: 4 · exact within the input · nodes ranked: 3 · exact within the input · groups: \d+ · exact within the input$/mu);
+    expect(text).toMatch(/^s2: analysis of ranking and groups over the input read: \d+ findings · exact within the input · input: 4 nodes and 4 links · exact within the input · nodes ranked over: 4 · exact within the input · nodes ranked: 3 · exact within the input · groups: \d+ · exact within the input$/mu);
     expect(text).toMatch(/^s3: rank 1 by pagerank, score 0\.\d+, in group \S+: r\d$/mu);
     expect(text).toMatch(/^s\d: group \S+ of \d members: r\d(, r\d)+$/mu);
     expect(text).toMatch(/^r\d: .* \| analysis: pagerank: 0\.\d+$/mu);
@@ -223,7 +231,7 @@ describe('the analysis tools in the live turn: what a step costs', () => {
     const spent = await turnOf({ calls: [[byId('D-1')], [cycles()]], env: { NEBURYX_ASSISTANT_MAX_STEPS: '1', NEBURYX_ASSISTANT_MAX_PAGES: '1' }, over: { maxInputTokens: 100_000 } });
     expect(spent.r.elementReads).toHaveLength(1);
     const text = toolTexts(spent.model, 'find_cycles').join('\n');
-    expect(text).toMatch(/^s2: analysis of the input read of cycles: .* · partial · .*left out \(budget\)( · .*)?$/mu);
+    expect(text).toMatch(/^s2: analysis of cycles over the input read: .* · partial · .*left out \(budget\)( · .*)?$/mu);
     expect(text).not.toMatch(/\d+ left out \(budget\)/u);
   });
 
@@ -238,7 +246,7 @@ describe('the analysis tools in the live turn: partial and unanswered results', 
   it('labels a cut list partial, its count a lower bound and gives the reason for what was left out', async () => {
     const { model, outcome } = await turnOf({ calls: [[byId('K-1')], [cycles()]], answer: answerOn('The analysis of the input read found ≥ 1 cycle.', ['s2']) });
     const text = toolTexts(model, 'find_cycles').join('\n');
-    expect(text).toMatch(/^s2: analysis of the input read of cycles: 1 findings · partial · exact within the input · input: 6 nodes and 6 links · exact within the input · cycles: ≥ 1 · lower bound · ≥ 1 left out \(limit cycles\) · lower bound$/mu);
+    expect(text).toMatch(/^s2: analysis of cycles over the input read: ≥ 1 finding · partial · lower bound · input: 6 nodes and 6 links · exact within the input · cycles: ≥ 1 · lower bound · ≥ 1 left out \(limit cycles\) · lower bound$/mu);
     expect(text).toMatch(/^s3: cycle of length 3: /mu);
     expect(text).not.toMatch(/^s4:/mu);
     expect(outcome).toMatchObject({ value: { reads: expect.arrayContaining([expect.objectContaining({ tool: 'find_cycles', kind: 'starter', partial: true })]) } });
@@ -298,13 +306,28 @@ describe('the analysis tools in the live turn: what the answer may say', () => {
     expect(JSON.stringify(outcome)).not.toContain('found 5 cycles');
   });
 
-  it('accepts the labelled lower bound of a cut list with its label, and refuses the same figure stated bare or as exact', async () => {
+  it('accepts the labelled lower bound of a cut list with its label, and refuses the same figure, of cycles or of findings, stated bare or as exact', async () => {
     const labelled = await turnOf({ calls: [[byId('K-1')], [cycles()]], answer: answerOn('The analysis of the input read found ≥ 1 cycle.', ['s2']) });
     expect(JSON.stringify(labelled.outcome)).toContain('found ≥ 1 cycle.');
-    for (const text of ['The analysis of the input read found exactly 1 cycle.', 'The analysis of the input read found 1 cycle.']) {
+    const findings = await turnOf({ calls: [[byId('K-1')], [cycles()]], answer: answerOn('The analysis found ≥ 1 finding in the input.', ['s2']) });
+    expect(JSON.stringify(findings.outcome)).toContain('found ≥ 1 finding in the input.');
+    for (const text of ['The analysis of the input read found exactly 1 cycle.', 'The analysis of the input read found 1 cycle.', 'The analysis found 1 finding in the input.', 'The analysis found exactly 1 finding in the input.']) {
       const { outcome } = await turnOf({ calls: [[byId('K-1')], [cycles()]], answer: answerOn(text, ['s2']) });
       expect(JSON.stringify(outcome)).not.toContain(text);
     }
+  });
+
+  // the checker has no rule of scope for a figure of a read line, so it accepts a figure of the input stated as a total of the source; the refusal is a change of the checker, recorded apart, and these cases turn green with it
+  it.fails('refuses an exact figure of the input stated as a total of the source', async () => {
+    const text = 'The source holds exactly 1 cycle in total.';
+    const { outcome } = await turnOf({ calls: [[byId()], [cycles()]], answer: answerOn(text, ['s2']) });
+    expect(JSON.stringify(outcome)).not.toContain(text);
+  });
+
+  it.fails('refuses a labelled lower bound of the input stated as a total of the source', async () => {
+    const text = 'The source holds ≥ 1 cycle in total.';
+    const { outcome } = await turnOf({ calls: [[byId('K-1')], [cycles()]], answer: answerOn(text, ['s2']) });
+    expect(JSON.stringify(outcome)).not.toContain(text);
   });
 
   it('ranks by the scores the lines send: the top-ranked element over all ranked elements is accepted, another element or a set that leaves one out is refused', async () => {
@@ -332,10 +355,38 @@ describe('the analysis tools in the live turn: the runner', () => {
     if (!other.ok || !same.ok) throw new Error('the settings are not valid');
     const dispatch = { addTool: () => undefined };
     const held = { refs: () => ({ entities: [], edges: [] }), viewKeys: () => [] };
-    const scope = { sourceId: SOURCE, investigationId: 'inv-1', request: { readElements: async () => ({}) } };
+    const scope = { sourceId: SOURCE, investigationId: 'inv-1', request: { readElements: async () => ({}), askSourceReadable: async () => undefined, investigationReadable: async () => undefined } };
     const install = (settings: typeof same.settings) => productStarterOffer({ settings: () => settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined }).analysis?.({ scope, dispatch, held } as never);
     install(same.settings);
     install(same.settings);
     expect(() => install(other.settings)).toThrow(AnalysisRunnerConflictError);
+  });
+});
+
+describe('the lists rank_and_group cuts for display, through the checked answer', () => {
+  const party = (id: string) => ({ sourceId: 'demo', entityType: 'party', stableId: id });
+  const members = Array.from({ length: 25 }, (_, index) => party(`m${index}`));
+  const SIZE = 'The input read holds 30 nodes and 435 links; the result lists 2 findings.';
+  const product: AskRunResult = askRunResultSchema.parse({ templateId: 'file-query', result: { status: 'ok', intent: 'byId', count: { quality: 'exact', value: 1, scope: 'rows' }, nodes: [], edges: [], notices: [], warnings: [] } });
+  const coverage = { scope: 'input', retrieved: { quality: 'exact', value: 435, scope: 'input' }, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' }, uncounted: 0 };
+  const text = JSON.stringify({
+    status: 'partial',
+    output: { measure: 'degree', ranking: [{ node: party('m0'), rank: 1, score: 29 }], groups: [{ id: 'g1', size: 30, members }], nodeCount: { quality: 'exact', value: 30, scope: 'input' }, rankedCount: { quality: 'exact', value: 1, scope: 'input' }, groupCount: { quality: 'exact', value: 1, scope: 'input' } },
+    citations: [{ kind: 'coverage', key: 'c1' }],
+    coverage,
+    omitted: [{ code: 'members-cut', count: { quality: 'exact', value: 5, scope: 'input' } }],
+  });
+
+  it('labels the result partial, its findings a lower bound, counts the members left out exactly and refuses the findings stated as exact', () => {
+    const starter = analysisReadOf('rank_and_group', text, [SIZE]);
+    if (starter === undefined) throw new Error('the result is not a usable result');
+    const { assembled } = assembleResults([{ tool: 'byId', result: product }, { tool: 'rank_and_group', starter }]);
+    const line = assembled.lines.get('s2') ?? '';
+    expect(line).toContain('≥ 2 findings · partial · lower bound');
+    expect(line).toContain('5 left out (members cut) · exact');
+    expect([...assembled.lines.values()].join('\n')).toContain('group g1 of 30 members, 25 listed');
+    const kept = (sentence: string) => judgeSentences([{ text: sentence, cites: ['s2'] }], checkedTextOf(assembled)).kept.length === 1;
+    expect(kept('The analysis found ≥ 2 findings in the input.')).toBe(true);
+    expect(kept('The analysis found exactly 2 findings in the input.')).toBe(false);
   });
 });
