@@ -26,3 +26,11 @@ describe('a search result whose title was cut', () => {
     expect(screen.queryByText(/Title cut/)).toBeNull();
   });
 });
+
+describe('a search result whose title the mask built', () => {
+  it('shows the title as given and no cut label, whatever a cut fact beside the flag holds', () => {
+    row(titled({ title: 'J••• S•••', masked: true, truncated: { limit: 1024 } }));
+    expect(screen.getByText('J••• S•••')).toBeTruthy();
+    expect(screen.queryByText(/Title cut at/)).toBeNull();
+  });
+});

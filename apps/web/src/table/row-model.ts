@@ -2,7 +2,7 @@ import { latestObservedOf, ORIGIN_WORDS, relationshipOriginText, tableEntityKey,
 import { entityLook } from '../canvas/entity-look.js';
 import { isNotReadEdge, isNotReadNode, isUnmappedEdge, isUnmappedNode } from '../draft/unmapped.js';
 import { UNAVAILABLE } from '../inspector/copy.js';
-import { cutText } from '../cut/cut-label.js';
+import { cutOf, cutText } from '../cut/cut-label.js';
 import { propertyText, propertyView } from '../inspector/property-text.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { observedInterval } from '../state/time-window.js';
@@ -28,10 +28,12 @@ export interface EntityRow {
 const PLACEHOLDER = /\{([^{}]*)\}/g;
 
 /**
- * A title carries no mask flag of its own, so this repeats the gate's rule: it holds a mask when a property its template names was masked. A title that fell back to the type and
+ * The gate flags a title its mask built (`display.masked`). Without the flag (an old answer, or a title the mask did not build) this repeats the gate's rule: it holds a mask when a property its template names was masked. A title that fell back to the type and
  * the stable ID, because a value was missing, holds one only for a keyed type whose stable ID was masked.
  */
 function titleMasked(node: GraphNode, type: SourceProfile['entityTypes'][number]): boolean {
+  // the gate says it when the mask built the title; an element without the flag (an old answer, or a title the mask did not build) is read by the rule below
+  if (node.display.masked === true) return true;
   const masked = (name: string | undefined): boolean => node.properties.some((property) => property.key === name && property.masked);
   if (node.qualityFlags.includes('title-incomplete')) return type.keyed && masked(type.stableIdProperty);
   return [...type.title.matchAll(PLACEHOLDER)].some(([, name]) => masked(name));
@@ -43,7 +45,7 @@ function titleOf(node: GraphNode, profile: SourceProfile | undefined): CellValue
   const type = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
   const masked = type !== undefined && titleMasked(node, type);
   // a cut title is a start, not a title: it ends in "…", carries the label, and is never sorted or filtered as a whole one
-  if (!masked && node.display.truncated !== undefined && node.display.title !== '') return { text: cutText(node.display.title), masked, cut: node.display.truncated };
+  if (!masked && cutOf(node.display) !== undefined && node.display.title !== '') return { text: cutText(node.display.title), masked, cut: cutOf(node.display) };
   return { text: node.display.title, masked };
 }
 

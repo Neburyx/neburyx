@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { GraphNode, PrefixMatch, SourceProfile } from '@neburyx/contracts';
-import { cutLabel, leftOutLabel, MATCHED_IN_START, shownTitle, titleCutLabel } from '../cut/cut-label.js';
+import { cutLabel, cutOf, leftOutLabel, MATCHED_IN_START, shownTitle, titleCutLabelOf } from '../cut/cut-label.js';
 import { SEARCH_COPY } from './copy.js';
 import { summaryOf, summaryPartsOf } from './hit-summary.js';
 import { useFocusOnMount } from './show-more.js';
@@ -19,7 +19,7 @@ export function ResultRow({ node, type, busy, context, relationship, focus = fal
       <div className="search-hit-text">
         <span className="search-hit-type">{type?.displayName ?? node.display.type}</span>
         <strong>{shownTitle(node.display)}</strong>
-        {node.display.truncated === undefined ? null : <span className="badge cut-chip">{titleCutLabel(node.display.truncated)}</span>}
+        {cutOf(node.display) === undefined ? null : <span className="badge cut-chip">{titleCutLabelOf(node.display)}</span>}
         {summary === '' && cutParts.length === 0 ? null : cutParts.length === 0 ? (
           <span className="search-hit-summary">{summary}</span>
         ) : (

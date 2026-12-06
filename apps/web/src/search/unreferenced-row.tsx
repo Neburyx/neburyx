@@ -10,7 +10,9 @@ import { useFocusOnMount } from './show-more.js';
 export function UnreferencedRow({ hit, typeName, className, focus = false }: { readonly hit: UnreferencedHit; readonly typeName: string; readonly className: string; readonly focus?: boolean }) {
   const row = useFocusOnMount<HTMLLIElement>(focus);
   // a hit the mask holds (nothing names it, or everything it shows is masked) says only "Not available": "No reference" would tell that a hidden ID was over the cap
-  const masked = hit.reason === 'stable-id-over-bound' && (hit.title === '' || (hit.properties.length > 0 && hit.properties.every((property) => property.masked)));
+  // the gate says it (`masked`); an answer without the field (an old or stored one) falls back to the rule the field replaced
+  const heldBack = hit.masked ?? (hit.title === '' || (hit.properties.length > 0 && hit.properties.every((property) => property.masked)));
+  const masked = hit.reason === 'stable-id-over-bound' && heldBack;
   const over = hit.reason === 'stable-id-over-bound' && !masked;
   const title = masked && hit.title === '' ? NOT_AVAILABLE : hit.titleTruncated === undefined || masked ? hit.title : cutText(hit.title);
   const reason = over ? NO_REFERENCE_LINE : UNREFERENCED_TEXT;

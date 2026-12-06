@@ -11,15 +11,22 @@ export { maskValue } from './mask.js';
 /**
  * The title of a node when it is built from a `pii` field: the title template filled with the mask of each such field and the plain value of the others. A title that is
  * not built from a `pii` field stays as it is; one that fell back to the type and the stable ID because a value was missing holds no `pii` value unless the type is keyed, whose fallback is masked.
+ * A template with a `pii` field but a missing value returns `built: false` with the partial title; that is unreachable today (the title properties are always projected, and the normalizer flags a missing one `title-incomplete`).
+ * `built` is true when the mask built the title (a template with a `pii` field whose every placeholder has a value, or a keyed fallback), whether or not the text differs from the unmasked one.
  */
-function maskedTitle(node: GraphNode, entity: EntityNormalizer): string {
-  if (node.qualityFlags.includes('title-incomplete')) return entity.keyed ? keyedFallbackTitle(node, entity) : node.display.title;
-  if (!entity.titleProperties.some((key) => entity.pii.includes(key))) return node.display.title;
-  return entity.title.replace(PLACEHOLDER, (_whole, key: string) => {
+function maskedTitle(node: GraphNode, entity: EntityNormalizer): { readonly title: string; readonly built: boolean } {
+  if (node.qualityFlags.includes('title-incomplete')) return entity.keyed ? { title: keyedFallbackTitle(node, entity), built: true } : { title: node.display.title, built: false };
+  if (!entity.titleProperties.some((key) => entity.pii.includes(key))) return { title: node.display.title, built: false };
+  let complete = true;
+  const title = entity.title.replace(PLACEHOLDER, (_whole, key: string) => {
     const property = node.properties.find((candidate) => candidate.key === key);
-    if (property?.value === undefined) return '';
+    if (property?.value === undefined) {
+      complete = false;
+      return '';
+    }
     return entity.pii.includes(key) ? maskOf(property, classOf(entity, key)) : (placeholderText(property.value) ?? '');
   });
+  return { title, built: complete };
 }
 
 /** The fallback title of a keyed node (its type and its stable ID) with the stable ID masked as its own class says, since that value is the personal data itself. */
@@ -47,17 +54,18 @@ function maskProperties(properties: readonly GraphProperty[], entity: EntityNorm
 
 /**
  * A title the mask built, kept to the value bound as a masked property is: one over it (a name of many words) becomes the full mask, so the bound step never cuts it and no cut label follows a masked title
- * (a cut label on a mask would tell how long the hidden value is). A title the mask did not change is left to the bound step.
+ * (a cut label on a mask would tell how long the hidden value is). The flag the mask sets, not a comparison with the unmasked text, decides it: a mask that equals the value is the same case. A title the mask did not build is left to the bound step.
  */
-function fitMasked(title: string, unmasked: string, limit: number): string {
-  return title !== unmasked && Buffer.byteLength(title, 'utf8') > limit ? FULL_MASK : title;
+function fitMasked(title: string, built: boolean, limit: number): string {
+  return built && Buffer.byteLength(title, 'utf8') > limit ? FULL_MASK : title;
 }
 
 function maskNode(node: GraphNode, entity: EntityNormalizer, limit: number): GraphNode {
-  const title = fitMasked(maskedTitle(node, entity), node.display.title, limit);
+  const built = maskedTitle(node, entity);
+  const title = fitMasked(built.title, built.built, limit);
   // a title the mask built carries no cut label, whatever an earlier step did to the title it was built from: a label would tell how long the hidden value is
   const { truncated: _cut, ...display } = node.display;
-  return { ...node, display: { ...(title === node.display.title ? node.display : display), title }, properties: maskProperties(node.properties, entity) };
+  return { ...node, display: { ...(built.built ? { ...display, masked: true as const } : node.display), title }, properties: maskProperties(node.properties, entity) };
 }
 
 /**
@@ -72,9 +80,15 @@ function maskUnreferenced(hit: UnreferencedHit, entity: EntityNormalizer, limit:
     if (text === undefined) incomplete = true;
     return text ?? '';
   });
+  // the mask built the title when the template holds a `pii` field and every placeholder had a value; a missing value makes the title the entity type, which the mask did not build
+  const built = !incomplete && entity.titleProperties.some((key) => entity.pii.includes(key));
+  const properties = maskProperties(hit.properties, entity);
+  // every shown property masked tells the same: nothing the hit shows is the source's own
+  const masked = built || (properties.length > 0 && properties.every((property) => property.masked));
+  // a masked hit carries no cut fact, so a title over the bound (the type name of an incomplete title included) is the full mask and never cut and labelled later
+  const shown = fitMasked(incomplete ? entity.type : title, masked, limit);
   const { titleTruncated: _cut, ...unlabelled } = hit;
-  const shown = incomplete ? entity.type : fitMasked(title, hit.title, limit);
-  return { ...(shown === hit.title ? hit : unlabelled), title: shown, properties: maskProperties(hit.properties, entity) };
+  return { ...(masked ? unlabelled : hit), title: shown, properties, masked };
 }
 
 /** A reference as text that does not depend on the order of its fields. */
@@ -99,7 +113,8 @@ function withoutHiddenDerived(result: Normalized): Normalized {
 /** Redacts a normalized result: the derived-edge rule always, and the masking when the request asks. */
 export function redactResult(visible: Normalized, context: GateContext): Normalized {
   const result = withoutHiddenDerived(visible);
-  if (!context.mask) return result;
+  // with no masking a hit is not masked: the answer says so, so a reader can tell it from an answer that never carried the field
+  if (!context.mask) return result.unreferenced.length === 0 ? result : { ...result, unreferenced: result.unreferenced.map((hit) => ({ ...hit, masked: false })) };
   const limit = context.budgets.maxValueBytes;
   const nodes = result.nodes.map((node) => {
     const entity = context.model.entitiesByType.get(node.ref.entityType);
@@ -107,7 +122,7 @@ export function redactResult(visible: Normalized, context: GateContext): Normali
   });
   const unreferenced = result.unreferenced.map((hit) => {
     const entity = context.model.entitiesByType.get(hit.entityType);
-    return entity === undefined ? hit : maskUnreferenced(hit, entity, limit);
+    return entity === undefined ? { ...hit, masked: false } : maskUnreferenced(hit, entity, limit);
   });
   return { ...result, nodes, unreferenced };
 }

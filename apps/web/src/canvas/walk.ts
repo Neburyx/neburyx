@@ -1,5 +1,5 @@
 import type { GraphNode, SourceProfile } from '@neburyx/contracts';
-import { cutText, titleCutLabel } from '../cut/cut-label.js';
+import { cutOf, cutText, titleCutLabelOf } from '../cut/cut-label.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { partitionEdges, type LoadedGraph } from '../state/loaded-graph.js';
 import { isNotReadEdge, isNotReadNode, isUnmappedEdge, isUnmappedNode, NO_LONGER_MAPPED, SAVED_LAYOUT_NOT_READ, UNMAPPED_TITLE } from '../draft/unmapped.js';
@@ -24,7 +24,7 @@ export function stepWalk(order: readonly string[], at: string | undefined, direc
 }
 
 /** A title the gate cut is spoken as the start it is, with its label, never as a whole title. */
-const spokenTitle = (node: GraphNode): string => (node.display.truncated === undefined ? node.display.title : `${cutText(node.display.title)}, ${titleCutLabel(node.display.truncated).toLowerCase()}`);
+const spokenTitle = (node: GraphNode): string => (cutOf(node.display) === undefined ? node.display.title : `${cutText(node.display.title)}, ${titleCutLabelOf(node.display).toLowerCase()}`);
 
 /** What a screen reader is told when the walk reaches an element: an entity by its title and its type's display name, and "pinned" when it is; a relationship by its label as the canvas reads it and its two ends. */
 export function describeWalked(graph: LoadedGraph, profile: SourceProfile | undefined, pins: ReadonlySet<string>, key: string, spoken: ReadonlyMap<string, string> = new Map()): string | undefined {

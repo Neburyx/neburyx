@@ -136,6 +136,8 @@ export const unreferencedHitSchema = z.strictObject({
   /** `no-stable-id` when the record holds no usable stable ID; `stable-id-over-bound` when its stable ID is longer than the product's fixed cap (`MAX_STABLE_ID_BYTES`, 400 UTF-8 bytes, whatever the source's `max_value_bytes`), so it cannot be a reference. */
   reason: z.enum(['no-stable-id', 'stable-id-over-bound']),
   titleTruncated: truncationSchema.optional(),
+  /** True when the gate masked the hit: it built the title from the mask of a personal-data field, or every property it shows is masked; false when it did not. A new answer always says which; an older or stored one has no field. A masked hit carries no `titleTruncated`. */
+  masked: z.boolean().optional(),
 });
 
 /** The unreferenced hits of a group's page, in the order they were read; present only when there is one. The group's `dropped['no-stable-id']` and `dropped['stable-id-over-bound']` count them by reason. */

@@ -437,7 +437,7 @@ describe('the unreferenced hits of a result', () => {
   });
 
   it('are left as they are when the request does not ask', () => {
-    expect(redactResult(plain, redactContext(model, false)).unreferenced).toEqual(plain.unreferenced);
+    expect(redactResult(plain, redactContext(model, false)).unreferenced).toEqual(plain.unreferenced.map((hit) => ({ ...hit, masked: false })));
     expect(plain.unreferenced[0]?.title).toBe('Ana Silva (4.5)');
   });
 });

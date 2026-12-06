@@ -59,3 +59,22 @@ describe('a title the gate cut, wherever a title is shown', () => {
     expect(header?.detail).toContain('title cut');
   });
 });
+
+describe('a title the gate flagged as built by the mask', () => {
+  const flagged = (title: string, cut?: number): GraphNode => ({ ...held('9', title, cut), display: { title, type: 'kind-a', masked: true, ...(cut === undefined ? {} : { truncated: { limit: cut } }) } });
+
+  it('shows no cut mark even when a cut fact arrives with the flag, and is a masked cell', () => {
+    expect(shownTitle(flagged('J••• S•••', 1024).display)).toBe('J••• S•••');
+    const [row] = entityRows([flagged('J••• S•••', 1024)], [], profile);
+    expect(row?.title).toEqual({ text: 'J••• S•••', masked: true });
+  });
+
+  it('is a masked cell for the flag alone, with no property of the title masked', () => {
+    const [row] = entityRows([flagged('J••• S•••')], [], profile);
+    expect(row?.title.masked).toBe(true);
+  });
+
+  it('keeps a cut label on an unflagged cut title', () => {
+    expect(shownTitle(held('8', 'Dear claims', 1024).display)).toBe('Dear claims…');
+  });
+});

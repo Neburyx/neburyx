@@ -46,7 +46,7 @@ describe('a search hit whose stable ID cannot be used', () => {
     const { app } = await started([record(1, stableId), record(2, { widgetId: 'W-2' })]);
     const answer = await search(app);
     expect(answer.exact.map((node) => node.ref.stableId)).toEqual(['W-2']);
-    expect(answer.exactUnreferenced).toEqual([{ entityType: 'widget', title: `${TEXT} Owner 1`, properties: expect.any(Array), reason: 'no-stable-id' }]);
+    expect(answer.exactUnreferenced).toEqual([{ entityType: 'widget', title: `${TEXT} Owner 1`, properties: expect.any(Array), reason: 'no-stable-id', masked: false }]);
     expect(answer.counts.exact).toEqual({ value: 2, quality: 'exact', scope: 'search:exact' });
     expect(answer.related.unreferenced).toHaveLength(1);
     expect(answer.related.count).toMatchObject({ value: 2, quality: 'exact' });
@@ -84,7 +84,7 @@ describe('a search hit whose stable ID cannot be used', () => {
     const hits = [...(answer.exactUnreferenced ?? []), ...(answer.related.unreferenced ?? [])];
     expect(hits).toHaveLength(UNUSABLE.length * 2);
     for (const hit of hits) {
-      expect(Object.keys(hit).sort()).toEqual(['entityType', 'properties', 'reason', 'title']);
+      expect(Object.keys(hit).sort()).toEqual(['entityType', 'masked', 'properties', 'reason', 'title']);
       expect(JSON.stringify(hit)).not.toMatch(/secret-element/);
     }
     expect(answer.exact).toEqual([]);

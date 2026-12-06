@@ -37,7 +37,7 @@ export const propertySchema = z.strictObject({
 export const nodeSchema = z.strictObject({
   ref: elementRefSchema,
   /** `styleRules` lists the ids of the style rules the node matches, in mapping order; absent when none matches or the type has no rule. */
-  display: z.strictObject({ title: z.string(), type: z.string().min(1), styleRules: z.array(z.string().min(1)).optional(), truncated: truncationSchema.optional() }),
+  display: z.strictObject({ title: z.string(), type: z.string().min(1), styleRules: z.array(z.string().min(1)).optional(), truncated: truncationSchema.optional(), /** True when the gate built the title from the mask of a personal-data field (it never carries a cut label); absent otherwise. */ masked: z.literal(true).optional() }),
   properties: z.array(propertySchema),
   qualityFlags: z.array(z.string()),
   provenanceRefs: z.array(z.string()),

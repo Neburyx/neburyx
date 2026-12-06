@@ -32973,6 +32973,10 @@
                   "limit"
                 ],
                 "additionalProperties": false
+              },
+              "masked": {
+                "type": "boolean",
+                "const": true
               }
             },
             "required": [
@@ -38165,6 +38169,9 @@
                         "limit"
                       ],
                       "additionalProperties": false
+                    },
+                    "masked": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -38504,6 +38511,9 @@
                         "limit"
                       ],
                       "additionalProperties": false
+                    },
+                    "masked": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -39293,6 +39303,9 @@
                     "limit"
                   ],
                   "additionalProperties": false
+                },
+                "masked": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -39576,6 +39589,9 @@
                         "limit"
                       ],
                       "additionalProperties": false
+                    },
+                    "masked": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -40381,6 +40397,9 @@
                         "limit"
                       ],
                       "additionalProperties": false
+                    },
+                    "masked": {
+                      "type": "boolean"
                     }
                   },
                   "required": [

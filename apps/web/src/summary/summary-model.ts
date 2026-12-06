@@ -1,4 +1,4 @@
-import { shownTitle, shownTitleOf } from '../cut/cut-label.js';
+import { cutOf as displayCutOf, shownTitle, shownTitleOf } from '../cut/cut-label.js';
 import type { ElementRef, SummaryFailureKind, GraphEdge, GraphNode, SummaryRequest, SummaryResponse } from '@neburyx/contracts';
 import type { ApiFailure, ApiResult } from '../api/client.js';
 
@@ -58,13 +58,13 @@ function shapeOf(edge: GraphEdge, nodes: ReadonlyMap<string, GraphNode>, typeNam
 
 /** The cut of a cited element's title: what the element holds now when the view has it, which a mask in force removes; the limit the citation recorded only when the view does not hold the element and the row's label is the stored title. */
 function titleCutOf(node: GraphNode | undefined, stored: { readonly limitBytes: number } | undefined): { readonly limit: number } | undefined {
-  if (node !== undefined) return node.display.truncated;
+  if (node !== undefined) return displayCutOf(node.display);
   return stored === undefined ? undefined : { limit: stored.limitBytes };
 }
 
-/** The limit of the read when an element's title, or a property an answer may quote, was cut; a masked property shows no label. */
-export function cutOf(element: { readonly display?: { readonly truncated?: { readonly limit: number } | undefined } | undefined; readonly properties: readonly { readonly masked: boolean; readonly truncated?: { readonly limit: number } | undefined }[] }): { readonly limit: number } | undefined {
-  return element.display?.truncated ?? element.properties.find((property) => !property.masked && property.truncated !== undefined)?.truncated;
+/** The limit of the read when an element's title, or a property an answer may quote, was cut; a masked property shows no label, and neither does a title the gate flagged as masked. */
+export function cutOf(element: { readonly display?: { readonly truncated?: { readonly limit: number } | undefined; readonly masked?: true | undefined } | undefined; readonly properties: readonly { readonly masked: boolean; readonly truncated?: { readonly limit: number } | undefined }[] }): { readonly limit: number } | undefined {
+  return displayCutOf(element.display ?? {}) ?? element.properties.find((property) => !property.masked && property.truncated !== undefined)?.truncated;
 }
 
 function relationshipLabel(edge: GraphEdge, nodes: ReadonlyMap<string, GraphNode>): string {

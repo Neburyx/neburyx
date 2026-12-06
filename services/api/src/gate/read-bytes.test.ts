@@ -252,11 +252,11 @@ describe('the fixed bytes around a value', () => {
   // a property's key and value are the figure's `name` and `value`, quotes included, so their four quotes are taken off; the comma before the next one is added
   const property = emptied(propertySchema.parse({ key: STAND_IN, value: STAND_IN, dataClass: longest(DATA_CLASSES), masked: false, maskedBy: 'request', truncated: label })) - 4 + 1;
   const elements = [
-    nodeSchema.parse({ ref, display: { title: STAND_IN, type: STAND_IN, styleRules: [], truncated: label }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: false, canExport: false } }),
+    nodeSchema.parse({ ref, display: { title: STAND_IN, type: STAND_IN, styleRules: [], truncated: label, masked: true }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: false, canExport: false } }),
     edgeSchema.parse(edgeOf({ ref: { sourceId: STAND_IN, type: STAND_IN, from: STAND_IN, to: STAND_IN, stableId: STAND_IN } })),
     edgeSchema.parse(edgeOf({ ref: { sourceId: STAND_IN, aggregate: { type: STAND_IN, from: ref, to: ref } }, memberCount: estimated })),
     edgeSchema.parse(edgeOf({ ref: { sourceId: STAND_IN, derived: { ruleId: STAND_IN, from: ref, to: ref } }, semantics: 'derived', derivation: { ruleId: STAND_IN, ruleVersion: LARGEST, supportingEdgeRefs: [] } })),
-    unreferencedHitSchema.parse({ entityType: STAND_IN, title: STAND_IN, properties: [], reason: 'stable-id-over-bound', titleTruncated: label }),
+    unreferencedHitSchema.parse({ entityType: STAND_IN, title: STAND_IN, properties: [], reason: 'stable-id-over-bound', titleTruncated: label, masked: false }),
   ].map((shape) => emptied(shape) + 1);
   const notices = TEMPLATE_RUN_NOTICE_CODES.map((code) => (code === 'windowNotApplied' ? { code, relationshipTypes: [] } : code === 'supernodesSkipped' ? { code, entities: [] } : { code }));
   const run = { templateId: STAND_IN, templateVersion: STAND_IN, presetId: STAND_IN, notices };

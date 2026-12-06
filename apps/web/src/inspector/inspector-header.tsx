@@ -9,7 +9,7 @@ import { useDrawnSelectionActions, useFocusKeptIn } from '../workspace/selection
 import { MORE_ACTIONS } from './copy.js';
 import { entityLinkHref, offersEntityLink, OPEN_SOURCE_RECORD, SourceRecordLink } from '../workspace/source-link.js';
 import { propertyText } from './property-text.js';
-import { cutText, TITLE_CUT_LINE, titleCutLabel } from '../cut/cut-label.js';
+import { cutOf, cutText, TITLE_CUT_LINE, titleCutLabelOf } from '../cut/cut-label.js';
 
 const HEADER_ACTIONS: readonly string[] = ['expand', 'pin', 'hide'];
 const HIDE_ACTION = 'hide';
@@ -49,11 +49,11 @@ export function InspectorHeader({ node, keyOf, typeName, closeLabel, onClose }: 
       <div className="inspector-heading">
         <div className="inspector-titles">
           <p className="inspector-caption">{typeName}</p>
-          <h2 className="inspector-title">{node.display.truncated === undefined ? node.display.title : cutText(node.display.title)}</h2>
-          {node.display.truncated === undefined ? null : (
+          <h2 className="inspector-title">{cutOf(node.display) === undefined ? node.display.title : cutText(node.display.title)}</h2>
+          {cutOf(node.display) === undefined ? null : (
             <>
               <div className="inspector-cut-chip-row">
-                <span className="badge cut-chip">{titleCutLabel(node.display.truncated)}</span>
+                <span className="badge cut-chip">{titleCutLabelOf(node.display)}</span>
               </div>
               <p className="cut-line inspector-cut-line">{TITLE_CUT_LINE}</p>
             </>

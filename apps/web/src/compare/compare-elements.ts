@@ -1,4 +1,4 @@
-import { shownTitle, shownTitleOf } from '../cut/cut-label.js';
+import { cutOf, shownTitle, shownTitleOf } from '../cut/cut-label.js';
 import type { GraphEdge, GraphNode, SourceProfile } from '@neburyx/contracts';
 import { observedProperty } from '../evidence/stored-evidence.js';
 import { propertyText } from '../inspector/property-text.js';
@@ -41,7 +41,7 @@ function observedCell(edge: GraphEdge): Cell {
 function entityElement(node: GraphNode, profile: SourceProfile | undefined): Resolved {
   const type = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
   return {
-    header: { key: elementKey(node.ref), title: shownTitle(node.display), caption: type?.displayName ?? node.display.type, reference: node.ref.stableId, ...(node.display.truncated === undefined ? {} : { titleCut: node.display.truncated }) },
+    header: { key: elementKey(node.ref), title: shownTitle(node.display), caption: type?.displayName ?? node.display.type, reference: node.ref.stableId, ...(cutOf(node.display) === undefined ? {} : { titleCut: cutOf(node.display) }) },
     element: { key: elementKey(node.ref), kind: 'entity', mapped: type?.properties, properties: node.properties, extras: [] },
   };
 }

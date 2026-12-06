@@ -1,7 +1,7 @@
 import { formatNumber } from '../../workspace/scope-text.js';
 import type { ElementRef, GraphEdge, GraphNode, PatternHop, PatternMatch, PatternRunOk, GraphProperty } from '@neburyx/contracts';
 import { edgeKey, elementKey } from '../../state/keys.js';
-import { cutText } from '../../cut/cut-label.js';
+import { cutOf, cutText } from '../../cut/cut-label.js';
 import { RUN_COPY } from './run-copy.js';
 
 export type PathPart = { readonly kind: 'entity'; readonly text: string; readonly gap: boolean; readonly name?: string; readonly id?: string; readonly titleCut?: { readonly limit: number } } | { readonly kind: 'relationship'; readonly text: string; readonly direction: 'out' | 'in' | 'unknown' };
@@ -10,8 +10,8 @@ const keyOf = (ref: ElementRef | null): string | undefined => (ref === null ? un
 
 /** The path that reached a match, as parts: an entity (a gap kept where it has no usable ID) and the relationship of each hop between. */
 export function pathOf(match: PatternMatch, answer: PatternRunOk, mask: boolean, keyed: (entityType: string) => boolean = () => false): readonly PathPart[] {
-  const titles = new Map(answer.nodes.flatMap((node) => (node.display.title.trim() === '' ? [] : [[elementKey(node.ref), node.display.truncated === undefined ? node.display.title : cutText(node.display.title)] as const])));
-  const cuts = new Map(answer.nodes.flatMap((node) => (node.display.truncated === undefined || node.display.title.trim() === '' ? [] : [[elementKey(node.ref), node.display.truncated] as const])));
+  const titles = new Map(answer.nodes.flatMap((node) => (node.display.title.trim() === '' ? [] : [[elementKey(node.ref), cutOf(node.display) === undefined ? node.display.title : cutText(node.display.title)] as const])));
+  const cuts = new Map(answer.nodes.flatMap((node) => (cutOf(node.display) === undefined || node.display.title.trim() === '' ? [] : [[elementKey(node.ref), cutOf(node.display)] as const])));
   const entity = (ref: ElementRef | null | undefined): PathPart => {
     if (ref === null || ref === undefined) return { kind: 'entity', text: RUN_COPY.gap, gap: true };
     const title = titles.get(elementKey(ref));
@@ -135,7 +135,7 @@ export function cutMatchCount(
   keyProperties: (entityType: string) => readonly string[],
 ): number {
   const byKey = new Map(answer.nodes.map((node) => [elementKey(node.ref), node] as const));
-  const titleCut = (match: PatternMatch): boolean => [match.match, ...match.through].some((ref) => ref !== null && ref !== undefined && byKey.get(elementKey(ref))?.display.truncated !== undefined);
+  const titleCut = (match: PatternMatch): boolean => [match.match, ...match.through].some((ref) => ref !== null && ref !== undefined && cutOf(byKey.get(elementKey(ref))?.display ?? {}) !== undefined);
   const rowCut = (match: PatternMatch): boolean => {
     const { shown, more } = detailsOf(match, answer, mask, personal, keyProperties);
     return [...shown, ...more].some((row) => row.cut !== undefined);

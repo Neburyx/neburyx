@@ -14,7 +14,7 @@ import { COUNTING_RELATIONSHIP_ENDS, FROM_THIS_ENTITY, NO_RELATIONSHIPS_DRAWN, O
 import type { InspectorTabProps } from './inspector-tabs.js';
 import { relationshipList, type RelationshipRow } from './relationship-rows.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
-import { NOT_AVAILABLE, NO_REFERENCE, NO_REFERENCE_LINE, shownTitle, titleCutLabel } from '../cut/cut-label.js';
+import { cutOf, NOT_AVAILABLE, NO_REFERENCE, NO_REFERENCE_LINE, shownTitle, titleCutLabelOf } from '../cut/cut-label.js';
 import { BlocksShape, LoadingBlock } from '../waiting.js';
 
 const NO_EXPANSIONS = readable(createStore<ReadonlyMap<string, NodeExpansion>>(new Map()));
@@ -61,7 +61,7 @@ function Rows({ title, count, rows, pageSize, showType }: { readonly title: stri
               >
                 {showType ? <span>{row.edge.type}</span> : null}
                 <span>{end}</span>
-                {row.otherEnd.display.truncated === undefined ? null : <span className="badge cut-chip">{titleCutLabel(row.otherEnd.display.truncated)}</span>}
+                {cutOf(row.otherEnd.display) === undefined ? null : <span className="badge cut-chip">{titleCutLabelOf(row.otherEnd.display)}</span>}
               </button>
             </li>
           );

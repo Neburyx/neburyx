@@ -166,7 +166,7 @@ describe('what a search reports when normalization leaves rows out or merges the
     expect(result.exact.map((node) => node.ref.stableId).sort()).toEqual(shown.nodes.map((node) => node.ref.stableId).sort());
     expect(result.dropped).toMatchObject(shown.dropped);
     expect(result.warnings).toEqual(shown.warnings);
-    expect(result.exactUnreferenced ?? []).toEqual(shown.unreferenced);
+    expect(result.exactUnreferenced ?? []).toEqual((shown.unreferenced ?? []).map((hit) => ({ ...hit, masked: false })));
     expect(result.counts.exact).toMatchObject({ value: shown.nodes.length + shown.unreferenced.length, quality: total > SEARCH_GROUP_CAP ? 'lowerBound' : 'exact' });
     for (const node of result.exact) expect(node.qualityFlags).toEqual(shown.nodes.find((candidate) => candidate.ref.stableId === node.ref.stableId)?.qualityFlags);
     await app.close();
@@ -187,7 +187,7 @@ describe('what a search reports when normalization leaves rows out or merges the
     const { app } = await started(rows);
     const result = searchResultSchema.parse((await post(app, { sourceId: 'demo', text: 'W-' })).json());
     expect(result.exact).toHaveLength(24);
-    expect(result.exactUnreferenced).toEqual([{ entityType: 'widget', title: expect.any(String), properties: expect.any(Array), reason: 'no-stable-id' }]);
+    expect(result.exactUnreferenced).toEqual([{ entityType: 'widget', title: expect.any(String), properties: expect.any(Array), reason: 'no-stable-id', masked: false }]);
     expect(result.counts.exact).toMatchObject({ value: 25, quality: 'lowerBound' });
     expect(result.dropped['no-stable-id']).toBe(1);
     expect(result.warnings).toEqual(['1 row has no usable stable ID, so it is listed and cannot be opened or added.']);

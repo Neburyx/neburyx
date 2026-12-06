@@ -1,4 +1,4 @@
-import { shownTitle, titleCutLabel } from '../cut/cut-label.js';
+import { cutOf, shownTitle, titleCutLabelOf } from '../cut/cut-label.js';
 import type { GraphNode, GroupFailure, SearchResult, SourceProfile, UnreferencedHit } from '@neburyx/contracts';
 import type { ApiFailure } from '../api/client.js';
 import { elementKey } from '../state/keys.js';
@@ -32,7 +32,7 @@ function HitRow({ node, type, onCanvas, adding, failure, focus, matchLine, onAdd
       <div className="search-panel-hit-line">
         <div className="search-panel-hit-text">
           <span className="search-panel-row-title">{shownTitle(node.display)}</span>
-          {node.display.truncated === undefined ? null : <span className="badge cut-chip">{titleCutLabel(node.display.truncated)}</span>}
+          {cutOf(node.display) === undefined ? null : <span className="badge cut-chip">{titleCutLabelOf(node.display)}</span>}
           <span className="search-panel-row-type">{summary}</span>
           {matchLine === undefined ? null : <span className="search-panel-row-type">{matchLine}</span>}
         </div>

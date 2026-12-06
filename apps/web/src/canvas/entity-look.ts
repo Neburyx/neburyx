@@ -1,5 +1,5 @@
 import type { GraphNode, IconKey, SourceProfile } from '@neburyx/contracts';
-import { cutText } from '../cut/cut-label.js';
+import { cutOf, cutText } from '../cut/cut-label.js';
 import { styleLookOf, type StyleLook } from './style-look.js';
 import { isNotReadNode, isUnmappedNode, NO_LONGER_MAPPED, SAVED_LAYOUT_NOT_READ, UNMAPPED_TITLE } from '../draft/unmapped.js';
 
@@ -32,7 +32,7 @@ export function entityLook(node: GraphNode, profile: SourceProfile | undefined):
   const type = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
   const typeName = type?.displayName ?? node.ref.entityType;
   const state = stateOf(node, type?.stateProperty ?? null);
-  const cut = node.display.truncated !== undefined;
+  const cut = cutOf(node.display) !== undefined;
   const line2Base = state === undefined ? typeName : `${typeName} · ${state}`;
   const line2 = cut ? `${line2Base} · ${TITLE_CUT_WORDS}` : line2Base;
   const title = cut ? cutText(node.display.title) : node.display.title;

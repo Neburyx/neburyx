@@ -1,4 +1,4 @@
-import { shownTitle } from '../cut/cut-label.js';
+import { cutOf as displayCutOf, shownTitle } from '../cut/cut-label.js';
 import { useEffect, useId, useState } from 'react';
 import type { ElementRef, GraphEdge, GraphNode } from '@neburyx/contracts';
 import { useClientState, useVisibleGraph } from '../state/context.js';
@@ -25,7 +25,7 @@ function entryFromRead(entry: CitationEntry, ref: Ref, reads: RefReads): Citatio
   if ('entityType' in ref) {
     const node = reads.nodes.get(elementKey(ref));
     const cut = node === undefined ? undefined : cutOf(node);
-    return { ...entry, label: node === undefined ? undefined : titleOf(node, ref), ...(cut === undefined ? {} : { cut }), ...(node?.display.truncated === undefined ? {} : { titleCut: node.display.truncated }) };
+    return { ...entry, label: node === undefined ? undefined : titleOf(node, ref), ...(cut === undefined ? {} : { cut }), ...(node === undefined || displayCutOf(node.display) === undefined ? {} : { titleCut: displayCutOf(node.display) }) };
   }
   const edge: GraphEdge | undefined = reads.edges.get(edgeKey(ref));
   if (edge === undefined) return { ...entry, label: undefined };

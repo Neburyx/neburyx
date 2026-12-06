@@ -20,10 +20,17 @@ export const LEFT_OUT_LINE = 'This value is over the size limit of this read, so
 
 /** The gate's cut never adds an ellipsis; the web does, once. */
 export const cutText = (text: string): string => `${text}…`;
+/** The cut fact of a title as the screen may draw it: none for a title the gate says it masked (a mask is never labelled as cut, whatever else an answer holds). */
+export const cutOf = (display: { readonly truncated?: Truncation | undefined; readonly masked?: true | undefined }): Truncation | undefined => (display.masked === true ? undefined : display.truncated);
+/** The label of a title's cut fact for a screen that has already checked there is one (`cutOf`); an empty text when there is none. */
+export const titleCutLabelOf = (display: { readonly truncated?: Truncation | undefined; readonly masked?: true | undefined }): string => {
+  const cut = cutOf(display);
+  return cut === undefined ? '' : titleCutLabel(cut);
+};
 /** The title of an element as people read it: a title the gate cut ends in "…", so it is never taken for a whole one. */
-export const shownTitle = (display: { readonly title: string; readonly truncated?: Truncation | undefined }): string => (display.truncated === undefined || display.title === '' ? display.title : cutText(display.title));
+export const shownTitle = (display: { readonly title: string; readonly truncated?: Truncation | undefined; readonly masked?: true | undefined }): string => (cutOf(display) === undefined || display.title === '' ? display.title : cutText(display.title));
 /** `shownTitle` of an element that may be absent. */
-export const shownTitleOf = (node: { readonly display: { readonly title: string; readonly truncated?: Truncation | undefined } } | undefined): string | undefined => (node === undefined ? undefined : shownTitle(node.display));
+export const shownTitleOf = (node: { readonly display: { readonly title: string; readonly truncated?: Truncation | undefined; readonly masked?: true | undefined } } | undefined): string | undefined => (node === undefined ? undefined : shownTitle(node.display));
 
 export const MATCHED_IN_START = (cut: Truncation): string => `Matched in the first ${bytesText(cut.limit)}`;
 
