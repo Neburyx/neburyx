@@ -30,7 +30,6 @@ export const UNKNOWN_TOOL_TEXT = 'This tool is not available now.';
 const overCeilingText = (ceiling: string): string => `Not run: the ${ceiling} limit of this turn was reached. What was not read is unknown, never counted as none. Answer now with what you have.`;
 const REFERENCES_REFUSED_TEXT = JSON.stringify({ status: 'refused', code: 'references-refused' });
 const REFERENCES_NOT_RESOLVED_TEXT = JSON.stringify({ status: 'refused', code: 'references-not-resolved' });
-const CANCELLED_TEXT = JSON.stringify({ status: 'refused', code: 'cancelled' });
 const INVALID_ARGUMENTS_TEXT = JSON.stringify({ status: 'failed', code: 'invalid-arguments' });
 const keyOfProcess = randomBytes(32);
 const NAME_TEXT = /^[A-Za-z0-9._:/-]{1,200}$/;
@@ -627,8 +626,9 @@ export function createHostDispatch(options: HostDispatchOptions) {
       return { text: INVALID_ARGUMENTS_TEXT, stepId, outcome: 'invalid-arguments', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
     }
     if (request.signal.aborted) {
-      await write(refusedDetail(stepId, toolName, tool, dispatchId, 'refused', tool.kind === 'analysis' ? { codes: ['cancelled'] } : {}));
-      return { text: tool.kind === 'analysis' ? CANCELLED_TEXT : 'Not run: the request was cancelled.', stepId, outcome: 'refused', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
+      const code = stopOf() ?? 'cancelled';
+      await write(refusedDetail(stepId, toolName, tool, dispatchId, 'refused', tool.kind === 'analysis' ? { codes: [code] } : {}));
+      return { text: tool.kind === 'analysis' ? JSON.stringify({ status: 'refused', code }) : 'Not run: the request was cancelled.', stepId, outcome: 'refused', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
     }
     const blocked = ceilingFor(tool, parsed.data);
     if (blocked !== undefined) {
