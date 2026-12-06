@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { nodeSchema, type GraphNode } from '@neburyx/contracts';
 import { AppError } from '../../errors.js';
-import { fakeClock, gateRequest, harness, rowsOf, SOURCE_A, testCatalog, testTemplate, TestExecutor } from '../../testing/gate.js';
+import { fakeClock, gateRequest, harness, rowsOf, SOURCE_A, TEST_REFERENCE_KEYS, testCatalog, testTemplate, TestExecutor } from '../../testing/gate.js';
 import { redactContext, plainNode } from '../../testing/normalize-fixtures.js';
 import { mappingOf, sourceWith } from '../../testing/gate-fixtures.js';
 import { fixtureRows, PACKS, packSource } from '../../testing/pack-fixtures.js';
@@ -10,6 +10,7 @@ import { firstSource } from '../../testing/mapping.js';
 import { normalizeModelOf } from '../normalize/model.js';
 import { normalizeRows, type Normalized } from '../normalize/index.js';
 import { normalizeExpansion } from '../normalize/expansion.js';
+import { boundItems } from '../bound.js';
 import { maskValue, redactItems, redactResult } from './index.js';
 
 const REQUEST = 'the-request';
@@ -438,5 +439,54 @@ describe('the unreferenced hits of a result', () => {
   it('are left as they are when the request does not ask', () => {
     expect(redactResult(plain, redactContext(model, false)).unreferenced).toEqual(plain.unreferenced);
     expect(plain.unreferenced[0]?.title).toBe('Ana Silva (4.5)');
+  });
+});
+
+describe('the bound step and the redact step, in either order', () => {
+  const source = firstSource(
+    mappingOf(
+      sourceWith('alpha', {
+        entities: [{ type: 'holder', label: 'Holder', stable_id: 'holderId', title: '{ownerLabel}', search: ['holderId'], pii: [{ property: 'ownerLabel', class: 'name' }] }],
+        relationships: [],
+      }),
+    ),
+  );
+  const model = normalizeModelOf(source);
+  const plain = normalizeRows({ sourceId: REQUEST, hasMore: false, model }, [{ n: plainNode(['Holder'], { holderId: 'H-1', ownerLabel: 'Ana Bea Cleo Dora Edda' }) }]);
+  const LIMIT = 18;
+  const cutFacts = (value: unknown): string[] => (JSON.stringify(value).match(/"(truncated|titleTruncated)"/g) ?? []);
+  const asResult = (item: unknown): Normalized => {
+    if (!(typeof item === 'object' && item !== null && isNormalizedItem(item as Record<string, unknown>))) throw new Error('not a normalized result');
+    return item as Normalized;
+  };
+  const context = { ...redactContext(model, true), budgets: { ...redactContext(model, true).budgets, maxValueBytes: LIMIT } };
+
+  it('never leaves a cut fact on a value the redact step masked, redacting first or bounding first', () => {
+    const redactFirst = asResult(boundItems([{ ...redactResult(plain, context) }], LIMIT).items[0]);
+    const boundFirst = redactResult(asResult(boundItems([{ ...plain }], LIMIT).items[0]), context);
+    for (const result of [redactFirst, boundFirst]) {
+      expect(cutFacts(result.nodes)).toEqual([]);
+      expect(cutFacts(result.unreferenced)).toEqual([]);
+    }
+    // the same value unmasked is cut and labelled, so the check can fail
+    expect(cutFacts(asResult(boundItems([{ ...plain }], LIMIT).items[0]).nodes).length).toBeGreaterThan(0);
+  });
+
+  it('gives the keyed fallback title of a node with no title value the full mask when it is over the bound, with no cut fact', () => {
+    const keyed = firstSource(
+      mappingOf(
+        sourceWith('alpha', {
+          entities: [{ type: 'holder', label: 'Holder', stable_id: 'email', title: '{ownerLabel}', search: ['nickname'], pii: [{ property: 'email', class: 'email' }, { property: 'ownerLabel', class: 'name' }], }],
+          relationships: [],
+        }),
+      ),
+    );
+    const keyedModel = normalizeModelOf(keyed);
+    const incomplete = normalizeRows({ sourceId: REQUEST, hasMore: false, model: keyedModel, references: TEST_REFERENCE_KEYS }, [{ n: plainNode(['Holder'], { email: 'ana.silva.long@example.test' }) }]);
+    const keyedContext = { ...redactContext(keyedModel, true), budgets: { ...redactContext(keyedModel, true).budgets, maxValueBytes: 18 } };
+    const [node] = asResult(boundItems([{ ...redactResult(incomplete, keyedContext) }], 18).items[0]).nodes;
+    expect(node?.qualityFlags).toContain('title-incomplete');
+    expect(node?.display.title).toBe('••••••');
+    expect(node?.display.truncated).toBeUndefined();
   });
 });

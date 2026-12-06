@@ -38,7 +38,8 @@ function maskProperties(properties: readonly GraphProperty[], entity: EntityNorm
   return properties.map((property) => {
     if (!entity.pii.includes(property.key) || property.value === undefined) return property;
     const piiClass = classOf(entity, property.key);
-    return { ...property, value: maskOf(property, piiClass), dataClass: piiClass ?? property.dataClass, masked: true, maskedBy: 'request' as const };
+    const { truncated: _cut, ...whole } = property;
+    return { ...whole, value: maskOf(property, piiClass), dataClass: piiClass ?? property.dataClass, masked: true, maskedBy: 'request' as const };
   });
 }
 
@@ -51,7 +52,10 @@ function fitMasked(title: string, unmasked: string, limit: number): string {
 }
 
 function maskNode(node: GraphNode, entity: EntityNormalizer, limit: number): GraphNode {
-  return { ...node, display: { ...node.display, title: fitMasked(maskedTitle(node, entity), node.display.title, limit) }, properties: maskProperties(node.properties, entity) };
+  const title = fitMasked(maskedTitle(node, entity), node.display.title, limit);
+  // a title the mask built carries no cut label, whatever an earlier step did to the title it was built from: a label would tell how long the hidden value is
+  const { truncated: _cut, ...display } = node.display;
+  return { ...node, display: { ...(title === node.display.title ? node.display : display), title }, properties: maskProperties(node.properties, entity) };
 }
 
 /**
@@ -66,7 +70,9 @@ function maskUnreferenced(hit: UnreferencedHit, entity: EntityNormalizer, limit:
     if (text === undefined) incomplete = true;
     return text ?? '';
   });
-  return { ...hit, title: incomplete ? entity.type : fitMasked(title, hit.title, limit), properties: maskProperties(hit.properties, entity) };
+  const { titleTruncated: _cut, ...unlabelled } = hit;
+  const shown = incomplete ? entity.type : fitMasked(title, hit.title, limit);
+  return { ...(shown === hit.title ? hit : unlabelled), title: shown, properties: maskProperties(hit.properties, entity) };
 }
 
 /** A reference as text that does not depend on the order of its fields. */
