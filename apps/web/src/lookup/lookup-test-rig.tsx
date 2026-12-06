@@ -10,7 +10,7 @@ import type { DialogOpening } from './lookup-store.js';
 
 export const ok = <T,>(value: T): Promise<ApiResult<T>> => Promise.resolve({ ok: true, value });
 export const fail = (failure: ApiFailure): Promise<ApiResult<never>> => Promise.resolve({ ok: false, failure });
-export const server = (code: 'CONFLICT' | 'AUDIT_UNAVAILABLE' | 'INVALID_REQUEST' | 'INTERNAL_ERROR', message: string, details?: object): ApiFailure =>
+export const server = (code: 'CONFLICT' | 'AUDIT_UNAVAILABLE' | 'INVALID_REQUEST' | 'INTERNAL_ERROR' | 'SOURCE_UNAVAILABLE' | 'NOT_FOUND', message: string, details?: object): ApiFailure =>
   ({ code, message, retryable: false, traceId: 't1', ...(details === undefined ? {} : { details }) }) as ApiFailure;
 
 const REQUEST: DialogOpening = { investigationId: 'inv-1', ref: { entityType: 'Registrant', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Registrant' }, returnTo: null };

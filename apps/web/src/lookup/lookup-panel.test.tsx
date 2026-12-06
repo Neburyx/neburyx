@@ -31,7 +31,7 @@ describe('a found answer', () => {
     sizeBytes: 1025,
     items: [
       item(1, 3, [{ indent: 0, text: 'Registered business: Lee Holdings Ltd' }, { indent: 0, text: 'Status: Active since 2019' }]),
-      item(2, 3, [{ indent: 0, text: 'Officers:' }, { indent: 1, text: '1: Alex Example · director' }]),
+      item(2, 3, [{ indent: 0, text: 'Officers:' }, { indent: 1, text: '1: Alex Example · director' }, { indent: 1, text: '2026: filed' }, { indent: 2, text: 'when: now: later' }]),
       item(3, 3, [{ indent: 0, text: `Notes: ${'x'.repeat(30)}` }], ['Notes']),
     ],
   });
@@ -56,8 +56,9 @@ describe('a found answer', () => {
     const second = screen.getByRole('region', { name: 'Item 2 of 3' });
     expect(within(second).getByText('Outside material')).toBeTruthy();
     expect(within(second).getByText('Officers')).toBeTruthy();
-    expect(within(second).getByText('Alex Example · director').getAttribute('style')).toContain('--lookup-indent: 0');
-    expect(within(second).queryByText('1')).toBeNull();
+    expect(within(second).getByText('2026: filed')).toBeTruthy();
+    expect(within(second).getByText('when: now: later').getAttribute('style')).toContain('--lookup-indent: 1');
+    expect(within(second).getByText('1: Alex Example · director').getAttribute('style')).toContain('--lookup-indent: 0');
     expect(within(screen.getByRole('region', { name: 'Item 1 of 3' })).getByText('Lee Holdings Ltd')).toBeTruthy();
     const third = screen.getByRole('region', { name: 'Item 3 of 3' });
     expect(third.textContent).toContain('Truncated');
@@ -188,5 +189,18 @@ describe('the panel of the registry', () => {
     expect(panels.view.getState()).toHaveLength(1);
     stop();
     expect(panels.view.getState()).toHaveLength(0);
+  });
+});
+
+describe('the inspector under the panel', () => {
+  it('is out of reach of Tab while the panel is open, and back when it closes', () => {
+    const inspector = document.createElement('div');
+    inspector.setAttribute('data-panel', 'inspector');
+    document.body.append(inspector);
+    const { unmount } = render(<LookupPanel state={state({ kind: 'cancelled' })} onClose={() => undefined} />);
+    expect(inspector.hasAttribute('inert')).toBe(true);
+    unmount();
+    expect(inspector.hasAttribute('inert')).toBe(false);
+    inspector.remove();
   });
 });

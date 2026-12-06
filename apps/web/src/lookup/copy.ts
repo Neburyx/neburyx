@@ -1,4 +1,3 @@
-/** The words of the outside lookup screens, as the frames draw them. */
 export const LOOKUP_COPY = {
   menuItem: 'Look up outside…',
   notSetUpTag: 'Not set up',
@@ -38,7 +37,6 @@ export interface NoticeText {
   readonly tone: 'error' | 'plain' | 'caution';
 }
 
-/** The notices of the dialog's states, as the frames word them. */
 export const NOTICES = {
   prepareFailed: { title: 'Could not prepare this lookup', text: 'Nothing was sent. Try again in a moment. If it keeps failing, ask an administrator.', tone: 'error' },
   notRecorded: { title: 'Nothing was sent', text: 'The audit log could not record this lookup, so it was not sent. Try again later, or ask an administrator.', tone: 'error' },
@@ -56,7 +54,6 @@ export const expiredNotice = (minutes: number): NoticeText => ({
 
 export const sendLabel = (host: string): string => `Send to ${host}`;
 
-/** The words of the panel that shows what a lookup returned, or why nothing came back. */
 export const PANEL_COPY = {
   id: 'outside-lookup',
   title: 'Outside lookup',

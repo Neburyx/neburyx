@@ -138,7 +138,7 @@ import {
   type SourceTestReport,
   type EdgeReadRef,
 } from '@neburyx/contracts';
-import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema, type LookupDestinationsResponse, type LookupPrepareRequest, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
+import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema, type LookupDenyResponse, type LookupDestinationsResponse, type LookupPrepareRequest, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
 
@@ -264,10 +264,10 @@ export interface ApiClient {
   lookupDestinations(signal?: AbortSignal): Promise<ApiResult<LookupDestinationsResponse>>;
   /** Prepares one outside lookup: what would be sent and where, with the approval that lets one confirmation send exactly that. Nothing leaves. */
   lookupPrepare(request: LookupPrepareRequest, signal?: AbortSignal): Promise<ApiResult<LookupPrepareResponse>>;
-  /** Sends one prepared lookup after the person confirmed it; the approval is used up whatever the answer. */
+  /** Sends one prepared lookup after the person confirmed it. The approval is used up once the server has claimed it, which a refusal before that (running, changed, expired) does not do. */
   lookupSend(approvalToken: string, mask: boolean, signal?: AbortSignal): Promise<ApiResult<LookupSendResponse>>;
   /** Declines one prepared lookup, so its approval can no longer send. */
-  lookupDeny(approvalToken: string, signal?: AbortSignal): Promise<ApiResult<{ readonly denied: true }>>;
+  lookupDeny(approvalToken: string, signal?: AbortSignal): Promise<ApiResult<LookupDenyResponse>>;
   /** The file of an export, with the name the server gave it. A refusal is the server's own failure. */
   downloadExport(id: string, signal?: AbortSignal): Promise<ApiResult<DownloadedFile>>;
   /** Deletes the caller's investigation when `version` is its version; the answer names the investigation asked for and the date until which it can be restored. */

@@ -1,0 +1,39 @@
+import type { ApiClient } from '../api/client.js';
+import type { ClientState } from '../state/client-state.js';
+import type { LookupStore } from './lookup-store.js';
+
+interface Navigation {
+  subscribe(listener: (state: { readonly location: { readonly pathname: string } }) => void): () => void;
+  readonly state: { readonly location: { readonly pathname: string } };
+}
+
+/**
+ * Ties what a lookup holds to where it was made: the dialog and the result are dropped when another investigation is shown, when none is shown and when the page changes, so nothing of an outside
+ * result outlives the screen it was shown on. The destinations are read the first time an investigation is shown. The function returned stops watching and drops what is held.
+ */
+export function bindLookupLifetime(state: ClientState, navigation: Navigation, client: ApiClient, store: LookupStore): () => void {
+  let shown = state.investigation.getState().id;
+  let path = navigation.state.location.pathname;
+  const drop = (): void => {
+    store.close();
+    store.closePanel();
+  };
+  const onInvestigation = (): void => {
+    const id = state.investigation.getState().id;
+    if (id === shown) return;
+    shown = id;
+    drop();
+    if (id !== null) void store.loadDestinations(client);
+  };
+  const onNavigation = (next: { readonly location: { readonly pathname: string } }): void => {
+    if (next.location.pathname === path) return;
+    path = next.location.pathname;
+    drop();
+  };
+  const stops = [state.investigation.subscribe(onInvestigation), navigation.subscribe(onNavigation)];
+  if (shown !== null) void store.loadDestinations(client);
+  return () => {
+    for (const stop of stops) stop();
+    drop();
+  };
+}

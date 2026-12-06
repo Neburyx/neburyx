@@ -28,12 +28,12 @@ interface Entry {
   readonly nested: { readonly indent: number; readonly text: string }[];
 }
 
-/** The lines of an item as the frame draws them: a top-level key and its value in two columns, and what is nested under it as plain lines in the value column, a list entry without its number. */
+/** The lines of an item as the frame draws them: a top-level key and its value in two columns, and what is nested under it as its own lines in the value column, each as the host sent it: a line cannot be told from a list entry or from a key that looks like a number, so none is changed. */
 function entriesOf(lines: Item['lines']): Entry[] {
   const entries: Entry[] = [];
   for (const line of lines) {
     const last = entries[entries.length - 1];
-    if (line.indent > 0 && last !== undefined) last.nested.push({ indent: line.indent - 1, text: line.text.replace(/^\d+: /, '') });
+    if (line.indent > 0 && last !== undefined) last.nested.push({ indent: line.indent - 1, text: line.text });
     else entries.push({ ...splitLine(line.text), nested: [] });
   }
   return entries;
@@ -98,10 +98,15 @@ interface Props {
   readonly onClose: () => void;
 }
 
-/** The result of an outside lookup, or why there is none, apart from the evidence and held nowhere but in the state it is given. Text is shown as text only. */
 export function LookupPanel({ state, onClose }: Props) {
   const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => close.current?.focus(), []);
+  useEffect(() => {
+    close.current?.focus();
+    // the panel covers the inspector, so the inspector's controls are out of reach of Tab and of readers while it is open
+    const covered = document.querySelector('[data-panel="inspector"]');
+    covered?.setAttribute('inert', '');
+    return () => covered?.removeAttribute('inert');
+  }, []);
   const { outcome } = state;
   const answer = outcome.kind === 'answer' ? outcome.answer : undefined;
   const items = answer?.outcome === 'found' ? answer.items : undefined;

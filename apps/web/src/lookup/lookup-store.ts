@@ -5,7 +5,6 @@ import type { PanelState } from './lookup-flow.js';
 
 export type Destinations = { readonly status: 'unknown' } | { readonly status: 'failed' } | { readonly status: 'ready'; readonly value: LookupDestinationsResponse };
 
-/** What the dialog is asked to look up: the element, in the investigation that shows it, and where the focus goes back to. */
 export interface DialogOpening {
   readonly investigationId: string;
   readonly ref: { readonly entityType: string; readonly stableId: string };
@@ -18,9 +17,8 @@ export interface DialogOpening {
 export interface LookupStore {
   readonly destinations: ReadableStore<Destinations>;
   readonly dialog: ReadableStore<DialogOpening | undefined>;
-  /** The answer of a lookup, or why there is none; held here and nowhere else, so closing it leaves nothing. */
   readonly panel: ReadableStore<PanelState | undefined>;
-  /** Reads the destinations the operator authorized; a failed read leaves the item hidden, since nothing is known. */
+  /** Reads the destinations the operator authorized once; a read in flight is shared, a failed one leaves the item hidden and is read again by the next call, and a list read is never replaced under an open dialog. */
   loadDestinations(client: ApiClient): Promise<void>;
   open(request: DialogOpening): void;
   close(): void;
@@ -32,13 +30,18 @@ export function createLookupStore(): LookupStore {
   const destinations = createStore<Destinations>({ status: 'unknown' });
   const dialog = createStore<DialogOpening | undefined>(undefined);
   const panel = createStore<PanelState | undefined>(undefined);
+  let loading: Promise<void> | undefined;
   return {
     destinations: readable(destinations),
     dialog: readable(dialog),
     panel: readable(panel),
-    async loadDestinations(client) {
-      const read = await client.lookupDestinations();
-      destinations.setState(read.ok ? { status: 'ready', value: read.value } : { status: 'failed' });
+    loadDestinations(client) {
+      if (destinations.getState().status === 'ready') return Promise.resolve();
+      loading ??= client.lookupDestinations().then((read) => {
+        loading = undefined;
+        destinations.setState(read.ok ? { status: 'ready', value: read.value } : { status: 'failed' });
+      });
+      return loading;
     },
     open: (request) => dialog.setState(request),
     close: () => dialog.setState(undefined),
@@ -47,7 +50,6 @@ export function createLookupStore(): LookupStore {
   };
 }
 
-/** The destinations that take an entity type, in the order of the operator's file. */
 export function destinationsFor(known: Destinations, entityType: string): readonly LookupDestination[] {
   return known.status === 'ready' && known.value.configured ? known.value.destinations.filter((destination) => destination.entityTypes.includes(entityType)) : [];
 }

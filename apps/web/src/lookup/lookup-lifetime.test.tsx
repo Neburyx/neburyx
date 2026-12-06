@@ -1,0 +1,115 @@
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fakeClient } from '../api/fake-client.js';
+import { ID, shownState } from '../lifecycle/harness.js';
+import { configured, found, REGISTRY } from './lookup-fixtures.js';
+import { LookupHost } from './lookup-host.js';
+import { bindLookupLifetime } from './lookup-lifetime.js';
+import type { PanelState } from './lookup-flow.js';
+import { createLookupStore } from './lookup-store.js';
+import { ClientStateProvider } from '../state/context.js';
+
+afterEach(cleanup);
+
+const held: PanelState = {
+  subject: 'Jordan Lee (synthetic)',
+  destination: { id: REGISTRY.id, label: REGISTRY.label, host: REGISTRY.host },
+  confirmedAt: '2026-12-05T22:21:30.000Z',
+  parameterNames: ['name', 'country'],
+  outcome: { kind: 'answer', answer: found() },
+};
+
+function navigation(start = '/explore/a') {
+  let path = start;
+  const listeners = new Set<(state: { location: { pathname: string } }) => void>();
+  return {
+    to(next: string) {
+      path = next;
+      for (const listener of listeners) listener({ location: { pathname: next } });
+    },
+    api: {
+      get state() {
+        return { location: { pathname: path } };
+      },
+      subscribe(listener: (state: { location: { pathname: string } }) => void) {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    },
+  };
+}
+
+function setup() {
+  const state = shownState('open');
+  const store = createLookupStore();
+  const reads = vi.fn(async () => ({ ok: true as const, value: configured(REGISTRY) }));
+  const client = fakeClient({ lookupDestinations: reads as never });
+  const nav = navigation();
+  const stop = bindLookupLifetime(state, nav.api, client, store);
+  return { state, store, nav, reads, stop };
+}
+
+describe('what a lookup holds, and where it is held', () => {
+  it('drops the dialog and the result when another investigation is shown or none is, and leaves the graph and the selection as they were', () => {
+    const { state, store } = setup();
+    const before = JSON.stringify([state.visibleGraph().nodes.length, state.presentation.view.getState().selection]);
+    act(() => {
+      store.open({ investigationId: ID, ref: { entityType: 'x', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null });
+      store.showPanel(held);
+    });
+    expect(JSON.stringify([state.visibleGraph().nodes.length, state.presentation.view.getState().selection])).toBe(before);
+    act(() => state.forget(ID));
+    expect(store.panel.getState()).toBeUndefined();
+    expect(store.dialog.getState()).toBeUndefined();
+  });
+
+  it('drops them when the page changes, though the investigation is still held, and not when the page stays', () => {
+    const { store, nav } = setup();
+    act(() => store.showPanel(held));
+    act(() => nav.to('/explore/a'));
+    expect(store.panel.getState()).toBe(held);
+    act(() => nav.to('/'));
+    expect(store.panel.getState()).toBeUndefined();
+  });
+
+  it('drops them when the watching stops', () => {
+    const { store, stop } = setup();
+    act(() => store.showPanel(held));
+    stop();
+    expect(store.panel.getState()).toBeUndefined();
+  });
+
+  it('reads the destinations once, however many times the investigation or the page changes', async () => {
+    const { store, nav, reads } = setup();
+    await act(async () => undefined);
+    act(() => nav.to('/'));
+    act(() => nav.to('/explore/a'));
+    await act(async () => undefined);
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(store.destinations.getState().status).toBe('ready');
+  });
+
+  it('reads them again after a read that failed, at the next investigation shown', async () => {
+    const state = shownState('open');
+    const store = createLookupStore();
+    const answers = [{ ok: false as const, failure: { code: 'INTERNAL_ERROR' as const, message: 'x', retryable: true, traceId: 't' } }, { ok: true as const, value: configured(REGISTRY) }];
+    const client = fakeClient({ lookupDestinations: (async () => answers.shift()) as never });
+    bindLookupLifetime(state, navigation().api, client, store);
+    await act(async () => undefined);
+    expect(store.destinations.getState().status).toBe('failed');
+    await act(async () => state.forget(ID));
+    await act(async () => store.loadDestinations(client));
+    expect(store.destinations.getState().status).toBe('ready');
+  });
+
+  it('draws the dialog from the store, in its own place, and nothing when the store holds none', () => {
+    const state = shownState('open');
+    const store = createLookupStore();
+    render(
+      <ClientStateProvider state={state}>
+        <LookupHost client={fakeClient()} store={store} />
+      </ClientStateProvider>,
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

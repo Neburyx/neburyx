@@ -26,6 +26,7 @@ import { registerFiltersTool } from './workspace/filters-tool.js';
 import { registerSearchTool } from './search/search-tool.js';
 import { createCytoscapeRenderer } from './canvas/cytoscape-renderer.js';
 import { registerBuiltInMenuItems } from './workspace/built-in-menu-items.js';
+import { withoutReadsWhileSourceChanged } from './api/changed-source-guard.js';
 import { registerLookup } from './lookup/register-lookup.js';
 import { registerBuiltInSlots } from './workspace/built-in-slots.js';
 import { registerTable } from './table/register-table.js';
@@ -131,9 +132,9 @@ bindPathsActions(state, menus, selectionActions, keyBindings);
 const client = createApiClient();
 registerInvestigationMenu(slots, client);
 registerExport(slots, client);
-registerLookup(slots, menus, panels, client);
 registerAiControls(slots);
 const router = createBrowserRouter(appRoutes(client, state, banner));
+registerLookup({ menus, panels, state, navigation: router, client: withoutReadsWhileSourceChanged(client, state) });
 createRoot(root).render(
   <StrictMode>
     <App router={router} state={state} banner={banner} slots={slots} selectionActions={selectionActions} tools={tools} menus={menus} panels={panels} keyBindings={keyBindings} createRenderer={createCytoscapeRenderer} />

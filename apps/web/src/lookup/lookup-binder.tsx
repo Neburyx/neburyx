@@ -6,7 +6,6 @@ import type { LookupStore } from './lookup-store.js';
 
 const PANEL_WIDTH = 380;
 
-/** Registers the panel of an outside lookup while the store holds one, and takes it out when the store lets go of it. The function returned stops watching and takes the panel out. */
 export function bindLookupPanel(panels: PanelRegistry, store: LookupStore): () => void {
   let remove: (() => void) | undefined;
   const Content = () => <LookupPanelContent store={store} />;

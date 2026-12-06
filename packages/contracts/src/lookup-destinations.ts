@@ -99,5 +99,6 @@ export const lookupSendResponseSchema = z
   .refine((answer) => (answer.outcome === 'too-large') === (answer.maxResultKiB !== undefined), { message: 'only a too-large lookup carries the cap' })
   .refine((answer) => (answer.outcome === 'found') === (answer.items !== undefined), { message: 'only a found lookup carries items' });
 
+export type LookupDenyResponse = z.infer<typeof lookupDenyResponseSchema>;
 export type LookupSendRequest = z.infer<typeof lookupSendRequestSchema>;
 export type LookupSendResponse = z.infer<typeof lookupSendResponseSchema>;

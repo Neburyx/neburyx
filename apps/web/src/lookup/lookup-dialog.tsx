@@ -10,7 +10,8 @@ import type { DialogOpening } from './lookup-store.js';
 import { useLookupFlow } from './use-lookup-flow.js';
 import type { LookupDestination } from '@neburyx/contracts';
 
-const FOCUSABLE = 'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled)';
+/** A group of radios is one stop of Tab: the checked one. */
+const FOCUSABLE = 'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled):not([type="radio"]), input[type="radio"]:checked:not(:disabled)';
 
 function noticeOf(step: Step): NoticeText | undefined {
   switch (step.kind) {
@@ -54,7 +55,6 @@ interface Props {
   readonly now?: () => number;
 }
 
-/** "Look this up outside?": the destination, exactly what would be sent and the three notes. Nothing leaves until Send is chosen. */
 export function LookupDialog({ client, request, destinations, finish, now = Date.now }: Props) {
   const flow = useLookupFlow({ client, request, destinations, finish, now });
   const { step, chosen } = flow;
@@ -78,6 +78,11 @@ export function LookupDialog({ client, request, destinations, finish, now = Date
       });
     };
   }, [request.returnTo]);
+
+  useEffect(() => {
+    // a control that goes (Send while it prepares, a Try again that is answered) must not leave the focus on the page behind
+    if (dialog.current !== null && !dialog.current.contains(document.activeElement)) dialog.current.focus();
+  }, [step.kind, chosen?.id]);
 
   useEffect(() => {
     if (step.kind !== 'sending') return undefined;

@@ -1,12 +1,14 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ADDRESS, COMPANY, destination, prepared, REGISTRY } from './lookup-fixtures.js';
 import { backend, deferred, fail, hangs, ok, renderDialog, server } from './lookup-test-rig.js';
 
 const dialog = () => screen.getByRole('dialog', { name: 'Look this up outside?' });
 const ready = async () => waitFor(() => expect(screen.getByRole('button', { name: 'Send to lookup.example.test' }).hasAttribute('disabled')).toBe(false));
 const buttons = () => within(dialog()).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent);
+
+afterEach(() => vi.useRealTimers());
 
 describe('the dialog with one destination', () => {
   it('shows the subject, the destination as set by the operator, exactly what will be sent, the three notes, Cancel and Send to the host, and has sent nothing', async () => {
@@ -186,6 +188,35 @@ describe('what the dialog shows when preparing', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('This investigation is closed, so nothing can be looked up.'));
   });
 
+  it.each([
+    ['a closed investigation', server('CONFLICT', 'This investigation is closed.', { reason: 'investigation-read-only', status: 'closed' })],
+    ['an archived investigation', server('CONFLICT', 'This investigation is archived.', { reason: 'investigation-read-only', status: 'archived' })],
+    ['a source that was re-pointed', server('CONFLICT', 'The source of this investigation changed.', { reason: 'source-changed', sourceState: 'repointed' })],
+    ['a source that is no longer configured', server('CONFLICT', 'The source of this investigation is gone.', { reason: 'source-changed', sourceState: 'removed' })],
+    ['a source that cannot be reached', server('SOURCE_UNAVAILABLE', 'The source cannot be reached just now.', { reason: 'source-unreachable', retryAfterMs: 1000 })],
+    ['an entity this destination does not take', server('INVALID_REQUEST', 'This destination does not take this entity.', { reason: 'lookup-entity-not-taken' })],
+  ])('says the server\'s sentence for %s, with nothing sent', async (_name, failure) => {
+    const sentence = (failure as { message: string }).message;
+    const { calls } = renderDialog([REGISTRY], { prepare: () => fail(failure) });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(sentence));
+    expect(calls).toEqual(['prepare:registry']);
+  });
+
+  it.each([
+    ['an unknown fault', server('INTERNAL_ERROR', 'a stack trace')],
+    ['a destination that does not exist', server('NOT_FOUND', 'no such destination')],
+  ])('says the generic words, not the server\'s, for %s', async (_name, failure) => {
+    renderDialog([REGISTRY], { prepare: () => fail(failure) });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not prepare this lookup'));
+    expect(screen.getByRole('alert').textContent).not.toContain((failure as { message: string }).message);
+  });
+
+  it('says a lookup is already running when it is the preparation that was refused, with Close only', async () => {
+    renderDialog([REGISTRY], { prepare: () => fail(server('CONFLICT', 'x', { reason: 'lookup-running' })) });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('A lookup is already running'));
+    expect(buttons()).toEqual(['Close', 'Close']);
+  });
+
   it('says no field can be sent, with every field as not sent and Send disabled', async () => {
     renderDialog([REGISTRY], { prepare: () => fail(server('INVALID_REQUEST', 'None.', { reason: 'lookup-nothing-to-send' })) });
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('No field can be sent'));
@@ -248,6 +279,7 @@ describe('what the dialog says when Send is refused', () => {
 
 describe('while the request is in flight', () => {
   it('shows the sent state with the fields as sent, the host and the wait counting up, and Cancel stops waiting without a denial', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     let clock = 0;
     const { calls, finished } = renderDialog([REGISTRY], { send: hangs }, { now: () => clock });
     await ready();
@@ -258,10 +290,14 @@ describe('while the request is in flight', () => {
     expect(dialog().textContent).toContain('Cancel stops waiting for the answer. It cannot take back what has already been sent.');
     expect(within(dialog()).getAllByRole('row').slice(1).map((row) => row.textContent)).toEqual(['nameJordan Lee (synthetic)', 'countryUS']);
     clock = 4000;
-    await waitFor(() => expect(dialog().textContent).toContain('Waiting for the answer · 0:04'), { timeout: 2500 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(dialog().textContent).toContain('Waiting for the answer · 0:04');
     fireEvent.mouseDown(dialog().parentElement as HTMLElement);
     expect(finished).not.toHaveBeenCalled();
     expect(calls.filter((call) => call.startsWith('deny'))).toEqual([]);
+    vi.useRealTimers();
   });
 
   it('treats Cancel, Escape and the × as the cancel of the request: never a denial, whichever is used', async () => {
@@ -283,5 +319,22 @@ describe('the backend helper', () => {
     const made = backend([REGISTRY]);
     await made.client.lookupPrepare({ investigationId: 'i', destinationId: 'registry', ref: { entityType: 'C', stableId: '1' } });
     expect(made.open.size).toBe(1);
+  });
+});
+
+describe('Tab with a chosen radio that is not the first', () => {
+  it('goes round inside the dialog in both directions, a group of radios being one stop', async () => {
+    renderDialog([REGISTRY, ADDRESS, COMPANY]);
+    await ready();
+    const user = userEvent.setup();
+    await user.click(within(dialog()).getByRole('radio', { name: /Synthetic address check/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send to address.example.test' }).hasAttribute('disabled')).toBe(false));
+    const checked = within(dialog()).getAllByRole('radio').find((radio) => (radio as HTMLInputElement).checked) as HTMLElement;
+    checked.focus();
+    await user.tab({ shift: true });
+    expect(dialog().contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(within(dialog()).getByRole('button', { name: 'Send to address.example.test' }));
+    await user.tab();
+    expect(document.activeElement).toBe(checked);
   });
 });

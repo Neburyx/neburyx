@@ -6,7 +6,6 @@ import { destinationsFor, type LookupStore } from './lookup-store.js';
 /** After the copy group of the node menu, which the frames separate from it. */
 const LOOKUP_GROUP = 50;
 
-/** Puts "Look up outside…" in the inspector's menu only, after "Open source record". The canvas menu never lists it. */
 export function registerLookupMenu(registry: MenuRegistry, store: LookupStore): () => void {
   const refOf = (key: string | undefined) => (key === undefined ? undefined : nodeRefOfKey(key));
   return registry.register('node', {
