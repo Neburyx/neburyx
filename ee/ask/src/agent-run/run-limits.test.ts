@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type RunPlan, type StartRequest } from './lifecycle.js';
 import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, type PlanDescriptor, type RunLimits, type RunRow } from './model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
+import { rowEvidence } from './run-test-support.js';
 
 const PERSON = '0192f000-0000-7000-8000-000000000001';
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
@@ -36,6 +37,7 @@ function rig(limits: RunLimits = DEFAULT_RUN_LIMITS, over: Partial<AgentRunDeps>
   let steps = 0;
   const deps: AgentRunDeps = {
     store,
+    runEvents: rowEvidence(store),
     durable: () => sink,
     queue: () => undefined,
     resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type RunPlan, type StartInput, type StartRequest } from './lifecycle.js';
 import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, type PlanDescriptor } from './model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
+import { rowEvidence } from './run-test-support.js';
 
 const PERSON = '0192f000-0000-7000-8000-000000000001';
 const OTHER = '0192f000-0000-7000-8000-000000000002';
@@ -48,6 +49,7 @@ function rig(over: Partial<AgentRunDeps> = {}): Rig {
   } as unknown as AuditSink;
   const deps: AgentRunDeps = {
     store,
+    runEvents: rowEvidence(store),
     durable: () => (writer.mode === 'none' ? undefined : sink),
     queue: (event) => queued.push(event),
     resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),

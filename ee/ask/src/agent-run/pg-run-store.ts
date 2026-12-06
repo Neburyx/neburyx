@@ -41,7 +41,8 @@ const LAPSED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS starte
 const TAKE_OVER = `UPDATE agent_runs SET owner_id = $2, lease_until = now() + $3::int * interval '1 millisecond',
   closing_cause = CASE WHEN closing_state IS NULL THEN (CASE WHEN cancel_requested THEN 'cancelled-by-user' ELSE 'restart' END) ELSE closing_cause END,
   closing_state = COALESCE(closing_state, CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END)
-  WHERE id = $1 AND released = true AND ${IN_PROGRESS} AND lease_until <= now() RETURNING closing_state, closing_cause, close_logged, expiry_logged`;
+  WHERE id = $1 AND released = true AND ${IN_PROGRESS} AND lease_until <= now() RETURNING closing_state, closing_cause, close_logged, expiry_logged, wait_decision, step_summary`;
+const TOMBSTONE = 'SELECT floor(extract(epoch FROM lease_until) * 1000) AS lease_ms FROM agent_run_tombstones WHERE run_id = $1';
 const REMOVE_LAPSED = 'DELETE FROM agent_runs WHERE id = $1 AND released = false AND lease_until <= now() RETURNING id';
 const UNCONFIRMED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms
@@ -204,7 +205,12 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     takeOver: (id, ownerId) =>
       withClient(async (client) => {
         const found = (await client.query(TAKE_OVER, [id, ownerId, LEASE_MS])).rows[0];
-        return found === undefined ? undefined : { state: endedOf.parse(found['closing_state']), cause: found['closing_cause'] === null ? undefined : causeOf.parse(found['closing_cause']), closeLogged: found['close_logged'] === true, expiryLogged: found['expiry_logged'] === true };
+        return found === undefined ? undefined : { state: endedOf.parse(found['closing_state']), cause: found['closing_cause'] === null ? undefined : causeOf.parse(found['closing_cause']), closeLogged: found['close_logged'] === true, expiryLogged: found['expiry_logged'] === true, waitDecision: found['wait_decision'] === null || found['wait_decision'] === undefined ? undefined : (String(found['wait_decision']) as RunRow['waitDecision']), summary: summaryOf.parse(found['step_summary']) };
+      }),
+    tombstone: (id) =>
+      withClient(async (client) => {
+        const found = (await client.query(TOMBSTONE, [id])).rows[0];
+        return found === undefined ? undefined : { leaseLastHeldMs: Number(found['lease_ms']) };
       }),
     admit: (id, ownerId) =>
       withClient(async (client) => {

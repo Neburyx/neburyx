@@ -46,3 +46,21 @@ CREATE TABLE agent_runs (
 CREATE UNIQUE INDEX agent_runs_one_in_progress_per_person ON agent_runs (user_id) WHERE state IN ('running', 'waiting');
 CREATE INDEX agent_runs_by_investigation ON agent_runs (investigation_id);
 CREATE INDEX agent_runs_by_lease ON agent_runs (lease_until) WHERE state IN ('running', 'waiting') OR released = false;
+
+-- What survives the removal of a run's row: its ID and when its lease last held, nothing else, so a start with no closing event can still be judged against the lease and the audit grace after the row is gone. Written by the trigger for every removal (expiry, a closed or deleted investigation, a row never released) and pruned after thirty days.
+CREATE TABLE agent_run_tombstones (
+  run_id uuid PRIMARY KEY,
+  lease_until timestamptz NOT NULL,
+  removed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX agent_run_tombstones_by_removal ON agent_run_tombstones (removed_at);
+
+CREATE FUNCTION agent_runs_leave_tombstone() RETURNS trigger AS $$
+BEGIN
+  INSERT INTO agent_run_tombstones (run_id, lease_until) VALUES (OLD.id, COALESCE(OLD.lease_until, now())) ON CONFLICT (run_id) DO NOTHING;
+  DELETE FROM agent_run_tombstones WHERE removed_at < now() - interval '30 days';
+  RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER agent_runs_tombstone BEFORE DELETE ON agent_runs FOR EACH ROW EXECUTE FUNCTION agent_runs_leave_tombstone();

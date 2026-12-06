@@ -4,6 +4,7 @@ import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type RunPl
 import { DEFAULT_RUN_LIMITS, type PlanDescriptor, type RunLimits, type RunRow } from './model.js';
 import { createRunRecordReader } from './record.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
+import { rowEvidence } from './run-test-support.js';
 
 const PERSON = '0192f000-0000-7000-8000-000000000001';
 const OTHER = '0192f000-0000-7000-8000-000000000002';
@@ -35,6 +36,7 @@ function rig(limits: RunLimits = DEFAULT_RUN_LIMITS): Rig {
   const sink = { record: async (event: AuditEvent) => void durable.push(event) } as unknown as AuditSink;
   const deps: AgentRunDeps = {
     store,
+    runEvents: rowEvidence(store),
     durable: () => sink,
     queue: () => undefined,
     resolveScope: () => Promise.resolve(scope.current),

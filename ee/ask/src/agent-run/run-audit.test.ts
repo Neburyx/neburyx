@@ -588,3 +588,67 @@ describe('the reaper reports a run whose closing event was never stored after th
     expect(w.queued.filter((event) => event.action === 'agent.run.unconfirmed')).toHaveLength(1);
   });
 });
+
+describe('a start with no closing event, judged by when the lease last held', () => {
+  it('reads a short run whose row was removed at once as pending until the lease and the audit grace have passed, whatever the configured limits are at the time of the reading', async () => {
+    const GRACE = 7_000;
+    const w = world();
+    const a = agentOf(w, DEFAULT_RUN_LIMITS, 'owner-a', { auditWriteTimeoutMs: GRACE });
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      return hold;
+    });
+    const held = rowOf(w, id).leaseUntilMs;
+    vi.clearAllTimers();
+    w.store.drop(id);
+    // another configuration: far longer limits and waits, and a different timeout for the writer
+    const later = agentOf(w, { ...DEFAULT_RUN_LIMITS, timeMs: 3_600_000, steps: 100 }, 'owner-b', { auditWriteTimeoutMs: GRACE, waitExpiryMs: 3_600_000 });
+    w.store.advance(held - (await w.store.now()) + GRACE - 1_000);
+    expect(await a.verify(id)).toBe('pending');
+    expect(await later.verify(id)).toBe('pending');
+    w.store.advance(2_000);
+    expect(await a.verify(id)).toBe('unconfirmed');
+    expect(await later.verify(id)).toBe('unconfirmed');
+  });
+
+  it('stores no unconfirmed event and no expiry event for a failed audit run before the lease and the audit grace have passed, and stores them in that order after', async () => {
+    const GRACE = 7_000;
+    const w = world();
+    const a = agentOf(w, DEFAULT_RUN_LIMITS, 'owner-a', { auditWriteTimeoutMs: GRACE });
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      return hold;
+    });
+    const before = rowOf(w, id);
+    vi.clearAllTimers();
+    const at = await w.store.now();
+    // the run ended failed with cause audit, its closing event never stored, its expiry write failed
+    w.store.rows.set(id, { ...before, state: 'failed', cause: 'audit', closing: undefined, endedAtMs: at, expiresAtMs: at + 600_000, closeLogged: false, expiryLogged: false, recordCleared: false });
+    await a.expire();
+    expect(w.lifecycle.map((event) => event.action)).toEqual(['agent.run.started']);
+    expect(rowOf(w, id).entries).toHaveLength(1);
+    w.store.advance(LEASE_MS + GRACE + 1);
+    await a.expire();
+    expect(w.lifecycle.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.unconfirmed', 'agent.run.expired']);
+    expect(rowOf(w, id).recordCleared).toBe(true);
+  });
+});
+
+describe('a run taken over without a reader of the audit', () => {
+  it('is not finalized from the row, which may be behind a step event that committed: it stays claimed', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      return hold;
+    });
+    const row = rowOf(w, id);
+    w.store.rows.set(id, { ...row, usage: { ...row.usage, steps: 0, reads: 0 } });
+    vi.clearAllTimers();
+    w.store.advance(LEASE_MS + 1_000);
+    const b = agentOf(w, DEFAULT_RUN_LIMITS, 'owner-b', { runEvents: undefined as never });
+    expect(await b.reap()).toBe(0);
+    expect(closedOf(w)).toHaveLength(0);
+    expect(rowOf(w, id)).toMatchObject({ state: 'running', closing: { state: 'failed', cause: 'restart' } });
+  });
+});

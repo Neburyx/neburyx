@@ -4,6 +4,7 @@ import { createAgentRunCancelRoute } from './cancel.js';
 import { createAgentRuns, type AgentRunDeps, type RunPlan, type StartRequest } from './lifecycle.js';
 import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, LEASE_MS, type PlanDescriptor, type RunRow } from './model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
+import { rowEvidence } from './run-test-support.js';
 
 const PERSON = '0192f000-0000-7000-8000-000000000001';
 const OTHER = '0192f000-0000-7000-8000-000000000002';
@@ -31,6 +32,7 @@ function copy(w: World, ownerId: string) {
   let steps = 0;
   const deps: AgentRunDeps = {
     store: w.store,
+    runEvents: rowEvidence(w.store),
     durable: () => sink,
     queue: () => undefined,
     resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
@@ -500,5 +502,28 @@ describe('Cancel racing the other ways a run ends or a wait is settled', () => {
       expect(row.summary[1]?.state).toBe('stopped');
       expect(row.waitedMs).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('a decline that wins, and a Cancel, between the reaper\'s listing and its takeover', () => {
+  it('keeps the decline in the final summary of the run the reaper closes, from the row as the takeover found it', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a, stepsThenHold);
+    await a.wait(id, 'dig');
+    vi.clearAllTimers();
+    w.store.advance(LEASE_MS + 1_000);
+    const b = copy(w, 'owner-b');
+    const listed = w.store.lapsed.bind(w.store);
+    w.store.lapsed = async (userId) => {
+      const list = await listed(userId);
+      // after the listing, before the takeover
+      await w.store.requestDecision(id, 'decline');
+      await w.store.requestCancel(id);
+      return list;
+    };
+    expect(await b.reap()).toBe(1);
+    expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
+    expect(rowOf(w, id).summary[1]).toMatchObject({ key: 'dig', state: 'not run', reason: 'declined' });
   });
 });

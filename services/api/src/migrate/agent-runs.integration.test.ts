@@ -216,7 +216,7 @@ describe('the table of the agent runs', () => {
 const { createAgentRuns, createPgAgentRunStore, DEFAULT_RUN_LIMITS } = await import(${JSON.stringify(dist)});
 const store = createPgAgentRunStore({ databaseUrl: process.env.DB_URL, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: () => randomUUID(), onConnectionError: () => undefined });
 const events = [];
-const agent = createAgentRuns({ store, durable: () => ({ record: async (event) => void events.push(event) }), queue: () => undefined, resolveScope: async () => ({ status: 'not-available' }), createDispatch: () => { throw new Error('no dispatch'); }, limits: DEFAULT_RUN_LIMITS, ownerId: process.env.OWNER });
+const agent = createAgentRuns({ store, durable: () => ({ record: async (event) => void events.push(event) }), queue: () => undefined, resolveScope: async () => ({ status: 'not-available' }), createDispatch: () => { throw new Error('no dispatch'); }, limits: DEFAULT_RUN_LIMITS, ownerId: process.env.OWNER, runEvents: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }) });
 await new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(process.env.AT) - Date.now())));
 const reaped = await agent.reap();
 process.stdout.write(JSON.stringify({ reaped, events: events.map((event) => event.detail.run) }));
@@ -227,7 +227,7 @@ await store.close();
     const child = (owner: string) => promisify(execFile)(process.execPath, [script], { env: { ...process.env, DB_URL: database.appUrl, OWNER: owner, AT: String(at) } }).then((done) => JSON.parse(done.stdout) as { reaped: number; events: { state: string; cause: string }[] });
     const inProcess = withStores(database, async (store) => {
       const events: unknown[] = [];
-      const agent = createAgentRuns({ store, durable: () => ({ record: async (event: { detail?: unknown }) => void events.push((event.detail as { run: unknown }).run) }) as never, queue: () => undefined, resolveScope: () => Promise.resolve({ status: 'not-available' }), createDispatch: () => { throw new Error('no dispatch'); }, limits: DEFAULT_RUN_LIMITS, ownerId: 'owner-c' });
+      const agent = createAgentRuns({ store, durable: () => ({ record: async (event: { detail?: unknown }) => void events.push((event.detail as { run: unknown }).run) }) as never, queue: () => undefined, resolveScope: () => Promise.resolve({ status: 'not-available' }), createDispatch: () => { throw new Error('no dispatch'); }, limits: DEFAULT_RUN_LIMITS, ownerId: 'owner-c', runEvents: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }) });
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, at - Date.now())));
       return { reaped: await agent.reap(), events };
     });
@@ -504,6 +504,29 @@ await store.close();
     } finally {
       await Promise.all([store.close(), reader.close(), pool.end()]);
     }
+  });
+
+  it('leaves a tombstone of the run ID and when its lease last held for every removal, and gives the wait decision and summary the row held at a takeover', async () => {
+    const database = await seeded();
+    await withStores(database, async (store, other) => {
+      const waiting = run();
+      await store.insert(waiting);
+      await store.release(waiting.id, 'owner-a');
+      await store.enterWait(waiting.id, 'owner-a', 600_000);
+      await store.requestDecision(waiting.id, 'decline');
+      await store.requestCancel(waiting.id);
+      await rows(database.ownerUrl, `UPDATE agent_runs SET lease_until = now() - interval '1 second' WHERE id = '${waiting.id}'`);
+      const lapsed = await other.takeOver(waiting.id, 'owner-b');
+      expect(lapsed).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user', waitDecision: 'decline', summary: SUMMARY });
+      expect(await store.tombstone(waiting.id)).toBeUndefined();
+      const leaseUntil = Number((await rows(database.ownerUrl, `SELECT floor(extract(epoch FROM lease_until) * 1000) AS ms FROM agent_runs WHERE id = '${waiting.id}'`))[0]?.['ms']);
+      // the cascade of a deleted investigation removes the row; the tombstone holds the ID and the lease time, nothing else
+      await rows(database.ownerUrl, `DELETE FROM investigations WHERE id = '${FIRST}'`);
+      expect(await store.get(waiting.id)).toBeUndefined();
+      expect(await store.tombstone(waiting.id)).toEqual({ leaseLastHeldMs: leaseUntil });
+      const columns = (await rows(database.ownerUrl, `SELECT column_name FROM information_schema.columns WHERE table_name = 'agent_run_tombstones' ORDER BY ordinal_position`)).map((row) => String(row['column_name']));
+      expect(columns).toEqual(['run_id', 'lease_until', 'removed_at']);
+    });
   });
 
   it('is removed with its investigation', async () => {

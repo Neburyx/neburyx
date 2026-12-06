@@ -4,6 +4,7 @@ import { ELEMENT, hostRig, node, reading, SOURCE, INVESTIGATION } from '../../..
 import { createAgentRuns, type RunDispatchContext, type StartRequest } from './lifecycle.js';
 import { DEFAULT_RUN_LIMITS, type PlanDescriptor } from './model.js';
 import { createMemoryAgentRunStore } from './run-store.js';
+import { rowEvidence } from './run-test-support.js';
 
 const PERSON = '0192f000-0000-7000-8000-000000000001';
 const DESCRIPTOR: PlanDescriptor = { version: 'plan.1', steps: [{ key: 'look', producesLeads: false }, { key: 'dig', producesLeads: false }] };
@@ -27,8 +28,10 @@ describe('a run outlives the HTTP request that started it', () => {
     let abortedAtStep: boolean | undefined;
     let release: () => void = () => undefined;
     const responseSent = new Promise<void>((resolve) => (release = resolve));
+    const store0 = createMemoryAgentRunStore();
     const agent = createAgentRuns({
-      store: createMemoryAgentRunStore(),
+      store: store0,
+      runEvents: rowEvidence(store0),
       durable: () => ({ record: async (event: AuditEvent) => void lifecycleEvents.push(event) }) as unknown as AuditSink,
       queue: () => undefined,
       resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: SOURCE, mask: true, policyVersion: 'p1', mappingVersion: 'm1' } }),
@@ -76,8 +79,10 @@ describe('a run outlives the HTTP request that started it', () => {
 
   it('ends the run only by its own Cancel or limits, never by the end of the request', async () => {
     const http = new AbortController();
+    const store0 = createMemoryAgentRunStore();
     const agent = createAgentRuns({
-      store: createMemoryAgentRunStore(),
+      store: store0,
+      runEvents: rowEvidence(store0),
       durable: () => ({ record: async () => undefined }) as unknown as AuditSink,
       queue: () => undefined,
       resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: SOURCE, mask: true, policyVersion: 'p1', mappingVersion: 'm1' } }),

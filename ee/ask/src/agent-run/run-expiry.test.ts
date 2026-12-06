@@ -5,6 +5,7 @@ import { DEFAULT_RUN_LIMITS, EXPIRY_HOLD_MS, HEARTBEAT_MS, RETENTION_MS, STATUS_
 import { createRunRecordReader } from './record.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
 import { createAgentRunStatusRoute } from './status.js';
+import { rowEvidence } from './run-test-support.js';
 
 const PERSON = '0192f000-0000-7000-8000-000000000001';
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
@@ -28,6 +29,7 @@ function agentOf(w: World, over: { hook?: Parameters<typeof createAgentRuns>[0][
   let steps = 0;
   return createAgentRuns({
     store: w.store,
+    runEvents: rowEvidence(w.store),
     durable: () => sink,
     queue: (event) => void w.queued.push(event),
     resolveScope: () => Promise.resolve(w.closed ? { status: 'closed' as const } : { status: 'ok' as const, scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),

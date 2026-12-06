@@ -4,6 +4,7 @@ import { createAgentRuns, type AgentRunDeps, type StartRequest } from './lifecyc
 import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, type PlanDescriptor, type RunRow } from './model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
 import { createAgentRunStatusRoute, statusOf, type CurrentBinding } from './status.js';
+import { rowEvidence } from './run-test-support.js';
 
 const PERSON = '0192f000-0000-7000-8000-000000000001';
 const OTHER = '0192f000-0000-7000-8000-000000000002';
@@ -29,6 +30,7 @@ function rig(): { deps: AgentRunDeps; store: MemoryAgentRunStore } {
   const sink = { record: async (_event: AuditEvent) => undefined } as unknown as AuditSink;
   const deps: AgentRunDeps = {
     store,
+    runEvents: rowEvidence(store),
     durable: () => sink,
     queue: () => undefined,
     resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),

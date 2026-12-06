@@ -53,6 +53,9 @@ interface TakenOver {
   readonly cause: RunCause | undefined;
   readonly closeLogged: boolean;
   readonly expiryLogged: boolean;
+  /** The wait decision and the step summary the row holds at the instant of the takeover, which the final summary of a taken-over run is built from. */
+  readonly waitDecision: RunRow['waitDecision'];
+  readonly summary: readonly SummaryEntry[];
 }
 
 export interface AgentRunStore {
@@ -88,6 +91,8 @@ export interface AgentRunStore {
   unclearedRecords(): Promise<readonly RunRow[]>;
   /** Clears the record of an ended run without a result, once its expiry event is stored; the shell and its status stay. False when the run is not one or its expiry event is not stored. */
   clearRecord(id: string): Promise<boolean>;
+  /** What is left of a run whose row is gone: when its lease last held, on the store's clock. Nothing else. Absent for a run that never had a row, or one removed before this was kept. */
+  tombstone(id: string): Promise<{ readonly leaseLastHeldMs: number } | undefined>;
   /** The runs in progress whose lease has lapsed on the store's clock, released or not; of one person when given. Oldest first, a bounded number. */
   lapsed(userId?: string): Promise<readonly RunRow[]>;
   /** Takes a lapsed run over by one compare-and-set on the lapse: the caller becomes its owner with a fresh lease, and the answer is the closing marker now on the row (the intended end of a run claimed and left, else `failed` with cause `restart`). Another caller of the same instant gets nothing. */
@@ -115,7 +120,7 @@ export interface AgentRunStore {
   now(): Promise<number>;
 }
 
-type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired' | 'expired' | 'logClose' | 'logExpiry' | 'admit' | 'unclearedRecords' | 'clearRecord';
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired' | 'expired' | 'logClose' | 'logExpiry' | 'admit' | 'unclearedRecords' | 'clearRecord' | 'tombstone';
 
 export interface MemoryAgentRunStore extends AgentRunStore {
   readonly rows: Map<string, RunRow>;
@@ -125,6 +130,8 @@ export interface MemoryAgentRunStore extends AgentRunStore {
   readonly closedInvestigations: Set<string>;
   /** Moves the store's own clock. */
   advance(ms: number): void;
+  /** Removes a row as the cascade of a closed investigation does, leaving its tombstone. */
+  drop(id: string): void;
 }
 
 const inProgress = (row: RunRow): boolean => row.state === 'running' || row.state === 'waiting';
@@ -138,6 +145,13 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
     if (failing.has(operation)) throw new AgentRunStoreError();
   };
   const expiryHeld = new Map<string, number>();
+  const tombstones = new Map<string, number>();
+  const leaveTombstone = (id: string): void => {
+    const row = rows.get(id);
+    if (row === undefined) return;
+    tombstones.set(id, row.leaseUntilMs);
+    rows.delete(id);
+  };
   const held = (id: string, ownerId: string): RunRow | undefined => {
     const row = rows.get(id);
     return row !== undefined && row.ownerId === ownerId && row.leaseUntilMs > clock ? row : undefined;
@@ -158,6 +172,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
     advance: (ms) => {
       clock += ms;
     },
+    drop: (id) => leaveTombstone(id),
     insert: (run) => {
       try {
         check('insert');
@@ -211,7 +226,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       const row = rows.get(id);
       if (row === undefined || row.ownerId !== ownerId || row.released) return Promise.resolve(false);
-      rows.delete(id);
+      leaveTombstone(id);
       return Promise.resolve(true);
     },
     progress: (id, ownerId, usage, summary) => {
@@ -338,6 +353,15 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       if (row.cancelRequested) return Promise.resolve('cancel');
       return Promise.resolve(row.deadlineAtMs <= clock ? 'deadline' : 'ok');
     },
+    tombstone: (id) => {
+      try {
+        check('tombstone');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const at = tombstones.get(id);
+      return Promise.resolve(at === undefined ? undefined : { leaseLastHeldMs: at });
+    },
     unclearedRecords: () => {
       try {
         check('unclearedRecords');
@@ -375,7 +399,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       if (row === undefined || !row.released || !inProgress(row) || row.leaseUntilMs > clock) return Promise.resolve(undefined);
       const closing = row.closing ?? (row.cancelRequested ? { state: 'cancelled' as const, cause: 'cancelled-by-user' as const } : { state: 'failed' as const, cause: 'restart' as const });
       rows.set(id, { ...row, ownerId, leaseUntilMs: clock + LEASE_MS, closing });
-      return Promise.resolve({ ...closing, closeLogged: row.closeLogged, expiryLogged: row.expiryLogged });
+      return Promise.resolve({ ...closing, closeLogged: row.closeLogged, expiryLogged: row.expiryLogged, waitDecision: row.waitDecision, summary: row.summary });
     },
     removeLapsed: (id) => {
       try {
@@ -385,7 +409,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       const row = rows.get(id);
       if (row === undefined || row.released || row.leaseUntilMs > clock) return Promise.resolve(false);
-      rows.delete(id);
+      leaveTombstone(id);
       return Promise.resolve(true);
     },
     unconfirmed: (olderThanMs) => {
@@ -449,7 +473,10 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       } catch {
         throw new AgentRunStoreError();
       }
-      for (const row of gone) rows.delete(row.id);
+      for (const row of gone) {
+        tombstones.set(row.id, row.leaseUntilMs);
+        rows.delete(row.id);
+      }
       return gone;
     },
     get: (id) => {

@@ -4,6 +4,7 @@ import { createAgentRuns, type AgentRunDeps, type RunPlan, type ScopeResolution,
 import { AUDIT_WRITE_TIMEOUT_MS, DEFAULT_RUN_LIMITS, HEARTBEAT_MS, LEASE_MS, type PlanDescriptor, type RunRow } from './model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
 import { createAgentRunStatusRoute } from './status.js';
+import { rowEvidence } from './run-test-support.js';
 
 const PERSON = '0192f000-0000-7000-8000-000000000001';
 const OTHER = '0192f000-0000-7000-8000-000000000002';
@@ -37,6 +38,7 @@ function copy(w: World, ownerId: string, clockOffsetMs = 0) {
   let steps = 0;
   const deps: AgentRunDeps = {
     store: w.store,
+    runEvents: rowEvidence(w.store),
     durable: () => sink,
     queue: (event) => w.queued.push(event),
     resolveScope: () => Promise.resolve(w.scope.current),
@@ -290,15 +292,23 @@ describe('a process that dies mid-run', () => {
     expect(closed(w)).toHaveLength(1);
   });
 
-  it('ends the run failed with cause audit and reports it unconfirmed when the closing event cannot be stored', async () => {
+  it('ends the run failed with cause audit when the closing event cannot be stored, and reports it unconfirmed only once the lease and the audit grace have passed since it ended', async () => {
     const w = world();
     const id = await startOn(copy(w, 'owner-a'));
     die();
     w.store.advance(LEASE_MS + 1_000);
     w.audit.failing = true;
-    await copy(w, 'owner-b').reap();
+    const b = copy(w, 'owner-b');
+    await b.reap();
     expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit', recordCleared: false });
-    expect(w.queued.filter((event) => event.action !== 'agent.run.expired').map((event) => [event.action, event.detail])).toEqual([['agent.run.unconfirmed', { run: { phase: 'unconfirmed', runId: id } }]]);
+    const unconfirmed = () => w.queued.filter((event) => event.action === 'agent.run.unconfirmed').map((event) => event.detail);
+    expect(unconfirmed()).toEqual([]);
+    w.store.advance(LEASE_MS + AUDIT_WRITE_TIMEOUT_MS - 1_000);
+    await b.reap();
+    expect(unconfirmed()).toEqual([]);
+    w.store.advance(2_000);
+    await b.reap();
+    expect(unconfirmed()).toEqual([{ run: { phase: 'unconfirmed', runId: id } }]);
     expect(closed(w)).toEqual([]);
   });
 });

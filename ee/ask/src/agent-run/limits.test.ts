@@ -6,6 +6,7 @@ import { createAgentRuns, type StartInput, type StartRequest } from './lifecycle
 import { DEFAULT_RUN_LIMITS } from './model.js';
 import { createMemoryAgentRunStore } from './run-store.js';
 import { DEFAULT_WAIT_EXPIRY_MS, RUN_RANGES, RUN_VARIABLES, readRunSettings } from './settings.js';
+import { rowEvidence } from './run-test-support.js';
 
 const KEYS = ['reads', 'timeMs', 'steps', 'rows', 'references', 'waitExpiryMs'] as const;
 
@@ -63,6 +64,7 @@ describe('the run settings', () => {
     const events: AuditEvent[] = [];
     const runs = createAgentRuns({
       store,
+      runEvents: rowEvidence(store),
       durable: () => ({ record: (event: AuditEvent) => Promise.resolve(void events.push(event)) }) as unknown as AuditSink,
       queue: () => undefined,
       resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 's', mask: false, policyVersion: 'p', mappingVersion: 'm' } }),
@@ -79,7 +81,7 @@ describe('the run settings', () => {
 
   it('cannot be raised or lowered by a start input: a limit field is refused by the strict input', async () => {
     const store = createMemoryAgentRunStore();
-    const runs = createAgentRuns({ store, durable: () => undefined, queue: () => undefined, resolveScope: () => Promise.resolve({ status: 'not-available' }), createDispatch: () => { throw new Error('none'); }, limits: DEFAULT_RUN_LIMITS });
+    const runs = createAgentRuns({ store, runEvents: rowEvidence(store), durable: () => undefined, queue: () => undefined, resolveScope: () => Promise.resolve({ status: 'not-available' }), createDispatch: () => { throw new Error('none'); }, limits: DEFAULT_RUN_LIMITS });
     const request = { principalId: 'p', principalRole: 'investigator', previewOn: true, traceId: 't' } as unknown as StartRequest;
     const base = { request, investigationId: 'inv', descriptor: { version: 'plan.1', steps: [{ key: 'look', producesLeads: false }] }, plan: () => Promise.resolve('finished' as const) };
     for (const extra of [{ limits: { reads: 1 } }, { reads: 1 }, { timeMs: 1 }, { maxSteps: 1 }]) {

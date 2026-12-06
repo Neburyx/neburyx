@@ -94,8 +94,8 @@ export interface AgentRunDeps {
   readonly now?: () => number;
   /** Removes the rows that carry a run ID beside the run, in the transaction of the removal (the continuation rows of a heavy step register theirs here). */
   readonly removalHook?: RemovalHook;
-  /** Reads the durable events of a run by its ID: the reaper counts the steps of a run it takes over from them, and `verify` checks a run against them. */
-  readonly runEvents?: RunAuditReader;
+  /** Reads the durable events of a run by its ID: the reaper counts the steps of a run it takes over from them (without a reader it takes none over), and `verify` checks a run against them. */
+  readonly runEvents: RunAuditReader;
   /** The configured time the durable audit writer is given for one event; a start without its closing event is not called unconfirmed before this has passed after the lease. Absent, the ceiling of the setting. */
   readonly auditWriteTimeoutMs?: number;
 }
@@ -216,10 +216,13 @@ export function createAgentRuns(deps: AgentRunDeps) {
     else await writer.record(event, { transaction });
   };
 
+  /** The one grace rule for a start with no closing event: when its lease last held (a run in progress: its lease; an ended run: its end and one lease), the audit write timeout must have passed since. */
+  const graceElapsed = (lastHeldMs: number, at: number): boolean => at - lastHeldMs > auditGraceMs;
+  const lastHeldOf = (row: RunRow): number => (row.state === 'running' || row.state === 'waiting' ? row.leaseUntilMs : (row.endedAtMs ?? row.leaseUntilMs) + LEASE_MS);
+
   /** Whether the closing event of a run is stored: its mark, else the audit itself; undefined when the audit cannot be read. */
   const closeStored = async (row: RunRow): Promise<boolean | undefined> => {
     if (row.closeLogged) return true;
-    if (deps.runEvents === undefined) return false;
     const evidence = await deps.runEvents(row.id).catch(() => undefined);
     return evidence === undefined ? undefined : evidence.closed !== undefined;
   };
@@ -236,10 +239,10 @@ export function createAgentRuns(deps: AgentRunDeps) {
     if (marker === undefined) return false;
     const at = await store.now().catch(() => row.startedAtMs);
     // the closing counts come from the durable step events: a crash between a step's event and its progress write leaves the row behind the audit
-    const evidence = await deps.runEvents?.(row.id).catch(() => undefined);
+    const evidence = await deps.runEvents(row.id).catch(() => undefined);
     // the audit cannot be read: the counts would be the row's, which the step events may be ahead of, so the run stays claimed and the next pass takes it over again
-    if (deps.runEvents !== undefined && evidence === undefined) return false;
-    const usage: RunUsage = evidence === undefined ? row.usage : { ...row.usage, steps: evidence.steps, refusedSteps: evidence.refusedSteps };
+    if (evidence === undefined) return false;
+    const usage: RunUsage = { ...row.usage, steps: evidence.steps, refusedSteps: evidence.refusedSteps };
     let state = marker.state;
     let cause = marker.cause;
     if (!marker.closeLogged) {
@@ -248,15 +251,15 @@ export function createAgentRuns(deps: AgentRunDeps) {
         // the event and its mark are one commit: a run taken over again after it writes nothing a second time
         if ((await store.logClose(row.id, ownerId, logged(closedEvent))) === 'lost') return false;
       } catch {
+        // the run ends failed with cause audit; it is reported unconfirmed by the pass that finds it once the lease and audit grace have passed, never before
         state = 'failed';
         cause = 'audit';
-        remember(row.id);
-        deps.queue(systemEvent(row, RUN_UNCONFIRMED_ACTION, 'failed', { phase: 'unconfirmed', runId: row.id }));
       }
     }
     const withResult = hasResultOf({ state, usage });
     // a decline that won the wait before the owner died stands: the step never ran
-    const summary = row.summary.map((entry) => (entry.state === 'waiting' && row.waitDecision === 'decline' ? { key: entry.key, producesLeads: entry.producesLeads, state: 'not run' as const, reason: 'declined' as const } : entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
+    // from the row as the takeover found it, not from the list the pass started from: a decline and a Cancel can land between the two
+    const summary = marker.summary.map((entry) => (entry.state === 'waiting' && marker.waitDecision === 'decline' ? { key: entry.key, producesLeads: entry.producesLeads, state: 'not run' as const, reason: 'declined' as const } : entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
     const expiryStored = withResult ? false : marker.expiryLogged || (await store.logExpiry(row.id, ownerId, logged(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: expiryReasonOf(state, cause) }))).then((result) => result !== 'lost', () => false));
     await store.finalize(row.id, ownerId, { state, cause, clearRecord: !withResult && expiryStored, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary, usage }).catch(() => false);
     return true;
@@ -294,6 +297,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const stored = await closeStored(row);
     if (stored === undefined) return false;
     if (stored || written.has(row.id)) return true;
+    const at = await store.now().catch(() => undefined);
+    if (at === undefined || !graceElapsed(lastHeldOf(row), at)) return false;
     if (!(await writeDurable(systemEvent(row, RUN_UNCONFIRMED_ACTION, 'failed', { phase: 'unconfirmed', runId: row.id })))) return false;
     if (written.size >= REPORTED_CAP) written.clear();
     written.add(row.id);
@@ -904,7 +909,6 @@ export function createAgentRuns(deps: AgentRunDeps) {
    * Reads the durable audit of one run by its ID and classifies it. `complete`: the closing event's counts equal the step events, each step has exactly one event, no step is named missing, and the run did not end by a restart. `incomplete`: the run ended and any of those fails (a crashed run reads incomplete even when its counts agree). `unconfirmed`: the start has no closing event and more time has passed than the rule allows (DR4: the row is absent, or ended without a closing event, or its lease lapsed, plus the audit write timeout; a live run, a waiting one included, never is). `pending`: the start has no closing event yet and the rule does not call it unconfirmed. Nothing in the audit for the run, or no way to read it, answers undefined.
    */
   const verify = async (runId: string): Promise<'complete' | 'incomplete' | 'unconfirmed' | 'pending' | undefined> => {
-    if (deps.runEvents === undefined) return undefined;
     const evidence = await deps.runEvents(runId).catch(() => undefined);
     if (evidence === undefined || evidence.started === undefined) return undefined;
     if (evidence.closed !== undefined) {
@@ -916,9 +920,13 @@ export function createAgentRuns(deps: AgentRunDeps) {
     if (at === undefined || row === undefined) return undefined;
     const { found } = row;
     // a row that is gone: no run stays open longer than its configured limits and waits allow, then the lease and the writer's time
-    if (found === undefined) return at - evidence.started.atMs > longestRunMs ? 'unconfirmed' : 'pending';
-    if (found.state === 'running' || found.state === 'waiting') return at - found.leaseUntilMs > auditGraceMs ? 'unconfirmed' : 'pending';
-    return found.endedAtMs !== undefined && at - found.endedAtMs > LEASE_MS + auditGraceMs ? 'unconfirmed' : 'pending';
+    if (found === undefined) {
+      const stone = await store.tombstone(runId).catch(() => undefined);
+      // the tombstone holds when the lease last held, which does not move with the configuration; a run with none is judged by the longest run the limits allow
+      if (stone !== undefined) return graceElapsed(stone.leaseLastHeldMs, at) ? 'unconfirmed' : 'pending';
+      return at - evidence.started.atMs > longestRunMs ? 'unconfirmed' : 'pending';
+    }
+    return graceElapsed(lastHeldOf(found), at) ? 'unconfirmed' : 'pending';
   };
 
   /** The wait entry: a step of the run waits for the investigator, and the run's clock stops. Only the process that owns the run can enter it. */
