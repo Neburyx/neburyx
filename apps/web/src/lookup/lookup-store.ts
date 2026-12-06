@@ -22,17 +22,24 @@ export interface LookupStore {
   loadDestinations(client: ApiClient): Promise<void>;
   /** Reads the list again where a lookup is started, so a changed configuration is seen without a reload; a failed read keeps the list as it was, and nothing is replaced while a dialog is open. */
   refreshDestinations(client: ApiClient): Promise<void>;
+  /** For a menu that opens: reads the list again unless a read is in flight or the last one is under 30 seconds old, so a destination added since is listed at the next opening without a read at every opening. */
+  revalidateDestinations(client: ApiClient): Promise<void>;
   open(request: DialogOpening): void;
   close(): void;
   showPanel(state: PanelState): void;
   closePanel(): void;
 }
 
-export function createLookupStore(): LookupStore {
+/** How long a list read stays current for a menu that opens. */
+const DESTINATIONS_STALE_MS = 30_000;
+
+export function createLookupStore(now: () => number = Date.now): LookupStore {
   const destinations = createStore<Destinations>({ status: 'unknown' });
   const dialog = createStore<DialogOpening | undefined>(undefined);
   const panel = createStore<PanelState | undefined>(undefined);
   let loading: Promise<void> | undefined;
+  let refreshing: Promise<void> | undefined;
+  let readAt: number | undefined;
   return {
     destinations: readable(destinations),
     dialog: readable(dialog),
@@ -41,13 +48,25 @@ export function createLookupStore(): LookupStore {
       if (destinations.getState().status === 'ready') return Promise.resolve();
       loading ??= client.lookupDestinations().then((read) => {
         loading = undefined;
+        if (read.ok) readAt = now();
         destinations.setState(read.ok ? { status: 'ready', value: read.value } : { status: 'failed' });
       });
       return loading;
     },
-    refreshDestinations: async (client) => {
-      const read = await client.lookupDestinations();
-      if (read.ok && dialog.getState() === undefined) destinations.setState({ status: 'ready', value: read.value });
+    refreshDestinations(client) {
+      refreshing ??= client.lookupDestinations().then((read) => {
+        refreshing = undefined;
+        if (!read.ok) return;
+        readAt = now();
+        if (dialog.getState() === undefined) destinations.setState({ status: 'ready', value: read.value });
+      });
+      return refreshing;
+    },
+    revalidateDestinations(client) {
+      if (refreshing !== undefined) return refreshing;
+      if (loading !== undefined) return loading;
+      if (readAt !== undefined && now() - readAt < DESTINATIONS_STALE_MS) return Promise.resolve();
+      return this.refreshDestinations(client);
     },
     open: (request) => dialog.setState(request),
     close: () => dialog.setState(undefined),

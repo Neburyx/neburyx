@@ -25,6 +25,7 @@ export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, c
       if (!known.value.configured) return 'disabled';
       return destinationsFor(known, ref.entityType).length > 0 ? 'enabled' : 'hidden';
     },
+    onMenuOpen: () => void store.revalidateDestinations(client),
     disabledNote: () => ({ tag: LOOKUP_COPY.notSetUpTag, reason: LOOKUP_COPY.notSetUpReason }),
     run: (context) => {
       const ref = refOf(context.key);

@@ -1,6 +1,6 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeClient } from '../api/fake-client.js';
 import { ID, shownState } from '../lifecycle/harness.js';
 import { elementKey } from '../state/keys.js';
@@ -135,5 +135,52 @@ describe('Look up outside… in the menus', () => {
     act(() => state.forget(ID));
     await act(async () => release());
     expect(store.dialog.getState()).toBeUndefined();
+  });
+
+  describe('the list read again where the menu opens', () => {
+    async function reopened() {
+      let clock = 1_000;
+      let answer = configured({ ...REGISTRY, entityTypes: ['Other'] });
+      const reads = vi.fn(async () => ({ ok: true as const, value: answer }));
+      const client = fakeClient({ lookupDestinations: reads as never });
+      const store = createLookupStore(() => clock);
+      const registry = withBuiltIns();
+      registerLookupMenu(registry, store, client);
+      await store.loadDestinations(client);
+      const state = shownState('open');
+      const subject = state.visibleGraph().nodes[0]?.ref;
+      if (subject === undefined) throw new Error('the investigation shows no entity');
+      show(state, {}, registry);
+      const menu = () => act(() => state.presentation.setOpenMenu({ kind: 'node', key: elementKey(subject), x: 40, y: 40, leaveOut: [] }));
+      const shut = () => act(() => state.presentation.setOpenMenu(undefined));
+      return { reads, menu, shut, add: () => void (answer = configured({ ...REGISTRY, entityTypes: [TYPE] })), later: (ms: number) => void (clock += ms) };
+    }
+
+    it('lists a destination added after the first read at the opening after the one that read it again', async () => {
+      const { reads, menu, shut, add, later } = await reopened();
+      menu();
+      expect(screen.queryByRole('menuitem', { name: 'Look up outside…' })).toBeNull();
+      shut();
+      add();
+      later(30_000);
+      menu();
+      await act(async () => undefined);
+      shut();
+      menu();
+      await screen.findByRole('menuitem', { name: 'Look up outside…' });
+      expect(reads).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads nothing at an opening within 30 seconds of the last read', async () => {
+      const { reads, menu, shut, add, later } = await reopened();
+      menu();
+      shut();
+      add();
+      later(29_999);
+      menu();
+      await act(async () => undefined);
+      expect(reads).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('menuitem', { name: 'Look up outside…' })).toBeNull();
+    });
   });
 });
