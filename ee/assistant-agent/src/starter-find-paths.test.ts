@@ -594,6 +594,16 @@ describe.each(PACKS)('find_paths with the keys of the turn on the $name pack', (
     expect(JSON.stringify(calls.runs[1])).not.toContain('zz-1');
   });
 
+  it('refuses a key when the table cannot be read, with no read and one step event', async () => {
+    const broken: TurnTokens = () => {
+      throw new Error('table down');
+    };
+    const { dispatch, calls, events } = rig(pack, () => world(pack), 'ok', pack.rels, LIMITS, {}, broken);
+    expect(await result(dispatch, { from: 'n3', to: 'n4' })).toEqual({ status: 'failed', code: NOT_AN_ENTITY_KEY_CODE });
+    expect(calls.runs).toHaveLength(0);
+    expect(stepsOf(events)).toHaveLength(1);
+  });
+
   it('offers the same schema and words without a table, and refuses a key as an argument that is not offered', async () => {
     const { dispatch, calls } = rig(pack);
     expect(await result(dispatch, { from: 'n3', to: 'n4' })).toMatchObject({ status: 'failed', code: 'invalid-arguments' });
