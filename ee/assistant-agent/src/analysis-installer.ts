@@ -28,7 +28,8 @@ export interface AnalysisInstallOptions {
   readonly policy: AnalysisPolicy;
   /** Reads the turn's input through the gate and builds its projection. */
   readonly readInput: (access: InputAccess) => Promise<AnalysisInputResult>;
-  readonly record: ReadRecord;
+  /** The references the turn holds when an input is read: the host builds them at each call, so a read the turn no longer holds is not in them. */
+  readonly record: Pick<ReadRecord, 'refs'>;
   readonly coverage: Pick<ReturnType<typeof createCoverageStore>, 'stage'>;
   readonly roles: StarterAnalysisOptions['roles'];
   readonly clock?: () => number;

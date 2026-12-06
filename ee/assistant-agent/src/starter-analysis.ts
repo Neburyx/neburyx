@@ -294,6 +294,17 @@ function sentencesOf(input: AnalysisInputOk, result: ToolResult, extra: readonly
   return { all: [size, READ_NOTE, ...leftOutSentence(input.retrieval), ...stopped, ...lists, ...extra], input: [`${read}.`, READ_NOTE, ...leftOutSentence(input.retrieval)] };
 }
 
+const INPUT_SIZE = /^(?:The input read holds (\d+) nodes and (\d+) links|The gate returned \d+ nodes and \d+ links; the analysis used (\d+) nodes and (\d+) links)[;.]/u;
+
+/** The nodes and links an analysis used, from the sentence the step gives the model after its result: the host renders them in its own line, and nothing else of the sentences is read. Undefined when no sentence states them (a stop before the input was read). */
+export function analysisInputSizeOf(sentences: readonly string[]): { readonly nodes: number; readonly edges: number } | undefined {
+  for (const sentence of sentences) {
+    const found = INPUT_SIZE.exec(sentence);
+    if (found !== null) return { nodes: Number(found[1] ?? found[3]), edges: Number(found[2] ?? found[4]) };
+  }
+  return undefined;
+}
+
 /** A usable result over an input the reads did not finish because a read limit ended them: partial, with the budget named, so the findings stand as what was found in the part that was read. */
 function withInputStop(result: ToolResult, input: AnalysisInputOk): ToolResult {
   if (input.retrieval.stoppedBy !== 'budget' || !isUsable(result)) return result;

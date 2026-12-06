@@ -3,13 +3,17 @@ import type { Count, EdgeRef, ElementRef, GraphEdge, GraphNode, GraphProperty } 
 import { listOf, type Listed, type ListedElements } from '../summary/core.js';
 import type { TypedRemainder } from '../case-summary/assemble.js';
 import type { HostCount } from '@neburyx-kit/grounded-answers';
+import { analysisInputSizeOf } from '@neburyx/ee-assistant-agent';
 import { figure, phraseOf, QUALITY_WORDS } from './coverage.js';
 
 type Ok = Extract<ToolResult, { status: 'ok' | 'partial' }>;
 type Quality = Count['quality'];
 
+/** What a starter tool gave, in the product's terms: the elements a read listed, or the findings of an analysis over the turn's input. */
+export type StarterRead = ElementsRead | AnalysisRead;
+
 /** What `get_elements` gave, in the product's terms. */
-export interface StarterRead {
+export interface ElementsRead {
   readonly kind: 'elements';
   readonly listed: ListedElements;
   readonly notRead: readonly { readonly code: string; readonly count?: { readonly quality: Quality; readonly value?: number; readonly scope?: string } }[];
@@ -17,6 +21,33 @@ export interface StarterRead {
   /** What the result says of the source it saw: the relationships loaded and the ones its loaded entities have beyond, each with its own quality and scope, never added to another count. */
   readonly coverage?: { readonly retrieved: CoverageCount; readonly notRetrieved: CoverageCount; readonly uncounted: number };
   /** Relationships read through an intermediary: they name no relationship of the source, so no line lists them. */
+  readonly unlisted: number;
+}
+
+/** One finding of an analysis: the words of its line and the elements it names, which the line cites by their keys. */
+interface AnalysisFinding {
+  readonly words: string;
+  readonly nodes: readonly ElementRef[];
+  readonly edges: readonly EdgeRef[];
+  /** Links of the finding through an intermediary: they name no relationship of the source, so no key stands for them. */
+  readonly through: number;
+  /** The figures the line writes, each exact as the result gives it. */
+  readonly figures: readonly number[];
+  /** A ranked node's score under its measure, as the line writes it. */
+  readonly ranked?: { readonly measure: string; readonly score: string };
+}
+
+/** What an analysis tool gave over the turn's input: its findings and the counts of its result, each with the quality and scope the result gives it. An analysis lists no element of its own: the elements it names are those of the turn's reads. */
+export interface AnalysisRead {
+  readonly kind: 'analysis';
+  readonly tool: string;
+  readonly listed: ListedElements;
+  readonly partial: boolean;
+  readonly findings: readonly AnalysisFinding[];
+  readonly counts: readonly { readonly name: string; readonly count: CoverageCount }[];
+  /** The nodes and links the analysis used, when the step said them. */
+  readonly input?: { readonly nodes: number; readonly edges: number };
+  readonly notRead: ElementsRead['notRead'];
   readonly unlisted: number;
 }
 
@@ -73,8 +104,11 @@ function edgeOf(item: unknown, ref: EdgeRef, values: readonly Value[]): GraphEdg
   return { ...base, ...times, type: ref.type, semantics: 'stored' };
 }
 
+/** What a partial result left out, each with its own count where the result gives one. */
+const notReadOf = (result: Ok): ElementsRead['notRead'] => (result.status === 'partial' ? result.omitted.map((entry) => ({ code: entry.code, ...(entry.count === undefined ? {} : { count: entry.count.quality === 'unknown' || !('value' in entry.count) ? { quality: 'unknown' as const, scope: entry.count.scope } : { quality: entry.count.quality as Quality, value: entry.count.value as number, scope: entry.count.scope } }) })) : []);
+
 /** The elements of a result as the product lists them. A result that is not one of `get_elements` is nothing. */
-export function starterReadOf(text: string): StarterRead | undefined {
+export function starterReadOf(text: string): ElementsRead | undefined {
   let parsed: ReturnType<typeof parseToolResult>;
   try {
     parsed = parseToolResult(JSON.parse(text));
@@ -107,8 +141,66 @@ export function starterReadOf(text: string): StarterRead | undefined {
     const edge = edgeOf(entry, ref, 'values' in checkedEdge.data ? (checkedEdge.data.values as readonly Value[]) : []);
     items.push({ element: ref, type: edge.type, title: `${edge.type}: ${edge.from.stableId} to ${edge.to.stableId}`, edge });
   }
-  const notRead = result.status === 'partial' ? result.omitted.map((entry) => ({ code: entry.code, ...(entry.count === undefined ? {} : { count: entry.count.quality === 'unknown' || !('value' in entry.count) ? { quality: 'unknown' as const, scope: entry.count.scope } : { quality: entry.count.quality as Quality, value: entry.count.value as number, scope: entry.count.scope } }) })) : [];
-  return { kind: 'elements', listed: listOf(items), notRead, partial: result.status === 'partial', unlisted, ...(result.coverage === undefined ? {} : { coverage: { retrieved: coverageCountOf(result.coverage.retrieved), notRetrieved: coverageCountOf(result.coverage.notRetrieved), uncounted: result.coverage.uncounted } }) };
+  return { kind: 'elements', listed: listOf(items), notRead: notReadOf(result), partial: result.status === 'partial', unlisted, ...(result.coverage === undefined ? {} : { coverage: { retrieved: coverageCountOf(result.coverage.retrieved), notRetrieved: coverageCountOf(result.coverage.notRetrieved), uncounted: result.coverage.uncounted } }) };
+}
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const elementRefOf = (value: unknown): ElementRef | undefined => (isRecord(value) && typeof value.sourceId === 'string' && typeof value.entityType === 'string' && typeof value.stableId === 'string' ? { sourceId: value.sourceId, entityType: value.entityType, stableId: value.stableId } : undefined);
+const countOfResult = (value: unknown): CoverageCount | undefined => (isRecord(value) && typeof value.quality === 'string' && value.quality in QUALITY_WORDS && typeof value.scope === 'string' ? coverageCountOf({ quality: value.quality as Quality, scope: value.scope, ...(typeof value.value === 'number' ? { value: value.value } : {}) }) : undefined);
+/** A score as the line writes it and the check holds it: four significant figures. */
+const scoreText = (score: number): string => String(Number(score.toPrecision(4)));
+
+function cyclesOf(output: Readonly<Record<string, unknown>>): AnalysisFinding[] {
+  return (Array.isArray(output.cycles) ? output.cycles : []).filter(isRecord).map((cycle) => {
+    const nodes = (Array.isArray(cycle.nodes) ? cycle.nodes : []).flatMap((node) => elementRefOf(node) ?? []);
+    const refs = (Array.isArray(cycle.edges) ? cycle.edges : []).filter(isRecord).map((edge) => edgeRefOf(edge));
+    const length = typeof cycle.length === 'number' ? cycle.length : nodes.length;
+    return { words: `cycle of length ${figure(length)}`, nodes, edges: refs.flatMap((ref) => ref ?? []), through: refs.filter((ref) => ref === undefined).length, figures: [length] };
+  });
+}
+
+function rankingOf(output: Readonly<Record<string, unknown>>): AnalysisFinding[] {
+  const measure = typeof output.measure === 'string' ? output.measure : 'measure';
+  const ranked = (Array.isArray(output.ranking) ? output.ranking : []).filter(isRecord).flatMap((row): AnalysisFinding[] => {
+    const node = elementRefOf(row.node);
+    if (node === undefined || typeof row.rank !== 'number' || typeof row.score !== 'number') return [];
+    const score = scoreText(row.score);
+    return [{ words: `rank ${figure(row.rank)} by ${measure}, score ${score}${typeof row.group === 'string' ? `, in group ${row.group}` : ''}`, nodes: [node], edges: [], through: 0, figures: [row.rank], ranked: { measure, score } }];
+  });
+  const groups = (Array.isArray(output.groups) ? output.groups : []).filter(isRecord).flatMap((group): AnalysisFinding[] => {
+    if (typeof group.id !== 'string' || typeof group.size !== 'number') return [];
+    const members = (Array.isArray(group.members) ? group.members : []).flatMap((member) => elementRefOf(member) ?? []);
+    return [{ words: `group ${group.id} of ${figure(group.size)} members${members.length < group.size ? `, ${figure(members.length)} listed` : ''}`, nodes: members, edges: [], through: 0, figures: members.length < group.size ? [group.size, members.length] : [group.size] }];
+  });
+  return [...ranked, ...groups];
+}
+
+/** The counts of an analysis's result the finding line writes, by name: never a count the result does not give. */
+const ANALYSIS_COUNTS: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
+  find_cycles: [['cycleCount', 'cycles']],
+  rank_and_group: [['nodeCount', 'nodes ranked over'], ['rankedCount', 'nodes ranked'], ['groupCount', 'groups']],
+};
+
+/** The findings of an analysis result, in the product's terms; a result that is no usable result of an analysis tool is nothing. `sentences` are the step's own sentences after the result, read for the input's size only. */
+export function analysisReadOf(tool: string, text: string, sentences: readonly string[]): AnalysisRead | undefined {
+  let parsed: ReturnType<typeof parseToolResult>;
+  try {
+    parsed = parseToolResult(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+  if (!parsed.ok || (parsed.value.status !== 'ok' && parsed.value.status !== 'partial')) return undefined;
+  const result: Ok = parsed.value;
+  const output = result.output;
+  if (!isRecord(output)) return undefined;
+  const findings = tool === 'find_cycles' ? cyclesOf(output) : tool === 'rank_and_group' ? rankingOf(output) : undefined;
+  if (findings === undefined) return undefined;
+  const counts = (ANALYSIS_COUNTS[tool] ?? []).flatMap(([field, name]) => {
+    const count = countOfResult(output[field]);
+    return count === undefined ? [] : [{ name, count }];
+  });
+  const input = analysisInputSizeOf(sentences);
+  return { kind: 'analysis', tool, listed: listOf([]), partial: result.status === 'partial', findings, counts, ...(input === undefined ? {} : { input }), notRead: notReadOf(result), unlisted: findings.reduce((sum, finding) => sum + finding.through, 0) };
 }
 
 const codeWords = (code: string): string => code.replaceAll('-', ' ');
@@ -127,24 +219,45 @@ const figureOf = (label: HostCount['label']): string => (label.quality === 'unkn
 const coverageWords = (name: string, count: CoverageCount): string => (count.value === undefined ? `${name}: ${QUALITY_WORDS.unknown}` : `${name}: ${phraseOf(count.quality, count.value)} · ${QUALITY_WORDS[count.quality]}`);
 
 /** The coverage of the result as the finding line writes it: relationships retrieved and not yet retrieved, each with its quality, and the entities the remainder could not be counted for. */
-const coverageParts = (read: StarterRead): readonly string[] =>
+const coverageParts = (read: ElementsRead): readonly string[] =>
   read.coverage === undefined ? [] : [coverageWords('relationships retrieved', read.coverage.retrieved), coverageWords('relationships not yet retrieved', read.coverage.notRetrieved), ...(read.coverage.uncounted === 0 ? [] : [`${figure(read.coverage.uncounted)} loaded ${read.coverage.uncounted === 1 ? 'entity' : 'entities'} not counted`])];
+
+/** A count of an analysis as its line writes it: exact within the input only when the result says exact, and every other count with its own quality. */
+const analysisCountWords = (name: string, count: CoverageCount): string => (count.value === undefined ? `${name}: ${QUALITY_WORDS.unknown}` : `${name}: ${phraseOf(count.quality, count.value)} · ${count.quality === 'exact' ? 'exact within the input' : QUALITY_WORDS[count.quality]}`);
+
+/** The finding line of an analysis: its findings and the input's size, exact within the input, each count of the result with its own label, and each omission by its code, with its count only where the result gives one. */
+function analysisFinding(read: AnalysisRead): string {
+  const omitted = omissionsOf(read).map((entry) => (entry.label.quality === 'unknown' ? `left out (${codeWords(entry.code)})` : `${figureOf(entry.label)} left out (${codeWords(entry.code)}) · ${QUALITY_WORDS[entry.label.quality]}`));
+  const input = read.input === undefined ? [] : [`input: ${figure(read.input.nodes)} nodes and ${figure(read.input.edges)} links · exact within the input`];
+  const through = read.unlisted === 0 ? [] : [`${read.unlisted === 1 ? 'one link through an intermediary' : 'links through an intermediary'} not listed`];
+  return [`${figure(read.findings.length)} findings${read.partial ? ' · partial' : ''} · exact within the input`, ...input, ...read.counts.map((entry) => analysisCountWords(entry.name, entry.count)), ...omitted, ...through].join(' · ');
+}
 
 /** The finding line of a read: the elements it lists, exact, and each omission with its own label. */
 export function starterFinding(read: StarterRead): string {
+  if (read.kind === 'analysis') return analysisFinding(read);
   const omitted = omissionsOf(read).map((entry) => (entry.label.quality === 'unknown' ? `not yet retrieved (${codeWords(entry.code)}): ${QUALITY_WORDS.unknown}` : `${figureOf(entry.label)} not yet retrieved (${codeWords(entry.code)}) · ${QUALITY_WORDS[entry.label.quality]}`));
   return [`${figure(read.listed.size)} shown${read.partial ? ' · partial' : ''} · ${QUALITY_WORDS.exact}`, ...coverageParts(read), ...omitted, ...(read.unlisted === 0 ? [] : [`${read.unlisted === 1 ? 'one relationship through an intermediary' : 'relationships through an intermediary'} not listed`])].join(' · ');
 }
 
-const coverageLabels = (read: StarterRead): readonly HostCount['label'][] =>
+const coverageLabels = (read: ElementsRead): readonly HostCount['label'][] =>
   read.coverage === undefined ? [] : [read.coverage.retrieved, read.coverage.notRetrieved].map((count) => (count.value === undefined || count.quality === 'unknown' ? { quality: 'unknown' as const, scope: count.scope } : { quality: count.quality, value: count.value, scope: count.scope }));
 
 /** The count entries of the figures the finding line writes, each with the label the line gives it. */
 export function starterCounts(read: StarterRead, key: string): readonly HostCount[] {
+  const omissions = omissionsOf(read).map((entry) => ({ key, label: entry.label, ...(entry.label.quality === 'unknown' || entry.label.quality === 'exact' ? {} : { phrase: figureOf(entry.label) }) }));
+  if (read.kind === 'analysis') {
+    const exact = (value: number): HostCount => ({ key, label: { quality: 'exact', value, scope: 'input' } });
+    const labelled = read.counts.map(({ count }): HostCount => {
+      const label: HostCount['label'] = count.value === undefined || count.quality === 'unknown' ? { quality: 'unknown', scope: count.scope } : { quality: count.quality, value: count.value, scope: count.scope };
+      return { key, label, ...(label.quality === 'unknown' || label.quality === 'exact' ? {} : { phrase: figureOf(label) }) };
+    });
+    return [exact(read.findings.length), ...(read.input === undefined ? [] : [exact(read.input.nodes), exact(read.input.edges)]), ...labelled, ...omissions];
+  }
   return [
     { key, label: { quality: 'exact', value: read.listed.size, scope: 'page' } },
     ...coverageLabels(read).map((label) => ({ key, label, ...(label.quality === 'unknown' || label.quality === 'exact' ? {} : { phrase: figureOf(label) }) })),
     ...(read.coverage === undefined || read.coverage.uncounted === 0 ? [] : [{ key, label: { quality: 'exact' as const, value: read.coverage.uncounted, scope: 'uncounted' } }]),
-    ...omissionsOf(read).map((entry) => ({ key, label: entry.label, ...(entry.label.quality === 'unknown' || entry.label.quality === 'exact' ? {} : { phrase: figureOf(entry.label) }) })),
+    ...omissions,
   ];
 }

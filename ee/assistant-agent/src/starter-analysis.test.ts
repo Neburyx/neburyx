@@ -1,7 +1,7 @@
 import { DEFAULT_LIMITS, DEFAULT_MAX_WORKERS, LIMIT_CEILINGS } from '@neburyx-kit/agent-kit';
 import { parseProjection } from '@neburyx-kit/contracts';
 import { describe, expect, it } from 'vitest';
-import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettingNames } from './starter-analysis.js';
+import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisInputSizeOf, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettingNames } from './starter-analysis.js';
 import { analysisRunnerForTest } from './testing.js';
 
 const NAMES: AnalysisSettingNames = { maxElements: 'S_ELEMENTS', maxEdges: 'S_EDGES', maxPathLength: 'S_PATH', maxCycles: 'S_CYCLES', maxSteps: 'S_STEPS', deadlineMs: 'S_DEADLINE', maxWorkers: 'S_WORKERS' };
@@ -67,5 +67,18 @@ describe('the runner', () => {
     if (!parsed.ok) throw new Error('the fixture projection is not valid');
     const result = await runner.run({ algorithm: 'find_cycles', version: '1.0.0', settings: {}, projection: parsed.value });
     expect(result.completion).toMatchObject({ status: 'refused', code: 'limit-elements' });
+  });
+});
+
+describe('the size of the input an analysis used, from its sentences', () => {
+  it('reads the nodes and links of the input sentence, or of the sentence of what the gate returned and the analysis used', () => {
+    expect(analysisInputSizeOf(['{"status":"ok"}', 'The input read holds 4 nodes and 3 links; the result lists 1 findings.'])).toEqual({ nodes: 4, edges: 3 });
+    expect(analysisInputSizeOf(['The gate returned 9 nodes and 8 links; the analysis used 6 nodes and 5 links.'])).toEqual({ nodes: 6, edges: 5 });
+  });
+
+  it('is undefined where no sentence opens with the size: a stop before the input was read, or the words elsewhere in a sentence', () => {
+    expect(analysisInputSizeOf([])).toBeUndefined();
+    expect(analysisInputSizeOf(['{"status":"refused","code":"cancelled"}'])).toBeUndefined();
+    expect(analysisInputSizeOf(['It says The input read holds 4 nodes and 3 links.'])).toBeUndefined();
   });
 });

@@ -12,8 +12,8 @@ import { parseBlocksInput } from './blocks.js';
 import { viewCoverageOf } from '../case-summary/coverage.js';
 import { assembleResults, answerBasisOf, failureOf, outcomeOfDraft, typeNamesOf, withElementsOfNotes, type ReadDone, type ToolAnswerOutcome } from './tool-answer.js';
 import { readNotRead, readOfAnswer, readOfNothing, readOfNotes, readOfSummary, readOfTypology, readOfView } from './reads.js';
-import { createStarterTurn, starterSentenceOf, elementsOfKeys, KEYED_ELEMENTS_DESCRIPTION, keyedElementsSchema, KEYED_ELEMENTS_TOOL, STARTER_LABELS, type StarterOffer } from './starter-turn.js';
-import { starterReadOf } from './starter-read.js';
+import { analysisSentenceOf, createStarterTurn, heldRefsOf, starterSentenceOf, elementsOfKeys, KEYED_ELEMENTS_DESCRIPTION, keyedElementsSchema, KEYED_ELEMENTS_TOOL, STARTER_LABELS, type StarterOffer } from './starter-turn.js';
+import { analysisReadOf, starterReadOf, type StarterRead } from './starter-read.js';
 import { afterReads, toolRegistryOf, type LoopOutcome, type ResumeState } from './turn-outcome.js';
 import type { PlanStep } from './plan-token.js';
 import type { Tool } from './tool-registry.js';
@@ -191,7 +191,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     let rows = 0;
     /** The rows a starter step read before a wait: the starter dispatch of the resumed turn begins at none, and its steps are never read again. */
     let carriedRows = 0;
-    const starter = ledger === undefined || options.starter === undefined || options.durable === undefined ? undefined : createStarterTurn({ offer: options.starter, scope: readScope, request: scope.request, deadline: input.deadline, ledger, durable: options.durable, settings, product: () => ({ steps, rows: rows + carriedRows }), reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL] });
+    const starter = ledger === undefined || options.starter === undefined || options.durable === undefined ? undefined : createStarterTurn({ offer: options.starter, scope: readScope, request: scope.request, deadline: input.deadline, ledger, durable: options.durable, settings, product: () => ({ steps, rows: rows + carriedRows }), reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], held: { refs: () => heldRefsOf(reads), viewKeys: () => (view === undefined ? [] : scope.viewElementKeys) } });
     // the starter steps count against the turn's steps and rows beside the product's, in either order
     const starterSpent = (): { readonly steps: number; readonly rows: number } => starter?.dispatch.counts() ?? { steps: 0, rows: 0 };
     const stepsUsed = (): number => steps + starterSpent().steps;
@@ -391,10 +391,11 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           // the result is read into the product's terms and the model is given lines of keys: never the result's own text, which holds no key the check knows
           const [resultText = '', ...ranNotes] = ran.text.split('\n');
           const notes = [...ranNotes, ...unreadable];
-          const read = starterReadOf(resultText);
+          const analysis = starterKinds.get(agent.name) === 'analysis';
+          const read: StarterRead | undefined = analysis ? analysisReadOf(agent.name, resultText, ranNotes) : starterReadOf(resultText);
           let text: string;
-          // the dispatch's own sentence for a call it refused before any read is given as it is; the sentence of a result that gave no element is the product's
-          if (read === undefined) text = ran.outcome === 'over-ceiling' || ran.outcome === 'invalid-arguments' || ran.outcome === 'not-offered' ? ran.text : `${starterSentenceOf(resultText)}${notes.length === 0 ? '' : `\n${notes.join('\n')}`}`;
+          // the dispatch's own sentence for a call it refused before any read is given as it is; the sentence of a result that gave no element (or no finding) is the product's, followed by the step's own sentences
+          if (read === undefined) text = ran.outcome === 'over-ceiling' || ran.outcome === 'invalid-arguments' || ran.outcome === 'not-offered' ? ran.text : `${analysis ? analysisSentenceOf(resultText, ran.outcome) : starterSentenceOf(resultText)}${notes.length === 0 ? '' : `\n${notes.join('\n')}`}`;
           else {
             reads.push({ tool: agent.name, label: STARTER_LABELS[agent.name] ?? agent.name, starter: read });
             text = `${render()}${notes.length === 0 ? '' : `\n${notes.join('\n')}`}`;
@@ -406,7 +407,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
             return LIMIT_TEXT;
           }
           // the record of the read goes out once it is kept: a read the size check takes back is never recorded as made
-          if (read !== undefined) put({ tool: agent.name, kind: 'starter', read: true, rows: read.listed.size, quality: 'exact', partial: read.partial });
+          if (read !== undefined) put({ tool: agent.name, kind: 'starter', read: true, rows: read.kind === 'analysis' ? read.findings.length : read.listed.size, quality: 'exact', partial: read.partial });
           if (read !== undefined) notePropertyValuesSent(assembleResults(reads, view?.assembled, typeNamesOf(scope.request, scope.sourceId), view === undefined ? undefined : viewCoverageOf(view.reading, typeNamesOf(scope.request, scope.sourceId))).assembled.carriesPropertyValues);
           readResults.push(text);
           return text;

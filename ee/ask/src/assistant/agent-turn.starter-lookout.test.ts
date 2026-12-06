@@ -9,7 +9,7 @@ import { heavyResult, okResult } from '../testing/assistant-rig.js';
 import { allowedToolNames } from '../testing/tool-allowlist.js';
 import { productStarterOffer } from './starter-production.js';
 import { readAssistantSettings } from './settings.js';
-import { starterCounts, starterFinding, starterReadOf, type StarterRead } from './starter-read.js';
+import { starterCounts, starterFinding, starterReadOf, type ElementsRead } from './starter-read.js';
 import { listOf } from '../summary/core.js';
 import { assembleResults } from './tool-answer.js';
 
@@ -181,7 +181,7 @@ describe('the steps of the closed audit', () => {
 });
 
 describe('the lines of a read, as typed evidence', () => {
-  const read = (over: Partial<StarterRead> = {}): StarterRead => ({ kind: 'elements', listed: listOf([]), notRead: [], partial: false, unlisted: 0, ...over });
+  const read = (over: Partial<ElementsRead> = {}): ElementsRead => ({ kind: 'elements', listed: listOf([]), notRead: [], partial: false, unlisted: 0, ...over });
   it('label the shown figure exact and give it a count entry, also when something was left out', () => {
     expect(starterFinding(read())).toBe('0 shown · exact');
     expect(starterCounts(read(), 's1')).toEqual([{ key: 's1', label: { quality: 'exact', value: 0, scope: 'page' } }]);
@@ -357,7 +357,7 @@ describe('what a turn spent before a wait', () => {
     expect(without.counters.starterSteps).toBe(0);
     expect(JSON.stringify((without.model as { calls?: unknown }).calls)).not.toContain('not read again after the wait');
     const withRead = await turnWithWait([[view], [elements(['n1'])], [byId]]);
-    expect(JSON.stringify((withRead.model as { calls?: unknown }).calls)).toContain('get_elements: not read again after the wait');
+    expect(JSON.stringify((withRead.model as { calls?: unknown }).calls)).toContain('get_elements, find_cycles, rank_and_group: not read again after the wait');
     const resumed = (withRead.model as { calls?: { messages: unknown[] }[] }).calls?.at(-1)?.messages ?? [];
     expect(JSON.stringify(resumed)).not.toMatch(/s\d: read of elements by key/u);
   });
@@ -396,7 +396,7 @@ describe('the tools the turn offers with the production starter offer', () => {
   if (!settings.ok) throw new Error('the default settings are not valid');
   const offer = () => productStarterOffer({ settings: () => settings.settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined });
 
-  it('is exactly the list without the starter offer, with the starter tool added once', async () => {
+  it('is exactly the list without the starter offer, with the starter tools added once each', async () => {
     const listOf = async (starter: ReturnType<typeof offer> | undefined) => {
       const model = fakeModel().respond(new AIMessage('Done.'));
       const sent = offeredNames(model);
@@ -406,8 +406,10 @@ describe('the tools the turn offers with the production starter offer', () => {
     };
     const without = await listOf(undefined);
     const withOffer = await listOf(offer());
-    expect(withOffer).toEqual([...without, 'get_elements'].sort());
-    expect(withOffer.filter((name) => !allowedToolNames(['get_elements']).includes(name))).toEqual([]);
+    // the production offer adds get_elements and, with the investigation's reader and no roles mapped, the two analysis tools that need none
+    const starter = ['get_elements', 'find_cycles', 'rank_and_group'];
+    expect(withOffer).toEqual([...without, ...starter].sort());
+    expect(withOffer.filter((name) => !allowedToolNames(starter).includes(name))).toEqual([]);
     expect(without).toContain('view');
   });
 

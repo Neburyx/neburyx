@@ -1,5 +1,5 @@
 import type { Listed } from '../summary/core.js';
-import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence } from '@neburyx/contracts';
+import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type GraphProperty, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence } from '@neburyx/contracts';
 import type { CheckedText, HostCount, HostTypology, RankedProperty } from '@neburyx-kit/grounded-answers';
 import { type AssembledText, type CutFacts, countLabelOf, cutMark, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
 import { retrievalLine, viewCoverageOf } from '../case-summary/coverage.js';
@@ -8,7 +8,7 @@ import type { ShownEnds } from '../summary/core.js';
 import { checkedTextOf } from '../case-summary/judge.js';
 import { provenanceOf, type Provenance } from './sensitive-items.js';
 import { listedElements } from '../summary/index.js';
-import { countOf, coverageOf, degreeCountsOf, inexactCountOf, remainderOf } from './coverage.js';
+import { countOf, coverageOf, degreeCountsOf, figure, inexactCountOf, remainderOf } from './coverage.js';
 import { exactSetCount, rowsPhrase, subjectPluralOf, subjectTypeOf, tableFactsOf } from './table.js';
 import { noteOfTable, unitsOfTable } from './blocks.js';
 import type { NoteSentence, StepScope } from './tool-step.js';
@@ -128,7 +128,7 @@ const withDegreeCounts = (run: AskRunResult, names?: ReadonlyMap<string, string>
   return counts === undefined ? coverageOf(run) : `${coverageOf(run)} · ${counts}`;
 };
 const findingOf = (read: ReadDone, names?: ReadonlyMap<string, string>): string => (read.typology !== undefined ? linesPhrase(read.typology.length) : read.starter !== undefined ? starterFinding(read.starter) : read.written !== undefined ? `${sentencesPhrase(read.written.sentences.length)}${read.written.notRead > 0 ? `, ${read.written.notRead} ${read.written.notRead === 1 ? 'entry' : 'entries'} not read` : ''}` : read.result === undefined ? 'found nothing' : withDegreeCounts(read.result, names));
-const readLine = (key: string, read: ReadDone, names?: ReadonlyMap<string, string>): string => `${key}: read of ${read.label ?? read.tool}: ${findingOf(read, names)}`;
+const readLine = (key: string, read: ReadDone, names?: ReadonlyMap<string, string>): string => `${key}: ${read.starter?.kind === 'analysis' ? 'analysis of the input read' : 'read'} of ${read.label ?? read.tool}: ${findingOf(read, names)}`;
 
 /**
  * The lines the model may cite. The elements the reads listed, once each (those of a view keep the view's keys, the reads' are r1, r2, ...): the type and the title as the result gave them (masked as it was asked). A read of the built-in elements tool adds the property values it returned, each with its own cut or masked marker. Then one line for each read, written by the server (s1, s2, ...): what the read found with its count and its quality, so that a sentence can state that a read found nothing and the numbers of the
@@ -319,7 +319,40 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     if (remainder !== undefined) statedRemainders.set(`s${index + 1}`, remainder);
     if (read.starter !== undefined) counts.push(...starterCounts(read.starter, `s${index + 1}`));
   });
-  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, counts, readLineKeys: reads.map((_, index) => `s${index + 1}`), statedRemainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, ...(cutFacts.size === 0 ? {} : { cutFacts }), titledKeys }, readKeys, noteLines, noteElements };
+  // the findings of an analysis: one line each after the reads' own lines, citing by their keys the elements the finding names; an element no line holds yet is given a key, as a note's is
+  const findingKeys: string[] = [];
+  for (const read of reads) {
+    if (read.starter?.kind !== 'analysis') continue;
+    for (const finding of read.starter.findings) {
+      const key = `s${reads.length + findingKeys.length + 1}`;
+      findingKeys.push(key);
+      const keyOf = (ref: ElementKey['ref']): string => {
+        const id = refId(ref as never);
+        const held = seen.get(id);
+        if (held !== undefined && held !== '') return held;
+        seen.delete(id);
+        return 'entityType' in ref ? keyFor(id, ref, ref.entityType, ref.stableId) : keyFor(id, ref, 'stableId' in ref ? ref.type : 'aggregate' in ref ? ref.aggregate.type : ref.derived.ruleId, 'stableId' in ref ? `${ref.type}: ${ref.from} to ${ref.to}` : 'aggregate' in ref ? `${ref.aggregate.type}: ${ref.aggregate.from.stableId} to ${ref.aggregate.to.stableId}` : `${ref.derived.ruleId}: ${ref.derived.from.stableId} to ${ref.derived.to.stableId}`);
+      };
+      const nodeKeys = finding.nodes.map(keyOf);
+      const edgeKeys = finding.edges.map(keyOf);
+      readElements.set(key, [...nodeKeys, ...edgeKeys]);
+      lines.set(key, `${key}: ${finding.words}: ${nodeKeys.join(', ')}${edgeKeys.length === 0 ? '' : ` by ${edgeKeys.join(', ')}`}${finding.through === 0 ? '' : ` and ${finding.through === 1 ? 'one link' : `${figure(finding.through)} links`} through an intermediary`}`);
+      for (const value of finding.figures) counts.push({ key, label: { quality: 'exact', value, scope: 'input' } });
+      const { ranked } = finding;
+      const [node] = nodeKeys;
+      if (ranked !== undefined && node !== undefined) {
+        // the score is sent on the node's own line as a value of the analysis, so that the checks compare it as they compare any value the line sends; it takes the place of a property of the same name
+        const score: GraphProperty = { key: ranked.measure, dataClass: 'number', masked: false, value: Number(ranked.score) };
+        const segment = `analysis: ${propertiesOf([score]).text}`;
+        const line = lines.get(node) ?? '';
+        if (!line.includes(segment)) lines.set(node, `${line} | ${segment}`);
+        rankedValues.set(node, [...(rankedValues.get(node) ?? []).filter((value) => value.key !== ranked.measure), ...rankedOf([score])]);
+        sentValues.set(node, [...(sentValues.get(node) ?? []).filter((value) => value.key !== ranked.measure), ...sentValuesOf([score])]);
+        propertyKeys.set(node, [...new Set([...(propertyKeys.get(node) ?? []), ranked.measure])]);
+      }
+    }
+  }
+  return { assembled: { text: [...lines.values()].join('\n'), keys, lines, counts, readLineKeys: [...reads.map((_, index) => `s${index + 1}`), ...findingKeys], statedRemainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, ...(cutFacts.size === 0 ? {} : { cutFacts }), titledKeys }, readKeys: [...readKeys, ...findingKeys], noteLines, noteElements };
 }
 
 const NOTES_HEADING = "Sentences written by a model: the AI notes the person copied into this investigation's draft, or an AI case summary drafted for this turn (each lists the elements it rests on; cite those elements, or its a key, and never copy a name, a figure or a claim from it that the elements do not state)";

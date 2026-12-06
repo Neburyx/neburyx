@@ -118,6 +118,6 @@ describe('get_elements in the live turn', () => {
     if (first.status !== 'confirmation') throw new Error(`not waiting: ${JSON.stringify(first).slice(0, 200)}`);
     const after = await answerOf(r.route.handler(r.request({ ...VIEW_BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } })));
     expect(after.status).toBe('answered');
-    expect(sentText(model)).toContain('get_elements: not read again after the wait');
+    expect(sentText(model)).toContain('get_elements, find_cycles, rank_and_group: not read again after the wait');
   });
 });
