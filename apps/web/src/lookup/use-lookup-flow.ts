@@ -66,7 +66,6 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
       if (held !== undefined) void client.lookupDeny(held);
     };
     // the first preparation only: a later choice prepares through `choose`
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const choose = async (id: string): Promise<void> => {

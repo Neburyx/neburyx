@@ -35,7 +35,7 @@ export const LOOKUP_COPY = {
 export interface NoticeText {
   readonly title: string;
   readonly text: string;
-  readonly tone: 'error' | 'plain';
+  readonly tone: 'error' | 'plain' | 'caution';
 }
 
 /** The notices of the dialog's states, as the frames word them. */
@@ -55,3 +55,37 @@ export const expiredNotice = (minutes: number): NoticeText => ({
 });
 
 export const sendLabel = (host: string): string => `Send to ${host}`;
+
+/** The words of the panel that shows what a lookup returned, or why nothing came back. */
+export const PANEL_COPY = {
+  id: 'outside-lookup',
+  title: 'Outside lookup',
+  close: 'Close',
+  outsideMaterial: 'Outside material',
+  untrusted: 'Untrusted',
+  bannerText: 'Not source evidence. Not added to the graph. Not read by the Assistant or by Look for me.',
+  from: 'From',
+  sent: 'Sent',
+  unconfirmed: 'Unconfirmed',
+  returnedLabel: 'Returned text, shown as plain text',
+  notFollowed: 'Links and instructions in this text are not followed.',
+  truncated: 'Truncated',
+  footer: 'This result is not saved. Closing discards it.',
+} as const;
+
+export const itemsLabel = (count: number): string => `${PANEL_COPY.returnedLabel} · ${count} ${count === 1 ? 'item' : 'items'}`;
+export const itemHeading = (number: number, of: number): string => `Item ${number} of ${of}`;
+export const cutAt = (characters: number): string => `cut at ${characters.toLocaleString('en-US')} characters`;
+
+/** The most characters of one returned value that the server shows. */
+export const CUT_AT_CHARACTERS = 2000;
+
+/** The notices of an answer that holds no text. The figures are the destination's own, as the answer gives them. */
+export const OUTCOME_NOTICES = {
+  notFound: (host: string): NoticeText => ({ title: 'Nothing found', text: `${host} had no match for the fields sent. This does not mean the subject is clear.`, tone: 'plain' }),
+  unavailable: { title: 'Could not get an answer', text: 'The destination was unavailable. Nothing was returned.', tone: 'plain' },
+  timedOut: (seconds: number): NoticeText => ({ title: 'No answer in time', text: `The destination did not answer within ${seconds} seconds. Nothing was returned.`, tone: 'plain' }),
+  cancelled: { title: 'Lookup cancelled', text: 'You cancelled it. The request had already been sent; nothing was returned.', tone: 'plain' },
+  tooLarge: (kib: number): NoticeText => ({ title: 'Answer too large', text: `The answer was larger than the ${kib} KiB allowed, so it was not read. Nothing was returned.`, tone: 'plain' }),
+  unconfirmed: { title: 'Sent, but the result can’t be shown', text: 'The lookup was sent. Its result is not shown because the audit log could not record it. The record shows this lookup as unconfirmed.', tone: 'caution' },
+} as const;

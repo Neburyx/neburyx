@@ -131,7 +131,7 @@ bindPathsActions(state, menus, selectionActions, keyBindings);
 const client = createApiClient();
 registerInvestigationMenu(slots, client);
 registerExport(slots, client);
-registerLookup(slots, menus, client);
+registerLookup(slots, menus, panels, client);
 registerAiControls(slots);
 const router = createBrowserRouter(appRoutes(client, state, banner));
 createRoot(root).render(

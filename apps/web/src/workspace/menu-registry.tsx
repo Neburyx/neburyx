@@ -62,7 +62,7 @@ export interface MenuContext {
   readonly surface?: MenuSurface | undefined;
 }
 
-export type MenuSurface = 'inspector';
+type MenuSurface = 'inspector';
 
 export type MenuItemState = 'enabled' | 'disabled' | 'hidden';
 

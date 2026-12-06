@@ -1,0 +1,148 @@
+import { useEffect, useRef, type KeyboardEvent } from 'react';
+import type { LookupSendResponse } from '@neburyx/contracts';
+import { UiIcon } from '../shell/ui-icon.js';
+import { CUT_AT_CHARACTERS, cutAt, itemHeading, itemsLabel, OUTCOME_NOTICES, PANEL_COPY, type NoticeText } from './copy.js';
+import type { PanelState } from './lookup-flow.js';
+
+type Item = NonNullable<LookupSendResponse['items']>[number];
+
+/** The time of a moment as `HH:mm UTC`; what is not a moment is shown as it came. */
+function utcTime(moment: string): string {
+  const at = new Date(moment);
+  return Number.isNaN(at.getTime()) ? moment : `${at.toISOString().slice(11, 16)} UTC`;
+}
+
+/** Whole kilobytes of 1,024 bytes, rounded up: zero only for zero bytes. */
+const sizeText = (bytes: number): string => `${Math.ceil(bytes / 1024)} KB`;
+
+/** A line of a returned item as a label and a value: the first colon splits them, and a line with no colon is a value alone. */
+function splitLine(text: string): { readonly label: string; readonly value: string } {
+  const at = text.indexOf(': ');
+  if (at > 0) return { label: text.slice(0, at), value: text.slice(at + 2) };
+  return text.endsWith(':') ? { label: text.slice(0, -1), value: '' } : { label: '', value: text };
+}
+
+function ItemBlock({ item }: { readonly item: Item }) {
+  return (
+    <section className="lookup-item" aria-label={itemHeading(item.number, item.of)}>
+      <header className="lookup-item-head">
+        <h3 className="lookup-item-title">{itemHeading(item.number, item.of)}</h3>
+        <span className="lookup-marker">{PANEL_COPY.outsideMaterial}</span>
+      </header>
+      <dl className="lookup-rows">
+        {item.lines.map((line, index) => {
+          const { label, value } = splitLine(line.text);
+          return (
+            <div key={index} className="lookup-row" style={{ '--lookup-indent': line.indent } as React.CSSProperties}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          );
+        })}
+      </dl>
+      {item.truncated.length === 0 ? null : (
+        <p className="lookup-cut">
+          <span className="lookup-chip">{PANEL_COPY.truncated}</span> {cutAt(CUT_AT_CHARACTERS)}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Notice({ notice }: { readonly notice: NoticeText }) {
+  return (
+    <div className={`lookup-notice lookup-notice-${notice.tone}`}>
+      <p className="lookup-notice-title">{notice.title}</p>
+      <p>{notice.text}</p>
+    </div>
+  );
+}
+
+/** What an outcome that holds no text says; the figures are the response's. */
+function noticeOf(state: PanelState): NoticeText {
+  const { outcome } = state;
+  if (outcome.kind === 'unconfirmed') return OUTCOME_NOTICES.unconfirmed;
+  if (outcome.kind === 'cancelled') return OUTCOME_NOTICES.cancelled;
+  if (outcome.kind === 'no-answer') return OUTCOME_NOTICES.unavailable;
+  const { answer } = outcome;
+  if (answer.outcome === 'not-found') return OUTCOME_NOTICES.notFound(answer.destination.host);
+  if (answer.outcome === 'timed-out' && answer.timeoutSeconds !== undefined) return OUTCOME_NOTICES.timedOut(answer.timeoutSeconds);
+  if (answer.outcome === 'too-large' && answer.maxResultKiB !== undefined) return OUTCOME_NOTICES.tooLarge(answer.maxResultKiB);
+  if (answer.outcome === 'cancelled') return OUTCOME_NOTICES.cancelled;
+  return OUTCOME_NOTICES.unavailable;
+}
+
+interface Props {
+  readonly state: PanelState;
+  readonly onClose: () => void;
+}
+
+/** The result of an outside lookup, or why there is none, apart from the evidence and held nowhere but in the state it is given. Text is shown as text only. */
+export function LookupPanel({ state, onClose }: Props) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => close.current?.focus(), []);
+  const { outcome } = state;
+  const answer = outcome.kind === 'answer' ? outcome.answer : undefined;
+  const items = answer?.outcome === 'found' ? answer.items : undefined;
+  const moment = utcTime(answer?.retrievedAt ?? state.confirmedAt);
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    onClose();
+  };
+  return (
+    <div className="lookup-panel" onKeyDown={onKeyDown}>
+      <header className="lookup-panel-head">
+        <div>
+          <h2 className="lookup-panel-title">{PANEL_COPY.title}</h2>
+          <p className="lookup-panel-subject">{state.subject}</p>
+        </div>
+        <button type="button" className="sheet-close" aria-label={PANEL_COPY.close} onClick={onClose}>
+          <UiIcon name="close-large" />
+        </button>
+      </header>
+      <div className="lookup-panel-body">
+        {items === undefined ? null : (
+          <div className="lookup-banner">
+            <p className="lookup-banner-chips">
+              <span className="lookup-marker">{PANEL_COPY.outsideMaterial}</span>
+              <span className="lookup-untrusted">{PANEL_COPY.untrusted}</span>
+            </p>
+            <p>{PANEL_COPY.bannerText}</p>
+          </div>
+        )}
+        <dl className="lookup-source">
+          <div>
+            <dt>{PANEL_COPY.from}</dt>
+            <dd>
+              <code className="lookup-chip lookup-host">{state.destination.host}</code>{' '}
+              {outcome.kind === 'unconfirmed' ? `${moment} · ${PANEL_COPY.unconfirmed.toLowerCase()}` : answer === undefined ? moment : `${moment} · ${sizeText(answer.sizeBytes)}`}
+            </dd>
+          </div>
+          <div>
+            <dt>{PANEL_COPY.sent}</dt>
+            <dd>{`${state.parameterNames.join(', ')} · confirmed ${utcTime(state.confirmedAt)}`}</dd>
+          </div>
+        </dl>
+        {outcome.kind === 'unconfirmed' ? <span className="lookup-marker lookup-unconfirmed">{PANEL_COPY.unconfirmed}</span> : null}
+        {items === undefined ? (
+          <Notice notice={noticeOf(state)} />
+        ) : (
+          <>
+            <p className="lookup-label">{itemsLabel(items.length)}</p>
+            {items.map((item) => (
+              <ItemBlock key={item.number} item={item} />
+            ))}
+            <p className="lookup-label">{PANEL_COPY.notFollowed}</p>
+          </>
+        )}
+      </div>
+      <footer className="lookup-panel-foot">
+        <p className="lookup-label">{PANEL_COPY.footer}</p>
+        <button ref={close} type="button" className="lookup-close" onClick={onClose}>
+          {PANEL_COPY.close}
+        </button>
+      </footer>
+    </div>
+  );
+}

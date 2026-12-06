@@ -13,7 +13,7 @@ export const fail = (failure: ApiFailure): Promise<ApiResult<never>> => Promise.
 export const server = (code: 'CONFLICT' | 'AUDIT_UNAVAILABLE' | 'INVALID_REQUEST' | 'INTERNAL_ERROR', message: string, details?: object): ApiFailure =>
   ({ code, message, retryable: false, traceId: 't1', ...(details === undefined ? {} : { details }) }) as ApiFailure;
 
-export const REQUEST: DialogRequest = { investigationId: 'inv-1', ref: { entityType: 'Customer', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Customer' }, returnTo: null };
+const REQUEST: DialogRequest = { investigationId: 'inv-1', ref: { entityType: 'Customer', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Customer' }, returnTo: null };
 
 export interface Behaviour {
   readonly prepare?: (destination: LookupDestination, count: number) => Promise<ApiResult<LookupPrepareResponse>>;
