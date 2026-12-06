@@ -4,7 +4,7 @@ import type { Projection } from '@neburyx-kit/contracts';
 import { parseAuditDetail, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { ANALYSIS_LIMIT_DEFAULTS, starterAnalysisTools } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it } from 'vitest';
-import { SHAPES, analysisRig, link, node, prop, rolesOf, type Shape } from '../testing/analysis-rig.js';
+import { SHAPES, analysisRig, link, node, prop, rolesOf, runnerFor, type Shape } from '../testing/analysis-rig.js';
 import { EDGE_ROLE, NODE_ROLES } from './projection/roles.js';
 import { checkToolPolicy, policyToolOf } from './tool-policy.js';
 
@@ -227,6 +227,22 @@ describe.each(SHAPES)('shared_identifiers, $name', (s) => {
     expect(result.status).toBe('partial');
     expect(listOf(result.omitted).map((entry) => entry.code)).toContain('deadline');
     expect(listOf(result.citations).length).toBeGreaterThan(0);
+  });
+
+  it('starts no run when the step\'s time is spent before the first one, and says refused with the code deadline', async () => {
+    let now = 0;
+    const i1 = identifier(s.ident, 'I1', '555');
+    const j1 = identifier(s.otherIdent, 'J1', '555');
+    const roles = rolesOf(s, { identifiers: [{ entityType: s.ident, valueProperty: s.number }, { entityType: s.otherIdent, valueProperty: s.number }] });
+    const runs: string[] = [];
+    const runner = runnerFor({ limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: 1 });
+    const rig = analysisRig({ nodes: [h1, h2, i1, j1], edges: [uses(h1, i1, 'E1'), uses(h2, j1, 'E2')], roles, runner: { run: async (request) => (runs.push(request.algorithm), runner.run(request)) }, clock: () => (now += ANALYSIS_LIMIT_DEFAULTS.deadlineMs) });
+    const { result, text } = await rig.call('shared_identifiers', { basis: 'value' });
+    expect(result).toEqual({ status: 'refused', code: 'deadline' });
+    expect(runs).toEqual([]);
+    expect(text).toMatch(/refused with the code deadline and gives no findings, which says nothing about what the input holds/);
+    expect(text).not.toMatch(/\b0 findings\b|\b0 groups\b|no groups|none were found/);
+    expect(parseAuditDetail(rig.events[0]?.detail).step).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
   });
 
   it('says refused when every run refused, with the first run\'s code, and partial with the code when some stopped', async () => {

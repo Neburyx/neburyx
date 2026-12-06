@@ -289,7 +289,7 @@ function sentencesOf(input: AnalysisInputOk, result: ToolResult, extra: readonly
   const used = { nodes: input.projection.nodes.length, edges: input.projection.edges.length };
   const differs = used.nodes !== input.retrieval.nodes || used.edges !== input.retrieval.edges;
   const read = differs ? `The gate returned ${input.retrieval.nodes} nodes and ${input.retrieval.edges} links; the analysis used ${used.nodes} nodes and ${used.edges} links` : `The input read holds ${used.nodes} nodes and ${used.edges} links`;
-  const size = `${read}; the result lists ${findingsOf(result)} findings${rapidMovementStopped(result) ? ' in the parts that were done' : ''}.`;
+  const size = result.status === 'refused' ? `${read}; the analysis was refused with the code ${result.code} and gives no findings, which says nothing about what the input holds.` : `${read}; the result lists ${findingsOf(result)} findings${rapidMovementStopped(result) ? ' in the parts that were done' : ''}.`;
   const stopped = result.status === 'partial' ? [`The analysis stopped early or its lists were cut: ${result.omitted.map((entry) => (entry.count === undefined ? entry.code : `${entry.code} ${labelText(entry.count)}`)).join(', ')}. What it left out is not counted as none.`] : [];
   const cuts = displayCuts(result);
   const lists = cuts.groups + cuts.members > 0 ? [`The lists are cut for display: ${cuts.groups} groups and ${cuts.members} members of groups are in the input and not listed.`] : [];
@@ -471,7 +471,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     for (const [index, valueKey] of instances.entries()) {
       if (stoppedBy() !== undefined) return { result: stopResult(), sentences: [], scopes: keyScopes };
       const remaining = Math.floor(options.settings.limits.deadlineMs - (clock() - started));
-      if (index > 0 && remaining < 1) {
+      if (remaining < 1) {
         notStarted = instances.length - index;
         break;
       }
@@ -479,7 +479,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
         runner,
         project: async () => ({ ok: true, projection: input.projection }),
         roles: { actorRole: options.roles.actorRole, identifierRole: options.roles.identifierRole, ...(valueKey === undefined ? {} : { valueKey }) },
-        limits: { deadlineMs: Math.max(1, remaining) },
+        limits: { deadlineMs: remaining },
         runnerLimits,
         ...signal,
       });
@@ -487,7 +487,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
       if (done.status === 'refused' && done.code === 'cancelled') return { result: done, sentences: [], scopes: keyScopes };
       runs.push(done);
     }
-    const result = withInputStop(mergeRuns(runs, notStarted, keys.length > 0), input);
+    const result: ToolResult = runs.length === 0 ? { status: 'refused', code: 'deadline' } : withInputStop(mergeRuns(runs, notStarted, keys.length > 0), input);
     const scopes = input.report.identifierKeys.map((entry) => `${entry.key} (${entry.scope === 'class' ? 'one data class' : 'one entity type'}: ${entry.entityTypes.join(', ')})`);
     const valueSentence = keys.length === 0 ? ['No identifier value was mapped, so only the groups of actors that share an identifier node are reported.'] : [`Values were compared only within these keys: ${scopes.join('; ')}. A masked or unavailable value is never grouped.`];
     const said = sentencesOf(input, result, valueSentence);
