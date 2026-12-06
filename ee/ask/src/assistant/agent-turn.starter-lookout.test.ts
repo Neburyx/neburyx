@@ -3,7 +3,7 @@ import { ExtensionRefusal, parseAuditDetail, type AuditEvent, type GraphNode } f
 import { STEP_ACTION } from '@neburyx/ee-assistant-agent';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { VIEW_BODY, V, answerOf, nodeOf, ok, rig, type RigOptions } from '../testing/assistant-rig.js';
+import { VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, rig, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { heavyResult, okResult } from '../testing/assistant-rig.js';
 import { allowedToolNames } from '../testing/tool-allowlist.js';
@@ -258,6 +258,30 @@ describe('the evidence of a request is the one the model held when it made it', 
     const same = await turnOf({ calls: [[view], [byId, answerOn(sentence, ['s1'])]] });
     expect(JSON.stringify(same.outcome)).not.toContain('The read of byId returned');
   });
+
+  const bigNote = () => [withProperties('A-1', [{ key: 'note', dataClass: 'text', masked: false, value: 'long '.repeat(6000) }])];
+  const bigRun = () => {
+    const base = expandResult();
+    if (base.templateId !== 'expand') throw new Error('an expansion');
+    return { ...base, result: { ...base.result, nodes: base.result.nodes.map((node) => ({ ...node, properties: [{ key: 'note', dataClass: 'text', masked: false, value: 'long '.repeat(6000) }] })) } } as typeof base;
+  };
+  const nView = answerOn(`${V.title} A-2 is in view.`, ['n2']);
+  // the rollback at once of a read whose result does not fit must leave what the sent request held as it was: a view the same reply read is not evidence of that request
+  it.each([
+    ['a product read', (): Script => ({ calls: [[view, { name: 'byId', args: { id: 'A-1' } }, nView]], second: bigNote, over: { run: () => ({ status: 'ok' as const, result: bigRun() }) } }), 'byId'],
+    ['a starter read', (): Script => ({ calls: [[{ name: 'byId', args: { id: 'A-1' } }], [view, elements(['r1']), nView]], second: bigNote }), 'get_elements'],
+  ] as const)('never accepts the view a reply read itself when the size check rolls back %s of that reply at once', async (_name, script, tool) => {
+    let rolledBack = 0;
+    for (let limit = 5000; limit <= 20000; limit += 500) {
+      const scripted = script();
+      const tried = await turnOf({ ...scripted, over: { ...scripted.over, maxInputTokens: limit } });
+      const steps = stepsOf(tried.r.events).filter((step) => step?.outcome === 'ok').map((step) => step?.tool);
+      const value = (tried.outcome as { value?: { status?: string; reads?: { tool: string }[]; blocks?: unknown } }).value;
+      if (steps.includes(tool) && !(value?.reads ?? []).some((read) => read.tool === tool) && steps.includes('view' as never) === (tool === 'get_elements' || tool === 'byId')) rolledBack += 1;
+      expect(JSON.stringify(tried.outcome)).not.toContain('A-2 is in view.');
+    }
+    expect(rolledBack).toBeGreaterThan(0);
+  }, 120_000);
 
   it('does not let an earlier starter read open the door to an unseen product result in the same reply', async () => {
     const { outcome } = await turnOf({ calls: [[view], [elements(['n1'])], [byId, answerOn(sentence, ['s2'])]] });
