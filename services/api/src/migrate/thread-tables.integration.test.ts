@@ -481,7 +481,7 @@ describe('the enterprise migrations 0010 to 0015 in order', () => {
     const database = await postgres.newDatabase();
     const env = { DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: PREVIEW_FILE, NEBURYX_PROFILE: 'enterprise' };
     const files = readdirSync(PREVIEW_MIGRATIONS).filter((name) => name.endsWith('.sql')).sort();
-    expect(files.slice(-6).map((name) => name.slice(0, 4))).toEqual(['0010', '0011', '0012', '0013', '0014', '0015']);
+    expect(files.map((name) => name.slice(0, 4)).filter((number) => number >= '0010' && number <= '0015')).toEqual(['0010', '0011', '0012', '0013', '0014', '0015']);
     const first = await runInProcess(env, SHIPPED, { extensionLoader: loader });
     expect([first.code, first.stderr]).toEqual([0, '']);
     const history = await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name');

@@ -539,6 +539,34 @@ await store.close();
     });
   });
 
+  it('leaves the time of the removal as the anchor of a row with neither a lease nor an end, so the verifier answers pending inside the grace period and unconfirmed only after it', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const bare = run();
+      await store.insert(bare);
+      await rows(database.ownerUrl, `UPDATE agent_runs SET state = 'failed', cause = 'audit', lease_until = NULL, ended_at = NULL WHERE id = '${bare.id}'`);
+      await rows(database.ownerUrl, `DELETE FROM agent_runs WHERE id = '${bare.id}'`);
+      const [stone] = await rows(database.ownerUrl, `SELECT last_held_at = removed_at AS at_removal FROM agent_run_tombstones WHERE run_id = '${bare.id}'`);
+      expect(stone).toEqual({ at_removal: true });
+      const agent = createAgentRuns({
+        store,
+        durable: () => undefined,
+        queue: () => undefined,
+        resolveScope: () => Promise.resolve({ status: 'not-available' }),
+        createDispatch: () => {
+          throw new Error('no dispatch');
+        },
+        limits: DEFAULT_RUN_LIMITS,
+        ownerId: 'owner-v',
+        runEvents: async () => ({ started: { atMs: Date.now() - 1_000 }, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }),
+      });
+      expect(await agent.verify(bare.id)).toBe('pending');
+      // the database clock moves past the grace by moving the stored anchor back
+      await rows(database.ownerUrl, `UPDATE agent_run_tombstones SET last_held_at = last_held_at - interval '70 seconds' WHERE run_id = '${bare.id}'`);
+      expect(await agent.verify(bare.id)).toBe('unconfirmed');
+    });
+  });
+
   it('is removed with its investigation', async () => {
     const database = await seeded();
     await withStores(database, async (store) => {

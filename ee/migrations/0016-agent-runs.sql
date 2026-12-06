@@ -47,7 +47,7 @@ CREATE UNIQUE INDEX agent_runs_one_in_progress_per_person ON agent_runs (user_id
 CREATE INDEX agent_runs_by_investigation ON agent_runs (investigation_id);
 CREATE INDEX agent_runs_by_lease ON agent_runs (lease_until) WHERE state IN ('running', 'waiting') OR released = false;
 
--- What survives the removal of a run's row: its ID and the time its grace is counted from (a run in progress: when its lease last held; an ended run: its end and one lease of 15 seconds, the anchor the verifier uses), nothing else, so a start with no closing event can still be judged against the lease and the audit grace after the row is gone. Written by the trigger for every removal (expiry, a closed or deleted investigation, a row never released) and pruned after thirty days.
+-- What survives the removal of a run's row: its ID and the time its grace is counted from (a run in progress: when its lease last held; an ended run: its end and one lease of 15 seconds, the anchor the verifier uses), nothing else, so a start with no closing event can still be judged (a row with neither time leaves the removal itself, so the grace never starts before it) against the lease and the audit grace after the row is gone. Written by the trigger for every removal (expiry, a closed or deleted investigation, a row never released) and pruned after thirty days.
 CREATE TABLE agent_run_tombstones (
   run_id uuid PRIMARY KEY,
   last_held_at timestamptz NOT NULL,
@@ -57,7 +57,7 @@ CREATE INDEX agent_run_tombstones_by_removal ON agent_run_tombstones (removed_at
 
 CREATE FUNCTION agent_runs_leave_tombstone() RETURNS trigger AS $$
 BEGIN
-  INSERT INTO agent_run_tombstones (run_id, last_held_at) VALUES (OLD.id, CASE WHEN OLD.state IN ('running', 'waiting') THEN OLD.lease_until ELSE COALESCE(OLD.ended_at, OLD.lease_until) + interval '15 seconds' END) ON CONFLICT (run_id) DO NOTHING;
+  INSERT INTO agent_run_tombstones (run_id, last_held_at) VALUES (OLD.id, COALESCE(CASE WHEN OLD.state IN ('running', 'waiting') THEN OLD.lease_until ELSE COALESCE(OLD.ended_at, OLD.lease_until) + interval '15 seconds' END, now())) ON CONFLICT (run_id) DO NOTHING;
   DELETE FROM agent_run_tombstones WHERE removed_at < now() - interval '30 days';
   RETURN OLD;
 END;
