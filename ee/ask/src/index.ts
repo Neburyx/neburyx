@@ -36,6 +36,7 @@ import { loadAskFolder } from './folder/load.js';
 import type { AssistantInstructions } from './assistant/instructions.js';
 import { loadAssistantInstructions } from './assistant/load-instructions.js';
 import { readAssistantSettings, rowsAllowed, type AssistantSettings } from './assistant/settings.js';
+import { readRunSettings } from './agent-run/settings.js';
 import { guardAiRouteGroup } from './route-guard.js';
 import { assistantProviderConfiguration } from './assistant/provider-configuration.js';
 import { createAssistantRouter } from './assistant/router.js';
@@ -71,7 +72,7 @@ export { AssistantRunGuardError, createMemoryAssistantRunStore, createPgAssistan
 /** @public Test hooks for the threads of the assistant: the services/api tests run the real store on a Postgres and build the assistant with the in-memory one. */
 export { createMemoryAssistantThreadStore, createPgAssistantThreadStore, type AssistantThreadStore } from './assistant/thread-store.js';
 /** @public The lifecycle of an agent run: the module the agent's start route calls, its stores and its limits. */
-export { AgentRunStoreError, DEFAULT_RUN_LIMITS, RUN_CLOSED_ACTION, RUN_REFUSED_ACTION, RUN_STARTED_ACTION, createAgentRuns, createMemoryAgentRunStore, createPgAgentRunStore, descriptorFault, type AgentRunDeps, type AgentRunStore, type PlanDescriptor, type PlanResult, type RunDispatchContext, type RunHandle, type RunLimits, type RunPlan, type ScopeResolution, type StartInput, type StartRequest, type StartResult, type StepAnswer } from './agent-run/index.js';
+export { AgentRunStoreError, DEFAULT_RUN_LIMITS, DEFAULT_WAIT_EXPIRY_MS, RUN_RANGES, RUN_VARIABLES, readRunSettings, type RunSettings, RUN_CLOSED_ACTION, RUN_REFUSED_ACTION, RUN_STARTED_ACTION, createAgentRuns, createMemoryAgentRunStore, createPgAgentRunStore, descriptorFault, type AgentRunDeps, type AgentRunStore, type PlanDescriptor, type PlanResult, type RunDispatchContext, type RunHandle, type RunLimits, type RunPlan, type ScopeResolution, type StartInput, type StartRequest, type StartResult, type StepAnswer } from './agent-run/index.js';
 /** @public Test hooks for the confirmations that wait for the analyst: the services/api tests and the suites build the assistant with the in-memory store, and the integration test runs the real store on a Postgres. */
 export { createMemoryAssistantPendingStore, createPgAssistantPendingStore, type AssistantPendingStore, type MemoryAssistantPendingStore } from './assistant/pending-store.js';
 /** @public The instructions of that test. */
@@ -281,10 +282,11 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       overviewInstructions = undefined;
       typologyLines = () => [];
       const assistant = features.assistant ? readAssistantSettings(env) : undefined;
+      const runSettings = features.assistant ? readRunSettings(env) : undefined;
       const assistantPrompt = features.assistant ? await loadAssistantInstructions({ env, ...(options.shippedAssistantDirectory === undefined ? {} : { shippedDirectory: options.shippedAssistantDirectory }) }) : undefined;
       const viewPrompt = features.assistant ? await loadViewInstructions({ env, ...(options.shippedAssistantDirectory === undefined ? {} : { shippedDirectory: options.shippedAssistantDirectory }) }) : undefined;
       const overviewPrompt = features.assistant ? await loadOverviewInstructions({ env, ...(options.shippedAssistantDirectory === undefined ? {} : { shippedDirectory: options.shippedAssistantDirectory }) }) : undefined;
-      const assistantProblems = [...(assistant?.ok === false ? assistant.problems : []), ...(assistantPrompt?.ok === false ? assistantPrompt.problems : []), ...(viewPrompt?.ok === false ? viewPrompt.problems : []), ...(overviewPrompt?.ok === false ? overviewPrompt.problems : [])];
+      const assistantProblems = [...(assistant?.ok === false ? assistant.problems : []), ...(runSettings?.ok === false ? runSettings.problems : []), ...(assistantPrompt?.ok === false ? assistantPrompt.problems : []), ...(viewPrompt?.ok === false ? viewPrompt.problems : []), ...(overviewPrompt?.ok === false ? overviewPrompt.problems : [])];
       if (assistantProblems.length > 0) return { ok: false, problems: assistantProblems };
       const tracingOptIn = features.assistant ? readTracingOptIn(env) : undefined;
       if (tracingOptIn?.ok === false) return { ok: false, problems: [tracingOptIn.problem] };

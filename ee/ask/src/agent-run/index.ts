@@ -2,3 +2,4 @@ export { createAgentRuns, RUN_CLOSED_ACTION, RUN_REFUSED_ACTION, RUN_STARTED_ACT
 export { DEFAULT_RUN_LIMITS, descriptorFault, type PlanDescriptor, type PlanStep, type RunBinding, type RunLimits, type RunRow, type RunState, type StepState, type SummaryEntry } from './model.js';
 export { createPgAgentRunStore } from './pg-run-store.js';
 export { AgentRunStoreError, createMemoryAgentRunStore, type AgentRunStore } from './run-store.js';
+export { DEFAULT_WAIT_EXPIRY_MS, readRunSettings, RUN_RANGES, RUN_VARIABLES, type RunSettings, type RunSettingsRead } from './settings.js';

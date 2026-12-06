@@ -297,6 +297,20 @@ describe('a route of a feature that is switched off', () => {
     expect(extension.assistantInstructions()?.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('stops configure naming a run setting that is above its ceiling, and never its value, and reads none with the assistant off', async () => {
+    const bad = { ...ENV, NEBURYX_AGENT_RUN_READS: '999999', NEBURYX_AGENT_RUN_TIME_MS: 'SENTINEL-TIME' };
+    const on = counted();
+    const outcome = await on.extension.configure?.({ preview: true }, bad, CONTEXT);
+    expect(outcome?.ok).toBe(false);
+    const problems = outcome?.ok === false ? outcome.problems.join(' ') : '';
+    expect(problems).toContain('NEBURYX_AGENT_RUN_READS must be a whole number from 1 to 100');
+    expect(problems).toContain('NEBURYX_AGENT_RUN_TIME_MS');
+    expect(problems).not.toContain('SENTINEL');
+    expect(problems).not.toContain('999999');
+    const off = counted({ assistant: false });
+    expect((await off.extension.configure?.({ preview: true }, bad, CONTEXT))?.ok).toBe(true);
+  });
+
   it('stops configure naming an assistant setting that is bad, and never its value, and reads none with the assistant off', async () => {
     const bad = { ...ENV, NEBURYX_ASSISTANT_MAX_STEPS: 'SENTINEL-STEPS', NEBURYX_ASSISTANT_PROMPT_FILE: '/not/there.md' };
     const on = counted();

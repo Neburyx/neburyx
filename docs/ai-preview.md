@@ -280,10 +280,18 @@ The assistant's settings are read when a provider key is set and the assistant i
 | `NEBURYX_ASSISTANT_RUN_RETENTION_DAYS` (days the stored model-call records of the turns are kept) | 30 | a positive whole number |
 | `NEBURYX_ASSISTANT_THREAD_RETENTION` (when a thread is cleared) | `close` | `close` is the only value: a thread is cleared when its investigation is closed, archived or deleted; any other value stops the start |
 | `NEBURYX_ASSISTANT_THREAD_READ_TURNS` (how many of the newest turns of a thread one read gives; nothing stored is trimmed) | 100 | 500 |
+| `NEBURYX_AGENT_RUN_READS` (gate reads one agent run may spend; authorization calls are not counted) | 40 | 100 |
+| `NEBURYX_AGENT_RUN_TIME_MS` (the time of one agent run; the time it waits for a decision is not counted) | 60000 | 300000 |
+| `NEBURYX_AGENT_RUN_STEPS` (steps one agent run may take) | 20 | 100 |
+| `NEBURYX_AGENT_RUN_ROWS` (rows one agent run may read) | 2000 | 20000 |
+| `NEBURYX_AGENT_RUN_REFERENCES` (element references one agent run may keep in its record) | 2000 | 20000 |
+| `NEBURYX_AGENT_RUN_WAIT_EXPIRY_MS` (how long a step waits for the investigator's decision before it is dropped and the run goes on) | 600000 | 1800000 |
 | `NEBURYX_ASSISTANT_PROMPT_FILE` | the file shipped with the product | |
 | `NEBURYX_ASSISTANT_VIEW_PROMPT_FILE` | `assistant-view.md`, shipped with the product | |
 | `NEBURYX_ASSISTANT_OVERVIEW_PROMPT_FILE` | `assistant-overview.md`, shipped with the product | |
 | `NEBURYX_ASSISTANT_TYPOLOGY_FILE` | none: the source's `typologies.md` is used, and with none there is no typology section | |
+
+The agent run's limits above are read at start-up: a value below its floor (1, or 1000 ms), above the ceiling, or not a whole number stops the API with `invalid configuration: <variable> must be a whole number from <floor> to <ceiling>`, naming the variable and never its value. No request can raise or lower a limit. The pages, concurrent reads and response bytes of one read are the assistant's own settings above and apply to a run as they do to a turn.
 
 `NEBURYX_ASSISTANT_PROMPT_FILE` names an absolute path to a file that replaces the router's instructions (at most as large as a classification file of the Ask folder). The reply format is added by the product after the file's text and cannot be changed by it, and the hash of the instructions used is kept with them. No setting raises a limit or budget of a source.
 
