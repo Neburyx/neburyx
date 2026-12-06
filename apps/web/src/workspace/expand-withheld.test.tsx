@@ -81,7 +81,7 @@ describe('the notice of a type whose next page was withheld', () => {
     await loaded();
     const note = inPanel().getByText('Next page withheld').closest('div');
     expect(inPanel().getByText('Next page withheld').classList.contains('supernode-withheld-chip')).toBe(true);
-    expect(note?.textContent).toContain('kind-b · 1 loaded · 14 not loaded');
+    expect(note?.textContent).toContain('kind-b · 1 shown · 14 not retrieved');
   });
 
   it('says there is no count when the preview has none, and makes none', async () => {
@@ -90,7 +90,7 @@ describe('the notice of a type whose next page was withheld', () => {
     await answerPreview(rig.previews[0], previewOf({ byNeighborType: [{ entityType: 'kind-b', count: { quality: 'unknown', scope: 'x' } }] }));
     await userEvent.setup().click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
     await answerExpand(rig.expansions[0], withheld());
-    expect(inPanel().getByText('Next page withheld').closest('div')?.textContent).toContain('1 loaded · not loaded: no count');
+    expect(inPanel().getByText('Next page withheld').closest('div')?.textContent).toContain('1 shown · not retrieved: no count');
   });
 
   it('counts the members of an aggregate relationship as the node card does, not one for the edge', async () => {
@@ -100,6 +100,6 @@ describe('the notice of a type whose next page was withheld', () => {
     await userEvent.setup().click(inPanel().getByRole('button', { name: 'Load 25 per type' }));
     const edge = { ...relation('g1', 'n1', 'b1'), ref: { sourceId: 'a', aggregate: { type: 'link-a', from: ref('a', 'type-a', 'n1'), to: ref('a', 'kind-b', 'b1') } }, memberCount: { value: 10, quality: 'exact' as const, scope: 'x' } };
     await answerExpand(rig.expansions[0], { ...withheld(), edges: [edge] });
-    expect(inPanel().getByText('Next page withheld').closest('div')?.textContent).toContain('kind-b · 10 loaded · 5 not loaded');
+    expect(inPanel().getByText('Next page withheld').closest('div')?.textContent).toContain('kind-b · 10 shown · 5 not retrieved');
   });
 });

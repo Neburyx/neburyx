@@ -274,7 +274,7 @@ export function ExpandForm({ node, only }: { readonly node: ElementRef; /** The 
           const left = notLoadedOf(preview?.byNeighborType.find((entry) => entry.entityType === type)?.count, loadedCount);
           return (
             <div key={type} className="neighbor-types-note supernode-withheld" role="status" aria-label={`${displayNameOf(liveProfile, type)}: ${WITHHELD_TITLE}`}>
-              <span className="neighbor-types-note supernode-withheld-count">{displayNameOf(liveProfile, type)} · {loadedCountText(loadedCount)} · {notLoadedText(left)}</span>
+              <span className="neighbor-types-note supernode-withheld-count">{displayNameOf(liveProfile, type)} · {loadedCountText(loadedCount).replace(/ loaded$/, ' shown')} · {notLoadedText(left).replace('not loaded', 'not retrieved')}</span>
               <span className="badge cut-chip supernode-withheld-chip">{WITHHELD_TITLE}</span>
               <span>{WITHHELD_LINE}</span>
               <span>{WITHHELD_HINT}</span>
