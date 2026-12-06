@@ -261,6 +261,36 @@ const lookupAuditDetailSchema = z.discriminatedUnion('phase', [
 ]);
 type LookupAuditDetail = z.infer<typeof lookupAuditDetailSchema>;
 
+/** How an agent run ended, as its closing event states it: the one closed list of states and of the causes each can carry. */
+export const AGENT_RUN_ENDED_STATES = ['finished', 'found-nothing', 'cancelled', 'failed', 'limit-reached'] as const;
+export const AGENT_RUN_CAUSES = ['cancelled-by-user', 'access-lost', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart', 'reads', 'time', 'steps', 'rows', 'record-size'] as const;
+/** Why a start was refused before anything was read. */
+export const AGENT_RUN_REFUSALS = ['not-available', 'closed', 'already-running', 'invalid-plan'] as const;
+
+/** What a run's start and end leave in the audit log: identifiers, closed lists and counts only, never a value, a title or a text. */
+export const agentRunAuditDetailSchema = z.discriminatedUnion('phase', [
+  z.strictObject({
+    phase: z.literal('started'),
+    runId: z.string().uuid(),
+    planVersion: label,
+    limits: z.strictObject({ reads: wholeCount, timeMs: wholeCount, steps: wholeCount, rows: wholeCount, references: wholeCount }),
+    versions: z.strictObject({ policy: label, mapping: label, mask: z.boolean() }),
+  }),
+  z
+    .strictObject({
+      phase: z.literal('closed'),
+      runId: z.string().uuid(),
+      state: z.enum(AGENT_RUN_ENDED_STATES),
+      cause: z.enum(AGENT_RUN_CAUSES).optional(),
+      steps: wholeCount,
+      refusedSteps: wholeCount,
+      cost: z.strictObject({ reads: wholeCount, rows: wholeCount, timeMs: wholeCount, modelCalls: wholeCount }),
+    })
+    .refine((detail) => (detail.state === 'finished' || detail.state === 'found-nothing') === (detail.cause === undefined), { message: 'a run with a result has no cause; every other ended state names one' }),
+  z.strictObject({ phase: z.literal('refused'), reason: z.enum(AGENT_RUN_REFUSALS) }),
+]);
+export type AgentRunAuditDetail = z.infer<typeof agentRunAuditDetailSchema>;
+
 /** The per-action fields of an audit event, one shape at a time: every shape holds counts and codes only. */
 export const auditDetailSchema = z.union([
   z.strictObject({ reason: z.enum(['cancelled', 'timeout', ...AI_ROUTE_REFUSAL_REASONS]) }),
@@ -290,6 +320,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ threadClear: threadClearAuditDetailSchema }),
   z.strictObject({ lookup: lookupAuditDetailSchema }),
   z.strictObject({ step: assistantStepAuditDetailSchema }),
+  z.strictObject({ run: agentRunAuditDetailSchema }),
   z.strictObject({ fileQuery: z.strictObject({ intent: z.string().regex(ASK_INTENT_NAME).optional(), queryHash: z.string().regex(/^[0-9a-f]{64}$/).optional(), cut: valuesCutSchema.optional() }), reason: z.enum(['cancelled', 'timeout', 'file-query-masked']).optional() }),
   z.strictObject({ cut: valuesCutSchema }),
 ]);
@@ -322,6 +353,8 @@ export type AuditDetail =
   | { readonly cut?: never; readonly step?: never; readonly turn: AssistantTurnAuditDetail; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** One step of an agent turn: the tool, how it ended, counts and hashes only. */
   | { readonly cut?: never; readonly step: AssistantStepAuditDetail; readonly lookup?: never; readonly threadClear?: never; readonly turn?: never; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
+  /** How an agent run started, ended or was refused: ids, closed lists and counts only. */
+  | { readonly run: AgentRunAuditDetail; readonly step?: never; readonly cut?: never; readonly lookup?: never; readonly threadClear?: never; readonly turn?: never; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What an outside lookup left: the phase, the send identifier, the destination, parameter names, the payload hash, the outcome and the size; never a value. */
   | { readonly cut?: never; readonly step?: never; readonly lookup: LookupAuditDetail; readonly threadClear?: never; readonly turn?: never; readonly summary?: never; readonly notes?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** That a person cleared their own thread. */

@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { AGENT_RUN_ENDED_STATES, agentRunAuditDetailSchema, parseAuditDetail } from './audit.js';
+
+const RUN_ID = '0192f000-0000-7000-8000-0000000000b1';
+const started = { phase: 'started', runId: RUN_ID, planVersion: 'plan.1', limits: { reads: 40, timeMs: 60_000, steps: 12, rows: 2_000, references: 2_000 }, versions: { policy: 'p1', mapping: 'm1', mask: false } };
+const closed = { phase: 'closed', runId: RUN_ID, state: 'cancelled', cause: 'cancelled-by-user', steps: 2, refusedSteps: 1, cost: { reads: 3, rows: 10, timeMs: 400, modelCalls: 0 } };
+
+describe('the audit detail of an agent run', () => {
+  it('takes a start, a close and a refused start', () => {
+    expect(agentRunAuditDetailSchema.parse(started)).toEqual(started);
+    expect(agentRunAuditDetailSchema.parse(closed)).toEqual(closed);
+    expect(agentRunAuditDetailSchema.parse({ phase: 'refused', reason: 'already-running' })).toEqual({ phase: 'refused', reason: 'already-running' });
+    expect(parseAuditDetail({ run: started })).toEqual({ run: started });
+  });
+
+  it('refuses a field beyond the shape, a free text and a count that is not a count', () => {
+    expect(() => agentRunAuditDetailSchema.parse({ ...started, title: 'x' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...started, planVersion: 'a plan with spaces' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...closed, steps: -1 })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...closed, cost: { ...closed.cost, reads: 1.5 } })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...closed, runId: 'not-a-uuid' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ phase: 'refused', reason: 'some other reason' })).toThrow();
+  });
+
+  it('refuses a close whose cause does not fit its state', () => {
+    expect(() => agentRunAuditDetailSchema.parse({ ...closed, state: 'finished' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...closed, cause: undefined })).toThrow();
+    const { cause: _cause, ...none } = closed;
+    expect(agentRunAuditDetailSchema.parse({ ...none, state: 'found-nothing' })).toMatchObject({ state: 'found-nothing' });
+  });
+
+  it('lists the ended states once', () => {
+    expect(AGENT_RUN_ENDED_STATES).toEqual(['finished', 'found-nothing', 'cancelled', 'failed', 'limit-reached']);
+  });
+});

@@ -1,0 +1,122 @@
+import type { StoreContext } from '@neburyx/contracts';
+import pg from 'pg';
+import type { ThreadClient, ThreadPool } from '../assistant/thread-store.js';
+import { LEASE_MS, type EndedState, type RunCause, type RunRow, type RunState } from './model.js';
+import { AgentRunStoreError, type AgentRunStore } from './run-store.js';
+
+/** The size of the pool the store keeps of its own: every statement is short. */
+const RUN_POOL_SIZE = 2;
+
+const IN_PROGRESS = "state IN ('running', 'waiting')";
+
+const INSERT = `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, owner_id, lease_until, step_summary)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'running', $9, $10, $11, $12, $13, now(), now() + $10::int * interval '1 millisecond', $14, now() + $15::int * interval '1 millisecond', $16::jsonb)
+  ON CONFLICT (user_id) WHERE ${IN_PROGRESS} DO NOTHING RETURNING id`;
+const FIND_BUSY = `SELECT id FROM agent_runs WHERE user_id = $1 AND ${IN_PROGRESS} LIMIT 1`;
+const HELD = `id = $1 AND owner_id = $2 AND lease_until > now()`;
+const RELEASE = `UPDATE agent_runs SET released = true WHERE ${HELD} AND released = false RETURNING id`;
+const REMOVE = 'DELETE FROM agent_runs WHERE id = $1 AND owner_id = $2 AND released = false RETURNING id';
+const PROGRESS = `UPDATE agent_runs SET usage_reads = $3, usage_steps = $4, usage_rows = $5, usage_refused_steps = $6, usage_model_calls = $7, step_summary = $8::jsonb WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
+const RENEW = `UPDATE agent_runs SET lease_until = now() + $3::int * interval '1 millisecond' WHERE ${HELD} AND ${IN_PROGRESS} RETURNING id`;
+const CLAIM = `UPDATE agent_runs SET closing_state = $3, closing_cause = $4 WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
+const FINALIZE = `UPDATE agent_runs SET state = $3, cause = $4, closing_state = NULL, closing_cause = NULL, ended_at = now(), expires_at = now() + $5::int * interval '1 millisecond',
+  steps = CASE WHEN $6 THEN '[]'::jsonb ELSE steps END, leads = CASE WHEN $6 THEN NULL ELSE leads END,
+  usage_reads = $7, usage_steps = $8, usage_rows = $9, usage_refused_steps = $10, usage_model_calls = $11, step_summary = $12::jsonb
+  WHERE id = $1 AND owner_id = $2 AND closing_state IS NOT NULL RETURNING id`;
+const GET = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
+  floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms FROM agent_runs WHERE id = $1`;
+
+interface Deps {
+  readonly createPool: (config: pg.PoolConfig) => ThreadPool;
+}
+
+const defaultDeps: Deps = { createPool: (config) => new pg.Pool(config) };
+
+const count = (value: unknown): number => Number(value);
+const optionalMs = (value: unknown): number | undefined => (value === null || value === undefined ? undefined : Number(value));
+
+function rowOf(found: Readonly<Record<string, unknown>>): RunRow {
+  const closingState = found['closing_state'];
+  return {
+    id: String(found['id']),
+    userId: String(found['user_id']),
+    investigationId: String(found['investigation_id']),
+    sourceId: String(found['source_id']),
+    mask: found['mask'] === true,
+    policyVersion: String(found['policy_version']),
+    mappingVersion: String(found['mapping_version']),
+    planVersion: String(found['plan_version']),
+    state: String(found['state']) as RunState,
+    cause: found['cause'] === null ? undefined : (String(found['cause']) as RunCause),
+    closing: closingState === null ? undefined : { state: String(closingState) as EndedState, cause: found['closing_cause'] === null ? undefined : (String(found['closing_cause']) as RunCause) },
+    limits: { reads: count(found['limit_reads']), timeMs: count(found['limit_time_ms']), steps: count(found['limit_steps']), rows: count(found['limit_rows']), references: count(found['limit_references']) },
+    usage: { reads: count(found['usage_reads']), steps: count(found['usage_steps']), rows: count(found['usage_rows']), refusedSteps: count(found['usage_refused_steps']), modelCalls: count(found['usage_model_calls']) },
+    released: found['released'] === true,
+    startedAtMs: count(found['started_ms']),
+    deadlineAtMs: count(found['deadline_ms']),
+    endedAtMs: optionalMs(found['ended_ms']),
+    expiresAtMs: optionalMs(found['expires_ms']),
+    ownerId: String(found['owner_id']),
+    leaseUntilMs: count(found['lease_ms']),
+    cancelRequested: found['cancel_requested'] === true,
+    summary: found['step_summary'] as RunRow['summary'],
+    recordCleared: Array.isArray(found['steps']) && (found['steps'] as unknown[]).length === 0 && found['state'] !== 'running' && found['state'] !== 'waiting',
+  };
+}
+
+/** Keeps the runs through the application's own database login, on a pool of its own. Any failure is the fixed error, so the caller can fail closed. */
+export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaultDeps): AgentRunStore & { close(): Promise<void> } {
+  const pool = deps.createPool({
+    connectionString: context.databaseUrl,
+    max: RUN_POOL_SIZE,
+    ...(context.connectionStream === undefined ? {} : { stream: context.connectionStream }),
+    connectionTimeoutMillis: context.connectionTimeoutMs,
+    statement_timeout: context.statementTimeoutMs,
+    query_timeout: context.queryTimeoutMs,
+  });
+  pool.on('error', context.onConnectionError);
+  let closing: Promise<void> | undefined;
+
+  async function withClient<T>(work: (client: ThreadClient) => Promise<T>): Promise<T> {
+    let client: ThreadClient;
+    try {
+      client = await pool.connect();
+    } catch {
+      throw new AgentRunStoreError();
+    }
+    try {
+      return await work(client);
+    } catch {
+      throw new AgentRunStoreError();
+    } finally {
+      client.release();
+    }
+  }
+
+  const changed = (text: string, values: readonly unknown[]): Promise<boolean> => withClient(async (client) => ((await client.query(text, values)).rows.length > 0));
+
+  return {
+    insert: (run) =>
+      withClient(async (client) => {
+        const values = [run.id, run.userId, run.investigationId, run.sourceId, run.mask, run.policyVersion, run.mappingVersion, run.planVersion, run.limits.reads, run.limits.timeMs, run.limits.steps, run.limits.rows, run.limits.references, run.ownerId, LEASE_MS, JSON.stringify(run.summary)];
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          if ((await client.query(INSERT, values)).rows.length > 0) return { status: 'inserted' as const };
+          const busy = (await client.query(FIND_BUSY, [run.userId])).rows[0];
+          if (busy !== undefined) return { status: 'busy' as const, runId: String(busy['id']) };
+        }
+        throw new AgentRunStoreError();
+      }),
+    release: (id, ownerId) => changed(RELEASE, [id, ownerId]),
+    remove: (id, ownerId) => changed(REMOVE, [id, ownerId]),
+    progress: (id, ownerId, usage, summary) => changed(PROGRESS, [id, ownerId, usage.reads, usage.steps, usage.rows, usage.refusedSteps, usage.modelCalls, JSON.stringify(summary)]),
+    renew: (id, ownerId) => changed(RENEW, [id, ownerId, LEASE_MS]),
+    claimEnd: (id, ownerId, state, cause) => changed(CLAIM, [id, ownerId, state, cause ?? null]),
+    finalize: (id, ownerId, outcome) => changed(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary)]),
+    get: (id) =>
+      withClient(async (client) => {
+        const found = (await client.query(GET, [id])).rows[0];
+        return found === undefined ? undefined : rowOf(found);
+      }),
+    close: () => (closing ??= pool.end()),
+  };
+}

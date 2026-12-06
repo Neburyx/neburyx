@@ -1,0 +1,186 @@
+import { LEASE_MS, type EndedState, type RunBinding, type RunCause, type RunLimits, type RunRow, type RunUsage, type SummaryEntry } from './model.js';
+
+/** What a failed statement says: a fixed message, never the driver's text or a stored value. */
+export class AgentRunStoreError extends Error {
+  readonly code = 'AGENT_RUN_STORE_FAILED';
+
+  constructor() {
+    super('an agent run could not be stored or read');
+    this.name = 'AgentRunStoreError';
+  }
+}
+
+interface NewRun extends RunBinding {
+  readonly id: string;
+  readonly planVersion: string;
+  readonly limits: RunLimits;
+  readonly ownerId: string;
+  readonly summary: readonly SummaryEntry[];
+}
+
+type InsertResult = { readonly status: 'inserted' } | { readonly status: 'busy'; readonly runId: string };
+
+/** How a run's end is set: the record (steps and references) is kept or cleared, and when the row expires, counted from the store's own clock. */
+interface FinalOutcome {
+  readonly state: EndedState;
+  readonly cause: RunCause | undefined;
+  readonly clearRecord: boolean;
+  readonly expiresInMs: number;
+  readonly summary: readonly SummaryEntry[];
+  readonly usage: RunUsage;
+}
+
+/**
+ * The stored runs. Every write that a running owner makes is a compare-and-set on its owner ID and an unlapsed lease, judged on the store's clock, so an owner whose lease lapsed and was taken over changes nothing: a method answers `false` for that.
+ * A failed statement is the fixed error.
+ */
+export interface AgentRunStore {
+  /** Inserts a `running` run, unreleased, with its lease; one run in progress a person: a second answers the ID of the person's own run. */
+  insert(run: NewRun): Promise<InsertResult>;
+  /** Sets `released` by compare-and-set on the owner. */
+  release(id: string, ownerId: string): Promise<boolean>;
+  /** Deletes a row that was never released. */
+  remove(id: string, ownerId: string): Promise<boolean>;
+  /** Writes the usage and the step summary of a run the owner still holds. */
+  progress(id: string, ownerId: string, usage: RunUsage, summary: readonly SummaryEntry[]): Promise<boolean>;
+  /** Extends the lease of a run the owner still holds. */
+  renew(id: string, ownerId: string): Promise<boolean>;
+  /** Claims the end: one compare-and-set moves the row to the closing marker holding the intended state and cause. */
+  claimEnd(id: string, ownerId: string, state: EndedState, cause: RunCause | undefined): Promise<boolean>;
+  /** Sets the final state of a claimed run, clears the record when told to, and sets the expiry. */
+  finalize(id: string, ownerId: string, outcome: FinalOutcome): Promise<boolean>;
+  get(id: string): Promise<RunRow | undefined>;
+}
+
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'renew' | 'claimEnd' | 'finalize' | 'get';
+
+export interface MemoryAgentRunStore extends AgentRunStore {
+  readonly rows: Map<string, RunRow>;
+  /** Makes the named operations fail, as an unreachable database does, until the set is emptied. */
+  readonly failing: Set<StoreOperation>;
+  /** Moves the store's own clock. */
+  advance(ms: number): void;
+}
+
+const inProgress = (row: RunRow): boolean => row.state === 'running' || row.state === 'waiting';
+
+/** The same behaviour in memory, for the tests of the lifecycle. The clock is the store's own, as the database's is. */
+export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunStore {
+  const rows = new Map<string, RunRow>();
+  const failing = new Set<StoreOperation>();
+  let clock = startMs;
+  const check = (operation: StoreOperation): void => {
+    if (failing.has(operation)) throw new AgentRunStoreError();
+  };
+  const held = (id: string, ownerId: string): RunRow | undefined => {
+    const row = rows.get(id);
+    return row !== undefined && row.ownerId === ownerId && row.leaseUntilMs > clock ? row : undefined;
+  };
+  const store: MemoryAgentRunStore = {
+    rows,
+    failing,
+    advance: (ms) => {
+      clock += ms;
+    },
+    insert: (run) => {
+      try {
+        check('insert');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const busy = [...rows.values()].find((row) => row.userId === run.userId && inProgress(row));
+      if (busy !== undefined) return Promise.resolve({ status: 'busy', runId: busy.id });
+      rows.set(run.id, {
+        ...run,
+        cause: undefined,
+        closing: undefined,
+        state: 'running',
+        usage: { reads: 0, steps: 0, rows: 0, refusedSteps: 0, modelCalls: 0 },
+        released: false,
+        startedAtMs: clock,
+        deadlineAtMs: clock + run.limits.timeMs,
+        endedAtMs: undefined,
+        expiresAtMs: undefined,
+        leaseUntilMs: clock + LEASE_MS,
+        cancelRequested: false,
+        recordCleared: false,
+      });
+      return Promise.resolve({ status: 'inserted' });
+    },
+    release: (id, ownerId) => {
+      try {
+        check('release');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = held(id, ownerId);
+      if (row === undefined || row.released) return Promise.resolve(false);
+      rows.set(id, { ...row, released: true });
+      return Promise.resolve(true);
+    },
+    remove: (id, ownerId) => {
+      try {
+        check('remove');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = rows.get(id);
+      if (row === undefined || row.ownerId !== ownerId || row.released) return Promise.resolve(false);
+      rows.delete(id);
+      return Promise.resolve(true);
+    },
+    progress: (id, ownerId, usage, summary) => {
+      try {
+        check('progress');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = held(id, ownerId);
+      if (row === undefined || row.closing !== undefined) return Promise.resolve(false);
+      rows.set(id, { ...row, usage, summary });
+      return Promise.resolve(true);
+    },
+    renew: (id, ownerId) => {
+      try {
+        check('renew');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = held(id, ownerId);
+      if (row === undefined) return Promise.resolve(false);
+      rows.set(id, { ...row, leaseUntilMs: clock + LEASE_MS });
+      return Promise.resolve(true);
+    },
+    claimEnd: (id, ownerId, state, cause) => {
+      try {
+        check('claimEnd');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = held(id, ownerId);
+      if (row === undefined || row.closing !== undefined || !inProgress(row)) return Promise.resolve(false);
+      rows.set(id, { ...row, closing: { state, cause } });
+      return Promise.resolve(true);
+    },
+    finalize: (id, ownerId, outcome) => {
+      try {
+        check('finalize');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = rows.get(id);
+      if (row === undefined || row.ownerId !== ownerId || row.closing === undefined) return Promise.resolve(false);
+      rows.set(id, { ...row, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord });
+      return Promise.resolve(true);
+    },
+    get: (id) => {
+      try {
+        check('get');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      return Promise.resolve(rows.get(id));
+    },
+  };
+  return store;
+}

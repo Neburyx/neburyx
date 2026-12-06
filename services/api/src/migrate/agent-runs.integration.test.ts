@@ -1,0 +1,165 @@
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import pg from 'pg';
+import { stringify } from 'yaml';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createPgAgentRunStore, type AgentRunStore } from '@neburyx/ee-ask';
+import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
+import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
+import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+
+const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
+const PREVIEW_MIGRATIONS = fileURLToPath(new URL('../../../../ee/migrations', import.meta.url));
+const PREVIEW_FILE = join(fixtureFolder({ 'neburyx.yaml': stringify({ sources: [], ai: { preview: true } }) }), 'neburyx.yaml');
+const loader: ExtensionLoader = { load: () => Promise.resolve({ name: 'preview', routeGroups: [], migrationsDirectory: PREVIEW_MIGRATIONS }) };
+
+const OWNER = '0192f000-0000-7000-8000-000000000001';
+const OTHER = '0192f000-0000-7000-8000-000000000002';
+const FIRST = '0192f000-0000-7000-8000-0000000000a1';
+const SECOND = '0192f000-0000-7000-8000-0000000000a2';
+
+let postgres: TestPostgres;
+
+beforeAll(async () => {
+  postgres = await startPostgres();
+});
+
+afterAll(async () => {
+  await postgres.stop();
+  removeFixtureFolders();
+  clearRegisteredExtension();
+});
+
+/** A migrated database holding two people, a source and two open investigations of the first person. */
+async function seeded(): Promise<TestDatabase> {
+  const database = await postgres.newDatabase();
+  const result = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: PREVIEW_FILE, NEBURYX_PROFILE: 'enterprise' }, SHIPPED, { extensionLoader: loader });
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ('${OWNER}', 'issuer', 'one', 'One'), ('${OTHER}', 'issuer', 'two', 'Two')`);
+  await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('alpha', 'alpha', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i')`);
+  for (const id of [FIRST, SECOND]) await rows(database.ownerUrl, `INSERT INTO investigations (id, source_id, source_identity_hash, owner_id, title) VALUES ('${id}', 'alpha', 'i', '${OWNER}', 'Account')`);
+  return database;
+}
+
+const contextOf = (database: TestDatabase) => ({ databaseUrl: database.appUrl, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: () => randomUUID(), onConnectionError: () => undefined });
+
+
+
+const LIMITS = { reads: 40, timeMs: 60_000, steps: 20, rows: 2_000, references: 2_000 };
+const SUMMARY = [{ key: 'look', producesLeads: false, state: 'not run' as const }];
+const run = (over: Partial<Parameters<AgentRunStore['insert']>[0]> = {}) => ({ id: randomUUID(), userId: OWNER, investigationId: FIRST, sourceId: 'alpha', mask: false, policyVersion: 'p1', mappingVersion: 'm1', planVersion: 'plan.1', limits: LIMITS, ownerId: 'owner-a', summary: SUMMARY, ...over });
+const USAGE = { reads: 2, steps: 1, rows: 5, refusedSteps: 0, modelCalls: 0 };
+
+async function withStores<T>(database: TestDatabase, work: (first: AgentRunStore & { close(): Promise<void> }, second: AgentRunStore & { close(): Promise<void> }) => Promise<T>): Promise<T> {
+  const first = createPgAgentRunStore(contextOf(database));
+  const second = createPgAgentRunStore(contextOf(database));
+  try {
+    return await work(first, second);
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+  }
+}
+
+const count = async (database: TestDatabase, where = 'true'): Promise<number> => Number((await rows(database.ownerUrl, `SELECT count(*)::int AS n FROM agent_runs WHERE ${where}`))[0]?.['n']);
+
+describe('the table of the agent runs', () => {
+  it('has the columns of the record and none that can hold a value, a title or a text', async () => {
+    const database = await seeded();
+    const columns = (await rows(database.ownerUrl, `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agent_runs' ORDER BY ordinal_position`)).map((row) => String(row['column_name']));
+    expect(columns).toEqual([
+      'id', 'user_id', 'investigation_id', 'source_id', 'mask', 'policy_version', 'mapping_version', 'plan_version', 'state', 'cause', 'closing_state', 'closing_cause',
+      'limit_reads', 'limit_time_ms', 'limit_steps', 'limit_rows', 'limit_references', 'usage_reads', 'usage_steps', 'usage_rows', 'usage_refused_steps', 'usage_model_calls',
+      'released', 'started_at', 'deadline_at', 'ended_at', 'expires_at', 'owner_id', 'lease_until', 'cancel_requested', 'wait_started_at', 'wait_expires_at', 'waited_ms', 'wait_decision', 'step_summary', 'steps', 'leads',
+    ]);
+  });
+
+  it('keeps one run in progress a person: a second insert of the person is busy and names the first run, on one copy or two at the same time', async () => {
+    const database = await seeded();
+    await withStores(database, async (first, second) => {
+      const one = run();
+      const other = run({ investigationId: SECOND });
+      const results = await Promise.all([first.insert(one), second.insert(other)]);
+      expect(results.map((result) => result.status).sort()).toEqual(['busy', 'inserted']);
+      const winner = results[0]?.status === 'inserted' ? one : other;
+      const busy = results.find((result) => result.status === 'busy');
+      expect(busy).toEqual({ status: 'busy', runId: winner.id });
+      expect(await first.insert(run({ userId: OTHER }))).toEqual({ status: 'inserted' });
+    });
+    expect(await count(database, `user_id = '${OWNER}'`)).toBe(1);
+    expect(await attempt(database.ownerUrl, `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, owner_id, lease_until, step_summary) VALUES ($1, '${OWNER}', '${FIRST}', 'alpha', false, 'p', 'm', 'v', 'waiting', 1, 1, 1, 1, 1, now(), now(), 'o', now(), '[]')`, [randomUUID()])).not.toBe('allowed');
+  });
+
+  it('frees the person for the next run when the first one has its final state', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const first = run();
+      await store.insert(first);
+      expect(await store.release(first.id, 'owner-a')).toBe(true);
+      expect(await store.claimEnd(first.id, 'owner-a', 'finished', undefined)).toBe(true);
+      expect((await store.get(first.id))?.state).toBe('running');
+      expect(await store.finalize(first.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 1000, summary: SUMMARY, usage: USAGE })).toBe(true);
+      expect(await store.get(first.id)).toMatchObject({ state: 'finished', closing: undefined, usage: USAGE, released: true });
+      expect(await store.insert(run())).toEqual({ status: 'inserted' });
+    });
+  });
+
+  it('writes only for the owner that holds an unlapsed lease: another owner, a lapsed lease and a claimed run change nothing', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const held = run();
+      await store.insert(held);
+      expect(await store.release(held.id, 'owner-b')).toBe(false);
+      expect(await store.release(held.id, 'owner-a')).toBe(true);
+      expect(await store.release(held.id, 'owner-a')).toBe(false);
+      expect(await store.progress(held.id, 'owner-b', USAGE, SUMMARY)).toBe(false);
+      expect(await store.progress(held.id, 'owner-a', USAGE, SUMMARY)).toBe(true);
+      expect(await store.renew(held.id, 'owner-b')).toBe(false);
+      expect(await store.renew(held.id, 'owner-a')).toBe(true);
+      expect(await store.claimEnd(held.id, 'owner-b', 'failed', 'restart')).toBe(false);
+      expect(await store.claimEnd(held.id, 'owner-a', 'cancelled', 'cancelled-by-user')).toBe(true);
+      expect(await store.claimEnd(held.id, 'owner-a', 'failed', 'store')).toBe(false);
+      expect(await store.progress(held.id, 'owner-a', USAGE, SUMMARY)).toBe(false);
+      expect((await store.get(held.id))?.closing).toEqual({ state: 'cancelled', cause: 'cancelled-by-user' });
+      await rows(database.ownerUrl, `UPDATE agent_runs SET lease_until = now() - interval '1 second' WHERE id = '${held.id}'`);
+      expect(await store.renew(held.id, 'owner-a')).toBe(false);
+      expect(await store.finalize(held.id, 'owner-b', { state: 'cancelled', cause: 'cancelled-by-user', clearRecord: true, expiresInMs: 1000, summary: SUMMARY, usage: USAGE })).toBe(false);
+    });
+  });
+
+  it('deletes a row only while it was never released, and clears the record of a run that ended without a result', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const never = run();
+      await store.insert(never);
+      expect(await store.remove(never.id, 'owner-b')).toBe(false);
+      expect(await store.remove(never.id, 'owner-a')).toBe(true);
+      expect(await store.get(never.id)).toBeUndefined();
+      const ended = run();
+      await store.insert(ended);
+      await store.release(ended.id, 'owner-a');
+      expect(await store.remove(ended.id, 'owner-a')).toBe(false);
+      await rows(database.ownerUrl, `UPDATE agent_runs SET steps = '[{"x":1}]'::jsonb, leads = '{"y":1}'::jsonb WHERE id = '${ended.id}'`);
+      await store.claimEnd(ended.id, 'owner-a', 'cancelled', 'cancelled-by-user');
+      await store.finalize(ended.id, 'owner-a', { state: 'cancelled', cause: 'cancelled-by-user', clearRecord: true, expiresInMs: 600_000, summary: SUMMARY, usage: USAGE });
+      const [stored] = await rows(database.ownerUrl, `SELECT steps, leads, expires_at IS NOT NULL AS expires FROM agent_runs WHERE id = '${ended.id}'`);
+      expect(stored).toEqual({ steps: [], leads: null, expires: true });
+    });
+  });
+
+  it('is removed with its investigation', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      await store.insert(run());
+    });
+    expect(await count(database)).toBe(1);
+    await rows(database.ownerUrl, `DELETE FROM investigations WHERE id = '${FIRST}'`);
+    expect(await count(database)).toBe(0);
+  });
+
+  it('fails closed with the fixed error when the database cannot be reached', async () => {
+    const store = createPgAgentRunStore({ databaseUrl: 'postgres://nobody@127.0.0.1:1/none', poolSize: 1, connectionTimeoutMs: 300, statementTimeoutMs: 300, queryTimeoutMs: 300, newId: () => randomUUID(), onConnectionError: () => undefined });
+    await expect(store.insert(run())).rejects.toMatchObject({ code: 'AGENT_RUN_STORE_FAILED' });
+    await store.close();
+  });
+});

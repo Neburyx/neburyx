@@ -70,6 +70,8 @@ export { createMemorySummaryRunStore, createPgSummaryRunStore } from './case-sum
 export { AssistantRunGuardError, createMemoryAssistantRunStore, createPgAssistantRunStore } from './assistant/run-store.js';
 /** @public Test hooks for the threads of the assistant: the services/api tests run the real store on a Postgres and build the assistant with the in-memory one. */
 export { createMemoryAssistantThreadStore, createPgAssistantThreadStore, type AssistantThreadStore } from './assistant/thread-store.js';
+/** @public The lifecycle of an agent run: the module the agent's start route calls, its stores and its limits. */
+export { AgentRunStoreError, DEFAULT_RUN_LIMITS, RUN_CLOSED_ACTION, RUN_REFUSED_ACTION, RUN_STARTED_ACTION, createAgentRuns, createMemoryAgentRunStore, createPgAgentRunStore, descriptorFault, type AgentRunDeps, type AgentRunStore, type PlanDescriptor, type PlanResult, type RunDispatchContext, type RunHandle, type RunLimits, type RunPlan, type ScopeResolution, type StartInput, type StartRequest, type StartResult, type StepAnswer } from './agent-run/index.js';
 /** @public Test hooks for the confirmations that wait for the analyst: the services/api tests and the suites build the assistant with the in-memory store, and the integration test runs the real store on a Postgres. */
 export { createMemoryAssistantPendingStore, createPgAssistantPendingStore, type AssistantPendingStore, type MemoryAssistantPendingStore } from './assistant/pending-store.js';
 /** @public The instructions of that test. */

@@ -1,0 +1,114 @@
+import type { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES } from '@neburyx/contracts';
+
+export type EndedState = (typeof AGENT_RUN_ENDED_STATES)[number];
+export type RunCause = (typeof AGENT_RUN_CAUSES)[number];
+export type RunState = 'running' | 'waiting' | EndedState;
+export type StepState = 'not run' | 'waiting' | 'running' | 'done' | 'partial' | 'refused' | 'failed' | 'stopped';
+
+export interface RunLimits {
+  readonly reads: number;
+  readonly timeMs: number;
+  readonly steps: number;
+  readonly rows: number;
+  readonly references: number;
+}
+
+/** The documented defaults of a run until the run settings of the environment replace them: the fixed plan's budget of 40 gate reads in 60 seconds. */
+export const DEFAULT_RUN_LIMITS: RunLimits = { reads: 40, timeMs: 60_000, steps: 20, rows: 2_000, references: 2_000 };
+
+/** The heartbeat that renews the lease of a run, and how long a lease holds without one (the database clock judges it). */
+export const HEARTBEAT_MS = 5_000;
+export const LEASE_MS = 15_000;
+
+/** How long the shell of a run that ended without a result answers its owner, and how long a run with a result keeps its record. */
+export const STATUS_WINDOW_MS = 10 * 60_000;
+export const RETENTION_MS = 24 * 60 * 60_000;
+
+export interface PlanStep {
+  readonly key: string;
+  readonly producesLeads: boolean;
+}
+
+/** What a plan declares when a run starts: its version and its ordered step keys, each with the neutral marker of the step that produces the leads. */
+export interface PlanDescriptor {
+  readonly version: string;
+  readonly steps: readonly PlanStep[];
+}
+
+export interface SummaryEntry {
+  readonly key: string;
+  readonly producesLeads: boolean;
+  readonly state: StepState;
+  readonly count?: number;
+  readonly reason?: 'confirmation-expired' | 'declined';
+}
+
+export interface RunUsage {
+  readonly reads: number;
+  readonly steps: number;
+  readonly rows: number;
+  readonly refusedSteps: number;
+  readonly modelCalls: number;
+}
+
+export const EMPTY_USAGE: RunUsage = { reads: 0, steps: 0, rows: 0, refusedSteps: 0, modelCalls: 0 };
+
+/** What a run is bound to, read from the request and never from the plan. */
+export interface RunBinding {
+  readonly userId: string;
+  readonly investigationId: string;
+  readonly sourceId: string;
+  readonly mask: boolean;
+  readonly policyVersion: string;
+  readonly mappingVersion: string;
+}
+
+export interface RunRow extends RunBinding {
+  readonly id: string;
+  readonly planVersion: string;
+  readonly state: RunState;
+  readonly cause: RunCause | undefined;
+  readonly closing: { readonly state: EndedState; readonly cause: RunCause | undefined } | undefined;
+  readonly limits: RunLimits;
+  readonly usage: RunUsage;
+  readonly released: boolean;
+  readonly startedAtMs: number;
+  readonly deadlineAtMs: number;
+  readonly endedAtMs: number | undefined;
+  readonly expiresAtMs: number | undefined;
+  readonly ownerId: string;
+  readonly leaseUntilMs: number;
+  readonly cancelRequested: boolean;
+  readonly summary: readonly SummaryEntry[];
+  readonly recordCleared: boolean;
+}
+
+const KEY_PATTERN = /^[a-z][a-z0-9_-]{0,47}$/;
+
+/** The reasons a descriptor is refused; the start answers one code and the work notes keep the list. */
+export type DescriptorFault = 'version' | 'no-steps' | 'key' | 'duplicate-key' | 'too-many-steps' | 'leads';
+
+/** Checks a plan's descriptor: a value-free version and keys, no duplicate key, no more keys than the steps limit and at most one step that produces the leads. */
+export function descriptorFault(descriptor: PlanDescriptor, maxSteps: number): DescriptorFault | undefined {
+  if (!/^[A-Za-z0-9._:/-]{1,64}$/.test(descriptor.version)) return 'version';
+  if (descriptor.steps.length === 0) return 'no-steps';
+  if (descriptor.steps.length > maxSteps) return 'too-many-steps';
+  if (descriptor.steps.some((step) => !KEY_PATTERN.test(step.key))) return 'key';
+  if (new Set(descriptor.steps.map((step) => step.key)).size !== descriptor.steps.length) return 'duplicate-key';
+  if (descriptor.steps.filter((step) => step.producesLeads).length > 1) return 'leads';
+  return undefined;
+}
+
+export const initialSummary = (descriptor: PlanDescriptor): readonly SummaryEntry[] => descriptor.steps.map((step) => ({ key: step.key, producesLeads: step.producesLeads, state: 'not run' }));
+
+/** The one state of a plan step from the states of its calls: running if any is in flight, else waiting, failed, stopped, refused (all refused), partial (any partial, or refused mixed with others), else done. */
+export function combineStepStates(calls: readonly StepState[]): StepState {
+  if (calls.length === 0) return 'not run';
+  if (calls.includes('running')) return 'running';
+  if (calls.includes('waiting')) return 'waiting';
+  if (calls.includes('failed')) return 'failed';
+  if (calls.includes('stopped')) return 'stopped';
+  if (calls.every((state) => state === 'refused')) return 'refused';
+  if (calls.includes('partial') || calls.includes('refused')) return 'partial';
+  return 'done';
+}

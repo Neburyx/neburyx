@@ -42,6 +42,8 @@ const AI_TEXT_ALLOWLIST: readonly AiTextAllowance[] = [
   { file: 'ee/ask/src/assistant/run-store.ts', word: 'status', reason: 'stored text: the status of a model call' },
   { file: 'ee/ask/src/assistant/thread-store.ts', word: 'status', reason: 'stored text: the status of a turn' },
   { file: 'ee/ask/src/case-summary/run-store.ts', word: 'status', reason: 'stored text: the status of a model call' },
+  { file: 'ee/ask/src/agent-run/pg-run-store.ts', word: 'owner', reason: 'stored text: the column that names the process holding a run' },
+  { file: 'ee/ask/src/agent-run/pg-run-store.ts', word: 'policy', reason: 'stored text: the column that holds the version of the gate\'s access policy' },
   { file: 'ee/ask/src/case-summary/notes-words.ts', word: 'status', reason: 'an ordinary English word in the list of words the notes may not use' },
   { file: 'ee/ai-runtime/src/local-text-model.ts', word: 'address', reason: 'a network address of the local model service' },
   { file: 'ee/ai-runtime/src/provider-configuration.ts', word: 'owner', reason: 'the owner of a key file on disk' },

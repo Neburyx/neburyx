@@ -1,0 +1,412 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { ExtensionRefusal, type AuditEvent, type AuditSink } from '@neburyx/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type RunPlan, type StartInput, type StartRequest } from './lifecycle.js';
+import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, type PlanDescriptor } from './model.js';
+import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
+
+const PERSON = '0192f000-0000-7000-8000-000000000001';
+const OTHER = '0192f000-0000-7000-8000-000000000002';
+const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+const DESCRIPTOR: PlanDescriptor = { version: 'plan.1', steps: [{ key: 'look', producesLeads: false }, { key: 'rank', producesLeads: true }] };
+const request = (principalId = PERSON): StartRequest => ({ principalId, principalRole: 'investigator', previewOn: true, traceId: 'trace-1', audit: { record: () => undefined } as unknown as AuditSink, askClassifier: undefined as never, caseSummarizer: undefined as never });
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+const call = { callId: 'c1', name: 'invented_tool', args: {} };
+
+interface Rig {
+  readonly deps: AgentRunDeps;
+  readonly store: MemoryAgentRunStore;
+  readonly durable: AuditEvent[];
+  readonly queued: AuditEvent[];
+  readonly contexts: RunDispatchContext[];
+  readonly writer: { mode: 'ok' | 'rejects' | 'none' | 'after-started'; hold?: Promise<void> };
+  dispatch: { throws?: unknown; outcome: string };
+}
+
+function rig(over: Partial<AgentRunDeps> = {}): Rig {
+  const store = createMemoryAgentRunStore();
+  const durable: AuditEvent[] = [];
+  const queued: AuditEvent[] = [];
+  const contexts: RunDispatchContext[] = [];
+  const writer: Rig['writer'] = { mode: 'ok' };
+  const dispatch: Rig['dispatch'] = { outcome: 'ok' };
+  let steps = 0;
+  const sink: AuditSink = {
+    record: async (event: AuditEvent) => {
+      if (writer.hold !== undefined) await writer.hold;
+      const isStart = event.action === 'agent.run.started';
+      if (writer.mode === 'rejects' || (writer.mode === 'after-started' && !isStart)) throw new Error('audit store down');
+      durable.push(event);
+    },
+  } as unknown as AuditSink;
+  const deps: AgentRunDeps = {
+    store,
+    durable: () => (writer.mode === 'none' ? undefined : sink),
+    queue: (event) => queued.push(event),
+    resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
+    createDispatch: (context) => {
+      contexts.push(context);
+      return {
+        run: async () => {
+          if (dispatch.throws !== undefined) throw dispatch.throws;
+          steps += 1;
+          return { text: 'ok', stepId: `step-${steps}`, outcome: dispatch.outcome as 'ok' };
+        },
+        counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
+      };
+    },
+    limits: DEFAULT_RUN_LIMITS,
+    ownerId: 'owner-1',
+    ...over,
+  };
+  return { deps, store, durable, queued, contexts, writer, dispatch };
+}
+
+const input = (plan: RunPlan, over: Partial<StartInput> = {}): StartInput => ({ request: request(), investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan, ...over });
+const finishes: RunPlan = () => Promise.resolve('finished');
+const closedEvents = (events: readonly AuditEvent[]): AuditEvent[] => events.filter((event) => event.action === 'agent.run.closed');
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('a start that is refused', () => {
+  it.each([
+    ['not-available', 'NOT_AVAILABLE', 'not-available'],
+    ['closed', 'INVESTIGATION_CLOSED', 'closed'],
+  ] as const)('answers %s with one stable code, keeps no row, reads nothing and queues only its own event', async (status, code, reason) => {
+    const r = rig({ resolveScope: () => Promise.resolve({ status }) });
+    const started = await createAgentRuns(r.deps).start(input(finishes));
+    expect(started).toEqual({ ok: false, code });
+    expect(r.store.rows.size).toBe(0);
+    expect(r.durable).toEqual([]);
+    expect(r.queued).toHaveLength(1);
+    expect(r.queued[0]?.detail).toEqual({ run: { phase: 'refused', reason } });
+    expect(r.contexts).toEqual([]);
+  });
+
+  it('refuses a second start of a person with their own run ID and nothing else, and leaves the first run as it was', async () => {
+    const r = rig();
+    const runs = createAgentRuns(r.deps);
+    const gate = deferred<'finished'>();
+    const first = await runs.start(input(() => gate.promise));
+    expect(first.ok).toBe(true);
+    if (!first.ok) throw new Error('first start');
+    const second = await runs.start(input(finishes));
+    expect(second).toEqual({ ok: false, code: 'RUN_IN_PROGRESS', runId: first.runId });
+    expect(r.store.rows.size).toBe(1);
+    expect(r.store.rows.get(first.runId)?.state).toBe('running');
+    gate.resolve('finished');
+    await first.settled;
+    expect(r.store.rows.get(first.runId)?.state).toBe('finished');
+  });
+
+  it('lets exactly one of two starts at the same moment win', async () => {
+    const r = rig();
+    const runs = createAgentRuns(r.deps);
+    const gate = deferred<'finished'>();
+    const both = await Promise.all([runs.start(input(() => gate.promise)), runs.start(input(() => gate.promise))]);
+    expect(both.filter((started) => started.ok)).toHaveLength(1);
+    expect(both.filter((started) => !started.ok && started.code === 'RUN_IN_PROGRESS')).toHaveLength(1);
+    gate.resolve('finished');
+    await Promise.all(both.map((started) => (started.ok ? started.settled : undefined)));
+  });
+
+  it('lets another person start while the first has a run', async () => {
+    const r = rig();
+    const runs = createAgentRuns(r.deps);
+    const gate = deferred<'finished'>();
+    const first = await runs.start(input(() => gate.promise));
+    const other = await runs.start(input(finishes, { request: request(OTHER) }));
+    expect(first.ok && other.ok).toBe(true);
+    gate.resolve('finished');
+    if (first.ok) await first.settled;
+  });
+});
+
+describe('the order of a start and what each failure leaves', () => {
+  it('leaves nothing when the row cannot be inserted: no row, no event', async () => {
+    const r = rig();
+    r.store.failing.add('insert');
+    expect(await createAgentRuns(r.deps).start(input(finishes))).toEqual({ ok: false, code: 'STORE_UNAVAILABLE' });
+    expect(r.store.rows.size).toBe(0);
+    expect(r.durable).toEqual([]);
+    expect(r.queued).toEqual([]);
+  });
+
+  it.each(['rejects', 'none'] as const)('deletes the row and answers AUDIT_UNAVAILABLE when the start event cannot be committed (writer %s), and takes no step', async (mode) => {
+    const r = rig();
+    r.writer.mode = mode;
+    expect(await createAgentRuns(r.deps).start(input(finishes))).toEqual({ ok: false, code: 'AUDIT_UNAVAILABLE' });
+    expect(r.store.rows.size).toBe(0);
+    expect(r.contexts).toEqual([]);
+  });
+
+  it('leaves a row that is never released when its deletion also fails, and a status read finds no run in it', async () => {
+    const r = rig();
+    r.writer.mode = 'rejects';
+    r.store.failing.add('remove');
+    expect(await createAgentRuns(r.deps).start(input(finishes))).toEqual({ ok: false, code: 'AUDIT_UNAVAILABLE' });
+    const left = [...r.store.rows.values()];
+    expect(left).toHaveLength(1);
+    expect(left[0]?.released).toBe(false);
+  });
+
+  it('commits the closing event itself when the release fails, with zero steps, and stops renewing the lease', async () => {
+    const r = rig();
+    r.store.failing.add('release');
+    expect(await createAgentRuns(r.deps).start(input(finishes))).toEqual({ ok: false, code: 'STORE_UNAVAILABLE' });
+    const closed = closedEvents(r.durable);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]?.detail).toMatchObject({ run: { phase: 'closed', state: 'failed', cause: 'store', steps: 0, refusedSteps: 0 } });
+    expect(r.contexts).toEqual([]);
+    const renew = vi.spyOn(r.store, 'renew');
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 3);
+    expect(renew).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing more when the release fails and the closing event cannot be committed either', async () => {
+    const r = rig();
+    r.store.failing.add('release');
+    r.writer.mode = 'after-started';
+    expect(await createAgentRuns(r.deps).start(input(finishes))).toEqual({ ok: false, code: 'STORE_UNAVAILABLE' });
+    expect(r.durable.map((event) => event.action)).toEqual(['agent.run.started']);
+  });
+});
+
+describe('the end of a run', () => {
+  it('aborts, writes no event and stops renewing when the end cannot be claimed, even if the store comes back', async () => {
+    const r = rig();
+    const gate = deferred<'finished'>();
+    let signal: AbortSignal | undefined;
+    const started = await createAgentRuns(r.deps).start(input(async (run) => {
+      signal = run.signal;
+      return gate.promise;
+    }));
+    if (!started.ok) throw new Error('start');
+    r.store.failing.add('claimEnd');
+    gate.resolve('finished');
+    await started.settled;
+    expect(signal?.aborted).toBe(true);
+    expect(closedEvents(r.durable)).toEqual([]);
+    r.store.failing.clear();
+    const renew = vi.spyOn(r.store, 'renew');
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 3);
+    expect(renew).not.toHaveBeenCalled();
+  });
+
+  it('withholds the result when the closing event cannot be committed: failed with cause audit, the record cleared, the start event unmatched', async () => {
+    const r = rig();
+    r.writer.mode = 'after-started';
+    const started = await createAgentRuns(r.deps).start(input(finishes));
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    const row = r.store.rows.get(started.runId);
+    expect(row).toMatchObject({ state: 'failed', cause: 'audit', recordCleared: true });
+    expect(r.durable.map((event) => event.action)).toEqual(['agent.run.started']);
+  });
+
+  it('shows running between the claim and the final state, and reports the end only after the closing event is committed', async () => {
+    const r = rig();
+    const hold = deferred<void>();
+    const started = await createAgentRuns(r.deps).start(input(finishes));
+    if (!started.ok) throw new Error('start');
+    r.writer.hold = hold.promise;
+    await vi.advanceTimersByTimeAsync(0);
+    const during = r.store.rows.get(started.runId);
+    expect(during?.state).toBe('running');
+    expect(during?.closing).toEqual({ state: 'finished', cause: undefined });
+    expect(closedEvents(r.durable)).toEqual([]);
+    hold.resolve();
+    await started.settled;
+    expect(r.store.rows.get(started.runId)?.state).toBe('finished');
+    expect(closedEvents(r.durable)).toHaveLength(1);
+  });
+
+  it('ignores a second end after the first was claimed: one closing event, the first state stands', async () => {
+    const r = rig();
+    const gate = deferred<'finished'>();
+    const started = await createAgentRuns(r.deps).start(input(() => gate.promise));
+    if (!started.ok) throw new Error('start');
+    r.store.failing.add('renew');
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    r.store.failing.clear();
+    gate.resolve('finished');
+    await started.settled;
+    expect(closedEvents(r.durable)).toHaveLength(1);
+    expect(r.store.rows.get(started.runId)).toMatchObject({ state: 'failed', cause: 'store' });
+  });
+
+  it.each([
+    ['finished', 'finished'],
+    ['found-nothing', 'found-nothing'],
+  ] as const)('ends %s only on the plan\'s own declaration, with no cause', async (declared, state) => {
+    const r = rig();
+    const started = await createAgentRuns(r.deps).start(input(() => Promise.resolve(declared)));
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    expect(r.store.rows.get(started.runId)).toMatchObject({ state, cause: undefined });
+    expect(closedEvents(r.durable)[0]?.detail).toMatchObject({ run: { state } });
+  });
+
+  it('ends failed with plan-error for a plan that throws, and keeps no text of the error anywhere', async () => {
+    const r = rig();
+    const started = await createAgentRuns(r.deps).start(input(() => Promise.reject(new Error('secret value 12345'))));
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    expect(r.store.rows.get(started.runId)).toMatchObject({ state: 'failed', cause: 'plan-error' });
+    expect(JSON.stringify([...r.store.rows.values(), ...r.durable, ...r.queued])).not.toContain('12345');
+  });
+
+  it('ends failed with dispatch-error when the dispatch throws, and with audit when the step event cannot be stored', async () => {
+    const first = rig();
+    first.dispatch.throws = new Error('dispatch broke 777');
+    const a = await createAgentRuns(first.deps).start(input(async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    }));
+    if (!a.ok) throw new Error('start');
+    await a.settled;
+    expect(first.store.rows.get(a.runId)).toMatchObject({ state: 'failed', cause: 'dispatch-error' });
+    expect(JSON.stringify([...first.store.rows.values(), ...first.durable])).not.toContain('777');
+    const second = rig();
+    second.dispatch.throws = new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+    const b = await createAgentRuns(second.deps).start(input(async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    }));
+    if (!b.ok) throw new Error('start');
+    await b.settled;
+    expect(second.store.rows.get(b.runId)).toMatchObject({ state: 'failed', cause: 'audit' });
+  });
+});
+
+describe('the plan descriptor', () => {
+  const faulty: readonly (readonly [string, PlanDescriptor])[] = [
+    ['a key outside the label pattern', { version: 'plan.1', steps: [{ key: 'Look at Alice', producesLeads: false }] }],
+    ['a duplicate key', { version: 'plan.1', steps: [{ key: 'look', producesLeads: false }, { key: 'look', producesLeads: false }] }],
+    ['more keys than the steps limit', { version: 'plan.1', steps: Array.from({ length: DEFAULT_RUN_LIMITS.steps + 1 }, (_, at) => ({ key: `s${at}`, producesLeads: false })) }],
+    ['two steps that produce leads', { version: 'plan.1', steps: [{ key: 'a', producesLeads: true }, { key: 'b', producesLeads: true }] }],
+    ['no key', { version: 'plan.1', steps: [] }],
+    ['a version that is free text', { version: 'a plan with spaces', steps: [{ key: 'a', producesLeads: false }] }],
+  ];
+
+  it.each(faulty)('refuses %s, takes no row and queues the refusal', async (_name, descriptor) => {
+    const r = rig();
+    expect(await createAgentRuns(r.deps).start(input(finishes, { descriptor }))).toEqual({ ok: false, code: 'INVALID_PLAN' });
+    expect(r.store.rows.size).toBe(0);
+    expect(r.queued[0]?.detail).toEqual({ run: { phase: 'refused', reason: 'invalid-plan' } });
+  });
+
+  it('copies the validated descriptor into the step summary at the start, every key not run', async () => {
+    const r = rig();
+    const gate = deferred<'finished'>();
+    const started = await createAgentRuns(r.deps).start(input(() => gate.promise));
+    if (!started.ok) throw new Error('start');
+    expect(r.store.rows.get(started.runId)?.summary).toEqual([
+      { key: 'look', producesLeads: false, state: 'not run' },
+      { key: 'rank', producesLeads: true, state: 'not run' },
+    ]);
+    gate.resolve('finished');
+    await started.settled;
+  });
+});
+
+describe('a run that starts and takes steps', () => {
+  it('binds actor, investigation, source and mask from the request, takes each step through the dispatch under a declared key, and refuses an undeclared key', async () => {
+    const r = rig();
+    const answers: unknown[] = [];
+    const started = await createAgentRuns(r.deps).start(input(async (run) => {
+      answers.push(await run.step('look', call));
+      answers.push(await run.step('not-declared', call));
+      answers.push(await run.step('rank', call));
+      return 'finished';
+    }));
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    expect(answers).toMatchObject([{ ok: true, outcome: 'ok' }, { ok: false, code: 'undeclared-key' }, { ok: true, outcome: 'ok' }]);
+    const row = r.store.rows.get(started.runId);
+    expect(row).toMatchObject({ userId: PERSON, investigationId: INVESTIGATION, sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1', state: 'finished' });
+    expect(row?.summary.map((entry) => entry.state)).toEqual(['done', 'done']);
+    expect(row?.usage).toMatchObject({ steps: 2, reads: 2, rows: 6, refusedSteps: 0, modelCalls: 0 });
+    expect(r.contexts[0]?.scope).toEqual({ sourceId: 'src-1', investigationId: INVESTIGATION, mask: false });
+    expect(r.durable.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.closed']);
+    expect(r.durable[0]?.detail).toMatchObject({ run: { phase: 'started', planVersion: 'plan.1', versions: { policy: 'p1', mapping: 'm1', mask: false } } });
+  });
+
+  it('refuses a start input that carries a limit or a usage field: the input has no such field', async () => {
+    const r = rig();
+    const runs = createAgentRuns(r.deps);
+    const withLimit = { ...input(finishes), limits: { reads: 1_000_000 } } as unknown as StartInput;
+    const withUsage = { ...input(finishes), usage: { reads: 0 } } as unknown as StartInput;
+    expect(await runs.start(withLimit)).toEqual({ ok: false, code: 'INVALID_PLAN' });
+    expect(await runs.start(withUsage)).toEqual({ ok: false, code: 'INVALID_PLAN' });
+    expect(r.store.rows.size).toBe(0);
+  });
+
+  it('gives the dispatch the run itself as its scope: the run limits as ceilings, the run usage, a signal of the run and not of the request', async () => {
+    const r = rig();
+    const requestAbort = new AbortController();
+    const gate = deferred<'finished'>();
+    const started = await createAgentRuns(r.deps).start(input(async (run) => {
+      await run.step('look', call);
+      return gate.promise;
+    }, { request: { ...request(), signal: requestAbort.signal } as unknown as StartRequest }));
+    if (!started.ok) throw new Error('start');
+    await vi.advanceTimersByTimeAsync(0);
+    const context = r.contexts[0];
+    expect(context?.runCeilings).toEqual({ steps: DEFAULT_RUN_LIMITS.steps, reads: DEFAULT_RUN_LIMITS.reads, rows: DEFAULT_RUN_LIMITS.rows });
+    expect(context?.limits).toEqual(DEFAULT_RUN_LIMITS);
+    expect(context?.usage()).toEqual({ steps: 1, reads: 1, rows: 3 });
+    requestAbort.abort();
+    expect(context?.request.signal.aborted).toBe(false);
+    gate.resolve('finished');
+    await started.settled;
+  });
+
+  it('renews its lease at each heartbeat while it runs', async () => {
+    const r = rig();
+    const gate = deferred<'finished'>();
+    const renew = vi.spyOn(r.store, 'renew');
+    const started = await createAgentRuns(r.deps).start(input(() => gate.promise));
+    if (!started.ok) throw new Error('start');
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2);
+    expect(renew).toHaveBeenCalledTimes(2);
+    gate.resolve('finished');
+    await started.settled;
+  });
+
+  it('counts a refused step as refused and takes the weakest state of the calls of one key', async () => {
+    const r = rig();
+    r.dispatch.outcome = 'over-ceiling';
+    const started = await createAgentRuns(r.deps).start(input(async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    }));
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    expect(r.store.rows.get(started.runId)?.summary[0]?.state).toBe('refused');
+    expect(r.store.rows.get(started.runId)?.usage.refusedSteps).toBe(1);
+  });
+});
+
+describe('the module imports', () => {
+  it('no provider, model or ai-runtime code', () => {
+    const folder = fileURLToPath(new URL('.', import.meta.url));
+    const forbidden = /from '(@neburyx\/ee-ai-runtime|@langchain[^']*|@neburyx-kit\/llm[^']*|[^']*provider[^']*|[^']*chat-port[^']*)'/;
+    for (const file of readdirSync(folder).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))) {
+      const text = readFileSync(`${folder}${file}`, 'utf8');
+      expect(forbidden.test(text), file).toBe(false);
+    }
+  });
+});
