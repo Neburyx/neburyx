@@ -25,7 +25,7 @@ const lookupAuditVariant = z.strictObject({
   message: z.literal(ERROR_TABLE.AUDIT_UNAVAILABLE.message),
   retryable: z.literal(false),
   traceId: z.string().min(1),
-  details: z.strictObject({ sent: errorDetailsSchema.shape.sent.unwrap() }),
+  details: z.strictObject({ sent: errorDetailsSchema.shape.sent.unwrap(), dispatched: errorDetailsSchema.shape.dispatched }),
 });
 
 /** A ranking refused before the read says why, with that reason's sentence, and always carries the read it offers instead. */

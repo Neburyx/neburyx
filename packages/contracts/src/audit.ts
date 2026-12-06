@@ -254,9 +254,9 @@ const lookupAuditDetailSchema = z.discriminatedUnion('phase', [
     payloadHash: z.string().regex(/^[0-9a-f]{64}$/),
   }),
   z
-    .strictObject({ phase: z.literal('outcome'), sendId: z.string().uuid(), outcome: z.enum(LOOKUP_OUTCOMES), code: z.enum(LOOKUP_UNAVAILABLE_CODES).optional(), sizeBytes: wholeCount })
+    .strictObject({ phase: z.literal('outcome'), sendId: z.string().uuid(), outcome: z.enum(LOOKUP_OUTCOMES), code: z.enum(LOOKUP_UNAVAILABLE_CODES).optional(), sizeBytes: wholeCount, dispatched: z.boolean().optional() })
     .refine((detail) => (detail.outcome === 'unavailable') === (detail.code !== undefined), { message: 'only an unavailable lookup carries a code' }),
-  z.strictObject({ phase: z.literal('unconfirmed'), sendId: z.string().uuid(), outcome: z.enum(LOOKUP_OUTCOMES) }),
+  z.strictObject({ phase: z.literal('unconfirmed'), sendId: z.string().uuid(), outcome: z.enum(LOOKUP_OUTCOMES), dispatched: z.boolean().optional() }),
   z.strictObject({ phase: z.literal('approval'), reason: z.enum(['denied', 'expired', 'used-up']), destinationId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/).optional() }),
 ]);
 type LookupAuditDetail = z.infer<typeof lookupAuditDetailSchema>;

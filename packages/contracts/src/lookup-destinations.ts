@@ -69,12 +69,16 @@ export const lookupDenyResponseSchema = z.strictObject({ denied: z.literal(true)
 export const LOOKUP_MAX_STRING_CHARACTERS = 2000;
 
 const lookupLineSchema = z.strictObject({ indent: z.number().int().min(0).max(8), text: z.string() });
+/** One line of a returned item as the host built it: the key and the value apart, so no screen has to split a text on a separator. A key with nothing under it on its own line has an empty value, and a list entry's key is its number. */
+const lookupRowSchema = z.strictObject({ indent: z.number().int().min(0).max(8), label: z.string(), value: z.string() });
 const lookupItemShownSchema = z.strictObject({
   number: z.number().int().positive(),
   of: z.number().int().positive(),
   origin: z.literal('external'),
   provenance: z.strictObject({ provider: z.string().min(1), retrievedAt: z.string().min(1) }),
-  lines: z.array(lookupLineSchema),
+  /** Deprecated: the rows joined as text. Use `rows`, which keeps the key and the value apart. */
+  lines: z.array(lookupLineSchema).meta({ deprecated: true, description: 'Deprecated; use rows. Each row as one text, key and value joined by a colon and a space.' }),
+  rows: z.array(lookupRowSchema),
   /** The names of the values that were cut at the bound, as plain text. */
   truncated: z.array(z.string()),
 });
@@ -86,6 +90,8 @@ export const lookupSendResponseSchema = z
     code: z.enum(LOOKUP_UNAVAILABLE_CODES).optional(),
     destination: z.strictObject({ id: z.string().min(1), label: z.string().min(1), host: z.string().min(1) }),
     retrievedAt: z.string().min(1),
+    /** True once the request had been handed to an established, verified connection to the destination, so it may have been acted on; false when the lookup failed or was cancelled before that, and nothing was sent. An outcome that needs an answer or a wait for one (`found`, `not-found`, `timed-out`, `too-large`) is always dispatched. */
+    dispatched: z.boolean(),
     /** The bytes read from the destination, measured. */
     sizeBytes: z.number().int().nonnegative(),
     /** The parameter names that were sent, never their values. */
@@ -107,6 +113,7 @@ export const lookupSendResponseSchema = z
   .refine((answer) => (answer.outcome === 'too-large') === (answer.maxResultBytes !== undefined), { message: 'only a too-large lookup carries the exact cap' })
   .refine((answer) => answer.timeoutMs === undefined || answer.timeoutSeconds === Math.max(1, Math.round(answer.timeoutMs / 1000)), { message: 'timeoutSeconds is timeoutMs rounded to whole seconds' })
   .refine((answer) => answer.maxResultBytes === undefined || answer.maxResultKiB === Math.max(1, Math.ceil(answer.maxResultBytes / 1024)), { message: 'maxResultKiB is maxResultBytes rounded up to whole KiB' })
+  .refine((answer) => answer.dispatched || !['found', 'not-found', 'timed-out', 'too-large'].includes(answer.outcome), { message: 'an answer, a timeout and a too-large answer come only after dispatch' })
   .refine((answer) => (answer.outcome === 'found') === (answer.items !== undefined), { message: 'only a found lookup carries items' });
 
 export type LookupDenyResponse = z.infer<typeof lookupDenyResponseSchema>;

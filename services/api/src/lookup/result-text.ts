@@ -27,14 +27,16 @@ function scalar(value: unknown): string {
 }
 
 /** One item's structured data as plain lines: a key and its value, nested values indented, a list as numbered lines. Nothing is rendered as markup and no link is made. */
-function linesOf(data: Readonly<Record<string, unknown>>): { readonly lines: Item['lines']; readonly truncated: string[] } {
+function linesOf(data: Readonly<Record<string, unknown>>): { readonly lines: Item['lines']; readonly rows: Item['rows']; readonly truncated: string[] } {
   const lines: Item['lines'] = [];
+  const rows: Item['rows'] = [];
   const truncated: string[] = [];
   const put = (indent: number, label: string, text: string): void => {
     const shown = plain(text);
     const name = plain(label);
     if (shown.cut) truncated.push(name.text);
     lines.push({ indent, text: text === '' && label !== '' ? `${name.text}:` : label === '' ? shown.text : `${name.text}: ${shown.text}` });
+    rows.push({ indent, label: name.text, value: shown.text });
   };
   const walk = (value: unknown, indent: number, label: string): void => {
     if (typeof value === 'object' && value !== null) {
@@ -42,8 +44,10 @@ function linesOf(data: Readonly<Record<string, unknown>>): { readonly lines: Ite
         put(indent, label, '(more values are not shown)');
         return;
       }
-      lines.push({ indent, text: label === '' ? '' : `${plain(label).text}:` });
-      if (lines[lines.length - 1]?.text === '') lines.pop();
+      if (label !== '') {
+        lines.push({ indent, text: `${plain(label).text}:` });
+        rows.push({ indent, label: plain(label).text, value: '' });
+      }
       if (Array.isArray(value)) value.forEach((entry: unknown, index) => walk(entry, indent + 1, `${index + 1}`));
       else for (const [key, entry] of Object.entries(value)) walk(entry, indent + 1, key);
       return;
@@ -51,13 +55,13 @@ function linesOf(data: Readonly<Record<string, unknown>>): { readonly lines: Ite
     put(indent, label, scalar(value));
   };
   for (const [key, value] of Object.entries(data)) walk(value, 0, key);
-  return { lines, truncated };
+  return { lines, rows, truncated };
 }
 
 /** Every item of a found result, numbered, as plain text and marked as outside material: no evidence reference, no graph identifier, no markup, no link. */
 export function shownItems(result: Extract<LookupResult, { status: 'found' }>): NonNullable<LookupSendResponse['items']> {
   return result.items.map((item, index) => {
-    const { lines, truncated } = linesOf(item.data);
-    return { number: index + 1, of: result.items.length, origin: 'external' as const, provenance: { provider: item.provenance.provider, retrievedAt: item.provenance.retrievedAt }, lines, truncated };
+    const { lines, rows, truncated } = linesOf(item.data);
+    return { number: index + 1, of: result.items.length, origin: 'external' as const, provenance: { provider: item.provenance.provider, retrievedAt: item.provenance.retrievedAt }, lines, rows, truncated };
   });
 }

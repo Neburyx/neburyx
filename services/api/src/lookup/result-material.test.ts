@@ -22,12 +22,29 @@ describe('the result as plain text', () => {
       { indent: 2, text: '1: x' },
       { indent: 2, text: '2: y' },
     ]);
+    expect(items[0]?.rows).toEqual([
+      { indent: 0, label: 'name', value: 'A' },
+      { indent: 0, label: 'nested', value: '' },
+      { indent: 1, label: 'rating', value: 'low' },
+      { indent: 1, label: 'tags', value: '' },
+      { indent: 2, label: '1', value: 'x' },
+      { indent: 2, label: '2', value: 'y' },
+    ]);
     expect(items[1]).toMatchObject({ number: 2, of: 2 });
     expect(items[1]?.lines.map((line) => line.text)).toEqual(['other: 1', 'flag: true', 'none: null']);
     for (const item of items) {
-      expect(Object.keys(item).sort()).toEqual(['lines', 'number', 'of', 'origin', 'provenance', 'truncated']);
+      expect(Object.keys(item).sort()).toEqual(['lines', 'number', 'of', 'origin', 'provenance', 'rows', 'truncated']);
       expect(JSON.stringify(item)).not.toMatch(/evidenceRef|stableId|sourceId|entityType/);
     }
+  });
+
+  it('keeps a key that holds the separator, a numeric key and a value that looks like a key apart from each other in the rows', () => {
+    const [item] = shownItems(found({ 'Registry: status': 'open', '2026': 'filed', note: 'a: b' }));
+    expect(item?.rows).toEqual([
+      { indent: 0, label: '2026', value: 'filed' },
+      { indent: 0, label: 'Registry: status', value: 'open' },
+      { indent: 0, label: 'note', value: 'a: b' },
+    ]);
   });
 
   it('cuts a string at 2,000 characters and names the cut value', () => {
@@ -58,7 +75,7 @@ describe('the result as plain text', () => {
 
   it('is a response the contract accepts, and a response of an item without origin external is refused', () => {
     const items = shownItems(found({ a: 'b' }));
-    const base = { outcome: 'found', destination: { id: 'outside-one', label: 'Outside one', host: 'lookup.example.test' }, retrievedAt: '2026-12-04T10:00:00.000Z', sizeBytes: 12, parameterNames: ['a'], items };
+    const base = { outcome: 'found', destination: { id: 'outside-one', label: 'Outside one', host: 'lookup.example.test' }, retrievedAt: '2026-12-04T10:00:00.000Z', sizeBytes: 12, dispatched: true, parameterNames: ['a'], items };
     expect(lookupSendResponseSchema.safeParse(base).success).toBe(true);
     expect(lookupSendResponseSchema.safeParse({ ...base, items: [{ ...items[0], origin: 'graph' }] }).success).toBe(false);
     expect(lookupSendResponseSchema.safeParse({ ...base, items: [{ ...items[0], evidenceRef: 'e1' }] }).success).toBe(false);

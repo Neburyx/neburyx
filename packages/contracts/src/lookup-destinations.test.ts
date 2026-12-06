@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { lookupSendResponseSchema } from './lookup-destinations.js';
 
-const base = { destination: { id: 'd', label: 'L', host: 'h.example.test' }, retrievedAt: '2026-12-05T22:21:00.000Z', sizeBytes: 0, parameterNames: ['name'] };
+const base = { destination: { id: 'd', label: 'L', host: 'h.example.test' }, retrievedAt: '2026-12-05T22:21:00.000Z', sizeBytes: 0, dispatched: true, parameterNames: ['name'] };
 
 describe('the exact limits of a send answer', () => {
   it('carries the exact timeout only with timed-out and the exact cap only with too-large', () => {
@@ -22,5 +22,16 @@ describe('the exact limits of a send answer', () => {
     }
     expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'timed-out', timeoutSeconds: 3, timeoutMs: 10_000 }).success).toBe(false);
     expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'too-large', maxResultKiB: 16, maxResultBytes: 16_385 }).success).toBe(false);
+  });
+
+  it('lets an answer, a timeout and a too-large answer come only after dispatch, and a cancel or an unavailable lookup before it', () => {
+    for (const outcome of ['not-found'] as const) expect(lookupSendResponseSchema.safeParse({ ...base, outcome, dispatched: false }).success).toBe(false);
+    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'timed-out', timeoutSeconds: 1, timeoutMs: 1000, dispatched: false }).success).toBe(false);
+    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'too-large', maxResultKiB: 1, maxResultBytes: 1024, dispatched: false }).success).toBe(false);
+    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'cancelled', dispatched: false }).success).toBe(true);
+    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'cancelled', dispatched: true }).success).toBe(true);
+    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'unavailable', code: 'connect-failed', dispatched: false }).success).toBe(true);
+    const { dispatched: _left, ...without } = base;
+    expect(lookupSendResponseSchema.safeParse({ ...without, outcome: 'cancelled' }).success).toBe(false);
   });
 });

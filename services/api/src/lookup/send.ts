@@ -132,9 +132,9 @@ export function createLookupSender(deps: Deps): LookupSender {
         const base = { actorId: principal.id, actorRole: principal.role, sourceId: approval.sourceId, investigationId: approval.investigationId, resourceType: 'lookup-approval', resourceRef: sendId, traceId: call.traceId } as const;
         const parameters = built.entries.map((entry) => entry.parameter);
         // the first record is stored before one byte leaves: when it cannot be, nothing is sent
-        if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: built.hash } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false });
+        if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: built.hash } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: false });
 
-        const read = { bytes: 0 };
+        const read = { bytes: 0, dispatched: false };
         const provider = createLookupProvider(destination, principal.id, { transport: deps.transport, running: HELD_BY_THE_SENDER, read });
         let outcome: LookupOutcome;
         let code: LookupUnavailableCode | undefined;
@@ -157,18 +157,19 @@ export function createLookupSender(deps: Deps): LookupSender {
         }
 
         // the second record is stored before the answer is shown or used; when it cannot be, the answer is withheld and the send is unconfirmed
-        const stored2 = await store({ ...base, action: OUTCOME_AUDIT_ACTION, result: outcome === 'found' || outcome === 'not-found' ? 'success' : 'failed', detail: { lookup: { phase: 'outcome', sendId, outcome, ...(code === undefined ? {} : { code }), sizeBytes: read.bytes } } });
+        const stored2 = await store({ ...base, action: OUTCOME_AUDIT_ACTION, result: outcome === 'found' || outcome === 'not-found' ? 'success' : 'failed', detail: { lookup: { phase: 'outcome', sendId, outcome, ...(code === undefined ? {} : { code }), sizeBytes: read.bytes, dispatched: read.dispatched } } });
         if (!stored2) {
-          await deps.refusalAudit.record({ ...base, action: UNCONFIRMED_AUDIT_ACTION, result: 'failed', detail: { lookup: { phase: 'unconfirmed', sendId, outcome } } }).catch(() => {
+          await deps.refusalAudit.record({ ...base, action: UNCONFIRMED_AUDIT_ACTION, result: 'failed', detail: { lookup: { phase: 'unconfirmed', sendId, outcome, dispatched: read.dispatched } } }).catch(() => {
             deps.logger.warn({ event: 'lookup.audit_failed', action: UNCONFIRMED_AUDIT_ACTION, traceId: call.traceId }, 'the record of an outside lookup could not be queued');
           });
-          throw new AppError('AUDIT_UNAVAILABLE', { sent: true });
+          throw new AppError('AUDIT_UNAVAILABLE', { sent: true, dispatched: read.dispatched });
         }
         return {
           outcome,
           ...(code === undefined ? {} : { code }),
           destination: { id: destination.id, label: destination.label, host: destination.host },
           retrievedAt: new Date(now()).toISOString(),
+          dispatched: read.dispatched,
           sizeBytes: read.bytes,
           parameterNames: parameters,
           ...(outcome === 'timed-out' ? { timeoutSeconds: Math.max(1, Math.round(destination.timeoutMs / 1000)) } : {}),

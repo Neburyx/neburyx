@@ -234,11 +234,37 @@ describe('the provider of one person', () => {
   it('ends at the destination timeout and at a cancel while the name is still being resolved', async () => {
     reset();
     const never = standinDeps({ resolve: () => new Promise<readonly string[]>(() => undefined) });
-    expect(await send({ destination: destination({ timeoutMs: 1000 }), deps: never })).toEqual({ status: 'unavailable', code: 'timeout' });
+    expect(await send({ destination: destination({ timeoutMs: 1000 }), deps: never })).toEqual({ status: 'unavailable', code: 'connect-failed' });
     const controller = new AbortController();
     const pending = send({ signal: controller.signal, deps: never });
     controller.abort();
     await expect(pending).rejects.toBeInstanceOf(LookupCancelled);
     expect(standin.requests).toHaveLength(0);
+  });
+
+  it('says whether the request had been fully written when it ended: not when the wait ran out or a cancel came before the write, yes after it', async () => {
+    reset();
+    standin.handle(() => undefined);
+    const waiting = { bytes: 0, dispatched: false };
+    expect(await createLookupTransport(standinDeps()).send({ destination: destination({ timeoutMs: 1000 }), parameters: request.parameters, signal: new AbortController().signal, read: waiting })).toEqual({ status: 'unavailable', code: 'timeout' });
+    expect(waiting.dispatched).toBe(true);
+    const never = { bytes: 0, dispatched: false };
+    expect(await createLookupTransport(standinDeps({ resolve: () => new Promise<readonly string[]>(() => undefined) })).send({ destination: destination({ timeoutMs: 1000 }), parameters: request.parameters, signal: new AbortController().signal, read: never })).toEqual({ status: 'unavailable', code: 'connect-failed' });
+    expect(never.dispatched).toBe(false);
+    const before = { bytes: 0, dispatched: false };
+    const early = new AbortController();
+    const cancelledEarly = createLookupTransport(standinDeps({ resolve: () => new Promise<readonly string[]>(() => undefined) })).send({ destination: destination(), parameters: request.parameters, signal: early.signal, read: before });
+    early.abort();
+    await expect(cancelledEarly).rejects.toBeInstanceOf(LookupCancelled);
+    expect(before.dispatched).toBe(false);
+    reset();
+    standin.handle(() => undefined);
+    const after = { bytes: 0, dispatched: false };
+    const late = new AbortController();
+    const cancelledLate = createLookupTransport(standinDeps()).send({ destination: destination(), parameters: request.parameters, signal: late.signal, read: after });
+    await expect.poll(() => standin.requests.length).toBeGreaterThan(0);
+    late.abort();
+    await expect(cancelledLate).rejects.toBeInstanceOf(LookupCancelled);
+    expect(after.dispatched).toBe(true);
   });
 });

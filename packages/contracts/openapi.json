@@ -6693,6 +6693,9 @@
             "type": "string",
             "minLength": 1
           },
+          "dispatched": {
+            "type": "boolean"
+          },
           "sizeBytes": {
             "type": "integer",
             "minimum": 0,
@@ -6785,6 +6788,33 @@
                       "text"
                     ],
                     "additionalProperties": false
+                  },
+                  "deprecated": true,
+                  "description": "Deprecated; use rows. Each row as one text, key and value joined by a colon and a space."
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "indent": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "indent",
+                      "label",
+                      "value"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "truncated": {
@@ -6800,6 +6830,7 @@
                 "origin",
                 "provenance",
                 "lines",
+                "rows",
                 "truncated"
               ],
               "additionalProperties": false
@@ -6810,6 +6841,7 @@
           "outcome",
           "destination",
           "retrievedAt",
+          "dispatched",
           "sizeBytes",
           "parameterNames"
         ],
@@ -28996,6 +29028,9 @@
                     "type": "object",
                     "properties": {
                       "sent": {
+                        "type": "boolean"
+                      },
+                      "dispatched": {
                         "type": "boolean"
                       }
                     },

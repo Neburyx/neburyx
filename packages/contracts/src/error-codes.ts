@@ -110,6 +110,8 @@ export const errorDetailsSchema = z.strictObject({
   approvalMinutes: z.number().int().positive().optional(),
   /** Whether the request of an outside lookup had left when its record could not be stored; only with `AUDIT_UNAVAILABLE`. */
   sent: z.boolean().optional(),
+  /** Whether the request had been handed to an established connection to the destination; only with `AUDIT_UNAVAILABLE`, and never true when `sent` is false. */
+  dispatched: z.boolean().optional(),
 });
 
 export type ErrorDetails = z.infer<typeof errorDetailsSchema>;
@@ -128,6 +130,7 @@ export const errorBodySchema = z.object({
     .refine(({ code, details }) => details?.offer === undefined || (code === 'QUERY_BUDGET_EXCEEDED' && details.reason === 'ranked-read-too-costly'), { message: 'only a ranking that is too costly names an offer' })
     .refine(({ code, details }) => details?.approvalMinutes === undefined || (code === 'CONFLICT' && details.reason === 'lookup-approval-expired'), { message: 'only an expired lookup approval names its lifetime' })
     .refine(({ code, details }) => details?.sent === undefined || code === 'AUDIT_UNAVAILABLE', { message: 'only an unrecorded action says whether it was sent' })
+    .refine(({ code, details }) => details?.dispatched === undefined || (code === 'AUDIT_UNAVAILABLE' && details.sent === true) || details.dispatched === false && code === 'AUDIT_UNAVAILABLE', { message: 'only an unrecorded action says whether it was dispatched, and never as true when it was not sent' })
     .refine(({ code, details }) => details?.status === undefined || (code === 'CONFLICT' && details.reason === 'investigation-read-only'), { message: 'only a read-only refusal names the status' }),
 });
 
