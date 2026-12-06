@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { LOOKUP_MAX_STRING_CHARACTERS, type LookupSendResponse } from '@neburyx/contracts';
 import { UiIcon } from '../shell/ui-icon.js';
 import { cutAt, itemHeading, itemsLabel, OUTCOME_NOTICES, PANEL_COPY, type NoticeText } from './copy.js';
+import { bytesText, durationText } from './format-limit.js';
 import type { PanelState } from './lookup-flow.js';
 
 type Item = NonNullable<LookupSendResponse['items']>[number];
@@ -11,9 +12,6 @@ function utcTime(moment: string): string {
   const at = new Date(moment);
   return Number.isNaN(at.getTime()) ? moment : `${at.toISOString().slice(11, 16)} UTC`;
 }
-
-/** Whole kilobytes of 1,024 bytes, rounded up: zero only for zero bytes. */
-const sizeText = (bytes: number): string => `${Math.ceil(bytes / 1024)} KB`;
 
 /** A line of a returned item as a label and a value: the first colon splits them, and a line with no colon is a value alone. */
 function splitLine(text: string): { readonly label: string; readonly value: string } {
@@ -83,12 +81,12 @@ function Notice({ notice }: { readonly notice: NoticeText }) {
 function noticeOf(state: PanelState): NoticeText {
   const { outcome } = state;
   if (outcome.kind === 'unconfirmed') return OUTCOME_NOTICES.unconfirmed;
-  if (outcome.kind === 'cancelled') return OUTCOME_NOTICES.cancelled;
+  if (outcome.kind === 'cancelled-unknown') return OUTCOME_NOTICES.cancelledUnknown;
   if (outcome.kind === 'no-answer') return OUTCOME_NOTICES.notComplete;
   const { answer } = outcome;
   if (answer.outcome === 'not-found') return OUTCOME_NOTICES.notFound(answer.destination.host);
-  if (answer.outcome === 'timed-out' && answer.timeoutSeconds !== undefined) return OUTCOME_NOTICES.timedOut(answer.timeoutSeconds);
-  if (answer.outcome === 'too-large' && answer.maxResultKiB !== undefined) return OUTCOME_NOTICES.tooLarge(answer.maxResultKiB);
+  if (answer.outcome === 'timed-out' && answer.timeoutMs !== undefined) return OUTCOME_NOTICES.timedOut(durationText(answer.timeoutMs));
+  if (answer.outcome === 'too-large' && answer.maxResultBytes !== undefined) return OUTCOME_NOTICES.tooLarge(bytesText(answer.maxResultBytes));
   if (answer.outcome === 'cancelled') return OUTCOME_NOTICES.cancelled;
   return OUTCOME_NOTICES.unavailable;
 }
@@ -110,6 +108,7 @@ export function LookupPanel({ state, onClose }: Props) {
   const { outcome } = state;
   const answer = outcome.kind === 'answer' ? outcome.answer : undefined;
   const items = answer?.outcome === 'found' ? answer.items : undefined;
+  const confirmedRow = outcome.kind === 'no-answer' || outcome.kind === 'cancelled-unknown' || answer?.outcome === 'unavailable';
   const moment = utcTime(answer?.retrievedAt ?? state.confirmedAt);
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
@@ -142,12 +141,12 @@ export function LookupPanel({ state, onClose }: Props) {
             <dt>{PANEL_COPY.from}</dt>
             <dd>
               <code className="lookup-chip lookup-host">{state.destination.host}</code>{' '}
-              {outcome.kind === 'unconfirmed' ? `${moment} · ${PANEL_COPY.unconfirmed.toLowerCase()}` : answer === undefined || (answer.outcome !== 'found' && answer.outcome !== 'not-found') ? moment : `${moment} · ${sizeText(answer.sizeBytes)}`}
+              {outcome.kind === 'unconfirmed' ? `${moment} · ${PANEL_COPY.unconfirmed.toLowerCase()}` : answer === undefined || (answer.outcome !== 'found' && answer.outcome !== 'not-found') ? moment : `${moment} · ${bytesText(answer.sizeBytes)}`}
             </dd>
           </div>
           <div>
-            <dt>{outcome.kind === 'no-answer' ? PANEL_COPY.confirmed : PANEL_COPY.sent}</dt>
-            <dd>{outcome.kind === 'no-answer' ? `${state.parameterNames.join(', ')} · ${utcTime(state.confirmedAt)}` : `${state.parameterNames.join(', ')} · confirmed ${utcTime(state.confirmedAt)}`}</dd>
+            <dt>{confirmedRow ? PANEL_COPY.confirmed : PANEL_COPY.sent}</dt>
+            <dd>{confirmedRow ? `${state.parameterNames.join(', ')} · ${utcTime(state.confirmedAt)}` : `${state.parameterNames.join(', ')} · confirmed ${utcTime(state.confirmedAt)}`}</dd>
           </div>
         </dl>
         {outcome.kind === 'unconfirmed' ? <span className="lookup-marker lookup-unconfirmed">{PANEL_COPY.unconfirmed}</span> : null}

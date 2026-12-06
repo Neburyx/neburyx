@@ -1,4 +1,4 @@
-import type { LookupPrepareResponse, LookupSendResponse } from '@neburyx/contracts';
+import type { LookupDestination, LookupPrepareResponse, LookupSendResponse } from '@neburyx/contracts';
 import { isServerFailure, type ApiFailure } from '../api/client.js';
 
 export type Step =
@@ -15,7 +15,7 @@ export type Step =
 
 export type PanelOutcome =
   | { readonly kind: 'answer'; readonly answer: LookupSendResponse }
-  | { readonly kind: 'cancelled' }
+  | { readonly kind: 'cancelled-unknown' }
   | { readonly kind: 'unconfirmed' }
   | { readonly kind: 'no-answer' };
 
@@ -41,7 +41,7 @@ export function prepareFailure(failure: ApiFailure): Step {
 }
 
 export function sendFailure(failure: ApiFailure, approvalMinutes: number): { readonly step: Step } | { readonly panel: PanelOutcome } {
-  if (failure.code === 'ABORTED') return { panel: { kind: 'cancelled' } };
+  if (failure.code === 'ABORTED') return { panel: { kind: 'cancelled-unknown' } };
   if (failure.code === 'AUDIT_UNAVAILABLE' && isServerFailure(failure)) return failure.details?.sent === true ? { panel: { kind: 'unconfirmed' } } : { step: { kind: 'not-recorded' } };
   const reason = reasonOf(failure);
   if (reason === 'lookup-approval-expired') return { step: { kind: 'expired', minutes: (isServerFailure(failure) ? failure.details?.approvalMinutes : undefined) ?? approvalMinutes } };
@@ -56,11 +56,18 @@ export interface PayloadRow {
   readonly value: string | undefined;
 }
 
-/** The fields in the order the destination takes them: a value for each field that is sent, and none for any other, so a row never says why. */
-export function rowsOf(parameterNames: readonly string[], prepared: LookupPrepareResponse | undefined): readonly PayloadRow[] {
-  const sent = new Map(prepared?.payload.map((entry) => [entry.parameter, entry.value]) ?? []);
-  const extra = [...sent.keys(), ...(prepared?.notSent.map((entry) => entry.parameter) ?? [])].filter((name) => !parameterNames.includes(name));
-  return [...parameterNames, ...new Set(extra)].map((parameter) => ({ parameter, value: sent.get(parameter) }));
+/** The parameter names a destination takes for one entity type, in its order; none when it takes nothing for that type. */
+export function namesFor(destination: LookupDestination | undefined, entityType: string): readonly string[] {
+  return destination?.fieldsByType.find((entry) => entry.entityType === entityType)?.parameterNames ?? [];
+}
+
+/** The fields of this entity type in the destination's order. A prepared lookup is the authority on which fields there are: only its own sent and not-sent fields are rows, each with a value only if it is sent, so a row never says why. */
+export function rowsOf(names: readonly string[], prepared: LookupPrepareResponse | undefined): readonly PayloadRow[] {
+  if (prepared === undefined) return names.map((parameter) => ({ parameter, value: undefined }));
+  const sent = new Map(prepared.payload.map((entry) => [entry.parameter, entry.value]));
+  const known = new Set([...sent.keys(), ...prepared.notSent.map((entry) => entry.parameter)]);
+  const ordered = [...names.filter((name) => known.has(name)), ...[...known].filter((name) => !names.includes(name))];
+  return ordered.map((parameter) => ({ parameter, value: sent.get(parameter) }));
 }
 
 export function elapsedText(seconds: number): string {

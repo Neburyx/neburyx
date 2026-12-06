@@ -1,8 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { ADDRESS, COMPANY, REGISTRY } from './lookup-fixtures.js';
-import { deferred, fail, ok, renderDialog, server } from './lookup-test-rig.js';
+import { ADDRESS, COMPANY, destination, prepared, REGISTRY } from './lookup-fixtures.js';
+import { deferred, fail, hangs, ok, renderDialog, server } from './lookup-test-rig.js';
 
 const dialog = () => screen.getByRole('dialog', { name: 'Look this up outside?' });
 const sendButton = (host: string) => screen.getByRole('button', { name: `Send to ${host}` });
@@ -57,5 +57,42 @@ describe('the approvals of the flow', () => {
     await user.click(within(dialog()).getByRole('button', { name: 'Prepare again' }));
     await waitFor(() => expect(calls.filter((call) => call.startsWith('prepare:'))).toHaveLength(2));
     expect(calls.indexOf('deny:token-1')).toBeLessThan(calls.lastIndexOf('prepare:registry'));
+  });
+});
+
+describe('what the dialog claims about a send', () => {
+  it('ends a cancel with no answer from the server as "cancelled, may have been sent", never as a confirmed dispatch', async () => {
+    const { finished } = renderDialog([REGISTRY], { send: hangs });
+    await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
+    await userEvent.setup().click(sendButton('lookup.example.test'));
+    await waitFor(() => expect(dialog().textContent).toContain('Sending…'));
+    expect(dialog().textContent).not.toMatch(/has been sent|already been sent;/);
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    await waitFor(() => expect(finished).toHaveBeenCalled());
+    expect(finished.mock.calls[0]?.[0]?.outcome).toEqual({ kind: 'cancelled-unknown' });
+  });
+
+  it('shows the answer of a send the server confirmed as cancelled as that answer', async () => {
+    const { finished } = renderDialog([REGISTRY], { send: () => ok({ outcome: 'cancelled', destination: { id: REGISTRY.id, label: REGISTRY.label, host: REGISTRY.host }, retrievedAt: '2026-12-05T22:21:00.000Z', sizeBytes: 0, parameterNames: ['name', 'country'] }) });
+    await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
+    await userEvent.setup().click(sendButton('lookup.example.test'));
+    await waitFor(() => expect(finished).toHaveBeenCalled());
+    expect(finished.mock.calls[0]?.[0]?.outcome.kind).toBe('answer');
+  });
+});
+
+describe('the fields of the opened entity type', () => {
+  it('shows the parameter names of the opened type only, never the union of every type', async () => {
+    const both = destination('both', 'Synthetic both', 'both.example.test', { entityTypes: ['Registrant', 'Other'], parameterNames: ['name', 'country', 'other_one'], fieldsByType: [{ entityType: 'Registrant', parameterNames: ['name', 'country'] }, { entityType: 'Other', parameterNames: ['other_one'] }] });
+    renderDialog([both], { prepare: () => ok({ ...prepared(both), payload: [{ parameter: 'name', value: 'Jordan Lee (synthetic)' }], notSent: [{ parameter: 'country', reason: 'not-available' }] }) });
+    await waitFor(() => expect(sendButton(both.host).hasAttribute('disabled')).toBe(false));
+    expect(within(dialog()).getAllByRole('row').slice(1).map((row) => row.textContent)).toEqual(['nameJordan Lee (synthetic)', 'countryNot sent · not available']);
+  });
+
+  it('shows no table when the destination has no names for the opened type', async () => {
+    const elsewhere = destination('else', 'Synthetic else', 'else.example.test', { fieldsByType: [{ entityType: 'Other', parameterNames: ['x'] }] });
+    renderDialog([elsewhere], { prepare: () => fail(server('INVALID_REQUEST', 'nothing', { reason: 'lookup-nothing-to-send' })) });
+    await waitFor(() => expect(dialog().textContent).toContain('No field can be sent'));
+    expect(within(dialog()).queryByRole('table')).toBeNull();
   });
 });

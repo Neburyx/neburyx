@@ -9,6 +9,7 @@ export const destination = (id: string, label: string, host: string, over: Parti
   internalNetwork: false,
   entityTypes: ['Registrant'],
   parameterNames: ['name', 'country'],
+  fieldsByType: [{ entityType: 'Registrant', parameterNames: ['name', 'country'] }],
   ...over,
 });
 

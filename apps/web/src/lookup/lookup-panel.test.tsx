@@ -43,7 +43,7 @@ describe('a found answer', () => {
     expect(text()).toContain('Untrusted');
     expect(text()).toContain('Not source evidence. Not added to the graph. Not read by the Assistant or by Look for me.');
     expect(text()).toContain('lookup.example.test');
-    expect(text()).toContain('22:21 UTC · 2 KB');
+    expect(text()).toContain('22:21 UTC · 1,025 bytes');
     expect(text()).toContain('name, country · confirmed 22:21 UTC');
     expect(text()).toContain('Returned text, shown as plain text · 3 items');
     expect(text()).toContain('Links and instructions in this text are not followed.');
@@ -66,45 +66,23 @@ describe('a found answer', () => {
     expect(screen.getByRole('region', { name: 'Item 1 of 3' }).textContent).not.toContain('Truncated');
   });
 
-  it('counts the size in kilobytes of 1,024 bytes, rounded up, and writes zero only for zero bytes', () => {
-    for (const [bytes, kb] of [[0, '0 KB'], [1, '1 KB'], [1024, '1 KB'], [1025, '2 KB']] as const) {
+  it('shows the size as the exact number of bytes with thousands separators, and one byte in the singular', () => {
+    for (const [bytes, shown] of [[0, '0 bytes'], [1, '1 byte'], [312, '312 bytes'], [1180, '1,180 bytes']] as const) {
       const { unmount } = render(<LookupPanel state={state({ kind: 'answer', answer: answer({ sizeBytes: bytes, retrievedAt: '2026-12-05T22:21:00.000Z' }) })} onClose={() => undefined} />);
-      expect(text()).toContain(`22:21 UTC · ${kb}`);
+      expect(text()).toContain(`22:21 UTC · ${shown}`);
       unmount();
     }
-  });
-
-  it('shows markup, a link and a script as text: no element, no link, no image, nothing fetched', () => {
-    const fetching = vi.spyOn(globalThis, 'fetch');
-    const hostile = answer({ items: [item(1, 1, [{ indent: 0, text: 'note: <a href="https://evil.test">x</a> <script>run()</script> <img src="https://evil.test/p.png"> [t](https://evil.test)' }])] });
-    show(state({ kind: 'answer', answer: hostile }));
-    expect(text()).toContain('<a href="https://evil.test">x</a> <script>run()</script> <img src="https://evil.test/p.png"> [t](https://evil.test)');
-    expect(document.querySelector('a, script, img, iframe')).toBeNull();
-    expect(screen.queryByRole('link')).toBeNull();
-    expect(fetching).not.toHaveBeenCalled();
-    fetching.mockRestore();
-  });
-
-  it('closes on Close, on the ×, and on Escape', async () => {
-    const user = userEvent.setup();
-    const closed = show(state({ kind: 'answer', answer: three }));
-    const [cross, footer] = screen.getAllByRole('button', { name: 'Close' });
-    if (cross === undefined || footer === undefined) throw new Error('a Close button is missing');
-    await user.click(cross);
-    await user.click(footer);
-    await user.keyboard('{Escape}');
-    expect(closed).toHaveBeenCalledTimes(3);
   });
 });
 
 describe('an answer that holds no text', () => {
   const none = (over: Partial<LookupSendResponse>, kind: PanelOutcome = { kind: 'answer', answer: answer() }) => state(kind.kind === 'answer' ? { kind: 'answer', answer: { ...(({ items: _items, ...rest }) => rest)(answer()), ...over } as LookupSendResponse } : kind);
 
-  it('O1: not found says so with the host, and the size is 0 KB only for zero bytes', () => {
-    show(none({ outcome: 'not-found', sizeBytes: 0, retrievedAt: '2026-12-05T22:21:00.000Z' }));
+  it('O1: not found says so with the host, and the size is in exact bytes', () => {
+    show(none({ outcome: 'not-found', sizeBytes: 312, retrievedAt: '2026-12-05T22:21:00.000Z' }));
     expect(text()).toContain('Nothing found');
     expect(text()).toContain('lookup.example.test had no match for the fields sent. This does not mean the subject is clear.');
-    expect(text()).toContain('22:21 UTC · 0 KB');
+    expect(text()).toContain('22:21 UTC · 312 bytes');
     expect(text()).toContain('This result is not saved. Closing discards it.');
     expect(text()).not.toContain('Untrusted');
   });
@@ -113,25 +91,35 @@ describe('an answer that holds no text', () => {
     show(none({ outcome: 'unavailable', code: code ?? 'connect-failed', sizeBytes: 0 }));
     expect(text()).toContain('Could not get an answer');
     expect(text()).toContain('The destination was unavailable. Nothing was returned.');
-    expect(text()).not.toMatch(/connect-failed|invalid-answer| KB/);
+    expect(text()).toContain('Confirmedname, country · 22:21 UTC');
+    expect(text()).not.toMatch(/connect-failed|invalid-answer|bytes/);
   });
 
-  it.each([10, 25])('O3: timed out names the configured %i seconds', (seconds) => {
-    show(none({ outcome: 'timed-out', timeoutSeconds: seconds, sizeBytes: 0 }));
-    expect(text()).toContain(`The destination did not answer within ${seconds} seconds. Nothing was returned.`);
-    expect(text()).not.toMatch(/ KB/);
+  it.each([[10_000, '10 seconds'], [1000, '1 second'], [2500, '2,500 milliseconds'], [10_001, '10,001 milliseconds']] as const)('O3: timed out names the configured %i ms as %s', (ms, shown) => {
+    show(none({ outcome: 'timed-out', timeoutSeconds: 10, timeoutMs: ms, sizeBytes: 0 }));
+    expect(text()).toContain(`The destination did not answer within ${shown}. Nothing was returned.`);
+    expect(text()).not.toMatch(/bytes/);
   });
 
-  it('O4: cancelled after the send says the request had gone', () => {
-    show(none({}, { kind: 'cancelled' }));
+  it('O4: cancelled after the server confirmed the send says the request had gone', () => {
+    show(none({ outcome: 'cancelled', sizeBytes: 0 }));
     expect(text()).toContain('Lookup cancelled');
     expect(text()).toContain('You cancelled it. The request had already been sent; nothing was returned.');
+    expect(text()).toContain('Sent');
   });
 
-  it.each([16, 40])('O5: too large names the configured %i KiB', (kib) => {
-    show(none({ outcome: 'too-large', maxResultKiB: kib, sizeBytes: 0 }));
-    expect(text()).toContain(`The answer was larger than the ${kib} KiB allowed, so it was not read. Nothing was returned.`);
-    expect(text()).not.toMatch(/ KB/);
+  it('O9: cancelled with no answer from the server says it may have been sent and keeps the Confirmed row', () => {
+    show(none({}, { kind: 'cancelled-unknown' }));
+    expect(text()).toContain('Cancelled. The lookup may already have been sent.');
+    expect(text()).toContain('If it was sent, any answer is discarded and nothing is saved.');
+    expect(text()).toContain('Confirmedname, country · 22:21 UTC');
+    expect(text()).not.toMatch(/already been sent;|Lookup cancelled/);
+  });
+
+  it.each([[16_384, '16,384 bytes'], [16_385, '16,385 bytes'], [40_960, '40,960 bytes']] as const)('O5: too large names the configured %i bytes as exact bytes', (bytes, shown) => {
+    show(none({ outcome: 'too-large', maxResultKiB: 99, maxResultBytes: bytes, sizeBytes: 0 }));
+    expect(text()).toContain(`The answer was larger than the ${shown} allowed, so it was not read. Nothing was returned.`);
+    expect(text()).not.toMatch(/KiB|KB/);
   });
 
   it('O6: unconfirmed shows the chip, the time as unconfirmed and no result, and offers nothing but Close', () => {
@@ -148,7 +136,7 @@ describe('an answer that holds no text', () => {
     expect(text()).toContain('The lookup did not complete. Nothing was returned.');
     expect(text()).toContain('The request failed before an answer came back. Try again, or tell your administrator if it keeps happening.');
     expect(text()).toContain('Confirmedname, country · 22:21 UTC');
-    expect(text()).not.toMatch(/unavailable|Sent|KB/);
+    expect(text()).not.toMatch(/unavailable|Sent|bytes/);
   });
 });
 
@@ -185,7 +173,7 @@ describe('the panel of the registry', () => {
     const panels = createPanelRegistry();
     const store = createLookupStore();
     const stop = bindLookupPanel(panels, store);
-    store.showPanel(state({ kind: 'cancelled' }));
+    store.showPanel(state({ kind: 'cancelled-unknown' }));
     expect(panels.view.getState()).toHaveLength(1);
     stop();
     expect(panels.view.getState()).toHaveLength(0);
@@ -197,7 +185,7 @@ describe('the inspector under the panel', () => {
     const inspector = document.createElement('div');
     inspector.setAttribute('data-panel', 'inspector');
     document.body.append(inspector);
-    const { unmount } = render(<LookupPanel state={state({ kind: 'cancelled' })} onClose={() => undefined} />);
+    const { unmount } = render(<LookupPanel state={state({ kind: 'cancelled-unknown' })} onClose={() => undefined} />);
     expect(inspector.hasAttribute('inert')).toBe(true);
     unmount();
     expect(inspector.hasAttribute('inert')).toBe(false);

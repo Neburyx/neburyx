@@ -22,7 +22,7 @@ describe('the dialog with one destination', () => {
     expect(text).toContain('Exactly what will be sent');
     const rows = within(dialog()).getAllByRole('row').slice(1).map((row) => row.textContent);
     expect(rows).toEqual(['nameJordan Lee (synthetic)', 'countryUS']);
-    expect(text).toContain('Only these fields go, to this destination. No account numbers, no relationships and no other investigation details.');
+    expect(text).toContain('Only the fields listed above go, to this destination. Nothing else from the investigation is sent.');
     expect(text).toContain('The audit log records who, when, the destination, the field names and the size of the result. It does not record the values.');
     expect(text).toContain('What comes back is outside material. It is shown apart from the evidence and is never added to the graph.');
     expect(buttons()).toEqual(['Close', 'Cancel', 'Send to lookup.example.test']);
@@ -278,16 +278,16 @@ describe('what the dialog says when Send is refused', () => {
 });
 
 describe('while the request is in flight', () => {
-  it('shows the sent state with the fields as sent, the host and the wait counting up, and Cancel stops waiting without a denial', async () => {
+  it('shows the sending state with the fields as sent, the host and the wait counting up, and Cancel stops waiting without a denial', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     let clock = 0;
     const { calls, finished } = renderDialog([REGISTRY], { send: hangs }, { now: () => clock });
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Send to lookup.example.test' }));
-    await waitFor(() => expect(dialog().textContent).toContain('The lookup has been sent.'));
+    await waitFor(() => expect(dialog().textContent).toContain('Sending…'));
     expect(dialog().textContent).toContain('Sending to lookup.example.test…');
     expect(dialog().textContent).toContain('Waiting for the answer · 0:00');
-    expect(dialog().textContent).toContain('Cancel stops waiting for the answer. It cannot take back what has already been sent.');
+    expect(dialog().textContent).toContain('Cancel stops waiting for the answer. It cannot take back anything that has already been sent.');
     expect(within(dialog()).getAllByRole('row').slice(1).map((row) => row.textContent)).toEqual(['nameJordan Lee (synthetic)', 'countryUS']);
     clock = 4000;
     await act(async () => {
@@ -305,7 +305,7 @@ describe('while the request is in flight', () => {
       const { calls, unmount } = renderDialog([REGISTRY], { send: hangs });
       await ready();
       fireEvent.click(screen.getByRole('button', { name: 'Send to lookup.example.test' }));
-      await waitFor(() => expect(dialog().textContent).toContain('The lookup has been sent.'));
+      await waitFor(() => expect(dialog().textContent).toContain('Sending…'));
       if (how === 'Escape') fireEvent.keyDown(dialog(), { key: 'Escape' });
       else fireEvent.click(screen.getByRole('button', { name: how }));
       expect(calls.filter((call) => call.startsWith('deny'))).toEqual([]);

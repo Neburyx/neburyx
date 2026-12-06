@@ -5,7 +5,7 @@ import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 import { UiIcon } from '../shell/ui-icon.js';
 import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { expiredNotice, LOOKUP_COPY, NOTICES, sendLabel, type NoticeText } from './copy.js';
-import { elapsedText, rowsOf, type PanelState, type Step } from './lookup-flow.js';
+import { elapsedText, namesFor, rowsOf, type PanelState, type Step } from './lookup-flow.js';
 import type { DialogOpening } from './lookup-store.js';
 import { useLookupFlow } from './use-lookup-flow.js';
 import type { LookupDestination } from '@neburyx/contracts';
@@ -114,9 +114,11 @@ export function LookupDialog({ client, request, destinations, finish, now = Date
   const notice = noticeOf(step);
   const bare = BARE.has(step.kind);
   const sending = step.kind === 'sending';
-  const rows = bare ? [] : rowsOf(chosen?.parameterNames ?? [], prepared);
+  const names = namesFor(chosen, request.ref.entityType);
+  const rows = bare ? [] : rowsOf(names, prepared);
+  const showsTable = !bare && (prepared !== undefined || names.length > 0);
   const someNotSent = step.kind === 'ready' && rows.some((row) => row.value === undefined);
-  const lead = step.kind === 'preparing' ? LOOKUP_COPY.reading : sending ? LOOKUP_COPY.sentLine : bare ? '' : LOOKUP_COPY.introRest;
+  const lead = step.kind === 'preparing' ? LOOKUP_COPY.reading : sending ? LOOKUP_COPY.sendingLine : bare ? '' : LOOKUP_COPY.introRest;
   const closeLabel = step.kind === 'running' || step.kind === 'not-recorded' || step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' ? LOOKUP_COPY.close : LOOKUP_COPY.cancel;
   const elapsed = sending ? Math.max(0, Math.floor((now() - step.startedAt) / 1000)) : 0;
   void tick;
@@ -157,9 +159,9 @@ export function LookupDialog({ client, request, destinations, finish, now = Date
           )}
         </div>
         {severalDestinations && !bare && !sending ? <p className="lookup-note">{LOOKUP_COPY.chooserNote}</p> : null}
-        {bare ? null : (
+        {showsTable ? (
           <div className="lookup-block">
-            <p className="lookup-label">{sending ? LOOKUP_COPY.sentLabel : LOOKUP_COPY.exactlySent}</p>
+            <p className="lookup-label">{sending ? LOOKUP_COPY.sendingLabel : LOOKUP_COPY.exactlySent}</p>
             <table className="lookup-table">
               <thead>
                 <tr>
@@ -190,7 +192,7 @@ export function LookupDialog({ client, request, destinations, finish, now = Date
               </tbody>
             </table>
           </div>
-        )}
+        ) : null}
         {sending ? (
           <div className="lookup-progress" role="status">
             <p className="lookup-progress-title">{`Sending to ${step.prepared.destination.host}…`}</p>
