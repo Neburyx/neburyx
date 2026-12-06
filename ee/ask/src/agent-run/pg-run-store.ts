@@ -57,6 +57,11 @@ const EXPIRED = `WITH held AS (UPDATE agent_runs SET expiry_claim_until = now() 
 const MARK_CLOSE = `UPDATE agent_runs SET close_logged = true WHERE ${HELD} AND closing_state IS NOT NULL AND close_logged = false RETURNING id`;
 const MARK_EXPIRY_CLAIMED = `UPDATE agent_runs SET expiry_logged = true WHERE ${HELD} AND closing_state IS NOT NULL AND expiry_logged = false RETURNING id`;
 const MARK_EXPIRY_ENDED = 'UPDATE agent_runs SET expiry_logged = true WHERE id = $1 AND closing_state IS NULL AND expires_at IS NOT NULL AND expiry_logged = false RETURNING id';
+const ADMIT = `SELECT (owner_id = $2 AND lease_until > now() AND state = 'running' AND closing_state IS NULL) AS held, cancel_requested, deadline_at <= now() AS late FROM agent_runs WHERE id = $1`;
+const UNCLEARED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
+  floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms
+  FROM agent_runs WHERE (state IN ('cancelled', 'failed') OR (state = 'limit-reached' AND completed_calls = 0)) AND plan_version <> '' AND closing_state IS NULL AND ended_at IS NOT NULL ORDER BY ended_at LIMIT 50`;
+const CLEAR_RECORD = `UPDATE agent_runs SET steps = '[]'::jsonb, leads = NULL, plan_version = '' WHERE id = $1 AND closing_state IS NULL AND (state IN ('cancelled', 'failed') OR (state = 'limit-reached' AND completed_calls = 0)) AND expiry_logged = true RETURNING id`;
 const IS_MARKED = 'SELECT close_logged, expiry_logged FROM agent_runs WHERE id = $1';
 const NOW = 'SELECT floor(extract(epoch FROM now()) * 1000) AS ms';
 const GET = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
@@ -201,6 +206,15 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
         const found = (await client.query(TAKE_OVER, [id, ownerId, LEASE_MS])).rows[0];
         return found === undefined ? undefined : { state: endedOf.parse(found['closing_state']), cause: found['closing_cause'] === null ? undefined : causeOf.parse(found['closing_cause']), closeLogged: found['close_logged'] === true, expiryLogged: found['expiry_logged'] === true };
       }),
+    admit: (id, ownerId) =>
+      withClient(async (client) => {
+        const found = (await client.query(ADMIT, [id, ownerId])).rows[0];
+        if (found === undefined || found['held'] !== true) return 'lost' as const;
+        if (found['cancel_requested'] === true) return 'cancel' as const;
+        return found['late'] === true ? ('deadline' as const) : ('ok' as const);
+      }),
+    unclearedRecords: () => withClient(async (client) => (await client.query(UNCLEARED)).rows.map((found) => rowOf(found))),
+    clearRecord: (id) => changed(CLEAR_RECORD, [id]),
     removeLapsed: (id) => changed(REMOVE_LAPSED, [id]),
     unconfirmed: (olderThanMs) => withClient(async (client) => (await client.query(UNCONFIRMED, [olderThanMs])).rows.map((found) => rowOf(found))),
     now: () => withClient(async (client) => Number((await client.query(NOW)).rows[0]?.['ms'])),

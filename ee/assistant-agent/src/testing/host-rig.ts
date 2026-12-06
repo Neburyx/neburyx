@@ -34,6 +34,8 @@ export interface RigScript {
   readonly investigationReadable?: () => Promise<void>;
   readonly sourceReadable?: () => Promise<void>;
   readonly signal?: AbortSignal;
+  /** The trace of the request, and so of every step event; absent, a fixed one. */
+  readonly traceId?: string;
   /** What the gate's runner answers to a template run; absent, the rig has no runner. */
   readonly run?: (input: AskRunInput, options?: { readonly continue?: boolean }) => Promise<AskRun> | AskRun;
   /** The runner of the request's gate, for a starter tool that runs a search or an expansion; each call it makes is recorded in `calls.runner`. */
@@ -98,7 +100,7 @@ export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOption
     principalId: PERSON,
     principalRole: 'investigator',
     previewOn: true,
-    traceId: 'tr-1',
+    traceId: script.traceId ?? 'tr-1',
     signal: script.signal ?? new AbortController().signal,
     audit: { record: async () => undefined },
     askSourceReadable: async () => {

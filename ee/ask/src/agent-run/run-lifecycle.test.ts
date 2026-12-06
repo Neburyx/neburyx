@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ExtensionRefusal, type AuditEvent, type AuditSink } from '@neburyx/contracts';
+import { agentRunStepSchema, ExtensionRefusal, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type RunPlan, type StartInput, type StartRequest } from './lifecycle.js';
 import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, type PlanDescriptor } from './model.js';
@@ -95,7 +95,7 @@ describe('a start that is refused', () => {
     expect(r.contexts).toEqual([]);
   });
 
-  it('labels a step count with the weakest quality of the gate\'s coverage, and withholds a count whose quality is unknown', async () => {
+  it('labels a step count with the weakest quality of the gate\'s coverage, and gives a count whose quality is unknown no number', async () => {
     const qualities = [['exact'], ['exact', 'estimated'], ['lowerBound', 'exact'], ['exact', 'unknown']] as const;
     const seen: unknown[] = [];
     for (const coverage of qualities) {
@@ -117,7 +117,33 @@ describe('a start that is refused', () => {
       await started.settled;
       seen.push([...r.store.rows.values()][0]?.summary[0]?.count);
     }
-    expect(seen).toEqual([{ value: 3, quality: 'exact' }, { value: 3, quality: 'estimated' }, { value: 3, quality: 'lowerBound' }, undefined]);
+    expect(seen).toEqual([{ value: 3, quality: 'exact' }, { value: 3, quality: 'estimated' }, { value: 3, quality: 'lowerBound' }, { quality: 'unknown' }]);
+  });
+
+  it('keeps an unknown count through the calls of one step: one exact call and one unknown call give an unknown count with no number', async () => {
+    let steps = 0;
+    const coverages = [['exact'], ['unknown']] as const;
+    const r = rig({
+      createDispatch: () => ({
+        run: async () => {
+          const coverage = coverages[steps] ?? ['exact'];
+          steps += 1;
+          return { text: 'ok', stepId: `s-${steps}`, outcome: 'ok' as const, entry: { tool: 'a_tool', kind: 'read' as const, coverage: [...coverage], cost: { reads: 1, pages: 1, rows: 3, timeMs: 1 }, references: [`ref-${steps}`] } };
+        },
+        counts: () => ({ steps, rows: steps * 3, reads: steps, reached: undefined }),
+      }),
+    });
+    const started = await createAgentRuns(r.deps).start(input(async (run) => {
+      await run.step('look', call);
+      await run.step('look', call);
+      return 'finished';
+    }));
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    const row = [...r.store.rows.values()][0];
+    expect(row?.summary[0]?.count).toEqual({ quality: 'unknown' });
+    expect(agentRunStepSchema.safeParse(row?.summary[0]).success).toBe(true);
+    expect(agentRunStepSchema.safeParse({ ...row?.summary[0], count: { quality: 'unknown', value: 6 } }).success).toBe(false);
   });
 
   it('refuses a second start of a person with their own run ID and nothing else, and leaves the first run as it was', async () => {

@@ -12,6 +12,10 @@ describe('the status of an agent run', () => {
     expect(agentRunStatusResponseSchema.safeParse({ ...ok, state: 'denied' }).success).toBe(false);
     expect(agentRunStatusResponseSchema.safeParse({ ...ok, cause: 'denied' }).success).toBe(false);
     expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [{ ...ok.steps[0], count: { value: 3, quality: 'about' } }] }).success).toBe(false);
+    // a count of unknown quality has no number, and a figure never has the quality unknown
+    expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [{ ...ok.steps[0], count: { quality: 'unknown' } }] }).success).toBe(true);
+    expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [{ ...ok.steps[0], count: { value: 3, quality: 'unknown' } }] }).success).toBe(false);
+    expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [{ ...ok.steps[0], count: { quality: 'exact' } }] }).success).toBe(false);
   });
 
   it('accepts only the causes a state can carry: none while in progress or with a result, one of its own after an end', () => {

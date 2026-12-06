@@ -23,8 +23,8 @@ export const LEASE_MS = 15_000;
 export const EXPIRY_BATCH = 100;
 export const EXPIRY_HOLD_MS = 30_000;
 
-/** The longest the durable audit writer is given for one event; a start without its closing event is not called unconfirmed before the lease lapse and this have both passed. */
-export const AUDIT_WRITE_TIMEOUT_MS = 10_000;
+/** The most the durable audit writer can be given for one event (the ceiling of `NEBURYX_AUDIT_WRITE_TIMEOUT_MS`): the grace of a start without its closing event when the configured value is not given to the lifecycle. */
+export const AUDIT_WRITE_TIMEOUT_MS = 60_000;
 
 /** How long the shell of a run that ended without a result answers its owner, and how long a run with a result keeps its record. */
 export const STATUS_WINDOW_MS = 10 * 60_000;
@@ -43,10 +43,8 @@ export interface PlanDescriptor {
 
 type CountQuality = 'exact' | 'estimated' | 'lowerBound' | 'unknown';
 
-export interface StepCount {
-  readonly value: number;
-  readonly quality: CountQuality;
-}
+/** A count with its quality; a count whose quality is `unknown` has no number. */
+export type StepCount = { readonly value: number; readonly quality: Exclude<CountQuality, 'unknown'> } | { readonly value?: undefined; readonly quality: 'unknown' };
 
 export interface SummaryEntry {
   readonly key: string;
@@ -144,11 +142,13 @@ export function combineStepStates(all: readonly StepState[]): StepState {
 
 const SEVERITY: Readonly<Record<CountQuality, number>> = { exact: 0, estimated: 1, lowerBound: 2, unknown: 3 };
 
-/** The sum of the counts of the calls of one step, with the weakest of their qualities: `exact` only if all are. */
+/** The sum of the counts of the calls of one step, with the weakest of their qualities: `exact` only if all are. A call whose quality is unknown makes the sum unknown, with no number: a known subtotal never stands for the total. */
 export function sumCounts(counts: readonly (StepCount | undefined)[]): StepCount | undefined {
   const held = counts.filter((count): count is StepCount => count !== undefined);
   if (held.length === 0) return undefined;
-  return { value: held.reduce((total, count) => total + count.value, 0), quality: held.reduce<CountQuality>((weakest, count) => (SEVERITY[count.quality] > SEVERITY[weakest] ? count.quality : weakest), 'exact') };
+  if (held.some((count) => count.quality === 'unknown')) return { quality: 'unknown' };
+  const weakest = held.reduce<Exclude<CountQuality, 'unknown'>>((worst, count) => (count.quality !== 'unknown' && SEVERITY[count.quality] > SEVERITY[worst] ? count.quality : worst), 'exact');
+  return { value: held.reduce((total, count) => total + (count.value ?? 0), 0), quality: weakest };
 }
 
 /** Whether a run holds a result: it finished, found nothing, or reached a limit after completed work. Decided from stored facts only, so a record that was not yet physically cleared is still withheld from a run that has none. */

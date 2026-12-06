@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { stringify } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createAgentRuns, createPgAgentRunStore, createPgRunAuditReader, runTraceOf, DEFAULT_RUN_LIMITS, type AgentRunStore } from '@neburyx/ee-ask';
+import type { AuditEvent } from '@neburyx/contracts';
+import { createAgentRuns, createPgAgentRunStore, createPgRunAuditReader, runTraceOf, DEFAULT_RUN_LIMITS, type AgentRunStore, type RunPlan } from '@neburyx/ee-ask';
+import { ELEMENT, hostRig } from '../../../../ee/assistant-agent/src/testing/host-rig.js';
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
 import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
@@ -340,14 +342,14 @@ await store.close();
     const step = (stepId: string, outcome: string, reads = 1) => ({ step: { stepId, dispatchId: `d-${stepId}`, tool: 'lookup', kind: 'read', outcome, ...(outcome === 'ok' ? { operation: 'read' } : {}), cost: { reads, pages: 0, rows: 0, timeMs: 1 } } });
     const reader = createPgRunAuditReader(contextOf(database));
     try {
-      expect(await reader.read(id)).toEqual({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0 });
+      expect(await reader.read(id)).toEqual({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 });
       await insert('agent.run.started', { run: { phase: 'started', runId: id, planVersion: 'plan.1', limits: LIMITS, versions: { policy: 'p1', mapping: 'm1', mask: false } } });
       await insert('assistant.turn.step', step('s1', 'ok'));
       await insert('assistant.turn.step', step('s1', 'ok'));
       await insert('assistant.turn.step', step('s2', 'ok'));
       await insert('assistant.turn.step', step('s3', 'refused', 0));
       await insert('assistant.turn.step', step('other', 'ok'), runTraceOf(randomUUID()));
-      expect(await reader.read(id)).toMatchObject({ started: { atMs: expect.any(Number) }, closed: undefined, steps: 2, refusedSteps: 1 });
+      expect(await reader.read(id)).toMatchObject({ started: { atMs: expect.any(Number) }, closed: undefined, steps: 2, refusedSteps: 1, duplicateSteps: 1 });
       await insert('agent.run.closed', { run: { phase: 'closed', runId: id, state: 'finished', steps: 2, refusedSteps: 1, cost: { reads: 2, rows: 0, timeMs: 3, modelCalls: 0 } } });
       expect(await reader.read(id)).toMatchObject({ closed: { steps: 2, refusedSteps: 1, unconfirmedSteps: 0 } });
       await insert('assistant.turn.step', { step: { stepId: 'bad' } });
@@ -384,6 +386,124 @@ await store.close();
       await store.finalize(held.id, 'owner-a', { state: 'limit-reached', cause: 'steps', clearRecord: false, expiresInMs: 600_000, summary: declined, usage: { ...USAGE, completedCalls: 3 } });
       expect((await store.get(held.id))?.usage.completedCalls).toBe(3);
     });
+  });
+
+  it('admits a step on one statement of the real clock, and clears the record of a run without a result only after its expiry event is stored', async () => {
+    const database = await seeded();
+    await withStores(database, async (store, other) => {
+      const held = run();
+      await store.insert(held);
+      await store.release(held.id, 'owner-a');
+      expect(await store.admit(held.id, 'owner-a')).toBe('ok');
+      expect(await other.admit(held.id, 'owner-b')).toBe('lost');
+      await rows(database.ownerUrl, `UPDATE agent_runs SET deadline_at = now() - interval '1 second' WHERE id = '${held.id}'`);
+      expect(await store.admit(held.id, 'owner-a')).toBe('deadline');
+      await rows(database.ownerUrl, `UPDATE agent_runs SET deadline_at = now() + interval '1 minute' WHERE id = '${held.id}'`);
+      await other.requestCancel(held.id);
+      expect(await store.admit(held.id, 'owner-a')).toBe('cancel');
+      await store.claimEnd(held.id, 'owner-a', 'cancelled', 'cancelled-by-user');
+      expect(await store.admit(held.id, 'owner-a')).toBe('lost');
+      await store.appendEntry(held.id, 'owner-a', { stepId: 's1', tool: 'a_tool', kind: 'read', outcome: 'ok', coverage: [], cost: { reads: 1, pages: 1, rows: 1, timeMs: 1 }, references: [] } as never);
+      await store.finalize(held.id, 'owner-a', { state: 'cancelled', cause: 'cancelled-by-user', clearRecord: false, expiresInMs: 600_000, summary: SUMMARY, usage: { ...USAGE, completedCalls: 0 } });
+      expect((await store.unclearedRecords()).map((row) => row.id)).toContain(held.id);
+      expect(await store.clearRecord(held.id)).toBe(false);
+      expect(await Promise.all([store.logExpiry(held.id, undefined, async () => undefined), other.logExpiry(held.id, undefined, async () => undefined)])).toEqual(expect.arrayContaining(['logged', 'already']));
+      expect(await store.clearRecord(held.id)).toBe(true);
+      expect(await store.get(held.id)).toMatchObject({ state: 'cancelled', planVersion: '', entries: [], expiryLogged: true });
+      expect((await store.unclearedRecords()).map((row) => row.id)).not.toContain(held.id);
+      // a run with a result is never selected
+      const done = run({ investigationId: SECOND, userId: OTHER });
+      await store.insert(done);
+      await store.release(done.id, 'owner-a');
+      await store.claimEnd(done.id, 'owner-a', 'finished', undefined);
+      await store.finalize(done.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 600_000, summary: SUMMARY, usage: { ...USAGE, completedCalls: 1 } });
+      expect((await store.unclearedRecords()).map((row) => row.id)).not.toContain(done.id);
+      expect(await store.clearRecord(done.id)).toBe(false);
+    });
+  });
+
+  it('rejects a numeric count of unknown quality in a stored step summary with the fixed error', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const held = run();
+      await store.insert(held);
+      await rows(database.ownerUrl, `UPDATE agent_runs SET step_summary = '[{"key":"look","producesLeads":false,"state":"done","count":{"quality":"unknown","value":3}}]'::jsonb WHERE id = '${held.id}'`);
+      await expect(store.get(held.id)).rejects.toMatchObject({ code: 'AGENT_RUN_STORE_FAILED' });
+    });
+  });
+
+  it('writes the events of a run through the real dispatch into audit_events under the run trace, and the Postgres reader and the verifier tell a complete run, a duplicated step event, a restart and a crash taken over apart', async () => {
+    const database = await seeded();
+    const pool = new pg.Pool({ connectionString: database.appUrl, max: 2 });
+    const insertEvent = 'INSERT INTO audit_events (id, actor_id, actor_role, action, result, source_id, investigation_id, trace_id, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)';
+    const sink = {
+      record: async (event: AuditEvent, options?: { readonly transaction?: { query(text: string, values?: readonly unknown[]): Promise<unknown> } }) => {
+        const target = options?.transaction ?? pool;
+        await target.query(insertEvent, [randomUUID(), OWNER, event.actorRole, event.action, event.result, 'alpha', FIRST, event.traceId, event.detail === undefined ? null : JSON.stringify(event.detail)]);
+      },
+    };
+    const reader = createPgRunAuditReader(contextOf(database));
+    const store = createPgAgentRunStore(contextOf(database));
+    const agentOf = (ownerId: string) =>
+      createAgentRuns({
+        store,
+        durable: () => sink as never,
+        queue: () => undefined,
+        resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'alpha', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
+        createDispatch: (context) => {
+          const rig = hostRig({ signal: context.request.signal, traceId: context.request.traceId }, { deadline: context.deadline, runCeilings: context.runCeilings, usage: context.usage, durable: () => sink as never });
+          return { run: (toolRequest, control) => rig.dispatch.run(toolRequest, control), counts: () => rig.dispatch.counts() };
+        },
+        limits: LIMITS,
+        ownerId,
+        runEvents: reader.read,
+      });
+    const request = { principalId: OWNER, principalRole: 'investigator', previewOn: true, traceId: 't', audit: { record: () => undefined } } as never;
+    const descriptor = { version: 'plan.1', steps: [{ key: 'look', producesLeads: false }, { key: 'dig', producesLeads: false }] };
+    const read = { callId: 'c1', name: 'get_elements', args: { entities: [ELEMENT], relationships: [] } };
+    const events = async (runId: string) => (await rows(database.ownerUrl, `SELECT action, detail FROM audit_events WHERE trace_id = '${runTraceOf(runId)}' ORDER BY at, id`)).map((row) => String(row['action']));
+    try {
+      const agent = agentOf('owner-a');
+      const plan: RunPlan = async (handle) => {
+        await handle.step('look', read);
+        await handle.step('dig', read);
+        return 'finished';
+      };
+      const started = await agent.start({ request, investigationId: FIRST, descriptor, plan });
+      if (!started.ok) throw new Error(`start ${started.code}`);
+      await started.settled;
+      expect(await events(started.runId)).toEqual(['agent.run.started', 'assistant.turn.step', 'assistant.turn.step', 'agent.run.closed']);
+      expect(await reader.read(started.runId)).toMatchObject({ steps: 2, refusedSteps: 0, duplicateSteps: 0, closed: { steps: 2, refusedSteps: 0, unconfirmedSteps: 0, state: 'finished' } });
+      expect(await agent.verify(started.runId)).toBe('complete');
+      // a step event stored twice reads as incomplete, one missing too
+      const one = (await rows(database.ownerUrl, `SELECT id, at FROM audit_events WHERE trace_id = '${runTraceOf(started.runId)}' AND action = 'assistant.turn.step' ORDER BY at LIMIT 1`))[0];
+      await rows(database.ownerUrl, `INSERT INTO audit_events (id, at, actor_id, actor_role, action, result, trace_id, detail) SELECT '${randomUUID()}', at + interval '1 millisecond', actor_id, actor_role, action, result, trace_id, detail FROM audit_events WHERE id = '${String(one?.['id'])}'`);
+      expect(await reader.read(started.runId)).toMatchObject({ steps: 2, duplicateSteps: 1 });
+      expect(await agent.verify(started.runId)).toBe('incomplete');
+
+      // a run closed by a restart: its counts agree and it still reads incomplete
+      const hold = new Promise<'finished'>(() => undefined);
+      const second = await agent.start({ request, investigationId: FIRST, descriptor, plan: async (handle) => { await handle.step('look', read); return hold; } });
+      if (!second.ok) throw new Error(`start ${second.code}`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await agent.shutdown(3_000);
+      expect(await reader.read(second.runId)).toMatchObject({ steps: 1, closed: { cause: 'restart', steps: 1 } });
+      expect(await agent.verify(second.runId)).toBe('incomplete');
+
+      // a crash: the row is behind the step event, and another copy closes the run with the counts of the audit
+      const third = await agent.start({ request, investigationId: FIRST, descriptor, plan: async (handle) => { await handle.step('look', read); return hold; } });
+      if (!third.ok) throw new Error(`start ${third.code}`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await rows(database.ownerUrl, `UPDATE agent_runs SET usage_steps = 0, usage_reads = 0, owner_id = 'dead', lease_until = now() - interval '1 second' WHERE id = '${third.runId}'`);
+      const other = agentOf('owner-b');
+      expect(await other.reap()).toBe(1);
+      expect(await reader.read(third.runId)).toMatchObject({ steps: 1, closed: { cause: 'restart', steps: 1 } });
+      expect(await store.get(third.runId)).toMatchObject({ state: 'failed', cause: 'restart' });
+      expect(await other.verify(third.runId)).toBe('incomplete');
+      await agent.shutdown(1_000);
+    } finally {
+      await Promise.all([store.close(), reader.close(), pool.end()]);
+    }
   });
 
   it('is removed with its investigation', async () => {

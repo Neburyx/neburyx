@@ -280,17 +280,61 @@ describe('a wait whose summary cannot be written', () => {
     expect(rowOf(w, id).summary[1]).toMatchObject({ key: 'dig', state: 'not run', reason: 'declined' });
   });
 
-  it('keeps the wait and the decision when the store fails the write that leaves it, and applies it once the store is back', async () => {
+  it('ends the run failed with cause store when the store fails the write that leaves the wait, keeps the decision that won, and does not report the decision as made', async () => {
     const w = world();
     const a = copy(w, 'owner-a');
     const id = await startOn(a, stepsThenHold);
     await a.wait(id, 'dig');
     w.store.failing.add('leaveWait');
-    expect(await a.decide(id, 'decline')).toBe(true);
-    expect(rowOf(w, id)).toMatchObject({ state: 'waiting', waitDecision: 'decline' });
+    expect(await a.decide(id, 'decline')).toBe(false);
     w.store.failing.clear();
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'store' });
     expect(rowOf(w, id).summary[1]).toMatchObject({ key: 'dig', state: 'not run', reason: 'declined' });
+  });
+});
+
+describe('a Cancel that overlaps the acknowledgement of a wait that ended', () => {
+  it('keeps the decline that won in the final summary when the leave committed in the store and its answer had not yet come back', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a, stepsThenHold);
+    await a.wait(id, 'dig');
+    const leave = w.store.leaveWait.bind(w.store);
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    w.store.leaveWait = async (runId, ownerId, mode, summary) => {
+      const done = await leave(runId, ownerId, mode, summary);
+      // the statement committed; its answer is still on the way
+      await held;
+      return done;
+    };
+    const decided = a.decide(id, 'decline');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rowOf(w, id)).toMatchObject({ state: 'running', waitDecision: undefined });
+    const cancelled = a.cancel(id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rowOf(w, id).closing).toBeUndefined();
+    answer();
+    expect(await decided).toBe(true);
+    expect(await cancelled).toBe('cancelled');
+    expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
+    expect(rowOf(w, id).summary[1]).toMatchObject({ key: 'dig', state: 'not run', reason: 'declined' });
+  });
+
+  it('ends cancelled with no step left waiting or running when a confirm, a decline and a Cancel arrive in the same tick', async () => {
+    for (const order of [['confirm', 'decline', 'cancel'], ['cancel', 'decline', 'confirm'], ['decline', 'cancel', 'confirm']] as const) {
+      const w = world();
+      const a = copy(w, 'owner-a');
+      const id = await startOn(a, stepsThenHold);
+      await a.wait(id, 'dig');
+      const calls = order.map((each) => (each === 'cancel' ? a.cancel(id) : a.decide(id, each)));
+      await Promise.all(calls);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rowOf(w, id), order.join()).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
+      expect(rowOf(w, id).summary.filter((entry) => entry.state === 'waiting' || entry.state === 'running'), order.join()).toEqual([]);
+      expect(closed(w), order.join()).toHaveLength(1);
+    }
   });
 });
 

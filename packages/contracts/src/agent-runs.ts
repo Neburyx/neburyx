@@ -17,7 +17,11 @@ export type AgentRunStatusParams = z.infer<typeof agentRunStatusParamsSchema>;
 const limitedSchema = z.strictObject({ used: wholeCount, limit: wholeCount });
 
 /** A count of what the run itself was authorized for, with the quality of the count: never a total of the source. */
-const stepCountSchema = z.strictObject({ value: wholeCount, quality: z.enum(AGENT_COUNT_QUALITIES) });
+const stepCountSchema = z.discriminatedUnion('quality', [
+  z.strictObject({ quality: z.enum(['exact', 'estimated', 'lowerBound']), value: wholeCount }),
+  /** A count whose quality is unknown carries no number: a total that includes one never reads as a figure. */
+  z.strictObject({ quality: z.literal('unknown') }),
+]);
 
 /** One step of the plan, in the plan's own order: its key and lead marker, its state, and a count and a reason only where it has one. No reference, value or title. */
 export const agentRunStepSchema = z.strictObject({

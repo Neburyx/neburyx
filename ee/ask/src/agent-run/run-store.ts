@@ -82,6 +82,12 @@ export interface AgentRunStore {
   enterWait(id: string, ownerId: string, expiresInMs: number): Promise<boolean>;
   /** Moves a waiting run back to `running` by one compare-and-set on the wait's decision: `confirm` and `decline` only when that decision is the one written, `lapse` only once the wait's expiry has passed on the store's clock with nothing decided. The time waited is kept and the deadline moves forward by it. The summary the wait's end produces is written in the same statement, so a crash never leaves the decision gone and the summary unchanged. */
   leaveWait(id: string, ownerId: string, mode: WaitLeave, summary?: readonly SummaryEntry[]): Promise<boolean>;
+  /** The one check before a step starts, on one statement and the store's clock: `ok` only while the owner holds an unlapsed lease on a running, unclaimed run with no Cancel pending and time left; a pending Cancel is `cancel`, an elapsed deadline `deadline`, anything else `lost`. */
+  admit(id: string, ownerId: string): Promise<'ok' | 'cancel' | 'deadline' | 'lost'>;
+  /** Ended runs without a result whose record is still in the row (the expiry event of a failed write is not stored yet, or the clearing did not follow it): a bounded number. */
+  unclearedRecords(): Promise<readonly RunRow[]>;
+  /** Clears the record of an ended run without a result, once its expiry event is stored; the shell and its status stay. False when the run is not one or its expiry event is not stored. */
+  clearRecord(id: string): Promise<boolean>;
   /** The runs in progress whose lease has lapsed on the store's clock, released or not; of one person when given. Oldest first, a bounded number. */
   lapsed(userId?: string): Promise<readonly RunRow[]>;
   /** Takes a lapsed run over by one compare-and-set on the lapse: the caller becomes its owner with a fresh lease, and the answer is the closing marker now on the row (the intended end of a run claimed and left, else `failed` with cause `restart`). Another caller of the same instant gets nothing. */
@@ -109,7 +115,7 @@ export interface AgentRunStore {
   now(): Promise<number>;
 }
 
-type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired' | 'expired' | 'logClose' | 'logExpiry';
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'requestCancel' | 'requestDecision' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed' | 'removeExpired' | 'expired' | 'logClose' | 'logExpiry' | 'admit' | 'unclearedRecords' | 'clearRecord';
 
 export interface MemoryAgentRunStore extends AgentRunStore {
   readonly rows: Map<string, RunRow>;
@@ -319,6 +325,36 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       if (mode === 'lapse' ? row.waitExpiresAtMs === undefined || row.waitExpiresAtMs > clock || row.waitDecision !== undefined : row.waitDecision !== mode) return Promise.resolve(false);
       const waited = clock - row.waitStartedAtMs;
       rows.set(id, { ...row, state: 'running', waitDecision: undefined, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited, summary: summary ?? row.summary });
+      return Promise.resolve(true);
+    },
+    admit: (id, ownerId) => {
+      try {
+        check('admit');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = held(id, ownerId);
+      if (row === undefined || row.state !== 'running' || row.closing !== undefined) return Promise.resolve('lost');
+      if (row.cancelRequested) return Promise.resolve('cancel');
+      return Promise.resolve(row.deadlineAtMs <= clock ? 'deadline' : 'ok');
+    },
+    unclearedRecords: () => {
+      try {
+        check('unclearedRecords');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      return Promise.resolve([...rows.values()].filter((row) => (row.state === 'cancelled' || row.state === 'failed' || (row.state === 'limit-reached' && row.usage.completedCalls === 0)) && row.planVersion !== '' && row.closing === undefined && row.endedAtMs !== undefined).slice(0, 50));
+    },
+    clearRecord: (id) => {
+      try {
+        check('clearRecord');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = rows.get(id);
+      if (row === undefined || row.closing !== undefined || !(row.state === 'cancelled' || row.state === 'failed' || (row.state === 'limit-reached' && row.usage.completedCalls === 0)) || !row.expiryLogged) return Promise.resolve(false);
+      rows.set(id, { ...row, entries: [], leads: [], planVersion: '', recordCleared: true });
       return Promise.resolve(true);
     },
     lapsed: (userId) => {

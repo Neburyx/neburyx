@@ -10,11 +10,13 @@ export const runTraceOf = (runId: string): string => `run-${runId}`;
 /** What the durable audit holds of one run: the times are the audit store's own clock, in milliseconds. */
 export interface RunAuditEvidence {
   readonly started: { readonly atMs: number } | undefined;
-  readonly closed: { readonly atMs: number; readonly steps: number; readonly refusedSteps: number; readonly unconfirmedSteps: number } | undefined;
+  readonly closed: { readonly atMs: number; readonly state: string; readonly cause: string | undefined; readonly steps: number; readonly refusedSteps: number; readonly unconfirmedSteps: number } | undefined;
   /** Distinct step IDs with an event whose outcome was not a refusal before dispatch. */
   readonly steps: number;
   /** Distinct step IDs with an event whose outcome was a refusal before dispatch. */
   readonly refusedSteps: number;
+  /** Step events beyond the first of a step ID: a step has exactly one event, so any is a defect of the record. */
+  readonly duplicateSteps: number;
 }
 
 export type RunAuditReader = (runId: string) => Promise<RunAuditEvidence>;
@@ -56,19 +58,21 @@ export function createPgRunAuditReader(context: StoreContext, deps: Deps = defau
         let closed: RunAuditEvidence['closed'];
         const steps = new Set<string>();
         const refused = new Set<string>();
+        let stepRows = 0;
         for (const row of found) {
           const detail: unknown = row['detail'];
           const atMs = Number(row['at_ms']);
           if (row['action'] === 'agent.run.started') started = { atMs };
           else if (row['action'] === 'agent.run.closed') {
             const parsed = agentRunAuditDetailSchema.parse((detail as { run?: unknown } | null)?.run);
-            if (parsed.phase === 'closed' && parsed.runId === runId) closed = { atMs, steps: parsed.steps, refusedSteps: parsed.refusedSteps, unconfirmedSteps: parsed.unconfirmedSteps ?? 0 };
+            if (parsed.phase === 'closed' && parsed.runId === runId) closed = { atMs, state: parsed.state, cause: parsed.cause, steps: parsed.steps, refusedSteps: parsed.refusedSteps, unconfirmedSteps: parsed.unconfirmedSteps ?? 0 };
           } else {
             const step = assistantStepAuditDetailSchema.parse((detail as { step?: unknown } | null)?.step);
+            stepRows += 1;
             (REFUSED_OUTCOMES.has(step.outcome) ? refused : steps).add(step.stepId);
           }
         }
-        return { started, closed, steps: steps.size, refusedSteps: refused.size };
+        return { started, closed, steps: steps.size, refusedSteps: refused.size, duplicateSteps: stepRows - new Set([...steps, ...refused]).size };
       } catch {
         throw new AgentRunStoreError();
       } finally {

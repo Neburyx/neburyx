@@ -132,7 +132,41 @@ describe('the last look before a step reaches the gate', () => {
       const before = w.dispatched.count;
       await handle?.step('look', call).catch(() => 'ended');
       expect(w.dispatched.count, change).toBe(before);
+      if (change === 'deadline') expect([...w.store.rows.values()][0]).toMatchObject({ state: 'limit-reached', cause: 'time' });
     }
+  });
+
+  it('makes no gate call when a Cancel from another copy lands between the last read of the row and the admission, and ends the run cancelled', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    let handle: Parameters<RunPlan>[0] | undefined;
+    const id = await startOn(a, async (run) => {
+      handle = run;
+      return new Promise<'finished'>(() => undefined);
+    });
+    const admit = w.store.admit.bind(w.store);
+    w.store.admit = async (runId, ownerId) => {
+      await w.store.requestCancel(runId);
+      return admit(runId, ownerId);
+    };
+    const before = w.dispatched.count;
+    await handle?.step('look', call).catch(() => 'ended');
+    expect(w.dispatched.count).toBe(before);
+    expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
+    expect(closed(w)).toHaveLength(1);
+  });
+
+  it('admits a step on one statement: a Cancel that arrives after it is applied by the next heartbeat, and a lapsed lease, a claim and a waiting run are each refused', async () => {
+    const w = world();
+    const id = await startOn(copy(w, 'owner-a'));
+    expect(await w.store.admit(id, 'owner-a')).toBe('ok');
+    expect(await w.store.admit(id, 'owner-b')).toBe('lost');
+    await w.store.requestCancel(id);
+    expect(await w.store.admit(id, 'owner-a')).toBe('cancel');
+    await w.store.claimEnd(id, 'owner-a', 'cancelled', 'cancelled-by-user');
+    expect(await w.store.admit(id, 'owner-a')).toBe('lost');
+    w.store.advance(LEASE_MS + 1);
+    expect(await w.store.admit(id, 'owner-a')).toBe('lost');
   });
 });
 

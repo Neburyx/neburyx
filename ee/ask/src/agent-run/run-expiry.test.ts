@@ -405,3 +405,53 @@ describe('a record withheld from a run with no result', () => {
   });
 });
 
+
+describe('the record of a run without a result, cleared on the next pass rather than at the expiry of its shell', () => {
+  it('stays in the row while the expiry event cannot be stored, and the next start or read stores the event first and clears it, with the shell and its status kept', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, cancelled);
+    w.failing = 'agent.run.expired';
+    await a.cancel(id);
+    expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', recordCleared: false, expiryLogged: false });
+    expect(rowOf(w, id).entries).toHaveLength(1);
+    // still down: a pass changes nothing and stores nothing
+    await a.expire();
+    expect(rowOf(w, id).entries).toHaveLength(1);
+    expect(expired(w)).toHaveLength(0);
+    // the writer is back, well before the shell expires: any pass clears the record, after its event
+    w.failing = undefined;
+    w.store.advance(60_000);
+    await a.expire();
+    expect(expired(w)).toHaveLength(1);
+    expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user', recordCleared: true, expiryLogged: true, planVersion: '' });
+    expect(rowOf(w, id).entries).toHaveLength(0);
+    expect(rowOf(w, id).summary.length).toBeGreaterThan(0);
+    // a second pass stores nothing more
+    await a.expire();
+    expect(expired(w)).toHaveLength(1);
+  });
+
+  it('never clears a record before its expiry event, whichever write fails, and leaves the record of a run with a result alone', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const done = await startOn(a, finishing);
+    const id = await startOn(a, cancelled);
+    w.failing = 'agent.run.expired';
+    await a.cancel(id);
+    await a.expire();
+    expect(rowOf(w, id).entries).toHaveLength(1);
+    // the expiry write rolls back with its mark: the next pass tries again
+    w.store.failing.add('clearRecord');
+    w.failing = undefined;
+    await a.expire();
+    expect(expired(w)).toHaveLength(1);
+    expect(rowOf(w, id)).toMatchObject({ expiryLogged: true, recordCleared: false });
+    w.store.failing.clear();
+    await a.expire();
+    expect(rowOf(w, id)).toMatchObject({ recordCleared: true });
+    expect(expired(w)).toHaveLength(1);
+    expect(rowOf(w, done).entries).toHaveLength(1);
+    expect(rowOf(w, done).recordCleared).toBe(false);
+  });
+});
