@@ -14,7 +14,7 @@ const call = { callId: 'c1', name: 'a_tool', args: {} };
 /** Longer than the bounded settlement a close gives the steps and the writes after them. */
 const PAST_SETTLEMENT_MS = 5_000;
 
-/** How the scripted step ends: it answers, fails after reads, or runs until the run's signal stops it; `stored: false` is a step whose own event was not stored. */
+/** How the scripted step ends: it answers, fails after reads, or runs until the run's signal stops it; `audit-refused` is a step whose own event was not stored. */
 type Ending = 'answers' | 'fails' | 'until-stopped' | 'audit-refused';
 
 interface World {

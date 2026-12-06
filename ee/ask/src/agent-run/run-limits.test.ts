@@ -121,16 +121,17 @@ describe('what the dispatch is told of the run', () => {
 describe('a run that reaches a limit', () => {
   it.each([['run-reads', 'reads'], ['reads', 'reads'], ['run-steps', 'steps'], ['steps', 'steps'], ['run-rows', 'rows'], ['rows', 'rows']] as const)('ends limit-reached with the cause of %s at the first refusal, takes no later step and keeps a partial record', async (limit, cause) => {
     const r = rig();
+    let later = 'not tried';
     const run = await begin(r, async (handle) => {
       await handle.step('look', call);
       r.behave.next = { outcome: 'over-ceiling', limit };
       await handle.step('dig', call).catch(() => undefined);
       r.behave.next = { outcome: 'ok' };
-      const later = await handle.step('rank', call).catch(() => 'ended');
-      expect(later).toBe('run-stopped');
+      later = await handle.step('rank', call).then((answer) => (answer.ok ? 'ran' : answer.code), () => 'ended');
       return 'finished';
     });
     await run.settled;
+    expect(later).toBe('run-stopped');
     expect(r.dispatched.count).toBe(2);
     const row = rowOf(r, run.runId);
     expect(row).toMatchObject({ state: 'limit-reached', cause, recordCleared: false });

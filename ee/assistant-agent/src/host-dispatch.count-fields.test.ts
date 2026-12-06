@@ -8,7 +8,7 @@ const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, ans
 const stepOf = (event: { readonly detail?: unknown } | undefined) => parseAuditDetail(event?.detail).step;
 /** A number from the source, which only a declared count field may write in the clear. */
 const SOURCE_NUMBER = 918273645;
-const ARGS = { top: 5, accountNumber: SOURCE_NUMBER };
+const ARGS = { top: 5, figure: SOURCE_NUMBER };
 
 type Run = HostTool['implementation']['run'];
 function counted(run: Run): HostTool {
@@ -16,9 +16,9 @@ function counted(run: Run): HostTool {
     kind: 'analysis',
     countFields: ['top'],
     implementation: {
-      descriptor: { name: 'probe', version: '1.0.0', kind: 'analysis', costClass: 'low', inputSchema: { type: 'object', properties: { top: { type: 'number' }, accountNumber: { type: 'number' } }, additionalProperties: false }, outputSchema: { type: 'object', properties: { count: { type: 'integer' } }, required: ['count'], additionalProperties: false } },
+      descriptor: { name: 'probe', version: '1.0.0', kind: 'analysis', costClass: 'low', inputSchema: { type: 'object', properties: { top: { type: 'number' }, figure: { type: 'number' } }, additionalProperties: false }, outputSchema: { type: 'object', properties: { count: { type: 'integer' } }, required: ['count'], additionalProperties: false } },
       description: 'Probes.',
-      schema: z.strictObject({ top: z.number(), accountNumber: z.number() }),
+      schema: z.strictObject({ top: z.number(), figure: z.number() }),
       run,
     },
   };
@@ -28,7 +28,7 @@ const expectCountsOnlyDeclared = (events: readonly { readonly detail?: unknown }
   expect(events).toHaveLength(1);
   const parameters = stepOf(events[0])?.parameters ?? [];
   expect(parameters.find((parameter) => parameter.name === 'top')).toEqual({ name: 'top', count: 5 });
-  expect(parameters.find((parameter) => parameter.name === 'accountNumber')).toEqual({ name: 'accountNumber', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  expect(parameters.find((parameter) => parameter.name === 'figure')).toEqual({ name: 'figure', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
   expect(JSON.stringify(events)).not.toContain(String(SOURCE_NUMBER));
 };
 
