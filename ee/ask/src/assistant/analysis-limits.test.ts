@@ -310,6 +310,19 @@ describe.each(SHAPES)('a first pass of flow_summary that stops over a fan pass w
     expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: ['rapid-movement-limit-steps'] });
     expect(stepOf(rig.events)?.parameters).toEqual(expect.arrayContaining([{ name: 'findings', count: 0, quality: 'lowerBound' }]));
   });
+
+  it('shows the labelled omission count and never says there is no count when the stop left no rapid-movement finding', async () => {
+    const counted: AnalysisRunner = { run: async (request) => (request.algorithm.includes('rapid') ? { ...(await real.run(request)), findings: [], completion: { status: 'partial', notDone: [{ code: 'limit-steps', count: { quality: 'lowerBound', value: 7, scope: 'input' } }] } } : real.run(request)) };
+    const rig = analysisRig({ ...single(), roles: rolesOf(s), settings, runner: counted });
+    const { result, text } = await rig.call('flow_summary', WINDOW);
+    expect(result.status).toBe('partial');
+    expect(listOf((result.output as { rapidMovement?: unknown }).rapidMovement)).toHaveLength(0);
+    expect(omittedOf(result)[0]?.count).toMatchObject({ quality: 'lowerBound', value: 7 });
+    expect(text).toContain('rapid-movement-limit-steps 7 (lowerBound)');
+    expect(text).toMatch(/rapid-movement findings listed are partial/);
+    expect(text).not.toMatch(/no count or finding/);
+    expect(text).not.toMatch(/was not done or not finished/);
+  });
 });
 
 describe.each(SHAPES)('the lists rank_and_group cuts for display, $name', (s) => {

@@ -454,6 +454,35 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'inputReads', count: 2, quality: 'exact' }, { name: 'unreadReferences', count: 50, quality: 'exact' }, { name: 'failedReferences', count: 100, quality: 'exact' }, { name: 'unresolvedReferences', count: 100, quality: 'exact' }]));
   });
 
+  it('states the nodes and links returned before the stop when the request is cancelled in a later read, and the sentence and the step event agree', async () => {
+    const abort = new AbortController();
+    const entities = Array.from({ length: 250 }, (_, index) => node(s.party, `zqj${index}`));
+    const joined = link(s.plainRel, entities[0] as GraphNode, entities[1] as GraphNode, 'zqjlink');
+    let calls = 0;
+    const rig = analysisRig({
+      nodes: entities,
+      edges: [joined],
+      roles: rolesOf(s),
+      settings: settingsOf(),
+      signal: abort.signal,
+      reader: (refs) => {
+        if ((calls += 1) === 2) {
+          abort.abort();
+          throw new Error('stopped');
+        }
+        return reading(entities.filter((entity) => refs.entities.some((ref) => ref.stableId === entity.ref.stableId)), { edges: [joined] });
+      },
+    });
+    const { result, text } = await rig.call('find_cycles', {});
+    expect(result).toEqual({ status: 'refused', code: 'cancelled' });
+    expect(text).toContain('100 nodes and 1 links were returned before the stop');
+    expect(text).toContain('the read that was stopped returned no elements to the analysis');
+    expect(text).not.toContain('nothing was read');
+    const step = stepsOf(rig.events)[0];
+    expect(step).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'readNodes', count: 100, quality: 'exact' }, { name: 'readEdges', count: 1, quality: 'exact' }, { name: 'failedReferences', count: 100, quality: 'exact' }]));
+  });
+
   it('names an unknown count of what was not retrieved in the sentence and the event when a link came back apart from an end of it', async () => {
     const left = node(s.party, 'zqleft');
     const right = node(s.party, 'zqright');

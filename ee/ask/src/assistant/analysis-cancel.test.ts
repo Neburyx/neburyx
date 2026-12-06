@@ -68,13 +68,18 @@ describe.each(SHAPES)('an analysis cancelled after it has started, $name', (s) =
   it('terminates the worker of a synchronous run before the tool answers: the worker count is back at its prior value, and the one worker of the runner is free for the next run', async () => {
     const preset = await heavyInput(s, WORKER_SIZE);
     const abort = new AbortController();
-    const before = await idle();
+    await idle();
+    const ledger = workerLedger();
+    const before = ledger.live();
     let during = 0;
-    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), signal: abort.signal, afterInput: () => void setTimeout(() => ((during = workers()), abort.abort()), 80) });
+    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), signal: abort.signal, afterInput: () => void setTimeout(() => ((during = ledger.live()), abort.abort()), 80) });
     const { result } = await rig.call('rank_and_group', { measure: 'degree' });
+    const after = ledger.live();
+    ledger.stop();
     expect(result).toEqual({ status: 'refused', code: 'cancelled' });
+    expect(ledger.peak()).toBeGreaterThanOrEqual(1);
     expect(during).toBe(before + 1);
-    expect(await idle()).toBe(before);
+    expect(after).toBe(before);
     expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
     const next = analysisRig({ ...small(s), roles: rolesOf(s), settings: settingsOf() });
     const waited = performance.now();
@@ -316,12 +321,17 @@ describe.each(SHAPES)('the end of an analysis step, $name', (s) => {
   it('is a refusal with the code deadline, never cancelled, when the turn\'s time is spent while the analysis computes, and leaves no worker', async () => {
     const preset = await heavyInput(s, WORKER_SIZE);
     const deadline = new AbortController();
-    const before = await idle();
+    await idle();
+    const ledger = workerLedger();
+    const before = ledger.live();
     const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), deadline: deadline.signal, afterInput: () => void setTimeout(() => deadline.abort(), 80) });
     const { result } = await rig.call('rank_and_group', { measure: 'degree' });
+    const after = ledger.live();
+    ledger.stop();
     expect(result).toEqual({ status: 'refused', code: 'deadline' });
     expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
-    expect(await idle()).toBe(before);
+    expect(ledger.peak()).toBeGreaterThanOrEqual(1);
+    expect(after).toBe(before);
   });
 
   it('is a refusal with no finding when the request is cancelled between the keys of shared_identifiers, after one key completed', async () => {

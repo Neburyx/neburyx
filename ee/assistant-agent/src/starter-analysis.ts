@@ -236,7 +236,9 @@ const sentenceOfStop = (input: Exclude<AnalysisInputResult, AnalysisInputOk>): r
     const begun = input.retrieval.reads > 0;
     const said = input.reason === 'budget'
       ? (begun ? `The turn\'s read limit was reached after ${input.retrieval.reads} reads that returned no element, so no analysis was started. This does not say the input is empty.` : 'The turn\'s read limit was reached before any of the input was read, so no analysis was started. This does not say the input is empty.')
-      : (begun ? 'The turn stopped while the input was being read and nothing was read, so no analysis was started.' : 'The turn stopped before any of the input was read, so no analysis was started.');
+      : (!begun ? 'The turn stopped before any of the input was read, so no analysis was started.' : input.retrieval.nodes + input.retrieval.edges > 0
+        ? `The turn stopped while the input was being read: ${input.retrieval.nodes} nodes and ${input.retrieval.edges} links were returned before the stop, and the read that was stopped returned no elements to the analysis, so no analysis was started.`
+        : 'The turn stopped while the input was being read and no read returned an element, so no analysis was started.');
     return [said, ...left];
   }
   if (input.status === 'refused') return [`The input was over a limit and was not analysed: ${labelText(input.counts.nodes)} nodes and ${labelText(input.counts.edges)} links against limits of ${input.counts.maxElements} and ${input.counts.maxEdges}. Nothing was cut.`, ...left];
@@ -438,7 +440,8 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
   };
   const rapidMovementSentence = (result: ToolResult): readonly string[] => {
     if (!rapidMovementStopped(result)) return [];
-    if (isUsable(result) && listOf(result.output.rapidMovement).length > 0) return ['The rapid-movement part of this summary stopped before it finished: the rapid-movement findings listed are partial, with the counts and labels the result gives, and what it left out is counted only as the omitted entries say, never as none or zero.'];
+    const counted = result.status === 'partial' && result.omitted.some((entry) => entry.code.startsWith('rapid-movement-') && entry.count !== undefined);
+    if (isUsable(result) && (counted || listOf(result.output.rapidMovement).length > 0)) return ['The rapid-movement part of this summary stopped before it finished: the rapid-movement findings listed are partial, with the counts and labels the result gives, and what it left out is counted only as the omitted entries say, never as none or zero.'];
     return ['The rapid-movement part of this summary was not done or not finished, so it is not covered: no count or finding is given for it, and its absence shows nothing about it.'];
   };
   const flowSummary = single(
