@@ -116,6 +116,11 @@ describe('the starter offer adds no model call to a twin\'s turn', () => {
     .respondWithTools([{ name: 'shortest-paths', args: { fromType: V.anchor, fromId: 'A-1', toType: V.anchor, toId: 'A-2', relType: V.links[0] } }])
     .respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `The path search found one path between ${V.title} A-1 and ${V.title} A-2.`, cites: ['n1', 'n2', 's1'] }] }] } }])
     .respond(new AIMessage('Done.'));
+  const expandScript = () => fakeModel()
+    .respondWithTools([{ name: 'view', args: {} }])
+    .respondWithTools([{ name: 'expand', args: { entityType: V.anchor, stableId: 'A-1', neighborType: V.anchor } }])
+    .respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `The read of the neighbours of ${V.title} A-1 returned 2 matches shown, exact.`, cites: ['n1', 's1'] }] }] } }])
+    .respond(new AIMessage('Done.'));
   const measure = async (script: () => ReturnType<typeof fakeModel>, result: () => never, starter: boolean) => {
     const model = script();
     const r = await rig({ reply: VIEW, agent: { model, maxCalls: 6, maxInputTokens: 200_000, ...(starter ? { starter: offer() } : {}) }, loopSteps: 3, run: () => ({ status: 'ok', result: result() }) });
@@ -126,6 +131,7 @@ describe('the starter offer adds no model call to a twin\'s turn', () => {
   it.each([
     ['search', searchScript, searchResult, 's1'],
     ['shortest-paths', pathScript, pathsResult, 's1'],
+    ['expand', expandScript, expandResult, 's1'],
   ] as const)('makes the same calls in the loop and the closing audit with the offer as without it, and keeps the citation of the read: %s', async (_name, script, result, key) => {
     const without = await measure(script, result as () => never, false);
     const withOffer = await measure(script, result as () => never, true);

@@ -275,7 +275,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
 
     // the state before each read of the tool loop, in order: a request sent without its newest reads takes them back, so that the answer is judged against what the model holds
     const snapshots: { reads: number; entries: number; done: number; view: typeof view; askAnswer: typeof askAnswer; limited: AssistantLimit | undefined }[] = [];
-    const takeBack = (kept: number): void => {
+    const takeBack = (kept: number, fitting = false): void => {
       const target = snapshots[kept];
       if (target === undefined) return;
       reads.length = target.reads;
@@ -286,9 +286,11 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       // what was read is taken back from the lines, never from the spend: the work was done and counts against every ceiling
       limited = target.limited;
       snapshots.length = kept;
-      // what the model holds is what was kept
-      readsShown = readsShown.slice(0, Math.min(readsShown.length, reads.length));
-      viewShown = view;
+      // a trim that fits the next request takes back what that request would have held; the immediate rollback of a read the model has not seen never touches what a request held
+      if (fitting) {
+        readsShown = readsShown.slice(0, Math.min(readsShown.length, reads.length));
+        viewShown = view;
+      }
     };
     /** Whether the answer comes before any element was looked at while the view holds some: refused once, when a read and an answer after it still fit. Notes, a summary and a typology are no read of the source. */
     const mustReadViewFirst = (): boolean =>
@@ -606,7 +608,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       return true;
     };
     try {
-      const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: takeBack, ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind ?? starterKinds.get(name) ?? (offered !== undefined && name === offered.tool.name ? 'screening' : undefined), keptBy: () => limited }) }) });
+      const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: (kept) => takeBack(kept, true), ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind ?? starterKinds.get(name) ?? (offered !== undefined && name === offered.tool.name ? 'screening' : undefined), keptBy: () => limited }) }) });
       options.onRun?.(ran);
       if (ran.stubbed > 0) noteTurn({ resultsStubbed: ran.stubbed });
       if (ran.refused || ran.trimmed) limited ??= 'input';
