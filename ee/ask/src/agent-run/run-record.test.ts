@@ -63,10 +63,20 @@ const rowOf = (r: Rig, id: string): RunRow => {
   if (found === undefined) throw new Error('no such run');
   return found;
 };
+/** Runs a plan to its end. A check that fails inside the plan fails the test: the run would otherwise take it as the plan's own error and swallow it. */
 async function finished(r: Rig, plan: RunPlan): Promise<string> {
-  const started = await begin(r, plan);
+  let failedCheck: unknown;
+  const started = await begin(r, async (run) => {
+    try {
+      return await plan(run);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AssertionError') failedCheck = error;
+      throw error;
+    }
+  });
   if (!started.ok) throw new Error('start');
   await started.settled;
+  if (failedCheck !== undefined) throw failedCheck;
   return started.runId;
 }
 const twoSteps: RunPlan = async (run) => {
@@ -222,7 +232,7 @@ describe('a record that cannot be written', () => {
       const answer = await run.step('look', call).catch(() => 'ended');
       expect(answer).toBe('ended');
       const second = await run.step('rank', call).catch(() => 'ended');
-      expect(second).toBe('ended');
+      expect(second).toEqual({ ok: false, code: 'run-stopped' });
       return 'finished';
     });
     expect(rowOf(r, id).usage.steps).toBe(1);
