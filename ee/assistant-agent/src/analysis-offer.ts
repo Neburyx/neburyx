@@ -9,11 +9,11 @@ export interface AnalysisOffer {
 }
 
 /**
- * The shape tools read the projection's shape and need no role. `flow_summary` needs a link that carries a value and has a time, because both of its signals skip a link with no time; a link through an intermediary counts when the mapping gives it a value and a time.
+ * The shape tools read the projection's shape and need no role. `flow_summary` needs a link that carries a value and has a time, because both of its signals skip a link with no time; a link through an intermediary counts when the mapping gives it a time, because the projection gives a complete intermediary link the value role whether or not the mapping names an amount property.
  * `shared_identifiers` needs an identifier type and an actor type. With no roles given (the seam member is absent) only the shape tools are offered.
  */
 export function analysisOffer(roles: AnalysisRoles | undefined): AnalysisOffer {
-  const timedValue = roles !== undefined && (roles.relationships.some((relationship) => relationship.hasTime) || roles.intermediaries.some((role) => role.valueProperty !== undefined && role.hasTime));
+  const timedValue = roles !== undefined && (roles.relationships.some((relationship) => relationship.hasTime) || roles.intermediaries.some((role) => role.hasTime));
   const identified = roles !== undefined && roles.identifiers.length > 0 && roles.actors.length > 0;
   return { find_cycles: true, rank_and_group: true, flow_summary: timedValue, shared_identifiers: identified };
 }

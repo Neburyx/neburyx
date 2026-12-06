@@ -1,4 +1,4 @@
-import { ExtensionRefusal, parseAuditDetail, type AuditEvent, type AuditSink, type GraphEdge, type GraphNode } from '@neburyx/contracts';
+import { ExtensionRefusal, parseAuditDetail, type AuditEvent, type AuditSink, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import { ANALYSIS_LIMIT_DEFAULTS, STEP_ACTION, type AnalysisSettings, type HostTool } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { SHAPES, analysisRig, link, node, prop, rolesOf, type Shape } from '../testing/analysis-rig.js';
@@ -33,6 +33,7 @@ const turnFixture = (s: Shape): Fixture => {
   };
 };
 
+const reading = (nodes: GraphNode[] = [], extra: Partial<SummaryReading> = {}): SummaryReading => ({ nodes, edges: [], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'page' }, uncounted: 0, ...extra });
 const stepsOf = (events: readonly AuditEvent[]) => events.map((event) => parseAuditDetail(event.detail).step);
 const refuses = (code: string) => (reason: unknown): boolean => reason instanceof ExtensionRefusal && reason.code === code;
 
@@ -54,9 +55,35 @@ describe.each(SHAPES)('the audit of an analysis step, $name', (s) => {
       expect(rig.events).toEqual([]);
     });
 
-    it('refuses a step recorded on no writer at all, and a step recorded on a writer that never answers in time is the writer\'s own refusal', async () => {
-      const rig = make({ sink: { record: () => Promise.reject(new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' })) } });
-      await expect(rig.call('find_cycles', {})).rejects.toSatisfy(refuses('AUDIT_UNAVAILABLE'));
+    const slow: AuditSink = { record: () => new Promise((_resolve, reject) => setTimeout(() => reject(new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' })), 20)) };
+    const unpublished: [string, Partial<Parameters<typeof analysisRig>[0]>][] = [
+      ['a writer that rejects', { sink: failing }],
+      ['no writer at all', { noWriter: true }],
+      ['a writer that times out', { sink: slow }],
+    ];
+
+    it.each(unpublished)('%s: the coverage store holds nothing and the model reads nothing', async (_name, over) => {
+      const rig = make(over);
+      await expect(rig.call('rank_and_group', {})).rejects.toSatisfy(refuses('AUDIT_UNAVAILABLE'));
+      expect(rig.coverage.records()).toEqual([]);
+      expect(rig.events).toEqual([]);
+    });
+
+    it('a tool result the kit refuses as invalid leaves the coverage store without its key, and the step is recorded as failed', async () => {
+      const broken = (tool: HostTool): HostTool => ({ ...tool, implementation: { ...tool.implementation, run: async (args, control) => ({ ...(await tool.implementation.run(args, control)), output: { not: 'the output of the tool' } }) } });
+      const rig = make({ wrapTools: broken });
+      const { result } = await rig.call('rank_and_group', {});
+      expect(result.status).toBe('failed');
+      expect(rig.coverage.records()).toEqual([]);
+      expect(stepsOf(rig.events)[0]).toMatchObject({ outcome: 'failed' });
+    });
+
+    it('the same step with a working writer keeps exactly one coverage record under the key the model read', async () => {
+      const rig = make();
+      const { result } = await rig.call('rank_and_group', {});
+      const keys = (result.citations as { kind: string; key?: string }[]).filter((citation) => citation.kind === 'coverage').map((citation) => citation.key);
+      expect(keys).toHaveLength(1);
+      expect(rig.coverage.records().map((record) => record.key)).toEqual(keys);
     });
   });
 
@@ -223,5 +250,102 @@ describe.each(SHAPES)('the audit of an analysis step, $name', (s) => {
       expect(result.status).toBe('ok');
       expect(rig.inputs).toHaveLength(1);
     });
+  });
+});
+
+describe.each(SHAPES)('the sentences of concurrent steps, $name', (s) => {
+  const small = (count: number): Fixture => {
+    const ring = Array.from({ length: count }, (_, index) => node(s.party, `zqs${index}`));
+    return { nodes: ring, edges: ring.map((from, index) => link(s.plainRel, from, ring[(index + 1) % count] as GraphNode, `zqe${index}`)) };
+  };
+  const inputOf = (fixture: Fixture) => analysisRig({ ...fixture, roles: rolesOf(s), settings: settingsOf() }).input();
+
+  it('gives each call the size of its own input when two calls with the same arguments overlap, whatever tool is asked', async () => {
+    const [few, many] = [await inputOf(small(3)), await inputOf(small(7))];
+    const rig = analysisRig({ ...small(3), roles: rolesOf(s), settings: settingsOf(), presets: [few, many] });
+    const [first, second] = await Promise.all([rig.call('find_cycles', {}), rig.call('find_cycles', {})]);
+    expect(first.text).toContain('holds 3 nodes and 3 links');
+    expect(second.text).toContain('holds 7 nodes and 7 links');
+    expect(first.text).not.toContain('7 nodes');
+    expect(second.text).not.toContain('3 nodes');
+  });
+
+  it('leaves the other call its sentence when one of the two fails to store its event', async () => {
+    const [few, many] = [await inputOf(small(3)), await inputOf(small(7))];
+    const events: AuditEvent[] = [];
+    let writes = 0;
+    const sink: AuditSink = { record: async (event) => (writes += 1) === 1 ? Promise.reject(new Error('down')) : void events.push(event) };
+    const rig = analysisRig({ ...small(3), roles: rolesOf(s), settings: settingsOf(), presets: [few, many], sink });
+    const outcomes = await Promise.allSettled([rig.call('find_cycles', {}), rig.call('find_cycles', {})]);
+    const kept = outcomes.flatMap((outcome) => (outcome.status === 'fulfilled' ? [outcome.value.text] : []));
+    expect(outcomes.filter((outcome) => outcome.status === 'rejected')).toHaveLength(1);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toContain('holds 7 nodes and 7 links');
+    expect(kept[0]).not.toContain('3 nodes');
+    expect(events).toHaveLength(1);
+  });
+});
+
+describe.each(SHAPES)('an analysis step that ends before its result, $name', (s) => {
+  const make = (over: Partial<Parameters<typeof analysisRig>[0]> = {}) => analysisRig({ ...turnFixture(s), roles: rolesOf(s), settings: settingsOf(), ...over });
+  const zero = { reads: 0, pages: 0, rows: 0 };
+
+  it('writes one denied event for a source the person may not read, and lets the refusal out', async () => {
+    const rig = make({ reader: () => Promise.reject(new ExtensionRefusal({ code: 'NOT_FOUND' })) });
+    await expect(rig.call('find_cycles', {})).rejects.toSatisfy(refuses('NOT_FOUND'));
+    expect(rig.events).toHaveLength(1);
+    expect(stepsOf(rig.events)[0]).toMatchObject({ tool: 'find_cycles', kind: 'analysis', outcome: 'denied', cost: expect.objectContaining(zero) });
+    expect(rig.coverage.records()).toEqual([]);
+  });
+
+  it('writes one refused event with the code cancelled when the request is cancelled during the read, and answers the model with the refusal', async () => {
+    const abort = new AbortController();
+    const rig = make({ signal: abort.signal, reader: () => (abort.abort(), Promise.reject(new Error('stopped'))) });
+    const { result } = await rig.call('find_cycles', {});
+    expect(result).toEqual({ status: 'refused', code: 'cancelled' });
+    expect(rig.events).toHaveLength(1);
+    expect(stepsOf(rig.events)[0]).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+  });
+
+  it('writes one failed event with the code unexpected-error when the runner fails, and keeps no message in it', async () => {
+    const rig = make({ runner: { run: () => Promise.reject(new Error('runner broke zqsecret')) } });
+    await expect(rig.call('find_cycles', {})).rejects.toThrow('runner broke zqsecret');
+    expect(rig.events).toHaveLength(1);
+    expect(stepsOf(rig.events)[0]).toMatchObject({ outcome: 'failed', codes: ['unexpected-error'] });
+    expect(JSON.stringify(rig.events)).not.toContain('zqsecret');
+  });
+
+  it('keeps the audit failure of the writer as the error when the failed step cannot be recorded either', async () => {
+    const rig = make({ runner: { run: () => Promise.reject(new Error('runner broke')) }, sink: { record: () => Promise.reject(new Error('down')) } });
+    await expect(rig.call('find_cycles', {})).rejects.toSatisfy(refuses('AUDIT_UNAVAILABLE'));
+  });
+
+  it.each([
+    ['a reader that fails', { reader: () => Promise.reject(new Error('read broke')) }, 'unexpected-error'],
+    ['a request with no investigation reader', { noReader: true }, 'not-readable'],
+    ['a view with a key of none of the four forms', { viewKeys: ['not a key'] }, 'view-keys'],
+  ] as const)('records the code of the input adapter for %s: %s', async (_name, over, code) => {
+    const rig = make(over);
+    const { result } = await rig.call('find_cycles', {});
+    expect(result).toEqual({ status: 'failed', code });
+    expect(stepsOf(rig.events)[0]).toMatchObject({ outcome: 'failed', codes: [code] });
+  });
+
+  it('records an exhausted read budget before the first call as a refused budget stop and not as an empty input', async () => {
+    const rig = make({ reader: () => reading() });
+    for (let spent = 0; spent < 400; spent += 1) rig.dispatch.admitRead();
+    const { result, text } = await rig.call('find_cycles', {});
+    expect(result).toEqual({ status: 'refused', code: 'budget' });
+    expect(text).toContain('read limit was reached before any of the input was read');
+    expect(text).not.toContain('input was empty');
+    expect(stepsOf(rig.events)[0]).toMatchObject({ outcome: 'refused', codes: ['budget'] });
+    expect(rig.reads).toHaveLength(0);
+  });
+
+  it('records the references the reads left out beside the input counts', async () => {
+    const rig = make({ reader: (refs) => reading(refs.entities.slice(0, 2).map((ref) => node(ref.entityType, ref.stableId)), { unresolved: 2 }) });
+    const { text } = await rig.call('find_cycles', {});
+    expect(text).toContain('references did not resolve');
+    expect(stepsOf(rig.events)[0]?.parameters).toEqual(expect.arrayContaining([{ name: 'unresolvedReferences', count: 2, quality: 'exact' }, { name: 'readNodes', count: 2, quality: 'exact' }, expect.objectContaining({ name: 'inputReads', quality: 'exact' })]));
   });
 });

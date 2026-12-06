@@ -75,7 +75,7 @@ export interface HostTool {
   readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number; readonly silent?: boolean; /** Turns a name the model was given for an element of this turn (its key in the text it read) into the view key the gate resolves; undefined for a name it does not hold. With a translation, only a name it holds counts: any other string, a raw view key included, stands for a key that resolves to nothing, so it comes back as one unavailable reference of its own, and a call with none held is refused as unresolved. */ readonly translate?: (name: string) => string | undefined };
   /** The most rows one call can return, from its arguments: a call that would pass the rows left of the turn or of the run with all of them is refused before any read. */
   readonly rowsAtMost?: (args: Readonly<Record<string, unknown>>) => number;
-  /** Called once for each step of the tool that ran, after the step's event was stored (`true`) or when the step could not be recorded or ended in an error (`false`): a tool that keeps a result for the person holds it back until then. */
+  /** Called once for each step of the tool that ran, after the step's event was stored (`true`) or when the step could not be recorded or ended in an error (`false`), inside that step's own scope, so a `StepSlot` reads what the step set: a tool that keeps a result for the person holds it back until then. */
   readonly settled?: (recorded: boolean) => void;
 }
 
@@ -124,6 +124,23 @@ export interface StepReferences {
 }
 
 type CountQuality = 'exact' | 'estimated' | 'lowerBound' | 'unknown';
+
+/** A value one tool keeps for the step that is running, read and written inside that step only: two steps of one tool, concurrent or not, never see each other's. */
+export class StepSlot<T> {
+  private readonly held = new WeakMap<object, T>();
+  get(): T | undefined {
+    const step = stepStore.getStore();
+    return step === undefined ? undefined : this.held.get(step);
+  }
+  set(value: T): void {
+    const step = stepStore.getStore();
+    if (step !== undefined) this.held.set(step, value);
+  }
+  clear(): void {
+    const step = stepStore.getStore();
+    if (step !== undefined) this.held.delete(step);
+  }
+}
 
 interface Step {
   reads: number;
@@ -182,6 +199,7 @@ export function recordStepCounts(counts: Readonly<Record<string, number>>, quali
 
 /** The most names of the mapping one parameter of an event holds; a list over it is recorded by its count (the tool's own) and not cut. */
 const MAX_NAMES = 32;
+const MAX_FIELDS = 32;
 
 /** What a shortened name starts with: an ordinary encoding writes `_` only as the start of `_u` and a code (the character itself is outside the label's set), so `_h` never starts one, and no short name can equal a shortened one. */
 const HASHED_PREFIX = '_h.';
@@ -398,6 +416,7 @@ export function createStepLedger(options: LedgerOptions) {
 }
 
 type StepLedger = ReturnType<typeof createStepLedger>;
+export type HostDispatch = ReturnType<typeof createHostDispatch>;
 
 /**
  * The one dispatch of a turn's library tools: the host binds the source, investigation and mask, runs the tool's own schema check with no field beyond it, enforces the ceilings of the server before any work, mints the step's ID and
@@ -407,6 +426,11 @@ export function createHostDispatch(options: HostDispatchOptions) {
   const { request, scope, ceilings } = options;
   checkCeilings(ceilings, options.limits);
   const signal = options.deadline === undefined ? request.signal : AbortSignal.any([request.signal, options.deadline]);
+  /** Why the turn stopped, when it did: the run's Cancel, or its time spent (the turn's own deadline, or the request stopped for the run's time limit); undefined while it runs or when the request stopped for any other reason. */
+  const stopOf = (): 'cancelled' | 'deadline' | undefined => {
+    const reason: unknown = request.signal.aborted ? request.signal.reason : undefined;
+    return reason === 'cancel' ? 'cancelled' : reason === 'time' || reason === 'deadline' || options.deadline?.aborted === true ? 'deadline' : undefined;
+  };
   const ledger = options.ledger ?? createStepLedger({ request, scope, durable: options.durable, ...(options.checkId === undefined ? {} : { checkId: options.checkId }), ...(options.newId === undefined ? {} : { newId: options.newId }), ...(options.hash === undefined ? {} : { hash: options.hash }), ...(options.now === undefined ? {} : { now: options.now }) });
   const { now, write, parametersOf } = ledger;
   const budget = createTurnBudget({ [READS]: ceilings.reads });
@@ -432,7 +456,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
    * Charges `amount` units of reads; a page is admitted only for the unit the dispatch spends before each page, so the extra units an operation declares for its several gate reads are reads and not pages. A page is reserved against the
    * turn's pages ceiling (one for the whole turn, so two steps never pass it together, in flight or not) before any gate work, and released when the rest of its charge is refused: a read refused its extra units keeps no page slot.
    */
-  const chargeReads = (amount: number, page: boolean): ReturnType<Budget['spend']> => {
+  const chargeReads = (amount: number, page: boolean, toStep = true): ReturnType<Budget['spend']> => {
     const step = stepStore.getStore();
     const refuse = (outcome: Extract<ReturnType<Budget['spend']>, { ok: false }>) => {
       if (step !== undefined) step.refusedBy = outcome.dimension;
@@ -448,7 +472,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     if (!outcome.ok) return refuse(outcome);
     readsSpent += amount;
     if (step !== undefined) {
-      step.reads += amount;
+      if (toStep) step.reads += amount;
       if (page) {
         step.pending += 1;
         pagesReserved += 1;
@@ -467,6 +491,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
     }
     return options.continuation?.verify(token, operation, version, parameters) ?? false;
   };
+  /** Admits one gate read an analysis step makes to read its input again: it counts against the turn's and the run's read ceilings, and is not a read of the step's own, whose event stays at zero reads. */
+  const admitRead = (): boolean => chargeReads(1, false, false).ok;
   const spending: Budget = { spend: (dimension, amount) => (dimension === READS ? chargeReads(amount ?? 1, true) : budget.spend(dimension, amount)) };
   const reader = options.reader ?? createGateReader({ gate: gateClientOf(request), binding: scope, operations: options.operations ?? [], spendReads: (units) => {
       const spent = chargeReads(units, false);
@@ -520,6 +546,38 @@ export function createHostDispatch(options: HostDispatchOptions) {
     return entry === undefined || tool === undefined ? undefined : { tool, dispatchId: entry.dispatchId, name: entry.name };
   };
 
+  const settle = (tool: HostTool, step: Step, recorded: boolean): void => {
+    stepStore.run(step, () => tool.settled?.(recorded));
+  };
+  const failedStep = async (error: unknown, at: { readonly step: Step; readonly stepId: string; readonly tool: HostTool; readonly toolName: string; readonly dispatchId: string; readonly args: Readonly<Record<string, unknown>>; readonly started: number }): Promise<void> => {
+    const { step, tool } = at;
+    settle(tool, step, false);
+    releasePages(step);
+    if (error instanceof ExtensionRefusal && error.code === 'AUDIT_UNAVAILABLE') return;
+    const stopped = signal.aborted;
+    const denied = error instanceof ExtensionRefusal && error.code === 'NOT_FOUND';
+    const why = stopOf();
+    const outcome: AssistantStepOutcome = denied ? 'denied' : !stopped ? 'failed' : tool.kind === 'analysis' ? 'refused' : (why ?? 'failed');
+    const codes = tool.kind !== 'analysis' || denied ? [] : stopped ? [why ?? 'cancelled'] : ['unexpected-error'];
+    try {
+      await write({
+        stepId: at.stepId,
+        dispatchId: at.dispatchId,
+        tool: at.toolName,
+        kind: tool.kind,
+        ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
+        parameters: parametersOf(at.args) ?? [],
+        outcome,
+        ...(codes.length === 0 ? {} : { codes }),
+        cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - at.started) } : { reads: step.reads, pages: step.pages, rows: 0, timeMs: Math.max(0, now() - at.started) },
+        ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
+        ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }),
+      });
+    } catch (writeError) {
+      unrecorded += 1;
+      throw writeError;
+    }
+  };
   const waits = new Map<string, HeldWait>();
   const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome; /** The ceiling that refused the call, or that kept the rest of the turn for the answer when the call ran. */ readonly ceiling?: string; readonly entry: StepEntry }> => {
     const stepId = ledger.mintStepId();
@@ -535,7 +593,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     const parsed = tool.implementation.schema.safeParse(asked.args);
     if (extra.length > 0 || !parsed.success) {
       const named = parsed.success ? [] : parsed.error.issues.flatMap((issue) => (issue.code === 'unrecognized_keys' ? issue.keys : [String(issue.path[0] ?? 'arguments')]));
-      const fields = [...new Set([...extra, ...named])].map((name) => (known.has(name) || SCOPE_FIELDS.has(name) ? name : 'field'));
+      const fields = [...new Set([...extra, ...named].map((name) => (known.has(name) || SCOPE_FIELDS.has(name) ? name : 'field')))].slice(0, MAX_FIELDS);
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'invalid-arguments', { fields }));
       return { text: INVALID_ARGUMENTS_TEXT, stepId, outcome: 'invalid-arguments', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
     }
@@ -604,23 +662,11 @@ export function createHostDispatch(options: HostDispatchOptions) {
         return tools.dispatch({ ...toolRequest, args }, control);
       });
     } catch (error) {
-      // a read the request's cancel or the turn's time stopped: the pages in flight are settled and the step is recorded as failed with no cost and no value, before the stop goes on; a record that cannot be written is the stop that goes on
-      releasePages(step);
-      tool.settled?.(false);
-      // the outcome says why the step stopped: the run's Cancel, its time limit, or any other stop
-      const reason: unknown = request.signal.aborted ? request.signal.reason : undefined;
-      const stopped: AssistantStepOutcome = reason === 'cancel' ? 'cancelled' : reason === 'time' || reason === 'deadline' || options.deadline?.aborted === true ? 'deadline' : 'failed';
-      try {
-        await write({ stepId, dispatchId, tool: toolName, kind: tool.kind, ...(tool.operation === undefined ? {} : { operation: tool.operation }), parameters: parametersOf(args) ?? [], outcome: stopped, cost: { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) }, ...(options.checkId === undefined ? {} : { checkId: options.checkId }), ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }) });
-      } catch (writeError) {
-        // the record that could not be written is counted: the closing event of the run says so
-        unrecorded += 1;
-        throw writeError;
-      }
-      throw error;
-    } finally {
       if (readsGate(tool)) reading -= 1;
+      await failedStep(error, { step, stepId, tool, toolName, dispatchId, args, started });
+      throw error;
     }
+    if (readsGate(tool)) reading -= 1;
     const result = (() => {
       try {
         const parsedResult = parseToolResult(JSON.parse(text));
@@ -631,7 +677,6 @@ export function createHostDispatch(options: HostDispatchOptions) {
     })();
     commitPages(step);
     const waitDetail = result === undefined || tool.wait === undefined ? undefined : tool.wait(args, result);
-    if (result !== undefined && waitDetail === undefined && tool.kind === 'read' && options.record !== undefined) options.record.add(refsOfCitations(result));
     const { qualities, rows: counted } = result === undefined ? { qualities: [], rows: 0 } : waitDetail === undefined ? coverageOf(result) : { qualities: ['lowerBound' as const], rows: 0 };
     const returned = tool.kind === 'analysis' ? 0 : counted;
     rows += returned;
@@ -643,7 +688,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     const pagesReached = tool.kind === 'read' && pagesSpent >= ceilings.pages && step.pages > 0 && result !== undefined && result.status !== 'refused' && result.status !== 'failed' && result.coverage?.notRetrieved.quality !== undefined && (result.coverage.notRetrieved.quality !== 'unknown' || continuationOf(result) !== undefined) && !(result.coverage.notRetrieved.quality === 'exact' && result.coverage.notRetrieved.value === 0);
     const notes = [
       ...(clamped.length === 0 ? [] : [`Limit clamped: ${clamped.join('; ')}.`]),
-      ...(tool.describe?.(args, result) ?? []),
+      ...(stepStore.run(step, () => tool.describe?.(args, result)) ?? []),
       ...unresolved,
       ...(pagesReached ? [`Ceiling reached: pages (${ceilings.pages}); what was not read is ${result?.coverage?.notRetrieved.quality === 'unknown' ? 'unknown' : 'a lower bound'}, never counted as none.`] : []),
     ];
@@ -670,7 +715,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         tool: toolName,
         kind: tool.kind,
         ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
-        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args, result), ...step.counts }, step.labels, { ...tool.names?.(args), ...(budgetRefused ? { budgetDimension: [step.refusedBy === PAGES ? 'pages' : 'reads'] } : {}) }),
+        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args, result), ...step.counts }, step.labels, { ...stepStore.run(step, () => tool.names?.(args)), ...(budgetRefused ? { budgetDimension: [step.refusedBy === PAGES ? 'pages' : 'reads'] } : {}) }),
         outcome,
         ...(tool.kind === 'analysis' && codesOf(result).length > 0 ? { codes: codesOf(result) } : {}),
         ...(allQualities.length === 0 ? {} : { coverage: [...new Set(allQualities)] }),
@@ -679,20 +724,20 @@ export function createHostDispatch(options: HostDispatchOptions) {
         ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }),
       });
     } catch (error) {
-      tool.settled?.(false);
+      settle(tool, step, false);
       throw error;
     }
+    if (result !== undefined && waitDetail === undefined && tool.kind === 'read' && options.record !== undefined) options.record.add(refsOfCitations(result));
     // a wait exists only once its event is durably written: a failed write throws above and leaves nothing to confirm
     if (held !== undefined && waitDetail !== undefined) {
       issued.set(held.token, { operation: tool.operation ?? '', parametersKey: JSON.stringify(canonical(tool.parametersOf?.(args) ?? {})) });
       waits.set(held.waitId, { request: asked, tool: toolName, detail: waitDetail, token: held.token });
     }
-    // a gate that could not write its own audit record gave no read: the turn fails closed on it as on its own writer
     if (result?.status === 'failed' && result.code === 'audit-unavailable') {
-      tool.settled?.(false);
+      settle(tool, step, false);
       throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
     }
-    tool.settled?.(true);
+    settle(tool, step, true);
     const entry: StepEntry = {
       tool: toolName,
       kind: tool.kind,
@@ -709,6 +754,11 @@ export function createHostDispatch(options: HostDispatchOptions) {
     ledger,
     /** The hook for the library's loop: the kind of a refused call is that of the tool the host dispatch holds for the offered name. */
     onRefused: (refusal: RefusedCall, finalTool: string): Promise<void> => ledger.recordRefusal(refusal, { finalTool, kindOf: (name) => ownerOf(name)?.tool.kind, keptBy: () => keptForAnswerBy }),
+    /** The request's signal together with the turn's deadline: the one signal every read and every run of the turn stops on. */
+    signal,
+    admitRead,
+    /** Why the turn stopped, when it did: the request was cancelled, or the turn's time was spent. */
+    stopReason: (): 'cancelled' | 'deadline' | undefined => stopOf() ?? (request.signal.aborted ? 'cancelled' : undefined),
     offers: (): readonly ToolOffer[] => tools.offers(),
     entries: () => tools.entries(),
     readTool: (spec: ReadToolSpec): ToolImplementation | undefined => readDispatch.tool(spec),

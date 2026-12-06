@@ -196,7 +196,7 @@ export const ASSISTANT_STEP_TOOL_KINDS = ['read', 'analysis', 'screening', 'inte
 const STEP_COUNT_QUALITIES = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
 const STEP_STOP_CODES = ['cancelled', 'deadline', 'limit-elements', 'limit-edges', 'limit-path-length', 'limit-cycles', 'limit-steps', 'member-data-unavailable'] as const;
 const STEP_RUN_PREFIXES = ['fan-', 'rapid-movement-'] as const;
-const STEP_OTHER_CODES = ['unknown-algorithm', 'invalid-settings', 'invalid-projection', 'invalid-limits', 'limit-above-ceiling', 'invalid-arguments', 'input-empty', 'projection-refused', 'incomplete', 'unknown'] as const;
+const STEP_OTHER_CODES = ['unknown-algorithm', 'invalid-settings', 'invalid-projection', 'invalid-limits', 'limit-above-ceiling', 'invalid-arguments', 'input-empty', 'unexpected-error', 'not-readable', 'view-keys', 'budget', 'groups-cut', 'members-cut', 'projection-refused', 'incomplete', 'unknown'] as const;
 
 /** The completion codes an analysis step may record: the library's stop codes, those of its two-run summary with their run prefix, and the host's own; a code outside the list is never recorded. */
 export const ASSISTANT_STEP_CODES: readonly string[] = [...STEP_STOP_CODES, ...STEP_RUN_PREFIXES.flatMap((prefix) => STEP_STOP_CODES.map((code) => `${prefix}${code}`)), ...STEP_OTHER_CODES];

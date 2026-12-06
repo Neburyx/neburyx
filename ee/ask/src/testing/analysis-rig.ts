@@ -1,5 +1,5 @@
-import type { AuditEvent, AuditSink, ElementRefs, ExtensionRequest, GraphEdge, GraphNode, GraphProperty, SummaryReading } from '@neburyx/contracts';
-import { ANALYSIS_LIMIT_DEFAULTS, createCoverageStore, createHostDispatch, starterAnalysisTools, type AnalysisSettings, type HostTool, type StarterAnalysisOptions, type StarterAnalysisTools } from '@neburyx/ee-assistant-agent';
+import type { AnalysisRoles, AuditEvent, AuditSink, ElementRefs, ExtensionRequest, GraphEdge, GraphNode, GraphProperty, SummaryReading } from '@neburyx/contracts';
+import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, createCoverageStore, createHostDispatch, createReadRecord, installAnalysisTools, type AnalysisSettings, type HostTool, type StarterAnalysisOptions, type StarterAnalysisTools } from '@neburyx/ee-assistant-agent';
 import { readAnalysisInput, type AnalysisInput } from '../assistant/analysis-input.js';
 import { EDGE_ROLE, NODE_ROLES, type ProjectionRoles } from '../assistant/projection/roles.js';
 
@@ -23,6 +23,21 @@ export const SHAPES: readonly Shape[] = [
 ];
 
 const SOURCE = 'src';
+const TEST_POLICY = { names: { maxElements: 'MAX_ELEMENTS', maxEdges: 'MAX_EDGES', maxPathLength: 'MAX_PATH', maxCycles: 'MAX_CYCLES', maxSteps: 'MAX_STEPS', deadlineMs: 'DEADLINE', maxWorkers: 'WORKERS' }, maxWorkersCeiling: 64 };
+const runners = new Map<string, ReturnType<typeof analysisRunnerForTest>>();
+/** One runner for each combination of settings, for the suites that need a pool of their own and the same pool every time they ask. */
+export const runnerFor = (settings: AnalysisSettings): ReturnType<typeof analysisRunnerForTest> => {
+  const key = JSON.stringify([settings.limits, settings.maxWorkers]);
+  const held = runners.get(key) ?? analysisRunnerForTest(settings);
+  runners.set(key, held);
+  return held;
+};
+const declared = (roles: ProjectionRoles): AnalysisRoles => ({
+  actors: [...roles.actors],
+  identifiers: roles.identifiers.map((entry) => ({ entityType: entry.entityType, ...(entry.valueProperty === undefined ? {} : { valueProperty: entry.valueProperty }), ...(entry.valueClass === undefined ? {} : { valueClass: entry.valueClass }) })),
+  relationships: roles.relationships.map((entry) => ({ type: entry.type, valueProperty: entry.valueProperty ?? '', ...(entry.timeProperty === undefined ? {} : { timeProperty: entry.timeProperty }), hasTime: entry.timeProperty !== undefined })),
+  intermediaries: [],
+});
 export const prop = (key: string, value: unknown, dataClass: GraphProperty['dataClass'] = 'text', masked = false): GraphProperty => ({ key, value, dataClass, masked });
 export const node = (entityType: string, stableId: string, properties: GraphProperty[] = []): GraphNode => ({
   ref: { sourceId: SOURCE, entityType, stableId },
@@ -71,6 +86,18 @@ export interface RigOptions {
   readonly wrapTools?: (tool: HostTool) => HostTool;
   /** An input read already, handed to every run in place of a new read: a heavy fixture is read once. */
   readonly preset?: AnalysisInput;
+  /** The roles the mapping declares for the source; absent, every role the projection roles name is declared, so all four tools are installed. */
+  readonly analysisRoles?: AnalysisRoles;
+  /** Inputs handed to the runs in order, one for each run, in place of a read. */
+  readonly presets?: readonly AnalysisInput[];
+  /** The keys of the view the turn names. */
+  readonly viewKeys?: readonly string[];
+  /** Answers each read of the gate in place of the fixture. */
+  readonly reader?: (refs: ElementRefs) => Promise<SummaryReading> | SummaryReading;
+  /** The request has no investigation reader. */
+  readonly noReader?: boolean;
+  /** No durable audit writer is attached. */
+  readonly noWriter?: boolean;
   /** Called when the input of a run has been read, so a test can act while the analysis itself is running. */
   readonly afterInput?: () => void;
 }
@@ -78,8 +105,11 @@ export interface RigOptions {
 export interface AnalysisRig {
   readonly dispatch: ReturnType<typeof createHostDispatch>;
   readonly tools: StarterAnalysisTools;
+  readonly installed: readonly string[];
+  readonly record: ReturnType<typeof createReadRecord>;
   readonly events: AuditEvent[];
   readonly reads: ElementRefs[];
+  readonly scopes: { readonly sourceId: string; readonly investigationId?: string; readonly mask: boolean; readonly signal?: AbortSignal }[];
   readonly inputs: AnalysisInput[];
   readonly coverage: ReturnType<typeof createCoverageStore>;
   readonly input: () => Promise<AnalysisInput>;
@@ -90,6 +120,7 @@ export interface AnalysisRig {
 export function analysisRig(options: RigOptions): AnalysisRig {
   const events: AuditEvent[] = [];
   const reads: ElementRefs[] = [];
+  const scopes: AnalysisRig['scopes'] = [];
   const inputs: AnalysisInput[] = [];
   const sink: AuditSink = options.sink ?? { record: async (event) => void events.push(event) };
   const controller = new AbortController();
@@ -99,52 +130,69 @@ export function analysisRig(options: RigOptions): AnalysisRig {
     previewOn: true,
     traceId: 't',
     signal: options.signal ?? controller.signal,
-    readElements: async (_scope: unknown, refs: ElementRefs): Promise<SummaryReading> => {
+    ...(options.noReader === true ? {} : { readElements: async (scope: AnalysisRig['scopes'][number], refs: ElementRefs): Promise<SummaryReading> => {
       reads.push(refs);
-      return { nodes: [...options.nodes], edges: [...options.edges], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'page' }, uncounted: 0 };
-    },
+      scopes.push(scope);
+      scope.signal?.throwIfAborted();
+      const nodes = options.nodes.filter((entity) => refs.entities.some((ref) => ref.sourceId === entity.ref.sourceId && ref.entityType === entity.ref.entityType && ref.stableId === entity.ref.stableId));
+      const aggregates = options.edges.filter((edge) => refs.aggregates.some((ref) => JSON.stringify(ref) === JSON.stringify(edge.ref)));
+      const edges = [...aggregates, ...options.edges.filter((edge) => refs.edges.some((ref) => ref.sourceId === edge.ref.sourceId && 'type' in edge.ref && ref.type === edge.ref.type && ref.from === edge.ref.from && ref.to === edge.ref.to && ref.stableId === edge.ref.stableId))];
+      return options.reader === undefined ? { nodes, edges, unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'page' }, uncounted: 0 } : options.reader(refs);
+    } }),
   } as unknown as ExtensionRequest;
-  const recorded: ElementRefs = {
+  const record = createReadRecord();
+  record.add({
     entities: options.nodes.map((entity) => entity.ref),
-    edges: options.edges.map((edge) => edge.ref as ElementRefs['edges'][number]),
-    aggregates: [],
+    edges: options.edges.flatMap((edge) => ('type' in edge.ref ? [{ sourceId: edge.ref.sourceId, type: edge.ref.type, from: edge.ref.from, to: edge.ref.to, stableId: edge.ref.stableId }] : [])),
+    aggregates: options.edges.flatMap((edge) => ('aggregate' in edge.ref ? [edge.ref] : [])),
     derived: [],
-  };
+  });
   const limits = options.limits ?? { maxElements: (options.settings?.limits ?? ANALYSIS_LIMIT_DEFAULTS).maxElements, maxEdges: (options.settings?.limits ?? ANALYSIS_LIMIT_DEFAULTS).maxEdges };
-  const coverage = createCoverageStore(() => sink);
+  const durable = (): AuditSink | undefined => (options.noWriter === true ? undefined : sink);
+  const coverage = createCoverageStore(durable);
   let counter = 0;
   const dispatch = createHostDispatch({
     request,
     scope: { sourceId: SOURCE, investigationId: 'inv', mask: false },
-    durable: () => sink,
-    ceilings: { steps: options.steps ?? 12, reads: 6, pages: 5, concurrentReads: 1, references: 100, hops: 4 },
+    durable,
+    ceilings: { steps: options.steps ?? 12, reads: 400, pages: 5, concurrentReads: 1, references: 100, hops: 4 },
     limits: { steps: { setting: 'STEPS', max: 12 }, pages: { setting: 'PAGES', max: 20 }, references: { setting: 'REFERENCES', max: 100 }, concurrentReads: { setting: 'CONCURRENT', max: 2 }, hops: { setting: 'HOPS', max: 4 }, rows: { setting: 'ROWS' } },
     newId: () => `id-${(counter += 1)}`,
+    record,
     ...(options.reserved === undefined ? {} : { reserved: options.reserved }),
     ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
   });
-  const readInput = (): Promise<AnalysisInput> => readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [], recorded, roles: options.roles, limits });
-  const tools: StarterAnalysisTools = starterAnalysisTools({
-    settings: options.settings ?? { limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: 1 },
-    readInput: async () => {
-      const input = options.preset ?? (await readInput());
+  const readInput = (): Promise<AnalysisInput> => readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [], recorded: record.refs(), roles: options.roles, limits, charge: dispatch.admitRead, signal: dispatch.signal });
+  let presetsUsed = 0;
+  const settings = options.settings ?? { limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: 1 };
+  const guarded = { ...dispatch, addTool: (tool: HostTool, starter?: Parameters<typeof dispatch.addTool>[1]) => dispatch.addTool(options.wrapTools === undefined ? tool : options.wrapTools(tool), starter) };
+  const install = installAnalysisTools({
+    dispatch: guarded,
+    sourceId: SOURCE,
+    analysisRoles: () => options.analysisRoles ?? declared(options.roles),
+    settings,
+    policy: TEST_POLICY,
+    readInput: async (access) => {
+      const preset = options.presets?.[presetsUsed++] ?? options.preset;
+      const input = preset ?? (await readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [...(options.viewKeys ?? [])], recorded: access.recorded, roles: options.roles, limits, charge: access.charge, signal: access.signal }));
       inputs.push(input);
       options.afterInput?.();
       return input;
     },
-    recordCoverage: coverage.record,
+    record,
+    coverage,
     roles: { actorRole: NODE_ROLES.actor, identifierRole: NODE_ROLES.identifier, linkRole: EDGE_ROLE },
+    runner: options.runner ?? runnerFor(settings),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
-    ...(options.runner === undefined ? {} : { runner: options.runner }),
-    signal: options.signal ?? controller.signal,
+    ...(options.onCollision === undefined ? {} : { onCollision: options.onCollision }),
   });
-  for (const tool of Object.values(tools)) dispatch.addTool(options.wrapTools === undefined ? tool : options.wrapTools(tool), options.onCollision === undefined ? {} : { onCollision: options.onCollision });
+  const { tools } = install;
   const call = async (name: string, args: Record<string, unknown>): Promise<{ readonly text: string; readonly result: Record<string, unknown> }> => {
     const text = await dispatch.dispatch({ callId: `call-${counter}`, name, args }, control());
     const [first = ''] = text.split('\n');
     return { text, result: first.startsWith('{') ? (JSON.parse(first) as Record<string, unknown>) : {} };
   };
-  return { dispatch, tools, events, reads, inputs, coverage, input: readInput, call };
+  return { dispatch, tools, installed: install.installed, record, events, reads, scopes, inputs, coverage, input: readInput, call };
 }
 
 /** A synthetic graph of `size` nodes of one type and `links` links of one type between them, from a fixed sequence: the same graph every time, nothing committed. */

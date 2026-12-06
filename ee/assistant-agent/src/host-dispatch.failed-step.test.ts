@@ -1,0 +1,162 @@
+import { ExtensionRefusal, parseAuditDetail } from '@neburyx/contracts';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { StepSlot, type HostTool } from './host-dispatch.js';
+import { createReadRecord } from './read-record.js';
+import { ELEMENT, hostRig, keysTool } from './testing/host-rig.js';
+
+const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
+const stepOf = (event: { readonly detail?: unknown } | undefined) => parseAuditDetail(event?.detail).step;
+
+function throwing(error: () => unknown, kind: HostTool['kind'] = 'analysis', name = 'breaks'): HostTool {
+  return {
+    kind,
+    implementation: {
+      descriptor: { name, version: '1.0.0', kind: kind === 'read' ? 'read' : 'analysis', costClass: 'low', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, outputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+      description: 'Breaks.',
+      schema: z.strictObject({}),
+      run: () => Promise.reject(error()),
+    },
+  };
+}
+
+describe('a step that ends in an error', () => {
+  it('writes one failed event with an unexpected-error code and no message, then lets the error out', async () => {
+    const { dispatch, events } = hostRig();
+    dispatch.addTool(throwing(() => new Error('the secret detail 4471')));
+    await expect(dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toThrow('the secret detail 4471');
+    expect(events).toHaveLength(1);
+    expect(stepOf(events[0])).toMatchObject({ tool: 'breaks', kind: 'analysis', outcome: 'failed', codes: ['unexpected-error'] });
+    expect(JSON.stringify(events)).not.toContain('4471');
+  });
+
+  it('writes one denied event with a zero cost for a source the person may not read', async () => {
+    const { dispatch, events } = hostRig();
+    dispatch.addTool(throwing(() => new ExtensionRefusal({ code: 'NOT_FOUND' })));
+    await expect(dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(events).toHaveLength(1);
+    expect(stepOf(events[0])).toMatchObject({ outcome: 'denied', cost: { reads: 0, pages: 0, rows: 0 } });
+    expect(stepOf(events[0])?.codes).toBeUndefined();
+  });
+
+  it('writes a refused event with the code cancelled when the request was cancelled, and deadline when the turn\'s time was spent', async () => {
+    const request = new AbortController();
+    const cancelled = hostRig({ signal: request.signal });
+    cancelled.dispatch.addTool(throwing(() => (request.abort(), new Error('stopped'))));
+    await expect(cancelled.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toThrow('stopped');
+    expect(stepOf(cancelled.events[0])).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    const deadline = new AbortController();
+    const timed = hostRig({}, { deadline: deadline.signal });
+    timed.dispatch.addTool(throwing(() => (deadline.abort(), new Error('stopped'))));
+    await expect(timed.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toThrow('stopped');
+    expect(stepOf(timed.events[0])).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
+  });
+
+  it('keeps the audit failure of the writer as the error, and writes no second event for an audit refusal the tool itself raised', async () => {
+    const down = hostRig({}, {}, 'rejects');
+    down.dispatch.addTool(throwing(() => new Error('boom')));
+    await expect(down.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    const refused = hostRig();
+    refused.dispatch.addTool(throwing(() => new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' })));
+    await expect(refused.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(refused.events).toEqual([]);
+  });
+
+  it('records a failed read with the reads it was admitted, and settles its tool as not recorded', async () => {
+    const settled: boolean[] = [];
+    const { dispatch, events } = hostRig();
+    dispatch.addTool({ ...throwing(() => new Error('read broke'), 'read', 'breaks_read'), settled: (recorded) => void settled.push(recorded) });
+    await expect(dispatch.dispatch({ callId: 'c', name: 'breaks_read', args: {} }, control())).rejects.toThrow('read broke');
+    expect(stepOf(events[0])).toMatchObject({ kind: 'read', outcome: 'failed' });
+    expect(settled).toEqual([false]);
+  });
+});
+
+describe('an argument refusal with many unknown field names', () => {
+  it('names each known or scope field once, every other as `field` once, within the limit of the event, and is never an audit failure', async () => {
+    const { dispatch, events } = hostRig();
+    dispatch.addTool(keysTool());
+    const args: Record<string, unknown> = { keys: 7, sourceId: 'x', mask: true };
+    for (let index = 0; index < 80; index += 1) args[`unknown_${index}`] = index;
+    const text = await dispatch.dispatch({ callId: 'c', name: 'count_keys', args }, control());
+    expect(JSON.parse(text)).toEqual({ status: 'failed', code: 'invalid-arguments' });
+    const step = stepOf(events[0]);
+    expect(step).toMatchObject({ outcome: 'invalid-arguments' });
+    expect([...(step?.fields ?? [])].sort()).toEqual(['field', 'keys', 'mask', 'sourceId']);
+    expect(new Set(step?.fields).size).toBe(step?.fields?.length);
+    expect(step?.fields?.length).toBeLessThanOrEqual(32);
+  });
+});
+
+describe('the references a read returned', () => {
+  const entity = { entities: [ELEMENT] };
+
+  it('are added to the turn\'s record only after the step\'s event is stored', async () => {
+    const record = createReadRecord();
+    const { dispatch } = hostRig({}, { record });
+    const text = await dispatch.dispatch({ callId: 'c', name: 'get_elements', args: entity }, control());
+    expect(JSON.parse(text.split('\n')[0] ?? '').status).toBe('ok');
+    expect(record.refs().entities).toEqual([ELEMENT]);
+  });
+
+  it('are not added when the event cannot be stored, and nothing is released', async () => {
+    const record = createReadRecord();
+    const { dispatch, events } = hostRig({}, { record }, 'rejects');
+    await expect(dispatch.dispatch({ callId: 'c', name: 'get_elements', args: entity }, control())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(record.refs()).toEqual({ entities: [], edges: [], aggregates: [], derived: [] });
+    expect(events).toEqual([]);
+  });
+
+  it('are not added when there is no durable writer at all', async () => {
+    const record = createReadRecord();
+    const { dispatch } = hostRig({}, { record }, 'none');
+    await expect(dispatch.dispatch({ callId: 'c', name: 'get_elements', args: entity }, control())).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+    expect(record.refs().entities).toEqual([]);
+  });
+});
+
+describe('a value a tool keeps for its step', () => {
+  const slot = new StepSlot<string>();
+  const holding = (name: string, release: Promise<void>): HostTool => ({
+    kind: 'analysis',
+    describe: () => [slot.get() ?? 'none'],
+    implementation: {
+      descriptor: { name, version: '1.0.0', kind: 'analysis', costClass: 'low', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false }, outputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+      description: 'Holds.',
+      schema: z.strictObject({ id: z.string() }),
+      run: async (args) => {
+        slot.set(String(args.id));
+        await release;
+        return { status: 'ok', output: {}, citations: [] };
+      },
+    },
+  });
+
+  it('is read by that step alone when two calls with the same arguments overlap', async () => {
+    let open: () => void = () => undefined;
+    const release = new Promise<void>((resolve) => (open = resolve));
+    const { dispatch } = hostRig({}, { ceilings: { steps: 4, reads: 6, pages: 5, concurrentReads: 1, references: 100, hops: 4 } });
+    dispatch.addTool(holding('holds', release));
+    const first = dispatch.dispatch({ callId: 'a', name: 'holds', args: { id: 'one' } }, control());
+    const second = dispatch.dispatch({ callId: 'b', name: 'holds', args: { id: 'two' } }, control());
+    open();
+    expect((await first).split('\n').at(-1)).toBe('one');
+    expect((await second).split('\n').at(-1)).toBe('two');
+  });
+
+  it('is not seen outside a step', () => {
+    slot.set('x');
+    expect(slot.get()).toBeUndefined();
+  });
+});
+
+describe('the read an analysis step is admitted', () => {
+  it('counts against the turn\'s reads and the run\'s, refuses past either, and is not a read of the step\'s own', async () => {
+    const turn = hostRig();
+    const admitted = Array.from({ length: 8 }, () => turn.dispatch.admitRead());
+    expect(admitted).toEqual([true, true, true, true, true, true, false, false]);
+    expect(turn.dispatch.counts().reads).toBe(6);
+    const run = hostRig({}, { runCeilings: { reads: 2 }, usage: () => ({ steps: 0, reads: 1, rows: 0 }) });
+    expect([run.dispatch.admitRead(), run.dispatch.admitRead()]).toEqual([true, false]);
+  });
+});

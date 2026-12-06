@@ -3,7 +3,7 @@ export { DEFAULT_TOOL_NAMES, SUPERSEDED_TEXT, ACCEPTED_TEXT, createCheckedAnswer
 export type { BaseChatModel as AgentChatModel } from '@langchain/core/language_models/chat_models';
 export { TRACING_OPT_IN_VARIABLE, applyTracingSetting, readTracingOptIn, tracingNotice, type TracingOutcome } from './tracing-guard.js';
 export { AUDITED_MODEL_NAME, AuditedModelFailure, auditChatModel, createAuditedChatModel, createAuditedOpenAiChatModel, failureCodeOf, libraryHookOf, registerProfiles, systemTextOf, usageOf, type AuditedChatModelOptions, type AuditedOpenAiChatModelOptions, type CallTrace, type ChatCallHook } from './chat-port.js';
-export { STEP_ACTION, createHostDispatch, createStepLedger, recordStepCounts, stepReferences, type HostDispatchOptions, type HostTool, type ProductOutcome, type RefusedCall, type RunCeilings, type WaitDecision, type WaitResolution, type StepReferences, type StepEntry, isHostResume } from './host-dispatch.js';
+export { STEP_ACTION, StepSlot, createHostDispatch, createStepLedger, recordStepCounts, stepReferences, type HostDispatch, type HostDispatchOptions, type HostTool, type ProductOutcome, type RefusedCall, type RunCeilings, type WaitDecision, type WaitResolution, type StepReferences, type StepEntry, isHostResume } from './host-dispatch.js';
 export type { ResolvedReference } from './host-references.js';
 export { CeilingSettingError, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
 export { createEvidenceStore, getElementsOperation, getElementsTool } from './starter-get-elements.js';
@@ -14,5 +14,6 @@ export { createCoverageStore } from './starter-coverage.js';
 export { createStarterCatalogue } from './starter-catalogue.js';
 export { createReadRecord, refsOfCitations, type ReadRecord } from './read-record.js';
 export { analysisOffer, type AnalysisOffer } from './analysis-offer.js';
-export { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisSettingError, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettingNames, type AnalysisSettings } from './starter-analysis.js';
-export { INPUT_EMPTY_CODE, starterAnalysisTools, type AnalysisInputOk, type AnalysisInputResult, type StarterAnalysisOptions, type StarterAnalysisTools } from './starter-analysis.js';
+export { installAnalysisTools, type AnalysisInstall, type AnalysisInstallOptions, type InputAccess } from './analysis-installer.js';
+export { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisRunnerFor, analysisRunnerForTest, checkAnalysisSettings, type AnalysisPolicy, type AnalysisRetrieval, type AnalysisSettingNames, type AnalysisSettings } from './starter-analysis.js';
+export { INPUT_EMPTY_CODE, starterAnalysisTools, type AnalysisInputOk, type AnalysisInputResult, type StagedCoverage, type StarterAnalysisOptions, type StarterAnalysisTools } from './starter-analysis.js';

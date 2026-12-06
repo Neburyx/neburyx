@@ -1,6 +1,6 @@
-import { MAX_READ_REFS, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type GraphProperty, type SummaryReading } from '@neburyx/contracts';
+import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type GraphProperty, type SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { readAnalysisInput } from './analysis-input.js';
+import { readAnalysisInput as readWith, type AnalysisInputOptions } from './analysis-input.js';
 import type { ProjectionRoles } from './projection/roles.js';
 
 interface Shape {
@@ -58,6 +58,7 @@ function rigOf(answer: (refs: ElementRefs, call: number) => SummaryReading, memb
   const members = member === 'none' ? {} : { [member]: read };
   return { request: { principalId: 'p', principalRole: 'investigator', traceId: 't', signal: new AbortController().signal, ...members } as unknown as ExtensionRequest, asked };
 }
+const readAnalysisInput = (options: Omit<AnalysisInputOptions, 'charge'> & { readonly charge?: () => boolean }) => readWith({ charge: () => true, ...options });
 const INVESTIGATION = { sourceId: SOURCE, investigationId: 'inv', mask: false };
 
 describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
@@ -71,11 +72,22 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     expect(rig.asked).toHaveLength(0);
   });
 
-  it('fails when the request has no reader, whichever the scope', async () => {
+  it('fails when the request has no investigation reader or the scope has no investigation, and the source-only reader is never used', async () => {
     const none = rigOf(answerNodes, 'none');
     expect(await readAnalysisInput({ request: none.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toEqual({ status: 'failed', code: 'not-readable' });
     const wrong = rigOf(answerNodes, 'readSourceElements');
     expect(await readAnalysisInput({ request: wrong.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toEqual({ status: 'failed', code: 'not-readable' });
+    expect(await readAnalysisInput({ request: wrong.request, scope: { sourceId: SOURCE, mask: true }, viewKeys: entities(2), roles: rolesOf(s), limits: LIMITS })).toEqual({ status: 'failed', code: 'not-readable' });
+    const unbound = rigOf(answerNodes);
+    expect(await readAnalysisInput({ request: unbound.request, scope: { sourceId: SOURCE, mask: true }, viewKeys: entities(2), roles: rolesOf(s), limits: LIMITS })).toEqual({ status: 'failed', code: 'not-readable' });
+    expect([wrong.asked.length, unbound.asked.length]).toEqual([0, 0]);
+  });
+
+  it('refuses a view over the turn\'s view cap before it reads anything, and takes one at the cap', async () => {
+    const rig = rigOf(answerNodes);
+    expect(await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(ASSISTANT_VIEW_KEYS_MAX + 1), roles: rolesOf(s), limits: LIMITS })).toEqual({ status: 'failed', code: 'view-keys' });
+    expect(rig.asked).toHaveLength(0);
+    expect(await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(ASSISTANT_VIEW_KEYS_MAX), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ status: 'ok', retrieval: { references: ASSISTANT_VIEW_KEYS_MAX, reads: 3 } });
   });
 
   it('makes no call and says the input is empty when there is nothing to read', async () => {
@@ -90,16 +102,16 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     const charge = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
     const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(250), roles: rolesOf(s), limits: LIMITS, charge });
     expect(rig.asked).toHaveLength(1);
-    expect(result).toMatchObject({ status: 'ok', retrieval: { references: 250, reads: 1, nodes: 100, unread: 150, notRetrieved: { quality: 'lowerBound', value: 150, scope: 'not-retrieved' } } });
+    expect(result).toMatchObject({ status: 'ok', retrieval: { references: 250, reads: 1, nodes: 100, unread: 150, notRetrieved: { quality: 'lowerBound', value: 0, scope: 'not-retrieved' } } });
     const none = await readAnalysisInput({ request: rigOf(answerNodes).request, scope: INVESTIGATION, viewKeys: entities(10), roles: rolesOf(s), limits: LIMITS, charge: () => false });
-    expect(none).toMatchObject({ status: 'empty', retrieval: { reads: 0, unread: 10 } });
+    expect(none).toMatchObject({ status: 'stopped', reason: 'budget', retrieval: { reads: 0, unread: 10 } });
   });
 
   it('stops when the turn is cancelled, and lets a cancel that happens during a read end the turn', async () => {
     const controller = new AbortController();
     controller.abort();
     const early = rigOf(answerNodes);
-    expect(await readAnalysisInput({ request: early.request, scope: INVESTIGATION, viewKeys: entities(3), roles: rolesOf(s), limits: LIMITS, signal: controller.signal })).toMatchObject({ status: 'empty', retrieval: { reads: 0, unread: 3 } });
+    expect(await readAnalysisInput({ request: early.request, scope: INVESTIGATION, viewKeys: entities(3), roles: rolesOf(s), limits: LIMITS, signal: controller.signal })).toMatchObject({ status: 'stopped', reason: 'cancelled', retrieval: { reads: 0, unread: 3 } });
     const live = new AbortController();
     const rig = rigOf(() => {
       live.abort();
@@ -152,15 +164,9 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     const rig = rigOf((_refs, call) => answers[call] ?? reading([]));
     const keys = [...Array.from({ length: MAX_READ_REFS }, (_, index) => entityKey(s.party, `z${index}`)), entityKey(s.party, 'last')];
     const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: keys, roles: rolesOf(s), limits: LIMITS });
-    expect(result).toMatchObject({ retrieval: { notRetrieved: { quality: 'exact', value: 5 }, uncounted: 3, unresolved: 3, leftOutForExport: true } });
+    expect(result).toMatchObject({ retrieval: { notRetrieved: { quality: 'estimated', value: 5, scope: 'not-retrieved' }, uncounted: 3, unresolved: 3, leftOutForExport: true } });
     const unknown = rigOf(() => reading([node(s.party, 'a1')], [], { notRetrieved: { quality: 'unknown', scope: 'page' } }));
     expect(await readAnalysisInput({ request: unknown.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ retrieval: { notRetrieved: { quality: 'unknown' } } });
-  });
-
-  it('reads a source with no investigation through the source reader', async () => {
-    const rig = rigOf(answerNodes, 'readSourceElements');
-    const result = await readAnalysisInput({ request: rig.request, scope: { sourceId: SOURCE, mask: true }, viewKeys: entities(2), roles: rolesOf(s), limits: LIMITS });
-    expect(result).toMatchObject({ status: 'ok', retrieval: { nodes: 2 } });
   });
 
   it('projects the relationships the gate returned, from the same read as the nodes', async () => {
@@ -170,5 +176,68 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     const keys = [entityKey(s.party, 'a1'), entityKey(s.ident, 'i1')];
     const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: keys, roles: rolesOf(s), limits: LIMITS });
     expect(result).toMatchObject({ status: 'ok', retrieval: { nodes: 2, edges: 1 } });
+  });
+
+  describe('the coverage of the read', () => {
+    const keysOf = (count: number): string[] => [...Array.from({ length: count }, (_, index) => entityKey(s.party, `c${index}`))];
+    const answers = (items: SummaryReading[]) => rigOf((_refs, call) => items[call] ?? reading([]));
+    const nodeFor = (id: string) => node(s.party, id);
+    const COUNT_OF = (quality: 'exact' | 'estimated' | 'lowerBound' | 'unknown', value?: number) => ({ quality, scope: 'page', ...(value === undefined ? {} : { value }) });
+
+    it('joins two chunks that both have something left as an estimate and never as an exact sum, and keeps one positive chunk exact', async () => {
+      const both = answers([reading([nodeFor('a')], [], { notRetrieved: COUNT(2) }), reading([nodeFor('b')], [], { notRetrieved: COUNT(3) })]);
+      expect(await readAnalysisInput({ request: both.request, scope: INVESTIGATION, viewKeys: keysOf(MAX_READ_REFS + 1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ retrieval: { notRetrieved: { quality: 'estimated', value: 5 } } });
+      const one = answers([reading([nodeFor('a')], [], { notRetrieved: COUNT(0) }), reading([nodeFor('b')], [], { notRetrieved: COUNT(3) })]);
+      expect(await readAnalysisInput({ request: one.request, scope: INVESTIGATION, viewKeys: keysOf(MAX_READ_REFS + 1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ retrieval: { notRetrieved: { quality: 'exact', value: 3 } } });
+    });
+
+    it('keeps an estimate an estimate and never turns it into a lower bound it has no floor for, and an unknown chunk leaves the floor of the others', async () => {
+      const estimate = answers([reading([nodeFor('a')], [], { notRetrieved: COUNT_OF('estimated', 4) }), reading([nodeFor('b')], [], { notRetrieved: COUNT(1) })]);
+      expect(await readAnalysisInput({ request: estimate.request, scope: INVESTIGATION, viewKeys: keysOf(MAX_READ_REFS + 1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ retrieval: { notRetrieved: { quality: 'estimated', value: 5 } } });
+      const lone = answers([reading([nodeFor('a')], [], { notRetrieved: COUNT_OF('estimated', 4) })]);
+      expect(await readAnalysisInput({ request: lone.request, scope: INVESTIGATION, viewKeys: keysOf(1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ retrieval: { notRetrieved: { quality: 'estimated', value: 4 } } });
+      const unknown = answers([reading([nodeFor('a')], [], { notRetrieved: COUNT(2) }), reading([nodeFor('b')], [], { notRetrieved: COUNT_OF('unknown') })]);
+      expect(await readAnalysisInput({ request: unknown.request, scope: INVESTIGATION, viewKeys: keysOf(MAX_READ_REFS + 1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ retrieval: { notRetrieved: { quality: 'lowerBound', value: 2 } } });
+    });
+
+    it('does not add the references never asked for to the count of what was not retrieved, and reports them on their own', async () => {
+      const rig = answers([reading([nodeFor('a')], [], { notRetrieved: COUNT(0) })]);
+      const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: keysOf(MAX_READ_REFS * 2 + 5), roles: rolesOf(s), limits: LIMITS, charge: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) });
+      expect(result).toMatchObject({ status: 'ok', retrieval: { unread: MAX_READ_REFS + 5, notRetrieved: { quality: 'lowerBound', value: 0 } } });
+    });
+
+    it('marks a read that left references unresolved, or elements the person may not export, as stopped: the coverage is a lower bound and a missing leg of an intermediary is a lower bound of skipped links', async () => {
+      const middle = `${s.party}_m`;
+      const roles = { ...rolesOf(s), intermediaries: [{ entityType: middle, firstLeg: `${s.rel}_in`, secondLeg: `${s.rel}_out` }] };
+      const far = node(s.party, 'far');
+      const via = node(middle, 'via');
+      const lone = edge(`${s.rel}_in`, far, via, 'leg1');
+      const keys = [entityKey(s.party, 'far'), entityKey(middle, 'via')];
+      for (const extra of [{ unresolved: 1 }, { omitted: true }, {}] as const) {
+        const rig = rigOf(() => reading([far, via], [lone], extra));
+        const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: keys, roles, limits: LIMITS });
+        if (result.status !== 'ok') throw new Error('not ok');
+        const stopped = Object.keys(extra).length > 0;
+        expect(result.report.skippedIntermediaries.incomplete.quality).toBe(stopped ? 'lowerBound' : 'exact');
+        expect(result.projection.incompleteLinks.map((entry) => entry.reasons)).toEqual([[stopped ? 'page-partial' : 'leg-missing']]);
+        expect(result.projection.coverage.notRetrieved).toMatchObject({ quality: 'lowerBound', value: 1 });
+      }
+    });
+
+    it('carries the reads\' counts of unresolved and unexported through an empty result, and says a read stopped before its first call is not an empty input', async () => {
+      const rig = answers([reading([], [], { unresolved: 2, omitted: true })]);
+      expect(await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: keysOf(2), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ status: 'empty', retrieval: { reads: 1, unresolved: 2, leftOutForExport: true } });
+      const spent = answers([]);
+      expect(await readAnalysisInput({ request: spent.request, scope: INVESTIGATION, viewKeys: keysOf(2), roles: rolesOf(s), limits: LIMITS, charge: () => false })).toMatchObject({ status: 'stopped', reason: 'budget', retrieval: { reads: 0, unread: 2 } });
+      expect(spent.asked).toHaveLength(0);
+    });
+
+    it('counts a value cut to a limit as unavailable, never as the whole', async () => {
+      const cut = { ...prop(s.number, 'abcdefgh'), truncated: { limit: 3 } };
+      const rig = rigOf(() => reading([node(s.ident, 'i1', [cut])]));
+      const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: [entityKey(s.ident, 'i1')], roles: rolesOf(s), limits: LIMITS });
+      if (result.status !== 'ok') throw new Error('not ok');
+      expect(result.report.unavailableValues.reduce((total, entry) => total + ('value' in entry.count ? entry.count.value : 0), 0)).toBe(1);
+    });
   });
 });

@@ -13,14 +13,27 @@ const canonical = (value: unknown): string => {
   return JSON.stringify(value) ?? 'null';
 };
 
+const KINDS = ['entities', 'edges', 'aggregates', 'derived'] as const;
+
 export function createReadRecord(): ReadRecord {
-  const held = { entities: new Map<string, ElementRefs['entities'][number]>(), edges: new Map<string, ElementRefs['edges'][number]>(), aggregates: new Map<string, ElementRefs['aggregates'][number]>(), derived: new Map<string, ElementRefs['derived'][number]>() };
+  const held = new Map<string, { readonly kind: (typeof KINDS)[number]; readonly ref: unknown }>();
   return {
     add(refs) {
-      for (const kind of ['entities', 'edges', 'aggregates', 'derived'] as const) for (const ref of refs[kind]) (held[kind] as Map<string, unknown>).set(canonical(ref), ref);
+      for (const kind of KINDS) for (const ref of refs[kind]) held.set(`${kind}:${canonical(ref)}`, { kind, ref });
     },
-    refs: () => ({ entities: [...held.entities.values()], edges: [...held.edges.values()], aggregates: [...held.aggregates.values()], derived: [...held.derived.values()] }),
+    refs: () => ({
+      entities: refsOf(held, 'entities', (ref): ref is ElementRefs['entities'][number] => isRef(ref) && 'entityType' in ref),
+      edges: refsOf(held, 'edges', (ref): ref is ElementRefs['edges'][number] => isRef(ref) && 'type' in ref),
+      aggregates: refsOf(held, 'aggregates', (ref): ref is ElementRefs['aggregates'][number] => isRef(ref) && 'aggregate' in ref),
+      derived: refsOf(held, 'derived', (ref): ref is ElementRefs['derived'][number] => isRef(ref) && 'derived' in ref),
+    }),
   };
+}
+
+const isRef = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
+
+function refsOf<T>(held: ReadonlyMap<string, { readonly kind: string; readonly ref: unknown }>, kind: string, guard: (ref: unknown) => ref is T): T[] {
+  return [...held.values()].filter((entry) => entry.kind === kind).map((entry) => entry.ref).filter(guard);
 }
 
 /** The gate references the element citations of a tool result name: an entity, a stored relationship, an aggregate or a derived one. A link through an intermediary names no gate reference of its own and is left out. */

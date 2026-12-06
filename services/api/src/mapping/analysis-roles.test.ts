@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baseSource, fileOf } from '../testing/mapping.js';
+import { hashSource } from './hash.js';
 import { parseMapping } from './load.js';
 import { analysisRolesOf } from './roles.js';
 
@@ -49,6 +50,16 @@ describe.each(SHAPES)('the analysis roles of a source, %s', (_label, n) => {
       relationships: [{ type: n.transfer, valueProperty: 'qty', timeProperty: 'when', unit: { kind: 'text', text: 'XYZ' }, hasTime: true }],
       intermediaries: [{ entityType: n.link, firstLeg: n.first, secondLeg: n.second, valueProperty: 'qty', timeProperty: 'when', unit: { kind: 'property', property: 'code' }, hasTime: true }],
     });
+  });
+
+  it('leaves the configHash of the source as the hash of its model, before and after the roles are read', () => {
+    const source = load(sourceOf(n, { identifier: { identifier_value_property: 'number' }, intermediary: { first_leg: n.first, second_leg: n.second, value_property: 'qty', time_property: 'when', unit_property: 'code' } }));
+    if (source === undefined) throw new Error('the source did not load');
+    const { configHash, ...model } = source;
+    expect(configHash).toBe(hashSource(model));
+    analysisRolesOf(source);
+    expect(source.configHash).toBe(configHash);
+    expect(hashSource(model)).toBe(configHash);
   });
 
   it('returns empty lists for a mapping that declares no role, and for a source that is not mapped, never a default or a guess', () => {

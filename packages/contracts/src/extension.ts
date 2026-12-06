@@ -89,7 +89,7 @@ export interface ExtensionRequest {
   readonly screeningRoles?: (sourceId: string) => ReadonlyMap<string, ScreeningRoles>;
   /** The operator's approved lists, for screening; the matching runs in the application and its signal is the request's. Absent, nothing can be screened. */
   readonly watchlists?: WatchlistsCapability;
-  /** The analysis roles the mapping declares for a source, read from the live mapping: names of types and properties only, never a value. Empty lists when the mapping declares none; absent, no analysis is offered. */
+  /** The analysis roles the mapping declares for a source, read from the live mapping: names of types and properties only, never a value. Empty lists when the mapping declares none; absent, only the analyses that need no role are offered (the two that read the projection's shape), and the two that need roles are not. */
   readonly analysisRoles?: (sourceId: string) => AnalysisRoles;
 }
 

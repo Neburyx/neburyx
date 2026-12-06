@@ -1,8 +1,8 @@
 import './tracing-guard-load.js';
 import { createFindCyclesTool, createFlowSummaryTool, createRankAndGroupTool, createSharedIdentifiersTool, createStarterAnalysisRunner, DEFAULT_LIMITS, DEFAULT_MAX_WORKERS, LIMIT_CEILINGS, type AgentControl, type AnalysisRunner, type Limits, type ToolImplementation } from '@neburyx-kit/agent-kit';
 import { isValidInstant, type CountLabel, type Coverage, type Projection, type ToolResult } from '@neburyx-kit/contracts';
-import { mergeRuns, stableText } from './analysis-merge.js';
-import { recordStepCounts, type HostTool } from './host-dispatch.js';
+import { mergeRuns } from './analysis-merge.js';
+import { StepSlot, recordStepCounts, type HostTool } from './host-dispatch.js';
 
 /** The library's own figures, read from agent-kit and never copied: the limits of one analysis, the ceilings above which a request is refused, and the workers one runner may use. */
 export const ANALYSIS_LIMIT_DEFAULTS: Limits = DEFAULT_LIMITS;
@@ -38,18 +38,39 @@ export function checkAnalysisSettings(settings: AnalysisSettings, names: Analysi
   if (!whole(settings.maxWorkers) || settings.maxWorkers > maxWorkersCeiling) throw new AnalysisSettingError(names.maxWorkers);
 }
 
-const runners = new Map<string, AnalysisRunner>();
+/** The names an error gives a setting and the most workers the host allows, which every runner of the process is checked against. */
+export interface AnalysisPolicy {
+  readonly names: AnalysisSettingNames;
+  readonly maxWorkersCeiling: number;
+}
+
+/** A second runner was asked for under settings other than those of the one the process holds: the process has one pool of workers, so the request is refused and no second pool is made. */
+export class AnalysisRunnerConflictError extends Error {
+  constructor() {
+    super('the process holds one analysis runner under other settings');
+    this.name = 'AnalysisRunnerConflictError';
+  }
+}
+
+const settingsKey = (settings: AnalysisSettings): string => JSON.stringify([Object.entries(settings.limits).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)), settings.maxWorkers]);
+const buildRunner = (settings: AnalysisSettings): AnalysisRunner => createStarterAnalysisRunner({ limits: { defaults: settings.limits, ceilings: ANALYSIS_LIMIT_CEILINGS }, maxWorkers: settings.maxWorkers });
+let held: { readonly key: string; readonly runner: AnalysisRunner } | undefined;
 
 /**
- * The runner of the four analysis tools for these settings, built once and then reused: its registry is the kit's and this module holds no algorithm. The configured limits are the runner's defaults, and its ceilings are the library's.
+ * The process's one runner of the four analysis tools: its registry is the kit's and this module holds no algorithm. The settings are checked once, here, against the library's ceilings and the host's worker ceiling; the configured limits are the runner's defaults.
+ * The first call builds it and later calls with the same settings return it; other settings are refused, never given a second pool.
  */
-export function analysisRunnerFor(settings: AnalysisSettings): AnalysisRunner {
-  const key = JSON.stringify([Object.entries(settings.limits).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)), settings.maxWorkers]);
-  const known = runners.get(key);
-  if (known !== undefined) return known;
-  const runner = createStarterAnalysisRunner({ limits: { defaults: settings.limits, ceilings: ANALYSIS_LIMIT_CEILINGS }, maxWorkers: settings.maxWorkers });
-  runners.set(key, runner);
-  return runner;
+export function analysisRunnerFor(settings: AnalysisSettings, policy: AnalysisPolicy): AnalysisRunner {
+  checkAnalysisSettings(settings, policy.names, policy.maxWorkersCeiling);
+  const key = settingsKey(settings);
+  if (held === undefined) held = { key, runner: buildRunner(settings) };
+  else if (held.key !== key) throw new AnalysisRunnerConflictError();
+  return held.runner;
+}
+
+/** A runner of a test's own, under any settings, outside the process's one: only a suite may call it. */
+export function analysisRunnerForTest(settings: AnalysisSettings): AnalysisRunner {
+  return buildRunner(settings);
 }
 
 interface KeyCount {
@@ -57,7 +78,26 @@ interface KeyCount {
   readonly count: CountLabel;
 }
 
-/** The turn's authorized input as the analysis tools read it: the projection the host built from what the gate returned, what its report says of the keys and of the values left unread, and the size of the input. */
+/** What the gate returned for the references of one analysis and what it did not: counts only, never a value. */
+export interface AnalysisRetrieval {
+  /** The references asked for, after repeats were removed. */
+  readonly references: number;
+  /** The gate calls made. */
+  readonly reads: number;
+  /** The nodes and links the gate returned, which the projection may hold fewer of. */
+  readonly nodes: number;
+  readonly edges: number;
+  /** References the gate did not resolve, counted once whatever the cause. */
+  readonly unresolved: number;
+  /** True when the gate left out elements the person may not export. */
+  readonly leftOutForExport: boolean;
+  /** References never asked for because a ceiling or a stop ended the reads. */
+  readonly unread: number;
+  readonly notRetrieved: CountLabel;
+  readonly uncounted: number;
+}
+
+/** The turn's authorized input as the analysis tools read it: the projection the host built from what the gate returned, what its report says of the keys and of the values left unread, and what was read. */
 export interface AnalysisInputOk {
   readonly status: 'ok';
   readonly projection: Projection;
@@ -67,28 +107,38 @@ export interface AnalysisInputOk {
     readonly unavailableValues: readonly KeyCount[];
     readonly omittedAmounts: readonly KeyCount[];
   };
-  readonly retrieval: { readonly nodes: number; readonly edges: number };
+  readonly retrieval: AnalysisRetrieval;
 }
 
 export type AnalysisInputResult =
   | AnalysisInputOk
-  | { readonly status: 'empty' }
-  | { readonly status: 'refused'; readonly code: 'limit-elements' | 'limit-edges'; readonly counts: { readonly nodes: CountLabel; readonly edges: CountLabel; readonly maxElements: number; readonly maxEdges: number } }
-  | { readonly status: 'failed'; readonly code: string };
+  | { readonly status: 'empty'; readonly retrieval: AnalysisRetrieval }
+  | { readonly status: 'stopped'; readonly reason: 'budget' | 'cancelled'; readonly retrieval: AnalysisRetrieval }
+  | { readonly status: 'refused'; readonly code: 'limit-elements' | 'limit-edges'; readonly counts: { readonly nodes: CountLabel; readonly edges: CountLabel; readonly maxElements: number; readonly maxEdges: number }; readonly retrieval: AnalysisRetrieval }
+  | { readonly status: 'failed'; readonly code: string; readonly retrieval?: AnalysisRetrieval };
+
+/** Coverage kept under a key of the turn's namespace once the step's event is stored, and not before. */
+export interface StagedCoverage {
+  readonly key: string;
+  readonly publish: () => void;
+}
 
 export interface StarterAnalysisOptions {
   readonly settings: AnalysisSettings;
+  readonly policy: AnalysisPolicy;
   /** Reads the input of this run through the host's gate and builds its projection; called when a tool is about to analyse, never for a call refused before. */
   readonly readInput: (control: AgentControl) => Promise<AnalysisInputResult>;
-  /** Keeps a coverage record under one key of the turn's one namespace (`c` and digits) and returns the key. */
-  readonly recordCoverage: (coverage: Coverage) => string;
+  /** Reserves a key of the turn's one namespace (`c` and digits) for a coverage record; the record is kept only when `publish` is called. */
+  readonly stageCoverage: (coverage: Coverage) => StagedCoverage;
   /** The projection's fixed neutral role strings, which the model never supplies. */
   readonly roles: { readonly actorRole: string; readonly identifierRole: string; readonly linkRole: string };
   /** The request's signal combined with the turn's deadline. */
   readonly signal?: AbortSignal;
+  /** Why the turn stopped, when it did: the request was cancelled, or the turn's time was spent. */
+  readonly stopped?: () => 'cancelled' | 'deadline' | undefined;
   /** Milliseconds from any fixed point; the one the runner uses. */
   readonly clock?: () => number;
-  /** The runner to use in place of the process's own, which is built from `settings`: a suite that scripts a run gives its own. */
+  /** The runner to use in place of the process's own: a suite that scripts a run gives its own. */
   readonly runner?: AnalysisRunner;
 }
 
@@ -96,6 +146,7 @@ export type StarterAnalysisTools = Readonly<Record<'find_cycles' | 'rank_and_gro
 
 /** The code of a run refused because the input held nothing to analyse. */
 export const INPUT_EMPTY_CODE = 'input-empty';
+const BUDGET_CODE = 'budget';
 const INVALID_ARGUMENTS: ToolResult = { status: 'failed', code: 'invalid-arguments' };
 const INVALID_SETTINGS: ToolResult = { status: 'failed', code: 'invalid-settings' };
 const READ_NOTE = 'Every count and list is of the input read (the elements of the view and of the earlier reads), never of the source.';
@@ -110,9 +161,28 @@ class InputStopped extends Error {
   }
 }
 
+interface KeyScopes {
+  readonly identifierKeys: readonly string[];
+  readonly classScopedKeys: readonly string[];
+  readonly typeScopedKeys: readonly string[];
+}
+
+const NO_SCOPES: KeyScopes = { identifierKeys: [], classScopedKeys: [], typeScopedKeys: [] };
+
+interface StepNotes {
+  readonly sentences: readonly string[];
+  readonly scopes: KeyScopes;
+  readonly staged?: StagedCoverage;
+}
+
+const stepNotes = new StepSlot<StepNotes>();
+
 const isUsable = (result: ToolResult): result is Extract<ToolResult, { status: 'ok' | 'partial' }> => result.status === 'ok' || result.status === 'partial';
 const WEAKNESS: Readonly<Record<CountLabel['quality'], number>> = { exact: 0, lowerBound: 1, estimated: 2, unknown: 3 };
 const labelText = (count: CountLabel): string => ('value' in count ? `${count.value} (${count.quality})` : 'unknown');
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+const exactCount = (value: number): CountLabel => ({ quality: 'exact', value, scope: 'input' });
 
 /** The sum of the counts, as weak as the weakest; an unknown one makes it unknown, and nothing is invented. */
 function totalOf(items: readonly KeyCount[]): CountLabel | undefined {
@@ -124,16 +194,33 @@ function totalOf(items: readonly KeyCount[]): CountLabel | undefined {
     value += count.value;
     if (WEAKNESS[count.quality] > WEAKNESS[quality]) quality = count.quality;
   }
-  return { quality, value, scope: 'input' } as CountLabel;
+  return { quality, value, scope: 'input' };
+}
+
+function leftOutSentence(retrieval: AnalysisRetrieval): readonly string[] {
+  const parts = [
+    ...(retrieval.unread > 0 ? [`${retrieval.unread} references were not asked for because a read limit or a stop ended the reads`] : []),
+    ...(retrieval.unresolved > 0 ? [`${retrieval.unresolved} references did not resolve`] : []),
+    ...(retrieval.leftOutForExport ? ['some elements the person may not export were left out'] : []),
+  ];
+  return parts.length === 0 ? [] : [`Not all of the input was read: ${parts.join('; ')}. The result is of what was read only, and what was left out is not counted as none.`];
+}
+
+function recordRetrieval(retrieval: AnalysisRetrieval): void {
+  const counts = { readNodes: retrieval.nodes, readEdges: retrieval.edges, inputReads: retrieval.reads, unreadReferences: retrieval.unread, unresolvedReferences: retrieval.unresolved };
+  recordStepCounts(counts, ['exact'], { readNodes: 'exact', readEdges: 'exact', inputReads: 'exact', unreadReferences: 'exact', unresolvedReferences: 'exact' });
 }
 
 const sentenceOfStop = (input: Exclude<AnalysisInputResult, AnalysisInputOk>): readonly string[] => {
-  if (input.status === 'empty') return ['The input was empty: nothing in the view or in the earlier reads could be read, so no analysis was started. This does not say the source holds nothing.'];
-  if (input.status === 'refused') return [`The input was over a limit and was not analysed: ${labelText(input.counts.nodes)} nodes and ${labelText(input.counts.edges)} links against limits of ${input.counts.maxElements} and ${input.counts.maxEdges}. Nothing was cut.`];
-  return ['The input could not be read, so no analysis was started.'];
+  const left = input.retrieval === undefined ? [] : leftOutSentence(input.retrieval);
+  if (input.status === 'empty') return ['The input was empty: nothing in the view or in the earlier reads could be read, so no analysis was started. This does not say the source holds nothing.', ...left];
+  if (input.status === 'stopped') return [input.reason === 'budget' ? 'The turn\'s read limit was reached before any of the input was read, so no analysis was started. This does not say the input is empty.' : 'The turn stopped before any of the input was read, so no analysis was started.', ...left];
+  if (input.status === 'refused') return [`The input was over a limit and was not analysed: ${labelText(input.counts.nodes)} nodes and ${labelText(input.counts.edges)} links against limits of ${input.counts.maxElements} and ${input.counts.maxEdges}. Nothing was cut.`, ...left];
+  return ['The input could not be read, so no analysis was started.', ...left];
 };
 
 function recordStop(input: Exclude<AnalysisInputResult, AnalysisInputOk>): void {
+  if (input.retrieval !== undefined) recordRetrieval(input.retrieval);
   if (input.status !== 'refused') return;
   for (const [name, count] of [['inputNodes', input.counts.nodes], ['inputEdges', input.counts.edges]] as const) {
     if ('value' in count) recordStepCounts({ [name]: count.value }, [count.quality], { [name]: count.quality });
@@ -141,87 +228,133 @@ function recordStop(input: Exclude<AnalysisInputResult, AnalysisInputOk>): void 
   }
 }
 
-function stopOf(input: Exclude<AnalysisInputResult, AnalysisInputOk>): InputStopped {
-  recordStop(input);
-  const result: ToolResult = input.status === 'empty' ? { status: 'refused', code: INPUT_EMPTY_CODE } : input.status === 'refused' ? { status: 'refused', code: input.code } : { status: 'failed', code: input.code };
-  return new InputStopped(result, sentenceOfStop(input));
+function findingsOf(result: ToolResult): number {
+  return isUsable(result) ? Object.entries(result.output).reduce((total, [name, value]) => total + (name !== 'skipped' && Array.isArray(value) ? value.length : 0), 0) : 0;
 }
 
-function withCoverageKey(result: ToolResult, record: (coverage: Coverage) => string): ToolResult {
-  if (!isUsable(result) || result.coverage === undefined || !result.citations.some((citation) => citation.kind === 'coverage')) return result;
-  const key = record(result.coverage);
-  return { ...result, citations: result.citations.map((citation) => (citation.kind === 'coverage' ? { kind: 'coverage' as const, key } : citation)) };
+/** What a list cut for display left out, as the kit's counts of the whole and the sizes of the lists it returned give it; nothing is inferred where the kit gave no exact count. */
+function displayCuts(result: ToolResult): { readonly groups: number; readonly members: number } {
+  if (!isUsable(result)) return { groups: 0, members: 0 };
+  const groups = listOf(result.output.groups);
+  const total = result.output.groupCount;
+  const groupsCut = isRecord(total) && total.quality === 'exact' && typeof total.value === 'number' ? Math.max(0, total.value - groups.length) : 0;
+  const membersCut = groups.reduce<number>((sum, group) => (isRecord(group) && typeof group.size === 'number' ? sum + Math.max(0, group.size - listOf(group.members).length) : sum), 0);
+  return { groups: groupsCut, members: membersCut };
 }
 
-const findingsOf = (result: ToolResult): number =>
-  isUsable(result) ? Object.entries(result.output).reduce((total, [name, value]) => total + (name !== 'skipped' && Array.isArray(value) ? value.length : 0), 0) : 0;
+function withDisplayCuts(result: ToolResult): ToolResult {
+  const cuts = displayCuts(result);
+  if (!isUsable(result) || cuts.groups + cuts.members === 0) return result;
+  const added = [...(cuts.groups > 0 ? [{ code: 'groups-cut', count: exactCount(cuts.groups) }] : []), ...(cuts.members > 0 ? [{ code: 'members-cut', count: exactCount(cuts.members) }] : [])];
+  return { ...result, status: 'partial', omitted: [...(result.status === 'partial' ? result.omitted : []), ...added] };
+}
 
 function sentencesOf(input: AnalysisInputOk, result: ToolResult, extra: readonly string[]): readonly string[] {
-  const size = `The input read holds ${input.retrieval.nodes} nodes and ${input.retrieval.edges} links; the result lists ${findingsOf(result)} findings.`;
-  const stopped = result.status === 'partial' ? [`The analysis stopped early: ${result.omitted.map((entry) => (entry.count === undefined ? entry.code : `${entry.code} ${labelText(entry.count)}`)).join(', ')}. What it left out is not counted as none.`] : [];
-  return [size, READ_NOTE, ...stopped, ...extra];
+  const used = { nodes: input.projection.nodes.length, edges: input.projection.edges.length };
+  const differs = used.nodes !== input.retrieval.nodes || used.edges !== input.retrieval.edges;
+  const read = differs ? `The gate returned ${input.retrieval.nodes} nodes and ${input.retrieval.edges} links; the analysis used ${used.nodes} nodes and ${used.edges} links` : `The input read holds ${used.nodes} nodes and ${used.edges} links`;
+  const size = `${read}; the result lists ${findingsOf(result)} findings.`;
+  const stopped = result.status === 'partial' ? [`The analysis stopped early or its lists were cut: ${result.omitted.map((entry) => (entry.count === undefined ? entry.code : `${entry.code} ${labelText(entry.count)}`)).join(', ')}. What it left out is not counted as none.`] : [];
+  const cuts = displayCuts(result);
+  const lists = cuts.groups + cuts.members > 0 ? [`The lists are cut for display: ${cuts.groups} groups and ${cuts.members} members of groups are in the input and not listed.`] : [];
+  return [size, READ_NOTE, ...leftOutSentence(input.retrieval), ...stopped, ...lists, ...extra];
 }
 
 /**
  * The four starter analysis tools, as host tools of the kind `analysis`, built over the kit's tools and the process's one runner. Each reads the turn's input only when it is about to analyse, so a call refused for its arguments reads nothing; the projection is never an argument.
  * What the host adds is here: `flow_summary`'s link role is pinned and `shared_identifiers` gets the projection's actor and identifier roles and one instance for each key of identifier values the report names, merged into one result; the coverage citation of every result is
- * remapped to one key of the turn's namespace, so two results of one turn never share a key; and the model reads a sentence saying that every count is of the input read.
+ * remapped to one key of the turn's namespace, kept only after the step's event is stored; and the model reads a sentence, kept with the step, saying that every count is of the input read.
  */
 export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAnalysisTools {
-  const runner = options.runner ?? analysisRunnerFor(options.settings);
+  const runner = options.runner ?? analysisRunnerFor(options.settings, options.policy);
   const runnerLimits = { defaults: options.settings.limits, ceilings: ANALYSIS_LIMIT_CEILINGS };
   const clock = options.clock ?? ((): number => performance.now());
   const signal = options.signal === undefined ? {} : { signal: options.signal };
-  const said = new Map<string, readonly string[]>();
+  const stoppedBy = options.stopped ?? ((): 'cancelled' | undefined => (options.signal?.aborted === true ? 'cancelled' : undefined));
   const nothing = (): never => {
     throw new Error('the template reads nothing');
   };
+  const stopResult = (): ToolResult => ({ status: 'refused', code: stoppedBy() ?? 'cancelled' });
 
-  const inputCounts = (input: AnalysisInputOk): void =>
-    recordStepCounts({ inputNodes: input.retrieval.nodes, inputEdges: input.retrieval.edges }, ['exact'], { inputNodes: 'exact', inputEdges: 'exact' });
+  const stopOf = (input: Exclude<AnalysisInputResult, AnalysisInputOk>): InputStopped => {
+    recordStop(input);
+    const result: ToolResult =
+      input.status === 'empty' ? { status: 'refused', code: INPUT_EMPTY_CODE } : input.status === 'stopped' ? (input.reason === 'budget' ? { status: 'refused', code: BUDGET_CODE } : stopResult()) : input.status === 'refused' ? { status: 'refused', code: input.code } : { status: 'failed', code: input.code };
+    return new InputStopped(result, sentenceOfStop(input));
+  };
 
-  const hostTool = (template: ToolImplementation, run: (args: Readonly<Record<string, unknown>>, control: AgentControl) => Promise<{ readonly result: ToolResult; readonly sentences: readonly string[] }>): HostTool => ({
+  const inputCounts = (input: AnalysisInputOk): void => {
+    recordRetrieval(input.retrieval);
+    recordStepCounts({ inputNodes: input.projection.nodes.length, inputEdges: input.projection.edges.length }, ['exact'], { inputNodes: 'exact', inputEdges: 'exact' });
+  };
+
+  const readInput = async (control: AgentControl): Promise<AnalysisInputOk> => {
+    let input: AnalysisInputResult;
+    try {
+      input = await options.readInput(control);
+    } catch (error) {
+      if (stoppedBy() !== undefined) throw new InputStopped(stopResult(), ['The turn stopped while the input was being read, so no analysis was started.']);
+      throw error;
+    }
+    if (input.status !== 'ok') throw stopOf(input);
+    inputCounts(input);
+    return input;
+  };
+
+  const stage = (result: ToolResult): { readonly result: ToolResult; readonly staged?: StagedCoverage } => {
+    if (!isUsable(result) || result.coverage === undefined || !result.citations.some((citation) => citation.kind === 'coverage')) return { result };
+    const staged = options.stageCoverage(result.coverage);
+    return { result: { ...result, citations: result.citations.map((citation) => (citation.kind === 'coverage' ? { kind: 'coverage' as const, key: staged.key } : citation)) }, staged };
+  };
+  const cites = (result: ToolResult | undefined, key: string): boolean => result !== undefined && isUsable(result) && result.citations.some((citation) => citation.kind === 'coverage' && citation.key === key);
+
+  const hostTool = (template: ToolImplementation, run: (args: Readonly<Record<string, unknown>>, control: AgentControl) => Promise<{ readonly result: ToolResult; readonly sentences: readonly string[]; readonly scopes?: KeyScopes }>): HostTool => ({
     kind: 'analysis',
     counts: (_args, result): Readonly<Record<string, number>> => (result === undefined || !isUsable(result) ? {} : { findings: findingsOf(result) }),
+    names: () => {
+      const scopes = stepNotes.get()?.scopes ?? NO_SCOPES;
+      return Object.fromEntries(Object.entries(scopes).filter(([, names]) => names.length > 0));
+    },
     implementation: {
       ...template,
       description: `${template.description} ${READ_NOTE}`,
       run: async (args, control) => {
-        const key = stableText(args);
         try {
           const done = await run(args, control);
-          said.set(key, done.sentences);
-          if (isUsable(done.result)) recordStepCounts({}, [done.result.status === 'ok' ? 'exact' : 'lowerBound'], { findings: done.result.status === 'ok' ? 'exact' : 'lowerBound' });
-          return withCoverageKey(done.result, options.recordCoverage);
+          const result = done.result.status === 'refused' && done.result.code === 'cancelled' ? stopResult() : done.result;
+          if (isUsable(result)) recordStepCounts({}, [result.status === 'ok' ? 'exact' : 'lowerBound'], { findings: result.status === 'ok' ? 'exact' : 'lowerBound' });
+          const staged = stage(result);
+          stepNotes.set({ sentences: done.sentences, scopes: done.scopes ?? NO_SCOPES, ...(staged.staged === undefined ? {} : { staged: staged.staged }) });
+          return staged.result;
         } catch (error) {
           if (!(error instanceof InputStopped)) throw error;
-          said.set(key, error.sentences);
+          stepNotes.set({ sentences: error.sentences, scopes: NO_SCOPES });
           return error.result;
         }
       },
     },
-    describe: (args) => {
-      const key = stableText(args);
-      const held = said.get(key) ?? [];
-      said.delete(key);
-      return held;
+    describe: (_args, result) => {
+      const notes = stepNotes.get();
+      if (notes === undefined) return [];
+      if (notes.staged !== undefined && !cites(result, notes.staged.key)) stepNotes.set({ sentences: notes.sentences, scopes: notes.scopes });
+      return notes.sentences;
+    },
+    settled: (recorded) => {
+      if (recorded) stepNotes.get()?.staged?.publish();
+      stepNotes.clear();
     },
   });
 
-  const lazy = (control: AgentControl, held: { input?: AnalysisInputOk }) => async (): Promise<Projection> => {
-    const input = await options.readInput(control);
-    if (input.status !== 'ok') throw stopOf(input);
-    held.input = input;
-    inputCounts(input);
-    return input.projection;
-  };
-
-  const single = (template: ToolImplementation, make: (projection: () => Promise<Projection>) => ToolImplementation, prepare: (args: Readonly<Record<string, unknown>>) => { readonly args: Readonly<Record<string, unknown>> } | { readonly refusal: ToolResult }, extra: (input: AnalysisInputOk, result: ToolResult) => readonly string[]): HostTool =>
+  const single = (template: ToolImplementation, make: (projection: () => Promise<Projection>) => ToolImplementation, prepare: (args: Readonly<Record<string, unknown>>) => { readonly args: Readonly<Record<string, unknown>> } | { readonly refusal: ToolResult }, extra: (input: AnalysisInputOk, result: ToolResult) => readonly string[], finish: (result: ToolResult) => ToolResult = (result) => result): HostTool =>
     hostTool(template, async (args, control) => {
       const prepared = prepare(args);
       if ('refusal' in prepared) return { result: prepared.refusal, sentences: [] };
       const held: { input?: AnalysisInputOk } = {};
-      const result = await make(lazy(control, held)).run(prepared.args, control);
+      const projection = async (): Promise<Projection> => {
+        held.input = await readInput(control);
+        return held.input.projection;
+      };
+      const result = finish(await make(projection).run(prepared.args, control));
       return { result, sentences: held.input === undefined ? [] : sentencesOf(held.input, result, extra(held.input, result)) };
     });
 
@@ -239,6 +372,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     (projection) => createRankAndGroupTool({ runner, projection, ...signal }),
     (args) => ({ args }),
     () => [],
+    withDisplayCuts,
   );
 
   const amountsSentence = (input: AnalysisInputOk): readonly string[] => {
@@ -267,16 +401,16 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
 
   const sharedTemplate = createSharedIdentifiersTool({ runner, project: async () => ({ ok: false, code: 'template' }), roles: { actorRole: options.roles.actorRole, identifierRole: options.roles.identifierRole } });
   const sharedIdentifiers = hostTool(sharedTemplate, async (args, control) => {
-    const input = await options.readInput(control);
-    if (input.status !== 'ok') throw stopOf(input);
-    inputCounts(input);
+    const input = await readInput(control);
     const basis = typeof args.basis === 'string' ? { basis: args.basis } : {};
     const keys = input.report.identifierKeys.map((entry) => entry.key);
+    const keyScopes: KeyScopes = { identifierKeys: keys, classScopedKeys: input.report.identifierKeys.filter((entry) => entry.scope === 'class').map((entry) => entry.key), typeScopedKeys: input.report.identifierKeys.filter((entry) => entry.scope === 'type').map((entry) => entry.key) };
     const instances: (string | undefined)[] = keys.length === 0 ? [undefined] : keys;
     const started = clock();
     const runs: ToolResult[] = [];
     let notStarted = 0;
     for (const [index, valueKey] of instances.entries()) {
+      if (stoppedBy() !== undefined) return { result: stopResult(), sentences: [], scopes: keyScopes };
       const remaining = Math.floor(options.settings.limits.deadlineMs - (clock() - started));
       if (index > 0 && remaining < 1) {
         notStarted = instances.length - index;
@@ -290,12 +424,14 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
         runnerLimits,
         ...signal,
       });
-      runs.push(await tool.run(basis, control));
+      const done = await tool.run(basis, control);
+      if (done.status === 'refused' && done.code === 'cancelled') return { result: done, sentences: [], scopes: keyScopes };
+      runs.push(done);
     }
     const result = mergeRuns(runs, notStarted, keys.length > 0);
     const scopes = input.report.identifierKeys.map((entry) => `${entry.key} (${entry.scope === 'class' ? 'one data class' : 'one entity type'}: ${entry.entityTypes.join(', ')})`);
     const valueSentence = keys.length === 0 ? ['No identifier value was mapped, so only the groups of actors that share an identifier node are reported.'] : [`Values were compared only within these keys: ${scopes.join('; ')}. A masked or unavailable value is never grouped.`];
-    return { result, sentences: sentencesOf(input, result, valueSentence) };
+    return { result, sentences: sentencesOf(input, result, valueSentence), scopes: keyScopes };
   });
 
   return { find_cycles: findCycles, rank_and_group: rankAndGroup, flow_summary: flowSummary, shared_identifiers: sharedIdentifiers };

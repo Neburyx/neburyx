@@ -337,7 +337,7 @@ describe('the detail of one step of an agent turn', () => {
     expect(parseAuditDetail({ step: withCodes })).toEqual({ step: withCodes });
     expect(parseAuditDetail({ step: analysis })).toEqual({ step: analysis });
     expect(parseAuditDetail({ step: ran })).toEqual({ step: ran });
-    for (const code of ['cancelled', 'deadline', 'limit-elements', 'limit-edges', 'limit-path-length', 'limit-cycles', 'limit-steps', 'input-empty']) expect(ASSISTANT_STEP_CODES).toContain(code);
+    for (const code of ['cancelled', 'deadline', 'limit-elements', 'limit-edges', 'limit-path-length', 'limit-cycles', 'limit-steps', 'input-empty', 'unexpected-error', 'not-readable', 'view-keys', 'budget', 'groups-cut', 'members-cut']) expect(ASSISTANT_STEP_CODES).toContain(code);
     expect(new Set(ASSISTANT_STEP_CODES).size).toBe(ASSISTANT_STEP_CODES.length);
   });
 

@@ -1,31 +1,15 @@
-import { MAX_READ_REFS, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
+import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, combineCoverage, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import type { CountLabel } from '@neburyx-kit/contracts';
+import type { AnalysisRetrieval } from '@neburyx/ee-assistant-agent';
 import { buildProjection, type ProjectionInput, type ProjectionOutcome } from './projection/build.js';
 import type { ProjectionRoles } from './projection/roles.js';
 
-/** What the gate returned for the references of one analysis, and what it did not: the counts the host's sentence and the step event name, never a value. */
-interface Retrieval {
-  /** The references asked for, after repeats were removed. */
-  readonly references: number;
-  /** The gate calls made. */
-  readonly reads: number;
-  readonly nodes: number;
-  readonly edges: number;
-  /** References the gate did not resolve (gone, not mapped, or not readable by the person), counted once whatever the cause. */
-  readonly unresolved: number;
-  /** True when the gate left out elements the person may not export. */
-  readonly leftOutForExport: boolean;
-  /** References never asked for because a ceiling stopped the reads, a lower bound of what was left unread. */
-  readonly unread: number;
-  readonly notRetrieved: CountLabel;
-  readonly uncounted: number;
-}
-
 export type AnalysisInput =
-  | { readonly status: 'ok'; readonly projection: Extract<ProjectionOutcome, { status: 'ok' }>['projection']; readonly report: Extract<ProjectionOutcome, { status: 'ok' }>['report']; readonly retrieval: Retrieval }
-  | { readonly status: 'empty'; readonly retrieval: Retrieval }
-  | { readonly status: 'refused'; readonly code: 'limit-elements' | 'limit-edges'; readonly counts: Extract<ProjectionOutcome, { code: 'over-limit' }>['counts']; readonly retrieval: Retrieval }
-  | { readonly status: 'failed'; readonly code: 'unexpected-error' | 'not-readable' | 'view-keys'; readonly retrieval?: Retrieval };
+  | { readonly status: 'ok'; readonly projection: Extract<ProjectionOutcome, { status: 'ok' }>['projection']; readonly report: Extract<ProjectionOutcome, { status: 'ok' }>['report']; readonly retrieval: AnalysisRetrieval }
+  | { readonly status: 'empty'; readonly retrieval: AnalysisRetrieval }
+  | { readonly status: 'stopped'; readonly reason: 'budget' | 'cancelled'; readonly retrieval: AnalysisRetrieval }
+  | { readonly status: 'refused'; readonly code: 'limit-elements' | 'limit-edges'; readonly counts: Extract<ProjectionOutcome, { code: 'over-limit' }>['counts']; readonly retrieval: AnalysisRetrieval }
+  | { readonly status: 'failed'; readonly code: 'unexpected-error' | 'not-readable' | 'view-keys'; readonly retrieval?: AnalysisRetrieval };
 
 export interface AnalysisInputOptions {
   readonly request: ExtensionRequest;
@@ -37,13 +21,13 @@ export interface AnalysisInputOptions {
   readonly roles: ProjectionRoles;
   /** The runner's effective element and edge limits. */
   readonly limits: { readonly maxElements: number; readonly maxEdges: number };
-  /** Called before each gate call to charge it to the turn's read ceilings; false stops the reads, and what was not asked for is counted. */
-  readonly charge?: () => boolean;
+  /** Called before each gate call to charge it to the turn's and the run's read ceilings; false stops the reads, and what was not asked for is counted as unread. */
+  readonly charge: () => boolean;
+  /** The request's signal together with the turn's deadline. */
   readonly signal?: AbortSignal;
 }
 
 const KINDS = ['entities', 'edges', 'aggregates', 'derived'] as const;
-const WEAKNESS: Record<CountLabel['quality'], number> = { exact: 0, lowerBound: 1, estimated: 2, unknown: 3 };
 
 const canonical = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -76,29 +60,29 @@ function referencesOf(options: AnalysisInputOptions): ElementRefs | undefined {
   };
 }
 
-/** The sum of the counts the calls gave, as weak as the weakest: an unknown count makes the sum unknown and no number is made up. */
-function sumOf(counts: readonly Count[], unread: number): CountLabel {
-  let quality: CountLabel['quality'] = unread > 0 ? 'lowerBound' : 'exact';
-  let total = unread;
-  for (const count of counts) {
-    if (count.quality === 'unknown' || count.value === undefined) return { quality: 'unknown', scope: 'not-retrieved' };
-    if (WEAKNESS[count.quality] > WEAKNESS[quality]) quality = count.quality;
-    total += count.value;
-  }
-  return quality === 'estimated' ? { quality: 'lowerBound', value: total, scope: 'not-retrieved' } : { quality, value: total, scope: 'not-retrieved' };
+/**
+ * What the reads did not retrieve, joined by the shared coverage rule: a relationship between entities of two chunks is in both, so exact counts of two chunks that both have something left give an estimate and never an exact sum. A read that left references out
+ * (unread, not resolved, or not exportable) makes an exact count a lower bound, which is what it is, and an estimate stays an estimate; the references never asked for are reported by their own count, never added to this one.
+ */
+function notRetrievedOf(counts: readonly Count[], incomplete: boolean): CountLabel {
+  const joined = combineCoverage(counts);
+  if (joined.value === undefined || joined.quality === 'unknown') return { quality: 'unknown', scope: 'not-retrieved' };
+  return { quality: joined.quality === 'exact' && incomplete ? 'lowerBound' : joined.quality, value: joined.value, scope: 'not-retrieved' };
 }
 
 const slice = <T>(items: readonly T[], call: number): T[] => items.slice(call * MAX_READ_REFS, (call + 1) * MAX_READ_REFS);
 
 /**
- * Reads, through the gate, the elements the analysis may use: the elements of the current view and those earlier registered reads of the turn returned, by reference, in calls of at most `MAX_READ_REFS` of each kind, with the request's mask. What the person
- * may not export is left out by the reader and said so. Each call is charged by `charge`, so the turn's read ceilings stop a larger input. Nothing is read that was not named, nothing is kept, and the projection is built from what the gate gave and nothing else.
+ * Reads, through the gate and the investigation's reader only, the elements the analysis may use: the elements of the current view (at most the turn's view cap) and those earlier registered reads of the turn returned, by reference, in calls of at most `MAX_READ_REFS` of each kind, with the request's mask. What the person
+ * may not export is left out by the reader and said so. Each call is charged by `charge`, so the turn's and the run's read ceilings stop a larger input. Nothing is read that was not named, nothing is kept, and the projection is built from what the gate gave and nothing else; a read that left references out marks the page as stopped.
  */
 export async function readAnalysisInput(options: AnalysisInputOptions): Promise<AnalysisInput> {
+  if (options.viewKeys.length > ASSISTANT_VIEW_KEYS_MAX) return { status: 'failed', code: 'view-keys' };
   const refs = referencesOf(options);
   if (refs === undefined) return { status: 'failed', code: 'view-keys' };
-  const reader = options.scope.investigationId === undefined ? undefined : options.request.readElements;
-  const sourceReader = options.scope.investigationId === undefined ? options.request.readSourceElements : undefined;
+  const { investigationId } = options.scope;
+  const reader = options.request.readElements;
+  if (investigationId === undefined || reader === undefined) return { status: 'failed', code: 'not-readable' };
   const references = KINDS.reduce((total, kind) => total + refs[kind].length, 0);
   const calls = Math.max(0, ...KINDS.map((kind) => Math.ceil(refs[kind].length / MAX_READ_REFS)));
   const isAborted = (): boolean => options.signal?.aborted === true;
@@ -110,19 +94,20 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
   let omitted = false;
   let reads = 0;
   let unread = 0;
+  let stoppedBy: 'budget' | 'cancelled' | undefined;
   for (let call = 0; call < calls; call += 1) {
     const chunk: ElementRefs = { entities: slice(refs.entities, call), edges: slice(refs.edges, call), aggregates: slice(refs.aggregates, call), derived: slice(refs.derived, call) };
-    if (isAborted() || (options.charge !== undefined && !options.charge())) {
+    if (isAborted()) stoppedBy = 'cancelled';
+    else if (!options.charge()) stoppedBy = 'budget';
+    if (stoppedBy !== undefined) {
       unread += KINDS.reduce((total, kind) => total + Math.max(0, refs[kind].length - call * MAX_READ_REFS), 0);
       break;
     }
     reads += 1;
-    const scope = { sourceId: options.scope.sourceId, mask: options.scope.mask, ...(options.signal === undefined ? {} : { signal: options.signal }) };
+    const scope = { sourceId: options.scope.sourceId, investigationId, mask: options.scope.mask, ...(options.signal === undefined ? {} : { signal: options.signal }) };
     let reading: SummaryReading;
     try {
-      if (reader !== undefined && options.scope.investigationId !== undefined) reading = await reader({ ...scope, investigationId: options.scope.investigationId }, chunk);
-      else if (sourceReader !== undefined) reading = await sourceReader(scope, chunk);
-      else return { status: 'failed', code: 'not-readable' };
+      reading = await reader(scope, chunk);
     } catch (error) {
       if (isAborted()) throw error;
       if (error instanceof Error && 'code' in error && (error.code === 'AUDIT_UNAVAILABLE' || error.code === 'NOT_FOUND')) throw error;
@@ -135,7 +120,9 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
     unresolved += reading.unresolved;
     omitted ||= reading.omitted;
   }
-  const retrieval: Retrieval = { references, reads, nodes: nodes.size, edges: edges.size, unresolved, leftOutForExport: omitted, unread, notRetrieved: sumOf(notRetrieved, unread), uncounted };
+  const incomplete = unread > 0 || unresolved > 0 || omitted;
+  const retrieval: AnalysisRetrieval = { references, reads, nodes: nodes.size, edges: edges.size, unresolved, leftOutForExport: omitted, unread, notRetrieved: notRetrievedOf(notRetrieved, incomplete), uncounted };
+  if (reads === 0 && stoppedBy !== undefined) return { status: 'stopped', reason: stoppedBy, retrieval };
   if (nodes.size === 0 && edges.size === 0) return { status: 'empty', retrieval };
   const input: ProjectionInput = {
     nodes: [...nodes.values()],
@@ -143,6 +130,7 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
     roles: options.roles,
     read: { scope: 'input', notRetrieved: retrieval.notRetrieved, uncounted },
     limits: options.limits,
+    pageStopped: incomplete,
   };
   const built = buildProjection({ sourceId: options.scope.sourceId }, input);
   if (built.status === 'ok') return { status: 'ok', projection: built.projection, report: built.report, retrieval };

@@ -24,10 +24,11 @@ describe.each(SHAPES)('which analysis tools a source is offered, $name', (n) => 
     expect(analysisOffer({ ...NONE, relationships: [untimedRelationship, timedRelationship] }).flow_summary).toBe(true);
   });
 
-  it('counts an intermediary that gives a value and a time, and no other', () => {
+  it('counts an intermediary that has a time whether or not the mapping names an amount property, because the projection gives its complete link the value role either way, and no untimed one', () => {
     expect(analysisOffer({ ...NONE, intermediaries: [intermediary({})] }).flow_summary).toBe(true);
     expect(analysisOffer({ ...NONE, intermediaries: [intermediary({ hasTime: false })] }).flow_summary).toBe(false);
-    expect(analysisOffer({ ...NONE, intermediaries: [intermediary({ valueProperty: undefined })] }).flow_summary).toBe(false);
+    expect(analysisOffer({ ...NONE, intermediaries: [intermediary({ valueProperty: undefined })] }).flow_summary).toBe(true);
+    expect(analysisOffer({ ...NONE, intermediaries: [intermediary({ valueProperty: undefined, hasTime: false })] }).flow_summary).toBe(false);
   });
 
   it('offers shared_identifiers only when there is both an identifier type and an actor type, whether or not the identifier names a value property', () => {

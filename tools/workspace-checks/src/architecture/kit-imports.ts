@@ -18,7 +18,7 @@ const SCREENING = '@neburyx-kit/screening';
 const SCREENING_HOME = 'services/api/src/';
 const SCREENING_MANIFEST = 'services/api/package.json';
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
-/** The factories of the nine starter tools, and the one that builds the set. Neburyx adopts four of them, each in one place only (`STARTER_SPEC_FACTORIES` in `STARTER_SPEC_FILES`, `createToolSet` in `TOOL_SET_FILES`); the five others stay banned everywhere until the feature that adopts each one decides. */
+/** The factories of the starter tools, and the one that builds the set. Four read-tool specs are adopted in `STARTER_SPEC_FILES`, the four analysis tools and the runner in `STARTER_ANALYSIS_FILES`, and `createToolSet` in `TOOL_SET_FILES`; every other factory stays banned everywhere until the feature that adopts it decides. */
 export const STARTER_TOOL_FACTORIES: readonly string[] = [
   'createToolSet',
   'createExpandToolSpec',

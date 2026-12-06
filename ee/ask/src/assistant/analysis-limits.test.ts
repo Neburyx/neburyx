@@ -1,9 +1,11 @@
 import type { AnalysisRunner } from '@neburyx-kit/agent-kit';
+import type { AnalysisResult } from '@neburyx-kit/contracts';
 import { parseAuditDetail, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisSettingError, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it } from 'vitest';
-import { SHAPES, analysisRig, heavyGraph, link, node, prop, rolesOf, type Shape } from '../testing/analysis-rig.js';
+import { SHAPES, analysisRig, heavyGraph, link, node, prop, rolesOf, runnerFor, type Shape } from '../testing/analysis-rig.js';
 
+type RefusedCode = Extract<AnalysisResult['completion'], { status: 'refused' }>['code'];
 const settingsOf = (over: Partial<typeof ANALYSIS_LIMIT_DEFAULTS> = {}): AnalysisSettings => ({ limits: { ...ANALYSIS_LIMIT_DEFAULTS, ...over }, maxWorkers: 1 });
 const WINDOW = { windowStart: '2026-03-01T00:00:00Z', windowEnd: '2026-03-02T00:00:00Z', minLinks: 2, maxDelaySeconds: 3600 };
 const TOOLS = ['find_cycles', 'rank_and_group', 'flow_summary', 'shared_identifiers'] as const;
@@ -29,6 +31,7 @@ const sharingOf = (s: Shape): Fixture => {
 };
 const fixtureOf = (s: Shape, name: string): Fixture => (name === 'flow_summary' ? flowsOf(s) : name === 'shared_identifiers' ? sharingOf(s) : ringOf(s, 4, 'a'));
 
+const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 const stepOf = (events: readonly { readonly detail?: unknown }[]) => parseAuditDetail(events[0]?.detail).step;
 const omittedOf = (result: Record<string, unknown>): { code: string; count?: { quality: string } }[] => (result.omitted ?? []) as { code: string; count?: { quality: string } }[];
 const codesOf = (result: Record<string, unknown>): string[] => omittedOf(result).map((entry) => entry.code);
@@ -39,7 +42,7 @@ describe.each(SHAPES)('the limits of the four analysis tools, $name', (s) => {
   describe('elements and edges: refused with the code, before any run', () => {
     it.each(TOOLS)('%s: an input over the node limit is refused with limit-elements, the counts are in the sentence and the step event, and nothing runs', async (name) => {
       const calls: string[] = [];
-      const runner = analysisRunnerFor(settingsOf({ maxElements: 2 }));
+      const runner = runnerFor(settingsOf({ maxElements: 2 }));
       const wrapped: AnalysisRunner = { run: async (request) => (calls.push(request.algorithm), runner.run(request)) };
       const rig = make(name, settingsOf({ maxElements: 2 }), undefined, { runner: wrapped });
       const { result, text } = await rig.call(name, argsOf(name));
@@ -212,11 +215,72 @@ describe('a limit configured above its ceiling', () => {
     const above = settingsOf({ [limit]: ANALYSIS_LIMIT_CEILINGS[limit] + 1 });
     expect(() => checkAnalysisSettings(above, names, 8)).toThrow(AnalysisSettingError);
     expect(() => checkAnalysisSettings(above, names, 8)).toThrow(names[limit]);
-    expect(() => analysisRunnerFor(above)).toThrow();
+    expect(() => analysisRunnerFor(above, { names, maxWorkersCeiling: 8 })).toThrow(AnalysisSettingError);
   });
 
   it('is accepted at its ceiling and below it', () => {
     expect(() => checkAnalysisSettings(settingsOf({ ...ANALYSIS_LIMIT_CEILINGS }), names, 8)).not.toThrow();
     expect(() => checkAnalysisSettings(settingsOf(), names, 8)).not.toThrow();
+  });
+});
+
+describe.each(SHAPES)('a stop of one part of an analysis, by the injected runner, $name', (s) => {
+  const settings = settingsOf();
+  const stopping = (match: (algorithm: string) => boolean, code: RefusedCode): AnalysisRunner => {
+    const real = runnerFor(settings);
+    return { run: async (request) => (match(request.algorithm) ? { ...(await real.run(request)), findings: [], completion: { status: 'refused', code } } : real.run(request)) };
+  };
+
+  it('rank_and_group: one half answering deadline leaves the other half\'s lists and is partial with the code, never ok', async () => {
+    for (const [stopped, done] of [['louvain', 'rankingDone'], ['degree', 'groupsDone']] as const) {
+      const rig = analysisRig({ ...ringOf(s, 4, 'a'), roles: rolesOf(s), settings, runner: stopping((algorithm) => algorithm.includes(stopped), 'deadline') });
+      const { result } = await rig.call('rank_and_group', { measure: 'degree' });
+      expect(result.status).toBe('partial');
+      expect(result.output).toMatchObject({ [done]: true });
+      expect(codesOf(result)).toEqual(['deadline']);
+      expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: ['deadline'] });
+    }
+  });
+
+  it('flow_summary: only the rapid-movement first pass stopping leaves the fan result and is partial with the prefixed code, as the library gives it', async () => {
+    const rig = analysisRig({ ...flowsOf(s), roles: rolesOf(s), settings, runner: stopping((algorithm) => algorithm.includes('rapid'), 'limit-steps') });
+    const { result } = await rig.call('flow_summary', WINDOW);
+    expect(result.status).toBe('partial');
+    expect(codesOf(result)).toEqual(['rapid-movement-limit-steps']);
+    expect(listOf((result.output as { fanIn?: unknown }).fanIn).length).toBeGreaterThan(0);
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: ['rapid-movement-limit-steps'] });
+  });
+});
+
+describe.each(SHAPES)('the lists rank_and_group cuts for display, $name', (s) => {
+  const pairs = (count: number): Fixture => {
+    const nodes = Array.from({ length: count * 2 }, (_, index) => node(s.party, `p${index}`));
+    return { nodes, edges: Array.from({ length: count }, (_, index) => link(s.plainRel, nodes[index * 2] as GraphNode, nodes[index * 2 + 1] as GraphNode, `pe${index}`)) };
+  };
+
+  it('is partial with the groups left out counted exactly, and the sentence says the lists are cut', async () => {
+    const rig = analysisRig({ ...pairs(30), roles: rolesOf(s), settings: settingsOf() });
+    const { result, text } = await rig.call('rank_and_group', { measure: 'degree' });
+    expect(result.status).toBe('partial');
+    expect(omittedOf(result)).toEqual([{ code: 'groups-cut', count: { quality: 'exact', value: 5, scope: 'input' } }]);
+    expect(text).toContain('The lists are cut for display: 5 groups and 0 members');
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: ['groups-cut'] });
+  });
+
+  it('counts the members of a group cut to the display limit', async () => {
+    const nodes = Array.from({ length: 24 }, (_, index) => node(s.party, `m${index}`));
+    const edges = nodes.flatMap((from, index) => nodes.slice(index + 1).map((to, offset) => link(s.plainRel, from, to, `me${index}-${offset}`)));
+    const rig = analysisRig({ nodes, edges, roles: rolesOf(s), settings: settingsOf() });
+    const { result, text } = await rig.call('rank_and_group', { measure: 'degree' });
+    expect(result.status).toBe('partial');
+    expect(omittedOf(result)).toEqual([{ code: 'members-cut', count: { quality: 'exact', value: 4, scope: 'input' } }]);
+    expect(text).toContain('0 groups and 4 members');
+  });
+
+  it('is ok and says nothing of a cut when no list was cut', async () => {
+    const rig = analysisRig({ ...pairs(3), roles: rolesOf(s), settings: settingsOf() });
+    const { result, text } = await rig.call('rank_and_group', { measure: 'degree' });
+    expect(result.status).toBe('ok');
+    expect(text).not.toContain('cut for display');
   });
 });

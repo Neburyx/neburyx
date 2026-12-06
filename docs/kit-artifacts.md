@@ -26,6 +26,8 @@ to check the watchlists an operator approves, and declares it in its own manifes
 is imported by test files of `services/api` only. Nothing else imports `screening`: not `ee/`, not
 another package, not a tool, and no other manifest names it. Nothing in the product imports
 `graph-analysis` at run time and no manifest names it outside the one test-only case in `ee/ask`: it is reached only through `agent-kit`, whose runner factory `createStarterAnalysisRunner` the one module `ee/assistant-agent/src/starter-analysis.ts` calls. None of their tools is registered or shown to the model before the Assistant is wired to offer them. A unit test of
+
+The four analysis factories adopted are `createFindCyclesTool`, `createRankAndGroupTool`, `createFlowSummaryTool` and `createSharedIdentifiersTool`, with `createStarterAnalysisRunner` for the runner. `installAnalysisTools` (`ee/assistant-agent/src/analysis-installer.ts`) registers a tool on the host dispatch only when the source declares the roles it stands on; registration on the dispatch is not the same as being offered by a live Assistant, which also depends on the Assistant being wired to the dispatch and on the Assistant being on.
 `tools/workspace-checks` (`kit-imports`, in the `rest` group of the CI unit tests) fails if that changes.
 
 The tool catalogue lists only the product's own tools. The product's template tool `expand` keeps

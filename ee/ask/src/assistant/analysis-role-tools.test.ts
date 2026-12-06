@@ -78,6 +78,18 @@ describe.each(SHAPES)('flow_summary, $name', (s) => {
     expect(skipped.fan.map((entry) => entry.code)).toContain('missing-time');
   });
 
+  it('does not score an unavailable amount either: the link still counts in the fan, and the amounts left out are counted', async () => {
+    const unreadable = (id: string, from: GraphNode, at: string): GraphEdge => link(s.rel, from, z, id, [prop(s.amount, undefined, 'number'), prop(s.when, at, 'dateTime'), prop(s.code, 'xu')]);
+    const rig = make([moves(s, a, z, 'E1', '100', '2026-03-01T10:00:00Z'), unreadable('E2', b, '2026-03-01T10:05:00Z')]);
+    const { result, text } = await rig.call('flow_summary', WINDOW);
+    expect(result.status).toBe('ok');
+    expect(listOf(outputOf(result).fanIn).length).toBeGreaterThan(0);
+    expect(listOf(outputOf(result).rapidMovement)).toEqual([]);
+    expect(text).toContain('masked, unavailable or unreadable: 1 (exact)');
+    expect(text).toContain('Unavailable values in the input: 1 (exact)');
+    expect(parseAuditDetail(rig.events[0]?.detail).step?.parameters).toEqual(expect.arrayContaining([{ name: 'omittedAmounts', count: 1, quality: 'exact' }, { name: 'unavailableValues', count: 1, quality: 'exact' }]));
+  });
+
   it('does not score a masked amount: the link still counts in the fan, the sentence and the step event count the amounts left out', async () => {
     const masked = [moves(s, a, z, 'E1', '100', '2026-03-01T10:00:00Z'), moves(s, b, z, 'E2', '90', '2026-03-01T10:05:00Z', true)];
     const rig = make(masked);
@@ -110,9 +122,10 @@ describe.each(SHAPES)('flow_summary, $name', (s) => {
       toolFor: (given) =>
         starterAnalysisTools({
           settings: { limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: 1 },
-          readInput: async () => ({ status: 'ok', projection: roled(await given.projection()), report: { identifierKeys: [], maskedValues: [], unavailableValues: [], omittedAmounts: [] }, retrieval: { nodes: 0, edges: 0 } }),
+          policy: { names: { maxElements: 'A', maxEdges: 'B', maxPathLength: 'C', maxCycles: 'D', maxSteps: 'E', deadlineMs: 'F', maxWorkers: 'G' }, maxWorkersCeiling: 8 },
+          readInput: async () => ({ status: 'ok', projection: roled(await given.projection()), report: { identifierKeys: [], maskedValues: [], unavailableValues: [], omittedAmounts: [] }, retrieval: { references: 0, reads: 0, nodes: 0, edges: 0, unresolved: 0, leftOutForExport: false, unread: 0, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' }, uncounted: 0 } }),
           runner: given.runner,
-          recordCoverage: () => FLOW_SUMMARY_COVERAGE_KEY,
+          stageCoverage: () => ({ key: FLOW_SUMMARY_COVERAGE_KEY, publish: () => undefined }),
           roles: { actorRole: NODE_ROLES.actor, identifierRole: NODE_ROLES.identifier, linkRole: EDGE_ROLE },
           ...(given.signal === undefined ? {} : { signal: given.signal }),
           ...(given.clock === undefined ? {} : { clock: given.clock }),
@@ -227,13 +240,28 @@ describe.each(SHAPES)('shared_identifiers, $name', (s) => {
     else expect(listOf(result.omitted).length).toBeGreaterThan(0);
   });
 
-  it('leaves out an aggregate and never estimates a member of it', async () => {
+  it('counts an aggregate as the one link it stands for when the analysis needs no member of it, and never estimates a member', async () => {
     const i1 = identifier(s.ident, 'I1', '555');
     const aggregate: GraphEdge = { ...link(s.plainRel, h1, i1, 'X'), ref: { sourceId: 'src', aggregate: { type: s.plainRel, from: h1.ref, to: i1.ref } }, memberCount: { quality: 'exact', value: 3, scope: 'members' } };
     const rig = analysisRig({ nodes: [h1, h2, i1], edges: [aggregate, uses(h2, i1, 'E2')], roles: rolesOf(s) });
-    const { result } = await rig.call('shared_identifiers', { basis: 'both' });
-    expect(['ok', 'partial']).toContain(result.status);
-    for (const entry of [...listOf(outputOf(result).skipped), ...listOf(result.omitted)]) if (entry.code === 'member-data-unavailable') expect(entry.count).toMatchObject({ quality: 'exact' });
+    const { result } = await rig.call('shared_identifiers', { basis: 'node' });
+    expect(result.status).toBe('ok');
+    const [group, ...rest] = listOf(outputOf(result).groups);
+    expect(rest).toEqual([]);
+    expect(group).toMatchObject({ basis: 'node' });
+    expect(listOf(group?.actors).map((actor) => (actor as { stableId: string }).stableId).sort()).toEqual(['H1', 'H2']);
+    expect(listOf(outputOf(result).skipped).filter((entry) => entry.code === 'member-data-unavailable')).toEqual([]);
+  });
+
+  it('leaves out an aggregate an analysis needs the members of, and counts it by the code member-data-unavailable', async () => {
+    const i1 = identifier(s.ident, 'I1', '555');
+    const aggregate: GraphEdge = { ...link(s.plainRel, h1, i1, 'X'), ref: { sourceId: 'src', aggregate: { type: s.plainRel, from: h1.ref, to: i1.ref } }, memberCount: { quality: 'exact', value: 3, scope: 'members' } };
+    const rig = analysisRig({ nodes: [h1, h2, i1], edges: [aggregate, uses(h2, i1, 'E2')], roles: rolesOf(s) });
+    const { result } = await rig.call('flow_summary', { windowStart: '2026-03-01T00:00:00Z', windowEnd: '2026-03-02T00:00:00Z', minLinks: 2, maxDelaySeconds: 60 });
+    expect(result.status).toBe('partial');
+    const unavailable = listOf(result.omitted).filter((entry) => String(entry.code).endsWith('member-data-unavailable'));
+    expect(unavailable.length).toBeGreaterThan(0);
+    for (const entry of unavailable) expect(entry.count).toMatchObject({ quality: 'exact', value: 1 });
   });
 
   it('passes the policy check and the library\'s contract cases', async () => {

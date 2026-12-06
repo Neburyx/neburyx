@@ -1,7 +1,7 @@
 import { DEFAULT_LIMITS, DEFAULT_MAX_WORKERS, LIMIT_CEILINGS } from '@neburyx-kit/agent-kit';
 import { parseProjection } from '@neburyx-kit/contracts';
 import { describe, expect, it } from 'vitest';
-import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisSettingError, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettingNames } from './starter-analysis.js';
+import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisRunnerFor, analysisRunnerForTest, checkAnalysisSettings, type AnalysisSettingNames } from './starter-analysis.js';
 
 const NAMES: AnalysisSettingNames = { maxElements: 'S_ELEMENTS', maxEdges: 'S_EDGES', maxPathLength: 'S_PATH', maxCycles: 'S_CYCLES', maxSteps: 'S_STEPS', deadlineMs: 'S_DEADLINE', maxWorkers: 'S_WORKERS' };
 const defaults = { limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: ANALYSIS_DEFAULT_WORKERS };
@@ -37,15 +37,28 @@ describe('the analysis settings', () => {
   });
 });
 
+const POLICY = { names: NAMES, maxWorkersCeiling: WORKERS };
+
 describe('the runner', () => {
-  it('is built once for the same settings and again for others', () => {
-    const first = analysisRunnerFor(defaults);
-    expect(analysisRunnerFor({ limits: { ...ANALYSIS_LIMIT_DEFAULTS }, maxWorkers: ANALYSIS_DEFAULT_WORKERS })).toBe(first);
-    expect(analysisRunnerFor({ ...defaults, maxWorkers: ANALYSIS_DEFAULT_WORKERS + 1 })).not.toBe(first);
+  it('refuses settings above a ceiling by the host\'s own name for the setting, on the same path as the settings check, before any runner is built', () => {
+    expect(() => analysisRunnerFor({ ...defaults, maxWorkers: WORKERS + 1 }, POLICY)).toThrow(expect.objectContaining({ setting: 'S_WORKERS' }));
+    expect(() => analysisRunnerFor({ limits: { ...ANALYSIS_LIMIT_DEFAULTS, maxCycles: LIMIT_CEILINGS.maxCycles + 1 }, maxWorkers: 1 }, POLICY)).toThrow(expect.objectContaining({ setting: 'S_CYCLES' }));
+  });
+
+  it('is the process\'s one runner: the same settings give the same runner, and other settings are refused and never given a second pool', () => {
+    const first = analysisRunnerFor(defaults, POLICY);
+    expect(analysisRunnerFor({ limits: { ...ANALYSIS_LIMIT_DEFAULTS }, maxWorkers: ANALYSIS_DEFAULT_WORKERS }, POLICY)).toBe(first);
+    expect(() => analysisRunnerFor({ ...defaults, maxWorkers: ANALYSIS_DEFAULT_WORKERS === 1 ? 2 : 1 }, POLICY)).toThrow(AnalysisRunnerConflictError);
+    expect(() => analysisRunnerFor({ limits: { ...ANALYSIS_LIMIT_DEFAULTS, maxSteps: 5 }, maxWorkers: ANALYSIS_DEFAULT_WORKERS }, POLICY)).toThrow(AnalysisRunnerConflictError);
+    expect(analysisRunnerFor(defaults, POLICY)).toBe(first);
+  });
+
+  it('gives a suite a runner of its own through the test entry, never the process\'s', () => {
+    expect(analysisRunnerForTest(defaults)).not.toBe(analysisRunnerFor(defaults, POLICY));
   });
 
   it('runs a request with the configured limits as its defaults, refusing what exceeds them', async () => {
-    const runner = analysisRunnerFor({ limits: { ...ANALYSIS_LIMIT_DEFAULTS, maxElements: 2 }, maxWorkers: 1 });
+    const runner = analysisRunnerForTest({ limits: { ...ANALYSIS_LIMIT_DEFAULTS, maxElements: 2 }, maxWorkers: 1 });
     const counted = (value: number, scope: string) => ({ quality: 'exact', value, scope });
     const coverage = { scope: 'input', retrieved: counted(0, 'input'), notRetrieved: counted(0, 'not-retrieved'), uncounted: 0 };
     const node = (stableId: string) => ({ ref: { sourceId: 's', entityType: 'a', stableId }, values: [] });

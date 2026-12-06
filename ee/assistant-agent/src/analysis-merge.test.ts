@@ -1,6 +1,6 @@
 import type { ToolResult } from '@neburyx-kit/contracts';
 import { describe, expect, it } from 'vitest';
-import { NOT_STARTED_CODE, mergeRuns } from './analysis-merge.js';
+import { NOT_STARTED_CODE, SHARED_COVERAGE_KEY, mergeRuns } from './analysis-merge.js';
 
 const ref = (id: string) => ({ kind: 'element' as const, ref: { sourceId: 's', entityType: 't', stableId: id } });
 const coverage = { scope: 'input' as const, retrieved: { quality: 'exact' as const, value: 1, scope: 'input' }, notRetrieved: { quality: 'exact' as const, value: 0, scope: 'not-retrieved' }, uncounted: 0 };
@@ -29,6 +29,7 @@ describe('merging the runs of one projection', () => {
       { code: 'limit-steps', count: { quality: 'lowerBound', value: 2, scope: 'input' } },
       { code: 'limit-steps', count: { quality: 'lowerBound', value: 2, scope: 'input' } },
       { code: NOT_STARTED_CODE },
+      { code: NOT_STARTED_CODE },
     ]);
   });
 
@@ -37,7 +38,7 @@ describe('merging the runs of one projection', () => {
     expect(merged.status).toBe('ok');
     if (merged.status !== 'ok') return;
     expect(merged.output.groups).toEqual([node, value('a'), value('b')]);
-    expect(merged.citations).toEqual([ref('a'), ref('b'), ref('c')]);
+    expect(merged.citations).toEqual([ref('a'), ref('b'), ref('c'), { kind: 'coverage', key: SHARED_COVERAGE_KEY }]);
     expect(merged.coverage).toEqual(coverage);
   });
 
@@ -45,5 +46,28 @@ describe('merging the runs of one projection', () => {
     const early = { ...node, counts: [{ name: 'early' }] };
     const merged = mergeRuns([partial([early], 'limit-steps'), ok([node])], 0, true);
     expect(merged.status === 'partial' && merged.output.groups).toEqual([node]);
+  });
+
+  it('takes the node groups from the later partial run when only it finished the node phase, shown by a value group it holds', () => {
+    const early = { ...node, counts: [{ name: 'early' }] };
+    const merged = mergeRuns([partial([early], 'limit-steps'), partial([node, value('a')], 'limit-steps')], 0, true);
+    expect(merged.status === 'partial' && merged.output.groups).toEqual([node, value('a')]);
+  });
+
+  it('takes the first partial run\'s node groups when no run finished them', () => {
+    const early = { ...node, counts: [{ name: 'early' }] };
+    const merged = mergeRuns([partial([early], 'limit-steps'), partial([node], 'limit-steps')], 0, true);
+    expect(merged.status === 'partial' && merged.output.groups).toEqual([early]);
+  });
+
+  it('adds one deadline entry for each run not started', () => {
+    const merged = mergeRuns([ok([node])], 3, true);
+    expect(merged.status === 'partial' && merged.omitted).toEqual([{ code: NOT_STARTED_CODE }, { code: NOT_STARTED_CODE }, { code: NOT_STARTED_CODE }]);
+  });
+
+  it('cites the coverage of a result that has findings and no coverage citation, once, and keeps one coverage', () => {
+    const merged = mergeRuns([ok([node], [ref('a')]), ok([value('a')], [ref('b')])], 0, true);
+    expect(merged.status === 'ok' && merged.citations.filter((citation) => citation.kind === 'coverage')).toEqual([{ kind: 'coverage', key: SHARED_COVERAGE_KEY }]);
+    expect(merged.status === 'ok' && merged.coverage).toEqual(coverage);
   });
 });
