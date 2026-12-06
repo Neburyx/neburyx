@@ -40,7 +40,7 @@ describe('the status route of a run, mounted in the application', () => {
       durable: () => sink,
       queue: () => undefined,
       resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'demo', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
-      createDispatch: () => ({ run: async () => ({ text: 'ok', stepId: 's1', outcome: 'ok' as const, entry: { tool: 't', kind: 'read' as const, coverage: [], cost: { reads: 1, pages: 0, rows: 2, timeMs: 0 }, references: [] } }), counts: () => ({ steps: 1, rows: 2, reads: 1, reached: undefined }) }),
+      createDispatch: () => ({ run: async () => ({ text: 'ok', stepId: 's1', outcome: 'ok' as const, entry: { tool: 't', kind: 'read' as const, coverage: [], cost: { reads: 1, pages: 0, rows: 2, timeMs: 0 }, references: [] } }), counts: () => ({ steps: 1, rows: 2, reads: 1, reached: undefined }), takeFailedStep: () => undefined }),
       limits: DEFAULT_RUN_LIMITS,
       runEvents: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }),
     });
@@ -85,7 +85,7 @@ describe('the status route of a run, mounted in the application', () => {
       durable: () => sink,
       queue: () => undefined,
       resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'demo', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
-      createDispatch: () => ({ run: async () => ({ text: 'ok', stepId: 's1', outcome: 'ok' as const, entry: { tool: 't', kind: 'read' as const, coverage: [], cost: { reads: 0, pages: 0, rows: 0, timeMs: 0 }, references: [] } }), counts: () => ({ steps: 0, rows: 0, reads: 0, reached: undefined }) }),
+      createDispatch: () => ({ run: async () => ({ text: 'ok', stepId: 's1', outcome: 'ok' as const, entry: { tool: 't', kind: 'read' as const, coverage: [], cost: { reads: 0, pages: 0, rows: 0, timeMs: 0 }, references: [] } }), counts: () => ({ steps: 0, rows: 0, reads: 0, reached: undefined }), takeFailedStep: () => undefined }),
       limits: DEFAULT_RUN_LIMITS,
       runEvents: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }),
     });

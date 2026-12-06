@@ -452,7 +452,7 @@ await store.close();
         resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'alpha', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
         createDispatch: (context) => {
           const rig = hostRig({ signal: context.request.signal, traceId: context.request.traceId }, { deadline: context.deadline, runCeilings: context.runCeilings, usage: context.usage, durable: () => sink as never });
-          return { run: (toolRequest, control) => rig.dispatch.run(toolRequest, control), counts: () => rig.dispatch.counts() };
+          return { run: (toolRequest, control) => rig.dispatch.run(toolRequest, control), counts: () => rig.dispatch.counts(), takeFailedStep: () => rig.dispatch.takeFailedStep() };
         },
         limits: LIMITS,
         ownerId,
