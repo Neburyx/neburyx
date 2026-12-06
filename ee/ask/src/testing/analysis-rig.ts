@@ -178,7 +178,7 @@ export function analysisRig(options: RigOptions): AnalysisRig {
     policy: TEST_POLICY,
     readInput: async (access) => {
       const preset = options.presets?.[presetsUsed++] ?? options.preset;
-      const input = preset ?? (await readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [...(options.viewKeys ?? [])], recorded: access.recorded, roles: access.roles, limits, charge: access.charge, release: access.release, signal: access.signal }));
+      const input = preset ?? (await readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [...(options.viewKeys ?? [])], recorded: access.recorded, roles: access.roles, limits, charge: access.charge, release: access.release, signal: access.signal, tool: access.tool }));
       inputs.push(input);
       options.afterInput?.();
       return input;

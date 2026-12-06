@@ -41,7 +41,7 @@ export function productStarterOffer(parts: { readonly settings: () => AssistantS
         settings: settings.analysis,
         policy: ANALYSIS_POLICY,
         runner: analysisRunnerOf(settings.analysis),
-        readInput: (access) => readAnalysisInput({ request: scope.request, scope: bound, viewKeys: held.viewKeys(), recorded: access.recorded, roles: access.roles, limits: { maxElements: limits.maxElements, maxEdges: limits.maxEdges }, charge: access.charge, release: access.release, signal: access.signal }),
+        readInput: (access) => readAnalysisInput({ request: scope.request, scope: bound, viewKeys: held.viewKeys(), recorded: access.recorded, roles: access.roles, limits: { maxElements: limits.maxElements, maxEdges: limits.maxEdges }, charge: access.charge, release: access.release, signal: access.signal, tool: access.tool }),
         record: { refs: held.refs },
         coverage: createCoverageStore(parts.durable),
         roles: { actorRole: NODE_ROLES.actor, identifierRole: NODE_ROLES.identifier, linkRole: EDGE_ROLE },

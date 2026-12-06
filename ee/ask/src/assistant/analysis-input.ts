@@ -1,11 +1,11 @@
-import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, combineCoverage, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
+import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, STOP_LISTED_FLAG, combineCoverage, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import type { CountLabel } from '@neburyx-kit/contracts';
-import { authorizeStepElements, gateCodeOf, type AnalysisRetrieval } from '@neburyx/ee-assistant-agent';
+import { authorizeStepElements, gateCodeOf, type AnalysisRetrieval, type AnalysisToolName } from '@neburyx/ee-assistant-agent';
 import { buildProjection, type ProjectionInput, type ProjectionOutcome } from './projection/build.js';
 import type { ProjectionRoles } from './projection/roles.js';
 
 export type AnalysisInput =
-  | { readonly status: 'ok'; readonly projection: Extract<ProjectionOutcome, { status: 'ok' }>['projection']; readonly report: Extract<ProjectionOutcome, { status: 'ok' }>['report']; readonly retrieval: AnalysisRetrieval }
+  | { readonly status: 'ok'; readonly projection: Extract<ProjectionOutcome, { status: 'ok' }>['projection']; readonly report: Extract<ProjectionOutcome, { status: 'ok' }>['report'] & { readonly stopListedIdentifiers?: CountLabel }; readonly retrieval: AnalysisRetrieval }
   | { readonly status: 'empty'; readonly retrieval: AnalysisRetrieval }
   | { readonly status: 'stopped'; readonly reason: 'budget' | 'cancelled'; readonly retrieval: AnalysisRetrieval }
   | { readonly status: 'refused'; readonly code: 'limit-elements' | 'limit-edges'; readonly counts: Extract<ProjectionOutcome, { code: 'over-limit' }>['counts']; readonly retrieval: AnalysisRetrieval }
@@ -27,6 +27,8 @@ export interface AnalysisInputOptions {
   readonly release?: () => void;
   /** The request's signal together with the turn's deadline. */
   readonly signal?: AbortSignal;
+  /** The tool the input is for: `shared_identifiers` leaves out the identifier nodes the gate marked on the mapping's stop list, and the links that end at them. */
+  readonly tool?: AnalysisToolName;
 }
 
 const KINDS = ['entities', 'edges', 'aggregates', 'derived'] as const;
@@ -109,6 +111,16 @@ function splitAcrossCalls(nodeCalls: ReadonlyMap<string, ReadonlySet<number>>, e
   return false;
 }
 
+/** For `shared_identifiers`, the input without the identifier nodes the gate marked on the stop list and the links that end at them, as patterns skip them; every other tool keeps the whole input. */
+function withoutStopListed(options: Pick<AnalysisInputOptions, 'tool' | 'roles'>, nodes: readonly GraphNode[], edges: readonly GraphEdge[]): { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[]; readonly left: number } {
+  if (options.tool !== 'shared_identifiers') return { nodes, edges, left: 0 };
+  const identifiers = new Set(options.roles.identifiers.map((role) => role.entityType));
+  const left = new Set(nodes.filter((node) => identifiers.has(node.ref.entityType) && node.qualityFlags.includes(STOP_LISTED_FLAG)).map(keyOfNode));
+  if (left.size === 0) return { nodes, edges, left: 0 };
+  const endsAtLeft = (edge: GraphEdge): boolean => left.has(canonical(edge.from)) || left.has(canonical(edge.to));
+  return { nodes: nodes.filter((node) => !left.has(keyOfNode(node))), edges: edges.filter((edge) => !endsAtLeft(edge)), left: left.size };
+}
+
 /**
  * Reads, through the gate and the investigation's reader only, the elements the analysis may use: the elements of the current view (at most the turn's view cap) and those earlier registered reads of the turn returned, by reference, in calls the reader takes (`chunksOf`), with the request's mask. What the person
  * may not export is left out by the reader and said so. Each call is charged by `charge` and its slot freed by `release`, so the turn's and the run's read ceilings stop a larger input. Nothing is read that was not named, nothing is kept, and the projection is built from what the gate gave and nothing else; a read that left references out marks the page as stopped.
@@ -182,16 +194,19 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
   const retrieval = retrievalOf();
   const incomplete = unread > 0 || unresolved > 0 || omitted;
   if (nodes.size === 0 && edges.size === 0) return stoppedBy !== undefined ? { status: 'stopped', reason: stoppedBy, retrieval } : { status: 'empty', retrieval };
+  const kept = withoutStopListed(options, [...nodes.values()], [...edges.values()]);
   const input: ProjectionInput = {
-    nodes: [...nodes.values()],
-    edges: [...edges.values()],
+    nodes: kept.nodes,
+    edges: kept.edges,
     roles: options.roles,
     read: { scope: 'input', notRetrieved: retrieval.notRetrieved, uncounted },
     limits: options.limits,
     pageStopped: incomplete,
   };
   const built = buildProjection({ sourceId: options.scope.sourceId }, input);
-  if (built.status === 'ok') return { status: 'ok', projection: built.projection, report: built.report, retrieval };
+  // every identifier read was checked by the gate; one never read was not, so the count is a lower bound when the reads were not complete
+  const stopListed: CountLabel | undefined = kept.left === 0 ? undefined : { quality: incomplete ? 'lowerBound' : 'exact', value: kept.left, scope: 'input' };
+  if (built.status === 'ok') return { status: 'ok', projection: built.projection, report: { ...built.report, ...(stopListed === undefined ? {} : { stopListedIdentifiers: stopListed }) }, retrieval };
   if (built.code === 'over-limit') return { status: 'refused', code: built.counts.nodes.quality !== 'unknown' && built.counts.nodes.value !== undefined && built.counts.nodes.value > built.counts.maxElements ? 'limit-elements' : 'limit-edges', counts: built.counts, retrieval };
   return { status: 'failed', code: 'unexpected-error', retrieval };
 }

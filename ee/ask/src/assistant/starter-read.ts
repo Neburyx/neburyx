@@ -3,7 +3,7 @@ import type { Count, EdgeRef, ElementRef, GraphEdge, GraphNode, GraphProperty } 
 import { listOf, type Listed, type ListedElements } from '../summary/core.js';
 import type { TypedRemainder } from '../case-summary/assemble.js';
 import type { HostCount } from '@neburyx-kit/grounded-answers';
-import { analysisInputSizeOf, analysisKeyScopesOf } from '@neburyx/ee-assistant-agent';
+import { analysisInputSizeOf, analysisKeyScopesOf, analysisStopListedOf } from '@neburyx/ee-assistant-agent';
 import { figure, phraseOf, QUALITY_WORDS } from './coverage.js';
 
 type Ok = Extract<ToolResult, { status: 'ok' | 'partial' }>;
@@ -270,7 +270,8 @@ function flowParts(output: Readonly<Record<string, unknown>>, result: Ok): Parts
 function sharedParts(output: Readonly<Record<string, unknown>>, sentences: readonly string[]): Parts {
   const scopes = analysisKeyScopesOf(sentences);
   const parts = scopes === undefined ? [] : scopes.length === 0 || output.valueKeyConfigured === false ? ['no identifier value mapped: groups by shared identifier only'] : [`values compared only within: ${scopes.join('; ')}`];
-  return { parts, counts: skippedOf(output.skipped, '') };
+  const stopListed = analysisStopListedOf(sentences);
+  return { parts, counts: [...(stopListed === undefined ? [] : [{ name: 'identifiers on a stop list', count: stopListed }]), ...skippedOf(output.skipped, '')] };
 }
 
 /** The findings of an analysis result, in the product's terms; a result that is no usable result of an analysis tool is nothing. `sentences` are the step's own sentences after the result, read for the input's size only. */

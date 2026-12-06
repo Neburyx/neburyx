@@ -1,7 +1,7 @@
 import { DEFAULT_LIMITS, DEFAULT_MAX_WORKERS, LIMIT_CEILINGS } from '@neburyx-kit/agent-kit';
 import { parseProjection } from '@neburyx-kit/contracts';
 import { describe, expect, it } from 'vitest';
-import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisInputSizeOf, analysisKeyScopesOf, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettingNames } from './starter-analysis.js';
+import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisInputSizeOf, analysisKeyScopesOf, analysisRunnerFor, analysisStopListedOf, checkAnalysisSettings, type AnalysisSettingNames } from './starter-analysis.js';
 import { analysisRunnerForTest } from './testing.js';
 
 const NAMES: AnalysisSettingNames = { maxElements: 'S_ELEMENTS', maxEdges: 'S_EDGES', maxPathLength: 'S_PATH', maxCycles: 'S_CYCLES', maxSteps: 'S_STEPS', deadlineMs: 'S_DEADLINE', maxWorkers: 'S_WORKERS' };
@@ -71,6 +71,14 @@ describe('the runner', () => {
 });
 
 describe('the size of the input an analysis used, from its sentences', () => {
+  it('reads the stop-list count back from its own sentence only, with its label', () => {
+    expect(analysisStopListedOf(['The input read holds 4 nodes and 3 links.'])).toBeUndefined();
+    expect(analysisStopListedOf(['Identifiers left out because they are on a stop list: 2.'])).toBeUndefined();
+    expect(analysisStopListedOf(['Identifiers left out because they are on a stop list: 2 (estimated).'])).toBeUndefined();
+    expect(analysisStopListedOf(['x', 'Identifiers left out because they are on a stop list: 2 (exact).'])).toEqual({ quality: 'exact', value: 2, scope: 'input' });
+    expect(analysisStopListedOf(['Identifiers left out because they are on a stop list: 7 (lowerBound).'])).toEqual({ quality: 'lowerBound', value: 7, scope: 'input' });
+  });
+
   it('reads the nodes and links of the input sentence, or of the sentence of what the gate returned and the analysis used', () => {
     expect(analysisInputSizeOf(['{"status":"ok"}', 'The input read holds 4 nodes and 3 links; the result lists 1 findings.'])).toEqual({ nodes: 4, edges: 3 });
     expect(analysisInputSizeOf(['The gate returned 9 nodes and 8 links; the analysis used 6 nodes and 5 links.'])).toEqual({ nodes: 6, edges: 5 });

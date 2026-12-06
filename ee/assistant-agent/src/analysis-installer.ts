@@ -5,7 +5,7 @@ import { analysisOffer } from './analysis-offer.js';
 import type { HostDispatch } from './host-dispatch.js';
 import type { ReadRecord } from './read-record.js';
 import type { createCoverageStore } from './starter-coverage.js';
-import { starterAnalysisTools, type AnalysisInputResult, type AnalysisPolicy, type AnalysisSettings, type StarterAnalysisOptions, type StarterAnalysisTools } from './starter-analysis.js';
+import { starterAnalysisTools, type AnalysisInputResult, type AnalysisToolName, type AnalysisPolicy, type AnalysisSettings, type StarterAnalysisOptions, type StarterAnalysisTools } from './starter-analysis.js';
 import type { ElementRefs } from '@neburyx/contracts';
 
 /** What one input read of the turn is given: the one signal the turn stops on, the charge of a gate read to the turn's and the run's ceilings (which also holds one of the concurrent-read slots until `release`), the references earlier registered reads returned, and the roles the mapping declares for the bound source, read when the step starts. */
@@ -15,6 +15,8 @@ export interface InputAccess {
   readonly release: () => void;
   readonly recorded: ElementRefs;
   readonly roles: AnalysisRoles;
+  /** The tool the input is read for: `shared_identifiers` leaves out the identifiers on the mapping's stop list, the other tools read every element. */
+  readonly tool: AnalysisToolName;
 }
 
 const NO_ROLES: AnalysisRoles = { actors: [], identifiers: [], relationships: [], intermediaries: [] };
@@ -55,13 +57,13 @@ export function installAnalysisTools(options: AnalysisInstallOptions): AnalysisI
   const tools = starterAnalysisTools({
     settings: options.settings,
     policy: options.policy,
-    readInput: () => {
+    readInput: (_control, tool) => {
       const held: { release?: () => void } = {};
       const charge = (): boolean => {
         held.release = dispatch.admitInputRead();
         return held.release !== undefined;
       };
-      return options.readInput({ signal: dispatch.signal, charge, release: () => held.release?.(), recorded: options.record.refs(), roles: options.analysisRoles?.(options.sourceId) ?? NO_ROLES });
+      return options.readInput({ signal: dispatch.signal, charge, release: () => held.release?.(), recorded: options.record.refs(), roles: options.analysisRoles?.(options.sourceId) ?? NO_ROLES, tool });
     },
     stageCoverage: options.coverage.stage,
     roles: options.roles,

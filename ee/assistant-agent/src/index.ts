@@ -16,4 +16,4 @@ export { createReadRecord, refsOfCitations, type ReadRecord } from './read-recor
 export { analysisOffer, type AnalysisOffer } from './analysis-offer.js';
 export { installAnalysisTools, type AnalysisInstall, type AnalysisInstallOptions, type InputAccess } from './analysis-installer.js';
 export { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisRunnerFor, checkAnalysisSettings, type AnalysisPolicy, type AnalysisRetrieval, type AnalysisSettingNames, type AnalysisSettings } from './starter-analysis.js';
-export { INPUT_EMPTY_CODE, analysisInputSizeOf, analysisKeyScopesOf, starterAnalysisTools, type AnalysisInputOk, type AnalysisInputResult, type StagedCoverage, type StarterAnalysisOptions, type StarterAnalysisTools } from './starter-analysis.js';
+export { INPUT_EMPTY_CODE, analysisInputSizeOf, analysisKeyScopesOf, analysisStopListedOf, starterAnalysisTools, type AnalysisInputOk, type AnalysisToolName, type AnalysisInputResult, type StagedCoverage, type StarterAnalysisOptions, type StarterAnalysisTools } from './starter-analysis.js';

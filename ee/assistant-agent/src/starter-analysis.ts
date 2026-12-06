@@ -112,9 +112,14 @@ export interface AnalysisInputOk {
     readonly maskedValues: readonly KeyCount[];
     readonly unavailableValues: readonly KeyCount[];
     readonly omittedAmounts: readonly KeyCount[];
+    /** The identifier nodes left out of `shared_identifiers`' input because the gate marked them on the mapping's stop list: exact when every reference was read, a lower bound otherwise; absent when none was left out. */
+    readonly stopListedIdentifiers?: CountLabel;
   };
   readonly retrieval: AnalysisRetrieval;
 }
+
+/** The names of the analysis tools, which the host's input read is told, so that it can build the input the tool needs. */
+export type AnalysisToolName = 'find_cycles' | 'rank_and_group' | 'flow_summary' | 'shared_identifiers';
 
 export type AnalysisInputResult =
   | AnalysisInputOk
@@ -133,7 +138,7 @@ export interface StarterAnalysisOptions {
   readonly settings: AnalysisSettings;
   readonly policy: AnalysisPolicy;
   /** Reads the input of this run through the host's gate and builds its projection; called when a tool is about to analyse, never for a call refused before. */
-  readonly readInput: (control: AgentControl) => Promise<AnalysisInputResult>;
+  readonly readInput: (control: AgentControl, tool: AnalysisToolName) => Promise<AnalysisInputResult>;
   /** Reserves a key of the turn's one namespace (`c` and digits) for a coverage record; the record is kept only when `publish` is called. */
   readonly stageCoverage: (coverage: Coverage) => StagedCoverage;
   /** The projection's fixed neutral role strings, which the model never supplies. */
@@ -305,6 +310,19 @@ const KEY_SCOPES_OPENING = 'Values were compared only within these keys: ';
 const KEY_SCOPES_JOIN = '; ';
 const KEY_SCOPES_CLOSING = '. A masked or unavailable value is never grouped.';
 
+/** The opening of the sentence that counts the identifiers left out for the stop list, which `analysisStopListedOf` reads back. */
+const STOP_LISTED_OPENING = 'Identifiers left out because they are on a stop list: ';
+const STOP_LISTED = new RegExp(`^${STOP_LISTED_OPENING}(\\d+) \\((exact|lowerBound)\\)\\.$`, 'u');
+
+/** The identifiers `shared_identifiers` left out for the stop list, from the step's sentence: the host writes them as a labelled count of its own line. Undefined when the step left none out. */
+export function analysisStopListedOf(sentences: readonly string[]): CountLabel | undefined {
+  for (const sentence of sentences) {
+    const found = STOP_LISTED.exec(sentence);
+    if (found !== null) return { quality: found[2] === 'exact' ? 'exact' : 'lowerBound', value: Number(found[1]), scope: 'input' };
+  }
+  return undefined;
+}
+
 /** The keys whose values `shared_identifiers` compared, each with its scope (one data class or one entity type, never a value), from the sentence the step gives the model; none when no value was mapped, and undefined when no sentence says either (the tool did not run). */
 export function analysisKeyScopesOf(sentences: readonly string[]): readonly string[] | undefined {
   for (const sentence of sentences) {
@@ -361,10 +379,10 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     recordStepCounts({ inputNodes: input.projection.nodes.length, inputEdges: input.projection.edges.length }, ['exact'], { inputNodes: 'exact', inputEdges: 'exact' });
   };
 
-  const readInput = async (control: AgentControl): Promise<AnalysisInputOk> => {
+  const readInput = async (control: AgentControl, tool: AnalysisToolName): Promise<AnalysisInputOk> => {
     let input: AnalysisInputResult;
     try {
-      input = await options.readInput(control);
+      input = await options.readInput(control, tool);
     } catch (error) {
       if (gateCodeOf(error) === undefined && stoppedBy() !== undefined) throw new InputStopped(stopResult(), ['The turn stopped while the input was being read, so no analysis was started.']);
       throw error;
@@ -427,13 +445,13 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     },
   });
 
-  const single = (template: ToolImplementation, make: (projection: () => Promise<Projection>) => ToolImplementation, prepare: (args: Readonly<Record<string, unknown>>) => { readonly args: Readonly<Record<string, unknown>> } | { readonly refusal: ToolResult }, extra: (input: AnalysisInputOk, result: ToolResult) => readonly string[], finish: (result: ToolResult) => ToolResult = (result) => result): HostTool =>
+  const single = (tool: AnalysisToolName, template: ToolImplementation, make: (projection: () => Promise<Projection>) => ToolImplementation, prepare: (args: Readonly<Record<string, unknown>>) => { readonly args: Readonly<Record<string, unknown>> } | { readonly refusal: ToolResult }, extra: (input: AnalysisInputOk, result: ToolResult) => readonly string[], finish: (result: ToolResult) => ToolResult = (result) => result): HostTool =>
     hostTool(template, async (args, control) => {
       const prepared = prepare(args);
       if ('refusal' in prepared) return { result: prepared.refusal, sentences: [] };
       const held: { input?: AnalysisInputOk } = {};
       const projection = async (): Promise<Projection> => {
-        held.input = await readInput(control);
+        held.input = await readInput(control, tool);
         return held.input.projection;
       };
       const made = await make(projection).run(prepared.args, control);
@@ -446,12 +464,14 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     result.status === 'partial' && result.omitted.some((entry) => entry.code === 'limit-path-length') ? ['A cycle length above the server\'s path limit was not searched, and how many such cycles exist is unknown.'] : [];
 
   const findCycles = single(
+    'find_cycles',
     createFindCyclesTool({ runner, projection: nothing, ...signal }),
     (projection) => createFindCyclesTool({ runner, projection, ...signal }),
     (args) => ({ args }),
     pathLimit,
   );
   const rankAndGroup = single(
+    'rank_and_group',
     createRankAndGroupTool({ runner, projection: nothing, ...signal }),
     (projection) => createRankAndGroupTool({ runner, projection, ...signal }),
     (args) => ({ args }),
@@ -479,6 +499,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     return ['The rapid-movement part of this summary was not done or not finished, so it is not covered: no count or finding is given for it, and its absence shows nothing about it.'];
   };
   const flowSummary = single(
+    'flow_summary',
     createFlowSummaryTool({ runner, projection: nothing, clock, ...signal }),
     (projection) => createFlowSummaryTool({ runner, projection, clock, ...signal }),
     (args) => {
@@ -491,7 +512,10 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
 
   const sharedTemplate = createSharedIdentifiersTool({ runner, project: async () => ({ ok: false, code: 'template' }), roles: { actorRole: options.roles.actorRole, identifierRole: options.roles.identifierRole } });
   const sharedIdentifiers = hostTool(sharedTemplate, async (args, control) => {
-    const input = await readInput(control);
+    const input = await readInput(control, 'shared_identifiers');
+    const stopListed = input.report.stopListedIdentifiers;
+    if (stopListed !== undefined && 'value' in stopListed) recordStepCounts({ stopListedIdentifiers: stopListed.value }, [], { stopListedIdentifiers: stopListed.quality });
+    const stopSentence = stopListed === undefined ? [] : [`${STOP_LISTED_OPENING}${labelText(stopListed)}.`];
     const basis = typeof args.basis === 'string' ? { basis: args.basis } : {};
     const keys = input.report.identifierKeys.map((entry) => entry.key);
     const keyScopes: KeyScopes = { identifierKeys: keys, classScopedKeys: input.report.identifierKeys.filter((entry) => entry.scope === 'class').map((entry) => entry.key), typeScopedKeys: input.report.identifierKeys.filter((entry) => entry.scope === 'type').map((entry) => entry.key) };
@@ -521,7 +545,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     const result: ToolResult = runs.length === 0 ? { status: 'refused', code: 'deadline' } : withInputStop(mergeRuns(runs, notStarted, keys.length > 0), input);
     const scopes = input.report.identifierKeys.map((entry) => `${entry.key} (${entry.scope === 'class' ? 'one data class' : 'one entity type'}: ${entry.entityTypes.join(', ')})`);
     const valueSentence = runs.length === 0 ? [] : keys.length === 0 ? [NO_VALUE_KEY] : [`${KEY_SCOPES_OPENING}${scopes.join(KEY_SCOPES_JOIN)}${KEY_SCOPES_CLOSING}`];
-    const said = sentencesOf(input, result, valueSentence);
+    const said = sentencesOf(input, result, [...stopSentence, ...valueSentence]);
     return { result, sentences: said.all, inputSentences: said.input, scopes: keyScopes };
   });
 
