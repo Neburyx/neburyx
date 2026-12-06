@@ -227,7 +227,7 @@ describe.each(SHAPES)('more analyses than workers, $name', (s) => {
       const run = (deadlineMs?: number, signal?: AbortSignal) => runner.run({ algorithm: 'louvain_communities', version: '1.0.0', projection, ...(signal === undefined ? {} : { signal }), ...(deadlineMs === undefined ? {} : { limits: { deadlineMs } }) });
       let firstDone = false;
       const first = run(undefined, hold.signal).then((result) => ((firstDone = true), result));
-      await latch.ready;
+      expect(await Promise.race([latch.ready.then(() => 'ready'), first.then(() => 'settled', () => 'settled')])).toBe('ready');
       const queuedAt = performance.now();
       const waiting = await run(QUEUED_DEADLINE_MS);
       expect(performance.now() - queuedAt).toBeGreaterThanOrEqual(QUEUED_DEADLINE_MS - 2);
