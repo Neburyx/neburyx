@@ -58,12 +58,20 @@ export interface AgentRunStore {
   enterWait(id: string, ownerId: string, expiresInMs: number): Promise<boolean>;
   /** Moves a waiting run back to `running`: the time waited is kept and the deadline moves forward by it. With `onlyIfExpired` it does so only once the wait's expiry has passed on the store's clock; one compare-and-set decides between a decision and a lapse. */
   leaveWait(id: string, ownerId: string, onlyIfExpired?: boolean): Promise<boolean>;
+  /** The runs in progress whose lease has lapsed on the store's clock, released or not; of one person when given. Oldest first, a bounded number. */
+  lapsed(userId?: string): Promise<readonly RunRow[]>;
+  /** Takes a lapsed run over by one compare-and-set on the lapse: the caller becomes its owner with a fresh lease, and the answer is the closing marker now on the row (the intended end of a run claimed and left, else `failed` with cause `restart`). Another caller of the same instant gets nothing. */
+  takeOver(id: string, ownerId: string): Promise<{ readonly state: EndedState; readonly cause: RunCause | undefined } | undefined>;
+  /** Deletes a lapsed row that was never released. */
+  removeLapsed(id: string): Promise<boolean>;
+  /** Runs that ended `failed` with cause `audit` longer ago than `olderThanMs` on the store's clock: their closing event could not be stored. */
+  unconfirmed(olderThanMs: number): Promise<readonly RunRow[]>;
   get(id: string): Promise<RunRow | undefined>;
   /** The store's own clock in milliseconds, the one that judges leases, deadlines and expiry. */
   now(): Promise<number>;
 }
 
-type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now';
+type StoreOperation = 'insert' | 'release' | 'remove' | 'progress' | 'appendEntry' | 'setLeads' | 'renew' | 'claimEnd' | 'finalize' | 'get' | 'enterWait' | 'leaveWait' | 'now' | 'lapsed' | 'takeOver' | 'removeLapsed' | 'unconfirmed';
 
 export interface MemoryAgentRunStore extends AgentRunStore {
   readonly rows: Map<string, RunRow>;
@@ -234,6 +242,45 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       const waited = clock - row.waitStartedAtMs;
       rows.set(id, { ...row, state: 'running', waitStartedAtMs: undefined, waitExpiresAtMs: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited });
       return Promise.resolve(true);
+    },
+    lapsed: (userId) => {
+      try {
+        check('lapsed');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      return Promise.resolve([...rows.values()].filter((row) => inProgress(row) && row.leaseUntilMs <= clock && (userId === undefined || row.userId === userId)).sort((a, b) => a.startedAtMs - b.startedAtMs).slice(0, 50));
+    },
+    takeOver: (id, ownerId) => {
+      try {
+        check('takeOver');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = rows.get(id);
+      if (row === undefined || !row.released || !inProgress(row) || row.leaseUntilMs > clock) return Promise.resolve(undefined);
+      const closing = row.closing ?? { state: 'failed' as const, cause: 'restart' as const };
+      rows.set(id, { ...row, ownerId, leaseUntilMs: clock + LEASE_MS, closing });
+      return Promise.resolve(closing);
+    },
+    removeLapsed: (id) => {
+      try {
+        check('removeLapsed');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const row = rows.get(id);
+      if (row === undefined || row.released || row.leaseUntilMs > clock) return Promise.resolve(false);
+      rows.delete(id);
+      return Promise.resolve(true);
+    },
+    unconfirmed: (olderThanMs) => {
+      try {
+        check('unconfirmed');
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      return Promise.resolve([...rows.values()].filter((row) => row.state === 'failed' && row.cause === 'audit' && row.endedAtMs !== undefined && row.endedAtMs <= clock - olderThanMs));
     },
     now: () => {
       try {

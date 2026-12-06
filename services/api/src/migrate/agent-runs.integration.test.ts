@@ -1,10 +1,14 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import pg from 'pg';
 import { stringify } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPgAgentRunStore, type AgentRunStore } from '@neburyx/ee-ask';
+import { createAgentRuns, createPgAgentRunStore, DEFAULT_RUN_LIMITS, type AgentRunStore } from '@neburyx/ee-ask';
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
 import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
@@ -165,6 +169,44 @@ describe('the table of the agent runs', () => {
       await store.finalize(kept.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 86_400_000, summary: SUMMARY, usage: USAGE });
       expect(await store.get(kept.id)).toMatchObject({ recordCleared: false, leads: [{ reason: 'partly-read', references: ['ref-1'] }] });
     });
+  });
+
+  it('takes a lapsed run over by one compare-and-set, across two stores and two real processes, and writes exactly one closing event', async () => {
+    const database = await seeded();
+    const id = randomUUID();
+    await withStores(database, async (store) => {
+      await store.insert(run({ id }));
+      await store.release(id, 'owner-a');
+    });
+    await rows(database.ownerUrl, `UPDATE agent_runs SET lease_until = now() - interval '1 second' WHERE id = '${id}'`);
+    const script = join(mkdtempSync(join(tmpdir(), 'neburyx-reaper-')), 'reap.mjs');
+    const dist = new URL('../../../../ee/ask/dist/index.js', import.meta.url).href;
+    writeFileSync(
+      script,
+      `import { randomUUID } from 'node:crypto';
+const { createAgentRuns, createPgAgentRunStore, DEFAULT_RUN_LIMITS } = await import(${JSON.stringify(dist)});
+const store = createPgAgentRunStore({ databaseUrl: process.env.DB_URL, poolSize: 2, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: () => randomUUID(), onConnectionError: () => undefined });
+const events = [];
+const agent = createAgentRuns({ store, durable: () => ({ record: async (event) => void events.push(event) }), queue: () => undefined, resolveScope: async () => ({ status: 'not-available' }), createDispatch: () => { throw new Error('no dispatch'); }, limits: DEFAULT_RUN_LIMITS, ownerId: process.env.OWNER });
+await new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(process.env.AT) - Date.now())));
+const reaped = await agent.reap();
+process.stdout.write(JSON.stringify({ reaped, events: events.map((event) => event.detail.run) }));
+await store.close();
+`,
+    );
+    const at = Date.now() + 1500;
+    const child = (owner: string) => promisify(execFile)(process.execPath, [script], { env: { ...process.env, DB_URL: database.appUrl, OWNER: owner, AT: String(at) } }).then((done) => JSON.parse(done.stdout) as { reaped: number; events: { state: string; cause: string }[] });
+    const inProcess = withStores(database, async (store) => {
+      const events: unknown[] = [];
+      const agent = createAgentRuns({ store, durable: () => ({ record: async (event: { detail?: unknown }) => void events.push(event.detail) }) as never, queue: () => undefined, resolveScope: () => Promise.resolve({ status: 'not-available' }), createDispatch: () => { throw new Error('no dispatch'); }, limits: DEFAULT_RUN_LIMITS, ownerId: 'owner-c' });
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, at - Date.now())));
+      return { reaped: await agent.reap(), events };
+    });
+    const results = await Promise.all([child('owner-p1'), child('owner-p2'), inProcess]);
+    expect(results.map((result) => result.reaped).sort()).toEqual([0, 0, 1]);
+    expect(results.flatMap((result) => result.events)).toHaveLength(1);
+    const [stored] = await rows(database.ownerUrl, `SELECT state, cause, closing_state FROM agent_runs WHERE id = '${id}'`);
+    expect(stored).toEqual({ state: 'failed', cause: 'restart', closing_state: null });
   });
 
   it('is removed with its investigation', async () => {

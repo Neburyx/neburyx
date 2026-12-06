@@ -20,6 +20,9 @@ export const DEFAULT_RUN_LIMITS: RunLimits = { reads: 40, timeMs: 60_000, steps:
 export const HEARTBEAT_MS = 5_000;
 export const LEASE_MS = 15_000;
 
+/** The longest the durable audit writer is given for one event; a start without its closing event is not called unconfirmed before the lease lapse and this have both passed. */
+export const AUDIT_WRITE_TIMEOUT_MS = 10_000;
+
 /** How long the shell of a run that ended without a result answers its owner, and how long a run with a result keeps its record. */
 export const STATUS_WINDOW_MS = 10 * 60_000;
 export const RETENTION_MS = 24 * 60 * 60_000;

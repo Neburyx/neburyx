@@ -28,6 +28,16 @@ const FINALIZE = `UPDATE agent_runs SET state = $3, cause = $4, closing_state = 
 const ENTER_WAIT = `UPDATE agent_runs SET state = 'waiting', wait_started_at = now(), wait_expires_at = now() + $3::int * interval '1 millisecond' WHERE ${HELD} AND state = 'running' AND closing_state IS NULL RETURNING id`;
 const LEAVE_WAIT = `UPDATE agent_runs SET state = 'running', waited_ms = waited_ms + floor(extract(epoch FROM now() - wait_started_at) * 1000)::bigint, deadline_at = deadline_at + (now() - wait_started_at), wait_started_at = NULL, wait_expires_at = NULL
   WHERE ${HELD} AND state = 'waiting' AND closing_state IS NULL AND wait_started_at IS NOT NULL AND ($3::boolean = false OR wait_expires_at <= now()) RETURNING id`;
+const LAPSED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
+  floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms
+  FROM agent_runs WHERE ${IN_PROGRESS} AND lease_until <= now() AND ($1::uuid IS NULL OR user_id = $1::uuid) ORDER BY started_at LIMIT 50`;
+const TAKE_OVER = `UPDATE agent_runs SET owner_id = $2, lease_until = now() + $3::int * interval '1 millisecond',
+  closing_cause = CASE WHEN closing_state IS NULL THEN 'restart' ELSE closing_cause END, closing_state = COALESCE(closing_state, 'failed')
+  WHERE id = $1 AND released = true AND ${IN_PROGRESS} AND lease_until <= now() RETURNING closing_state, closing_cause`;
+const REMOVE_LAPSED = 'DELETE FROM agent_runs WHERE id = $1 AND released = false AND lease_until <= now() RETURNING id';
+const UNCONFIRMED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
+  floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms
+  FROM agent_runs WHERE state = 'failed' AND cause = 'audit' AND ended_at <= now() - $1::int * interval '1 millisecond' ORDER BY ended_at LIMIT 50`;
 const NOW = 'SELECT floor(extract(epoch FROM now()) * 1000) AS ms';
 const GET = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms FROM agent_runs WHERE id = $1`;
@@ -127,6 +137,14 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     finalize: (id, ownerId, outcome) => changed(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary)]),
     enterWait: (id, ownerId, expiresInMs) => changed(ENTER_WAIT, [id, ownerId, expiresInMs]),
     leaveWait: (id, ownerId, onlyIfExpired = false) => changed(LEAVE_WAIT, [id, ownerId, onlyIfExpired]),
+    lapsed: (userId) => withClient(async (client) => (await client.query(LAPSED, [userId ?? null])).rows.map((found) => rowOf(found))),
+    takeOver: (id, ownerId) =>
+      withClient(async (client) => {
+        const found = (await client.query(TAKE_OVER, [id, ownerId, LEASE_MS])).rows[0];
+        return found === undefined ? undefined : { state: String(found['closing_state']) as EndedState, cause: found['closing_cause'] === null ? undefined : (String(found['closing_cause']) as RunCause) };
+      }),
+    removeLapsed: (id) => changed(REMOVE_LAPSED, [id]),
+    unconfirmed: (olderThanMs) => withClient(async (client) => (await client.query(UNCONFIRMED, [olderThanMs])).rows.map((found) => rowOf(found))),
     now: () => withClient(async (client) => Number((await client.query(NOW)).rows[0]?.['ms'])),
     get: (id) =>
       withClient(async (client) => {

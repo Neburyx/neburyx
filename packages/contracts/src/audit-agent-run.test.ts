@@ -10,6 +10,8 @@ describe('the audit detail of an agent run', () => {
     expect(agentRunAuditDetailSchema.parse(started)).toEqual(started);
     expect(agentRunAuditDetailSchema.parse(closed)).toEqual(closed);
     expect(agentRunAuditDetailSchema.parse({ phase: 'refused', reason: 'already-running' })).toEqual({ phase: 'refused', reason: 'already-running' });
+    expect(agentRunAuditDetailSchema.parse({ phase: 'unconfirmed', runId: RUN_ID })).toEqual({ phase: 'unconfirmed', runId: RUN_ID });
+    expect(() => agentRunAuditDetailSchema.parse({ phase: 'unconfirmed', runId: RUN_ID, state: 'failed' })).toThrow();
     expect(parseAuditDetail({ run: started })).toEqual({ run: started });
   });
 

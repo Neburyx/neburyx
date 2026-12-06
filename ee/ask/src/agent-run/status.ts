@@ -12,6 +12,8 @@ export interface CurrentBinding {
 export interface AgentRunStatusOptions {
   readonly store: AgentRunStore;
   /** Reads the current policy, mask and mapping version host-side, with no gate call and no source read; undefined where one has no readable version. */
+  /** Ends the runs of a person whose lease has lapsed (the reaper); a read of a lapsed run calls it before it answers. Absent, a lapsed run is shown as it is. */
+  readonly reap?: (userId: string) => Promise<number>;
   readonly currentBinding: (request: ExtensionRequest, sourceId: string) => CurrentBinding | undefined | Promise<CurrentBinding | undefined>;
 }
 
@@ -65,8 +67,12 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
       const { runId } = request.params as AgentRunStatusParams;
       const { investigation } = request;
       if (investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
-      const row = await options.store.get(runId);
+      let row = await options.store.get(runId);
       const nowMs = await options.store.now();
+      if (row !== undefined && row.released && row.userId === request.principalId && IN_PROGRESS.has(row.state) && row.leaseUntilMs <= nowMs && options.reap !== undefined) {
+        await options.reap(row.userId).catch(() => 0);
+        row = await options.store.get(runId);
+      }
       if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigation.id || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const current = await options.currentBinding(request, row.sourceId);
       const matches = current !== undefined && current.policyVersion === row.policyVersion && current.mappingVersion === row.mappingVersion && current.mask === row.mask;

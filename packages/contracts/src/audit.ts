@@ -288,6 +288,8 @@ export const agentRunAuditDetailSchema = z.discriminatedUnion('phase', [
     })
     .refine((detail) => (detail.state === 'finished' || detail.state === 'found-nothing') === (detail.cause === undefined), { message: 'a run with a result has no cause; every other ended state names one' }),
   z.strictObject({ phase: z.literal('refused'), reason: z.enum(AGENT_RUN_REFUSALS) }),
+  /** A run whose start was stored and whose end could not be: the run ID only. */
+  z.strictObject({ phase: z.literal('unconfirmed'), runId: z.string().uuid() }),
 ]);
 export type AgentRunAuditDetail = z.infer<typeof agentRunAuditDetailSchema>;
 
