@@ -199,6 +199,7 @@ describe('the leads of a record', () => {
   const lead = (references: string[], reason = 'shared-connection') => ({ reason, references }) as never;
   const withLeads = (leads: unknown, expectCode?: string): RunPlan => async (run) => {
     await run.step('look', call);
+    await run.step('rank', call);
     const set = await run.setLeads(leads as never);
     expect(set.ok ? undefined : set.code).toBe(expectCode);
     return 'finished';
@@ -208,6 +209,17 @@ describe('the leads of a record', () => {
     const r = rig();
     const id = await finished(r, withLeads([lead(['ref-1a']), lead(['ref-1a', 'ref-1b'], 'connecting-path')]));
     expect(rowOf(r, id).leads).toHaveLength(2);
+  });
+
+  it('rejects leads until the step that produces them has completed, even with references another step recorded', async () => {
+    const r = rig();
+    const id = await finished(r, async (run) => {
+      await run.step('look', call);
+      const set = await run.setLeads([lead(['ref-1a'])]);
+      expect(set.ok ? undefined : set.code).toBe('invalid-leads');
+      return 'finished';
+    });
+    expect(rowOf(r, id).leads).toEqual([]);
   });
 
   it('rejects a lead that names a reference outside the record, a reason that is free text, a lead with extra members and one with no reference, and stores nothing', async () => {

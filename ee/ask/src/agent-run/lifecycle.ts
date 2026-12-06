@@ -459,9 +459,10 @@ export function createAgentRuns(deps: AgentRunDeps) {
       if (waitingNow && (await store.get(id).then((row) => row?.waitDecision, () => undefined)) === 'decline') dropWaiting('declined');
       const summaryFinal = summaryNow().map((entry) => (entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
       const expiryStored = withResult ? false : await store.logExpiry(id, ownerId, (transaction) => record({ run: { phase: 'expired', runId: id, reason: expiryReasonOf(finalState, finalCause) } }, RUN_EXPIRED_ACTION, 'success', transaction)).then((result) => result !== 'lost', () => false);
-      await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult && (expiryStored || finalCause === 'audit'), expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage }).catch(() => false);
+      // the end is reported only once the row holds its final state; a finalize that failed leaves the claim for the reaper
+      const finalized = await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult && (expiryStored || finalCause === 'audit'), expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage }).catch(() => false);
       void expire();
-      return finalState;
+      return finalized ? finalState : undefined;
     };
 
     /** Writes of usage and summary go one after another, each with the latest figures, so a slow write never lands after a newer one and a count never decreases. */
@@ -575,6 +576,12 @@ export function createAgentRuns(deps: AgentRunDeps) {
         throw new RunEnded();
       }
       if (await applyPending(latest)) throw new RunEnded();
+      // the last look before the gate: this owner still holds the run, running, unclaimed, within its time, on the store's clock
+      const at = await store.now().catch(() => undefined);
+      if (at === undefined || latest.ownerId !== ownerId || latest.leaseUntilMs <= at || latest.state !== 'running' || latest.closing !== undefined || latest.deadlineAtMs <= at) {
+        await endRun('failed', 'store');
+        throw new RunEnded();
+      }
       if (ending || controller.signal.aborted) throw new RunEnded();
       const before = dispatch.counts();
       let answer: Awaited<ReturnType<HostDispatch['run']>>;
@@ -657,7 +664,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
             return { ok: false as const, code: 'record-size' as const };
           }
           const parsedLeads = agentRunLeadsSchema.safeParse(leads);
-          if (!parsedLeads.success || !descriptor.steps.some((step) => step.producesLeads) || parsedLeads.data.some((lead) => lead.references.some((reference) => !recorded.has(reference)))) return { ok: false as const, code: 'invalid-leads' as const };
+          if (!parsedLeads.success || !descriptor.steps.some((step) => step.producesLeads && (calls.get(step.key) ?? []).some((each) => each.state === 'done' || each.state === 'partial')) || parsedLeads.data.some((lead) => lead.references.some((reference) => !recorded.has(reference)))) return { ok: false as const, code: 'invalid-leads' as const };
           let held = false;
           try {
             held = await store.setLeads(id, ownerId, parsedLeads.data);

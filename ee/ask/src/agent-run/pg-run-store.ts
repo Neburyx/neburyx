@@ -45,7 +45,7 @@ const TAKE_OVER = `UPDATE agent_runs SET owner_id = $2, lease_until = now() + $3
 const REMOVE_LAPSED = 'DELETE FROM agent_runs WHERE id = $1 AND released = false AND lease_until <= now() RETURNING id';
 const UNCONFIRMED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms
-  FROM agent_runs WHERE state = 'failed' AND cause = 'audit' AND ended_at <= now() - $1::int * interval '1 millisecond' ORDER BY ended_at LIMIT 50`;
+  FROM agent_runs WHERE state = 'failed' AND cause = 'audit' AND close_logged = false AND ended_at <= now() - $1::int * interval '1 millisecond' ORDER BY ended_at LIMIT 50`;
 const REMOVE_EXPIRED = `WITH gone AS (DELETE FROM agent_runs WHERE id IN (SELECT id FROM agent_runs WHERE id = ANY($1::uuid[]) AND expires_at <= now() FOR UPDATE SKIP LOCKED) RETURNING *)
   SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
   floor(extract(epoch FROM expires_at) * 1000) AS expires_ms, floor(extract(epoch FROM lease_until) * 1000) AS lease_ms, floor(extract(epoch FROM wait_started_at) * 1000) AS wait_started_ms, floor(extract(epoch FROM wait_expires_at) * 1000) AS wait_expires_ms FROM gone`;

@@ -177,6 +177,20 @@ describe('Cancel on the copy that owns the run', () => {
     expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit' });
   });
 
+  it('does not report a Cancel as done while the row still holds its closing claim, and the reaper then finishes the run', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a, stepsThenHold);
+    w.store.failing.add('finalize');
+    expect(await a.cancel(id)).toBe('cancelling');
+    expect(rowOf(w, id).closing).toMatchObject({ state: 'cancelled' });
+    w.store.failing.clear();
+    w.store.advance(LEASE_MS + 1_000);
+    await copy(w, 'owner-b').reap();
+    expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', closing: undefined });
+    expect(closed(w)).toHaveLength(1);
+  });
+
   it('commits the closing event before the end is reported, and returns no result of the run', async () => {
     const w = world();
     const a = copy(w, 'owner-a');

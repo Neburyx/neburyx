@@ -358,7 +358,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       } catch (error) {
         return Promise.reject(error);
       }
-      return Promise.resolve([...rows.values()].filter((row) => row.state === 'failed' && row.cause === 'audit' && row.endedAtMs !== undefined && row.endedAtMs <= clock - olderThanMs));
+      return Promise.resolve([...rows.values()].filter((row) => row.state === 'failed' && row.cause === 'audit' && !row.closeLogged && row.endedAtMs !== undefined && row.endedAtMs <= clock - olderThanMs));
     },
     now: () => {
       try {
