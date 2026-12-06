@@ -103,10 +103,12 @@ function UnreferencedLinks({ entity }: { readonly entity: ElementRef }) {
       <ul className="relationship-rows unreferenced-links" aria-label={NO_REFERENCE}>
         {links.map((link) => {
           const members = link.members === undefined ? '' : ` · ${link.members} relationships · exact`;
+          const shown = `${link.type} ${typeName(link.farEntityType)}${members}`;
+          // the direction is told in the accessible name only, as the frame draws the line without it
           const line = `${link.type} ${link.direction === 'out' ? FROM_THIS_ENTITY : TO_THIS_ENTITY} ${typeName(link.farEntityType)}${members}`;
           return (
             <li key={JSON.stringify([link.type, link.direction, link.farEntityType])} className="unreferenced-link" aria-label={`${line}: ${NO_REFERENCE}. ${NO_REFERENCE_LINE}`}>
-              <span>{line}</span>
+              <span>{shown}</span>
               <span className="badge cut-chip cut-chip-no-reference">{NO_REFERENCE}</span>
               <span className="cut-line">{NO_REFERENCE_LINE}</span>
             </li>

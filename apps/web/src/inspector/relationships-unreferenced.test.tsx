@@ -62,3 +62,15 @@ describe('the Relationships tab: a link whose far end has no reference', () => {
     expect(ends()).toEqual([0, 0]);
   });
 });
+
+describe('the Relationships tab: how a link whose far end has no reference reads', () => {
+  const link = { type: 'OWNS', direction: 'out', farEntityType: entity('n2').ref.entityType, reason: 'stable-id-over-bound' };
+
+  it('shows the type and the far entity type only, and keeps the direction in the accessible name', async () => {
+    await rigWith([link]);
+    const row = panel().getByRole('listitem', { name: /No reference/ });
+    expect(row.querySelector('span')?.textContent).toBe('OWNS Kind A');
+    expect(row.textContent).not.toContain('from this entity');
+    expect(row.getAttribute('aria-label')).toContain('from this entity');
+  });
+});
