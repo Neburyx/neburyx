@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { errorResponseSchema } from './error-response.js';
 import { lookupSendResponseSchema } from './lookup-destinations.js';
+import { ERROR_TABLE } from './error-table.js';
 
 const base = { destination: { id: 'd', label: 'L', host: 'h.example.test' }, retrievedAt: '2026-12-05T22:21:00.000Z', sizeBytes: 0, dispatched: true, parameterNames: ['name'] };
 
@@ -42,5 +44,11 @@ describe('the exact limits of a send answer', () => {
     expect(lookupSendResponseSchema.safeParse({ ...answer, items: [good] }).success).toBe(true);
     expect(lookupSendResponseSchema.safeParse({ ...answer, items: [{ ...good, lines: [{ indent: 0, text: 'Registry: status: shut' }, good.lines[1]] }] }).success).toBe(false);
     expect(lookupSendResponseSchema.safeParse({ ...answer, items: [{ ...good, rows: good.rows.slice(0, 1) }] }).success).toBe(false);
+  });
+
+  it('accepts an unrecorded send only with a consistent pair of sent and dispatched', () => {
+    const body = (details: object) => ({ error: { code: 'AUDIT_UNAVAILABLE', message: ERROR_TABLE.AUDIT_UNAVAILABLE.message, retryable: false, traceId: 't', details } });
+    for (const ok of [{ sent: false }, { sent: false, dispatched: false }, { sent: true, dispatched: true }, { sent: true, dispatched: false }]) expect(errorResponseSchema.safeParse(body(ok)).success, JSON.stringify(ok)).toBe(true);
+    for (const bad of [{ sent: false, dispatched: true }, { sent: true }]) expect(errorResponseSchema.safeParse(body(bad)).success, JSON.stringify(bad)).toBe(false);
   });
 });

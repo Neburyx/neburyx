@@ -8,6 +8,8 @@ import { destinationsFor, type LookupStore } from './lookup-store.js';
 const LOOKUP_GROUP = 50;
 
 export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, client: ApiClient): () => void {
+  /** The newest start: a slower earlier one that finishes after it opens nothing. */
+  let newest = 0;
   const refOf = (key: string | undefined) => (key === undefined ? undefined : nodeRefOfKey(key));
   return registry.register('node', {
     id: 'look-up-outside',
@@ -31,7 +33,11 @@ export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, c
       const mask = context.state.mask.getState();
       const title = context.state.visibleGraph().nodes.find((node) => elementKey(node.ref) === context.key)?.display.title ?? '';
       const kind = context.profile?.entityTypes.find((type) => type.type === ref.entityType)?.displayName ?? ref.entityType;
+      newest += 1;
+      const mine = newest;
       void store.refreshDestinations(client).then(() => {
+        // the investigation the lookup was started on must still be the one shown, and this must still be the newest start
+        if (mine !== newest || context.state.investigation.getState().id !== investigationId) return;
         // the menu has given the focus back to its trigger by now, so the trigger is read here
         const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         if (destinationsFor(store.destinations.getState(), ref.entityType).length === 0) return;

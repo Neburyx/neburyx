@@ -20,6 +20,9 @@ interface Ledger {
   queue: Promise<void>;
 }
 
+/** What the server says of an approval that can never be sent again: used up, expired or not one it can open (a changed signing key). A transient failure is none of these, and the approval stays tracked. */
+const UNUSABLE: ReadonlySet<string> = new Set(['lookup-approval-used', 'lookup-approval-expired', 'lookup-approval-invalid']);
+
 const LEDGERS = new WeakMap<ApiClient, Ledger>();
 
 /** Kept per client, not per dialog, so an approval a closed dialog could not decline is still declined by the next one. */
@@ -43,6 +46,8 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
   const generation = useRef(0);
   const sending = useRef<AbortController | undefined>(undefined);
   const gone = useRef(false);
+  /** A send whose approval the server may still be using: ending the dialog never declines it, the next preparation does. */
+  const maybeUsed = useRef(false);
   const chosen = destinations.find((destination) => destination.id === chosenId) ?? destinations[0];
 
   const enqueue = (task: () => Promise<unknown>): void => {
@@ -52,7 +57,7 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
   const retire = async (): Promise<boolean> => {
     for (const approval of [...held]) {
       const denied = await client.lookupDeny(approval);
-      if (denied.ok || (isServerFailure(denied.failure) && denied.failure.details?.reason === 'lookup-approval-used')) held.delete(approval);
+      if (denied.ok || (isServerFailure(denied.failure) && UNUSABLE.has(denied.failure.details?.reason ?? ''))) held.delete(approval);
     }
     return held.size === 0;
   };
@@ -86,7 +91,7 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
     gone.current = true;
     generation.current += 1;
     if (sending.current !== undefined) sending.current.abort();
-    else enqueue(retire);
+    else if (!maybeUsed.current) enqueue(retire);
   };
 
   useEffect(() => {
@@ -112,11 +117,15 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
     const prepared: LookupPrepareResponse = step.prepared;
     const controller = new AbortController();
     sending.current = controller;
+    maybeUsed.current = true;
     const confirmedAt = new Date(now()).toISOString();
     setStep({ kind: 'sending', prepared, startedAt: now() });
     const done = await client.lookupSend(prepared.approvalToken, request.mask, controller.signal);
     sending.current = undefined;
-    if (done.ok) held.delete(prepared.approvalToken);
+    if (done.ok) {
+      held.delete(prepared.approvalToken);
+      maybeUsed.current = false;
+    }
     if (gone.current) return;
     const shown = { subject: prepared.subject.label, destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo };
     if (done.ok) {
@@ -127,6 +136,8 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
     // only these say the server used the approval up; any other refusal, an unknown answer and an abort leave it tracked, and the next preparation or a Close declines it
     const usedUp = ('panel' in failed && failed.panel.kind === 'unconfirmed') || ('step' in failed && failed.step.kind === 'used');
     if (usedUp) held.delete(prepared.approvalToken);
+    // a refusal the server made before it claimed the approval is definite, so the approval may be declined; an abort or an answer that is not known leaves it to the next preparation
+    maybeUsed.current = 'panel' in failed && (failed.panel.kind === 'cancelled-unknown' || failed.panel.kind === 'no-answer');
     if ('panel' in failed) finish({ ...shown, outcome: failed.panel });
     else setStep(failed.step);
   };

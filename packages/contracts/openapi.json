@@ -29025,19 +29025,42 @@
                     "minLength": 1
                   },
                   "details": {
-                    "type": "object",
-                    "properties": {
-                      "sent": {
-                        "type": "boolean"
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "sent": {
+                            "type": "boolean",
+                            "const": false
+                          },
+                          "dispatched": {
+                            "type": "boolean",
+                            "const": false
+                          }
+                        },
+                        "required": [
+                          "sent"
+                        ],
+                        "additionalProperties": false
                       },
-                      "dispatched": {
-                        "type": "boolean"
+                      {
+                        "type": "object",
+                        "properties": {
+                          "sent": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "dispatched": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "sent",
+                          "dispatched"
+                        ],
+                        "additionalProperties": false
                       }
-                    },
-                    "required": [
-                      "sent"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 },
                 "required": [

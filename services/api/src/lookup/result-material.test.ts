@@ -47,6 +47,14 @@ describe('the result as plain text', () => {
     ]);
   });
 
+  it('builds the flat lines from the sanitized rows, so a key or a value that is only control characters still passes the contract', () => {
+    for (const data of [{ name: '\t' }, { '\t': 'x' }, { '\t': '\n' }, { nested: { '\t': { a: 'b' } } }]) {
+      const items = shownItems(found(data));
+      const base = { outcome: 'found', destination: { id: 'outside-one', label: 'Outside one', host: 'lookup.example.test' }, retrievedAt: '2026-12-04T10:00:00.000Z', sizeBytes: 1, dispatched: true, parameterNames: ['a'], items };
+      expect(lookupSendResponseSchema.safeParse(base).success, JSON.stringify(data)).toBe(true);
+    }
+  });
+
   it('cuts a string at 2,000 characters and names the cut value', () => {
     const [item] = shownItems(found({ short: 'ok', long: 'x'.repeat(2500) }));
     expect(item?.truncated).toEqual(['long']);

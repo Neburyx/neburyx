@@ -1,8 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { render } from '@testing-library/react';
+import { LookupDialog } from './lookup-dialog.js';
 import { ADDRESS, COMPANY, destination, prepared, REGISTRY } from './lookup-fixtures.js';
-import { deferred, fail, hangs, ok, refusal, renderDialog, server } from './lookup-test-rig.js';
+import { deferred, fail, hangs, ok, refusal, renderDialog, REQUEST, server } from './lookup-test-rig.js';
 
 const dialog = () => screen.getByRole('dialog', { name: 'Look this up outside?' });
 const sendButton = (host: string) => screen.getByRole('button', { name: `Send to ${host}` });
@@ -140,5 +142,38 @@ describe('the end of a dialog', () => {
     await waitFor(() => expect(failing.calls).toContain('deny:token-1'));
     failing.unmount();
     expect(failing.open.size).toBe(1);
+  });
+});
+
+describe('cancelling a send in flight', () => {
+  it.each(['Escape', 'Cancel', 'Close'] as const)('ends in O9 with %s and never declines the approval, even when the dialog then unmounts', async (how) => {
+    const { finished, calls, unmount } = renderDialog([REGISTRY], { send: hangs });
+    await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
+    await userEvent.setup().click(sendButton('lookup.example.test'));
+    await waitFor(() => expect(dialog().textContent).toContain('Sending…'));
+    if (how === 'Escape') fireEvent.keyDown(dialog(), { key: 'Escape' });
+    else fireEvent.click(screen.getByRole('button', { name: how }));
+    await waitFor(() => expect(finished).toHaveBeenCalled());
+    expect(finished.mock.calls[0]?.[0]?.outcome).toEqual({ kind: 'cancelled-unknown' });
+    unmount();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls.filter((call) => call.startsWith('deny:'))).toEqual([]);
+  });
+});
+
+describe('an approval the server can no longer open', () => {
+  it.each([
+    ['one it rejects as invalid', refusal({ code: 'INVALID_REQUEST', reason: 'lookup-approval-invalid' }), true],
+    ['a transient failure', server('INTERNAL_ERROR', 'down'), false],
+  ] as const)('is %s: dropped from the ledger %s', async (_name, failure, dropped) => {
+    const first = renderDialog([REGISTRY], { deny: async () => fail(failure) });
+    await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    await waitFor(() => expect(first.calls).toContain('deny:token-1'));
+    first.unmount();
+    // a second dialog of the same client: it can prepare again only when the first approval no longer blocks it
+    const second = render(<LookupDialog client={first.client} request={REQUEST} destinations={[REGISTRY]} finish={() => undefined} />);
+    await waitFor(() => expect(first.calls.filter((call) => call.startsWith('prepare:')).length).toBe(dropped ? 2 : 1));
+    second.unmount();
   });
 });

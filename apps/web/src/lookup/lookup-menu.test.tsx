@@ -2,7 +2,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeClient } from '../api/fake-client.js';
-import { shownState } from '../lifecycle/harness.js';
+import { ID, shownState } from '../lifecycle/harness.js';
 import { elementKey } from '../state/keys.js';
 import { commandItem, show, withBuiltIns } from '../workspace/context-menu-kit.js';
 import { configured, COMPANY, NOT_CONFIGURED, REGISTRY } from './lookup-fixtures.js';
@@ -114,5 +114,26 @@ describe('Look up outside… in the menus', () => {
     await store.refreshDestinations(client);
     const known = store.destinations.getState();
     expect(known.status === 'ready' && known.value.destinations[0]?.entityTypes).toEqual(['another-type']);
+  });
+
+  it('opens no dialog when the investigation was left while the list was being read again', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const client = fakeClient({ lookupDestinations: async () => (await gate, { ok: true as const, value: configured({ ...REGISTRY, entityTypes: [TYPE] }) }) });
+    const store = createLookupStore();
+    const registry = withBuiltIns();
+    registerLookupMenu(registry, store, client);
+    const state = shownState('open');
+    const subject = state.visibleGraph().nodes[0]?.ref;
+    if (subject === undefined) throw new Error('the investigation shows no entity');
+    await store.loadDestinations(fakeClient({ lookupDestinations: async () => ({ ok: true, value: configured({ ...REGISTRY, entityTypes: [TYPE] }) }) }));
+    show(state, {}, registry);
+    act(() => state.presentation.setOpenMenu({ kind: 'node', key: elementKey(subject), x: 40, y: 40, leaveOut: [] }));
+    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Look up outside…' }));
+    act(() => state.forget(ID));
+    await act(async () => release());
+    expect(store.dialog.getState()).toBeUndefined();
   });
 });

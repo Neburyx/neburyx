@@ -94,6 +94,20 @@ interface Props {
 
 export function LookupPanel({ state, onClose }: Props) {
   const close = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const closing = useRef(onClose);
+  closing.current = onClose;
+  useEffect(() => {
+    // the resize handle and the toggle of the panel's frame are beside the content, so Escape from them is caught on the frame
+    const frame = root.current?.closest('.panel-frame') ?? root.current;
+    const onEscape = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== 'Escape' || !(event.target instanceof Node) || frame?.contains(event.target) !== true) return;
+      event.stopPropagation();
+      closing.current();
+    };
+    document.addEventListener('keydown', onEscape, true);
+    return () => document.removeEventListener('keydown', onEscape, true);
+  }, []);
   useEffect(() => {
     close.current?.focus();
     // the panel covers the inspector, so the inspector's controls are out of reach of Tab and of readers while it is open
@@ -116,13 +130,8 @@ export function LookupPanel({ state, onClose }: Props) {
   // the Sent row is only for a request the host says had left; every other outcome says only what was confirmed
   const confirmedRow = outcome.kind === 'no-answer' || outcome.kind === 'cancelled-unknown' || answer?.outcome === 'unavailable' || (answer?.outcome === 'cancelled' && !answer.dispatched);
   const moment = utcTime(answer?.retrievedAt ?? state.confirmedAt);
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape') return;
-    event.stopPropagation();
-    onClose();
-  };
   return (
-    <div className="lookup-panel" role="region" aria-label={PANEL_COPY.title} onKeyDown={onKeyDown}>
+    <div ref={root} className="lookup-panel" role="region" aria-label={PANEL_COPY.title}>
       <header className="lookup-panel-head">
         <div>
           <h2 className="lookup-panel-title">{PANEL_COPY.title}</h2>

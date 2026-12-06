@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { createPanelRegistry, usePanels } from '../workspace/panel-registry.js';
@@ -223,6 +223,26 @@ describe('the inspector under the panel', () => {
     for (const id of ['handle', 'toggle']) expect(frame.querySelector(`#${id}`)?.closest('[inert]')).toBe(frame);
     unmount();
     expect(frame.hasAttribute('inert')).toBe(false);
+    frame.remove();
+  });
+
+  it('closes on Escape from the frame\'s own resize handle, once, whatever else listens', () => {
+    const frame = document.createElement('div');
+    frame.className = 'panel-frame';
+    const host = document.createElement('div');
+    const handle = document.createElement('div');
+    handle.setAttribute('tabindex', '0');
+    frame.append(host, handle);
+    document.body.append(frame);
+    const onClose = vi.fn();
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer);
+    const { unmount } = render(<LookupPanel state={state({ kind: 'cancelled-unknown' })} onClose={onClose} />, { container: host });
+    fireEvent.keyDown(handle, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', outer);
+    unmount();
     frame.remove();
   });
 
