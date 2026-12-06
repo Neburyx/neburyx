@@ -48,6 +48,17 @@ describe.each(PACKS)('the redact stage on the rows of an expansion of the %s pac
     expect(seen).toBeGreaterThan(0);
   });
 
+  it('leaves no masked title over the value bound but the full mask, anchor and neighbors, in every pack', () => {
+    const base = redactContext(model, true);
+    const narrow = { ...base, budgets: { ...base.budgets, maxValueBytes: 18 } };
+    for (const page of expansions) {
+      const plainTitles = page.nodes.map((node) => node.display.title);
+      redactResult(page, narrow).nodes.forEach((node, index) => {
+        if (node.display.title !== plainTitles[index]) expect(Buffer.byteLength(node.display.title, 'utf8')).toBeLessThanOrEqual(18);
+      });
+    }
+  });
+
   it('changes nothing for a request that does not ask for masking', () => {
     for (const page of expansions) expect(redactResult(page, redactContext(model, false))).toEqual(page);
   });
@@ -414,6 +425,14 @@ describe('the unreferenced hits of a result', () => {
     expect(JSON.stringify(hit)).not.toContain('Ana Silva');
     expect(JSON.stringify(hit)).not.toContain('4.5');
     expect(hit?.properties.find((property) => property.key === 'nickname')).toMatchObject({ value: 'needle', masked: false });
+  });
+
+  it('take the full mask as a title the mask made over the value bound, so the bound step has nothing to cut or label', () => {
+    const narrow = { ...redactContext(model, true), budgets: { ...redactContext(model, true).budgets, maxValueBytes: 18 } };
+    const [hit] = redactResult(plain, narrow).unreferenced;
+    expect(hit?.title).toBe('••••••');
+    const [kept] = redactResult(plain, { ...narrow, budgets: { ...narrow.budgets, maxValueBytes: 1024 } }).unreferenced;
+    expect(kept?.title).not.toBe('••••••');
   });
 
   it('are left as they are when the request does not ask', () => {

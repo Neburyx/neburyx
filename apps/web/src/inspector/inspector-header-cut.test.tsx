@@ -18,4 +18,13 @@ describe('the inspector header of a node whose title was cut', () => {
     expect(inInspector().getByRole('heading', { level: 2 }).textContent).toBe('A claim');
     expect(inInspector().queryByText(/Title cut/)).toBeNull();
   });
+
+  it('shows a masked title with no chip, no ellipsis and no cut line, since the gate gives a mask no cut fact', () => {
+    const masked = { ...entity('n1'), display: { title: 'A••• B•••', type: 'kind-a' } };
+    const rig = inspectorRig({ nodes: [masked] });
+    select(rig.state, 'n1');
+    expect(inInspector().getByRole('heading', { level: 2 }).textContent).toBe('A••• B•••');
+    expect(inInspector().queryByText(/Title cut/)).toBeNull();
+    expect(inInspector().queryByText(/Only the start of this title/)).toBeNull();
+  });
 });

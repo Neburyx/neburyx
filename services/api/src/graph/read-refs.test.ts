@@ -160,6 +160,17 @@ describe('POST /v1/graph/read-refs: entities', () => {
     await app.close();
   });
 
+  it('shows a masked title over the value bound as the full mask with no cut label, and cuts and labels the same title unmasked', async () => {
+    const narrow = parseMapping(fileOf(baseSource({ id: 'demo', entities: ENTITIES, relationships: RELATIONSHIPS, budgets: { requests_per_minute: 60, max_value_bytes: 18 } })), 'neburyx.yaml');
+    const { app } = await started({ mapping: narrow, answer: (call) => ({ status: 'rows', rows: call.templateId === 'entity-load-many' ? idsOf(call).map((id, i) => ({ i, dup: false, n: widget(id, 'Ana Bea Cleo Dora Edda') })) : [] }) });
+    const masked = readRefsResponseSchema.parse((await post(app, { sourceId: 'demo', mask: true, entities: [el('widget', 'W-1')] })).json());
+    const plain = readRefsResponseSchema.parse((await post(app, { sourceId: 'demo', entities: [el('widget', 'W-1')] })).json());
+    expect(masked.nodes[0]?.display.title).toBe('••••••');
+    expect(masked.nodes[0]?.display.truncated).toBeUndefined();
+    expect(plain.nodes[0]?.display.truncated).toEqual({ limit: 18 });
+    await app.close();
+  });
+
   it('gives the same answer for an entity that is gone, one of a type the mapping no longer has and a repeat, and reads a repeat once', async () => {
     const { app, executor } = await started({ answer: answerWidgets([]) });
     const gone = readRefsResponseSchema.parse((await post(app, { sourceId: 'demo', entities: [el('widget', 'W-9')] })).json());

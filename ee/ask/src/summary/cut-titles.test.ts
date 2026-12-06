@@ -164,3 +164,14 @@ describe('a cut anchor, a blank cut start and the other kinds of summary', () =>
     expect(buildSummary(patternRun, { anchor: cutAnchor.ref })?.sentences[0]?.text).toBe('No match was found for the saved pattern from Alice Alvarez….');
   });
 });
+
+describe('a masked title in the summary', () => {
+  // the gate gives a masked title no cut fact (a cut label on a mask would tell how long the hidden value is), so no marker or limit follows it
+  it('writes no ellipsis and carries no limit for an entity, and for the ends of an expansion, whose titles are masks', () => {
+    const run: AskRunResult = { templateId: 'entity', result: node('a-1', 'A••• B•••') };
+    expect(checked(run).sentences[0]?.text).toBe(`A••• B••• is of type ${V.anchor}.`);
+    expect(titles(run)).toEqual([['A••• B•••', undefined]]);
+    expect(JSON.stringify(checked(run))).not.toContain('…');
+    expect(JSON.stringify(checked(run))).not.toContain('titleCut');
+  });
+});

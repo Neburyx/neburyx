@@ -101,3 +101,28 @@ describe('a masked search with no property left to search', () => {
     await app.close();
   });
 });
+
+describe('a masked title is never cut or labelled as cut', () => {
+  const NAME = 'Ana Bea Cleo Dora Edda';
+  const titled = () =>
+    searchMappingOf({
+      entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId', title: '{ownerName}', search: ['widgetId'], pii: [{ property: 'ownerName', class: 'name' }] }],
+      budgets: { max_value_bytes: 18 },
+    });
+  const hit = async (mask: boolean) => {
+    const { app } = await startSearchApp({ mapping: titled(), rows: [plainNode(['Widget'], { widgetId: 'W-1', ownerName: NAME })] });
+    const result = searchResultSchema.parse((await postSearch(app, { sourceId: 'demo', text: 'W-1', mask })).json());
+    const [node] = result.exact;
+    if (node === undefined) throw new Error('no hit');
+    return node;
+  };
+
+  it('answers the full mask with no cut label through the search route when masking is asked, and cuts and labels the same title when it is not', async () => {
+    const masked = await hit(true);
+    expect(masked.display.title).toBe('••••••');
+    expect(masked.display.truncated).toBeUndefined();
+    expect(JSON.stringify(masked)).not.toContain('truncated');
+    const plain = await hit(false);
+    expect(plain.display.truncated).toEqual({ limit: 18 });
+  });
+});

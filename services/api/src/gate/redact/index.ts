@@ -42,15 +42,23 @@ function maskProperties(properties: readonly GraphProperty[], entity: EntityNorm
   });
 }
 
-function maskNode(node: GraphNode, entity: EntityNormalizer): GraphNode {
-  return { ...node, display: { ...node.display, title: maskedTitle(node, entity) }, properties: maskProperties(node.properties, entity) };
+/**
+ * A title the mask built, kept to the value bound as a masked property is: one over it (a name of many words) becomes the full mask, so the bound step never cuts it and no cut label follows a masked title
+ * (a cut label on a mask would tell how long the hidden value is). A title the mask did not change is left to the bound step.
+ */
+function fitMasked(title: string, unmasked: string, limit: number): string {
+  return title !== unmasked && Buffer.byteLength(title, 'utf8') > limit ? FULL_MASK : title;
+}
+
+function maskNode(node: GraphNode, entity: EntityNormalizer, limit: number): GraphNode {
+  return { ...node, display: { ...node.display, title: fitMasked(maskedTitle(node, entity), node.display.title, limit) }, properties: maskProperties(node.properties, entity) };
 }
 
 /**
  * An unreferenced hit with its `pii` fields masked as a node's are. Its title is built again from its unmasked properties, with the mask of each `pii` field; one with a placeholder that has no value
  * is the entity type alone, as the normalizer made it, which holds no value.
  */
-function maskUnreferenced(hit: UnreferencedHit, entity: EntityNormalizer): UnreferencedHit {
+function maskUnreferenced(hit: UnreferencedHit, entity: EntityNormalizer, limit: number): UnreferencedHit {
   let incomplete = false;
   const title = entity.title.replace(PLACEHOLDER, (_whole, key: string) => {
     const property = hit.properties.find((candidate) => candidate.key === key);
@@ -58,7 +66,7 @@ function maskUnreferenced(hit: UnreferencedHit, entity: EntityNormalizer): Unref
     if (text === undefined) incomplete = true;
     return text ?? '';
   });
-  return { ...hit, title: incomplete ? entity.type : title, properties: maskProperties(hit.properties, entity) };
+  return { ...hit, title: incomplete ? entity.type : fitMasked(title, hit.title, limit), properties: maskProperties(hit.properties, entity) };
 }
 
 /** A reference as text that does not depend on the order of its fields. */
@@ -84,13 +92,14 @@ function withoutHiddenDerived(result: Normalized): Normalized {
 export function redactResult(visible: Normalized, context: GateContext): Normalized {
   const result = withoutHiddenDerived(visible);
   if (!context.mask) return result;
+  const limit = context.budgets.maxValueBytes;
   const nodes = result.nodes.map((node) => {
     const entity = context.model.entitiesByType.get(node.ref.entityType);
-    return entity === undefined ? node : maskNode(node, entity);
+    return entity === undefined ? node : maskNode(node, entity, limit);
   });
   const unreferenced = result.unreferenced.map((hit) => {
     const entity = context.model.entitiesByType.get(hit.entityType);
-    return entity === undefined ? hit : maskUnreferenced(hit, entity);
+    return entity === undefined ? hit : maskUnreferenced(hit, entity, limit);
   });
   return { ...result, nodes, unreferenced };
 }

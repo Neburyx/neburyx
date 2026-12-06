@@ -50,6 +50,18 @@ describe('the flag of a citation whose title the gate cut', () => {
     expect(citations[1]).not.toHaveProperty('titleCut');
   });
 
+  it('stores no titleCut and writes no cut marker for a masked title, which the gate gives no cut fact', async () => {
+    const masked = { ...nodeOf('A-1', 'A••• B•••'), display: { title: 'A••• B•••', type: anchorType } };
+    const result = withNodes([masked]);
+    const citations = await citationsOf(result, ['r1']);
+    expect(citations).toEqual([expect.objectContaining({ key: 'r1', title: 'A••• B•••' })]);
+    expect(citations[0]).not.toHaveProperty('titleCut');
+    const { assembled } = assembleResults([{ tool: 'shared', result }]);
+    expect(assembled.lines.get('r1')).not.toContain('cut at');
+    expect(assembled.lines.get('r1')).not.toContain('…');
+    expect(assembled.cutFacts?.has('r1') ?? false).toBe(false);
+  });
+
   it('keeps the raw cut start in the line the model reads, with the gate\'s marker, and no ellipsis', () => {
     const { assembled } = assembleResults([{ tool: 'shared', result: withNodes([cutNode('A-1', 'Ana Si', 6)]) }]);
     expect(assembled.lines.get('r1')).toContain('Ana Si (cut at 6 bytes)');
