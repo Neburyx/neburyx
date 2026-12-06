@@ -1,5 +1,6 @@
 import { parseAuditDetail, type AuditEvent, type ElementRefs, ElementsScope, ExtensionRequest, SummaryReading } from '@neburyx/contracts';
-import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, getElementsOperation, getElementsTool, installAnalysisTools } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_LIMIT_DEFAULTS, createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, getElementsOperation, getElementsTool, installAnalysisTools } from '@neburyx/ee-assistant-agent';
+import { analysisRunnerForTest } from '@neburyx/ee-assistant-agent/testing';
 import { describe, expect, it } from 'vitest';
 import { createShownReader } from '../../../../services/api/src/exports/shown-reader.js';
 import { createCoverageService } from '../../../../services/api/src/graph/coverage-service.js';

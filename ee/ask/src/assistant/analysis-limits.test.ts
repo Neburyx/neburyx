@@ -1,7 +1,8 @@
 import type { AnalysisRunner } from '@neburyx-kit/agent-kit';
 import type { AnalysisResult } from '@neburyx-kit/contracts';
 import { parseAuditDetail, type GraphEdge, type GraphNode } from '@neburyx/contracts';
-import { ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisSettingError, analysisRunnerFor, analysisRunnerForTest, checkAnalysisSettings, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisSettingError, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { analysisRunnerForTest } from '@neburyx/ee-assistant-agent/testing';
 import { describe, expect, it } from 'vitest';
 import { SHAPES, analysisRig, heavyGraph, link, node, prop, rolesOf, runnerFor, type Shape } from '../testing/analysis-rig.js';
 

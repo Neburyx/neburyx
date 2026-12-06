@@ -1,6 +1,7 @@
 import type { AnalysisRunner } from '@neburyx-kit/agent-kit';
 import { parseAuditDetail } from '@neburyx/contracts';
-import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_LIMIT_DEFAULTS, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { analysisRunnerForTest } from '@neburyx/ee-assistant-agent/testing';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';

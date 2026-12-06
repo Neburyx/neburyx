@@ -40,13 +40,16 @@ describe('the chat model of the assistant package', () => {
     }
   });
 
-  it('holds no copy of the agent loop, no test entry of its own and no export of one, and no module of `ee/` holds a file of those names: the library has them', () => {
+  it('holds no copy of the agent loop and no test entry of the loop, and no module of `ee/` holds a file of those names: the library has them; its one test entry gives the analysis runner made for tests alone', () => {
     const eeFolder = join(sourceFolder, '..', '..');
     const sourceOf = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? sourceOf(join(folder, entry.name)) : [entry.name]));
     const named = readdirSync(eeFolder, { withFileTypes: true }).filter((entry) => entry.isDirectory() && existsSync(join(eeFolder, entry.name, 'src'))).flatMap((entry) => sourceOf(join(eeFolder, entry.name, 'src')).filter((file) => ['agent-run.ts', 'agent-run.test.ts'].includes(file)).map((file) => `${entry.name}/${file}`));
     expect(named).toEqual([]);
-    for (const gone of ['agent-run.ts', 'agent-run.test.ts', 'testing.ts']) expect(existsSync(join(sourceFolder, gone))).toBe(false);
-    expect(Object.keys((JSON.parse(readFileSync(join(sourceFolder, '..', 'package.json'), 'utf8')) as { exports: Record<string, unknown> }).exports)).toEqual(['.']);
+    for (const gone of ['agent-run.ts', 'agent-run.test.ts']) expect(existsSync(join(sourceFolder, gone))).toBe(false);
+    expect(Object.keys((JSON.parse(readFileSync(join(sourceFolder, '..', 'package.json'), 'utf8')) as { exports: Record<string, unknown> }).exports)).toEqual(['.', './testing']);
+    const testing = readFileSync(join(sourceFolder, 'testing.ts'), 'utf8');
+    expect(importsOf(testing)).toEqual(['./starter-analysis.js']);
+    expect([...testing.matchAll(/^export (?:function|const) (\w+)/gm)].map((match) => match[1])).toEqual(['analysisRunnerForTest']);
   });
 
   it('runs the library loop behind one thin module that hands it the operator\'s tracing opt-in: the loop is imported from the library, never written here', () => {

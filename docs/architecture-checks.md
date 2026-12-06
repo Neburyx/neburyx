@@ -127,6 +127,8 @@ No file uses a starter-tool factory of `agent-kit`, with three exceptions. `ee/a
 
 `ee/assistant-agent/src/analysis-installer.ts` builds the analysis tools through `starterAnalysisTools` and registers them on the host dispatch; it imports types of the library only and no factory, which this check keeps true.
 
+The runner of the analysis tools that tests build for themselves (`analysisRunnerForTest`, any settings, a clock and a worker module of the test's own, outside the process's one runner) is not on the main entry of `@neburyx/ee-assistant-agent`: it is exported by the `@neburyx/ee-assistant-agent/testing` subpath, from the package's module `src/testing.ts`, which holds only test helpers. The check (`tools/workspace-checks/src/architecture/agent-testing-entry.ts`) reads the production files of `ee/*/src` and `services/api/src` and reports an import, a type import, a re-export or an `import()` of that subpath; in `ee/assistant-agent` it also reports a production module that imports `src/testing.ts` (the main entry re-exporting it among them) and the name of the helper written in any of its production modules but that one. Test files and the test-support folders (`ee/ask/src/testing/`, `services/api/src/testing/` and `ee/assistant-agent/src/testing/`) are exempt; a test of the package (`src/entries.test.ts`) requires that the main entry has no such name and that the subpath exports the helper alone.
+
 ## What is scanned
 
 The adapter check reads files under `services/`, `packages/`, `apps/` and `ee/`. The [open-core rule](#community-code-never-imports-ee) reads `services/`, `packages/`, `apps/`, `tools/` and `deploy/`.

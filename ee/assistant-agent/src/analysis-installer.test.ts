@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { HostTool } from './host-dispatch.js';
 import { installAnalysisTools, type AnalysisInstallOptions } from './analysis-installer.js';
 import { createReadRecord } from './read-record.js';
-import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest } from './starter-analysis.js';
+import { ANALYSIS_LIMIT_DEFAULTS } from './starter-analysis.js';
+import { analysisRunnerForTest } from './testing.js';
 import { createCoverageStore } from './starter-coverage.js';
 
 const NONE: AnalysisRoles = { actors: [], identifiers: [], relationships: [], intermediaries: [] };

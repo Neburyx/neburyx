@@ -15,5 +15,5 @@ export { createStarterCatalogue } from './starter-catalogue.js';
 export { createReadRecord, refsOfCitations, type ReadRecord } from './read-record.js';
 export { analysisOffer, type AnalysisOffer } from './analysis-offer.js';
 export { installAnalysisTools, type AnalysisInstall, type AnalysisInstallOptions, type InputAccess } from './analysis-installer.js';
-export { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisRunnerFor, analysisRunnerForTest, checkAnalysisSettings, type AnalysisPolicy, type AnalysisRetrieval, type AnalysisSettingNames, type AnalysisSettings } from './starter-analysis.js';
+export { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError, analysisRunnerFor, checkAnalysisSettings, type AnalysisPolicy, type AnalysisRetrieval, type AnalysisSettingNames, type AnalysisSettings } from './starter-analysis.js';
 export { INPUT_EMPTY_CODE, starterAnalysisTools, type AnalysisInputOk, type AnalysisInputResult, type StagedCoverage, type StarterAnalysisOptions, type StarterAnalysisTools } from './starter-analysis.js';

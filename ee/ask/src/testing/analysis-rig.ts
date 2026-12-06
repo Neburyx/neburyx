@@ -1,5 +1,6 @@
 import type { AnalysisRoles, AuditEvent, AuditSink, ElementRefs, ExtensionRequest, GraphEdge, GraphNode, GraphProperty, SummaryReading } from '@neburyx/contracts';
-import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, createCoverageStore, createHostDispatch, createReadRecord, installAnalysisTools, type AnalysisSettings, type HostTool, type RunCeilings, type StarterAnalysisOptions, type StarterAnalysisTools } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_LIMIT_DEFAULTS, createCoverageStore, createHostDispatch, createReadRecord, installAnalysisTools, type AnalysisSettings, type HostTool, type RunCeilings, type StarterAnalysisOptions, type StarterAnalysisTools } from '@neburyx/ee-assistant-agent';
+import { analysisRunnerForTest } from '@neburyx/ee-assistant-agent/testing';
 import { readAnalysisInput, type AnalysisInput } from '../assistant/analysis-input.js';
 import { EDGE_ROLE, NODE_ROLES, type ProjectionRoles } from '../assistant/projection/roles.js';
 

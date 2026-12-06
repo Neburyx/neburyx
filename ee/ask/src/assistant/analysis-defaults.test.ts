@@ -1,5 +1,6 @@
 import { parseAuditDetail, type GraphNode } from '@neburyx/contracts';
-import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { analysisRunnerForTest } from '@neburyx/ee-assistant-agent/testing';
 import { describe, expect, it } from 'vitest';
 import { SHAPES, analysisRig, heavyGraph, link, node, rolesOf } from '../testing/analysis-rig.js';
 import { workerLedger } from '../testing/worker-ledger.js';

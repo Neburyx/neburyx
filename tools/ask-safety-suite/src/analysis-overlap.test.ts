@@ -1,4 +1,5 @@
-import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_LIMIT_DEFAULTS, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { analysisRunnerForTest } from '@neburyx/ee-assistant-agent/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startAssistantApp, type AssistantApp } from '../../../services/api/src/testing/assistant-turns.js';
 import { SHAPES, analysisRig, heavyGraph, rolesOf } from '../../../ee/ask/src/testing/analysis-rig.js';
