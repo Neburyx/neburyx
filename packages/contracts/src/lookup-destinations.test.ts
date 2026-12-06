@@ -12,4 +12,15 @@ describe('the exact limits of a send answer', () => {
     expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'not-found', timeoutMs: 2500 }).success).toBe(false);
     expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'not-found', maxResultBytes: 1 }).success).toBe(false);
   });
+
+  it('keeps each deprecated rounded field in agreement with its exact field', () => {
+    for (const [ms, seconds] of [[1000, 1], [2500, 3], [499, 1], [10_000, 10], [10_001, 10]] as const) {
+      expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'timed-out', timeoutSeconds: seconds, timeoutMs: ms }).success).toBe(true);
+    }
+    for (const [bytes, kib] of [[1, 1], [1024, 1], [1025, 2], [16_384, 16], [16_385, 17]] as const) {
+      expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'too-large', maxResultKiB: kib, maxResultBytes: bytes }).success).toBe(true);
+    }
+    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'timed-out', timeoutSeconds: 3, timeoutMs: 10_000 }).success).toBe(false);
+    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'too-large', maxResultKiB: 16, maxResultBytes: 16_385 }).success).toBe(false);
+  });
 });

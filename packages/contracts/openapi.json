@@ -6706,11 +6706,15 @@
             }
           },
           "timeoutSeconds": {
+            "deprecated": true,
+            "description": "Rounded; use timeoutMs. The timeout in whole seconds, rounded to the nearest second and at least 1.",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
           },
           "maxResultKiB": {
+            "deprecated": true,
+            "description": "Rounded; use maxResultBytes. The size cap in KiB, rounded up and at least 1.",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991

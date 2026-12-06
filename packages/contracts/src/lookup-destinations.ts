@@ -90,10 +90,10 @@ export const lookupSendResponseSchema = z
     sizeBytes: z.number().int().nonnegative(),
     /** The parameter names that were sent, never their values. */
     parameterNames: z.array(z.string().min(1)),
-    /** The destination's configured timeout in whole seconds; only with `timed-out`. */
-    timeoutSeconds: z.number().int().positive().optional(),
-    /** The destination's configured size cap in KiB; only with `too-large`. */
-    maxResultKiB: z.number().int().positive().optional(),
+    /** The destination's configured timeout in whole seconds, rounded to the nearest second and at least one; only with `timed-out`. Rounded; use timeoutMs. */
+    timeoutSeconds: z.number().int().positive().optional().meta({ deprecated: true, description: 'Rounded; use timeoutMs. The timeout in whole seconds, rounded to the nearest second and at least 1.' }),
+    /** The destination's configured size cap in KiB, rounded up and at least one; only with `too-large`. Rounded; use maxResultBytes. */
+    maxResultKiB: z.number().int().positive().optional().meta({ deprecated: true, description: 'Rounded; use maxResultBytes. The size cap in KiB, rounded up and at least 1.' }),
     /** The destination's configured timeout in milliseconds, exactly; only with `timed-out`. */
     timeoutMs: z.number().int().positive().optional(),
     /** The destination's configured size cap in bytes, exactly; only with `too-large`. */
@@ -105,6 +105,8 @@ export const lookupSendResponseSchema = z
   .refine((answer) => (answer.outcome === 'too-large') === (answer.maxResultKiB !== undefined), { message: 'only a too-large lookup carries the cap' })
   .refine((answer) => (answer.outcome === 'timed-out') === (answer.timeoutMs !== undefined), { message: 'only a timed-out lookup carries the exact timeout' })
   .refine((answer) => (answer.outcome === 'too-large') === (answer.maxResultBytes !== undefined), { message: 'only a too-large lookup carries the exact cap' })
+  .refine((answer) => answer.timeoutMs === undefined || answer.timeoutSeconds === Math.max(1, Math.round(answer.timeoutMs / 1000)), { message: 'timeoutSeconds is timeoutMs rounded to whole seconds' })
+  .refine((answer) => answer.maxResultBytes === undefined || answer.maxResultKiB === Math.max(1, Math.ceil(answer.maxResultBytes / 1024)), { message: 'maxResultKiB is maxResultBytes rounded up to whole KiB' })
   .refine((answer) => (answer.outcome === 'found') === (answer.items !== undefined), { message: 'only a found lookup carries items' });
 
 export type LookupDenyResponse = z.infer<typeof lookupDenyResponseSchema>;
