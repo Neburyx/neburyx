@@ -2051,3 +2051,16 @@
   font-size: var(--font-size-small);
   white-space: nowrap;
 }
+
+/* A source row that holds a cut element names it under the row, as the frame draws it */
+.assistant-source-cut {
+  display: block;
+  width: fit-content;
+  margin: var(--space-4) 0 0;
+}
+
+.assistant-sources-note {
+  margin: var(--space-8) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}

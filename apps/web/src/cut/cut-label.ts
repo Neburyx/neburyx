@@ -34,4 +34,6 @@ export const NO_REFERENCE_LINE = `Its ID is longer than ${MAX_STABLE_ID_BYTES} b
 export const TITLE_CUT_LINE = 'Only the start of this title was read. The canvas shows the start only.';
 
 /** The chip a source row of an answer carries when the element it cites holds a value that was cut. */
+/** Under the sources of an answer that cites an element with a cut value: the answer's counts and labels are the read's. */
+export const COUNTS_AS_READ = 'Counts and labels in this answer are as the read returned them.';
 export const hasCutLabel = (cut: Truncation): string => `Has a value cut at ${bytesText(cut.limit)}`;

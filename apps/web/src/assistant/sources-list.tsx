@@ -3,7 +3,7 @@ import type { CitationEntry } from "../summary/summary-model.js";
 import { ASSISTANT_COPY, GROUP_MEMBERS_SHOWN, moreInGroupText, pageSourcesText, sourcesGroupedText, sourcesText } from "./copy.js";
 import type { RowState } from "./row-state.js";
 import { groupSources, type SourceRow } from "./source-groups.js";
-import { hasCutLabel } from "../cut/cut-label.js";
+import { COUNTS_AS_READ, hasCutLabel } from "../cut/cut-label.js";
 import { UiIcon } from "../shell/ui-icon.js";
 
 export function SourcesList({
@@ -86,7 +86,7 @@ export function SourcesList({
         <span className="assistant-source-label">
           {labelOf(entry)}
           {isSelectable(entry) || rowState !== undefined ? null : <span className="summary-chip-note">{statusOf(entry)}</span>}
-          {entry.cut === undefined ? null : <span className="badge cut-chip">{hasCutLabel(entry.cut)}</span>}
+          {entry.cut === undefined ? null : <span className="badge cut-chip assistant-source-cut">{hasCutLabel(entry.cut)}</span>}
         </span>
         {rowState === undefined ? null : <span className="assistant-source-state" data-selection={rowState.kind}>{rowState.text}</span>}
       </button>
@@ -157,6 +157,7 @@ export function SourcesList({
         {rowStateOf === undefined ? null : <span className="assistant-sources-hint">{ASSISTANT_COPY.selectHint}</span>}
       </p>
       <ul>{rows.map((row) => (row.kind === "group" ? groupOf(row) : rowOf(row.entry, false)))}</ul>
+      {entries.some((entry) => entry.cut !== undefined) ? <p className="assistant-sources-note">{COUNTS_AS_READ}</p> : null}
     </>
   );
 }

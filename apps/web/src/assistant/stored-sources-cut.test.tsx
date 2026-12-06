@@ -79,4 +79,20 @@ describe('the Sources of a stored answer that cite an element holding a cut valu
     expect(screen.queryByText(/Has a value cut/)).toBeNull();
     expect(h.askedRefs.length).toBeGreaterThan(0);
   });
+  it('draws the chip under the row, as its own block, and says the counts and labels are the read\'s', async () => {
+    open(async () => read({ nodes: [cutNode('ent-1', { properties: [cutProperty] }), cutNode('ent-2', { properties: [] })] }), true);
+    await screen.findByText('They are linked.');
+    await toggle();
+    const chip = await screen.findByText('Has a value cut at 1,024 bytes');
+    expect(chip.classList.contains('assistant-source-cut')).toBe(true);
+    expect(screen.getByText('Counts and labels in this answer are as the read returned them.')).toBeTruthy();
+  });
+
+  it('adds no such line when no cited element has a cut value', async () => {
+    open(async () => read({ nodes: [cutNode('ent-1', { properties: [] })] }), true);
+    await screen.findByText('They are linked.');
+    await toggle();
+    await screen.findAllByRole('button', { name: new RegExp(`^${ASSISTANT_COPY.sources}: `) });
+    expect(screen.queryByText(/Counts and labels in this answer/)).toBeNull();
+  });
 });
