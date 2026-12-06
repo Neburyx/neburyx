@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import type { SourceProfile } from '@neburyx/contracts';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { drawnKeys, type LoadedGraph } from '../state/loaded-graph.js';
@@ -17,7 +18,7 @@ function rowsOf(graph: LoadedGraph, profile: SourceProfile | undefined): OnCanva
   const entities = graph.nodes.flatMap((node): OnCanvasRow[] => {
     const key = elementKey(node.ref);
     if (!drawn.has(key)) return [];
-    return [{ kind: 'entity', key, title: node.display.title, typeName: profile?.entityTypes.find((type) => type.type === node.ref.entityType)?.displayName ?? node.display.type, id: node.ref.stableId }];
+    return [{ kind: 'entity', key, title: shownTitle(node.display), typeName: profile?.entityTypes.find((type) => type.type === node.ref.entityType)?.displayName ?? node.display.type, id: node.ref.stableId }];
   });
   const relationships = graph.edges.flatMap((edge): OnCanvasRow[] => {
     const key = edgeKey(edge.ref);

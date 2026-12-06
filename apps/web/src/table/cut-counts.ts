@@ -7,7 +7,7 @@ interface Keyed<Row> {
   readonly sortKey?: ((row: Row) => SortKey) | undefined;
 }
 
-const isCut = (key: SortKey | undefined): boolean => key !== undefined && 'cut' in key;
+const isCut = (key: SortKey | undefined): boolean => key !== undefined && ('cut' in key || ('parts' in key && key.parts.some(isCut)));
 
 /**
  * How many of the rows held have a cut value: in any column shown, and in the sorted column. Counted from the rows the table holds, so exact; never a count of the source.

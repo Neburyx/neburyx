@@ -1,3 +1,4 @@
+import { shownTitle, titleCutLabel } from '../cut/cut-label.js';
 import type { GraphNode, GroupFailure, SearchResult, SourceProfile, UnreferencedHit } from '@neburyx/contracts';
 import type { ApiFailure } from '../api/client.js';
 import { elementKey } from '../state/keys.js';
@@ -30,16 +31,17 @@ function HitRow({ node, type, onCanvas, adding, failure, focus, matchLine, onAdd
     <li className="search-panel-hit" data-on-canvas={onCanvas} ref={row} {...(focus ? { tabIndex: -1 } : {})}>
       <div className="search-panel-hit-line">
         <div className="search-panel-hit-text">
-          <span className="search-panel-row-title">{node.display.title}</span>
+          <span className="search-panel-row-title">{shownTitle(node.display)}</span>
+          {node.display.truncated === undefined ? null : <span className="badge cut-chip">{titleCutLabel(node.display.truncated)}</span>}
           <span className="search-panel-row-type">{summary}</span>
           {matchLine === undefined ? null : <span className="search-panel-row-type">{matchLine}</span>}
         </div>
         {onCanvas ? (
-          <button type="button" className="search-panel-pill" aria-label={`${ADD_COPY.onCanvas}: ${node.display.title}`} onClick={() => onFind(node)}>
+          <button type="button" className="search-panel-pill" aria-label={`${ADD_COPY.onCanvas}: ${shownTitle(node.display)}`} onClick={() => onFind(node)}>
             {ADD_COPY.onCanvas}
           </button>
         ) : (
-          <button type="button" className="search-panel-add" aria-label={`${ADD_COPY.add} ${node.display.title}`} aria-disabled={adding} onClick={() => onAdd(node)}>
+          <button type="button" className="search-panel-add" aria-label={`${ADD_COPY.add} ${shownTitle(node.display)}`} aria-disabled={adding} onClick={() => onAdd(node)}>
             <span className="icon icon-plus" aria-hidden="true" />
             {adding ? ADD_COPY.adding : ADD_COPY.add}
           </button>

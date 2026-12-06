@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import type { AskRunResult, Count, GraphEdge, GraphNode } from '@neburyx/contracts';
 import { noticeText } from '../patterns/copy.js';
 import { pathCapText, pathCutText, pathTitle } from './copy.js';
@@ -45,7 +46,7 @@ interface PathView {
 
 const titleOf = (nodes: readonly GraphNode[], ref: { readonly stableId: string; readonly entityType: string }): string => {
   const node = nodes.find((entry) => entry.ref.stableId === ref.stableId && entry.ref.entityType === ref.entityType);
-  return node === undefined || node.display.title === '' ? ref.stableId : node.display.title;
+  return node === undefined || shownTitle(node.display) === '' ? ref.stableId : shownTitle(node.display);
 };
 
 /** The paths of a path answer: "Path N · k hops" with each step as the titles of its two ends. */
@@ -56,7 +57,7 @@ function pathsOf(answer: Extract<Extract<AskRunResult, { templateId: 'shortest-p
 /** The rows of a file query: each relationship as `from → type → to`, and each entity no relationship names on a line of its own. */
 function rowsOf(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): readonly string[] {
   const named = new Set(edges.flatMap((edge) => [`${edge.from.entityType}\u0000${edge.from.stableId}`, `${edge.to.entityType}\u0000${edge.to.stableId}`]));
-  return [...edges.map((edge) => `${titleOf(nodes, edge.from)} → ${edge.type} → ${titleOf(nodes, edge.to)}`), ...nodes.filter((node) => !named.has(`${node.ref.entityType}\u0000${node.ref.stableId}`)).map((node) => (node.display.title === '' ? node.ref.stableId : node.display.title))];
+  return [...edges.map((edge) => `${titleOf(nodes, edge.from)} → ${edge.type} → ${titleOf(nodes, edge.to)}`), ...nodes.filter((node) => !named.has(`${node.ref.entityType}\u0000${node.ref.stableId}`)).map((node) => (shownTitle(node.display) === '' ? node.ref.stableId : shownTitle(node.display)))];
 }
 
 /** The matches a run of a template lists; the count can be larger, as the page is. */
@@ -109,7 +110,7 @@ export function resultView(result: AskRunResult): ResultView {
     case 'file-query':
       return { lines: [], count: { count: result.result.count, noun: 'row' }, listed: rowsOf(result.result.nodes, result.result.edges).length, rows: rowsOf(result.result.nodes, result.result.edges), notices: result.result.notices.map(noticeText), addable };
     case 'entity':
-      return { lines: [{ label: 'Entity', text: result.result.display.title === '' ? result.result.ref.stableId : result.result.display.title }], count: undefined, listed: undefined, rows: [], notices: [], addable };
+      return { lines: [{ label: 'Entity', text: shownTitle(result.result.display) === '' ? result.result.ref.stableId : shownTitle(result.result.display) }], count: undefined, listed: undefined, rows: [], notices: [], addable };
     case 'degree-preview':
       return { lines: [countLine('Relationships', result.result.total), ...result.result.byType.map((entry) => countLine(`${entry.relationshipType} · ${entry.direction === 'out' ? 'outgoing' : 'incoming'}`, entry.count))], count: undefined, listed: undefined, rows: [], notices: [], addable };
     case 'expand':

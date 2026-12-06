@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import type { TemplateRunOk } from '@neburyx/contracts';
 import { elementKey } from '../state/keys.js';
 import { addedText, noticeText, PATTERNS_COPY, resultSentence } from './copy.js';
@@ -9,7 +10,7 @@ const same = (left: Ref, right: Ref): boolean => elementKey(left) === elementKey
 
 /** The shared attribute nodes that tie a match to the anchor: the nodes the match has an edge to among the shown attribute nodes. */
 function sharedOf(result: TemplateRunOk, match: Ref): readonly string[] {
-  const titles = new Map(result.nodes.map((node) => [elementKey(node.ref), node.display.title]));
+  const titles = new Map(result.nodes.map((node) => [elementKey(node.ref), shownTitle(node.display)]));
   const matchKey = elementKey(match);
   const shared: string[] = [];
   for (const edge of result.edges) {
@@ -38,7 +39,7 @@ export interface AddControl {
 
 /** A result in reading order: the sentence with the count, its quality and the time the run took, the table of matches with what they share, the evidence references, the notices, then Add to graph and what adding did. */
 export function PatternResult({ result, matchHeading, sharedHeading, elapsedMs, add, added, evidenceOpener }: { readonly result: TemplateRunOk; readonly matchHeading: string; readonly sharedHeading: string; readonly elapsedMs?: number | undefined; readonly add?: AddControl; readonly added?: AddedOutcome; readonly evidenceOpener?: (reference: string) => (() => void) | undefined }) {
-  const titles = new Map(result.nodes.map((node) => [elementKey(node.ref), node.display.title]));
+  const titles = new Map(result.nodes.map((node) => [elementKey(node.ref), shownTitle(node.display)]));
   const evidence = [...new Set(result.edges.flatMap((edge) => edge.evidenceRefs))];
   return (
     <section className="patterns-result" aria-label={PATTERNS_COPY.result}>

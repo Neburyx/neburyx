@@ -12,7 +12,7 @@ import { NARROWING_COPY } from './narrowing-copy.js';
 import { SelectableTable } from './selectable-table.js';
 import type { TableGroups } from './table-lines.js';
 import { NameLink } from './table-link.js';
-import { blankKey, instantKey, numberKey, propertySortKind, textKey } from './sort-keys.js';
+import { blankKey, cutKey, instantKey, numberKey, propertySortKind, textKey } from './sort-keys.js';
 import { keyPropertyKey, keyPropertyKinds, propertyCellKey } from './sort-rules.js';
 import { amountCell } from './number-format.js';
 import type { TableSort } from '../state/presentation-state.js';
@@ -39,7 +39,7 @@ const KEY_PROPERTY: Column<EntityRow> = {
 };
 
 const COLUMNS: readonly Column<EntityRow>[] = [
-  { id: 'entity', header: TABLE_COPY.entity, className: 'table-cell-id', names: true, filter: TEXT, cell: (row) => <NameLink value={row.title} item={row.key} step="drill" tip={showRelationshipsOf(row.title.text)} />, sortKey: (row) => (row.title.masked ? blankKey('masked') : textKey(row.title.text)) },
+  { id: 'entity', header: TABLE_COPY.entity, className: 'table-cell-id', names: true, filter: TEXT, cell: (row) => <NameLink value={row.title} item={row.key} step="drill" tip={showRelationshipsOf(row.title.text)} />, sortKey: (row) => (row.title.masked ? blankKey('masked') : row.title.cut !== undefined ? cutKey(row.title.text, row.title.cut.limit) : textKey(row.title.text)) },
   { id: 'type', header: TABLE_COPY.type, filter: VALUES, cell: (row) => row.typeName, sortKey: (row) => textKey(row.typeName) },
   KEY_PROPERTY,
   { id: 'lastObserved', header: TABLE_COPY.lastObserved, headerName: TABLE_COPY.lastObservedName, tip: COLUMN_COPY.lastObservedTip, className: 'table-cell-time', filter: UTC_DATES, cell: (row) => <ObservedTime instant={row.lastObserved} />, sortKey: (row) => (row.lastObserved === undefined ? blankKey('empty') : instantKey(row.lastObserved, formatUtcUnzoned(row.lastObserved))) },

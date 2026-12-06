@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import { useEffect, useState } from 'react';
 import type { Count, GraphNode } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure } from '../api/client.js';
@@ -144,7 +145,7 @@ export function StartEntityField({ client, sourceId, mask, label, entityType, ca
         </option>
         {options.map((node) => (
           <option key={elementKey(node.ref)} value={elementKey(node.ref)}>
-            {node.display.title}
+            {shownTitle(node.display)}
           </option>
         ))}
       </select>

@@ -2,7 +2,8 @@ import { latestObservedOf, ORIGIN_WORDS, relationshipOriginText, tableEntityKey,
 import { entityLook } from '../canvas/entity-look.js';
 import { isNotReadEdge, isNotReadNode, isUnmappedEdge, isUnmappedNode } from '../draft/unmapped.js';
 import { UNAVAILABLE } from '../inspector/copy.js';
-import { propertyText } from '../inspector/property-text.js';
+import { cutText } from '../cut/cut-label.js';
+import { propertyText, propertyView } from '../inspector/property-text.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { observedInterval } from '../state/time-window.js';
 import { TABLE_COPY } from './copy.js';
@@ -40,7 +41,10 @@ function titleMasked(node: GraphNode, type: SourceProfile['entityTypes'][number]
 function titleOf(node: GraphNode, profile: SourceProfile | undefined): CellValue {
   if (isUnmappedNode(node) || isNotReadNode(node)) return { text: entityLook(node, profile).line1, masked: false };
   const type = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
-  return { text: node.display.title, masked: type !== undefined && titleMasked(node, type) };
+  const masked = type !== undefined && titleMasked(node, type);
+  // a cut title is a start, not a title: it ends in "…", carries the label, and is never sorted or filtered as a whole one
+  if (!masked && node.display.truncated !== undefined && node.display.title !== '') return { text: cutText(node.display.title), masked, cut: node.display.truncated };
+  return { text: node.display.title, masked };
 }
 
 function rowOf(node: GraphNode, profile: SourceProfile | undefined, lastObserved: number | undefined): EntityRow {
@@ -51,7 +55,11 @@ function rowOf(node: GraphNode, profile: SourceProfile | undefined, lastObserved
   const type = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
   const keyValues = (type?.keyProperties ?? []).map((name): CellValue => {
     const property = node.properties.find((candidate) => candidate.key === name);
-    return property === undefined ? { text: UNAVAILABLE, masked: false } : { text: propertyText(property), masked: property.masked };
+    if (property === undefined) return { text: UNAVAILABLE, masked: false };
+    const view = propertyView(property);
+    if (view.kind === 'cut') return { text: view.text, masked: false, cut: view.cut };
+    if (view.kind === 'left-out') return { text: '', masked: false, cut: view.cut, leftOut: true };
+    return { text: propertyText(property), masked: property.masked };
   });
   return { key, title: titleOf(node, profile), typeName: type?.displayName ?? node.ref.entityType, keyValues, lastObserved };
 }

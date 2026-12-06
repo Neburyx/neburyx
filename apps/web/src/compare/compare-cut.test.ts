@@ -10,7 +10,7 @@ const cut = (value: unknown, limit = 1024, masked = false): GraphProperty => ({ 
 describe('comparing a cut value', () => {
   it('reads a cut value as a start that is never compared, and a left-out value the same', () => {
     expect(propertyCell(cut('Dear'))).toMatchObject({ kind: 'cut', text: 'Dear…' });
-    expect(propertyCell(cut(undefined, 2048))).toMatchObject({ kind: 'cut', text: '' });
+    expect(propertyCell(cut(undefined, 2048))).toMatchObject({ kind: 'cut', text: 'Left out · over 2,048 bytes', leftOut: true });
   });
 
   it('is never "same" or "differs", even against a whole value of the same start or an equal cut value', () => {

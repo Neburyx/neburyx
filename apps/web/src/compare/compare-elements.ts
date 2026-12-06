@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import type { GraphEdge, GraphNode, SourceProfile } from '@neburyx/contracts';
 import { observedProperty } from '../evidence/stored-evidence.js';
 import { propertyText } from '../inspector/property-text.js';
@@ -13,6 +14,8 @@ export interface ColumnHeader {
   readonly title: string;
   readonly caption: string;
   readonly reference: string | undefined;
+  /** The limit when the title of the element was cut: the title then ends in "…" and carries the label. */
+  readonly titleCut?: { readonly limit: number } | undefined;
 }
 
 export interface Resolved {
@@ -38,7 +41,7 @@ function observedCell(edge: GraphEdge): Cell {
 function entityElement(node: GraphNode, profile: SourceProfile | undefined): Resolved {
   const type = profile?.entityTypes.find((entry) => entry.type === node.ref.entityType);
   return {
-    header: { key: elementKey(node.ref), title: node.display.title, caption: type?.displayName ?? node.display.type, reference: node.ref.stableId },
+    header: { key: elementKey(node.ref), title: shownTitle(node.display), caption: type?.displayName ?? node.display.type, reference: node.ref.stableId, ...(node.display.truncated === undefined ? {} : { titleCut: node.display.truncated }) },
     element: { key: elementKey(node.ref), kind: 'entity', mapped: type?.properties, properties: node.properties, extras: [] },
   };
 }

@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import type { ElementRef, SummaryFailureKind, GraphEdge, GraphNode, SummaryRequest, SummaryResponse } from '@neburyx/contracts';
 import type { ApiFailure, ApiResult } from '../api/client.js';
 
@@ -43,7 +44,7 @@ interface CitationShape {
   readonly to: CitationEnd;
 }
 
-const titleOf = (node: GraphNode): string => (node.display.title === '' ? node.ref.stableId : node.display.title);
+const titleOf = (node: GraphNode): string => (shownTitle(node.display) === '' ? node.ref.stableId : shownTitle(node.display));
 
 function shapeOf(edge: GraphEdge, nodes: ReadonlyMap<string, GraphNode>, typeName: (type: string) => string): CitationShape | undefined {
   const from = nodes.get(elementKey(edge.from));

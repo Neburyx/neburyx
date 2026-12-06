@@ -1,4 +1,5 @@
 import type { GraphProperty } from '@neburyx/contracts';
+import { leftOutLabel } from '../cut/cut-label.js';
 import { propertyText, propertyView } from '../inspector/property-text.js';
 import { EMPTY, NOT_MAPPED, NOT_STATED, UNAVAILABLE, VARIES_BY_MEMBER } from './copy.js';
 
@@ -13,6 +14,8 @@ export interface Cell {
   readonly family?: string;
   /** What a copy of the cell holds when it differs from what is drawn: a cut value's start with its marker. */
   readonly copy?: string;
+  /** Set for a value the gate left out: it is not compared, and is never drawn as an empty cell. */
+  readonly leftOut?: true;
 }
 
 export type RowStatus = 'differs' | 'same' | 'cannot';
@@ -69,7 +72,7 @@ export function propertyCell(property: GraphProperty | undefined): Cell {
   if (property.masked) return { kind: 'masked', text: propertyText(property) };
   const view = propertyView(property);
   if (view.kind === 'cut') return { kind: 'cut', text: view.text, copy: propertyText(property) };
-  if (view.kind === 'left-out') return { kind: 'cut', text: '', copy: propertyText(property) };
+  if (view.kind === 'left-out') return { kind: 'cut', text: leftOutLabel(view.cut), copy: propertyText(property), leftOut: true };
   if (property.value === undefined || property.value === null) return UNAVAILABLE_CELL;
   if (property.value === '') return { kind: 'empty', text: EMPTY, same: 'e' };
   return { kind: 'value', text: propertyText(property), same: sameKey(property) };

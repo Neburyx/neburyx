@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GraphNode } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
@@ -88,7 +89,7 @@ export function useAddEntity(client: ApiClient, state: ClientState, sourceId: st
         const wasOff = state.presentation.view.getState().typeFilter.offEntityTypes.has(type);
         if (wasOff) state.setEntityTypeOff(type, false);
         setShownAgain(wasOff ? type : undefined);
-        setAdded(result.value.display.title);
+        setAdded(shownTitle(result.value.display));
       });
     },
     [client, state, sourceId, principalId, mask, expansions],

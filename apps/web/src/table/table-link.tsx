@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { TABLE_COPY } from './copy.js';
+import { CutMark } from './cut-mark.js';
 import type { CellValue } from './row-model.js';
 import { TableCommandsContext } from './table-commands.js';
 import { followScroll, tipPlaceUnder, type TipPlace } from './tip-place.js';
@@ -64,7 +65,7 @@ export function NameLink({ value, item, step, tip }: Props) {
       unfollow();
     };
   }, [shown]);
-  const chip = value.masked ? <span className="table-chip">{TABLE_COPY.masked}</span> : null;
+  const chip = value.masked ? <span className="table-chip">{TABLE_COPY.masked}</span> : value.cut === undefined ? null : <CutMark cut={value.cut} />;
   if (!follows) {
     return (
       <>

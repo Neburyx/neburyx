@@ -66,4 +66,11 @@ describe('the expansion form for a type whose next page was withheld', () => {
     expect(card.queryByRole('button', { name: /: kind-b$/ })).toBeNull();
     expect(rig.expansions).toHaveLength(1);
   });
+
+  it('keeps the count line and its label on the card next to the notice, and the card (which offers no narrowing) gives no narrowing hint', async () => {
+    await loaded();
+    const card = within(inPanel().getByRole('region', { name: 'Node' }));
+    expect(card.getAllByText(/1 loaded · .*not loaded/).length).toBeGreaterThan(0);
+    expect(card.queryByText(/Narrow the expansion/)).toBeNull();
+  });
 });

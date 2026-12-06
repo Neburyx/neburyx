@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import { ASK_RESULT_WORDS, type EdgeRef, type ElementRef, type ReadAskResult } from '@neburyx/contracts';
 import { ASK_COPY, pathCapText, pathCutText, pathTitle } from '../ask/copy.js';
 import { CountStrip, countFigure, QUALITY_WORDS } from '../ask/answer-card.js';
@@ -17,7 +18,7 @@ const NOT_AVAILABLE = ASSISTANT_COPY.valueUnavailable;
 /** The title of an element as the read under the current mask gave it; the identifier is never put in its place. */
 function titleOf(ref: ElementRef, reads: RefReads): string {
   const node = reads.nodes.get(elementKey(ref));
-  return node === undefined || node.display.title === '' ? NOT_AVAILABLE : node.display.title;
+  return node === undefined || shownTitle(node.display) === '' ? NOT_AVAILABLE : shownTitle(node.display);
 }
 
 const endText = (end: End, reads: RefReads): string => (end.form === 'withheld' ? ASSISTANT_COPY.storedWithheld : end.form === 'frozen' ? end.text : titleOf(end.ref, reads));

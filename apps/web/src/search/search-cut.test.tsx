@@ -84,3 +84,20 @@ describe('a hit with no usable ID', () => {
     expect(screen.queryByText(/Title cut/)).toBeNull();
   });
 });
+
+describe('a hit the mask holds', () => {
+  it('says "Not available" and never "No reference", with no sentence about the ID', () => {
+    unrow(unreferenced({ reason: 'stable-id-over-bound', title: '' }));
+    const item = screen.getByRole('listitem');
+    expect(item.textContent).toContain('Not available');
+    expect(item.textContent).not.toContain('No reference');
+    expect(item.textContent).not.toContain('400 bytes');
+  });
+
+  it('is the same when everything the hit shows is masked', () => {
+    unrow(unreferenced({ reason: 'stable-id-over-bound', title: 'J•••', properties: [{ key: 'note', value: 'J•••', dataClass: 'text', masked: true }] }));
+    const item = screen.getByRole('listitem');
+    expect(item.textContent).not.toContain('No reference');
+    expect(item.textContent).not.toContain('Title cut');
+  });
+});

@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GraphNode, PathsOk } from '@neburyx/contracts';
 import { SearchFailed, useEntitySearch } from '../patterns/start-entity.js';
@@ -116,7 +117,7 @@ function EndField({ client, sourceId, mask, id, label, candidates, chosen, onCho
           <ul id={listId} role="listbox" aria-label={`${label} results`} className="paths-options">
             {options.map((node, index) => (
               <li key={elementKey(node.ref)} id={`${id}-option-${index}`} role="option" aria-selected={index === active} className="paths-option" onMouseDown={(event) => event.preventDefault()} onClick={() => pick(node)}>
-                {index < local.length ? node.display.title : `${node.display.title} (${node.display.type})`}
+                {index < local.length ? shownTitle(node.display) : `${shownTitle(node.display)} (${node.display.type})`}
               </li>
             ))}
           </ul>
@@ -134,7 +135,7 @@ function EndField({ client, sourceId, mask, id, label, candidates, chosen, onCho
 }
 
 function titlesOf(result: PathsOk): ReadonlyMap<string, string> {
-  return new Map(result.nodes.map((node) => [elementKey(node.ref), node.display.title]));
+  return new Map(result.nodes.map((node) => [elementKey(node.ref), shownTitle(node.display)]));
 }
 
 interface PathListProps {

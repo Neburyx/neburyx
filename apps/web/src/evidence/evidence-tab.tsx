@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import type { EdgeRef } from '@neburyx/contracts';
 import { FALLBACK_PAGE_SIZE } from '../api/expand-store.js';
@@ -55,14 +56,14 @@ export function evidenceTabFor(evidence: Evidence): ComponentType<InspectorTabPr
                 type="button"
                 className="relationship-row"
                 aria-current={row.key === current ? 'true' : undefined}
-                aria-label={`${row.type}, ${row.other.display.title} · ${typeName(row.other.ref.entityType)}`}
+                aria-label={`${row.type}, ${shownTitle(row.other.display)} · ${typeName(row.other.ref.entityType)}`}
                 onClick={(event) => {
                   state.presentation.select([row.key]);
                   evidence.open(row.ref, event.currentTarget);
                 }}
               >
                 <span>{row.type}</span>
-                <span>{`${row.other.display.title} · ${typeName(row.other.ref.entityType)}`}</span>
+                <span>{`${shownTitle(row.other.display)} · ${typeName(row.other.ref.entityType)}`}</span>
               </button>
             </li>
           ))}

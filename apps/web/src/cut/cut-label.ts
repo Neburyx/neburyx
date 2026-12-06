@@ -18,11 +18,15 @@ export const LEFT_OUT_LINE = 'This value is over the size limit of this read, so
 
 /** The gate's cut never adds an ellipsis; the web does, once. */
 export const cutText = (text: string): string => `${text}…`;
+/** The title of an element as people read it: a title the gate cut ends in "…", so it is never taken for a whole one. */
+export const shownTitle = (display: { readonly title: string; readonly truncated?: Truncation | undefined }): string => (display.truncated === undefined || display.title === '' ? display.title : cutText(display.title));
 
 export const MATCHED_IN_START = (cut: Truncation): string => `Matched in the first ${bytesText(cut.limit)}`;
 
 /** An ID over the product's fixed cap is never a reference: the same chip and sentence wherever it is met. */
 export const NO_REFERENCE = 'No reference';
+/** The words for an element or a hit the read did not return or a mask holds: never "No reference", which would say a hidden ID was over the cap. */
+export const NOT_AVAILABLE = 'Not available';
 export const NO_REFERENCE_LINE = `Its ID is longer than ${MAX_STABLE_ID_BYTES} bytes, so it has no reference. It cannot be opened, selected or cited.`;
 
 export const TITLE_CUT_LINE = 'Only the start of this title was read. The canvas shows the start only.';

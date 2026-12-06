@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { withoutReadsWhileSourceChanged } from '../api/changed-source-guard.js';
 import { useApiClient } from '../api/client-context.js';
@@ -62,7 +63,7 @@ function TypeaheadBox({ client, sourceId, mask, box }: { readonly client: ApiCli
     if (outside) leaveFocus(state);
     if (byHand) state.presentation.showHidden([key]);
     if (byHand || offByFilter) {
-      const said = [...(byHand ? [`Shown again: ${node.display.title}`] : []), ...(offByFilter ? [shownByFiltersText(typeName)] : [])].join('; ');
+      const said = [...(byHand ? [`Shown again: ${shownTitle(node.display)}`] : []), ...(offByFilter ? [shownByFiltersText(typeName)] : [])].join('; ');
       state.presentation.announceMove(`${outside ? `${FOCUS_LEFT} ` : ''}${said}`);
       setFound(said);
       setCenterAfterShown(key);

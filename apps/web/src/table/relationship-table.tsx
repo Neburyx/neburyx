@@ -12,7 +12,7 @@ import type { CellValue, RelationshipRow } from './row-model.js';
 import { withMask, type Column, type ColumnFilterSpec, type Funnels } from './row-table.js';
 import { propertyFilter } from './filter-kind.js';
 import { NARROWING_COPY } from './narrowing-copy.js';
-import { blankKey, instantKey, propertySortKind, textKey, wordsKey, type SortKey } from './sort-keys.js';
+import { blankKey, cutKey, instantKey, propertySortKind, textKey, wordsKey, type SortKey } from './sort-keys.js';
 import { propertyCellKey } from './sort-rules.js';
 import { amountCell } from './number-format.js';
 import type { TableSort } from '../state/presentation-state.js';
@@ -23,7 +23,7 @@ import { relationshipName } from './selected-rows.js';
 import { NameLink } from './table-link.js';
 
 /** An end is ordered by its shown title; a masked title stands after the others. */
-const endKey = (end: CellValue): SortKey => (end.masked ? blankKey('masked') : textKey(end.text));
+const endKey = (end: CellValue): SortKey => (end.masked ? blankKey('masked') : end.cut !== undefined ? cutKey(end.text, end.cut.limit) : textKey(end.text));
 
 const TEXT: ColumnFilterSpec = { kind: 'text', keptUnderMask: true };
 const VALUES: ColumnFilterSpec = { kind: 'values' };

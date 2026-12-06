@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { cutLabel } from '../cut/cut-label.js';
 import { CUT_TIP_BODY, CUT_MARK } from './cut-copy.js';
 
@@ -6,13 +6,38 @@ import { CUT_TIP_BODY, CUT_MARK } from './cut-copy.js';
 export function CutMark({ cut }: { readonly cut: { readonly limit: number } }) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  const wrap = useRef<HTMLSpanElement>(null);
+  // the grid keeps one tab stop and the cell takes the focus, so the tip answers to the cell's focus; Escape on the cell closes it
+  useEffect(() => {
+    const cell = wrap.current?.closest<HTMLElement>('[data-column]');
+    if (!cell) return undefined;
+    const show = (event: FocusEvent): void => {
+      if (event.target === cell) setOpen(true);
+    };
+    const hide = (): void => setOpen(false);
+    const dismiss = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      setOpen((now) => {
+        if (now) event.stopPropagation();
+        return false;
+      });
+    };
+    cell.addEventListener('focus', show);
+    cell.addEventListener('blur', hide);
+    cell.addEventListener('keydown', dismiss);
+    return () => {
+      cell.removeEventListener('focus', show);
+      cell.removeEventListener('blur', hide);
+      cell.removeEventListener('keydown', dismiss);
+    };
+  }, []);
   return (
-    <span className="table-cut-wrap" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+    <span ref={wrap} className="table-cut-wrap" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
       <span
         className="table-chip table-cut-mark"
         role="img"
         tabIndex={-1}
-        aria-label={cutLabel(cut)}
+        aria-label={`${cutLabel(cut)}. ${CUT_TIP_BODY}`}
         aria-describedby={open ? id : undefined}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}

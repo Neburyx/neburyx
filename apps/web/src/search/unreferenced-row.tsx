@@ -1,5 +1,5 @@
 import type { UnreferencedHit } from '@neburyx/contracts';
-import { cutText, NO_REFERENCE, NO_REFERENCE_LINE, titleCutLabel } from '../cut/cut-label.js';
+import { cutText, NOT_AVAILABLE, NO_REFERENCE, NO_REFERENCE_LINE, titleCutLabel } from '../cut/cut-label.js';
 import { UNREFERENCED_TEXT, unreferencedLabel } from './copy.js';
 import { useFocusOnMount } from './show-more.js';
 
@@ -9,17 +9,19 @@ import { useFocusOnMount } from './show-more.js';
  */
 export function UnreferencedRow({ hit, typeName, className, focus = false }: { readonly hit: UnreferencedHit; readonly typeName: string; readonly className: string; readonly focus?: boolean }) {
   const row = useFocusOnMount<HTMLLIElement>(focus);
-  const over = hit.reason === 'stable-id-over-bound';
-  const title = hit.titleTruncated === undefined ? hit.title : cutText(hit.title);
+  // a hit the mask holds (nothing names it, or everything it shows is masked) says only "Not available": "No reference" would tell that a hidden ID was over the cap
+  const masked = hit.reason === 'stable-id-over-bound' && (hit.title === '' || (hit.properties.length > 0 && hit.properties.every((property) => property.masked)));
+  const over = hit.reason === 'stable-id-over-bound' && !masked;
+  const title = masked && hit.title === '' ? NOT_AVAILABLE : hit.titleTruncated === undefined || masked ? hit.title : cutText(hit.title);
   const reason = over ? NO_REFERENCE_LINE : UNREFERENCED_TEXT;
   return (
-    <li className={`${className} search-hit-unreferenced`} aria-label={over ? `${title}, ${typeName}: ${NO_REFERENCE}. ${NO_REFERENCE_LINE}` : unreferencedLabel(title, typeName)} ref={row} {...(focus ? { tabIndex: -1 } : {})}>
+    <li className={`${className} search-hit-unreferenced`} aria-label={over ? `${title}, ${typeName}: ${NO_REFERENCE}. ${NO_REFERENCE_LINE}` : masked ? `${title}, ${typeName}` : unreferencedLabel(title, typeName)} ref={row} {...(focus ? { tabIndex: -1 } : {})}>
       <div className="search-hit-text">
         <span className="search-hit-type">{typeName}</span>
         <strong>{title}</strong>
-        {hit.titleTruncated === undefined ? null : <span className="badge cut-chip">{titleCutLabel(hit.titleTruncated)}</span>}
+        {hit.titleTruncated === undefined || masked ? null : <span className="badge cut-chip">{titleCutLabel(hit.titleTruncated)}</span>}
         {over ? <span className="badge cut-chip cut-chip-no-reference">{NO_REFERENCE}</span> : null}
-        <span className="search-hit-context">{reason}</span>
+        {masked ? null : <span className="search-hit-context">{reason}</span>}
       </div>
     </li>
   );

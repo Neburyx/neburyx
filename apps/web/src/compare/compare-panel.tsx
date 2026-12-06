@@ -4,6 +4,7 @@ import { useProfileWhenProvided } from '../canvas/profile-context.js';
 import { useVisibleGraph } from '../state/context.js';
 import type { LoadedGraph } from '../state/loaded-graph.js';
 import { useStoreSelector } from '../state/store.js';
+import { titleCutLabel } from '../cut/cut-label.js';
 import { CopyButton } from '../workspace/copy-button.js';
 import { columnText, tableText } from './compare-copy-text.js';
 import { resolveElements, titleHoldsReference } from './compare-elements.js';
@@ -23,6 +24,7 @@ import {
   NOTHING_TO_COMPARE,
   NO_DIFFERENCES,
   CUT_NOT_COMPARED,
+  LEFT_OUT_NOT_COMPARED,
   STATUS_CANNOT,
   STATUS_DIFFERS,
   STATUS_SAME,
@@ -37,9 +39,9 @@ const STATUS_TEXT = { differs: STATUS_DIFFERS, same: STATUS_SAME, cannot: STATUS
 function CellView({ cell }: { readonly cell: Cell }) {
   return (
     <td className="compare-cell" data-kind={cell.kind}>
-      <span className="compare-cell-text">{cell.text}</span>
+      {cell.leftOut === true ? null : <span className="compare-cell-text">{cell.text}</span>}
       {cell.kind === 'masked' ? <span className="compare-flag">{MASKED}</span> : null}
-      {cell.kind === 'cut' ? <span className="compare-flag">{CUT_NOT_COMPARED}</span> : null}
+      {cell.kind === 'cut' ? <span className="compare-flag">{cell.leftOut === true ? LEFT_OUT_NOT_COMPARED : CUT_NOT_COMPARED}</span> : null}
     </td>
   );
 }
@@ -138,6 +140,7 @@ function ComparePanelView({ target, graph, profile, choice, onClose }: ComparePa
                     {headers.map((header, at) => (
                       <th key={header.key} scope="col" className="compare-column-head" aria-label={header.reference === undefined ? undefined : `${header.title}, ${header.caption}, ${header.reference}`}>
                         <span className="compare-column-title">{header.title}</span>
+                        {header.titleCut === undefined ? null : <span className="badge cut-chip">{titleCutLabel(header.titleCut)}</span>}
                         <span className="compare-column-caption">{header.caption}</span>
                         {header.reference === undefined || titleHoldsReference(header.title, header.reference) ? null : <span className="compare-column-reference">{header.reference}</span>}
                         <CopyButton label={`${COPY_COLUMN} ${header.title}`} text={columnText(header, at, rows, differencesOnly)} align={at === 0 ? 'start' : 'end'} />

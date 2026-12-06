@@ -20,7 +20,8 @@ const isCutKey = (key: SortKey): key is Extract<SortKey, { readonly cut: true }>
 
 /** How many of the rows hold a cut value in the column: counted from the rows held, so exact. */
 export function countCut<Row>(rows: readonly Row[], keyOf: (row: Row) => SortKey): number {
-  return rows.filter((row) => isCutKey(keyOf(row))).length;
+  const holdsCut = (key: SortKey): boolean => isCutKey(key) || ('parts' in key && key.parts.some(holdsCut));
+  return rows.filter((row) => holdsCut(keyOf(row))).length;
 }
 
 const EMPTY_PART: SortKey = { blank: 'empty' };

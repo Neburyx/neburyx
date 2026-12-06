@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { GraphNode, SourceProfile } from '@neburyx/contracts';
-import { cutLabel, leftOutLabel, MATCHED_IN_START } from '../cut/cut-label.js';
+import { cutLabel, leftOutLabel, MATCHED_IN_START, shownTitle, titleCutLabel } from '../cut/cut-label.js';
 import { SEARCH_COPY } from './copy.js';
 import { summaryOf, summaryPartsOf } from './hit-summary.js';
 import { useFocusOnMount } from './show-more.js';
@@ -19,7 +19,8 @@ export function ResultRow({ node, type, busy, context, relationship, focus = fal
     <li className="search-hit" ref={row} {...(focus ? { tabIndex: -1 } : {})}>
       <div className="search-hit-text">
         <span className="search-hit-type">{type?.displayName ?? node.display.type}</span>
-        <strong>{node.display.title}</strong>
+        <strong>{shownTitle(node.display)}</strong>
+        {node.display.truncated === undefined ? null : <span className="badge cut-chip">{titleCutLabel(node.display.truncated)}</span>}
         {summary === '' && cutParts.length === 0 ? null : cutParts.length === 0 ? (
           <span className="search-hit-summary">{summary}</span>
         ) : (
@@ -29,7 +30,7 @@ export function ResultRow({ node, type, busy, context, relationship, focus = fal
                 {at === 0 ? null : ' · '}
                 {part.leftOut === true ? null : part.text}
                 {part.cut === undefined ? null : <span className="badge cut-chip">{part.leftOut === true ? leftOutLabel(part.cut) : cutLabel(part.cut)}</span>}
-                {part.cut !== undefined && part.leftOut !== true && searched !== undefined && searched.trim() !== '' && folded(part.text).includes(folded(searched.trim())) ? <span className="cut-line">{MATCHED_IN_START(part.cut)}</span> : null}
+                {part.cut !== undefined && part.leftOut !== true && searched !== undefined && searched.trim() !== '' && folded(part.text.replace(/…$/, '')).includes(folded(searched.trim())) ? <span className="cut-line">{MATCHED_IN_START(part.cut)}</span> : null}
               </Fragment>
             ))}
           </span>
@@ -37,7 +38,7 @@ export function ResultRow({ node, type, busy, context, relationship, focus = fal
         {relationship === undefined ? null : <span className="search-hit-relationship">{relationship}</span>}
         {context === undefined ? null : <span className="search-hit-context">{context}</span>}
       </div>
-      <button type="button" className="link" aria-label={`${SEARCH_COPY.openInGraph}: ${node.display.title}`} aria-disabled={busy} onClick={() => onOpen(node)}>
+      <button type="button" className="link" aria-label={`${SEARCH_COPY.openInGraph}: ${shownTitle(node.display)}`} aria-disabled={busy} onClick={() => onOpen(node)}>
         {SEARCH_COPY.openInGraph}
       </button>
     </li>

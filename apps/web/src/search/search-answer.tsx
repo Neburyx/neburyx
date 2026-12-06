@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import type { GraphNode, RelatedHit, SearchResult, SourceProfile } from '@neburyx/contracts';
 import { elementKey } from '../state/keys.js';
 import { countText, evidenceText, matchesText, relatedText, secondsText } from './count-label.js';
@@ -52,7 +53,7 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
   const states = statesOf(result, mask);
   const failureOf = (group: 'exact' | 'related' | 'evidence' | 'context') => result.failures.find((failure) => failure.group === group);
   // a relationship context line names the exact match by the title it has in this answer; one that names a record the page does not hold gets no line
-  const exactTitles = new Map(exact.map((node) => [elementKey(node.ref), node.display.title]));
+  const exactTitles = new Map(exact.map((node) => [elementKey(node.ref), shownTitle(node.display)]));
   const relationshipOf = (context: RelatedHit['context']): string | undefined => {
     const title = context === undefined ? undefined : exactTitles.get(elementKey(context.with));
     return context === undefined || title === undefined ? undefined : relationshipContextLine(context.relationshipType, context.direction, title);

@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import type { ElementRef, GraphNode, PathsRequest, SourceProfile } from '@neburyx/contracts';
 import type { FormProblem } from './copy.js';
 import { elementKey } from '../state/keys.js';
@@ -21,7 +22,7 @@ const DEFAULT_MAX_HOPS = 3;
 export const DEFAULT_LIMIT = 5;
 export const LIMIT_CHOICES: readonly number[] = [5, 10, 15, 25];
 
-export const choiceOf = (node: GraphNode): EndChoice => ({ ref: node.ref, title: node.display.title });
+export const choiceOf = (node: GraphNode): EndChoice => ({ ref: node.ref, title: shownTitle(node.display) });
 
 /** The relationship types the profile maps, each once, in the order of the mapping. */
 export const relationshipTypesOf = (profile: SourceProfile | undefined): readonly string[] => [...new Set((profile?.relationshipTypes ?? []).map((row) => row.type))];

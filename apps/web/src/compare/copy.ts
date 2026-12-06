@@ -12,6 +12,7 @@ export const NOT_COMPARED = 'Not compared';
 export const INCLUDES_MASKED = 'includes masked values';
 export const MASKED = 'masked';
 export const CUT_NOT_COMPARED = 'Cut · not compared';
+export const LEFT_OUT_NOT_COMPARED = 'Left out · not compared';
 export const NOT_MAPPED = 'not mapped';
 export const NOT_STATED = 'not stated';
 export const VARIES_BY_MEMBER = 'varies by member';

@@ -14,7 +14,7 @@ import { COUNTING_RELATIONSHIP_ENDS, FROM_THIS_ENTITY, NO_RELATIONSHIPS_DRAWN, O
 import type { InspectorTabProps } from './inspector-tabs.js';
 import { relationshipList, type RelationshipRow } from './relationship-rows.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
-import { NO_REFERENCE, NO_REFERENCE_LINE } from '../cut/cut-label.js';
+import { NOT_AVAILABLE, NO_REFERENCE, NO_REFERENCE_LINE, shownTitle, titleCutLabel } from '../cut/cut-label.js';
 import { BlocksShape, LoadingBlock } from '../waiting.js';
 
 const NO_EXPANSIONS = readable(createStore<ReadonlyMap<string, NodeExpansion>>(new Map()));
@@ -47,7 +47,7 @@ function Rows({ title, count, rows, pageSize, showType }: { readonly title: stri
       </h3>
       <ul className="relationship-rows" aria-label={heading}>
         {rows.slice(0, shown).map((row, index) => {
-          const end = `${row.otherEnd.display.title} · ${row.edge.semantics === 'derived' ? RULE_DERIVED : typeName(row.otherEnd.ref.entityType)}${'aggregate' in row.edge.ref && row.edge.memberCount !== undefined && !isOneExact(row.edge.memberCount) ? ` · ${degreeCountText(row.edge.memberCount)}` : ''}`;
+          const end = `${row.otherEnd.display.title === '' ? NOT_AVAILABLE : shownTitle(row.otherEnd.display)} · ${row.edge.semantics === 'derived' ? RULE_DERIVED : typeName(row.otherEnd.ref.entityType)}${'aggregate' in row.edge.ref && row.edge.memberCount !== undefined && !isOneExact(row.edge.memberCount) ? ` · ${degreeCountText(row.edge.memberCount)}` : ''}`;
           const selected = selection.has(row.key);
           return (
             <li key={row.key}>
@@ -61,6 +61,7 @@ function Rows({ title, count, rows, pageSize, showType }: { readonly title: stri
               >
                 {showType ? <span>{row.edge.type}</span> : null}
                 <span>{end}</span>
+                {row.otherEnd.display.truncated === undefined ? null : <span className="badge cut-chip">{titleCutLabel(row.otherEnd.display.truncated)}</span>}
               </button>
             </li>
           );
@@ -87,7 +88,11 @@ function UnreferencedLinks({ entity }: { readonly entity: ElementRef }) {
   const expansions = useExpandStoreWhenProvided();
   const profile = useProfileWhenProvided();
   const held = useStoreSelector(expansions?.view ?? NO_EXPANSIONS, () => (expansions === undefined ? undefined : expansions.of(entity)));
-  const links = [...(held?.types.values() ?? [])].flatMap((progress) => progress.unreferencedLinks ?? []);
+  const filter = useStoreSelector(useClientState().presentation.view, (current) => current.typeFilter);
+  // a link follows the rules an edge follows: one whose relationship type or either entity type the view leaves out is not listed, as no edge of it is drawn
+  const links = [...(held?.types.values() ?? [])]
+    .flatMap((progress) => progress.unreferencedLinks ?? [])
+    .filter((link) => !filter.offRelationshipTypes.has(link.type) && !filter.offEntityTypes.has(link.farEntityType) && !filter.offEntityTypes.has(entity.entityType));
   if (links.length === 0) return null;
   const typeName = (type: string): string => profile?.entityTypes.find((entry) => entry.type === type)?.displayName ?? type;
   return (
@@ -97,12 +102,13 @@ function UnreferencedLinks({ entity }: { readonly entity: ElementRef }) {
       </h3>
       <ul className="relationship-rows unreferenced-links" aria-label={NO_REFERENCE}>
         {links.map((link) => {
-          const members = link.members === undefined ? '' : ` · ${link.members}`;
+          const members = link.members === undefined ? '' : ` · ${link.members} relationships`;
           const line = `${link.type} ${link.direction === 'out' ? FROM_THIS_ENTITY : TO_THIS_ENTITY} ${typeName(link.farEntityType)}${members}`;
           return (
             <li key={JSON.stringify([link.type, link.direction, link.farEntityType])} className="unreferenced-link" aria-label={`${line}: ${NO_REFERENCE}. ${NO_REFERENCE_LINE}`}>
               <span>{line}</span>
               <span className="badge cut-chip cut-chip-no-reference">{NO_REFERENCE}</span>
+              <span className="cut-line">{NO_REFERENCE_LINE}</span>
             </li>
           );
         })}

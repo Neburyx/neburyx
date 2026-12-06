@@ -119,6 +119,7 @@ export function normalizeExpansion(context: NormalizeContext, rows: readonly Rea
     if (farType === undefined || anchorOutcome === undefined || !('ref' in anchorOutcome)) continue;
     const type = row.relationship?.type ?? row.rtype;
     const [from, to] = row.dir === 'out' ? [anchorOutcome.ref.entityType, farType] : [farType, anchorOutcome.ref.entityType];
+    // the same test for stored and aggregate rows, which is stricter than the aggregate edge path above (it shows an aggregate with no such check): it can only hide more than an edge would
     if (!context.model.relationships.some((candidate) => candidate.type === type && candidate.from === from && candidate.to === to)) continue;
     // the same relationship twice is one, as it is for an edge
     if (row.relationship !== undefined) {
