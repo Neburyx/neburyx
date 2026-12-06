@@ -64,7 +64,7 @@ export function afterLastRow(variable: 'n' | 'r'): (rows: readonly Row[], limit:
 }
 
 /** What a branch of an entity target returns: the node and the entity type of the target, which the gate writes in as a reference to its own list parameter of the targets' entity types, never as text in the statement. */
-export const NODE_BRANCH_RETURN = 'RETURN n, @entityType AS entityType';
+const NODE_BRANCH_RETURN = 'RETURN n, @entityType AS entityType';
 
 /** The branch texts of a target of an entity type: the form a RANGE index or a constraint serves, and the form a TEXT index serves. */
 const NODE_BRANCH = {
