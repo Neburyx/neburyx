@@ -128,10 +128,10 @@ export function countLabelOf(count: Count): HostCount['label'] {
   return { quality: count.quality, value: count.value, scope: count.scope };
 }
 
-export function propertiesOf(properties: readonly GraphProperty[]): { readonly text: string; readonly carriesValue: boolean } {
+export function propertiesOf(properties: readonly GraphProperty[], marksMasked = false): { readonly text: string; readonly carriesValue: boolean } {
   let carriesValue = false;
   const parts = properties.map((property) => {
-    if (property.value === undefined) return `${property.key}: ${property.truncated === undefined ? '(not shown)' : leftOutMark(property.truncated.limit)}`;
+    if (property.value === undefined) return `${property.key}: ${property.truncated !== undefined ? leftOutMark(property.truncated.limit) : marksMasked && property.masked ? '(masked)' : '(not shown)'}`;
     carriesValue = true;
     return `${property.key}: ${JSON.stringify(property.value)}${property.masked ? ' (masked)' : ''}${property.truncated === undefined ? '' : ` ${cutMark(property.truncated.limit)}`}`;
   });
@@ -154,8 +154,8 @@ export interface EdgeDetail {
   readonly count?: Omit<HostCount, 'key'>;
 }
 
-export function edgeDetailOf(edge: GraphEdge): EdgeDetail {
-  const properties = propertiesOf(edge.properties);
+export function edgeDetailOf(edge: GraphEdge, marksMasked = false): EdgeDetail {
+  const properties = propertiesOf(edge.properties, marksMasked);
   const parts: string[] = [edge.semantics, ...times(edge)];
   if (edge.derivation !== undefined) parts.push(`derived by rule ${JSON.stringify(edge.derivation.ruleId)} version ${edge.derivation.ruleVersion}`);
   if (edge.memberCount !== undefined) {

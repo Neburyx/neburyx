@@ -267,11 +267,11 @@ The assistant's settings are read when a provider key is set and the assistant i
 | `NEBURYX_ASSISTANT_MAX_CALLS` (model calls a turn) | 7 | 10 |
 | `NEBURYX_ASSISTANT_MAX_STEPS` (reads a turn) | 4 | 8 |
 | `NEBURYX_ASSISTANT_MAX_ROWS` (rows read a turn) | the source's own page limit times the steps | an operator may only lower it |
-| `NEBURYX_ASSISTANT_MAX_PAGES` (pages one read of an agent tool follows; applies to the agent tools once they are offered) | 5 | 20 |
-| `NEBURYX_ASSISTANT_MAX_REFERENCES` (element references one tool call may name; applies to the agent tools once they are offered) | 100 | 100 |
+| `NEBURYX_ASSISTANT_MAX_PAGES` (pages one read of an agent tool follows; applies to the built-in read of elements by key) | 5 | 20 |
+| `NEBURYX_ASSISTANT_MAX_REFERENCES` (element references one tool call may name; applies to the built-in read of elements by key) | 100 | 100 |
 | `NEBURYX_ASSISTANT_SCREENING_COMPARISONS` (matcher calls one screening may make across its elements; the elements it does not reach are reported as not reached, never as no match) | 1000000 | 50000000 |
 | `NEBURYX_ASSISTANT_SCREENING_MATCHES` (matches one screening keeps, in the order the elements were screened; the rest are counted and not shown) | 10 | 100 |
-| `NEBURYX_ASSISTANT_CONCURRENT_READS` (reads of one turn that may run at once; applies to the agent tools once they are offered) | 1 | 2 |
+| `NEBURYX_ASSISTANT_CONCURRENT_READS` (reads of one turn that may run at once; applies to the built-in read of elements by key) | 1 | 2 |
 | `NEBURYX_ASSISTANT_CONTEXT_TURNS` (earlier turns the router, the answer from the view and the answer after tool steps see: references and titles only, read again through the gate, with the relationships those turns cited and the titles of their ends) | 3 | 6 |
 | `NEBURYX_ASSISTANT_CONTEXT_TEXT` (`true` or `false`; whether the loop that reads through tools is also given the text of the last turns' questions and answers, oldest first, as the thread shows them under the current masking, with each bound value read again through the gate (text kept as written is given as kept); the oldest whole turns are dropped to fit within half of `NEBURYX_ASSISTANT_MAX_INPUT_TOKENS`; the router and the answer from the view are not given it; `false` turns it off; it adds roughly 12 to 20 percent to the model input of a turn) | `true` | |
 | `NEBURYX_ASSISTANT_MAX_MESSAGE_WORDS` | 1000 | 3000 |
@@ -343,6 +343,10 @@ Only these four are passed on, and the setting never turns on verbose output: `L
 In Docker Compose, put `NEBURYX_ASSISTANT_TRACING` and the `LANGSMITH_*` variables in `source.env`, like the provider key (see [The key file](#the-key-file)), not in `.env`, which the compose file does not pass to the `api` service. `pnpm dev` and `pnpm dev:enterprise` do not pass them on: tracing is not available there.
 
 Tracing sends the text of questions and of the case data the assistant reads to the service you name. That export happens outside the gate, the masking and the audit of this product: a source read still passes through the gate, but the trace that carries its result is not an audited event. Turn it on only for a service you are allowed to give that data to. Ask and the case summary do not use LangChain and send no traces.
+
+### The built-in read of elements by key
+
+One more tool, `get_elements`, reads elements by the keys of the lines the model has been shown (`n1`, `r2`, up to the references one call may name): it gives each element's property values as the source holds them, under your masking, so that a fact a line did not show can be cited. The model never names a source, a mask or a reference of its own: the application writes those from its lines. Every call goes through the gate and is one step of the turn, counted with the other reads against the steps and rows limits, with one audit event; a call that would read more rows than the turn has left, or name more keys than `NEBURYX_ASSISTANT_MAX_REFERENCES` allows, is refused before any read. The answer shows it in its steps as a built-in read. A read of a relationship is limited to stored and summarized ones; a derived relationship is reported as not read. After the turn waits for a confirmation, this read is not made again: the model is told, and anything it returned before cannot be cited.
 
 ### The tools of your own data
 

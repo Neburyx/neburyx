@@ -71,6 +71,8 @@ export interface HostTool {
   readonly parametersOf?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
   /** An argument that is a list of element keys of the view: the host resolves it through the gate and the tool gets only the keys that resolved. `silent` keeps the notes of what did not resolve out of the text the model reads: a tool whose results the model may not count sets it. */
   readonly references?: { readonly argument: string; readonly maxReferences?: number; readonly chunk?: number; readonly silent?: boolean; /** Turns a name the model was given for an element of this turn (its key in the text it read) into the view key the gate resolves; undefined for a name it does not hold. With a translation, only a name it holds counts: any other string, a raw view key included, stands for a key that resolves to nothing, so it comes back as one unavailable reference of its own, and a call with none held is refused as unresolved. */ readonly translate?: (name: string) => string | undefined };
+  /** The most rows one call can return, from its arguments: a call that would pass the rows left of the turn or of the run with all of them is refused before any read. */
+  readonly rowsAtMost?: (args: Readonly<Record<string, unknown>>) => number;
   /** Called once for each step of the tool that ran, after the step's event was stored (`true`) or when the step could not be recorded or ended in an error (`false`): a tool that keeps a result for the person holds it back until then. */
   readonly settled?: (recorded: boolean) => void;
 }
@@ -462,7 +464,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     ledger.refusedDetail(stepId, name, tool?.kind, dispatchId, outcome, extra);
 
   const readsGate = (tool: HostTool): boolean => tool.kind === 'read' || tool.references !== undefined;
-  const ceilingFor = (tool: HostTool): string | undefined => {
+  const ceilingFor = (tool: HostTool, args: Readonly<Record<string, unknown>>): string | undefined => {
     const usage = options.usage?.() ?? { steps: 0, reads: 0, rows: 0 };
     const run = options.runCeilings ?? {};
     if (options.deadline?.aborted === true && !request.signal.aborted) return 'time';
@@ -470,6 +472,11 @@ export function createHostDispatch(options: HostDispatchOptions) {
     if (ceilings.rows !== undefined && rows >= ceilings.rows) return 'rows';
     if (run.steps !== undefined && usage.steps + steps >= run.steps) return 'run-steps';
     if (run.rows !== undefined && usage.rows + rows >= run.rows) return 'run-rows';
+    const most = tool.rowsAtMost?.(args);
+    if (most !== undefined) {
+      if (ceilings.rows !== undefined && rows + most > ceilings.rows) return 'rows';
+      if (run.rows !== undefined && usage.rows + rows + most > run.rows) return 'run-rows';
+    }
     if (readsGate(tool)) {
       if (run.reads !== undefined && usage.reads + readsSpent + (tool.reads ?? 1) > run.reads) return 'run-reads';
       if (reading >= ceilings.concurrentReads) return 'concurrent-reads';
@@ -483,7 +490,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
   };
 
   const waits = new Map<string, HeldWait>();
-  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome }> => {
+  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome; /** The ceiling that refused the call, or that kept the rest of the turn for the answer when the call ran. */ readonly ceiling?: string }> => {
     const stepId = ledger.mintStepId();
     const owner = ownerOf(toolRequest.name);
     if (owner === undefined) {
@@ -501,7 +508,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'invalid-arguments', { fields }));
       return { text: INVALID_ARGUMENTS_TEXT, stepId, outcome: 'invalid-arguments' };
     }
-    const blocked = ceilingFor(tool);
+    const blocked = ceilingFor(tool, parsed.data);
     if (blocked !== undefined) {
       reached ??= blocked;
       if (blocked === 'steps' || blocked === 'run-steps') {
@@ -509,7 +516,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         keptForAnswerBy ??= blocked;
       }
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'over-ceiling', { ceiling: blocked }));
-      return { text: overCeilingText(blocked), stepId, outcome: 'over-ceiling' };
+      return { text: overCeilingText(blocked), stepId, outcome: 'over-ceiling', ceiling: blocked };
     }
     const clamped: string[] = [];
     const args = { ...parsed.data };
@@ -562,7 +569,10 @@ export function createHostDispatch(options: HostDispatchOptions) {
         return tools.dispatch({ ...toolRequest, args }, control);
       });
     } catch (error) {
+      // a read the request's cancel or the turn's time stopped: the pages in flight are settled and the step is recorded as failed with no cost and no value, before the stop goes on; a record that cannot be written is the stop that goes on
+      releasePages(step);
       tool.settled?.(false);
+      await write({ stepId, dispatchId, tool: toolName, kind: tool.kind, ...(tool.operation === undefined ? {} : { operation: tool.operation }), parameters: parametersOf(args) ?? [], outcome: 'failed', cost: { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) }, ...(options.checkId === undefined ? {} : { checkId: options.checkId }), ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }) });
       throw error;
     } finally {
       if (readsGate(tool)) reading -= 1;
@@ -630,8 +640,14 @@ export function createHostDispatch(options: HostDispatchOptions) {
       issued.set(held.token, { operation: tool.operation ?? '', parametersKey: JSON.stringify(canonical(tool.parametersOf?.(args) ?? {})) });
       waits.set(held.waitId, { request: asked, tool: toolName, detail: waitDetail, token: held.token });
     }
+    // a gate that could not write its own audit record gave no read: the turn fails closed on it as on its own writer
+    if (result?.status === 'failed' && result.code === 'audit-unavailable') {
+      tool.settled?.(false);
+      throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+    }
     tool.settled?.(true);
-    return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId, outcome };
+    const keptFor = stepsReached ? 'steps' : rowsReached ? 'rows' : undefined;
+    return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId, outcome, ...(keptFor === undefined ? {} : { ceiling: keptFor }) };
   };
 
   return {

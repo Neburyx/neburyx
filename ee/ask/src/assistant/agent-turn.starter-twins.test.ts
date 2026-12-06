@@ -4,7 +4,7 @@ import { STEP_ACTION } from '@neburyx/ee-assistant-agent';
 import { parseAuditDetail } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { BODY, VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, rig } from '../testing/assistant-rig.js';
+import { BODY, VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, okResult, rig } from '../testing/assistant-rig.js';
 import { offeredTwiceFailures } from './starter-offering.js';
 import { productStarterOffer } from './starter-production.js';
 import { readAssistantSettings } from './settings.js';
@@ -43,6 +43,42 @@ describe('a read that a starter tool could also make is made by the product tool
     await answerOf(r.route.handler(r.request(VIEW_BODY)));
     const steps = r.events.filter((event) => event.action === STEP_ACTION).map((event) => parseAuditDetail(event.detail).step);
     expect(steps.filter((step) => step?.tool !== 'view').map((step) => [step?.tool, step?.outcome])).toEqual(TWINS.map(() => ['unknown', 'not-offered']));
+    // nothing was read for the refused calls: the gate ran no template and read no element beyond the view's own
+    expect(r.runs).toHaveLength(0);
+    expect(r.elementReads).toHaveLength(1);
+  });
+
+  it('gives the model the same sentence for a twin name as for any tool it was not offered', async () => {
+    const model = fakeModel().respondWithTools([{ name: 'find_paths', args: {} }]).respondWithTools([{ name: 'view', args: {} }]).respondWithTools([answer]).respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 8, starter: offer() } });
+    await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    const calls = (model as unknown as { calls?: { messages: { type?: string; content: unknown }[] }[] }).calls ?? [];
+    expect(JSON.stringify(calls.at(-1)?.messages)).toContain('This tool is not available now.');
+  });
+
+  it('runs a search through the product tool with the entity type and the text as bounded values of the gate\'s template, never as query text', async () => {
+    const model = fakeModel()
+      .respondWithTools([{ name: 'view', args: {} }])
+      .respondWithTools([{ name: 'search', args: { entityType: V.anchor, text: 'A-1' } }])
+      .respondWithTools([answer])
+      .respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 6, maxInputTokens: 200_000, starter: offer() }, loopSteps: 3, run: () => ({ status: 'ok', result: okResult() }) });
+    const outcome = await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    expect(outcome).toMatchObject({ status: 'answered', reads: [{ tool: 'view' }, { tool: 'search' }] });
+    expect(r.runs[0]?.asked).toEqual({ templateId: 'search', params: { entityTypes: [V.anchor], text: 'A-1' } });
+  });
+
+  it('runs a path search through the product tool with the bounds the gate is given, the one relationship type it accepts, and a keyed line of its own', async () => {
+    const model = fakeModel()
+      .respondWithTools([{ name: 'view', args: {} }])
+      .respondWithTools([{ name: 'shortest-paths', args: { fromType: V.anchor, fromId: 'A-1', toType: V.anchor, toId: 'A-2', relType: V.links[0] } }])
+      .respondWithTools([answer])
+      .respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 6, maxInputTokens: 200_000, starter: offer() }, loopSteps: 3, run: () => ({ status: 'ok', result: okResult() }) });
+    const outcome = await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    expect(outcome).toMatchObject({ status: 'answered', reads: [{ tool: 'view' }, { tool: 'shortest-paths' }] });
+    expect(r.runs).toHaveLength(1);
+    expect(r.runs[0]?.asked).toMatchObject({ templateId: 'shortest-paths', params: { relTypes: [V.links[0]], maxHops: 3, limit: 10 } });
   });
 
   it('answers an expansion through the product tool and the gate, citing its keyed line with the count label as the line writes it', async () => {

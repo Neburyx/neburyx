@@ -1,5 +1,6 @@
 import { createEvidenceStore, getElementsOperation, getElementsTool } from '@neburyx/ee-assistant-agent';
 import type { AuditSink } from '@neburyx/contracts';
+import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { ceilingsOf, CEILING_LIMITS } from './host-ceilings.js';
 import type { AssistantSettings } from './settings.js';
 import type { StarterOffer } from './starter-turn.js';
@@ -14,10 +15,13 @@ export function productStarterOffer(parts: { readonly settings: () => AssistantS
     operations: () => [getElementsOperation()],
     bindings: { get_elements: { operation: 'get_elements' } },
     reads: (scope) => {
+      // offered only where the gate can read elements for the turn's scope: an investigation's, or the source's
+      const gate = gateClientOf(scope.request);
+      if ((scope.investigationId === undefined ? gate.readSourceElements : gate.readElements) === undefined) return [];
       // each turn keeps its own evidence of what the tool read, and the tool refuses to read when the turn's audit writer is gone
       const store = createEvidenceStore(parts.durable);
       const elements = getElementsTool({ sourceId: scope.sourceId, record: store.record });
-      return [{ spec: elements.spec, wrap: elements.wrap, counts: elements.counts, operation: 'get_elements' }];
+      return [{ spec: elements.spec, wrap: elements.wrap, counts: elements.counts, operation: 'get_elements', rowsAtMost: (args) => (Array.isArray(args.entities) ? args.entities.length : 0) + (Array.isArray(args.relationships) ? args.relationships.length : 0) }];
     },
     ceilings: (sourceId) => {
       const settings = parts.settings();

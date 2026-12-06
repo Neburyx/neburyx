@@ -40,10 +40,10 @@ const textOf = (value: unknown): string => (typeof value === 'string' ? value : 
 /** A value as the library states it: masked and absent values keep their key and carry no text; a value its own class does not take is stated as text, then as free text, and as unavailable when no class takes it. */
 function valueOf(property: GraphNode['properties'][number]): Value {
   if (property.masked) return { key: property.key, state: 'masked' };
-  if (property.value === undefined || property.value === null) return { key: property.key, state: 'unavailable' };
+  if (property.value === undefined || property.value === null) return { key: property.key, state: 'unavailable', ...(property.truncated === undefined ? {} : { truncated: property.truncated }) };
   const text = textOf(property.value);
   for (const dataClass of [property.dataClass, 'text', 'other']) {
-    const parsed = propertyValueSchema.safeParse({ key: property.key, state: 'present', dataClass, text });
+    const parsed = propertyValueSchema.safeParse({ key: property.key, state: 'present', dataClass, text, ...(dataClass === 'text' && property.truncated !== undefined ? { truncated: property.truncated } : {}) });
     if (parsed.success) return parsed.data;
   }
   return { key: property.key, state: 'unavailable' };

@@ -84,7 +84,7 @@ describe('a starter tool of the host dispatch in the live turn', () => {
     expect(productFirst.outcome).toMatchObject({ value: { status: 'answered', steps: expect.any(Number) } });
     const starterFirst = await turnOf({ calls: [[count()], [count()], [view]], over: { loopSteps: 2 } });
     expect(stepsOf(starterFirst.r.events).map((step) => step?.outcome)).toEqual(['ok', 'ok', 'over-ceiling']);
-    expect(stepsOf(starterFirst.r.events)[2]).toMatchObject({ ceiling: 'calls', tool: 'view' });
+    expect(stepsOf(starterFirst.r.events)[2]).toMatchObject({ ceiling: 'steps', tool: 'view' });
   });
 
   it('counts the rows of a starter step against the turn\'s rows, so a later product read is refused over the ceiling', async () => {

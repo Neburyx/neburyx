@@ -212,6 +212,8 @@ export interface RigOptions {
   readonly viewReadThrows?: Error;
   /** The read of the elements never settles, as a source that does not answer. */
   readonly viewReadHangs?: true;
+  /** Called with the number of the read of elements it is (the view's is the first) and the signal of the read; a read it holds never returns until the signal says to stop. */
+  readonly elementsHold?: (call: number, signal: AbortSignal | undefined) => Promise<void> | undefined;
   /** The title of the first element of the view. */
   readonly viewTitle?: string;
   readonly checks?: CheckRunner;
@@ -370,6 +372,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       options.onViewRead?.();
       if (options.viewReadThrows !== undefined) throw options.viewReadThrows;
       if (options.viewReadHangs === true) return new Promise<never>(() => undefined);
+      await options.elementsHold?.(elementReads.length, scope.signal);
       return { nodes: [...(options.readNodes?.(refs, scope.mask) ?? options.viewNodes ?? [node('A-1', options.viewTitle), node('A-2')])], edges: [...(options.readEdges?.(refs) ?? [])] as never, unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 };
     },
     readSourceElements: async (scope, refs) => {

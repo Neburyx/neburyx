@@ -56,7 +56,7 @@ export const assistantPlanSchema = z.strictObject({
   form: z.literal('table').optional(),
   steps: z.array(planStepSchema).max(40),
   wait: planStepSchema,
-  counters: z.strictObject({ steps: z.number().int().min(1), rows: z.number().int().nonnegative(), calls: z.number().int().nonnegative(), elapsedMs: z.number().int().nonnegative() }),
+  counters: z.strictObject({ steps: z.number().int().min(1), rows: z.number().int().nonnegative(), starterSteps: z.number().int().nonnegative().optional(), starterRows: z.number().int().nonnegative().optional(), calls: z.number().int().nonnegative(), elapsedMs: z.number().int().nonnegative() }),
   /** The record of the waiting turn, which the turn that goes on from it names. */
   runId: z.uuid().optional(),
   /** The screenings the turn ran before it waited. */

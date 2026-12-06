@@ -12,7 +12,7 @@ import { parseBlocksInput } from './blocks.js';
 import { viewCoverageOf } from '../case-summary/coverage.js';
 import { assembleResults, answerBasisOf, failureOf, outcomeOfDraft, typeNamesOf, withElementsOfNotes, type ReadDone, type ToolAnswerOutcome } from './tool-answer.js';
 import { readNotRead, readOfAnswer, readOfNothing, readOfNotes, readOfSummary, readOfTypology, readOfView } from './reads.js';
-import { createStarterTurn, elementsOfKeys, KEYED_ELEMENTS_DESCRIPTION, KEYED_ELEMENTS_SCHEMA, KEYED_ELEMENTS_TOOL, STARTER_LABELS, type StarterOffer } from './starter-turn.js';
+import { createStarterTurn, starterSentenceOf, elementsOfKeys, KEYED_ELEMENTS_DESCRIPTION, keyedElementsSchema, KEYED_ELEMENTS_TOOL, STARTER_LABELS, type StarterOffer } from './starter-turn.js';
 import { starterReadOf } from './starter-read.js';
 import { afterReads, toolRegistryOf, type LoopOutcome, type ResumeState } from './turn-outcome.js';
 import type { PlanStep } from './plan-token.js';
@@ -95,7 +95,7 @@ export interface AgentTurnOptions {
   /** Screening against the operator's lists: where finished screenings are kept and the ceilings of one source. Absent, `screen_list` is never offered to a model. */
   readonly screening?: ScreeningTurnOptions;
   readonly removalFeedback?: RemovalFeedback;
-  /** The starter tools of the host dispatch the turn offers beside the product's, when it has a ledger (`durable`); absent, none is offered. */
+  /** The starter tools offered beside the product's, when the turn has a ledger (`durable`); absent, none. */
   readonly starter?: StarterOffer;
   /** Called with the run of each turn after it ended: a test reads what the framework assembled and what was offered. */
   readonly onRun?: (run: AgentRun) => void;
@@ -189,11 +189,13 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const callsNow = (): number => input.callsUsed + control.calls + control.extra;
     let steps = 0;
     let rows = 0;
+    /** The rows a starter step read before a wait: the starter dispatch of the resumed turn begins at none, and its steps are never read again. */
+    let carriedRows = 0;
     const starter = ledger === undefined || options.starter === undefined || options.durable === undefined ? undefined : createStarterTurn({ offer: options.starter, scope: readScope, request: readRequest, deadline: input.deadline, ledger, durable: options.durable, settings, product: () => ({ steps, rows }), reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL] });
     // the starter steps count against the turn's steps and rows beside the product's, in either order
     const starterSpent = (): { readonly steps: number; readonly rows: number } => starter?.dispatch.counts() ?? { steps: 0, rows: 0 };
     const stepsUsed = (): number => steps + starterSpent().steps;
-    const rowsUsed = (): number => rows + starterSpent().rows;
+    const rowsUsed = (): number => rows + carriedRows + starterSpent().rows;
     let limited: AssistantLimit | undefined;
     let onLastCall = false;
     let askAnswer: Extract<AskAnswer, { answered: unknown }>['answered'] | undefined;
@@ -239,7 +241,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           return step.refused.cause === 'nothing-found' ? 'Nothing was found.' : 'Not read.';
         case 'heavy':
           done.pop();
-          ended = { kind: 'waiting', wait: { request: { tool, values }, answer: step.answer }, steps: [...done], counters: { steps: Math.max(1, steps), rows, calls: callsNow() }, reads: entries, fromView: input.route === 'view' };
+          ended = { kind: 'waiting', wait: { request: { tool, values }, answer: step.answer }, steps: [...done], counters: { steps: Math.max(1, stepsUsed()), rows, starterSteps: starterSpent().steps, starterRows: starterSpent().rows, calls: callsNow() }, reads: entries, fromView: input.route === 'view' };
           control.stop = true;
           return 'This read needs the analyst to confirm it; the turn waits.';
         case 'typology':
@@ -299,6 +301,12 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const readResults: string[] = [];
     /** The element keys of the result the model last saw, taken as each request is made: the keys of a reply's calls name what the model read, even when an earlier call of the same reply renumbered them. */
     let shownTokens: AssembledText['keys'] = new Map();
+    /** How many reads the model's latest request held: a starter read made after it, in the same reply, is not one the model has seen the lines of. */
+    let readsShown = 0;
+    const judgedReads = (): readonly ReadDone[] => {
+      const unseen = reads.findIndex((read, at) => at >= readsShown && read.starter !== undefined);
+      return unseen === -1 ? reads : reads.slice(0, unseen);
+    };
     const keysShown = (): AssembledText['keys'] => assembleResults(reads, view?.assembled, typeNamesOf(scope.request, scope.sourceId), view === undefined ? undefined : viewCoverageOf(view.reading, typeNamesOf(scope.request, scope.sourceId))).assembled.keys;
     const offered = screeningOfferOf({ options: options.screening, scope: readScope, ledger, durable: options.durable, signal, deadline: input.deadline, reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL], stepsTaken: () => stepsUsed(), maxSteps: settings.maxSteps, tokens: () => shownTokens });
     track.ids = () => [...(input.resume?.screenings ?? []), ...(offered?.releasedIds() ?? [])];
@@ -356,33 +364,32 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         },
       });
     }
-    // the dispatch's own steps: each runs through the one host dispatch, which refuses, counts and writes the one event of the step; the turn keeps the snapshot of a product read so that a trim takes the read back as well
+    // each starter step runs through the starter dispatch, which refuses, counts and writes its one event; the snapshot lets a trim take the read back, while its step still counts
     const starterKinds = new Map((starter?.offered ?? []).map((offered) => [offered.agent.name, offered.kind] as const));
     for (const { agent } of starter?.offered ?? []) {
       const byKeys = agent.name === KEYED_ELEMENTS_TOOL;
       tools.push({
         ...agent,
-        ...(byKeys ? { description: KEYED_ELEMENTS_DESCRIPTION, schema: KEYED_ELEMENTS_SCHEMA } : {}),
+        ...(byKeys ? { description: KEYED_ELEMENTS_DESCRIPTION, schema: keyedElementsSchema(starter?.maxKeys ?? 25) } : {}),
         run: async (args, toolRequest, control) => {
           snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, steps, rows, limited });
-          const before = starterSpent();
           // the model names elements by the keys of the latest lines; the references the keys stand for are the turn's, never the model's
-          const named = byKeys ? { ...toolRequest, args: elementsOfKeys(args.keys, shownTokens) } : toolRequest;
+          const keyed = byKeys ? elementsOfKeys(args.keys, shownTokens) : undefined;
+          const named = keyed === undefined ? toolRequest : { ...toolRequest, args: keyed.args };
+          const unreadable = keyed === undefined || keyed.unreadable === 0 ? [] : [`${keyed.unreadable} of the keys name a derived relationship, which this tool does not read: not read.`];
           const ran = await starter?.dispatch.run(named, control);
           if (ran === undefined) return LIMIT_TEXT;
-          const after = starterSpent();
-          const reached = starter?.dispatch.counts().reached;
-          // a call the dispatch refused at a ceiling of the turn's steps or rows ends the reading as a refused product read does
-          if (after.steps === before.steps && (reached === 'steps' || reached === 'run-steps')) limited ??= 'steps';
-          else if (after.steps === before.steps && (reached === 'rows' || reached === 'run-rows')) limited ??= 'rows';
+          // the ceiling the dispatch says refused the call, or kept the rest of the turn for the answer when the call ran, ends the reading as a refused product read does
+          if (ran.ceiling === 'steps' || ran.ceiling === 'run-steps') limited ??= 'steps';
+          else if (ran.ceiling === 'rows' || ran.ceiling === 'run-rows') limited ??= 'rows';
           // the result is read into the product's terms and the model is given lines of keys: never the result's own text, which holds no key the check knows
-          const [resultText = '', ...notes] = ran.text.split('\n');
+          const [resultText = '', ...ranNotes] = ran.text.split('\n');
+          const notes = [...ranNotes, ...unreadable];
           const read = starterReadOf(resultText);
           let text: string;
-          if (read === undefined) text = resultText;
+          if (read === undefined) text = `${starterSentenceOf(resultText)}${notes.length === 0 ? '' : `\n${notes.join('\n')}`}`;
           else {
             reads.push({ tool: agent.name, label: STARTER_LABELS[agent.name] ?? agent.name, starter: read });
-            put({ tool: agent.name, kind: 'starter', read: true, rows: read.listed.size, quality: 'exact', partial: read.partial });
             text = `${render()}${notes.length === 0 ? '' : `\n${notes.join('\n')}`}`;
           }
           if (estimateTokens(system, text) > settings.maxInputTokens) {
@@ -391,6 +398,8 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
             control.answerOnly = true;
             return LIMIT_TEXT;
           }
+          // the record of the read goes out once it is kept: a read the size check takes back is never recorded as made
+          if (read !== undefined) put({ tool: agent.name, kind: 'starter', read: true, rows: read.listed.size, quality: 'exact', partial: read.partial });
           if (read !== undefined) notePropertyValuesSent(assembleResults(reads, view?.assembled, typeNamesOf(scope.request, scope.sourceId), view === undefined ? undefined : viewCoverageOf(view.reading, typeNamesOf(scope.request, scope.sourceId))).assembled.carriesPropertyValues);
           readResults.push(text);
           return text;
@@ -419,7 +428,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       stepsOf(scope.request).answering();
       // an answer written on the last call the turn allows, where no read was offered: said so in a fixed sentence, whether the model was done or not
       const isLast = control.calls + control.extra + input.callsUsed >= settings.maxCalls;
-      const basis = answerBasisOf({ reads, ...(view === undefined ? {} : { view }), scope, message: input.message });
+      const basis = answerBasisOf({ reads: judgedReads(), ...(view === undefined ? {} : { view }), scope, message: input.message });
       if (basis === undefined) return refuse(NOT_ANSWERED);
       const parsed = answerSchema.safeParse(args);
       const inputs = parsed.success ? parseBlocksInput(parsed.data.blocks, scope.form === 'table') : undefined;
@@ -453,7 +462,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           rejected.push(...judgedRows.rejected);
           removed += judgedRows.removed + draft.uncited;
           verdictFound ||= judgedRows.verdictFound;
-          const tabled = outcomeOfDraft({ drafted: { status: 'drafted', table: draft, sentences: plainSentences(judgedRows.kept), removed: judgedRows.removed, calls: 0, verdictFound: judgedRows.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads, scope }, modelRef, keptRows: judgedRows.positions, lastNames: named });
+          const tabled = outcomeOfDraft({ drafted: { status: 'drafted', table: draft, sentences: plainSentences(judgedRows.kept), removed: judgedRows.removed, calls: 0, verdictFound: judgedRows.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads: judgedReads(), scope }, modelRef, keptRows: judgedRows.positions, lastNames: named });
           if (tabled.kind === 'sentences' || tabled.kind === 'table') judgedBlocks.push(tabled);
           else {
             // a table with no row left is left out, and its rows are counted with those of the table that is shown
@@ -474,7 +483,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         rejected.push(...judged.rejected);
         removed += judged.removed;
         verdictFound ||= judged.verdictFound;
-        const outcome = outcomeOfDraft({ drafted: { status: 'drafted', sentences: plainSentences(judged.kept), removed: judged.removed, calls: 0, verdictFound: judged.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads, scope }, modelRef, keptRows: [], lastNames: named });
+        const outcome = outcomeOfDraft({ drafted: { status: 'drafted', sentences: plainSentences(judged.kept), removed: judged.removed, calls: 0, verdictFound: judged.verdictFound, model: modelRef, ...(named === undefined ? {} : { noDescription: noDescriptionSentence(named) }) }, basis, input: { reads: judgedReads(), scope }, modelRef, keptRows: [], lastNames: named });
         if (outcome.kind === 'sentences' && block.kind === 'list') judgedBlocks.push({ ...outcome, list: true, ...(block.label === undefined ? {} : { label: block.label }) });
         else if (outcome.kind === 'sentences' || outcome.kind === 'table') judgedBlocks.push(outcome);
         else other ??= outcome.kind === 'noDescription' || outcome.kind === 'unsupported' ? outcome : undefined;
@@ -510,11 +519,13 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     if (input.resume !== undefined) {
       const { resume } = input;
       // a first read that was heavy left no step behind: the plan holds one at least
+      // what the turn spent before the wait, a starter step's share included: the replay of the earlier reads adds nothing to it, and a starter step is never replayed
       steps = resume.steps.length === 0 ? 0 : resume.counters.steps;
+      carriedRows = resume.counters.starterRows ?? 0;
       // the earlier reads are made again through the gate, as of now: their results were never kept
       noteReplaying(true);
       // a read of a starter tool is never kept in the plan or made again: what it returned before the wait cannot be cited, and the tool may be called again
-      if (starter !== undefined) earlier.push(`${starter.offered.map((offered) => offered.agent.name).join(', ')}: not read again after the wait; call ${starter.offered.length === 1 ? 'it' : 'them'} again if needed, and nothing an earlier read returned can be cited`);
+      if (starter !== undefined && (resume.counters.starterSteps ?? 0) > 0) earlier.push(`${starter.offered.map((offered) => offered.agent.name).join(', ')}: not read again after the wait; call ${starter.offered.length === 1 ? 'it' : 'them'} again if needed, and nothing an earlier read returned can be cited`);
       try {
         for (const before of resume.steps) {
           if (scope.request.signal.aborted) throw new Error('the request was cancelled');
@@ -581,6 +592,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     if (allowedCalls < 1) return { kind: 'limit', limit: 'calls', reads: entries };
     const beforeCall = (request: { readonly system: string; readonly messages: readonly string[]; readonly tools: string }): boolean => {
       shownTokens = new Map(keysShown());
+      readsShown = reads.length;
       return estimateTokens(request.system, `${request.messages.join('\n')}\n${request.tools}`) <= settings.maxInputTokens;
     };
     try {
@@ -603,7 +615,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const found = standing;
     const stoppedAt = limited === undefined ? {} : { stoppedAt: limited };
     const lastCall = onLastCall && limited === undefined ? { lastCallNote: ASSISTANT_LAST_CALL_SENTENCE } : {};
-    if (found !== undefined && 'blocks' in found) return { kind: 'blocks', answer: { ...found, ...lastCall }, steps: Math.max(1, steps), calls: input.callsUsed + modelCalls, reads: entries, ...stoppedAt, ...(askAnswer === undefined ? {} : { askAnswer }) };
+    if (found !== undefined && 'blocks' in found) return { kind: 'blocks', answer: { ...found, ...lastCall }, steps: Math.max(1, stepsUsed()), calls: input.callsUsed + modelCalls, reads: entries, ...stoppedAt, ...(askAnswer === undefined ? {} : { askAnswer }) };
     if (found?.kind === 'noDescription') return { kind: 'no-description', sentence: found.sentence, names: found.names, calls: input.callsUsed + modelCalls };
     if (found?.kind === 'unsupported') return { kind: 'unsupported' };
     if (limited !== undefined) return { kind: 'limit', limit: limited, reads: entries };

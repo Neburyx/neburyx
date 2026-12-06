@@ -618,3 +618,17 @@ describe('the line the server writes for each screening that ran in a turn', () 
     expect(accepts({ status: 'unavailable', kind: 'timeout', readStarted: true, screenings: [note] })).toBe(false);
   });
 });
+
+describe('the read of a built-in tool', () => {
+  const starter = { tool: 'get_elements', kind: 'starter', read: true, rows: 3, quality: 'exact', partial: false };
+  it('is a read of its own kind, with a number for every count that is known and none for an unknown one', async () => {
+    const { assistantReadSchema } = await import('./assistant-turn.js');
+    expect(assistantReadSchema.safeParse(starter).success).toBe(true);
+    expect(assistantReadSchema.safeParse({ ...starter, quality: 'lowerBound', partial: true }).success).toBe(true);
+    expect(assistantReadSchema.safeParse({ ...starter, quality: 'unknown' }).success).toBe(false);
+    const { rows: _rows, ...noRows } = starter;
+    expect(assistantReadSchema.safeParse({ ...noRows, quality: 'unknown' }).success).toBe(true);
+    expect(assistantReadSchema.safeParse({ ...noRows, quality: 'exact' }).success).toBe(false);
+    expect(assistantReadSchema.safeParse({ ...starter, kind: 'builtin' }).success).toBe(false);
+  });
+});

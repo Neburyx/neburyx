@@ -1,3 +1,4 @@
+import type { Listed } from '../summary/core.js';
 import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence } from '@neburyx/contracts';
 import type { CheckedText, HostCount, HostTypology, RankedProperty } from '@neburyx-kit/grounded-answers';
 import { type AssembledText, countLabelOf, cutMark, type TypedRemainder, edgeDetailOf, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
@@ -123,8 +124,10 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
   const seen = new Map<string, string>([...(view?.keys ?? [])].map(([key, held]) => [refId(held.ref as never), key]));
   let carriesPropertyValues = view?.carriesPropertyValues ?? false;
   let number = 0;
+  // a value a starter read masked has no text, and its line says so; a value of any other read that has none is not shown
+  let marksMasked = false;
   const propertyPart = (listed: { readonly node?: GraphNode | undefined }): string => {
-    const properties = listed.node === undefined ? undefined : propertiesOf(listed.node.properties);
+    const properties = listed.node === undefined ? undefined : propertiesOf(listed.node.properties, marksMasked);
     if (properties === undefined || properties.text === '') return '';
     carriesPropertyValues ||= properties.carriesValue;
     return ` | ${properties.text}`;
@@ -132,7 +135,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
   // what follows a relationship's ends in the line: how the source holds it, its times, its member count and its properties, as the view writes them
   const edgePart = (listed: { readonly edge?: GraphEdge | undefined }, key: string): string => {
     if (listed.edge === undefined) return '';
-    const detail = edgeDetailOf(listed.edge);
+    const detail = edgeDetailOf(listed.edge, marksMasked);
     carriesPropertyValues ||= detail.carriesValue;
     if (detail.count !== undefined) counts.push({ key, ...detail.count });
     return detail.parts.length === 0 ? '' : ` | ${detail.parts.join(' | ')}`;
@@ -160,15 +163,38 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     return key;
   };
   reads.forEach((read, readIndex) => {
+    marksMasked = read.starter !== undefined;
     const listedOfRead = read.result === undefined ? read.starter?.listed : listedElements(read.result);
-    if (read.starter !== undefined && listedOfRead !== undefined && listedOfRead.size > 0 && ![...listedOfRead.values()].some((item) => !('entityType' in item.element))) noRelationship.add(readIndex);
     if (read.result?.templateId !== 'degree-preview' && listedOfRead !== undefined && listedOfRead.size > 0 && ![...listedOfRead.values()].some((item) => !('entityType' in item.element))) noRelationship.add(readIndex);
     const listedKeys: string[] = [];
     readElements.set(`s${readIndex + 1}`, listedKeys);
+    // the line of an element and what the checks hold of its values, written from what the read listed under the title the key already has
+    const write = (key: string, listed: Listed, title: string): void => {
+      lines.set(key, 'entityType' in listed.element ? `${key}: ${listed.type}: ${title}${listed.node?.display.truncated === undefined ? '' : ` ${cutMark(listed.node.display.truncated.limit)}`}${propertyPart(listed)}` : `${key}: ${title}${edgePart(listed, key)}`);
+      if (listed.edge !== undefined) relationshipEnds.set(key, [[listed.edge.from.entityType, listed.edge.from.stableId], [listed.edge.to.entityType, listed.edge.to.stableId]]);
+      const held = listed.node ?? listed.edge;
+      if (held !== undefined) {
+        propertyKeys.set(key, valueKeysOf(held.properties));
+        rankedValues.set(key, rankedOf(held.properties));
+        sentValues.set(key, sentValuesOf(held.properties, listed.node === undefined ? undefined : title, listed.node?.display.truncated));
+        if (listed.node !== undefined) titledKeys.add(key);
+        else titledKeys.delete(key);
+      } else if ('entityType' in listed.element) {
+        sentValues.set(key, sentValuesOf([], title));
+        titledKeys.add(key);
+      }
+    };
     for (const [id, listed] of listedOfRead ?? []) {
       if (seen.has(id)) {
         const held = seen.get(id);
-        if (held !== undefined && held !== '') listedKeys.push(held);
+        if (held !== undefined && held !== '') {
+          listedKeys.push(held);
+          // an element the person already holds keeps its key and its title, and a starter read, which reads the whole element, brings the values and the relationship details the line did not have
+          if (read.starter !== undefined && (listed.node !== undefined || listed.edge !== undefined)) {
+            if (listed.edge?.memberCount !== undefined) for (let at = counts.length - 1; at >= 0; at -= 1) if (counts[at]?.key === held) counts.splice(at, 1);
+            write(held, listed, keys.get(held)?.title ?? listed.title);
+          }
+        }
         continue;
       }
       seen.set(id, '');
@@ -177,21 +203,8 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
       seen.set(id, key);
       // the title the result gave, masked as it was asked, goes with the key: an element the person has not drawn is still named
       keys.set(key, 'entityType' in listed.element ? { kind: 'entity', ref: listed.element, title: listed.title } : { kind: 'relationship', ref: listed.element, title: listed.title });
-      // a relationship's title already begins with its type
-      lines.set(key, 'entityType' in listed.element ? `${key}: ${listed.type}: ${listed.title}${listed.node?.display.truncated === undefined ? '' : ` ${cutMark(listed.node.display.truncated.limit)}`}${propertyPart(listed)}` : `${key}: ${listed.title}${edgePart(listed, key)}`);
+      write(key, listed, listed.title);
       listedKeys.push(key);
-      if (listed.edge !== undefined) relationshipEnds.set(key, [[listed.edge.from.entityType, listed.edge.from.stableId], [listed.edge.to.entityType, listed.edge.to.stableId]]);
-      const held = listed.node ?? listed.edge;
-      if (held !== undefined) {
-        propertyKeys.set(key, valueKeysOf(held.properties));
-        rankedValues.set(key, rankedOf(held.properties));
-        sentValues.set(key, sentValuesOf(held.properties, listed.node === undefined ? undefined : listed.title, listed.node?.display.truncated));
-        if (listed.node !== undefined) titledKeys.add(key);
-        else titledKeys.delete(key);
-      } else if ('entityType' in listed.element) {
-        sentValues.set(key, sentValuesOf([], listed.title));
-        titledKeys.add(key);
-      }
     }
   });
   // the lines of the typology: operator text, each with a key of its own that is no element
