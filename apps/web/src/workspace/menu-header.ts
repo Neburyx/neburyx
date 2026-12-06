@@ -1,4 +1,4 @@
-import { shownTitle, titleCutLabel } from '../cut/cut-label.js';
+import { shownTitle } from '../cut/cut-label.js';
 import type { SourceProfile } from '@neburyx/contracts';
 import { arrowOf } from '../evidence/copy.js';
 import { entityLook } from '../canvas/entity-look.js';
@@ -28,7 +28,7 @@ export function menuHeader(open: OpenMenu, graph: LoadedGraph, profile: SourcePr
     if (isUnmappedNode(node)) return { title: UNMAPPED_TITLE, detail: NO_LONGER_MAPPED };
     // the reference of a keyed entity is a token that means nothing to a person: its display title (masked under a mask) stands in the header
     const keyed = profile?.entityTypes.find((candidate) => candidate.type === node.ref.entityType)?.keyed === true;
-    return { title: keyed ? shownTitle(node.display) : node.ref.stableId, detail: node.display.truncated === undefined ? entityLook(node, profile).line2 : `${entityLook(node, profile).line2} · ${titleCutLabel(node.display.truncated)}` };
+    return { title: keyed ? shownTitle(node.display) : node.ref.stableId, detail: entityLook(node, profile).line2 };
   }
   if (open.kind === 'relationship') {
     const edge = graph.edges.find((candidate) => edgeKey(candidate.ref) === open.key);

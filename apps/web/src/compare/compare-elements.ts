@@ -1,4 +1,4 @@
-import { shownTitle } from '../cut/cut-label.js';
+import { shownTitle, shownTitleOf } from '../cut/cut-label.js';
 import type { GraphEdge, GraphNode, SourceProfile } from '@neburyx/contracts';
 import { observedProperty } from '../evidence/stored-evidence.js';
 import { propertyText } from '../inspector/property-text.js';
@@ -50,7 +50,7 @@ function relationshipElement(edge: GraphEdge, graph: LoadedGraph, profile: Sourc
   const key = edgeKey(edge.ref);
   const derived = edge.semantics === 'derived' && edge.derivation !== undefined;
   const aggregate = 'aggregate' in edge.ref;
-  const titleOf = (ref: GraphEdge['from']): string => graph.nodes.find((node) => elementKey(node.ref) === elementKey(ref))?.display.title ?? ref.stableId;
+  const titleOf = (ref: GraphEdge['from']): string => shownTitleOf(graph.nodes.find((node) => elementKey(node.ref) === elementKey(ref))) ?? ref.stableId;
   const origin = derived ? `rule-derived · ${edge.derivation?.ruleId ?? ''} v${edge.derivation?.ruleVersion ?? 0}` : aggregate ? 'aggregate' : edge.semantics === 'unknown' ? 'origin not stated' : 'stored';
   const extras: Extra[] = [{ id: 'observed', label: OBSERVED, cell: observedCell(edge) }];
   if (aggregate && edge.memberCount !== undefined) extras.push({ id: 'members', label: MEMBERS, cell: { kind: 'value', text: degreeCountText(edge.memberCount), same: `m|${edge.memberCount.value ?? ''}|${edge.memberCount.quality}` } });

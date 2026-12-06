@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import { useEffect, useRef } from 'react';
 import { nodeRefOfKey } from '../state/keys.js';
 import { useClientState, useLoadedGraph } from '../state/context.js';
@@ -23,7 +24,8 @@ export function SupernodePanel() {
   const profile = useProfileWhenProvided();
   const root = useRef<HTMLDivElement>(null);
   const ref = open === undefined ? undefined : nodeRefOfKey(open.key);
-  const title = ref === undefined ? undefined : graph.nodes.find((node) => node.ref.entityType === ref.entityType && node.ref.stableId === ref.stableId)?.display.title;
+  const title = ref === undefined ? undefined : graph.nodes.find((node) => node.ref.entityType === ref.entityType && node.ref.stableId === ref.stableId);
+  const shown = title === undefined ? undefined : shownTitle(title.display);
   const typeName = ref === undefined ? undefined : (profile?.entityTypes.find((entry) => entry.type === ref.entityType)?.displayName ?? ref.entityType);
   const openedFor = open?.key;
   const expansions = useExpandStoreWhenProvided();
@@ -54,7 +56,7 @@ export function SupernodePanel() {
       <div className="supernode-header">
         <div className="supernode-titles">
           <h2 className="supernode-heading">{PANEL_TITLE}</h2>
-          <p className="supernode-node">{title === undefined ? typeName : `${title} · ${typeName}`}</p>
+          <p className="supernode-node">{shown === undefined ? typeName : `${shown} · ${typeName}`}</p>
         </div>
         <button type="button" className="legend-close" aria-label={CLOSE_PANEL} onClick={close}>
           <span className="icon icon-clear" aria-hidden="true" />

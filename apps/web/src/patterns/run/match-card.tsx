@@ -1,4 +1,4 @@
-import { cutLabel, leftOutLabel, titleCutLabel } from '../../cut/cut-label.js';
+import { cutLabel, leftOutLabel, titleCutLabel, shownTitle } from '../../cut/cut-label.js';
 import { useId, useState } from 'react';
 import type { PatternMatch, PatternRunOk } from '@neburyx/contracts';
 import { elementKey } from '../../state/keys.js';
@@ -31,7 +31,7 @@ export function MatchCard({ number, match, answer, mask, personal, keyProperties
   const part = partOf(match, answer);
   const onGraph = add.onGraph(part);
   const { shown, more } = detailsOf(match, answer, mask, personal, keyProperties);
-  const titles = new Map(answer.nodes.flatMap((node) => (node.display.title.trim() === '' ? [] : [[elementKey(node.ref), node.display.title] as const])));
+  const titles = new Map(answer.nodes.flatMap((node) => (node.display.title.trim() === '' ? [] : [[elementKey(node.ref), shownTitle(node.display)] as const])));
   const titleOf = (ref: PatternMatch['match']): string => titles.get(elementKey(ref)) ?? (mask || keyed(ref.entityType) ? RUN_COPY.hiddenEntity : ref.stableId);
   const withEvidence = edgesOfMatch(match, answer).filter((edge) => edge.evidenceRefs.length > 0);
   return (

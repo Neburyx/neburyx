@@ -20,6 +20,8 @@ export const LEFT_OUT_LINE = 'This value is over the size limit of this read, so
 export const cutText = (text: string): string => `${text}…`;
 /** The title of an element as people read it: a title the gate cut ends in "…", so it is never taken for a whole one. */
 export const shownTitle = (display: { readonly title: string; readonly truncated?: Truncation | undefined }): string => (display.truncated === undefined || display.title === '' ? display.title : cutText(display.title));
+/** `shownTitle` of an element that may be absent. */
+export const shownTitleOf = (node: { readonly display: { readonly title: string; readonly truncated?: Truncation | undefined } } | undefined): string | undefined => (node === undefined ? undefined : shownTitle(node.display));
 
 export const MATCHED_IN_START = (cut: Truncation): string => `Matched in the first ${bytesText(cut.limit)}`;
 

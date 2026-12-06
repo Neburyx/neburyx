@@ -9,7 +9,7 @@ import { menuHeader } from '../workspace/menu-header.js';
 import { node } from '../state/test-data.js';
 import { cutCountsOf } from './cut-counts.js';
 import { entityRows, relationshipRows } from './row-model.js';
-import { cutKey, textKey } from './sort-keys.js';
+import { entityColumns } from './entity-table.js';
 import { keyPropertyKey } from './sort-rules.js';
 
 const profile = profileOf();
@@ -27,9 +27,9 @@ describe('a title the gate cut, wherever a title is shown', () => {
     const [cutRow, wholeRow] = entityRows([held('1', 'Dear claims', 1024), held('2', 'Dear claims')], [], profile);
     expect(cutRow?.title).toEqual({ text: 'Dear claims…', masked: false, cut: { limit: 1024 } });
     expect(wholeRow?.title).toEqual({ text: 'Dear claims', masked: false });
-    const keys = [cutRow, wholeRow].map((row) => (row?.title.cut === undefined ? textKey(row?.title.text ?? '') : cutKey(row.title.text, row.title.cut.limit)));
-    expect(keys[0]).toEqual({ cut: true, text: 'Dear claims…', limit: 1024 });
-    expect(keys[1]).toMatchObject({ kind: 'text' });
+    const entityColumn = entityColumns([], { byKey: new Map(), neighbors: new Map(), sourceName: 'a', profile, masked: new Set() }).find((column) => column.id === 'entity');
+    expect(entityColumn?.sortKey?.(cutRow as never)).toEqual({ cut: true, text: 'Dear claims…', limit: 1024 });
+    expect(entityColumn?.sortKey?.(wholeRow as never)).toMatchObject({ kind: 'text' });
   });
 
   it('is a cut cell for a cut key property, and the table counts the row as holding a cut value', () => {
@@ -56,6 +56,6 @@ describe('a title the gate cut, wherever a title is shown', () => {
     expect(resolved?.header).toMatchObject({ title: 'Dear claims…', titleCut: { limit: 1024 } });
     const header = menuHeader({ kind: 'node', key: elementKey(subject.ref) } as never, graphOf([subject]), { ...profile, entityTypes: profile.entityTypes.map((type) => ({ ...type, keyed: true })) });
     expect(header?.title).toBe('Dear claims…');
-    expect(header?.detail).toContain('Title cut at 1,024 bytes');
+    expect(header?.detail).toContain('title cut');
   });
 });

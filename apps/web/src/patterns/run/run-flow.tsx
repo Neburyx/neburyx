@@ -1,3 +1,4 @@
+import { shownTitleOf } from '../../cut/cut-label.js';
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { GraphNode, ListedPattern, PatternDefinition, SavedPattern, SourceProfile } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
@@ -117,7 +118,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   const keyedStart = profile.entityTypes.find((candidate) => candidate.type === definition.anchorType)?.keyed === true;
   const heldRun = holds && from === undefined && run.ask?.anchor === undefined;
   const startedFrom = from ?? (heldRun ? heldNode : start.anchor);
-  const startName = startedFrom?.display.title ?? (heldRun && unlisted !== null && unlisted !== undefined ? (showIds && !keyedStart ? unlisted.stableId : typeName) : '');
+  const startName = shownTitleOf(startedFrom) ?? (heldRun && unlisted !== null && unlisted !== undefined ? (showIds && !keyedStart ? unlisted.stableId : typeName) : '');
   const refused = run.failure !== undefined && run.ask?.cursor === undefined;
   const reading = run.running && run.ask?.cursor !== undefined;
   const screen: 'preview' | 'running' | 'heavy' | 'result' | 'outOfDate' =

@@ -7,6 +7,8 @@ export function CutMark({ cut }: { readonly cut: { readonly limit: number } }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const wrap = useRef<HTMLSpanElement>(null);
+  const shown = useRef(false);
+  shown.current = open;
   // the grid keeps one tab stop and the cell takes the focus, so the tip answers to the cell's focus; Escape on the cell closes it
   useEffect(() => {
     const cell = wrap.current?.closest<HTMLElement>('[data-column]');
@@ -16,11 +18,9 @@ export function CutMark({ cut }: { readonly cut: { readonly limit: number } }) {
     };
     const hide = (): void => setOpen(false);
     const dismiss = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      setOpen((now) => {
-        if (now) event.stopPropagation();
-        return false;
-      });
+      if (event.key !== 'Escape' || !shown.current) return;
+      event.stopPropagation();
+      setOpen(false);
     };
     cell.addEventListener('focus', show);
     cell.addEventListener('blur', hide);

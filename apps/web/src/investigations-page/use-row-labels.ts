@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import { useEffect, useRef, useState } from 'react';
 import type { InvestigationListItem } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
@@ -57,7 +58,7 @@ export function useRowLabels(client: ApiClient, items: readonly InvestigationLis
         }
         setLabels((held) => {
           const next = new Map(held);
-          for (const node of result.value.nodes) next.set(`${node.ref.sourceId}\u0000${node.ref.entityType}\u0000${node.ref.stableId}`, node.display.title);
+          for (const node of result.value.nodes) next.set(`${node.ref.sourceId}\u0000${node.ref.entityType}\u0000${node.ref.stableId}`, shownTitle(node.display));
           return next;
         });
       });

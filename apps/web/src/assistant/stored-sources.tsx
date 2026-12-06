@@ -1,3 +1,4 @@
+import { shownTitle } from '../cut/cut-label.js';
 import { useEffect, useId, useState } from 'react';
 import type { ElementRef, GraphEdge, GraphNode } from '@neburyx/contracts';
 import { useClientState, useVisibleGraph } from '../state/context.js';
@@ -17,7 +18,7 @@ import { UiIcon } from '../shell/ui-icon.js';
 type Ref = Parameters<typeof useRefReads>[0][number];
 
 /** The cut a node holds, in its title or in a property that is not masked: the gate never labels a masked value. */
-const titleOf = (node: GraphNode | undefined, ref: ElementRef): string => (node === undefined || node.display.title === '' ? ref.stableId : node.display.title);
+const titleOf = (node: GraphNode | undefined, ref: ElementRef): string => (node === undefined || node.display.title === '' ? ref.stableId : shownTitle(node.display));
 
 /** The entry of a cited element as the read just made gives it: the label and the shape of a relationship come from the elements read now, never from the thread; an element the read did not return has no label. */
 function entryFromRead(entry: CitationEntry, ref: Ref, reads: RefReads): CitationEntry {

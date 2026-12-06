@@ -1,3 +1,4 @@
+import { shownTitleOf } from '../cut/cut-label.js';
 import { cursorWasRefused, type NodeExpansion } from '../api/expand-store.js';
 import { useStoreSelector } from '../state/store.js';
 import { useLoadedGraph } from '../state/context.js';
@@ -20,7 +21,7 @@ export function ExpansionStatus() {
   const running = entries.filter((entry) => entry.expansion.status === 'loading').length;
   const failed = entries.filter((entry) => entry.expansion.status === 'failed' && entry.expansion.failure !== undefined);
   if (running === 0 && failed.length === 0 && notes.length === 0) return null;
-  const titleOf = (entityType: string, stableId: string): string => graph.nodes.find((node) => node.ref.entityType === entityType && node.ref.stableId === stableId)?.display.title ?? stableId;
+  const titleOf = (entityType: string, stableId: string): string => shownTitleOf(graph.nodes.find((node) => node.ref.entityType === entityType && node.ref.stableId === stableId)) ?? stableId;
   return (
     <div className="expansion-status">
       {running === 0 ? null : (

@@ -1,4 +1,4 @@
-import { shownTitle } from '../cut/cut-label.js';
+import { shownTitle, shownTitleOf } from '../cut/cut-label.js';
 import type { ElementRef, SummaryFailureKind, GraphEdge, GraphNode, SummaryRequest, SummaryResponse } from '@neburyx/contracts';
 import type { ApiFailure, ApiResult } from '../api/client.js';
 
@@ -60,7 +60,7 @@ export function cutOf(element: { readonly display?: { readonly truncated?: { rea
 }
 
 function relationshipLabel(edge: GraphEdge, nodes: ReadonlyMap<string, GraphNode>): string {
-  const end = (ref: ElementRef): string => nodes.get(elementKey(ref))?.display.title || ref.stableId;
+  const end = (ref: ElementRef): string => shownTitleOf(nodes.get(elementKey(ref))) || ref.stableId;
   return `${end(edge.from)} → ${end(edge.to)} · ${edge.type}`;
 }
 

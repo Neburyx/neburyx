@@ -102,7 +102,7 @@ function UnreferencedLinks({ entity }: { readonly entity: ElementRef }) {
       </h3>
       <ul className="relationship-rows unreferenced-links" aria-label={NO_REFERENCE}>
         {links.map((link) => {
-          const members = link.members === undefined ? '' : ` · ${link.members} relationships`;
+          const members = link.members === undefined ? '' : ` · ${link.members} relationships · exact`;
           const line = `${link.type} ${link.direction === 'out' ? FROM_THIS_ENTITY : TO_THIS_ENTITY} ${typeName(link.farEntityType)}${members}`;
           return (
             <li key={JSON.stringify([link.type, link.direction, link.farEntityType])} className="unreferenced-link" aria-label={`${line}: ${NO_REFERENCE}. ${NO_REFERENCE_LINE}`}>
