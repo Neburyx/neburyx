@@ -520,4 +520,31 @@ describe('the bound step and the redact step, in either order', () => {
       expect(out.nodes.find((node) => node.ref.entityType === 'gizmo')?.display.truncated).toEqual({ limit: 18 });
     }
   });
+
+  it('keeps the cut label of an unreferenced hit whose title holds no personal data, in either order, and gives none to one the mask built', () => {
+    const hits = firstSource(
+      mappingOf(
+        sourceWith('alpha', {
+          entities: [
+            { type: 'holder', label: 'Holder', stable_id: 'holderId', title: '{ownerLabel}', search: ['nickname'], pii: [{ property: 'ownerLabel', class: 'name' }] },
+            { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId', title: '{gizmoName}', search: ['nickname'], pii: [{ property: 'contact', class: 'email' }] },
+          ],
+          relationships: [],
+        }),
+      ),
+    );
+    const hitsModel = normalizeModelOf(hits);
+    const rows = [
+      { n: plainNode(['Holder'], { holderId: 4.5, ownerLabel: 'Ana Bea Cleo Dora Edda', nickname: 'needle' }) },
+      { n: plainNode(['Gizmo'], { gizmoId: 4.5, gizmoName: 'A gizmo with a long descriptive name', contact: 'a@example.test', nickname: 'needle' }) },
+    ];
+    const result = normalizeRows({ sourceId: REQUEST, hasMore: false, model: hitsModel }, rows);
+    const ctx = { ...redactContext(hitsModel, true), budgets: { ...redactContext(hitsModel, true).budgets, maxValueBytes: 18 } };
+    const redactFirst = asResult(boundItems([{ ...redactResult(result, ctx) }], 18).items[0]);
+    const boundFirst = redactResult(asResult(boundItems([{ ...result }], 18).items[0]), ctx);
+    for (const out of [redactFirst, boundFirst]) {
+      expect(out.unreferenced.find((hit) => hit.entityType === 'gizmo')?.titleTruncated).toEqual({ limit: 18 });
+      expect(out.unreferenced.find((hit) => hit.entityType === 'holder')?.titleTruncated).toBeUndefined();
+    }
+  });
 });
