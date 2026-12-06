@@ -1,6 +1,7 @@
 import type { AnalysisRunner } from '@neburyx-kit/agent-kit';
 import { parseAuditDetail } from '@neburyx/contracts';
 import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +22,20 @@ const idle = async (): Promise<number> => {
 const stepOf = (events: readonly { readonly detail?: unknown }[], index = 0) => parseAuditDetail(events[index]?.detail).step;
 
 const QUEUED_DEADLINE_MS = 10;
+/** A worker module that waits for the test's release before it becomes the kit's own analysis worker, so a run holds its slot for as long as the test needs. */
+const latchedWorker = (): { readonly url: URL; readonly release: () => void } => {
+  const name = `analysis-latch-${randomUUID()}`;
+  const real = new URL('./analysis-worker.js', import.meta.resolve('@neburyx-kit/graph-analysis'));
+  const source = `const latch = new BroadcastChannel(${JSON.stringify(name)});\nawait new Promise((resolve) => { latch.onmessage = () => { latch.close(); resolve(); }; });\nawait import(${JSON.stringify(real.href)});\n`;
+  return {
+    url: new URL(`data:text/javascript,${encodeURIComponent(source)}`),
+    release: () => {
+      const channel = new BroadcastChannel(name);
+      channel.postMessage('release');
+      channel.close();
+    },
+  };
+};
 const DISPLAY_CUTS = ['groups-cut', 'members-cut'];
 const COOPERATIVE_SIZE = [300, 1500] as const;
 const WORKER_SIZE = [1000, 20000] as const;
@@ -206,7 +221,8 @@ describe.each(SHAPES)('more analyses than workers, $name', (s) => {
 
   it('runs exactly the runner\'s bound at once and never more, and a waiting run counts its wait against its own deadline', async () => {
     const projection = await projectionOf();
-    const runner = analysisRunnerForTest(settingsOf(), () => 0);
+    const latch = latchedWorker();
+    const runner = analysisRunnerForTest(settingsOf(), () => 0, latch.url);
     const run = (deadlineMs?: number) => runner.run({ algorithm: 'louvain_communities', version: '1.0.0', projection, ...(deadlineMs === undefined ? {} : { limits: { deadlineMs } }) });
     let firstDone = false;
     const first = run().then((result) => ((firstDone = true), result));
@@ -218,6 +234,7 @@ describe.each(SHAPES)('more analyses than workers, $name', (s) => {
     expect(ledger.live()).toBe(1);
     expect(ledger.peak()).toBe(1);
     expect(waiting.completion).toEqual({ status: 'refused', code: 'deadline' });
+    latch.release();
     expect((await first).completion.status).toBe('complete');
     expect(ledger.peak()).toBe(1);
     expect(ledger.live()).toBe(0);

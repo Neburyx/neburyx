@@ -53,7 +53,7 @@ export class AnalysisRunnerConflictError extends Error {
 }
 
 const settingsKey = (settings: AnalysisSettings): string => JSON.stringify([Object.entries(settings.limits).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)), settings.maxWorkers]);
-const buildRunner = (settings: AnalysisSettings, clock?: () => number): AnalysisRunner => createStarterAnalysisRunner({ limits: { defaults: settings.limits, ceilings: ANALYSIS_LIMIT_CEILINGS }, maxWorkers: settings.maxWorkers, ...(clock === undefined ? {} : { clock }) });
+const buildRunner = (settings: AnalysisSettings, clock?: () => number, workerUrl?: URL): AnalysisRunner => createStarterAnalysisRunner({ limits: { defaults: settings.limits, ceilings: ANALYSIS_LIMIT_CEILINGS }, maxWorkers: settings.maxWorkers, ...(clock === undefined ? {} : { clock }), ...(workerUrl === undefined ? {} : { workerUrl }) });
 let held: { readonly key: string; readonly runner: AnalysisRunner } | undefined;
 
 /**
@@ -68,9 +68,9 @@ export function analysisRunnerFor(settings: AnalysisSettings, policy: AnalysisPo
   return held.runner;
 }
 
-/** A runner of a test's own, under any settings and on a clock the test moves, outside the process's one: only a suite may call it. */
-export function analysisRunnerForTest(settings: AnalysisSettings, clock?: () => number): AnalysisRunner {
-  return buildRunner(settings, clock);
+/** A runner of a test's own, under any settings, on a clock the test moves and with a worker module of the test's own, outside the process's one: only a suite may call it. */
+export function analysisRunnerForTest(settings: AnalysisSettings, clock?: () => number, workerUrl?: URL): AnalysisRunner {
+  return buildRunner(settings, clock, workerUrl);
 }
 
 interface KeyCount {
