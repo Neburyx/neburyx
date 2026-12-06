@@ -194,6 +194,15 @@ export type AssistantStepOutcome = (typeof ASSISTANT_STEP_OUTCOMES)[number];
 /** The kinds of tool a step may name: the three kinds of the library's tools and the product's own. */
 export const ASSISTANT_STEP_TOOL_KINDS = ['read', 'analysis', 'screening', 'intent', 'template', 'pattern', 'view', 'typology', 'ai-notes', 'ai-summary'] as const;
 const STEP_COUNT_QUALITIES = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
+const STEP_STOP_CODES = ['cancelled', 'deadline', 'limit-elements', 'limit-edges', 'limit-path-length', 'limit-cycles', 'limit-steps', 'member-data-unavailable'] as const;
+const STEP_RUN_PREFIXES = ['fan-', 'rapid-movement-'] as const;
+const STEP_OTHER_CODES = ['unknown-algorithm', 'invalid-settings', 'invalid-projection', 'invalid-limits', 'limit-above-ceiling', 'invalid-arguments', 'input-empty', 'projection-refused', 'incomplete', 'unknown'] as const;
+
+/** The completion codes an analysis step may record: the library's stop codes, those of its two-run summary with their run prefix, and the host's own; a code outside the list is never recorded. */
+export const ASSISTANT_STEP_CODES: readonly string[] = [...STEP_STOP_CODES, ...STEP_RUN_PREFIXES.flatMap((prefix) => STEP_STOP_CODES.map((code) => `${prefix}${code}`)), ...STEP_OTHER_CODES];
+const MAX_STEP_CODES = 8;
+const STEP_CODE_SET: ReadonlySet<string> = new Set(ASSISTANT_STEP_CODES);
+const stepCodeSchema = z.string().refine((code) => STEP_CODE_SET.has(code), { message: 'a step code is one of the listed completion codes' });
 const MAX_STEP_PARAMETERS = 32;
 const stepParameterSchema = z
   .strictObject({ name: label, count: wholeCount.optional(), sha256: sha256Hex.optional(), names: z.array(label).min(1).max(MAX_STEP_PARAMETERS).optional(), quality: z.enum(STEP_COUNT_QUALITIES).optional() })
@@ -217,6 +226,8 @@ export const assistantStepAuditDetailSchema = z
     ceiling: label.optional(),
     outcome: z.enum(ASSISTANT_STEP_OUTCOMES),
     coverage: z.array(z.enum(STEP_COUNT_QUALITIES)).max(8).optional(),
+    /** The completion codes of the result, as the library and the host name them (never a value), at most eight, each once. */
+    codes: z.array(stepCodeSchema).min(1).max(MAX_STEP_CODES).optional(),
     cost: z.strictObject({ reads: wholeCount, pages: wholeCount, rows: wholeCount, timeMs: wholeCount }),
     checkId: label.optional(),
     lists: z.array(z.strictObject({ listId: label, sha256: sha256Hex })).max(16).optional(),
@@ -224,6 +235,7 @@ export const assistantStepAuditDetailSchema = z
   .refine((detail) => (detail.outcome === 'not-offered') === (detail.kind === undefined), { message: 'a tool kind is named unless the tool was not offered' })
   .refine((detail) => (detail.outcome === 'over-ceiling') === (detail.ceiling !== undefined), { message: 'a ceiling is named exactly when the step is over one' })
   .refine((detail) => (detail.outcome === 'invalid-arguments') === (detail.fields !== undefined), { message: 'fields are named exactly when the arguments are invalid' })
+  .refine((detail) => detail.codes === undefined || new Set(detail.codes).size === detail.codes.length, { message: 'a completion code is listed once' })
   .refine((detail) => !['not-offered', 'denied', 'over-ceiling', 'invalid-arguments'].includes(detail.outcome) || (detail.operation === undefined && detail.cost.reads + detail.cost.pages + detail.cost.rows === 0), {
     message: 'a step refused before dispatch reads nothing',
   });

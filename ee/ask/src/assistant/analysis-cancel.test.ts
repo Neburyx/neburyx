@@ -1,0 +1,287 @@
+import type { AnalysisRunner } from '@neburyx-kit/agent-kit';
+import { parseAuditDetail } from '@neburyx/contracts';
+import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerFor, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { SHAPES, analysisRig, heavyGraph, link, node, rolesOf, type Shape } from '../testing/analysis-rig.js';
+import type { AnalysisInput } from './analysis-input.js';
+
+vi.setConfig({ testTimeout: 60000 });
+
+const HEAVY = { ...ANALYSIS_LIMIT_DEFAULTS, maxElements: 10000, maxEdges: 50000, maxSteps: 50000000, maxPathLength: 8, maxCycles: 100000, deadlineMs: 30000 };
+const settingsOf = (over: Partial<typeof HEAVY> = {}, maxWorkers = 1): AnalysisSettings => ({ limits: { ...HEAVY, ...over }, maxWorkers });
+const workers = (): number => process.getActiveResourcesInfo().filter((name) => name === 'MessagePort').length;
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const idle = async (): Promise<number> => {
+  for (let waited = 0; waited < 2000 && workers() > 0; waited += 10) await sleep(10);
+  return workers();
+};
+const stepOf = (events: readonly { readonly detail?: unknown }[], index = 0) => parseAuditDetail(events[index]?.detail).step;
+
+const COOPERATIVE_SIZE = [300, 1500] as const;
+const WORKER_SIZE = [1000, 20000] as const;
+const small = (s: Shape) => {
+  const nodes = Array.from({ length: 3 }, (_, index) => node(s.party, `n${index}`));
+  return { nodes, edges: nodes.map((from, index) => link(s.plainRel, from, nodes[(index + 1) % 3] as (typeof nodes)[number], `e${index}`)) };
+};
+
+const inputs = new Map<string, Promise<AnalysisInput>>();
+/** The input of a heavy synthetic graph of one shape, read once through the gate and handed to every run of the file. */
+const heavyInput = (s: Shape, [size, links]: readonly [number, number]): Promise<AnalysisInput> => {
+  const key = `${s.name}:${size}:${links}`;
+  const held = inputs.get(key) ?? analysisRig({ ...heavyGraph(s.party, s.plainRel, size, links), roles: rolesOf(s), settings: settingsOf() }).input();
+  inputs.set(key, held);
+  return held;
+};
+
+let origin = '';
+const server = createServer((_request, response) => response.end('ok'));
+beforeAll(async () => {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+const otherRequest = async (): Promise<number> => {
+  const started = performance.now();
+  expect(await (await fetch(origin)).text()).toBe('ok');
+  return performance.now() - started;
+};
+
+describe.each(SHAPES)('an analysis cancelled after it has started, $name', (s) => {
+  it('stops a cooperative run at a checkpoint when the turn is cancelled: refused with cancelled, no finding, the step recorded as cancelled and never as completed', async () => {
+    const preset = await heavyInput(s, COOPERATIVE_SIZE);
+    const abort = new AbortController();
+    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), signal: abort.signal, afterInput: () => void setTimeout(() => abort.abort(), 100) });
+    const started = performance.now();
+    const { result } = await rig.call('find_cycles', { maxLength: 8 });
+    expect(result).toEqual({ status: 'refused', code: 'cancelled' });
+    expect(performance.now() - started).toBeLessThan(4000);
+    expect(rig.events).toHaveLength(1);
+    expect(stepOf(rig.events)).toMatchObject({ tool: 'find_cycles', outcome: 'refused', codes: ['cancelled'] });
+    expect(rig.events[0]?.result).toBe('refused');
+  });
+
+  it('terminates the worker of a synchronous run before the tool answers: the worker count is back at its prior value, and the one worker of the runner is free for the next run', async () => {
+    const preset = await heavyInput(s, WORKER_SIZE);
+    const abort = new AbortController();
+    const before = await idle();
+    let during = 0;
+    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), signal: abort.signal, afterInput: () => void setTimeout(() => ((during = workers()), abort.abort()), 80) });
+    const { result } = await rig.call('rank_and_group', { measure: 'degree' });
+    expect(result).toEqual({ status: 'refused', code: 'cancelled' });
+    expect(during).toBe(before + 1);
+    expect(await idle()).toBe(before);
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    const next = analysisRig({ ...small(s), roles: rolesOf(s), settings: settingsOf() });
+    const waited = performance.now();
+    expect((await next.call('rank_and_group', {})).result.status).toBe('ok');
+    expect(performance.now() - waited).toBeLessThan(2000);
+  });
+
+  it('stops a centrality run within one batch of 256 units of the step count at the cancel', async () => {
+    const input = await heavyInput(s, [2000, 10000]);
+    if (input.status !== 'ok') throw new Error('the input was not read');
+    const abort = new AbortController();
+    let atCancel: number | undefined;
+    let last = 0;
+    const result = await analysisRunnerFor(settingsOf()).run({
+      algorithm: 'betweenness_centrality',
+      version: '1.0.0',
+      projection: input.projection,
+      signal: abort.signal,
+      onProgress: ({ steps }) => {
+        last = steps;
+        if (atCancel === undefined && steps >= 5000) {
+          atCancel = steps;
+          abort.abort();
+        }
+      },
+    });
+    expect(atCancel).toBeDefined();
+    expect(result.completion).toEqual({ status: 'refused', code: 'cancelled' });
+    expect(result.findings).toEqual([]);
+    expect(last - (atCancel ?? 0)).toBeLessThanOrEqual(256);
+  });
+
+  it('refuses a cooperative run with the deadline code when its deadline passes after it started, and leaves no worker', async () => {
+    const preset = await heavyInput(s, COOPERATIVE_SIZE);
+    const before = await idle();
+    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf({ deadlineMs: 300 }) });
+    const { result } = await rig.call('find_cycles', { maxLength: 8 });
+    expect(result).toEqual({ status: 'refused', code: 'deadline' });
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
+    expect(await idle()).toBe(before);
+  });
+
+  it('refuses a synchronous run when its deadline passes, with the worker count back at its prior value, and leaves rank_and_group partial where exactly one of its two runs was stopped', async () => {
+    const preset = await heavyInput(s, WORKER_SIZE);
+    const before = await idle();
+    const seen: string[] = [];
+    for (const deadlineMs of [20, 100, 150, 200, 250]) {
+      const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf({ deadlineMs }) });
+      const { result } = await rig.call('rank_and_group', { measure: 'degree' });
+      const output = result.output as { groupsDone: boolean; rankingDone: boolean } | undefined;
+      seen.push(result.status === 'refused' ? `refused:${String(result.code)}` : result.status === 'partial' ? `partial:${output?.rankingDone !== output?.groupsDone ? 'one' : 'both'}` : `ok:${output?.groupsDone}`);
+      expect(stepOf(rig.events)?.outcome).toBe(result.status);
+    }
+    expect(seen[0]).toBe('refused:deadline');
+    for (const state of seen) expect(['refused:deadline', 'partial:one', 'ok:true']).toContain(state);
+    expect(await idle()).toBe(before);
+  });
+
+  it('leaves flow_summary partial with rapid-movement-deadline when too little time is left for its second run', async () => {
+    const [a, b, z] = ['A', 'B', 'Z'].map((id) => node(s.party, id)) as [ReturnType<typeof node>, ReturnType<typeof node>, ReturnType<typeof node>];
+    let now = 0;
+    const rig = analysisRig({ nodes: [a, b, z], edges: [link(s.rel, a, z, 'E1'), link(s.rel, b, z, 'E2')], roles: rolesOf(s), clock: () => (now += ANALYSIS_LIMIT_DEFAULTS.deadlineMs) });
+    const { result } = await rig.call('flow_summary', { windowStart: '2026-03-01T00:00:00Z', windowEnd: '2026-03-02T00:00:00Z', minLinks: 2, maxDelaySeconds: 60 });
+    expect(result.status).toBe('partial');
+    expect((result.omitted as { code: string }[]).map((entry) => entry.code)).toContain('rapid-movement-deadline');
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: expect.arrayContaining(['rapid-movement-deadline']) });
+  });
+});
+
+describe.each(SHAPES)('a separate request while an analysis is running, $name', (s) => {
+  it('resolves while a cooperative analysis over a heavy projection is still running (its result arrives later), which exercises the work between checkpoints', async () => {
+    const preset = await heavyInput(s, COOPERATIVE_SIZE);
+    const alone = await otherRequest();
+    let ready: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (ready = resolve));
+    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), afterInput: () => ready() });
+    let finished = false;
+    const running = rig.call('find_cycles', { maxLength: 8 }).then((answer) => ((finished = true), answer));
+    await started;
+    await sleep(50);
+    const during = await otherRequest();
+    expect(finished).toBe(false);
+    expect(during).toBeLessThan(alone + 1000);
+    expect((await running).result.status).toBe('partial');
+  }, 30000);
+
+  it('resolves while a synchronous analysis runs in its worker, and the analysis answers after the request did', async () => {
+    const preset = await heavyInput(s, WORKER_SIZE);
+    let ready: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (ready = resolve));
+    const rig = analysisRig({ nodes: [], edges: [], preset, roles: rolesOf(s), settings: settingsOf(), afterInput: () => ready() });
+    let finished = false;
+    const running = rig.call('rank_and_group', { measure: 'degree' }).then((answer) => ((finished = true), answer));
+    await started;
+    await sleep(50);
+    const during = await otherRequest();
+    expect(finished).toBe(false);
+    expect(during).toBeLessThan(1000);
+    expect((await running).result.status).toBe('ok');
+  }, 30000);
+});
+
+describe.each(SHAPES)('more analyses than workers, $name', (s) => {
+  const projectionOf = async (_settings: AnalysisSettings) => {
+    const input = await heavyInput(s, WORKER_SIZE);
+    if (input.status !== 'ok') throw new Error('the input was not read');
+    return input.projection;
+  };
+  const community = (settings: AnalysisSettings, projection: Awaited<ReturnType<typeof projectionOf>>, signal?: AbortSignal, deadlineMs?: number) =>
+    analysisRunnerFor(settings).run({ algorithm: 'louvain_communities', version: '1.0.0', projection, ...(signal === undefined ? {} : { signal }), ...(deadlineMs === undefined ? {} : { limits: { deadlineMs } }) });
+  const peakOf = async <T>(work: () => Promise<T>): Promise<{ readonly done: T; readonly peak: number }> => {
+    let peak = workers();
+    const watch = setInterval(() => void (peak = Math.max(peak, workers())), 2);
+    try {
+      return { done: await work(), peak };
+    } finally {
+      clearInterval(watch);
+    }
+  };
+
+  it('runs no more at once than the runner\'s bound, and a waiting run counts its wait against its own deadline', async () => {
+    const projection = await projectionOf(settingsOf());
+    const before = await idle();
+    const { done, peak } = await peakOf(() => Promise.all([community(settingsOf(), projection), community(settingsOf(), projection, undefined, 120)]));
+    expect(peak - before).toBeLessThanOrEqual(1);
+    expect(done[0].completion.status).toBe('complete');
+    expect(done[1].completion).toEqual({ status: 'refused', code: 'deadline' });
+    expect(await idle()).toBe(before);
+  });
+
+  it('runs two at once when the runner is allowed two', async () => {
+    const settings = settingsOf({}, 2);
+    const projection = await projectionOf(settings);
+    const before = await idle();
+    const { done, peak } = await peakOf(() => Promise.all([community(settings, projection), community(settings, projection)]));
+    expect(done.map((result) => result.completion.status)).toEqual(['complete', 'complete']);
+    expect(peak - before).toBe(2);
+  }, 60000);
+
+  it('starts no run after its turn was cancelled: the waiting run answers cancelled at once and the bound still holds', async () => {
+    const projection = await projectionOf(settingsOf());
+    const before = await idle();
+    const second = new AbortController();
+    setTimeout(() => second.abort(), 100);
+    const { done, peak } = await peakOf(async () => {
+      const first = community(settingsOf(), projection);
+      const waiting = performance.now();
+      const cancelled = await community(settingsOf(), projection, second.signal);
+      return { first, cancelled, waited: performance.now() - waiting };
+    });
+    expect(done.cancelled.completion).toEqual({ status: 'refused', code: 'cancelled' });
+    expect((await done.first).completion.status).toBe('complete');
+    expect(peak - before).toBeLessThanOrEqual(1);
+    expect(await idle()).toBe(before);
+  }, 60000);
+});
+
+describe.each(SHAPES)('a finished analysis, $name', (s) => {
+  it('is returned unchanged when the cancel arrives after it finished, and the next step is then refused as cancelled', async () => {
+    const abort = new AbortController();
+    const rig = analysisRig({ ...small(s), roles: rolesOf(s), settings: settingsOf(), signal: abort.signal });
+    const first = await rig.call('find_cycles', {});
+    abort.abort();
+    expect(first.result.status).toBe('ok');
+    expect(stepOf(rig.events, 0)).toMatchObject({ outcome: 'ok' });
+    expect(JSON.parse(first.text.split('\n')[0] ?? '')).toEqual(first.result);
+    const second = await rig.call('find_cycles', {});
+    expect(second.result).toEqual({ status: 'refused', code: 'cancelled' });
+  });
+});
+
+describe.each(SHAPES)('a plan of several steps whose run is cancelled or denied, $name', (s) => {
+  const counted = (settings: AnalysisSettings) => {
+    const runner = analysisRunnerFor(settings);
+    const calls: string[] = [];
+    const wrapped: AnalysisRunner = { run: async (request) => (calls.push(request.algorithm), runner.run(request)) };
+    return { wrapped, calls };
+  };
+  const steps: readonly [string, Record<string, unknown>][] = [['find_cycles', {}], ['rank_and_group', {}], ['find_cycles', { increasingTime: true }]];
+
+  it('starts no later analysis step once the run is cancelled: each is refused as cancelled with its own event, and no analysis, input read or gate call is made', async () => {
+    const settings = settingsOf();
+    const { wrapped, calls } = counted(settings);
+    const abort = new AbortController();
+    const rig = analysisRig({ ...small(s), roles: rolesOf(s), settings, signal: abort.signal, runner: wrapped });
+    const answers = [];
+    for (const [index, [name, args]] of steps.entries()) {
+      if (index === 1) abort.abort();
+      answers.push((await rig.call(name, args)).result);
+    }
+    expect(answers.map((answer) => answer.status)).toEqual(['ok', 'refused', 'refused']);
+    expect(answers.slice(1)).toEqual([{ status: 'refused', code: 'cancelled' }, { status: 'refused', code: 'cancelled' }]);
+    expect(calls).toHaveLength(1);
+    expect(rig.reads).toHaveLength(1);
+    expect(rig.events.map((event) => stepOf([event])?.outcome)).toEqual(['ok', 'refused', 'refused']);
+    expect(rig.events.slice(1).map((event) => stepOf([event])?.codes)).toEqual([['cancelled'], ['cancelled']]);
+    expect(rig.events.slice(1).map((event) => stepOf([event])?.cost)).toEqual([{ reads: 0, pages: 0, rows: 0, timeMs: 0 }, { reads: 0, pages: 0, rows: 0, timeMs: 0 }]);
+  });
+
+  it('starts no later analysis step once the turn\'s time is spent', async () => {
+    const settings = settingsOf();
+    const { wrapped, calls } = counted(settings);
+    const deadline = new AbortController();
+    const rig = analysisRig({ ...small(s), roles: rolesOf(s), settings, deadline: deadline.signal, runner: wrapped });
+    expect((await rig.call('find_cycles', {})).result.status).toBe('ok');
+    deadline.abort();
+    const later = await rig.call('rank_and_group', {});
+    expect(later.text).toContain('Not run');
+    expect(calls).toHaveLength(1);
+    expect(stepOf(rig.events, 1)).toMatchObject({ outcome: 'over-ceiling', ceiling: 'time' });
+  });
+});

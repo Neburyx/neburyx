@@ -133,7 +133,16 @@ const sentenceOfStop = (input: Exclude<AnalysisInputResult, AnalysisInputOk>): r
   return ['The input could not be read, so no analysis was started.'];
 };
 
+function recordStop(input: Exclude<AnalysisInputResult, AnalysisInputOk>): void {
+  if (input.status !== 'refused') return;
+  for (const [name, count] of [['inputNodes', input.counts.nodes], ['inputEdges', input.counts.edges]] as const) {
+    if ('value' in count) recordStepCounts({ [name]: count.value }, [count.quality], { [name]: count.quality });
+    else recordStepCounts({}, [count.quality]);
+  }
+}
+
 function stopOf(input: Exclude<AnalysisInputResult, AnalysisInputOk>): InputStopped {
+  recordStop(input);
   const result: ToolResult = input.status === 'empty' ? { status: 'refused', code: INPUT_EMPTY_CODE } : input.status === 'refused' ? { status: 'refused', code: input.code } : { status: 'failed', code: input.code };
   return new InputStopped(result, sentenceOfStop(input));
 }
@@ -169,10 +178,11 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
   };
 
   const inputCounts = (input: AnalysisInputOk): void =>
-    recordStepCounts({ inputNodes: input.retrieval.nodes, inputEdges: input.retrieval.edges }, [], { inputNodes: 'exact', inputEdges: 'exact' });
+    recordStepCounts({ inputNodes: input.retrieval.nodes, inputEdges: input.retrieval.edges }, ['exact'], { inputNodes: 'exact', inputEdges: 'exact' });
 
   const hostTool = (template: ToolImplementation, run: (args: Readonly<Record<string, unknown>>, control: AgentControl) => Promise<{ readonly result: ToolResult; readonly sentences: readonly string[] }>): HostTool => ({
     kind: 'analysis',
+    counts: (_args, result): Readonly<Record<string, number>> => (result === undefined || !isUsable(result) ? {} : { findings: findingsOf(result) }),
     implementation: {
       ...template,
       description: `${template.description} ${READ_NOTE}`,
@@ -181,6 +191,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
         try {
           const done = await run(args, control);
           said.set(key, done.sentences);
+          if (isUsable(done.result)) recordStepCounts({}, [done.result.status === 'ok' ? 'exact' : 'lowerBound'], { findings: done.result.status === 'ok' ? 'exact' : 'lowerBound' });
           return withCoverageKey(done.result, options.recordCoverage);
         } catch (error) {
           if (!(error instanceof InputStopped)) throw error;

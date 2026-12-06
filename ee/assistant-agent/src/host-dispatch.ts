@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createReadDispatch, createToolSet, createTurnBudget, READS, type AgentControl, type Budget, type ReadToolSpec, type StarterOptions, type ToolImplementation, type ToolOffer, type ToolRefusal, type ToolRequest } from '@neburyx-kit/agent-kit';
 import { parseToolResult, type Reader, type ToolResult } from '@neburyx-kit/contracts';
-import { ExtensionRefusal, assistantStepAuditDetailSchema, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { ASSISTANT_STEP_CODES, ExtensionRefusal, assistantStepAuditDetailSchema, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import { createGateReader, gateClientOf, type GateOperation } from '@neburyx/ee-ai-runtime';
 import { checkCeilings, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
 import { resolveReferences, type ResolvedReference } from './host-references.js';
@@ -20,6 +20,7 @@ export const UNKNOWN_TOOL_TEXT = 'This tool is not available now.';
 const overCeilingText = (ceiling: string): string => `Not run: the ${ceiling} limit of this turn was reached. What was not read is unknown, never counted as none. Answer now with what you have.`;
 const REFERENCES_REFUSED_TEXT = JSON.stringify({ status: 'refused', code: 'references-refused' });
 const REFERENCES_NOT_RESOLVED_TEXT = JSON.stringify({ status: 'refused', code: 'references-not-resolved' });
+const CANCELLED_TEXT = JSON.stringify({ status: 'refused', code: 'cancelled' });
 const INVALID_ARGUMENTS_TEXT = JSON.stringify({ status: 'failed', code: 'invalid-arguments' });
 const keyOfProcess = randomBytes(32);
 const NAME_TEXT = /^[A-Za-z0-9._:/-]{1,200}$/;
@@ -58,8 +59,8 @@ export interface HostTool {
   readonly reads?: number;
   readonly clamps?: readonly Clamp[];
   readonly lists?: readonly { readonly listId: string; readonly sha256: string }[];
-  /** Counts the step's event records beside the hashed arguments, by name (a count of the references, never a value). */
-  readonly counts?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, number>>;
+  /** Counts the step's event records beside the hashed arguments, by name (a count of the references, never a value); given the result too, so a count known only after the run can be named. */
+  readonly counts?: (args: Readonly<Record<string, unknown>>, result?: ToolResult) => Readonly<Record<string, number>>;
   /** Names of the mapping (a property, a type) the step used, beside the hashed arguments, by name; never a value, and a name that does not fit the event's label rule is left out. */
   readonly names?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, readonly string[]>>;
   /** Plain sentences the host adds to each result of the tool, from the arguments the tool ran with (after the clamps) and the result it gave: what the result alone does not say, such as the relationship types a path search followed. */
@@ -227,6 +228,16 @@ const outcomeOf = (result: ToolResult): AssistantStepOutcome => {
   return result.status === 'ok' ? 'ok' : result.status;
 };
 
+const CODE_SET: ReadonlySet<string> = new Set(ASSISTANT_STEP_CODES);
+const MAX_CODES = 8;
+
+/** The completion codes of a refused, failed or partial result that the event may name, each once; a code the event does not list is left out, and nothing else of the result is taken. */
+function codesOf(result: ToolResult | undefined): string[] {
+  if (result === undefined) return [];
+  const named = result.status === 'refused' || result.status === 'failed' ? [result.code] : result.status === 'partial' ? result.omitted.map((entry) => entry.code) : [];
+  return [...new Set(named.filter((code) => CODE_SET.has(code)))].slice(0, MAX_CODES);
+}
+
 const countOf = (value: unknown): number => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0);
 
 function coverageOf(result: ToolResult): { readonly qualities: readonly ('exact' | 'estimated' | 'lowerBound' | 'unknown')[]; readonly rows: number } {
@@ -308,7 +319,7 @@ export function createStepLedger(options: LedgerOptions) {
     ...(kind === undefined ? {} : { kind }),
     ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
   });
-  const refusedDetail = (stepId: string, tool: string, kind: AssistantStepAuditDetail['kind'], dispatchId: string, outcome: AssistantStepOutcome, extra: { readonly fields?: string[]; readonly ceiling?: string } = {}): AssistantStepAuditDetail => ({
+  const refusedDetail = (stepId: string, tool: string, kind: AssistantStepAuditDetail['kind'], dispatchId: string, outcome: AssistantStepOutcome, extra: { readonly fields?: string[]; readonly ceiling?: string; readonly codes?: string[] } = {}): AssistantStepAuditDetail => ({
     ...base(stepId, tool, kind, dispatchId),
     outcome,
     ...extra,
@@ -480,7 +491,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
   let reached: string | undefined;
   let keptForAnswerBy: string | undefined;
 
-  const refusedDetail = (stepId: string, name: string, tool: HostTool | undefined, dispatchId: string, outcome: AssistantStepOutcome, extra: { readonly fields?: string[]; readonly ceiling?: string } = {}): AssistantStepAuditDetail =>
+  const refusedDetail = (stepId: string, name: string, tool: HostTool | undefined, dispatchId: string, outcome: AssistantStepOutcome, extra: { readonly fields?: string[]; readonly ceiling?: string; readonly codes?: string[] } = {}): AssistantStepAuditDetail =>
     ledger.refusedDetail(stepId, name, tool?.kind, dispatchId, outcome, extra);
 
   const readsGate = (tool: HostTool): boolean => tool.kind === 'read' || tool.references !== undefined;
@@ -529,8 +540,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
       return { text: INVALID_ARGUMENTS_TEXT, stepId, outcome: 'invalid-arguments', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
     }
     if (request.signal.aborted) {
-      await write(refusedDetail(stepId, toolName, tool, dispatchId, 'refused'));
-      return { text: 'Not run: the request was cancelled.', stepId, outcome: 'refused', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
+      await write(refusedDetail(stepId, toolName, tool, dispatchId, 'refused', tool.kind === 'analysis' ? { codes: ['cancelled'] } : {}));
+      return { text: tool.kind === 'analysis' ? CANCELLED_TEXT : 'Not run: the request was cancelled.', stepId, outcome: 'refused', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
     }
     const blocked = ceilingFor(tool, parsed.data);
     if (blocked !== undefined) {
@@ -621,7 +632,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
     commitPages(step);
     const waitDetail = result === undefined || tool.wait === undefined ? undefined : tool.wait(args, result);
     if (result !== undefined && waitDetail === undefined && tool.kind === 'read' && options.record !== undefined) options.record.add(refsOfCitations(result));
-    const { qualities, rows: returned } = result === undefined ? { qualities: [], rows: 0 } : waitDetail === undefined ? coverageOf(result) : { qualities: ['lowerBound' as const], rows: 0 };
+    const { qualities, rows: counted } = result === undefined ? { qualities: [], rows: 0 } : waitDetail === undefined ? coverageOf(result) : { qualities: ['lowerBound' as const], rows: 0 };
+    const returned = tool.kind === 'analysis' ? 0 : counted;
     rows += returned;
     const outcome: AssistantStepOutcome = result === undefined ? 'failed' : waitDetail !== undefined ? 'waited' : outcomeOf(result);
     const held = waitDetail === undefined ? undefined : { waitId: randomBytes(16).toString('hex'), token: randomBytes(32).toString('hex') };
@@ -658,8 +670,9 @@ export function createHostDispatch(options: HostDispatchOptions) {
         tool: toolName,
         kind: tool.kind,
         ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
-        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args), ...step.counts }, step.labels, { ...tool.names?.(args), ...(budgetRefused ? { budgetDimension: [step.refusedBy === PAGES ? 'pages' : 'reads'] } : {}) }),
+        parameters: parametersWithCounts(parametersOf(args) ?? [], { ...tool.counts?.(args, result), ...step.counts }, step.labels, { ...tool.names?.(args), ...(budgetRefused ? { budgetDimension: [step.refusedBy === PAGES ? 'pages' : 'reads'] } : {}) }),
         outcome,
+        ...(tool.kind === 'analysis' && codesOf(result).length > 0 ? { codes: codesOf(result) } : {}),
         ...(allQualities.length === 0 ? {} : { coverage: [...new Set(allQualities)] }),
         cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.pages, rows: returned, timeMs: Math.max(0, now() - started) },
         ...(options.checkId === undefined ? {} : { checkId: options.checkId }),

@@ -1,0 +1,222 @@
+import type { AnalysisRunner } from '@neburyx-kit/agent-kit';
+import { parseAuditDetail, type GraphEdge, type GraphNode } from '@neburyx/contracts';
+import { ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisSettingError, analysisRunnerFor, checkAnalysisSettings, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { describe, expect, it } from 'vitest';
+import { SHAPES, analysisRig, heavyGraph, link, node, prop, rolesOf, type Shape } from '../testing/analysis-rig.js';
+
+const settingsOf = (over: Partial<typeof ANALYSIS_LIMIT_DEFAULTS> = {}): AnalysisSettings => ({ limits: { ...ANALYSIS_LIMIT_DEFAULTS, ...over }, maxWorkers: 1 });
+const WINDOW = { windowStart: '2026-03-01T00:00:00Z', windowEnd: '2026-03-02T00:00:00Z', minLinks: 2, maxDelaySeconds: 3600 };
+const TOOLS = ['find_cycles', 'rank_and_group', 'flow_summary', 'shared_identifiers'] as const;
+const argsOf = (name: string): Record<string, unknown> => (name === 'flow_summary' ? WINDOW : name === 'rank_and_group' ? { measure: 'degree' } : {});
+const SOURCE_TOTAL_PHRASES = ['source total', 'total in the source', 'the source has', 'the source contains', 'the source holds', 'whole source', 'entire source', 'all of the source', 'in the whole graph', 'no more in the source'];
+
+type Fixture = { readonly nodes: GraphNode[]; readonly edges: GraphEdge[] };
+const ringOf = (s: Shape, size: number, tag: string): Fixture => {
+  const nodes = Array.from({ length: size }, (_, index) => node(s.party, `${tag}${index}`));
+  return { nodes, edges: nodes.map((from, index) => link(s.plainRel, from, nodes[(index + 1) % size] as GraphNode, `${tag}e${index}`)) };
+};
+const joined = (...parts: Fixture[]): Fixture => ({ nodes: parts.flatMap((part) => part.nodes), edges: parts.flatMap((part) => part.edges) });
+const flowsOf = (s: Shape): Fixture => {
+  const [a, b, c, z] = ['A', 'B', 'C', 'Z'].map((id) => node(s.party, id)) as [GraphNode, GraphNode, GraphNode, GraphNode];
+  const moves = (from: GraphNode, to: GraphNode, id: string, amount: string, at: string) => link(s.rel, from, to, id, [prop(s.amount, amount, 'number'), prop(s.when, at, 'dateTime'), prop(s.code, 'xu')]);
+  return { nodes: [a, b, c, z], edges: [moves(a, z, 'E1', '100', '2026-03-01T10:00:00Z'), moves(b, z, 'E2', '90', '2026-03-01T10:05:00Z'), moves(z, c, 'E3', '95', '2026-03-01T10:10:00Z')] };
+};
+const sharingOf = (s: Shape): Fixture => {
+  const holders = ['H1', 'H2', 'H3'].map((id) => node(s.party, id)) as [GraphNode, GraphNode, GraphNode];
+  const first = node(s.ident, 'I1', [prop(s.number, '555', 'text')]);
+  const second = node(s.ident, 'I2', [prop(s.number, '555', 'text')]);
+  return { nodes: [...holders, first, second], edges: [link(s.plainRel, holders[0], first, 'U1'), link(s.plainRel, holders[1], second, 'U2'), link(s.plainRel, holders[2], first, 'U3')] };
+};
+const fixtureOf = (s: Shape, name: string): Fixture => (name === 'flow_summary' ? flowsOf(s) : name === 'shared_identifiers' ? sharingOf(s) : ringOf(s, 4, 'a'));
+
+const stepOf = (events: readonly { readonly detail?: unknown }[]) => parseAuditDetail(events[0]?.detail).step;
+const omittedOf = (result: Record<string, unknown>): { code: string; count?: { quality: string } }[] => (result.omitted ?? []) as { code: string; count?: { quality: string } }[];
+const codesOf = (result: Record<string, unknown>): string[] => omittedOf(result).map((entry) => entry.code);
+
+describe.each(SHAPES)('the limits of the four analysis tools, $name', (s) => {
+  const make = (name: string, settings: AnalysisSettings, fixture: Fixture = fixtureOf(s, name), over: Partial<Parameters<typeof analysisRig>[0]> = {}) => analysisRig({ ...fixture, roles: rolesOf(s), settings, ...over });
+
+  describe('elements and edges: refused with the code, before any run', () => {
+    it.each(TOOLS)('%s: an input over the node limit is refused with limit-elements, the counts are in the sentence and the step event, and nothing runs', async (name) => {
+      const calls: string[] = [];
+      const runner = analysisRunnerFor(settingsOf({ maxElements: 2 }));
+      const wrapped: AnalysisRunner = { run: async (request) => (calls.push(request.algorithm), runner.run(request)) };
+      const rig = make(name, settingsOf({ maxElements: 2 }), undefined, { runner: wrapped });
+      const { result, text } = await rig.call(name, argsOf(name));
+      expect(result).toEqual({ status: 'refused', code: 'limit-elements' });
+      expect(Object.keys(result)).toEqual(['status', 'code']);
+      expect(text).toMatch(/over a limit and was not analysed: \d+ \(exact\) nodes and \d+ \(exact\) links against limits of 2 and/);
+      expect(text).toContain('Nothing was cut');
+      expect(calls).toEqual([]);
+      expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['limit-elements'], coverage: ['exact'] });
+      expect(stepOf(rig.events)?.parameters).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'inputNodes', quality: 'exact' })]));
+    });
+
+    it.each(TOOLS)('%s: an input over the link limit is refused with limit-edges', async (name) => {
+      const rig = make(name, settingsOf({ maxEdges: 2 }));
+      const { result } = await rig.call(name, argsOf(name));
+      expect(result).toEqual({ status: 'refused', code: 'limit-edges' });
+      expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['limit-edges'] });
+    });
+  });
+
+  describe('steps', () => {
+    it('find_cycles past maxSteps is partial with limit-steps, its count never exact', async () => {
+      const rig = make('find_cycles', settingsOf({ maxSteps: 5 }), joined(ringOf(s, 4, 'a'), ringOf(s, 4, 'b'), ringOf(s, 4, 'c')));
+      const { result, text } = await rig.call('find_cycles', {});
+      expect(result.status).toBe('partial');
+      expect(codesOf(result)).toContain('limit-steps');
+      for (const entry of omittedOf(result)) if (entry.count !== undefined) expect(['lowerBound', 'unknown']).toContain(entry.count.quality);
+      expect(text).toContain('stopped early');
+      expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: ['limit-steps'] });
+    });
+
+    it('rank_and_group is refused when neither run can be charged, and partial when only one was stopped', async () => {
+      const both = make('rank_and_group', settingsOf({ maxSteps: 1 }));
+      expect((await both.call('rank_and_group', argsOf('rank_and_group'))).result).toEqual({ status: 'refused', code: 'limit-steps' });
+      expect(stepOf(both.events)).toMatchObject({ outcome: 'refused', codes: ['limit-steps'] });
+      const one = make('rank_and_group', settingsOf({ maxSteps: 24 }));
+      const { result } = await one.call('rank_and_group', argsOf('rank_and_group'));
+      expect(result.status).toBe('partial');
+      expect(result.output).toMatchObject({ rankingDone: false, groupsDone: true });
+      expect(codesOf(result)).toContain('limit-steps');
+      expect(stepOf(one.events)).toMatchObject({ outcome: 'partial' });
+    });
+
+    it('flow_summary is refused when the fan run\'s first pass stops, and partial with the prefixed code once the run has findings', async () => {
+      const first = make('flow_summary', settingsOf({ maxSteps: 1 }));
+      expect((await first.call('flow_summary', WINDOW)).result).toEqual({ status: 'refused', code: 'limit-steps' });
+      const later = make('flow_summary', settingsOf({ maxSteps: 7 }));
+      const { result } = await later.call('flow_summary', WINDOW);
+      expect(result.status).toBe('partial');
+      expect(codesOf(result)).toEqual(['fan-limit-steps']);
+      expect(stepOf(later.events)).toMatchObject({ outcome: 'partial', codes: ['fan-limit-steps'] });
+    });
+
+    it('shared_identifiers is refused before any finding and partial after one', async () => {
+      const first = make('shared_identifiers', settingsOf({ maxSteps: 1 }));
+      expect((await first.call('shared_identifiers', { basis: 'both' })).result).toEqual({ status: 'refused', code: 'limit-steps' });
+      const later = make('shared_identifiers', settingsOf({ maxSteps: 7 }));
+      const { result } = await later.call('shared_identifiers', { basis: 'both' });
+      expect(result.status).toBe('partial');
+      expect(codesOf(result)).toContain('limit-steps');
+      expect((result.output as { groups: unknown[] }).groups.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('the deadline', () => {
+    const heavyRing = heavyGraph(s.party, s.plainRel, 300, 1500);
+
+    it('find_cycles is refused with deadline, never ok with a cut list', async () => {
+      const rig = make('find_cycles', settingsOf({ deadlineMs: 150, maxPathLength: 8, maxCycles: 100000, maxSteps: 50000000 }), heavyRing);
+      const { result } = await rig.call('find_cycles', { maxLength: 8 });
+      expect(result).toEqual({ status: 'refused', code: 'deadline' });
+      expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
+    });
+
+    it('rank_and_group is refused with deadline when both runs are stopped', async () => {
+      const rig = make('rank_and_group', settingsOf({ deadlineMs: 1 }), heavyRing);
+      expect((await rig.call('rank_and_group', argsOf('rank_and_group'))).result).toEqual({ status: 'refused', code: 'deadline' });
+    });
+
+    it('flow_summary is partial with rapid-movement-deadline when too little time is left for its second run', async () => {
+      const rig = make('flow_summary', settingsOf({ deadlineMs: 1 }));
+      const { result } = await rig.call('flow_summary', WINDOW);
+      expect(result.status).toBe('partial');
+      expect(codesOf(result)).toContain('rapid-movement-deadline');
+      expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: expect.arrayContaining(['rapid-movement-deadline']) });
+    });
+
+    it('flow_summary is refused when the fan run\'s deadline passes', async () => {
+      const timed = heavyGraph(s.party, s.rel, 3000, 3000, (index) => [prop(s.amount, '10', 'number'), prop(s.when, '2026-03-01T10:00:00Z', 'dateTime'), prop(s.code, `u${index % 3}`)]);
+      const rig = make('flow_summary', settingsOf({ deadlineMs: 1, maxEdges: 10000, maxElements: 10000 }), timed);
+      expect((await rig.call('flow_summary', WINDOW)).result).toEqual({ status: 'refused', code: 'deadline' });
+    });
+
+    it('shared_identifiers is refused with deadline', async () => {
+      const holders = Array.from({ length: 1500 }, (_, index) => node(s.party, `p${index}`));
+      const identifiers = Array.from({ length: 1500 }, (_, index) => node(s.ident, `q${index}`, [prop(s.number, `v${index % 40}`, 'text')]));
+      const edges = holders.flatMap((holder, index) => [0, 1, 2].map((offset) => link(s.plainRel, holder, identifiers[(index * 7 + offset) % 1500] as GraphNode, `r${index}-${offset}`)));
+      const rig = make('shared_identifiers', settingsOf({ deadlineMs: 1, maxEdges: 10000, maxElements: 10000 }), { nodes: [...holders, ...identifiers], edges });
+      expect((await rig.call('shared_identifiers', { basis: 'both' })).result).toEqual({ status: 'refused', code: 'deadline' });
+    });
+  });
+
+  describe('path length and cycles (find_cycles only)', () => {
+    it('a length above the configured path length is partial with limit-path-length and an unknown count', async () => {
+      const rig = make('find_cycles', settingsOf({ maxPathLength: 2 }));
+      const { result } = await rig.call('find_cycles', { maxLength: 5 });
+      expect(result.status).toBe('partial');
+      expect(omittedOf(result).find((entry) => entry.code === 'limit-path-length')?.count?.quality).toBe('unknown');
+      expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: ['limit-path-length'] });
+    });
+
+    it('more cycles than maxCycles is partial with limit-cycles and a lower bound', async () => {
+      const rig = make('find_cycles', settingsOf({ maxCycles: 1 }), joined(ringOf(s, 3, 'a'), ringOf(s, 3, 'b'), ringOf(s, 3, 'c')));
+      const { result } = await rig.call('find_cycles', {});
+      expect(result.status).toBe('partial');
+      expect(omittedOf(result).find((entry) => entry.code === 'limit-cycles')?.count?.quality).toBe('lowerBound');
+      expect((result.output as { cycleCount: { quality: string } }).cycleCount.quality).toBe('lowerBound');
+    });
+
+    it.each(['rank_and_group', 'flow_summary', 'shared_identifiers'])('%s is not touched by a path length of 1 and a cycle limit of 1', async (name) => {
+      const rig = make(name, settingsOf({ maxPathLength: 1, maxCycles: 1 }));
+      expect((await rig.call(name, argsOf(name))).result.status).toBe('ok');
+    });
+  });
+
+  describe('what a result and its sentence say', () => {
+    it.each(TOOLS)('%s: an ok result carries the library\'s coverage and labelled counts in its own fields, and the sentence adds the size of the input', async (name) => {
+      const fixture = fixtureOf(s, name);
+      const rig = make(name, settingsOf(), fixture);
+      const { result, text } = await rig.call(name, argsOf(name));
+      expect(result.status).toBe('ok');
+      expect(result.coverage).toMatchObject({ retrieved: { quality: 'exact', scope: 'input' } });
+      expect(text).toContain(`The input read holds ${fixture.nodes.length} nodes and ${fixture.edges.length} links`);
+      expect(text).toContain('never of the source');
+      expect(stepOf(rig.events)).toMatchObject({ outcome: 'ok', cost: { reads: 0, pages: 0, rows: 0 } });
+    });
+
+    it('a refused or failed result carries only its code, and its size and coverage are in the sentence and the step event', async () => {
+      const refused = make('rank_and_group', settingsOf({ maxSteps: 1 }));
+      const { result } = await refused.call('rank_and_group', {});
+      expect(Object.keys(result).sort()).toEqual(['code', 'status']);
+      expect(stepOf(refused.events)?.parameters).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'inputNodes', count: 4, quality: 'exact' })]));
+      const invalid = make('find_cycles', settingsOf());
+      expect((await invalid.call('find_cycles', { maxLength: 0 })).result).toEqual({ status: 'failed', code: 'invalid-arguments' });
+    });
+
+    it('says nothing a person could read as a total of the source, in any answer of any tool, ok, partial or refused', async () => {
+      const texts: string[] = [];
+      for (const name of TOOLS) {
+        for (const settings of [settingsOf(), settingsOf({ maxSteps: 7 }), settingsOf({ maxSteps: 1 }), settingsOf({ maxElements: 2 })]) {
+          const rig = make(name, settings);
+          const { text } = await rig.call(name, argsOf(name));
+          texts.push(text.split('\n').slice(1).join('\n'));
+          texts.push(rig.tools[name].implementation.description.split(READ_NOTE_START).slice(1).join(READ_NOTE_START));
+        }
+      }
+      const said = texts.join('\n').toLowerCase();
+      expect(said).toContain('never of the source');
+      for (const phrase of SOURCE_TOTAL_PHRASES) expect(said).not.toContain(phrase);
+    });
+  });
+});
+
+const READ_NOTE_START = 'Every count and list is of the input read';
+
+describe('a limit configured above its ceiling', () => {
+  const names = { maxElements: 'ELEMENTS', maxEdges: 'EDGES', maxPathLength: 'PATH', maxCycles: 'CYCLES', maxSteps: 'STEPS', deadlineMs: 'DEADLINE', maxWorkers: 'WORKERS' } as const;
+
+  it.each(Object.keys(ANALYSIS_LIMIT_CEILINGS) as (keyof typeof ANALYSIS_LIMIT_CEILINGS)[])('is refused at start-up for %s, naming the setting and never clamped', (limit) => {
+    const above = settingsOf({ [limit]: ANALYSIS_LIMIT_CEILINGS[limit] + 1 });
+    expect(() => checkAnalysisSettings(above, names, 8)).toThrow(AnalysisSettingError);
+    expect(() => checkAnalysisSettings(above, names, 8)).toThrow(names[limit]);
+    expect(() => analysisRunnerFor(above)).toThrow();
+  });
+
+  it('is accepted at its ceiling and below it', () => {
+    expect(() => checkAnalysisSettings(settingsOf({ ...ANALYSIS_LIMIT_CEILINGS }), names, 8)).not.toThrow();
+    expect(() => checkAnalysisSettings(settingsOf(), names, 8)).not.toThrow();
+  });
+});

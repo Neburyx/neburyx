@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { ASSISTANT_STEP_OUTCOMES, aiAuditDetailSchema, assistantTurnAuditDetailSchema, auditDetailSchema, isTokenCount, parseAiAuditDetail, parseAuditDetail, tokenCount, type AiAuditDetail, type AuditDetail, type AuditEvent, type TokenCount } from './audit.js';
+import { ASSISTANT_STEP_CODES, ASSISTANT_STEP_OUTCOMES, aiAuditDetailSchema, assistantTurnAuditDetailSchema, auditDetailSchema, isTokenCount, parseAiAuditDetail, parseAuditDetail, tokenCount, type AiAuditDetail, type AuditDetail, type AuditEvent, type TokenCount } from './audit.js';
 
 const SHA = 'a'.repeat(64);
 
@@ -320,6 +320,25 @@ describe('the detail of one step of an agent turn', () => {
       expect(ASSISTANT_STEP_OUTCOMES).toContain(outcome);
     }
     expect(parses({ ...ran, outcome: 'aborted' })).toBe(false);
+  });
+
+  it('refuses a list of completion codes that holds an unknown code, a value-like text, a repeat, an empty list or more than eight, and a code outside the list on any step', () => {
+    const analysis = { ...ran, tool: 'find_cycles', kind: 'analysis', parameters: [{ name: 'inputNodes', count: 3, quality: 'exact' }] };
+    for (const codes of [['not-a-code'], ['limit-steps', 'a value 42'], ['limit-steps', 'limit-steps'], [], ['x'.repeat(300)], ['cancelled', 'deadline', 'limit-elements', 'limit-edges', 'limit-path-length', 'limit-cycles', 'limit-steps', 'member-data-unavailable', 'input-empty']]) {
+      expect(parses({ ...analysis, outcome: 'refused', codes })).toBe(false);
+    }
+    expect(parses({ ...analysis, codes: 'limit-steps' })).toBe(false);
+    expect(parses({ ...analysis, codes: [3] })).toBe(false);
+  });
+
+  it('holds the completion codes of a result in the optional `codes` list, and leaves an event without them as it was', () => {
+    const analysis = { ...ran, tool: 'flow_summary', kind: 'analysis', outcome: 'partial', coverage: ['exact', 'lowerBound'], cost: { reads: 0, pages: 0, rows: 0, timeMs: 7 } };
+    const withCodes = { ...analysis, codes: ['fan-limit-steps', 'rapid-movement-deadline'] };
+    expect(parseAuditDetail({ step: withCodes })).toEqual({ step: withCodes });
+    expect(parseAuditDetail({ step: analysis })).toEqual({ step: analysis });
+    expect(parseAuditDetail({ step: ran })).toEqual({ step: ran });
+    for (const code of ['cancelled', 'deadline', 'limit-elements', 'limit-edges', 'limit-path-length', 'limit-cycles', 'limit-steps', 'input-empty']) expect(ASSISTANT_STEP_CODES).toContain(code);
+    expect(new Set(ASSISTANT_STEP_CODES).size).toBe(ASSISTANT_STEP_CODES.length);
   });
 
   it('labels a count with its quality, and never a hash or an unknown quality', () => {

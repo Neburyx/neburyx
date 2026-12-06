@@ -11,3 +11,6 @@ export const ALLOWED_TOOL_NAMES: readonly string[] = [...TEMPLATE_TOOL_NAMES, ..
 
 /** The allowlist of a turn that offers starter tools: the names above plus the names the dispatch offers (the application offers `get_elements`), each written out by the test that offers it. A starter tool not named here is extra, as any other. */
 export const allowedToolNames = (starter: readonly string[] = []): readonly string[] => [...ALLOWED_TOOL_NAMES, ...starter];
+
+/** The analysis tools the host dispatch may offer, by name: the four starter analyses and no other. A fifth is not on it until a person writes it here. */
+export const ANALYSIS_TOOL_NAMES: readonly string[] = ['find_cycles', 'rank_and_group', 'flow_summary', 'shared_identifiers'];

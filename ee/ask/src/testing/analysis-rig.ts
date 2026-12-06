@@ -1,5 +1,5 @@
 import type { AuditEvent, AuditSink, ElementRefs, ExtensionRequest, GraphEdge, GraphNode, GraphProperty, SummaryReading } from '@neburyx/contracts';
-import { ANALYSIS_LIMIT_DEFAULTS, createCoverageStore, createHostDispatch, starterAnalysisTools, type AnalysisSettings, type StarterAnalysisTools } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_LIMIT_DEFAULTS, createCoverageStore, createHostDispatch, starterAnalysisTools, type AnalysisSettings, type HostTool, type StarterAnalysisOptions, type StarterAnalysisTools } from '@neburyx/ee-assistant-agent';
 import { readAnalysisInput, type AnalysisInput } from '../assistant/analysis-input.js';
 import { EDGE_ROLE, NODE_ROLES, type ProjectionRoles } from '../assistant/projection/roles.js';
 
@@ -61,15 +61,28 @@ export interface RigOptions {
   readonly settings?: AnalysisSettings;
   readonly signal?: AbortSignal;
   readonly clock?: () => number;
+  readonly steps?: number;
+  readonly sink?: AuditSink;
+  readonly reserved?: readonly string[];
+  readonly runner?: StarterAnalysisOptions['runner'];
+  readonly deadline?: AbortSignal;
+  /** Changes a tool before it is added to the dispatch, so a test can give a result the tools do not make themselves. */
+  readonly onCollision?: 'omit' | 'alias';
+  readonly wrapTools?: (tool: HostTool) => HostTool;
+  /** An input read already, handed to every run in place of a new read: a heavy fixture is read once. */
+  readonly preset?: AnalysisInput;
+  /** Called when the input of a run has been read, so a test can act while the analysis itself is running. */
+  readonly afterInput?: () => void;
 }
 
 export interface AnalysisRig {
-  readonly dispatch: Pick<ReturnType<typeof createHostDispatch>, 'dispatch' | 'offers'>;
+  readonly dispatch: ReturnType<typeof createHostDispatch>;
   readonly tools: StarterAnalysisTools;
   readonly events: AuditEvent[];
   readonly reads: ElementRefs[];
   readonly inputs: AnalysisInput[];
   readonly coverage: ReturnType<typeof createCoverageStore>;
+  readonly input: () => Promise<AnalysisInput>;
   readonly call: (name: string, args: Record<string, unknown>) => Promise<{ readonly text: string; readonly result: Record<string, unknown> }>;
 }
 
@@ -78,7 +91,7 @@ export function analysisRig(options: RigOptions): AnalysisRig {
   const events: AuditEvent[] = [];
   const reads: ElementRefs[] = [];
   const inputs: AnalysisInput[] = [];
-  const sink: AuditSink = { record: async (event) => void events.push(event) };
+  const sink: AuditSink = options.sink ?? { record: async (event) => void events.push(event) };
   const controller = new AbortController();
   const request = {
     principalId: 'p',
@@ -97,34 +110,48 @@ export function analysisRig(options: RigOptions): AnalysisRig {
     aggregates: [],
     derived: [],
   };
-  const limits = options.limits ?? { maxElements: ANALYSIS_LIMIT_DEFAULTS.maxElements, maxEdges: ANALYSIS_LIMIT_DEFAULTS.maxEdges };
+  const limits = options.limits ?? { maxElements: (options.settings?.limits ?? ANALYSIS_LIMIT_DEFAULTS).maxElements, maxEdges: (options.settings?.limits ?? ANALYSIS_LIMIT_DEFAULTS).maxEdges };
   const coverage = createCoverageStore(() => sink);
   let counter = 0;
   const dispatch = createHostDispatch({
     request,
     scope: { sourceId: SOURCE, investigationId: 'inv', mask: false },
     durable: () => sink,
-    ceilings: { steps: 12, reads: 6, pages: 5, concurrentReads: 1, references: 100, hops: 4 },
+    ceilings: { steps: options.steps ?? 12, reads: 6, pages: 5, concurrentReads: 1, references: 100, hops: 4 },
     limits: { steps: { setting: 'STEPS', max: 12 }, pages: { setting: 'PAGES', max: 20 }, references: { setting: 'REFERENCES', max: 100 }, concurrentReads: { setting: 'CONCURRENT', max: 2 }, hops: { setting: 'HOPS', max: 4 }, rows: { setting: 'ROWS' } },
     newId: () => `id-${(counter += 1)}`,
+    ...(options.reserved === undefined ? {} : { reserved: options.reserved }),
+    ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
   });
+  const readInput = (): Promise<AnalysisInput> => readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [], recorded, roles: options.roles, limits });
   const tools: StarterAnalysisTools = starterAnalysisTools({
     settings: options.settings ?? { limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: 1 },
     readInput: async () => {
-      const input = await readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [], recorded, roles: options.roles, limits });
+      const input = options.preset ?? (await readInput());
       inputs.push(input);
+      options.afterInput?.();
       return input;
     },
     recordCoverage: coverage.record,
     roles: { actorRole: NODE_ROLES.actor, identifierRole: NODE_ROLES.identifier, linkRole: EDGE_ROLE },
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
     signal: options.signal ?? controller.signal,
   });
-  for (const tool of Object.values(tools)) dispatch.addTool(tool);
+  for (const tool of Object.values(tools)) dispatch.addTool(options.wrapTools === undefined ? tool : options.wrapTools(tool), options.onCollision === undefined ? {} : { onCollision: options.onCollision });
   const call = async (name: string, args: Record<string, unknown>): Promise<{ readonly text: string; readonly result: Record<string, unknown> }> => {
     const text = await dispatch.dispatch({ callId: `call-${counter}`, name, args }, control());
     const [first = ''] = text.split('\n');
-    return { text, result: JSON.parse(first) as Record<string, unknown> };
+    return { text, result: first.startsWith('{') ? (JSON.parse(first) as Record<string, unknown>) : {} };
   };
-  return { dispatch, tools, events, reads, inputs, coverage, call };
+  return { dispatch, tools, events, reads, inputs, coverage, input: readInput, call };
+}
+
+/** A synthetic graph of `size` nodes of one type and `links` links of one type between them, from a fixed sequence: the same graph every time, nothing committed. */
+export function heavyGraph(entityType: string, linkType: string, size: number, links: number, properties: (index: number) => GraphProperty[] = () => []): { readonly nodes: GraphNode[]; readonly edges: GraphEdge[] } {
+  const nodes = Array.from({ length: size }, (_, index) => node(entityType, `h${index}`));
+  let state = 12345;
+  const next = (): number => (state = (state * 1103515245 + 12345) % 2147483648);
+  const edges = Array.from({ length: links }, (_, index) => link(linkType, nodes[next() % size] as GraphNode, nodes[next() % size] as GraphNode, `k${index}`, properties(index)));
+  return { nodes, edges };
 }
