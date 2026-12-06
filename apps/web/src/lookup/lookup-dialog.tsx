@@ -10,7 +10,7 @@ import type { DialogRequest } from './lookup-store.js';
 import { useLookupFlow } from './use-lookup-flow.js';
 import type { LookupDestination } from '@neburyx/contracts';
 
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled)';
+const FOCUSABLE = 'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled)';
 
 function noticeOf(step: Step): NoticeText | undefined {
   switch (step.kind) {
@@ -124,7 +124,7 @@ export function LookupDialog({ client, request, destinations, finish, now = Date
           <h2 id={headingId} className="sheet-heading">
             {LOOKUP_COPY.title}
           </h2>
-          <button type="button" className="sheet-close" aria-label="Close" onClick={flow.cancel}>
+          <button type="button" className="sheet-close" aria-label="Close" tabIndex={-1} onClick={flow.cancel}>
             <UiIcon name="close-large" />
           </button>
         </div>
