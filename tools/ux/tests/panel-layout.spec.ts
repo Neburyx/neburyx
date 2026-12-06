@@ -144,9 +144,9 @@ test.describe('the Paths panel layout', () => {
   });
 
   test('lines the divider up with the fields when the panel scrolls and a scrollbar takes room', async ({ playwright, baseURL, viewport }) => {
-    // the headless browser hides scrollbars by default, which would leave the panel nothing to make room for, so this case starts a browser that shows them
+    // the headless browser hides scrollbars by default, which would leave the panel nothing to make room for, and some systems (macOS by default) draw scrollbars over the content, so this case starts a browser that shows scrollbars that take room
     const chrome = process.env['NEBURYX_UX_CHROME'];
-    const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'], ...(chrome === undefined ? {} : { executablePath: chrome }) });
+    const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'], args: ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'], ...(chrome === undefined ? {} : { executablePath: chrome }) });
     try {
       const page = await (await browser.newContext({ baseURL, viewport })).newPage();
       const longChains = [1, 2, 3, 4, 5].map((at) => ['AC-1', `AC-${at}1`, `AC-${at}2`, `AC-${at}3`, 'AC-2']);
