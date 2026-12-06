@@ -265,6 +265,31 @@ describe.each(SHAPES)('a stop of one part of an analysis, by the injected runner
   });
 });
 
+describe.each(SHAPES)('a rapid-movement pass of flow_summary that stops later and keeps findings, by the injected runner, $name', (s) => {
+  const settings = settingsOf();
+  const real = runnerFor(settings);
+  const later: AnalysisRunner = {
+    run: async (request) => {
+      const done = await real.run(request);
+      return request.algorithm.includes('rapid') ? { ...done, completion: { status: 'partial', notDone: [{ code: 'limit-steps', count: { quality: 'lowerBound', value: 7, scope: 'input' } }] } } : done;
+    },
+  };
+
+  it('describes the returned rapid-movement findings as partial, keeps the labelled omission count and never says there is no count or finding', async () => {
+    const rig = analysisRig({ ...flowsOf(s), roles: rolesOf(s), settings, runner: later });
+    const { result, text } = await rig.call('flow_summary', WINDOW);
+    expect(result.status).toBe('partial');
+    expect(codesOf(result)).toEqual(['rapid-movement-limit-steps']);
+    expect(omittedOf(result)[0]?.count).toMatchObject({ quality: 'lowerBound', value: 7 });
+    expect(listOf((result.output as { rapidMovement?: unknown }).rapidMovement).length).toBeGreaterThan(0);
+    expect(text).not.toMatch(/no count or finding/);
+    expect(text).not.toMatch(/was not done or not finished/);
+    expect(text).toMatch(/rapid-movement findings listed are partial/);
+    expect(text).toContain('rapid-movement-limit-steps 7 (lowerBound)');
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'partial', codes: ['rapid-movement-limit-steps'] });
+  });
+});
+
 describe.each(SHAPES)('a first pass of flow_summary that stops over a fan pass with no finding, by the injected runner, $name', (s) => {
   const settings = settingsOf();
   const single = (): Fixture => {

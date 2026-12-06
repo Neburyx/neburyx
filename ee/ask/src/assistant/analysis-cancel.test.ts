@@ -198,27 +198,26 @@ describe.each(SHAPES)('more analyses than workers, $name', (s) => {
   });
   afterAll(() => ledger.stop());
 
-  it('runs no more at once than the runner\'s bound plus the one worker the library is still ending, and a waiting run counts its wait against its own deadline', async () => {
+  it('runs exactly the runner\'s bound at once and never more, and a waiting run counts its wait against its own deadline', async () => {
     const projection = await projectionOf();
     const first = community(settingsOf(), projection);
     await ledger.whenLive(1);
     const waiting = await community(settingsOf(), projection, undefined, 120);
     expect(waiting.completion).toEqual({ status: 'refused', code: 'deadline' });
     expect((await first).completion.status).toBe('complete');
-    expect(ledger.peak()).toBeLessThanOrEqual(2);
-    expect(await idle()).toBe(0);
+    expect(ledger.peak()).toBe(1);
+    expect(ledger.live()).toBe(0);
   });
 
-  it('runs two at once when the runner is allowed two, and no more than the one the library is still ending beside them', async () => {
+  it('runs two at once when the runner is allowed two, and never more', async () => {
     const settings = settingsOf({}, 2);
     const projection = await projectionOf();
     const runs = [community(settings, projection), community(settings, projection), community(settings, projection)];
     await ledger.whenLive(2);
     const done = await Promise.all(runs);
     expect(done.map((result) => result.completion.status)).toEqual(['complete', 'complete', 'complete']);
-    expect(ledger.peak()).toBeGreaterThanOrEqual(2);
-    expect(ledger.peak()).toBeLessThanOrEqual(3);
-    expect(await idle()).toBe(0);
+    expect(ledger.peak()).toBe(2);
+    expect(ledger.live()).toBe(0);
   }, 120000);
 
   it('starts no run after its turn was cancelled: the waiting run answers cancelled at once and the bound still holds', async () => {
@@ -232,8 +231,8 @@ describe.each(SHAPES)('more analyses than workers, $name', (s) => {
     expect((await waiting).completion).toEqual({ status: 'refused', code: 'cancelled' });
     expect(performance.now() - started).toBeLessThan(2000);
     expect((await first).completion.status).toBe('complete');
-    expect(ledger.peak()).toBeLessThanOrEqual(2);
-    expect(await idle()).toBe(0);
+    expect(ledger.peak()).toBe(1);
+    expect(ledger.live()).toBe(0);
   }, 60000);
 });
 

@@ -93,6 +93,8 @@ export interface AnalysisRetrieval {
   readonly leftOutForExport: boolean;
   /** References never asked for because a ceiling or a stop ended the reads. */
   readonly unread: number;
+  /** References of a call that was asked for and did not finish: it failed or the turn was stopped while it ran. */
+  readonly failed: number;
   readonly notRetrieved: CountLabel;
   readonly uncounted: number;
   /** Why the reads ended before all references were asked for, when they did. */
@@ -206,6 +208,7 @@ function totalOf(items: readonly KeyCount[]): CountLabel | undefined {
 function leftOutSentence(retrieval: AnalysisRetrieval): readonly string[] {
   const parts = [
     ...(retrieval.unread > 0 ? [`${retrieval.unread} references were not asked for because a read limit or a stop ended the reads`] : []),
+    ...(retrieval.failed > 0 ? [`${retrieval.failed} references were asked for in a read that failed or was stopped, and none of them was read`] : []),
     ...(retrieval.unresolved > 0 ? [`${retrieval.unresolved} references did not resolve`] : []),
     ...(retrieval.leftOutForExport ? ['some elements the person may not export were left out'] : []),
   ];
@@ -213,8 +216,8 @@ function leftOutSentence(retrieval: AnalysisRetrieval): readonly string[] {
 }
 
 function recordRetrieval(retrieval: AnalysisRetrieval): void {
-  const counts = { readNodes: retrieval.nodes, readEdges: retrieval.edges, inputReads: retrieval.reads, unreadReferences: retrieval.unread, unresolvedReferences: retrieval.unresolved, ...(retrieval.reads > 0 ? { uncountedElements: retrieval.uncounted } : {}) };
-  recordStepCounts(counts, ['exact'], { readNodes: 'exact', readEdges: 'exact', inputReads: 'exact', unreadReferences: 'exact', unresolvedReferences: 'exact', ...(retrieval.reads > 0 ? { uncountedElements: 'exact' as const } : {}) });
+  const counts = { readNodes: retrieval.nodes, readEdges: retrieval.edges, inputReads: retrieval.reads, unreadReferences: retrieval.unread, ...(retrieval.failed > 0 ? { failedReferences: retrieval.failed } : {}), unresolvedReferences: retrieval.unresolved, ...(retrieval.reads > 0 ? { uncountedElements: retrieval.uncounted } : {}) };
+  recordStepCounts(counts, ['exact'], { readNodes: 'exact', readEdges: 'exact', inputReads: 'exact', unreadReferences: 'exact', ...(retrieval.failed > 0 ? { failedReferences: 'exact' as const } : {}), unresolvedReferences: 'exact', ...(retrieval.reads > 0 ? { uncountedElements: 'exact' as const } : {}) });
   if (retrieval.reads === 0) return;
   const { notRetrieved } = retrieval;
   if ('value' in notRetrieved) recordStepCounts({ notRetrievedElements: notRetrieved.value }, [notRetrieved.quality], { notRetrievedElements: notRetrieved.quality });
@@ -229,7 +232,13 @@ function coverageSentence(retrieval: AnalysisRetrieval): readonly string[] {
 const sentenceOfStop = (input: Exclude<AnalysisInputResult, AnalysisInputOk>): readonly string[] => {
   const left = input.retrieval === undefined ? [] : [...leftOutSentence(input.retrieval), ...coverageSentence(input.retrieval)];
   if (input.status === 'empty') return ['The input was empty: nothing in the view or in the earlier reads could be read, so no analysis was started. This does not say the source holds nothing.', ...left];
-  if (input.status === 'stopped') return [input.reason === 'budget' ? 'The turn\'s read limit was reached before any of the input was read, so no analysis was started. This does not say the input is empty.' : 'The turn stopped before any of the input was read, so no analysis was started.', ...left];
+  if (input.status === 'stopped') {
+    const begun = input.retrieval.reads > 0;
+    const said = input.reason === 'budget'
+      ? (begun ? `The turn\'s read limit was reached after ${input.retrieval.reads} reads that returned no element, so no analysis was started. This does not say the input is empty.` : 'The turn\'s read limit was reached before any of the input was read, so no analysis was started. This does not say the input is empty.')
+      : (begun ? 'The turn stopped while the input was being read and nothing was read, so no analysis was started.' : 'The turn stopped before any of the input was read, so no analysis was started.');
+    return [said, ...left];
+  }
   if (input.status === 'refused') return [`The input was over a limit and was not analysed: ${labelText(input.counts.nodes)} nodes and ${labelText(input.counts.edges)} links against limits of ${input.counts.maxElements} and ${input.counts.maxEdges}. Nothing was cut.`, ...left];
   return ['The input could not be read, so no analysis was started.', ...left];
 };
@@ -427,8 +436,11 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
       ...(unavailable === undefined ? [] : [`Unavailable values in the input: ${labelText(unavailable)}.`]),
     ];
   };
-  const rapidMovementSentence = (result: ToolResult): readonly string[] =>
-    rapidMovementStopped(result) ? ['The rapid-movement part of this summary was not done or not finished, so it is not covered: no count or finding is given for it, and its absence shows nothing about it.'] : [];
+  const rapidMovementSentence = (result: ToolResult): readonly string[] => {
+    if (!rapidMovementStopped(result)) return [];
+    if (isUsable(result) && listOf(result.output.rapidMovement).length > 0) return ['The rapid-movement part of this summary stopped before it finished: the rapid-movement findings listed are partial, with the counts and labels the result gives, and what it left out is counted only as the omitted entries say, never as none or zero.'];
+    return ['The rapid-movement part of this summary was not done or not finished, so it is not covered: no count or finding is given for it, and its absence shows nothing about it.'];
+  };
   const flowSummary = single(
     createFlowSummaryTool({ runner, projection: nothing, clock, ...signal }),
     (projection) => createFlowSummaryTool({ runner, projection, clock, ...signal }),

@@ -71,13 +71,17 @@ describe.each(SHAPES)('the default of each setting, enforced as it stands, $name
     expect(parseAuditDetail(spent.events[0]?.detail).step).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
   });
 
-  it('never has more worker threads live than the default count, a heavy run among them', async () => {
+  it('has exactly the default count of worker threads live at the peak and none left, over an input under the default projection limit', async () => {
     const ledger = workerLedger();
-    const heavy = rig(heavyGraph(s.party, s.plainRel, 1000, 20000));
-    const runs = await Promise.all(Array.from({ length: ANALYSIS_DEFAULT_WORKERS + 3 }, () => heavy.call('rank_and_group', { measure: 'degree' })));
+    const fixture = heavyGraph(s.party, s.plainRel, 1000, ANALYSIS_LIMIT_DEFAULTS.maxEdges - 1);
+    const rigs = Array.from({ length: ANALYSIS_DEFAULT_WORKERS + 3 }, () => rig(fixture));
+    const runs = await Promise.all(rigs.map((one) => one.call('rank_and_group', { measure: 'degree' })));
     ledger.stop();
     expect(runs).toHaveLength(ANALYSIS_DEFAULT_WORKERS + 3);
-    expect(ledger.peak()).toBeLessThanOrEqual(ANALYSIS_DEFAULT_WORKERS + 1);
-    expect(parseAuditDetail(heavy.events[0]?.detail).step).toBeDefined();
+    expect(runs.flatMap((run) => (run.result.status === 'ok' ? [] : run.result.status === 'partial' ? codesOf(run.result) : ['not-run'])).filter((code) => code !== 'groups-cut' && code !== 'members-cut')).toEqual([]);
+    expect(ledger.peak()).toBeGreaterThan(0);
+    expect(ledger.peak()).toBe(ANALYSIS_DEFAULT_WORKERS);
+    expect(ledger.live()).toBe(0);
+    expect(rigs.every((one) => parseAuditDetail(one.events[0]?.detail).step !== undefined)).toBe(true);
   }, 120000);
 });

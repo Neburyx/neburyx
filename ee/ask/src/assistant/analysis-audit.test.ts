@@ -92,6 +92,20 @@ describe.each(SHAPES)('the audit of an analysis step, $name', (s) => {
       expect(JSON.stringify(rig.events)).not.toContain(s.number);
     });
 
+    it.each(TOOLS)('%s: a malformed result envelope is refused by the kit as invalid-result, with nothing derived from it kept, and the step records invalid-result', async (name) => {
+      const malformed = (tool: HostTool): HostTool => ({ ...tool, implementation: { ...tool.implementation, run: async (args, control) => ({ ...(await tool.implementation.run(args, control)), status: 'maybe' }) as never } });
+      const rig = make({ wrapTools: malformed });
+      const { result, text } = await rig.call(name, argsOf(name));
+      expect(result).toEqual({ status: 'failed', code: 'invalid-result' });
+      expect(rig.coverage.records()).toEqual([]);
+      expect(text).toContain('holds 8 nodes and 7 links.');
+      for (const taken of ['findings', 'stopped early', 'cut for display', 'Values were compared', 'No identifier value', 'Link values that were', 'coverage']) expect(text).not.toContain(taken);
+      const step = stepsOf(rig.events)[0];
+      expect(step).toMatchObject({ outcome: 'failed', codes: ['invalid-result'] });
+      const named = (step?.parameters ?? []).map((parameter) => parameter.name);
+      for (const scope of ['identifierKeys', 'classScopedKeys', 'typeScopedKeys', 'findings']) expect(named).not.toContain(scope);
+    });
+
     it('the same step with a working writer keeps exactly one coverage record under the key the model read', async () => {
       const rig = make();
       const { result } = await rig.call('rank_and_group', {});
@@ -391,11 +405,53 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(result).toEqual({ status: 'failed', code: 'unexpected-error' });
     expect(text).toContain('could not be read, so no analysis was started');
     expect(text).toContain('was 4 (lowerBound), never none, and 2 elements could not be counted');
-    expect(text).toContain('150 references were not asked for');
+    expect(text).toContain('50 references were not asked for');
+    expect(text).toContain('100 references were asked for in a read that failed or was stopped, and none of them was read');
     expect(text).not.toContain('zqsecret');
     const step = stepsOf(rig.events)[0];
     expect(step).toMatchObject({ outcome: 'failed', codes: ['unexpected-error'], coverage: expect.arrayContaining(['lowerBound']) });
-    expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'readNodes', count: 100, quality: 'exact' }, { name: 'inputReads', count: 2, quality: 'exact' }, { name: 'unreadReferences', count: 150, quality: 'exact' }, { name: 'uncountedElements', count: 2, quality: 'exact' }, { name: 'notRetrievedElements', count: 4, quality: 'lowerBound' }]));
+    expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'readNodes', count: 100, quality: 'exact' }, { name: 'inputReads', count: 2, quality: 'exact' }, { name: 'unreadReferences', count: 50, quality: 'exact' }, { name: 'failedReferences', count: 100, quality: 'exact' }, { name: 'uncountedElements', count: 2, quality: 'exact' }, { name: 'notRetrievedElements', count: 4, quality: 'lowerBound' }]));
+  });
+
+  it('returns the budget stop, not an empty input, when no chunk resolved an element and a later chunk is refused by the read limit, and names the ceiling in the event', async () => {
+    const rig = analysisRig({ nodes: Array.from({ length: 101 }, (_, index) => node(s.party, `zqb${index}`)), edges: [], roles: rolesOf(s), settings: settingsOf(), runCeilings: { reads: 1 }, reader: (refs) => reading([], { unresolved: refs.entities.length }) });
+    const { result, text } = await rig.call('find_cycles', {});
+    expect(result).toEqual({ status: 'refused', code: 'budget' });
+    expect(rig.reads).toHaveLength(1);
+    expect(text).toContain('read limit was reached after 1 reads that returned no element');
+    expect(text).toContain('1 references were not asked for');
+    expect(text).not.toContain('input was empty');
+    const step = stepsOf(rig.events)[0];
+    expect(step).toMatchObject({ outcome: 'refused', codes: ['budget'] });
+    expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'budgetDimension', names: ['reads'] }, { name: 'inputReads', count: 1, quality: 'exact' }, { name: 'unreadReferences', count: 1, quality: 'exact' }]));
+  });
+
+  it('keeps the known counts and the number of reads when the request is cancelled during a later read, and the step is still the cancelled refusal', async () => {
+    const abort = new AbortController();
+    const entities = Array.from({ length: 250 }, (_, index) => node(s.party, `zqk${index}`));
+    let calls = 0;
+    const rig = analysisRig({
+      nodes: entities,
+      edges: [],
+      roles: rolesOf(s),
+      settings: settingsOf(),
+      signal: abort.signal,
+      reader: (refs) => {
+        if ((calls += 1) === 2) {
+          abort.abort();
+          throw new Error('stopped');
+        }
+        return reading([], { unresolved: refs.entities.length, uncounted: 2 });
+      },
+    });
+    const { result, text } = await rig.call('find_cycles', {});
+    expect(result).toEqual({ status: 'refused', code: 'cancelled' });
+    expect(text).toContain('The turn stopped while the input was being read');
+    expect(text).toContain('50 references were not asked for');
+    expect(text).toContain('100 references were asked for in a read that failed or was stopped');
+    const step = stepsOf(rig.events)[0];
+    expect(step).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'inputReads', count: 2, quality: 'exact' }, { name: 'unreadReferences', count: 50, quality: 'exact' }, { name: 'failedReferences', count: 100, quality: 'exact' }, { name: 'unresolvedReferences', count: 100, quality: 'exact' }]));
   });
 
   it('names an unknown count of what was not retrieved in the sentence and the event when a link came back apart from an end of it', async () => {

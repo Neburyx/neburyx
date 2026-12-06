@@ -126,11 +126,12 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
   let omitted = false;
   let reads = 0;
   let unread = 0;
+  let failed = 0;
   let stoppedBy: 'budget' | 'cancelled' | undefined;
   const retrievalOf = (): AnalysisRetrieval => {
-    const incomplete = unread > 0 || unresolved > 0 || omitted;
+    const incomplete = unread > 0 || failed > 0 || unresolved > 0 || omitted;
     const joined = splitAcrossCalls(nodeCalls, edgeCalls) ? ({ quality: 'unknown', scope: 'not-retrieved' } as CountLabel) : notRetrievedOf(notRetrieved, incomplete);
-    return { references, reads, nodes: nodes.size, edges: edges.size, unresolved, leftOutForExport: omitted, unread, notRetrieved: joined, uncounted, ...(stoppedBy === undefined ? {} : { stoppedBy }) };
+    return { references, reads, nodes: nodes.size, edges: edges.size, unresolved, leftOutForExport: omitted, unread, failed, notRetrieved: joined, uncounted, ...(stoppedBy === undefined ? {} : { stoppedBy }) };
   };
   for (const [call, chunk] of chunks.entries()) {
     if (isAborted()) stoppedBy = 'cancelled';
@@ -145,8 +146,10 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
     try {
       reading = await reader(scope, chunk);
     } catch (error) {
-      if (isAborted() || gateCodeOf(error) !== undefined) throw error;
-      unread += chunks.slice(call).reduce((total, rest) => total + sizeOf(rest), 0);
+      if (gateCodeOf(error) !== undefined) throw error;
+      failed += sizeOf(chunk);
+      unread += chunks.slice(call + 1).reduce((total, rest) => total + sizeOf(rest), 0);
+      if (isAborted()) return { status: 'stopped', reason: 'cancelled', retrieval: { ...retrievalOf(), stoppedBy: 'cancelled' } };
       return { status: 'failed', code: 'unexpected-error', retrieval: retrievalOf() };
     } finally {
       options.release?.();
@@ -169,8 +172,7 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
   }
   const retrieval = retrievalOf();
   const incomplete = unread > 0 || unresolved > 0 || omitted;
-  if (reads === 0 && stoppedBy !== undefined) return { status: 'stopped', reason: stoppedBy, retrieval };
-  if (nodes.size === 0 && edges.size === 0) return { status: 'empty', retrieval };
+  if (nodes.size === 0 && edges.size === 0) return stoppedBy !== undefined ? { status: 'stopped', reason: stoppedBy, retrieval } : { status: 'empty', retrieval };
   const input: ProjectionInput = {
     nodes: [...nodes.values()],
     edges: [...edges.values()],

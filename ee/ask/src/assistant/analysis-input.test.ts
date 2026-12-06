@@ -115,7 +115,7 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     expect(none).toMatchObject({ status: 'stopped', reason: 'budget', retrieval: { reads: 0, unread: 10 } });
   });
 
-  it('stops when the turn is cancelled, and lets a cancel that happens during a read end the turn', async () => {
+  it('stops when the turn is cancelled, and keeps the counts of a cancel that happens during a read', async () => {
     const controller = new AbortController();
     controller.abort();
     const early = rigOf(answerNodes);
@@ -125,7 +125,7 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
       live.abort();
       throw new Error('stopped');
     });
-    await expect(readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(3), roles: rolesOf(s), limits: LIMITS, signal: live.signal })).rejects.toThrow('stopped');
+    expect(await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(3), roles: rolesOf(s), limits: LIMITS, signal: live.signal })).toMatchObject({ status: 'stopped', reason: 'cancelled', retrieval: { reads: 1, unread: 0, failed: 3, stoppedBy: 'cancelled' } });
   });
 
   it('lets an audit failure and a refusal of the source reach the turn, as the gate raises them and as the extension does, and gives any other failure as unexpected', async () => {
@@ -144,7 +144,7 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     const broken = rigOf(() => {
       throw new Error('boom');
     });
-    expect(await readAnalysisInput({ request: broken.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ status: 'failed', code: 'unexpected-error', retrieval: { reads: 1, unread: 1, nodes: 0 } });
+    expect(await readAnalysisInput({ request: broken.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ status: 'failed', code: 'unexpected-error', retrieval: { reads: 1, unread: 0, failed: 1, nodes: 0 } });
   });
 
   it('refuses an input over the limit of the runner, with the counts, and builds nothing', async () => {
@@ -246,7 +246,7 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
       expect(spent.asked).toHaveLength(0);
     });
 
-    it('keeps the coverage and the counts of the chunks that were read when a later chunk fails, and counts the failed chunk and the rest as unread', async () => {
+    it('keeps the coverage and the counts of the chunks that were read when a later chunk fails, and counts the failed chunk as failed and the rest as unread', async () => {
       const rig = rigOf((refs, call) => {
         if (call === 1) throw new Error('second chunk broke');
         return reading(refs.entities.map((ref) => node(ref.entityType, ref.stableId)), [], { notRetrieved: COUNT(4), uncounted: 2, unresolved: 1 });
@@ -255,7 +255,7 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
       expect(result).toEqual({
         status: 'failed',
         code: 'unexpected-error',
-        retrieval: { references: 250, reads: 2, nodes: 100, edges: 0, unresolved: 1, leftOutForExport: false, unread: 150, notRetrieved: { quality: 'lowerBound', value: 4, scope: 'not-retrieved' }, uncounted: 2 },
+        retrieval: { references: 250, reads: 2, nodes: 100, edges: 0, unresolved: 1, leftOutForExport: false, unread: 50, failed: 100, notRetrieved: { quality: 'lowerBound', value: 4, scope: 'not-retrieved' }, uncounted: 2 },
       });
     });
 

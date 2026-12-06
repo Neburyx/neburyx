@@ -123,7 +123,7 @@ describe.each(SHAPES)('flow_summary, $name', (s) => {
         starterAnalysisTools({
           settings: { limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: 1 },
           policy: { names: { maxElements: 'A', maxEdges: 'B', maxPathLength: 'C', maxCycles: 'D', maxSteps: 'E', deadlineMs: 'F', maxWorkers: 'G' }, maxWorkersCeiling: 8 },
-          readInput: async () => ({ status: 'ok', projection: roled(await given.projection()), report: { identifierKeys: [], maskedValues: [], unavailableValues: [], omittedAmounts: [] }, retrieval: { references: 0, reads: 0, nodes: 0, edges: 0, unresolved: 0, leftOutForExport: false, unread: 0, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' }, uncounted: 0 } }),
+          readInput: async () => ({ status: 'ok', projection: roled(await given.projection()), report: { identifierKeys: [], maskedValues: [], unavailableValues: [], omittedAmounts: [] }, retrieval: { references: 0, reads: 0, nodes: 0, edges: 0, unresolved: 0, leftOutForExport: false, unread: 0, failed: 0, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' }, uncounted: 0 } }),
           runner: given.runner,
           stageCoverage: () => ({ key: FLOW_SUMMARY_COVERAGE_KEY, publish: () => undefined }),
           roles: { actorRole: NODE_ROLES.actor, identifierRole: NODE_ROLES.identifier, linkRole: EDGE_ROLE },
