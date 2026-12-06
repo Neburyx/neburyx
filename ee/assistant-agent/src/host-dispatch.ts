@@ -578,11 +578,12 @@ export function createHostDispatch(options: HostDispatchOptions) {
   const failedStep = async (error: unknown, at: { readonly step: Step; readonly stepId: string; readonly tool: HostTool; readonly toolName: string; readonly dispatchId: string; readonly args: Readonly<Record<string, unknown>>; readonly started: number }): Promise<void> => {
     const { step, tool } = at;
     settle(tool, step, false);
-    if (step.reads > 0) commitPages(step);
+    const stopped = signal.aborted;
+    const unread = stopped && tool.kind !== 'analysis';
+    if (step.reads > 0 && !unread) commitPages(step);
     else releasePages(step);
     const gateCode = gateCodeOf(error);
     if (gateCode === 'AUDIT_UNAVAILABLE') return;
-    const stopped = signal.aborted;
     const denied = gateCode === 'NOT_FOUND';
     const why = stopOf();
     const outcome: AssistantStepOutcome = denied ? 'denied' : !stopped ? 'failed' : tool.kind === 'analysis' ? 'refused' : (why ?? 'failed');
@@ -597,7 +598,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         parameters: parametersOf(at.args) ?? [],
         outcome,
         ...(codes.length === 0 ? {} : { codes }),
-        cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - at.started) } : { reads: step.reads, pages: step.pages, rows: 0, timeMs: Math.max(0, now() - at.started) },
+        cost: denied || unread ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - at.started) } : { reads: step.reads, pages: step.pages, rows: 0, timeMs: Math.max(0, now() - at.started) },
         ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
         ...(tool.lists === undefined ? {} : { lists: [...tool.lists] }),
       });

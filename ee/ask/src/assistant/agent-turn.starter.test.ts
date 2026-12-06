@@ -88,7 +88,7 @@ describe('a starter tool of the host dispatch in the live turn', () => {
   });
 
   it('counts the rows of a starter step against the turn\'s rows, so a later product read is refused over the ceiling', async () => {
-    const { r } = await turnOf({ calls: [[count()], [view]], tools: [standInTool({ rows: 3 })], over: { loopRows: 3 } });
+    const { r } = await turnOf({ calls: [[count()], [view]], tools: [standInTool({ rows: 3, kind: 'screening' })], over: { loopRows: 3 } });
     expect(stepsOf(r.events).map((step) => step?.outcome)).toEqual(['ok', 'over-ceiling']);
     expect(stepsOf(r.events)[1]).toMatchObject({ ceiling: 'rows', tool: 'view' });
   });

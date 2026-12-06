@@ -3,15 +3,15 @@ import type { HostTool } from '@neburyx/ee-assistant-agent';
 import type { StarterOffer } from '../assistant/starter-turn.js';
 
 /** A test-only starter tool of the host dispatch: it counts the keys it is given, reads nothing from the source, and records what reached it. */
-export function standInTool(over: { readonly name?: string; readonly seen?: Record<string, unknown>[]; readonly rows?: number; readonly bulk?: number; readonly hold?: () => Promise<void> } = {}): HostTool {
+export function standInTool(over: { readonly name?: string; readonly seen?: Record<string, unknown>[]; readonly rows?: number; readonly bulk?: number; readonly hold?: () => Promise<void>; readonly kind?: 'analysis' | 'screening' } = {}): HostTool {
   const name = over.name ?? 'count_keys';
   return {
-    kind: 'analysis',
+    kind: over.kind ?? 'analysis',
     implementation: {
       descriptor: {
         name,
         version: '1.0.0',
-        kind: 'analysis',
+        kind: over.kind ?? 'analysis',
         costClass: 'low',
         inputSchema: { type: 'object', properties: { keys: { type: 'array', items: { type: 'string', minLength: 1 }, maxItems: 100 } }, required: ['keys'], additionalProperties: false },
         outputSchema: { type: 'object', properties: { count: { type: 'integer' }, echo: { type: 'array', items: { type: 'string' } } }, required: ['count'], additionalProperties: false },
