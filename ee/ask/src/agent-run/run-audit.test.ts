@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ELEMENT, hostRig, node, reading } from '../../../assistant-agent/src/testing/host-rig.js';
 import type { HostTool } from '@neburyx/ee-assistant-agent';
-import { z } from 'zod';
 import { runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { createAgentRuns, type RunPlan, type StartRequest } from './lifecycle.js';
 import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
