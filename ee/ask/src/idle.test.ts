@@ -311,6 +311,21 @@ describe('a route of a feature that is switched off', () => {
     expect((await off.extension.configure?.({ preview: true }, bad, CONTEXT))?.ok).toBe(true);
   });
 
+  it('keeps the run settings configure validated, defaults and lowered values alike, and none after a refusal or with the assistant off', async () => {
+    const defaults = counted();
+    await defaults.extension.configure?.({ preview: true }, ENV, CONTEXT);
+    expect(defaults.extension.agentRunSettings()).toMatchObject({ limits: { reads: 40, timeMs: 60_000, steps: 20, rows: 2_000, references: 2_000 }, waitExpiryMs: 600_000 });
+    const lowered = counted();
+    await lowered.extension.configure?.({ preview: true }, { ...ENV, NEBURYX_AGENT_RUN_READS: '7', NEBURYX_AGENT_RUN_WAIT_EXPIRY_MS: '120000' }, CONTEXT);
+    expect(lowered.extension.agentRunSettings()).toMatchObject({ limits: { reads: 7 }, waitExpiryMs: 120_000 });
+    expect(Object.isFrozen(lowered.extension.agentRunSettings())).toBe(true);
+    await lowered.extension.configure?.({ preview: true }, { ...ENV, NEBURYX_AGENT_RUN_READS: '999999' }, CONTEXT);
+    expect(lowered.extension.agentRunSettings()).toBeUndefined();
+    const off = counted({ assistant: false });
+    await off.extension.configure?.({ preview: true }, ENV, CONTEXT);
+    expect(off.extension.agentRunSettings()).toBeUndefined();
+  });
+
   it('stops configure naming an assistant setting that is bad, and never its value, and reads none with the assistant off', async () => {
     const bad = { ...ENV, NEBURYX_ASSISTANT_MAX_STEPS: 'SENTINEL-STEPS', NEBURYX_ASSISTANT_PROMPT_FILE: '/not/there.md' };
     const on = counted();

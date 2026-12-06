@@ -147,7 +147,7 @@ describe('every step of a run has one durable event, refused steps included', ()
     expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok', 'deadline']);
   });
 
-  it('when the event of a stopped step cannot be written the step still stops, the run still ends, and its closing event says one step event is unconfirmed', async () => {
+  it('when the event of a stopped step cannot be written the step still stops and the run ends failed with cause audit, its closing event naming the one step event that is unconfirmed', async () => {
     const w = world();
     const a = agentOf(w);
     const id = await startOn(a, async (run) => {
@@ -159,9 +159,9 @@ describe('every step of a run has one durable event, refused steps included', ()
     });
     await a.cancel(id);
     await vi.advanceTimersByTimeAsync(100);
-    expect(rowOf(w, id).state).toBe('cancelled');
+    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit', recordCleared: true });
     expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok']);
-    expect(closedOf(w)[0]).toMatchObject({ state: 'cancelled', steps: 1, unconfirmedSteps: 1 });
+    expect(closedOf(w)[0]).toMatchObject({ state: 'failed', cause: 'audit', steps: 1, unconfirmedSteps: 1 });
     expect(closedOf(w)).toHaveLength(1);
   });
 
@@ -230,14 +230,22 @@ describe('no value reaches any event, row, status or queue', () => {
 });
 
 describe('the classification of the run events', () => {
-  it('writes start, close and expiry on the durable writer, and refused, removal-failed and unconfirmed on the queue', async () => {
+  it('writes start, close and expiry on the durable writer and a refusal on the queue, each action on the one writer that its classification names', async () => {
     const w = world();
     const a = agentOf(w);
-    await startOn(a, async (run) => { await run.step('look', read()); return 'cancelled' as never; }).catch(() => undefined);
-    const b = agentOf(w);
-    await b.start({ request: requestOf(), investigationId: INVESTIGATION, descriptor: { version: '', steps: [] }, plan: async () => 'finished' });
-    expect(new Set(w.lifecycle.map((event) => event.action))).toEqual(new Set(['agent.run.started', 'agent.run.closed', 'agent.run.expired']));
-    expect(w.queued.every((event) => ['agent.run.refused', 'agent.run.removal-failed', 'agent.run.unconfirmed'].includes(event.action))).toBe(true);
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      return hold;
+    });
+    expect(await a.cancel(id)).toBe('cancelled');
+    const refused = await agentOf(w).start({ request: requestOf(), investigationId: INVESTIGATION, descriptor: { version: '', steps: [] }, plan: async () => 'finished' });
+    expect(refused).toEqual({ ok: false, code: 'INVALID_PLAN' });
+    const durable = w.lifecycle.map((event) => event.action);
+    expect(durable.filter((action) => action === 'agent.run.started')).toHaveLength(1);
+    expect(durable.filter((action) => action === 'agent.run.closed')).toHaveLength(1);
+    expect(durable.filter((action) => action === 'agent.run.expired')).toHaveLength(1);
+    expect(durable).toHaveLength(3);
+    expect(w.queued.map((event) => [event.action, event.detail])).toEqual([['agent.run.refused', { run: { phase: 'refused', reason: 'invalid-plan' } }]]);
   });
 
   it('reads a run as unconfirmed only after the lease lapse and the audit write timeout, never a waiting run past its nominal time', async () => {

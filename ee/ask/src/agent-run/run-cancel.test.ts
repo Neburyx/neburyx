@@ -17,11 +17,17 @@ interface World {
   readonly store: MemoryAgentRunStore;
   readonly durable: AuditEvent[];
   readonly dispatched: { count: number };
+  readonly audit: { failing: boolean };
 }
-const world = (): World => ({ store: createMemoryAgentRunStore(), durable: [], dispatched: { count: 0 } });
+const world = (): World => ({ store: createMemoryAgentRunStore(), durable: [], dispatched: { count: 0 }, audit: { failing: false } });
 
 function copy(w: World, ownerId: string) {
-  const sink = { record: async (event: AuditEvent) => void w.durable.push(event) } as unknown as AuditSink;
+  const sink = {
+    record: async (event: AuditEvent) => {
+      if (w.audit.failing) throw new Error('audit store down');
+      w.durable.push(event);
+    },
+  } as unknown as AuditSink;
   let steps = 0;
   const deps: AgentRunDeps = {
     store: w.store,
@@ -136,6 +142,41 @@ describe('Cancel on the copy that owns the run', () => {
     expect(closed(w)).toHaveLength(1);
   });
 
+  it('starts no step when a Cancel from another copy lands while the step\'s own summary is being written', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const progress = w.store.progress.bind(w.store);
+    let armed = false;
+    w.store.progress = async (id, ownerId, usage, summary) => {
+      const written = await progress(id, ownerId, usage, summary);
+      if (armed) {
+        armed = false;
+        await w.store.requestCancel(id);
+      }
+      return written;
+    };
+    let handle: Parameters<RunPlan>[0] | undefined;
+    const id = await startOn(a, async (run) => {
+      handle = run;
+      return hold;
+    });
+    armed = true;
+    const before = w.dispatched.count;
+    await handle?.step('look', call).catch(() => undefined);
+    expect(w.dispatched.count).toBe(before);
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
+  });
+
+  it('answers what the end committed: a run whose closing event could not be stored ended failed, and the route says it had ended', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a, stepsThenHold);
+    w.audit.failing = true;
+    expect(await routeOf(w, a).handler(cancelRequest(id))).toEqual({ runId: id, outcome: 'already-ended', state: 'failed' });
+    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit' });
+  });
+
   it('commits the closing event before the end is reported, and returns no result of the run', async () => {
     const w = world();
     const a = copy(w, 'owner-a');
@@ -162,6 +203,63 @@ describe('Cancel on the copy that owns the run', () => {
     expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
     expect(rowOf(w, id).summary[1]?.state).toBe('stopped');
     expect(await a.decide(id, 'confirm')).toBe(false);
+  });
+});
+
+describe('one decision on a wait', () => {
+  it('goes to the first contender: a decline written by another copy beats the owner\'s confirm, and a Cancel after it leaves the step declined', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const remote = copy(w, 'owner-b');
+    const id = await startOn(a, stepsThenHold);
+    await a.wait(id, 'dig');
+    expect(await remote.decide(id, 'decline')).toBe(true);
+    expect(await a.decide(id, 'confirm')).toBe(false);
+    expect(rowOf(w, id)).toMatchObject({ state: 'waiting', waitDecision: 'decline' });
+    expect(await a.cancel(id)).toBe('cancelled');
+    expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
+    expect(rowOf(w, id).summary[1]).toMatchObject({ key: 'dig', state: 'not run', reason: 'declined' });
+  });
+
+  it('is not lapsed once a decision is written, and a lapse before any decision ends the wait for good', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a, stepsThenHold);
+    await a.wait(id, 'dig');
+    expect(await copy(w, 'owner-b').decide(id, 'confirm')).toBe(true);
+    w.store.advance(700_000);
+    await w.store.renew(id, 'owner-a');
+    expect(await a.lapse(id)).toBe(false);
+    expect(rowOf(w, id)).toMatchObject({ state: 'waiting', waitDecision: 'confirm' });
+    const second = world();
+    const b = copy(second, 'owner-a');
+    const other = await startOn(b, stepsThenHold);
+    await b.wait(other, 'dig');
+    await pass(second, 605_000);
+    expect(rowOf(second, other).state).toBe('running');
+    expect(await copy(second, 'owner-b').decide(other, 'confirm')).toBe(false);
+    expect(rowOf(second, other).summary[1]).toMatchObject({ state: 'not run', reason: 'confirmation-expired' });
+  });
+});
+
+describe('a wait whose summary cannot be written', () => {
+  it('ends the run failed with cause store on entering the wait and on leaving it', async () => {
+    for (const phase of ['enter', 'leave'] as const) {
+      const w = world();
+      const a = copy(w, 'owner-a');
+      const id = await startOn(a, stepsThenHold);
+      const progress = w.store.progress.bind(w.store);
+      let failing = phase === 'enter';
+      w.store.progress = (...args) => (failing ? Promise.resolve(false) : progress(...args));
+      if (phase === 'enter') expect(await a.wait(id, 'dig')).toBe(false);
+      else {
+        expect(await a.wait(id, 'dig')).toBe(true);
+        failing = true;
+        await a.decide(id, 'confirm');
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'store' });
+    }
   });
 });
 

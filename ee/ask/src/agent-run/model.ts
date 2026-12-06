@@ -102,7 +102,9 @@ export interface RunRow extends RunBinding {
   readonly entries: readonly AgentRunEntry[];
   readonly leads: readonly AgentRunLead[];
   readonly recordCleared: boolean;
-  /** The durable `agent.run.expired` event of this run is stored: the row may then be removed. */
+  /** The durable `agent.run.closed` event of this run is stored, committed with this mark: a run taken over after it finalizes and writes nothing again. */
+  readonly closeLogged: boolean;
+  /** The durable `agent.run.expired` event of this run is stored, committed with this mark: the row may then be removed. */
   readonly expiryLogged: boolean;
 }
 

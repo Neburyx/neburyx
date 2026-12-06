@@ -36,7 +36,7 @@ import { loadAskFolder } from './folder/load.js';
 import type { AssistantInstructions } from './assistant/instructions.js';
 import { loadAssistantInstructions } from './assistant/load-instructions.js';
 import { readAssistantSettings, rowsAllowed, type AssistantSettings } from './assistant/settings.js';
-import { readRunSettings } from './agent-run/settings.js';
+import { readRunSettings, type RunSettings } from './agent-run/settings.js';
 import { guardAiRouteGroup } from './route-guard.js';
 import { assistantProviderConfiguration } from './assistant/provider-configuration.js';
 import { createAssistantRouter } from './assistant/router.js';
@@ -106,6 +106,8 @@ export interface EnterpriseExtension extends ProfileExtension {
   readonly summaryInstructions: (sourceId: string) => SummaryInstructions | undefined;
   /** The assistant's settings read at start-up; undefined before `configure` accepted them and while the assistant is off. */
   readonly assistantSettings: () => AssistantSettings | undefined;
+  /** The run limits and the wait expiry read at configure, or undefined while the assistant is off or the configuration was refused. */
+  readonly agentRunSettings: () => RunSettings | undefined;
   /** The assistant's instructions, with their hash; undefined before `configure` accepted them and while the assistant is off. */
   readonly assistantInstructions: () => AssistantInstructions | undefined;
   /** The summary settings read at start-up; undefined before `configure` accepted them. */
@@ -169,6 +171,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let instructions: ((sourceId: string) => SummaryInstructions) | undefined;
   let summarySettings: SummarySettings | undefined;
   let assistantSettings: AssistantSettings | undefined;
+  let agentRunSettings: RunSettings | undefined;
   let sourceBudgets: ConfigureContext['budgets'];
   let assistantInstructions: AssistantInstructions | undefined;
   let viewInstructions: ((sourceId: string) => ViewInstructions) | undefined;
@@ -265,6 +268,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     summaryInstructions: (sourceId) => instructions?.(sourceId),
     summarySettings: () => summarySettings,
     assistantSettings: () => assistantSettings,
+    agentRunSettings: () => agentRunSettings,
     assistantInstructions: () => assistantInstructions,
     summaryAvailability: () => summaryAvailability({ askConfigured: configuration !== undefined && instructions !== undefined, settings: summarySettings, tokenKeyConfigured: tokenKeys !== undefined }),
     askClassifier,
@@ -277,6 +281,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       const askConfigured = features.ask ? await configureAsk(env) : undefined;
       const providerConfigured = askConfigured ?? (features.summary || features.assistant ? await configureProvider(env) : undefined);
       assistantSettings = undefined;
+      agentRunSettings = undefined;
       assistantInstructions = undefined;
       viewInstructions = undefined;
       overviewInstructions = undefined;
@@ -327,6 +332,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
         readInstructions = (sourceId) => summary.instructionsFor(loadedFolder?.source(sourceId)?.typology?.text ?? '');
       }
       assistantSettings = assistant?.ok === true ? assistant.settings : undefined;
+      agentRunSettings = runSettings?.ok === true ? runSettings.settings : undefined;
       assistantInstructions = assistantPrompt?.ok === true ? assistantPrompt.instructions : undefined;
       viewInstructions = viewPrompt?.ok === true ? (sourceId) => viewPrompt.instructionsFor(loadedFolder?.source(sourceId)?.typology?.text ?? '') : undefined;
       overviewInstructions = overviewPrompt?.ok === true ? overviewPrompt.instructions : undefined;

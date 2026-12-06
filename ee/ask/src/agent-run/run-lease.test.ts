@@ -172,6 +172,33 @@ describe('a process that dies mid-run', () => {
     expect((await b.start({ request: requestOf(), investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan: holding })).ok).toBe(true);
   });
 
+  it('writes no second closing event for a run whose closing event was committed before its owner died, and finishes it', async () => {
+    const w = world();
+    const id = await startOn(copy(w, 'owner-a'));
+    die();
+    await w.store.claimEnd(id, 'owner-a', 'finished', undefined);
+    expect(await w.store.logClose(id, 'owner-a', async () => void w.durable.push({ actorId: PERSON, actorRole: 'system', action: 'agent.run.closed', result: 'success', traceId: 't' }))).toBe('logged');
+    w.store.advance(LEASE_MS + 1_000);
+    await copy(w, 'owner-b').reap();
+    expect(rowOf(w, id)).toMatchObject({ state: 'finished', closing: undefined });
+    expect(closed(w)).toHaveLength(1);
+  });
+
+  it('stores a marked event once for two writers of the same instant, and none for a stale owner or a write that failed', async () => {
+    const w = world();
+    const id = await startOn(copy(w, 'owner-a'));
+    await w.store.claimEnd(id, 'owner-a', 'finished', undefined);
+    const writes: string[] = [];
+    const write = (who: string) => async () => void writes.push(who);
+    expect(await Promise.all([w.store.logClose(id, 'owner-a', write('first')), w.store.logClose(id, 'owner-a', write('second'))])).toEqual(['logged', 'already']);
+    expect(await w.store.logClose(id, 'owner-b', write('stale'))).toBe('lost');
+    expect(writes).toEqual(['first']);
+    expect(await w.store.logExpiry(id, 'owner-a', () => Promise.reject(new Error('audit down'))).catch(() => 'failed')).toBe('failed');
+    expect(rowOf(w, id).expiryLogged).toBe(false);
+    expect(await Promise.all([w.store.logExpiry(id, 'owner-a', write('expiry-1')), w.store.logExpiry(id, 'owner-a', write('expiry-2'))])).toEqual(['logged', 'already']);
+    expect(writes).toEqual(['first', 'expiry-1']);
+  });
+
   it('leaves the run for the next pass when the store is down at the end, and ends it once the store is back', async () => {
     const w = world();
     const id = await startOn(copy(w, 'owner-a'));

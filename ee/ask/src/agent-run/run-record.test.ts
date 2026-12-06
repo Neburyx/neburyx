@@ -234,7 +234,7 @@ describe('the leads of a record', () => {
 });
 
 describe('the accessor for the checked list', () => {
-  const reader = (r: Rig) => createRunRecordReader({ store: r.store, resolveScope: r.deps.resolveScope });
+  const reader = (r: Rig) => createRunRecordReader({ store: r.store, planVersion: 'plan.1', resolveScope: r.deps.resolveScope });
 
   it('answers one identical not-found for a record of another person, another investigation, an unknown run and a run with no result', async () => {
     const r = rig();

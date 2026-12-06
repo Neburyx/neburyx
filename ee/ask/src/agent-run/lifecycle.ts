@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AGENT_RUN_EXPIRY_REASONS, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { AGENT_RUN_EXPIRY_REASONS, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest } from '@neburyx/contracts';
 import type { createHostDispatch } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 import {
@@ -157,7 +157,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
   const ownerId = deps.ownerId ?? randomUUID();
   const waitExpiryMs = deps.waitExpiryMs ?? DEFAULT_WAIT_EXPIRY_MS;
   /** The runs this process owns, by ID: the entries of a wait and a decision reach a run through it. */
-  const live = new Map<string, { readonly enterWait: (key: string) => Promise<boolean>; readonly leaveWait: (outcome: 'resumed' | 'declined' | 'lapsed') => Promise<boolean>; readonly end: (state: EndedState, cause: RunCause | undefined) => Promise<void> }>();
+  const live = new Map<string, { readonly enterWait: (key: string) => Promise<boolean>; readonly leaveWait: (outcome: 'resumed' | 'declined' | 'lapsed') => Promise<boolean>; readonly end: (state: EndedState, cause: RunCause | undefined) => Promise<EndedState | undefined> }>();
   /** The runs already reported unconfirmed by this process, so a pass does not report one twice. */
   const reported = new Set<string>();
   const remember = (runId: string): void => {
@@ -188,6 +188,14 @@ export function createAgentRuns(deps: AgentRunDeps) {
     }
   };
 
+  /** The write a marked store call runs: the event, through the transaction of the mark when the store gives one. */
+  const logged = (event: AuditEvent) => async (transaction?: AuditTransaction): Promise<void> => {
+    const writer = deps.durable();
+    if (writer === undefined) throw new Error('no durable audit writer is attached');
+    if (transaction === undefined) await writer.record(event);
+    else await writer.record(event, { transaction });
+  };
+
   /** Ends one run whose lease lapsed: a row never released is deleted with no event; otherwise one compare-and-set takes the run over, its closing event is stored and its final state set. Whoever loses the compare-and-set does nothing. */
   async function reapOne(row: RunRow): Promise<boolean> {
     if (!row.released) return store.removeLapsed(row.id).catch(() => false);
@@ -201,20 +209,22 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const at = await store.now().catch(() => row.startedAtMs);
     let state = marker.state;
     let cause = marker.cause;
-    const writer = deps.durable();
-    try {
-      if (writer === undefined) throw new Error('no durable audit writer is attached');
-      await writer.record(systemEvent(row, RUN_CLOSED_ACTION, RESULT_OF_STATE[state], { phase: 'closed', runId: row.id, state, ...(cause === undefined ? {} : { cause }), steps: row.usage.steps, refusedSteps: row.usage.refusedSteps, cost: { reads: row.usage.reads, rows: row.usage.rows, timeMs: Math.max(0, at - row.startedAtMs - row.waitedMs), modelCalls: row.usage.modelCalls } }));
-    } catch {
-      state = 'failed';
-      cause = 'audit';
-      remember(row.id);
-      deps.queue(systemEvent(row, RUN_UNCONFIRMED_ACTION, 'failed', { phase: 'unconfirmed', runId: row.id }));
+    if (!marker.closeLogged) {
+      try {
+        const closedEvent = systemEvent(row, RUN_CLOSED_ACTION, RESULT_OF_STATE[state], { phase: 'closed', runId: row.id, state, ...(cause === undefined ? {} : { cause }), steps: row.usage.steps, refusedSteps: row.usage.refusedSteps, cost: { reads: row.usage.reads, rows: row.usage.rows, timeMs: Math.max(0, at - row.startedAtMs - row.waitedMs), modelCalls: row.usage.modelCalls } });
+        // the event and its mark are one commit: a run taken over again after it writes nothing a second time
+        if ((await store.logClose(row.id, ownerId, logged(closedEvent))) === 'lost') return false;
+      } catch {
+        state = 'failed';
+        cause = 'audit';
+        remember(row.id);
+        deps.queue(systemEvent(row, RUN_UNCONFIRMED_ACTION, 'failed', { phase: 'unconfirmed', runId: row.id }));
+      }
     }
     const withResult = state === 'finished' || state === 'found-nothing' || (state === 'limit-reached' && row.summary.some((entry) => entry.state === 'done' || entry.state === 'partial'));
     const summary = row.summary.map((entry) => (entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
-    const logged = withResult ? false : await writeDurable(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: expiryReasonOf(state, cause) }));
-    await store.finalize(row.id, ownerId, { state, cause, clearRecord: !withResult && (logged || cause === 'audit'), expiryLogged: logged, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary, usage: row.usage }).catch(() => false);
+    const expiryStored = withResult ? false : marker.expiryLogged || (await store.logExpiry(row.id, ownerId, logged(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: expiryReasonOf(state, cause) }))).then((result) => result !== 'lost', () => false));
+    await store.finalize(row.id, ownerId, { state, cause, clearRecord: !withResult && (expiryStored || cause === 'audit'), expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary, usage: row.usage }).catch(() => false);
     return true;
   }
 
@@ -268,11 +278,14 @@ export function createAgentRuns(deps: AgentRunDeps) {
         }
         remember(row.id);
       }
-      if (!row.expiryLogged && !(await writeDurable(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: row.recordCleared || !(row.state === 'finished' || row.state === 'found-nothing' || row.state === 'limit-reached') ? expiryReasonOf(row.state === 'running' || row.state === 'waiting' ? 'failed' : row.state, row.cause) : 'retention' })))) {
-        held = true;
-        continue;
+      if (!row.expiryLogged) {
+        const reason = row.recordCleared || !(row.state === 'finished' || row.state === 'found-nothing' || row.state === 'limit-reached') ? expiryReasonOf(row.state === 'running' || row.state === 'waiting' ? 'failed' : row.state, row.cause) : 'retention';
+        const stored = await store.logExpiry(row.id, undefined, logged(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason }))).catch(() => 'lost' as const);
+        if (stored === 'lost') {
+          held = true;
+          continue;
+        }
       }
-      if (!row.expiryLogged) await store.markExpiryLogged(row.id).catch(() => false);
       ready.push(row.id);
     }
     let removed: readonly RunRow[] = [];
@@ -327,17 +340,20 @@ export function createAgentRuns(deps: AgentRunDeps) {
       return { ok: false, code: 'STORE_UNAVAILABLE' };
     }
     if (inserted.status === 'unavailable') {
-      deps.queue(refusedEvent(request, 'closed', binding));
-      return { ok: false, code: 'INVESTIGATION_CLOSED' };
+      // a deleted investigation and a closed one stay two refusals, as the scope check gives them
+      deps.queue(refusedEvent(request, inserted.reason === 'closed' ? 'closed' : 'not-available', binding));
+      return { ok: false, code: inserted.reason === 'closed' ? 'INVESTIGATION_CLOSED' : 'NOT_AVAILABLE' };
     }
     if (inserted.status === 'busy') {
       deps.queue(refusedEvent(request, 'already-running', binding));
       return { ok: false, code: 'RUN_IN_PROGRESS', runId: inserted.runId };
     }
-    const record = (detail: AuditEvent['detail'], action: string, result: AuditResult): Promise<void> => {
+    const record = async (detail: AuditEvent['detail'], action: string, result: AuditResult, transaction?: AuditTransaction): Promise<void> => {
       const writer = deps.durable();
-      if (writer === undefined) return Promise.reject(new Error('no durable audit writer is attached'));
-      return writer.record({ actorId: request.principalId, actorRole: request.principalRole, action, result, sourceId: binding.sourceId, investigationId: binding.investigationId, traceId: request.traceId, ...(detail === undefined ? {} : { detail }) });
+      if (writer === undefined) throw new Error('no durable audit writer is attached');
+      const event: AuditEvent = { actorId: request.principalId, actorRole: request.principalRole, action, result, sourceId: binding.sourceId, investigationId: binding.investigationId, traceId: request.traceId, ...(detail === undefined ? {} : { detail }) };
+      if (transaction === undefined) await writer.record(event);
+      else await writer.record(event, { transaction });
     };
     try {
       await record({ run: { phase: 'started', runId: id, planVersion: descriptor.version, limits: deps.limits, versions: { policy: binding.policyVersion, mapping: binding.mappingVersion, mask: binding.mask } } }, RUN_STARTED_ACTION, 'success');
@@ -408,36 +424,44 @@ export function createAgentRuns(deps: AgentRunDeps) {
       if (timer !== undefined) clearTimeout(timer);
     };
 
-    const endRun = async (state: EndedState, cause: RunCause | undefined): Promise<void> => {
-      if (ending) return;
+    const endRun = async (intended: EndedState, intendedCause: RunCause | undefined): Promise<EndedState | undefined> => {
+      if (ending) return undefined;
       ending = true;
       stopHeartbeat();
       live.delete(id);
-      controller.abort(cause === 'cancelled-by-user' ? 'cancel' : (cause ?? state));
+      controller.abort(intendedCause === 'cancelled-by-user' ? 'cancel' : (intendedCause ?? intended));
       await settleSteps();
+      // a step the signal stopped whose own event could not be stored leaves the audit short of the run: the run ends failed with cause audit and its result is withheld
+      const state: EndedState = unconfirmedSteps > 0 ? 'failed' : intended;
+      const cause: RunCause | undefined = unconfirmedSteps > 0 ? 'audit' : intendedCause;
       let claimed: boolean;
       try {
         claimed = await store.claimEnd(id, ownerId, state, cause);
       } catch {
-        return;
+        return undefined;
       }
       if (!claimed) {
         await closeVanished();
-        return;
+        return undefined;
       }
       let finalState = state;
       let finalCause = cause;
       try {
-        await record({ run: { phase: 'closed', runId: id, state, ...(cause === undefined ? {} : { cause }), steps: usage.steps, refusedSteps: usage.refusedSteps, ...(unconfirmedSteps > 0 ? { unconfirmedSteps } : {}), cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls } } }, RUN_CLOSED_ACTION, RESULT_OF_STATE[state]);
+        const closed = (transaction?: AuditTransaction) => record({ run: { phase: 'closed', runId: id, state, ...(cause === undefined ? {} : { cause }), steps: usage.steps, refusedSteps: usage.refusedSteps, ...(unconfirmedSteps > 0 ? { unconfirmedSteps } : {}), cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls } } }, RUN_CLOSED_ACTION, RESULT_OF_STATE[state], transaction);
+        // the event and its mark are one commit, so a reaper that takes the run over after it writes nothing a second time
+        if ((await store.logClose(id, ownerId, closed)) === 'lost') return undefined;
       } catch {
         finalState = 'failed';
         finalCause = 'audit';
       }
       const withResult = finalState === 'finished' || finalState === 'found-nothing' || (finalState === 'limit-reached' && completed() > 0);
+      // a decline that won the wait before this end stands in the summary: the step is `not run` with its reason, not stopped
+      if (waitingNow && (await store.get(id).then((row) => row?.waitDecision, () => undefined)) === 'decline') dropWaiting('declined');
       const summaryFinal = summaryNow().map((entry) => (entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
-      const logged = withResult ? false : await record({ run: { phase: 'expired', runId: id, reason: expiryReasonOf(finalState, finalCause) } }, RUN_EXPIRED_ACTION, 'success').then(() => true, () => false);
-      await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult && (logged || finalCause === 'audit'), expiryLogged: logged, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage }).catch(() => false);
+      const expiryStored = withResult ? false : await store.logExpiry(id, ownerId, (transaction) => record({ run: { phase: 'expired', runId: id, reason: expiryReasonOf(finalState, finalCause) } }, RUN_EXPIRED_ACTION, 'success', transaction)).then((result) => result !== 'lost', () => false);
+      await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult && (expiryStored || finalCause === 'audit'), expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage }).catch(() => false);
       void expire();
+      return finalState;
     };
 
     /** Writes of usage and summary go one after another, each with the latest figures, so a slow write never lands after a newer one and a count never decreases. */
@@ -458,6 +482,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
       writes = next.catch(() => undefined);
       return next;
     };
+
+    const persisted = (): Promise<boolean> => persist().then(() => true, (error: unknown) => (error instanceof RunEnded ? false : Promise.reject(error)));
 
     /** What the run had used before this dispatch: the dispatch counts its own calls on top, so the run's usage so far must not be given to it again. */
     const baseline = usage;
@@ -542,6 +568,14 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const index = list.length;
       calls.set(key, [...list, { state: 'running' }]);
       await persist();
+      // the summary write is an await: a Cancel, the deadline or a lost lease can land in it, and no step starts after any of them
+      const latest = await store.get(id).catch(() => undefined);
+      if (latest === undefined) {
+        await endRun('failed', 'store');
+        throw new RunEnded();
+      }
+      if (await applyPending(latest)) throw new RunEnded();
+      if (ending || controller.signal.aborted) throw new RunEnded();
       const before = dispatch.counts();
       let answer: Awaited<ReturnType<HostDispatch['run']>>;
       inFlight += 1;
@@ -667,6 +701,12 @@ export function createAgentRuns(deps: AgentRunDeps) {
       deadlineTimer.unref();
     };
 
+    /** A waiting step ends with the wait: it runs on after a confirm, and a decline or a lapse leaves it `not run` with the reason. */
+    const dropWaiting = (outcome: 'resumed' | 'declined' | 'lapsed'): void => {
+      const dropped = outcome === 'declined' ? ('declined' as const) : ('confirmation-expired' as const);
+      for (const [key, list] of calls) calls.set(key, list.map((call) => (call.state === 'waiting' ? (outcome === 'resumed' ? { state: 'running' as const } : { state: 'not run' as const, reason: dropped }) : call)));
+    };
+
     /** Applies what another copy wrote to the row for this owner: a decision of the investigator first, then a Cancel; the first of them to reach the row is the one that stands. Answers whether the run ended. */
     const applyPending = async (row: RunRow): Promise<boolean> => {
       if (ending) return true;
@@ -680,12 +720,12 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
     const leave = async (outcome: 'resumed' | 'declined' | 'lapsed'): Promise<boolean> => {
       if (ending || !waitingNow) return false;
-      const left = await store.leaveWait(id, ownerId, outcome === 'lapsed').catch(() => false);
+      const left = await store.leaveWait(id, ownerId, outcome === 'resumed' ? 'confirm' : outcome === 'declined' ? 'decline' : 'lapse').catch(() => false);
       if (!left) return false;
       waitingNow = false;
-      const dropped = outcome === 'declined' ? ('declined' as const) : ('confirmation-expired' as const);
-      for (const [key, list] of calls) calls.set(key, list.map((call) => (call.state === 'waiting' ? (outcome === 'resumed' ? { state: 'running' as const } : { state: 'not run' as const, reason: dropped }) : call)));
-      await store.progress(id, ownerId, usage, summaryNow()).catch(() => false);
+      dropWaiting(outcome);
+      // a summary that cannot be written ends the run failed with cause store, as a step's does, and the reaper recovers the row
+      if (!(await persisted())) return false;
       void checkDeadline();
       return true;
     };
@@ -700,8 +740,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
         if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
         deadlineTimer = undefined;
         calls.set(key, list.map((call, at) => (at === list.length - 1 ? { state: 'waiting' as const } : call)));
-        await store.progress(id, ownerId, usage, summaryNow()).catch(() => false);
-        return true;
+        return persisted();
       },
       leaveWait: leave,
       end: endRun,
@@ -744,9 +783,12 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
   /** The decision entry: a confirm returns the run to `running`; a decline drops the waiting step (`not run`, reason `declined`) and does the same. On the copy that owns the run it applies at once; on another copy it is written to the row by one compare-and-set on the wait and the owner applies it within a heartbeat. One compare-and-set decides between a decision, a lapse and Cancel. */
   const decide = async (runId: string, decision: 'confirm' | 'decline'): Promise<boolean> => {
+    // the owner and any other copy contend through the same compare-and-set on the wait: the first to write a decision wins, a lapse or a Cancel in the wait included
+    const won = await store.requestDecision(runId, decision).catch(() => false);
+    if (!won) return false;
     const entry = live.get(runId);
-    if (entry !== undefined) return entry.leaveWait(decision === 'confirm' ? 'resumed' : 'declined');
-    return store.requestDecision(runId, decision).catch(() => false);
+    if (entry !== undefined) await entry.leaveWait(decision === 'confirm' ? 'resumed' : 'declined');
+    return true;
   };
 
   /** The lapse entry: once the wait's expiry has passed on the store's clock it drops the waiting step (`not run`, reason `confirmation-expired`) and returns the run to `running`; before that, and after a decision, it changes nothing. The owner also calls it at each heartbeat. */
@@ -764,8 +806,10 @@ export function createAgentRuns(deps: AgentRunDeps) {
   const cancel = async (runId: string): Promise<'cancelled' | 'cancelling' | 'not-in-progress'> => {
     const entry = live.get(runId);
     if (entry !== undefined) {
-      await entry.end('cancelled', 'cancelled-by-user');
-      return 'cancelled';
+      // the answer is what the end committed: a close that failed its audit write ended the run `failed`, and a close that was claimed by another end is still in progress
+      const ended = await entry.end('cancelled', 'cancelled-by-user');
+      if (ended === undefined) return 'cancelling';
+      return ended === 'cancelled' ? 'cancelled' : 'not-in-progress';
     }
     return (await store.requestCancel(runId)) ? 'cancelling' : 'not-in-progress';
   };

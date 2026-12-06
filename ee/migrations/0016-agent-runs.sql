@@ -37,6 +37,7 @@ CREATE TABLE agent_runs (
   step_summary jsonb NOT NULL,
   steps jsonb NOT NULL DEFAULT '[]'::jsonb,
   leads jsonb,
+  close_logged boolean NOT NULL DEFAULT false,
   expiry_logged boolean NOT NULL DEFAULT false,
   expiry_claim_until timestamptz
 );

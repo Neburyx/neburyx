@@ -72,7 +72,7 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
       await options.expire?.().catch(() => 0);
       let row = await options.store.get(runId);
       const nowMs = await options.store.now();
-      if (row !== undefined && row.released && row.userId === request.principalId && IN_PROGRESS.has(row.state) && row.leaseUntilMs <= nowMs && options.reap !== undefined) {
+      if (row !== undefined && row.released && row.userId === request.principalId && row.investigationId === investigation.id && IN_PROGRESS.has(row.state) && row.leaseUntilMs <= nowMs && options.reap !== undefined) {
         await options.reap(row.userId).catch(() => 0);
         row = await options.store.get(runId);
       }

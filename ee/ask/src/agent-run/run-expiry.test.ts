@@ -101,7 +101,7 @@ describe('a run that ends without a result leaves a shell and one expiry event',
       const events = expired(w);
       expect(events).toHaveLength(1);
       expect(agentRunAuditDetailSchema.parse((events[0]?.detail as { run: unknown }).run)).toEqual({ phase: 'expired', runId: id, reason });
-      const reader = createRunRecordReader({ store: w.store, resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }) });
+      const reader = createRunRecordReader({ store: w.store, planVersion: 'plan.1', resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }) });
       expect(await reader(requestOf(), INVESTIGATION, id)).toEqual({ ok: false, code: 'NOT_FOUND' });
     }
   });
@@ -145,7 +145,7 @@ describe('a row past its expiry is never returned, even before it is removed', (
     w.store.advance(RETENTION_MS + 1);
     const route = createAgentRunStatusRoute({ store: w.store, currentBinding: () => ({ policyVersion: 'p1', mappingVersion: 'm1', mask: false }) });
     expect((await refusalOf(route.handler({ principalId: PERSON, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } } as never))).code).toBe('NOT_FOUND');
-    const reader = createRunRecordReader({ store: w.store, resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }) });
+    const reader = createRunRecordReader({ store: w.store, planVersion: 'plan.1', resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }) });
     expect(await reader(requestOf(), INVESTIGATION, id)).toEqual({ ok: false, code: 'NOT_FOUND' });
     expect(w.store.rows.has(id)).toBe(true);
   });
@@ -158,8 +158,7 @@ describe('the record accessor and the plan version', () => {
     const id = await startOn(a, finishing);
     await vi.advanceTimersByTimeAsync(0);
     const scope = () => Promise.resolve({ status: 'ok' as const, scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } });
-    const stored = w.store.rows.get(id)?.planVersion;
-    expect((await createRunRecordReader({ store: w.store, resolveScope: scope, planVersion: stored })(requestOf(), INVESTIGATION, id)).ok).toBe(true);
+        expect((await createRunRecordReader({ store: w.store, resolveScope: scope, planVersion: 'plan.1' })(requestOf(), INVESTIGATION, id)).ok).toBe(true);
     expect(await createRunRecordReader({ store: w.store, resolveScope: scope, planVersion: 'plan.other' })(requestOf(), INVESTIGATION, id)).toEqual({ ok: false, code: 'RECORD_NO_LONGER_VALID' });
   });
 });
