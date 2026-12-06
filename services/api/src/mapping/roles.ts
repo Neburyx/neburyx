@@ -38,6 +38,20 @@ export const identifierValueRoles = (source: Pick<SourceModel, 'entities'>): rea
 export const screeningRolesOf = (source: Pick<SourceModel, 'entities'> | undefined): ReadonlyMap<string, EntityScreening> =>
   new Map((source?.entities ?? []).flatMap((entity): [string, EntityScreening][] => (entity.screening === undefined ? [] : [[entity.type, entity.screening]])));
 
+/**
+ * The stop-list properties of each entity type, from the derived rules: a rule's `stop_list_property` puts on the stop list a record of each entity type its chain passes through (the odd entries of `via`), and a type that several rules pass through
+ * takes each of their properties. A record is on the stop list when one of its type's properties is `true`. Absent for a type no rule with a stop list passes through.
+ */
+export function stopListPropertiesOf(rules: readonly { readonly via: readonly string[]; readonly stopListProperty?: string }[]): ReadonlyMap<string, readonly string[]> {
+  const byType = new Map<string, readonly string[]>();
+  for (const rule of rules) {
+    const property = rule.stopListProperty;
+    if (property === undefined) continue;
+    for (const middle of rule.via.filter((_entry, index) => index % 2 === 1)) byType.set(middle, [...new Set([...(byType.get(middle) ?? []), property])]);
+  }
+  return byType;
+}
+
 /** The analysis roles of a source in the shape the extension seam carries them (`AnalysisRoles`): from the accessors above, empty lists when the mapping declares none, never a default. */
 export function analysisRolesOf(source: SourceModel | undefined): AnalysisRoles {
   if (source === undefined) return { actors: [], identifiers: [], relationships: [], intermediaries: [] };

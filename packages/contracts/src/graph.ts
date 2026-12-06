@@ -34,6 +34,9 @@ export const propertySchema = z.strictObject({
   truncated: truncationSchema.optional(),
 });
 
+/** The quality flag of a node the mapping's stop list holds: set by the gate when one of the type's stop-list properties is `true` on the record it read; it carries neither the property's name nor its value. */
+export const STOP_LISTED_FLAG = 'stop-listed';
+
 export const nodeSchema = z.strictObject({
   ref: elementRefSchema,
   /** `styleRules` lists the ids of the style rules the node matches, in mapping order; absent when none matches or the type has no rule. */

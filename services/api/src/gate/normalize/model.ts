@@ -1,5 +1,6 @@
 import { MAX_STABLE_ID_BYTES, type PiiClass } from '@neburyx/contracts';
 import { isKeyed, type DegreeDeclaration, type SourceModel, type StyleRuleModel } from '../../mapping/model.js';
+import { stopListPropertiesOf } from '../../mapping/roles.js';
 import { entityProjection, relationshipProjection } from '../../mapping/projection.js';
 import type { ReferenceKeys } from '../../reference/keys.js';
 
@@ -23,6 +24,8 @@ export interface EntityNormalizer {
   readonly degree?: readonly DegreeDeclaration[];
   /** The style rules of the type, in mapping order; absent when it has none. */
   readonly styleRules?: readonly StyleRuleModel[];
+  /** The properties that put a record of the type on the mapping's stop list (`stopListPropertiesOf`); absent when no rule with a stop list passes through the type. */
+  readonly stopList?: readonly string[];
 }
 
 /** One relationship row of the mapping: a type between two entity types, with the properties of it that are shown. */
@@ -98,6 +101,7 @@ export function normalizeModelOf(source: SourceModel): NormalizeModel {
   const entitiesByLabel = new Map<string, EntityNormalizer[]>();
   const entitiesByType = new Map<string, EntityNormalizer>();
   const { styleRules } = source;
+  const stopLists = stopListPropertiesOf(source.derived);
   for (const entity of source.entities) {
     const normalizer: EntityNormalizer = {
       type: entity.type,
@@ -112,6 +116,7 @@ export function normalizeModelOf(source: SourceModel): NormalizeModel {
       piiClasses: entity.piiClasses ?? {},
       ...(entity.degree === undefined ? {} : { degree: entity.degree }),
       ...(styleRules.some((rule) => rule.appliesTo === entity.type) ? { styleRules: styleRules.filter((rule) => rule.appliesTo === entity.type) } : {}),
+      ...(stopLists.has(entity.type) ? { stopList: stopLists.get(entity.type) } : {}),
     };
     entitiesByLabel.set(entity.label, [...(entitiesByLabel.get(entity.label) ?? []), normalizer]);
     entitiesByType.set(entity.type, normalizer);

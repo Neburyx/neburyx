@@ -334,7 +334,7 @@ A domain pack ships roles as defaults in its `neburyx.yaml`. The mapping file yo
 | `to` | yes | The entity type at the end |
 | `via` | yes | The path that links them: an odd number of entries, at least three, alternating relationship type and entity type |
 | `rule_version` | yes | A whole number from 1; raise it when the rule changes |
-| `stop_list_property` | no | A property that marks values to ignore, such as a device shared by many |
+| `stop_list_property` | no | A property that marks values to ignore, such as a device shared by many. A node of an entity type the rule's chain passes through whose property is `true` is on the stop list: patterns and this rule skip it, every read of the node marks it with the quality flag `stop-listed` (never the property or its value, unless the type reads the property itself), and the Assistant's `shared_identifiers` leaves it out and counts it |
 
 <!-- keys: pattern -->
 | Key | Required | What it does |

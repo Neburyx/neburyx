@@ -59,7 +59,7 @@ export { AGGREGATE_MEMBERS_SCOPE, AGGREGATE_SAMPLE_ORDERS, AGGREGATE_SAMPLE_SIZE
 export type { AggregateEdgeDetail, AggregateEdgeRef, AggregateSampleRow, DerivedEdgeDetail, DerivedEdgeRef, DerivedSupport, DerivedSupportGroup, EdgeDetail, EdgeReadRef, StoredEdgeDetail, EdgeEnd, EdgeEvidence, EdgeEvidenceRecord } from './edge-detail.js';
 export { parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, sourceLinkSegmentOf } from './source-link.js';
 export type { EntityLinkRef, SourceLinkRef } from './source-link.js';
-export { COUNT_QUALITIES, DATA_CLASSES, aggregateSchema, countSchema, edgeRefSchema, edgeSchema, elementRefSchema, nodeSchema, propertySchema, storedEdgeRefSchema } from './graph.js';
+export { COUNT_QUALITIES, DATA_CLASSES, STOP_LISTED_FLAG, aggregateSchema, countSchema, edgeRefSchema, edgeSchema, elementRefSchema, nodeSchema, propertySchema, storedEdgeRefSchema } from './graph.js';
 export type { Count, DataClass, EdgeRef, ElementRef, GraphEdge, GraphNode, GraphProperty, StoredEdgeRef } from './graph.js';
 export { canCarryInPath, MAX_REFERENCE_TEXT_CHARACTERS, MAX_PATH_REFERENCE_LENGTH, MAX_REFERENCE_VALUE_CHARACTERS, MAX_STABLE_ID_BYTES, MAX_STABLE_ID_LENGTH, entityLookupRequestSchema, entityPathSchema, referenceTextSchema, referenceValueSchema, entityQuerySchema, pathSegmentOf, stableIdSchema, valueOfPathSegment } from './entities.js';
 export type { EntityPath, EntityLookupRequest } from './entities.js';

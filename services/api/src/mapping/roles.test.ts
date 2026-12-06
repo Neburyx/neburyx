@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { MappingError } from './diagnostics.js';
 import { parseMapping } from './load.js';
-import { identifierEntityTypes, screeningRolesOf, valueRelationships } from './roles.js';
+import { identifierEntityTypes, screeningRolesOf, stopListPropertiesOf, valueRelationships } from './roles.js';
 
 const ANALYSIS = { value_property: 'quantity', time_property: 'seenAt', unit: 'XYZ' };
 
@@ -142,5 +142,22 @@ describe('screening roles in the mapping', () => {
     expect(text).not.toBe('loaded');
     expect(text).toContain(place);
     expect(text).toContain(reason);
+  });
+});
+
+describe('the stop-list properties of each entity type', () => {
+  it('gives none for no rule, a rule with no stop list, or a type no rule passes through', () => {
+    expect(stopListPropertiesOf([])).toEqual(new Map());
+    expect(stopListPropertiesOf([{ via: ['LINKS', 'node_b', 'LINKS'] }])).toEqual(new Map());
+    expect(stopListPropertiesOf([{ via: ['LINKS', 'node_b', 'LINKS'], stopListProperty: 'isCommon' }]).has('node_a')).toBe(false);
+  });
+
+  it('puts the property on each type the chain passes through, never on a relationship type, and each property once for a type two rules pass through', () => {
+    const byType = stopListPropertiesOf([
+      { via: ['LINKS', 'node_b', 'HOLDS', 'node_c', 'LINKS'], stopListProperty: 'isCommon' },
+      { via: ['LINKS', 'node_b', 'LINKS'], stopListProperty: 'isHub' },
+      { via: ['LINKS', 'node_b', 'LINKS'], stopListProperty: 'isCommon' },
+    ]);
+    expect(byType).toEqual(new Map([['node_b', ['isCommon', 'isHub']], ['node_c', ['isCommon']]]));
   });
 });

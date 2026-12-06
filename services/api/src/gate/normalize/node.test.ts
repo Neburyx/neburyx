@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nodeSchema } from '@neburyx/contracts';
+import { STOP_LISTED_FLAG, nodeSchema } from '@neburyx/contracts';
 import { PACKS, packSource, readFixture } from '../../testing/pack-fixtures.js';
 import { context, plainNode } from '../../testing/normalize-fixtures.js';
 import { normalizeRows } from './index.js';
@@ -166,5 +166,47 @@ describe('a node whose stable ID cannot be used', () => {
     const result = normalizeRows(context(), [{ a: gadget, r: made, b: person }]);
     expect(result.edges).toEqual([]);
     expect(result.dropped).toEqual({ 'not-mapped': 0, 'ambiguous-type': 0, 'no-stable-id': 1, 'end-not-shown': 1 });
+  });
+});
+
+describe('a node of a type on the stop list of a derived rule', () => {
+  const RULES = [
+    { id: 'shared-hub', from: 'person', to: 'person', via: ['KNOWS', 'hub', 'KNOWS'], rule_version: 1, stop_list_property: 'isCommon' },
+    { id: 'busy-hub', from: 'person', to: 'person', via: ['KNOWS', 'hub', 'KNOWS'], rule_version: 1, stop_list_property: 'isBusy' },
+  ];
+  const model = (derived: unknown[] = RULES) =>
+    normalizeModelOf(
+      mappingOf(
+        sourceWith('alpha', {
+          entities: [
+            { type: 'person', label: 'Person', stable_id: 'personId' },
+            { type: 'hub', label: 'Hub', stable_id: 'hubId' },
+          ],
+          relationships: [
+            { type: 'KNOWS', from: 'person', to: 'hub' },
+            { type: 'KNOWS', from: 'hub', to: 'person' },
+          ],
+          derived,
+        }),
+      ).sources[0] as SourceModel,
+    );
+  const flagsOf = (labels: string[], properties: Record<string, unknown>, derived?: unknown[]) => normalizeRows(context({ model: model(derived) }), [{ n: plainNode(labels, properties) }]).nodes[0]?.qualityFlags;
+
+  it('is not flagged when its properties are false, missing or not a boolean, when it is of another type, or when no rule has a stop list', () => {
+    expect(flagsOf(['Hub'], { hubId: 'h1', isCommon: false, isBusy: false })).toEqual([]);
+    expect(flagsOf(['Hub'], { hubId: 'h1' })).toEqual([]);
+    expect(flagsOf(['Hub'], { hubId: 'h1', isCommon: 'true', isBusy: 1 })).toEqual([]);
+    expect(flagsOf(['Person'], { personId: 'p1', isCommon: true })).toEqual([]);
+    expect(flagsOf(['Hub'], { hubId: 'h1', isCommon: true }, RULES.map(({ stop_list_property: _dropped, ...rule }) => rule))).toEqual([]);
+  });
+
+  it('is flagged when any of its type\'s stop-list properties is true, and the node holds neither the property nor its value', () => {
+    for (const properties of [{ isCommon: true }, { isBusy: true, isCommon: false }]) {
+      const [node] = normalizeRows(context({ model: model() }), [{ n: plainNode(['Hub'], { hubId: 'h1', ...properties }) }]).nodes;
+      expect(node?.qualityFlags).toEqual([STOP_LISTED_FLAG]);
+      expect(JSON.stringify(node)).not.toMatch(/isCommon|isBusy/u);
+      expect(node?.properties.map((property) => property.key)).toEqual(['hubId']);
+      expect(nodeSchema.safeParse(node).success).toBe(true);
+    }
   });
 });

@@ -1,6 +1,7 @@
 import { PATTERN_LIMITS, PATTERN_WITHIN_MAX_HOURS, patternStepBaseSchema, referenceValueSchema, refinePatternStep, refinePatternSteps, type ExpandFilter } from '@neburyx/contracts';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
+import { stopListPropertiesOf } from '../../mapping/roles.js';
 import type { Params, SourceAllowlist } from '../types.js';
 import { expandBranchesOf, undeclaredFilter, type ExpandBranch } from './expand-statement.js';
 import { integerCandidateOf } from './stable-id.js';
@@ -88,13 +89,7 @@ export function patternRequestOf(allowlist: SourceAllowlist, params: Params, cou
     return request;
   });
   const between = new Set(steps.slice(0, -1).map((step) => step.arrivesAt));
-  const stopListed = new Map<string, readonly string[]>();
-  for (const rule of allowlist.derivedRules ?? []) {
-    if (rule.stopListProperty === undefined) continue;
-    for (const middle of rule.via.filter((_entry, index) => index % 2 === 1)) {
-      if (between.has(middle)) stopListed.set(middle, [...new Set([...(stopListed.get(middle) ?? []), rule.stopListProperty])]);
-    }
-  }
+  const stopListed = new Map([...stopListPropertiesOf(allowlist.derivedRules ?? [])].filter(([middle]) => between.has(middle)));
   const untimed = steps.filter((step) => step.windowed).flatMap((step) => step.branches.filter((branch) => branch.observedAt === undefined).map((branch) => branch.type));
   return { anchor, steps, stopListed, windowed: steps.some((step) => step.windowed), windowApplied: steps.some((step) => step.windowed && step.branches.some((branch) => branch.observedAt !== undefined)), untimedTypes: [...new Set(untimed)], timeOrdered: steps.some((step) => step.ordered) };
 }
