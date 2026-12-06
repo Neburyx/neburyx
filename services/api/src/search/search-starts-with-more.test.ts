@@ -31,10 +31,10 @@ describe('the next page of the startsWith group', () => {
     expect(answer.startsWith?.nextCursor).toBeDefined();
     const seen = ids(answer.startsWith?.nodes ?? []);
     const second = await more(app, answer.startsWith?.nextCursor);
-    expect(second.count).toEqual({ value: 50, quality: 'lowerBound', scope: 'search:startsWith' });
+    expect(second.count).toEqual({ value: 25, quality: 'lowerBound', scope: 'search:startsWith' });
     const third = await more(app, second.nextCursor);
     expect(third.nextCursor).toBeUndefined();
-    expect(third.count).toEqual({ value: 60, quality: 'exact', scope: 'search:startsWith' });
+    expect(third.count).toEqual({ value: 25, quality: 'lowerBound', scope: 'search:startsWith' });
     const all = [...seen, ...ids(second.nodes), ...ids(third.nodes)];
     expect(all).toEqual(AFTER_THE_EXACT.map((node) => node.properties['widgetId']));
     expect(new Set(all).size).toBe(60);
@@ -83,9 +83,9 @@ describe('the count of the pages of the startsWith group', () => {
     expect(answer.startsWith?.nodes).toHaveLength(24);
     expect(answer.startsWith?.count).toEqual({ value: 24, quality: 'lowerBound', scope: 'search:startsWith' });
     const second = await more(app, answer.startsWith?.nextCursor);
-    expect(second.count).toEqual({ value: 49, quality: 'lowerBound', scope: 'search:startsWith' });
+    expect(second.count).toEqual({ value: 25, quality: 'lowerBound', scope: 'search:startsWith' });
     const third = await more(app, second.nextCursor);
-    expect(third.count.quality).toBe('exact');
+    expect(third.count).toEqual({ value: 25, quality: 'lowerBound', scope: 'search:startsWith' });
     await app.close();
   });
 });

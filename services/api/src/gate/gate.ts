@@ -96,7 +96,7 @@ async function finishPage(deps: GateDeps, progress: Progress, request: GateReque
     const styled = styledItems(deps.redact(items, context), context);
     // after the masks and the style rules, which are decided on whole values, and before the cursor, so a cut value feeds neither
     const bounded = bound === undefined ? { items: styled, cut: 0 } : boundItems(styled, bound);
-    const held = template.heldOf === undefined ? undefined : validated.held + template.heldOf(bounded.items, request.notHeld);
+    const held = template.heldOf === undefined ? undefined : validated.held + template.heldOf(bounded.items, request.notHeld, validated.held);
     // the page after this one, when there is one: the template says where it starts and the gate signs it for this request, with the hits held so far when the template counts them
     const position = template.paged && result.hasMore ? template.nextPosition?.(result.rows, request.limit) : undefined;
     const mapped = position === undefined ? undefined : mapPositionReferences(template, position, context, (entityType, stableId) => makeToken(deps.references, { sourceId: context.sourceId, entityType }, stableId));

@@ -222,7 +222,7 @@ export interface Template {
    * For a paged template whose answer counts every hit of its pages so far: the hits one page holds, from its redacted items. The gate adds them to the count the cursor carried and signs the sum into
    * the next cursor, so a later page answers the hits held so far without trusting a number from the caller.
    */
-  heldOf?(items: readonly Item[], notHeld?: readonly EntityKeyRef[]): number;
+  heldOf?(items: readonly Item[], notHeld?: readonly EntityKeyRef[], prior?: number): number;
   /** For a paged template whose pages are numbered: the gate signs the number of the next page into each cursor, answers the number of the page it reads in `GatePage.pageIndex`, and refuses a cursor that holds none. */
   countsPages?: true;
   refsOf(params: Params): readonly ElementRef[];

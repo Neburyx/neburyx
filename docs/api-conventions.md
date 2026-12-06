@@ -70,8 +70,9 @@ evidence group; a full request adds it with `startsWith: true`.
   source read every match. Its answer has no next page: its count is a `lowerBound` when the read was cut.
 - **Starts with, on the Search results page.** A full request with `startsWith: true` (unmasked, text of 2 or more characters,
   not narrowed to one property) adds the group, paged by the matched value and then the element ID, each page a bounded read.
-  Its `nextCursor` goes to `/more` with `group: "startsWith"`; the count is a `lowerBound` while a cursor exists and the rows
-  the exact group holds are left out of the first page only. A target held by a TEXT index alone has no order: it is read on
+  Its `nextCursor` goes to `/more` with `group: "startsWith"`; the count of the first page is a `lowerBound` while a cursor exists; the count of a `/more` page is always a `lowerBound`
+  (an entity matched through two properties can come on two pages, so it is the larger of the hits held so far and the distinct
+  entities of that page, never a sum, and a client counts the distinct entities it holds). The rows the exact group holds are left out of the first page only. A target held by a TEXT index alone has no order: it is read on
   the first page and named in `notPaged`. `/more` refuses the group for a masked request or a text under 2 characters with
   `INVALID_REQUEST`.
 - **Facets** count the whole match set, whatever is selected, each up to the source's count cap (`heavy_op_threshold`, 500 by

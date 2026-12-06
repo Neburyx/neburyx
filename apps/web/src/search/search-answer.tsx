@@ -1,5 +1,5 @@
 import { shownTitle } from '../cut/cut-label.js';
-import { typeaheadTextSchema, type GraphNode, type PrefixMatch, type RelatedHit, type SearchResult, type SourceProfile } from '@neburyx/contracts';
+import { typeaheadTextSchema, type Count, type GraphNode, type PrefixMatch, type RelatedHit, type SearchResult, type SourceProfile } from '@neburyx/contracts';
 import { elementKey } from '../state/keys.js';
 import { countText, evidenceText, matchesText, relatedText, secondsText, startsWithSummaryText } from './count-label.js';
 import { contextNotReadLine, FILTERS_COPY, groupFailedText, relationshipContextLine, groupNotReadSummary, hiddenBySelection, NOTHING_SEARCHABLE_MASKED, notSearchedLines, matchedByKey, matchesLine, notPagedLine, referencesLine, RETRY, SEARCH_COPY, showingResultsFor } from './copy.js';
@@ -46,12 +46,15 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
   const matched = matchedByKey([...result.exactMatches, ...pages.exact.matches]);
   const related = uniqueBy([...result.related.hits, ...pages.related.more], (hit) => elementKey(hit.node.ref));
   const evidence = evidenceRowsOf([...result.evidence.hits, ...pages.evidence.more], pages.evidence.nextCursor !== undefined, pages.evidence.focusAt);
-  // a later page can bring an entity the exact group shows: the group keeps what the exact group does not hold, each once, in the order the server gave; the count shown is the server's
+  // a later page can bring an entity the exact group shows: the group keeps what the exact group does not hold, each once, in the order the server gave; after a later page the count is the distinct entities held, a lower bound while there is a next page or a property is not paged
   const exactKeys = new Set(exact.map((node) => elementKey(node.ref)));
   const prefixRows = uniqueBy([...(result.startsWith?.nodes ?? []), ...pages.startsWith.more].map((node, place) => ({ node, place })), (row) => elementKey(row.node.ref)).filter((row) => !exactKeys.has(elementKey(row.node.ref)));
   const prefixFocus = prefixRows.find((row) => pages.startsWith.focusAt !== undefined && row.place >= pages.startsWith.focusAt)?.place;
   const prefixMatches = new Map([...(result.startsWith?.matches ?? []), ...pages.startsWith.matches].filter((entry): entry is PrefixMatch => 'mode' in entry).map((entry) => [elementKey(entry.ref), entry]));
   const prefixUnreferenced = [...(result.startsWith?.unreferenced ?? []), ...pages.startsWith.unreferenced];
+  const prefixLater = pages.startsWith.count !== result.startsWith?.count;
+  const prefixHeld = prefixRows.length + new Set(prefixUnreferenced.map((hit) => JSON.stringify(hit))).size;
+  const prefixCount: Count = prefixLater ? { value: prefixHeld, quality: pages.startsWith.nextCursor !== undefined || (result.startsWith?.notPaged?.length ?? 0) > 0 ? 'lowerBound' : 'exact', scope: pages.startsWith.count.scope } : pages.startsWith.count;
   const exactUnreferenced = [...(result.exactUnreferenced ?? []), ...pages.exact.unreferenced];
   const relatedUnreferenced = [...(result.related.unreferenced ?? []), ...pages.related.unreferenced];
   const more = { current: pages.current, onShowMore: pages.showMore, onSearchAgain: onRetry };
@@ -86,7 +89,7 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
           {[
             result.searchable ? (exactFailure === undefined ? matchesText(count) : groupNotReadSummary('exact')) : undefined,
             result.related.searchable ? (relatedFailure === undefined ? relatedText(pages.related.count) : groupNotReadSummary('related')) : undefined,
-            prefixFailure !== undefined ? groupNotReadSummary('startsWith') : prefixRows.length + prefixUnreferenced.length === 0 ? undefined : startsWithSummaryText(pages.startsWith.count),
+            prefixFailure !== undefined ? groupNotReadSummary('startsWith') : prefixRows.length + prefixUnreferenced.length === 0 ? undefined : startsWithSummaryText(prefixCount),
             result.evidence.searchable ? (evidenceFailure === undefined ? evidenceText(pages.evidence.count) : groupNotReadSummary('evidence')) : undefined,
             secondsText(result.elapsedMs),
           ]
@@ -189,7 +192,7 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
       {prefixRows.length + prefixUnreferenced.length === 0 ? null : (
         <section aria-labelledby="search-starts-with-title">
           <h2 id="search-starts-with-title">
-            {SEARCH_COPY.startsWithTitle} ({countText(pages.startsWith.count)})
+            {SEARCH_COPY.startsWithTitle} ({countText(prefixCount)})
           </h2>
           <ul className="search-hits">
             {prefixRows.map(({ node, place }) => (

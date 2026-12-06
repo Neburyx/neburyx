@@ -324,7 +324,7 @@ export function createSearchService(deps: { readonly gate: Gate; readonly mappin
       nodes,
       matches: prefixMatchesOf(nodes, targets, request.text),
       ...unreferencedField(item.unreferenced),
-      count: countOf(page.held, page, STARTS_WITH_SCOPE, false),
+      count: { value: page.held, quality: 'lowerBound', scope: STARTS_WITH_SCOPE },
       dropped: droppedOf([item]),
       warnings: item.warnings,
       ...nextOf(page),

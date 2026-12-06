@@ -78,10 +78,22 @@ export const searchPrefixTemplate: TemplateDefinition = {
   normalize: normalizeSearch,
 };
 
-/** The hits a prefix page adds to the count: its entities that no other group of the answer shows, and its records with no usable stable ID. */
-function prefixHitsOf(items: readonly Item[], notHeld: readonly EntityKeyRef[] = []): number {
+/**
+ * What a prefix page adds to the count of hits held. An entity matched through two properties can come on two pages, and a row has nothing to tell a repeat from a new entity, so the total is never the sum of
+ * the pages: it is the larger of the total so far and the distinct entities of this page (those no other group of the answer shows, and the records with no usable stable ID), which no repeat can push past the
+ * true number of matches.
+ */
+function prefixHitsOf(items: readonly Item[], notHeld: readonly EntityKeyRef[] = [], prior = 0): number {
   const shown = new Set(notHeld.map((ref) => `${ref.entityType}\u0000${ref.stableId}`));
-  return items.reduce((sum: number, item) => (isNormalized(item) ? sum + item.nodes.filter((node) => !shown.has(`${node.ref.entityType}\u0000${node.ref.stableId}`)).length + item.unreferenced.length : sum), 0);
+  const keys = new Set<string>();
+  let unreferenced = 0;
+  for (const item of items) {
+    if (!isNormalized(item)) continue;
+    for (const node of item.nodes) keys.add(`${node.ref.entityType}\u0000${node.ref.stableId}`);
+    unreferenced += item.unreferenced.length;
+  }
+  const distinct = [...keys].filter((key) => !shown.has(key)).length + unreferenced;
+  return Math.max(0, distinct - prior);
 }
 
 /** The position of the page after this one: the element ID and the matched value of the last row shown, held as opaque keyset values. */

@@ -327,7 +327,7 @@ describe('the prefix read through the gate, page by page', () => {
     expect([first.hasMore, second.hasMore, third.hasMore]).toEqual([true, true, false]);
     expect(third.nextCursor).toBeUndefined();
     expect([...nodeIds(first), ...nodeIds(second), ...nodeIds(third)]).toEqual(orderedIds);
-    expect([first.held, second.held, third.held]).toEqual([25, 50, 61]);
+    expect([first.held, second.held, third.held]).toEqual([25, 25, 25]);
     expect(executor.calls[1]?.parameters['cursor']).toEqual({ after: positionOf(first.nextCursor).after, value: valueOf(24) });
   });
 
@@ -351,6 +351,40 @@ describe('the prefix read through the gate, page by page', () => {
     expect(positionOf(first.nextCursor).value).toBe('needle-same');
     expect([...nodeIds(first), ...nodeIds(second)]).toEqual([...same.map((node) => String(node.properties['widgetId'])), 'W-after']);
     expect(second.hasMore).toBe(false);
+  });
+
+  it('never holds more hits than the distinct entities when an entity matched through two properties comes on two pages', async () => {
+    const twice: StoredNode[] = Array.from({ length: 30 }, (_, index) => ({ elementId: elementIdOf(index), label: 'Widget', properties: { widgetId: `needle-z${String(index).padStart(3, '0')}`, nickname: valueOf(index) } }));
+    const { gate } = rig(shuffled(twice));
+    const twoTargets = { text: PREFIX, targets: [...valueTargets, { entityType: 'widget', property: 'widgetId', match: 'value' }] };
+    const first = await gate.run(read(SEARCH_PREFIX_ID, twoTargets));
+    const second = await gate.run(read(SEARCH_PREFIX_ID, twoTargets, { cursor: first.nextCursor }));
+    const ids = [...nodeIds(first), ...nodeIds(second)];
+    expect(ids.length).toBeGreaterThan(new Set(ids).size);
+    expect(first.held).toBeLessThanOrEqual(30);
+    expect(second.held).toBeLessThanOrEqual(30);
+    expect(second.held).toBeLessThanOrEqual(new Set(ids).size);
+  });
+
+  it('reads every part of the statement of a page in the order of the value with a cut of its own, and gives a target with no ordered index no later page', async () => {
+    const { gate, executor } = rig(shuffled(stored));
+    const mixed = { text: PREFIX, targets: [...valueTargets, { entityType: 'gadget', property: 'region', match: 'text' }] };
+    const first = await gate.run(read(SEARCH_PREFIX_ID, mixed));
+    await gate.run(read(SEARCH_PREFIX_ID, mixed, { cursor: first.nextCursor }));
+    for (const call of executor.calls) {
+      const parts = call.cypher.split(' UNION ');
+      expect(parts.length).toBeGreaterThanOrEqual(3);
+      for (const part of parts.filter((text) => text.includes('n.nickname'))) {
+        expect(part).toMatch(/WITH n ORDER BY (elementId\(n\)|n\.nickname, elementId\(n\)) LIMIT \$limit \+ 1/);
+        expect(part).not.toContain('STARTS WITH');
+      }
+      for (const part of parts.filter((text) => text.includes('n.region'))) {
+        expect(part).toContain('$cursor IS NULL');
+        expect(part).not.toMatch(/ORDER BY/);
+        expect(part).toContain('LIMIT $limit + 1');
+      }
+      expect(call.cypher).toMatch(/ORDER BY lowest, elementId\(n\) LIMIT \$limit \+ 1/);
+    }
   });
 
   it('puts a target with no ordered index on the first page only, and no later page returns its rows', async () => {

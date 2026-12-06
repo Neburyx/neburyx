@@ -177,7 +177,7 @@ describe('Show more under the starts-with group', () => {
     await screen.findByRole('heading', { level: 2, name: 'Matches that start with the text (≥ 4 · lower bound)' });
   });
 
-  it('leaves out a row the exact group holds, and a row it shows already, from a later page, and shows the count of the server as it is', async () => {
+  it('leaves out a row the exact group holds, and a row it shows already, from a later page, and counts the distinct entities held', async () => {
     const exact = hit('demo', 'P-03', { note: 'AC exact' });
     const kit = moreKit(
       async () => ok(answerOf('demo', [hit('demo', 'AC'), exact], { counts: { exact: { value: 2, quality: 'exact', scope: 'search:exact' } }, startsWith: first() })),
@@ -186,10 +186,33 @@ describe('Show more under the starts-with group', () => {
     renderApp(searchAt('demo', 'AC'), kit.client);
     await screen.findByRole('heading', { level: 2, name: /Matches that start with the text/ });
     await userEvent.setup().click(show());
-    await screen.findByRole('heading', { level: 2, name: 'Matches that start with the text (5)' });
+    await screen.findByRole('heading', { level: 2, name: 'Matches that start with the text (3)' });
     const section = within(main()).getByRole('heading', { level: 2, name: /Matches that start with the text/ }).closest('section');
     expect(within(section as HTMLElement).getAllByText(/^Title P-0/).map((title) => title.textContent)).toEqual(['Title P-01', 'Title P-02', 'Title P-04']);
     expect(document.activeElement?.textContent).toContain('Title P-04');
+  });
+
+  it('never counts an entity twice that two pages bring through two properties, whatever the server counted', async () => {
+    const kit = moreKit(
+      async () => ok(resultOf({ startsWith: first() })),
+      async () => ok(pageOf([...prefixes(1, 2), ...prefixes(3, 1)], lowerBound(40), 'c2')),
+    );
+    renderApp(searchAt('demo', 'AC'), kit.client);
+    await screen.findByRole('heading', { level: 2, name: /Matches that start with the text/ });
+    await userEvent.setup().click(show());
+    await screen.findByRole('heading', { level: 2, name: 'Matches that start with the text (≥ 3 · lower bound)' });
+    expect(within(main()).getByText(/≥ 3 matches that start with the text · lower bound/)).toBeDefined();
+  });
+
+  it('keeps a lower bound after the last page when a property is not paged', async () => {
+    const kit = moreKit(
+      async () => ok(resultOf({ startsWith: { ...first(), notPaged: [{ entityType: 'kind-a', property: 'note' }] } })),
+      async () => ok(pageOf(prefixes(3, 1), exactCount(3))),
+    );
+    renderApp(searchAt('demo', 'AC'), kit.client);
+    await screen.findByRole('heading', { level: 2, name: /Matches that start with the text/ });
+    await userEvent.setup().click(show());
+    await screen.findByRole('heading', { level: 2, name: 'Matches that start with the text (≥ 3 · lower bound)' });
   });
 
   it('names the failure of a page, keeps the rows, and retries with the same cursor', async () => {
