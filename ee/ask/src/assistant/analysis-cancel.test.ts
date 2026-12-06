@@ -22,19 +22,18 @@ const idle = async (): Promise<number> => {
 const stepOf = (events: readonly { readonly detail?: unknown }[], index = 0) => parseAuditDetail(events[index]?.detail).step;
 
 const QUEUED_DEADLINE_MS = 10;
-/** A worker module that waits for the test's release before it becomes the kit's own analysis worker, so a run holds its slot for as long as the test needs. */
-const latchedWorker = (): { readonly url: URL; readonly release: () => void } => {
+/** A worker module that says it is ready once it listens for the test's release, waits for that release and only then becomes the kit's own analysis worker, so a run holds its slot for as long as the test needs. */
+const latchedWorker = (): { readonly url: URL; readonly ready: Promise<void>; readonly release: () => void; readonly close: () => void } => {
   const name = `analysis-latch-${randomUUID()}`;
   const real = new URL('./analysis-worker.js', import.meta.resolve('@neburyx-kit/graph-analysis'));
-  const source = `const latch = new BroadcastChannel(${JSON.stringify(name)});\nawait new Promise((resolve) => { latch.onmessage = () => { latch.close(); resolve(); }; });\nawait import(${JSON.stringify(real.href)});\n`;
-  return {
-    url: new URL(`data:text/javascript,${encodeURIComponent(source)}`),
-    release: () => {
-      const channel = new BroadcastChannel(name);
-      channel.postMessage('release');
-      channel.close();
-    },
-  };
+  const source = `const latch = new BroadcastChannel(${JSON.stringify(name)});\nconst released = new Promise((resolve) => { latch.onmessage = (event) => { if (event.data === 'release') { latch.close(); resolve(); } }; });\nlatch.postMessage('ready');\nawait released;\nawait import(${JSON.stringify(real.href)});\n`;
+  const channel = new BroadcastChannel(name);
+  const ready = new Promise<void>((resolve) => {
+    channel.onmessage = (event: MessageEvent) => {
+      if (event.data === 'ready') resolve();
+    };
+  });
+  return { url: new URL(`data:text/javascript,${encodeURIComponent(source)}`), ready, release: () => channel.postMessage('release'), close: () => channel.close() };
 };
 const DISPLAY_CUTS = ['groups-cut', 'members-cut'];
 const COOPERATIVE_SIZE = [300, 1500] as const;
@@ -222,22 +221,28 @@ describe.each(SHAPES)('more analyses than workers, $name', (s) => {
   it('runs exactly the runner\'s bound at once and never more, and a waiting run counts its wait against its own deadline', async () => {
     const projection = await projectionOf();
     const latch = latchedWorker();
-    const runner = analysisRunnerForTest(settingsOf(), () => 0, latch.url);
-    const run = (deadlineMs?: number) => runner.run({ algorithm: 'louvain_communities', version: '1.0.0', projection, ...(deadlineMs === undefined ? {} : { limits: { deadlineMs } }) });
-    let firstDone = false;
-    const first = run().then((result) => ((firstDone = true), result));
-    await ledger.whenLive(1);
-    const queuedAt = performance.now();
-    const waiting = await run(QUEUED_DEADLINE_MS);
-    expect(performance.now() - queuedAt).toBeGreaterThanOrEqual(QUEUED_DEADLINE_MS - 2);
-    expect(firstDone).toBe(false);
-    expect(ledger.live()).toBe(1);
-    expect(ledger.peak()).toBe(1);
-    expect(waiting.completion).toEqual({ status: 'refused', code: 'deadline' });
-    latch.release();
-    expect((await first).completion.status).toBe('complete');
-    expect(ledger.peak()).toBe(1);
-    expect(ledger.live()).toBe(0);
+    const hold = new AbortController();
+    try {
+      const runner = analysisRunnerForTest(settingsOf(), () => 0, latch.url);
+      const run = (deadlineMs?: number, signal?: AbortSignal) => runner.run({ algorithm: 'louvain_communities', version: '1.0.0', projection, ...(signal === undefined ? {} : { signal }), ...(deadlineMs === undefined ? {} : { limits: { deadlineMs } }) });
+      let firstDone = false;
+      const first = run(undefined, hold.signal).then((result) => ((firstDone = true), result));
+      await latch.ready;
+      const queuedAt = performance.now();
+      const waiting = await run(QUEUED_DEADLINE_MS);
+      expect(performance.now() - queuedAt).toBeGreaterThanOrEqual(QUEUED_DEADLINE_MS - 2);
+      expect(firstDone).toBe(false);
+      expect(ledger.live()).toBe(1);
+      expect(ledger.peak()).toBe(1);
+      expect(waiting.completion).toEqual({ status: 'refused', code: 'deadline' });
+      latch.release();
+      expect((await first).completion.status).toBe('complete');
+      expect(ledger.peak()).toBe(1);
+      expect(ledger.live()).toBe(0);
+    } finally {
+      hold.abort();
+      latch.close();
+    }
   });
 
   it('runs two at once when the runner is allowed two, and never more', async () => {
