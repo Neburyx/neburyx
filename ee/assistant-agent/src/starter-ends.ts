@@ -1,5 +1,6 @@
 import './tracing-guard-load.js';
 import type { ToolImplementation } from '@neburyx-kit/agent-kit';
+import type { ToolResult } from '@neburyx-kit/contracts';
 import { z } from 'zod';
 
 const end = z.strictObject({ entityType: z.string().min(1), stableId: z.string().min(1) });
@@ -14,16 +15,20 @@ export interface TurnElement {
 /** The turn's one token table, read each time a call is made: the keys of the result the model last saw, fixed per model request by the turn (a tool builds none of its own). */
 export type TurnTokens = () => ReadonlyMap<string, TurnElement>;
 
-/** The type an unresolved token stands for: no mapped entity type is named so, so the read refuses it in the words of a wrong type. */
-const UNKNOWN_TOKEN_TYPE = 'unknown-token';
+/** What the model is told for a key that names no entity of this turn: fixed, and never a word of what the key was. */
+export const NOT_AN_ENTITY_KEY_CODE = 'not-an-entity-key';
+const NOT_AN_ENTITY_KEY: ToolResult = { status: 'failed', code: NOT_AN_ENTITY_KEY_CODE };
 
-/** An end as the model named it, made whole: an object gets the turn's source; a token the turn's table holds for an entity is that entity; any other string is a token the turn did not give and stands for nothing. */
+/** An end as the model named it, made whole: an object gets the turn's source; a token the turn's table holds for an entity is that entity; any other string is left as it is, and `unkeyed` finds it. */
 function wholeEnd(value: unknown, sourceId: string, tokens: TurnTokens | undefined): unknown {
   if (typeof value === 'object' && value !== null) return { ...value, sourceId };
   if (typeof value !== 'string' || tokens === undefined) return value;
   const held = tokens().get(value);
-  return held?.kind === 'entity' ? { entityType: held.ref.entityType, stableId: held.ref.stableId, sourceId } : { entityType: UNKNOWN_TOKEN_TYPE, stableId: value, sourceId };
+  return held?.kind === 'entity' ? { entityType: held.ref.entityType, stableId: held.ref.stableId, sourceId } : value;
 }
+
+/** True when a named end is still a string after the table was read: a key of another turn, a key of a relationship or a raw ID. */
+const unkeyed = (args: Readonly<Record<string, unknown>>, fields: readonly string[]): boolean => fields.some((field) => typeof args[field] === 'string');
 
 /** The arguments with the turn's source in each named end: what the tool inside and every host record of the read see. A token the turn gave is replaced by the element it named. */
 export function withSourceInEnds(args: Readonly<Record<string, unknown>>, sourceId: string, fields: readonly string[], tokens?: TurnTokens): Record<string, unknown> {
@@ -40,6 +45,9 @@ export function withScopedEnds(inner: ToolImplementation, sourceId: string, fiel
     ...inner,
     ...(tokens === undefined ? {} : { description: `${inner.description} An end may also be the key the text gave an element of this turn (for example n3).` }),
     schema: inner.schema.safeExtend(Object.fromEntries(fields.map((field) => [field, named]))),
-    run: (args, ...rest) => inner.run(withSourceInEnds(args, sourceId, fields, tokens), ...rest),
+    run: async (args, ...rest) => {
+      const whole = withSourceInEnds(args, sourceId, fields, tokens);
+      return unkeyed(whole, fields) ? NOT_AN_ENTITY_KEY : inner.run(whole, ...rest);
+    },
   };
 }

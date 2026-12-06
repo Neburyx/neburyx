@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EXPAND_GATE_READS, EXPAND_NOT_FOUND_CODE, EXPAND_NEIGHBOUR_TYPE_REQUIRED_CODE, EXPAND_ONE_NEIGHBOUR_TYPE_CODE, EXPAND_WINDOW_BOTH_ENDS_CODE, EXPAND_WINDOW_SPAN_CODE, expandNamesOf, expandOperation, expandTool } from './starter-expand.js';
 import { createCoverageStore } from './starter-coverage.js';
+import { NOT_AN_ENTITY_KEY_CODE, type TurnTokens } from './starter-ends.js';
 import { SOURCE, hostRig, type RigScript } from './testing/host-rig.js';
 
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
@@ -98,11 +99,11 @@ function runnerOf(pack: Pack, world: World, record: ReturnType<typeof seen>): No
   });
 }
 
-function rig(pack: Pack, world: World, over: { script?: RigScript; reads?: number; pageSize?: number; maxPages?: number } = {}) {
+function rig(pack: Pack, world: World, over: { script?: RigScript; reads?: number; pageSize?: number; maxPages?: number; tokens?: TurnTokens } = {}) {
   const log = seen();
   const script: RigScript = { runner: runnerOf(pack, world, log), ...over.script };
   const coverage = createCoverageStore(() => ({ record: async () => undefined }));
-  const tool = expandTool({ sourceId: SOURCE, names: namesOf(pack), record: coverage.record, pageSize: over.pageSize ?? world.pageSize });
+  const tool = expandTool({ sourceId: SOURCE, names: namesOf(pack), record: coverage.record, pageSize: over.pageSize ?? world.pageSize, ...(over.tokens === undefined ? {} : { tokens: over.tokens }) });
   if (tool === undefined) throw new Error('the pack names nothing to expand');
   const made = hostRig(script, { operations: [tool.operation], bindings: { expand: { operation: 'expand_neighbours' } }, ceilings: { steps: 10, reads: over.reads ?? 12, pages: over.maxPages ?? 20, concurrentReads: 1, references: 100, hops: 4 } }, 'ok', { spec: tool.spec, wrap: tool.wrap, counts: tool.counts, names: tool.names, reads: tool.reads, operation: 'expand_neighbours' });
   return { ...made, tool, log, coverage };
@@ -367,5 +368,25 @@ describe('the starter expand file', () => {
   it('reaches no reader of its own: reads run only through the host dispatch', () => {
     const text = readFileSync(new URL('starter-expand.ts', import.meta.url), 'utf8');
     for (const word of ['createGateReader', 'createReadDispatch', 'readElements', 'readSourceElements', 'runner(', 'fetch(', '.resume(']) expect(text).not.toContain(word);
+  });
+});
+
+describe.each(PACKS)('expand with the turn tokens on the $name pack', (pack) => {
+  const held = (id: string, kind = 'entity') => new Map([['n3', { kind, ref: { entityType: anchorOf(pack).entityType, stableId: id } }]]);
+
+  it('reads the element the model saw for a key of this turn', async () => {
+    const made = rig(pack, { neighbours: ids(2), pageSize: 10 }, { tokens: () => held('hub') });
+    const out = await expanded(made, { entity: 'n3', neighbourTypes: [neighbourType(pack)] });
+    expect(out.status).not.toBe('failed');
+    expect(made.log.runs).toHaveLength(1);
+  });
+
+  it.each([['a key of another turn', 'n9'], ['a raw ID', 'hub'], ['a key of a relationship', 'r3']])('refuses %s before any read, in fixed words', async (_name, entity) => {
+    const tokens = () => new Map([...held('hub'), ['r3', { kind: 'relationship', ref: { entityType: 'x', stableId: 'r-1' } }]]);
+    const made = rig(pack, { neighbours: ids(2), pageSize: 10 }, { tokens });
+    const out = await expanded(made, { entity, neighbourTypes: [neighbourType(pack)] });
+    expect(out).toMatchObject({ status: 'failed', code: NOT_AN_ENTITY_KEY_CODE });
+    expect(made.log.runs).toHaveLength(0);
+    expect(made.calls.runner).toHaveLength(0);
   });
 });

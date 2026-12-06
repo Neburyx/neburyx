@@ -1,7 +1,7 @@
 import type { AskRun } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { findPathsOperation, findPathsTool } from './starter-find-paths.js';
-import { withSourceInEnds, type TurnElement } from './starter-ends.js';
+import { NOT_AN_ENTITY_KEY_CODE, withSourceInEnds, type TurnElement } from './starter-ends.js';
 import { SOURCE, hostRig } from './testing/host-rig.js';
 
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
@@ -33,7 +33,6 @@ describe('find_paths with the turn tokens', () => {
     const read = readEnds(calls.runs[0]);
     expect(read).toContain('a-1');
     expect(read).toContain('a-2');
-    expect(read).not.toContain('unknown-token');
   });
 
   it('still takes an entity type and a stable ID next to a token', async () => {
@@ -42,17 +41,14 @@ describe('find_paths with the turn tokens', () => {
     expect(calls.runs).toHaveLength(1);
   });
 
-  it('answers a key of another turn, a relationship key and a raw ID in the words of a missing element: the end goes on as a type no mapping holds', async () => {
+  it('refuses a key of another turn, a relationship key and a raw ID in fixed words, before any read', async () => {
     const held = table({ n3: entity('T', 'a-1'), n4: { kind: 'relationship', ref: { entityType: 'T', stableId: 'r-1' } } });
-    const answers = [];
     for (const to of ['n9', 'n4', 'a-2']) {
       const { send, calls } = rig(held.tokens);
-      answers.push(await send({ from: 'n3', to }));
-      expect(readEnds(calls.runs[0])).toContain('unknown-token');
-      expect(readEnds(calls.runs[0])).not.toContain('r-1');
+      expect(await send({ from: 'n3', to })).toEqual({ status: 'failed', code: NOT_AN_ENTITY_KEY_CODE });
+      expect(calls.runs).toHaveLength(0);
+      expect(calls.runner).toHaveLength(0);
     }
-    expect(answers[1]).toEqual(answers[0]);
-    expect(answers[2]).toEqual(answers[0]);
   });
 
   it('reads one table only: a read, then a call of one reply, names the elements of the table the model was shown', async () => {
