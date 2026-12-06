@@ -1,4 +1,4 @@
-import { readViewKeys } from '@neburyx/contracts';
+import { ExtensionRefusal, parseAuditDetail, readViewKeys } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { authorizeStepElements, stepReferences, type HostTool, type StepReferences } from './host-dispatch.js';
@@ -134,5 +134,59 @@ describe('the references a step entry names', () => {
     const keys = viewKeysOf({ entities: [], edges: [edge], aggregates: [{ sourceId: SOURCE, aggregate: { type: 'LINK', from: end('a-1'), to: end('a-2') } }], derived: [{ sourceId: SOURCE, derived: { ruleId: 'r-1', from: end('a-1'), to: end('a-2') } }] });
     expect(readViewKeys(keys, SOURCE)).toMatchObject({ ok: true, refs: { edges: [edge] } });
     expect(keys).toHaveLength(3);
+  });
+});
+
+describe('the cost and references of a step entry, by whether the step began work', () => {
+  const ticking = () => {
+    let at = 1_000;
+    return () => (at += 7);
+  };
+  /** A read that names references, resolves them through the gate, and then is denied: it returns the denial, or throws the gate's. */
+  const deniedRead = (path: 'returned' | 'thrown'): HostTool => ({
+    ...referringTool([], true),
+    kind: 'read',
+    implementation: {
+      ...referringTool([], true).implementation,
+      run: () => (path === 'returned' ? Promise.resolve({ status: 'refused', code: 'not-found' }) : Promise.reject(new ExtensionRefusal({ code: 'NOT_FOUND' }))),
+    },
+  });
+
+  it('gives a denied step an all-zero cost and no references on the returned and the thrown path, while its event keeps its own time', async () => {
+    for (const path of ['returned', 'thrown'] as const) {
+      const { dispatch, events } = hostRig({ reading: () => reading([node('a-1')]) }, { now: ticking() });
+      dispatch.addTool(deniedRead(path));
+      const asked = dispatch.run({ callId: 'c-1', name: 'refer', args: { keys: [key('a-1')] } }, control());
+      const entry = path === 'returned' ? (await asked).entry : await asked.then(() => undefined, () => dispatch.takeFailedStep()?.entry);
+      const event = parseAuditDetail(events[0]?.detail).step;
+      expect(event?.outcome, path).toBe('denied');
+      expect(event?.cost.timeMs, path).toBeGreaterThan(0);
+      expect(entry, path).toMatchObject({ cost: { reads: 0, pages: 0, rows: 0, timeMs: 0 }, references: [] });
+    }
+  });
+
+  it('gives a step refused before it began work a zero cost and no references, and so the host\'s own abort before dispatch', async () => {
+    const { dispatch } = hostRig({}, { now: ticking() });
+    for (const asked of [{ callId: 'c-1', name: 'no_such_tool', args: {} }, { callId: 'c-2', name: 'get_elements', args: { entities: 'x' } }]) {
+      expect((await dispatch.run(asked, control())).entry).toMatchObject({ cost: { reads: 0, pages: 0, rows: 0, timeMs: 0 }, references: [] });
+    }
+    const stop = new AbortController();
+    const stopped = hostRig({ signal: stop.signal }, { now: ticking() });
+    stopped.dispatch.addTool({ ...referringTool([], true) });
+    stop.abort('cancel');
+    const refused = await stopped.dispatch.run({ callId: 'c-1', name: 'refer', args: { keys: [key('a-1')] } }, control());
+    expect(refused).toMatchObject({ outcome: 'refused', entry: { cost: { reads: 0, pages: 0, rows: 0, timeMs: 0 }, references: [] } });
+    expect(parseAuditDetail(stopped.events[0]?.detail).step?.codes).toEqual(['cancelled']);
+  });
+
+  it('keeps the cost and references of an analysis that read its inputs and was then refused, with or without a stop code', async () => {
+    for (const ending of [{ status: 'refused', code: 'cancelled' }, { status: 'refused', code: 'limit-elements' }, { status: 'refused', code: 'input-empty' }] as const) {
+      const { dispatch } = hostRig({ reading: () => reading([node('a-1')]) }, { now: ticking() });
+      dispatch.addTool({ ...referringTool([], true), implementation: { ...referringTool([], true).implementation, run: () => Promise.resolve(ending) } });
+      const ran = await dispatch.run({ callId: 'c-1', name: 'refer', args: { keys: [key('a-1')] } }, control());
+      expect(ran.outcome, ending.code).toBe('refused');
+      expect(ran.entry.cost.timeMs, ending.code).toBeGreaterThan(0);
+      expect(ran.entry.references, ending.code).toEqual([key('a-1')]);
+    }
   });
 });

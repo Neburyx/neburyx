@@ -641,7 +641,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
       unrecorded += 1;
       throw writeError;
     }
-    failed = { stepId: at.stepId, outcome, entry: { tool: at.toolName, kind: tool.kind, coverage: [], cost, references: referencesOf(tool, step, undefined), ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }) } };
+    // a denied step read nothing the person may see: its entry has no cost and no references, whatever its event records
+    failed = { stepId: at.stepId, outcome, entry: { tool: at.toolName, kind: tool.kind, coverage: [], cost: denied ? NO_COST : cost, references: denied ? [] : referencesOf(tool, step, undefined), ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }) } };
   };
   const waits = new Map<string, HeldWait>();
   const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome; /** The ceiling that refused the call, or that kept the rest of the turn for the answer when the call ran. */ readonly ceiling?: string; readonly entry: StepEntry }> => {
@@ -813,8 +814,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
       tool: toolName,
       kind: tool.kind,
       coverage: [...new Set(allQualities)],
-      cost: denied ? { ...NO_COST, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.pages, rows: returned, timeMs: Math.max(0, now() - started) },
-      references: referencesOf(tool, step, waitDetail === undefined ? result : undefined),
+      cost: denied ? NO_COST : { reads: step.reads, pages: step.pages, rows: returned, timeMs: Math.max(0, now() - started) },
+      references: denied ? [] : referencesOf(tool, step, waitDetail === undefined ? result : undefined),
       ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }),
     };
     const keptFor = stepsReached ? 'steps' : rowsReached ? 'rows' : undefined;

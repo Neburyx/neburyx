@@ -242,6 +242,8 @@ describe('a step refused before dispatch has its event, found by step ID', () =>
     expect(new Set(events.map((step) => step.id)).size).toBe(3);
     expect(closedOf(w)[0]).toMatchObject({ steps: 0, refusedSteps: 3 });
     expect(rowOf(w, id).usage).toMatchObject({ steps: 0, refusedSteps: 3 });
+    // a step refused before it began work, and a denied one, cost nothing and name nothing in the record
+    expect(rowOf(w, id).entries.map((entry) => [entry.outcome, entry.cost, entry.references])).toEqual(['not-offered', 'invalid-arguments', 'denied'].map((outcome) => [outcome, { reads: 0, pages: 0, rows: 0, timeMs: 0 }, []]));
   });
 });
 
