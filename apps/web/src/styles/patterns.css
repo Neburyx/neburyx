@@ -1189,3 +1189,10 @@
 .library-table th:nth-child(6) {
   width: 14.414%;
 }
+
+/* The label of a cut detail stands under its value, as the frame draws it */
+.run-detail-cut {
+  display: block;
+  width: fit-content;
+  margin: var(--space-4) 0 0;
+}

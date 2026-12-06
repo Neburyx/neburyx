@@ -34,3 +34,14 @@ describe('the summary line of a result whose match holds a cut value', () => {
     expect(inRun().queryByText(/has a cut value/)).toBeNull();
   });
 });
+
+describe('the label of a cut detail in a match', () => {
+  it('stands as its own block under the value', async () => {
+    await runWorkspace({ runDefinition: async () => ok(withCut(definitionOk(['acc-2', 'acc-3']), 'acc-2', false)) });
+    await ran();
+    await settle();
+    const chip = inRun().getByText('Cut at 1,024 bytes');
+    expect(chip.classList.contains('run-detail-cut')).toBe(true);
+    expect(chip.closest('dd')?.textContent).toContain('Dear claims');
+  });
+});

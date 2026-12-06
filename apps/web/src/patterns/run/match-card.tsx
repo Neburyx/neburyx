@@ -65,7 +65,7 @@ export function MatchCard({ number, match, answer, mask, personal, keyProperties
               <dt>{row.label}</dt>
               <dd>
                 {row.leftOut === true ? null : row.value}
-                {row.cut === undefined ? null : <span className="badge cut-chip">{row.leftOut === true ? leftOutLabel(row.cut) : cutLabel(row.cut)}</span>}
+                {row.cut === undefined ? null : <span className="badge cut-chip run-detail-cut">{row.leftOut === true ? leftOutLabel(row.cut) : cutLabel(row.cut)}</span>}
               </dd>
             </div>
           ))}
