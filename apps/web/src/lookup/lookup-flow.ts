@@ -44,7 +44,11 @@ export function prepareFailure(failure: ApiFailure): Step {
 
 export function sendFailure(failure: ApiFailure, approvalMinutes: number): { readonly step: Step } | { readonly panel: PanelOutcome } {
   if (failure.code === 'ABORTED') return { panel: { kind: 'cancelled-unknown' } };
-  if (failure.code === 'AUDIT_UNAVAILABLE' && isServerFailure(failure)) return failure.details?.sent === true ? { panel: { kind: 'unconfirmed' } } : { step: { kind: 'not-recorded' } };
+  if (failure.code === 'AUDIT_UNAVAILABLE' && isServerFailure(failure)) {
+    // a request that is not known to have left is not said to have: the wording of an unknown failure
+    if (failure.details?.sent !== true) return { step: { kind: 'not-recorded' } };
+    return failure.details.dispatched === true ? { panel: { kind: 'unconfirmed' } } : { panel: { kind: 'no-answer' } };
+  }
   const reason = reasonOf(failure);
   if (reason === 'lookup-approval-expired') return { step: { kind: 'expired', minutes: (isServerFailure(failure) ? failure.details?.approvalMinutes : undefined) ?? approvalMinutes } };
   if (reason === 'lookup-approval-used') return { step: { kind: 'used' } };

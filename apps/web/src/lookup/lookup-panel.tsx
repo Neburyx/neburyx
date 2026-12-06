@@ -13,26 +13,22 @@ function utcTime(moment: string): string {
   return Number.isNaN(at.getTime()) ? moment : `${at.toISOString().slice(11, 16)} UTC`;
 }
 
-/** A line of a returned item as a label and a value: the first colon splits them, and a line with no colon is a value alone. */
-function splitLine(text: string): { readonly label: string; readonly value: string } {
-  const at = text.indexOf(': ');
-  if (at > 0) return { label: text.slice(0, at), value: text.slice(at + 2) };
-  return text.endsWith(':') ? { label: text.slice(0, -1), value: '' } : { label: '', value: text };
-}
-
 interface Entry {
   readonly label: string;
   readonly value: string;
   readonly nested: { readonly indent: number; readonly text: string }[];
 }
 
-/** The lines of an item as the frame draws them: a top-level key and its value in two columns, and what is nested under it as its own lines in the value column, each as the host sent it: a line cannot be told from a list entry or from a key that looks like a number, so none is changed. */
-function entriesOf(lines: Item['lines']): Entry[] {
+/** A nested row as one line of text, key and value joined as the host's own flat form joins them. */
+const nestedText = (row: Item['rows'][number]): string => (row.label === '' ? row.value : row.value === '' ? `${row.label}:` : `${row.label}: ${row.value}`);
+
+/** The rows of an item as the frame draws them: a top-level key and its value in two columns, and what is nested under it as its own lines in the value column. The host sends each key and value apart, so nothing here splits a text. */
+function entriesOf(rows: Item['rows']): Entry[] {
   const entries: Entry[] = [];
-  for (const line of lines) {
+  for (const row of rows) {
     const last = entries[entries.length - 1];
-    if (line.indent > 0 && last !== undefined) last.nested.push({ indent: line.indent - 1, text: line.text });
-    else entries.push({ ...splitLine(line.text), nested: [] });
+    if (row.indent > 0 && last !== undefined) last.nested.push({ indent: row.indent - 1, text: nestedText(row) });
+    else entries.push({ label: row.label, value: row.value, nested: [] });
   }
   return entries;
 }
@@ -45,7 +41,7 @@ function ItemBlock({ item }: { readonly item: Item }) {
         <span className="lookup-marker">{PANEL_COPY.outsideMaterial}</span>
       </header>
       <dl className="lookup-rows">
-        {entriesOf(item.lines).map((entry, index) => (
+        {entriesOf(item.rows).map((entry, index) => (
           <div key={index} className="lookup-row">
             <dt>{entry.label}</dt>
             <dd>
@@ -72,7 +68,7 @@ function Notice({ notice }: { readonly notice: NoticeText }) {
   return (
     <div className={`lookup-notice lookup-notice-${notice.tone}`} role="status">
       <p className="lookup-notice-title">{notice.title}</p>
-      <p>{notice.text}</p>
+      {notice.text === '' ? null : <p>{notice.text}</p>}
     </div>
   );
 }
@@ -87,7 +83,7 @@ function noticeOf(state: PanelState): NoticeText {
   if (answer.outcome === 'not-found') return OUTCOME_NOTICES.notFound(answer.destination.host);
   if (answer.outcome === 'timed-out' && answer.timeoutMs !== undefined) return OUTCOME_NOTICES.timedOut(durationText(answer.timeoutMs));
   if (answer.outcome === 'too-large' && answer.maxResultBytes !== undefined) return OUTCOME_NOTICES.tooLarge(bytesText(answer.maxResultBytes));
-  if (answer.outcome === 'cancelled') return OUTCOME_NOTICES.cancelled;
+  if (answer.outcome === 'cancelled') return answer.dispatched ? OUTCOME_NOTICES.cancelled : OUTCOME_NOTICES.cancelledBefore;
   return OUTCOME_NOTICES.unavailable;
 }
 
@@ -101,7 +97,9 @@ export function LookupPanel({ state, onClose }: Props) {
   useEffect(() => {
     close.current?.focus();
     // the panel covers the inspector, so the inspector's controls are out of reach of Tab and of readers while it is open
-    const covered = document.querySelector('[data-panel="inspector"]');
+    // the frame holds the resize handle and the collapse toggle as well as the panel, so the whole frame is made unreachable
+    const inspector = document.querySelector('[data-panel="inspector"]');
+    const covered = inspector?.closest('.panel-frame') ?? inspector;
     covered?.setAttribute('inert', '');
     return () => {
       covered?.removeAttribute('inert');
@@ -115,7 +113,8 @@ export function LookupPanel({ state, onClose }: Props) {
   const { outcome } = state;
   const answer = outcome.kind === 'answer' ? outcome.answer : undefined;
   const items = answer?.outcome === 'found' ? answer.items : undefined;
-  const confirmedRow = outcome.kind === 'no-answer' || outcome.kind === 'cancelled-unknown' || answer?.outcome === 'unavailable';
+  // the Sent row is only for a request the host says had left; every other outcome says only what was confirmed
+  const confirmedRow = outcome.kind === 'no-answer' || outcome.kind === 'cancelled-unknown' || answer?.outcome === 'unavailable' || (answer?.outcome === 'cancelled' && !answer.dispatched);
   const moment = utcTime(answer?.retrievedAt ?? state.confirmedAt);
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;

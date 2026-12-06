@@ -37,7 +37,8 @@ export const found = (chosen: LookupDestination = REGISTRY): LookupSendResponse 
   outcome: 'found',
   destination: { id: chosen.id, label: chosen.label, host: chosen.host },
   retrievedAt: '2026-12-05T20:00:00.000Z',
+  dispatched: true,
   sizeBytes: 412,
   parameterNames: ['name', 'country'],
-  items: [{ number: 1, of: 1, origin: 'external', provenance: { provider: chosen.label, retrievedAt: '2026-12-05T20:00:00.000Z' }, lines: [{ indent: 0, text: 'Registered: 2019' }], truncated: [] }],
+  items: [{ number: 1, of: 1, origin: 'external', provenance: { provider: chosen.label, retrievedAt: '2026-12-05T20:00:00.000Z' }, lines: [{ indent: 0, text: 'Registered: 2019' }], rows: [{ indent: 0, label: 'Registered', value: '2019' }], truncated: [] }],
 });

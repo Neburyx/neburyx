@@ -18,7 +18,8 @@ const state = (outcome: PanelOutcome): PanelState => ({
   parameterNames: ['name', 'country'],
   outcome,
 });
-const item = (number: number, of: number, lines: { indent: number; text: string }[], truncated: string[] = []) => ({ number, of, origin: 'external' as const, provenance: { provider: 'x', retrievedAt: '2026-12-05T22:21:00.000Z' }, lines, truncated });
+const joined = (row: { label: string; value: string }): string => (row.label === '' ? row.value : row.value === '' ? `${row.label}:` : `${row.label}: ${row.value}`);
+const item = (number: number, of: number, rows: { indent: number; label: string; value: string }[], truncated: string[] = []) => ({ number, of, origin: 'external' as const, provenance: { provider: 'x', retrievedAt: '2026-12-05T22:21:00.000Z' }, lines: rows.map((row) => ({ indent: row.indent, text: joined(row) })), rows, truncated });
 const show = (panel: PanelState, onClose = vi.fn()) => {
   render(<LookupPanel state={panel} onClose={onClose} />);
   return onClose;
@@ -30,15 +31,15 @@ describe('a found answer', () => {
     retrievedAt: '2026-12-05T22:21:00.000Z',
     sizeBytes: 1025,
     items: [
-      item(1, 3, [{ indent: 0, text: 'Registered business: Lee Holdings Ltd' }, { indent: 0, text: 'Status: Active since 2019' }]),
-      item(2, 3, [{ indent: 0, text: 'Officers:' }, { indent: 1, text: '1: Alex Example · director' }, { indent: 1, text: '2026: filed' }, { indent: 2, text: 'when: now: later' }]),
-      item(3, 3, [{ indent: 0, text: `Notes: ${'x'.repeat(30)}` }], ['Notes']),
+      item(1, 3, [{ indent: 0, label: 'Registered business', value: 'Lee Holdings Ltd' }, { indent: 0, label: 'Status', value: 'Active since 2019' }, { indent: 0, label: 'Registry: status', value: 'open' }]),
+      item(2, 3, [{ indent: 0, label: 'Officers', value: '' }, { indent: 1, label: '1', value: 'Alex Example · director' }, { indent: 1, label: '2026', value: 'filed' }, { indent: 2, label: 'when', value: 'now: later' }]),
+      item(3, 3, [{ indent: 0, label: 'Notes', value: 'x'.repeat(30) }], ['Notes']),
     ],
   });
 
   it('shows markup, a link and a script as text: no element, no link, no image, nothing fetched', () => {
     const fetching = vi.spyOn(globalThis, 'fetch');
-    const hostile = answer({ items: [item(1, 1, [{ indent: 0, text: 'note: <a href="https://evil.test">x</a> <script>run()</script> <img src="https://evil.test/p.png"> [t](https://evil.test)' }])] });
+    const hostile = answer({ items: [item(1, 1, [{ indent: 0, label: 'note', value: '<a href="https://evil.test">x</a> <script>run()</script> <img src="https://evil.test/p.png"> [t](https://evil.test)' }])] });
     show(state({ kind: 'answer', answer: hostile }));
     expect(text()).toContain('<a href="https://evil.test">x</a> <script>run()</script> <img src="https://evil.test/p.png"> [t](https://evil.test)');
     expect(document.querySelector('a, script, img, iframe')).toBeNull();
@@ -71,6 +72,8 @@ describe('a found answer', () => {
     expect(within(second).getByText('when: now: later').getAttribute('style')).toContain('--lookup-indent: 1');
     expect(within(second).getByText('1: Alex Example · director').getAttribute('style')).toContain('--lookup-indent: 0');
     expect(within(screen.getByRole('region', { name: 'Item 1 of 3' })).getByText('Lee Holdings Ltd')).toBeTruthy();
+    // a key that holds the separator stays whole, as the host sent it
+    expect(within(screen.getByRole('region', { name: 'Item 1 of 3' })).getByText('Registry: status')).toBeTruthy();
     const third = screen.getByRole('region', { name: 'Item 3 of 3' });
     expect(third.textContent).toContain('Truncated');
     expect(third.textContent).toContain(`cut at ${LOOKUP_MAX_STRING_CHARACTERS.toLocaleString('en-US')} characters`);
@@ -112,11 +115,18 @@ describe('an answer that holds no text', () => {
     expect(text()).not.toMatch(/bytes/);
   });
 
-  it('O4: cancelled after the server confirmed the send says the request had gone', () => {
-    show(none({ outcome: 'cancelled', sizeBytes: 0 }));
+  it('O4: cancelled after the server confirmed dispatch says the request had gone, with the Sent row', () => {
+    show(none({ outcome: 'cancelled', dispatched: true, sizeBytes: 0 }));
     expect(text()).toContain('Lookup cancelled');
     expect(text()).toContain('You cancelled it. The request had already been sent; nothing was returned.');
-    expect(text()).toContain('Sent');
+    expect(text()).toContain('Sentname, country · confirmed 22:21 UTC');
+  });
+
+  it('O10: cancelled before the request was dispatched says nothing was sent, with the Confirmed row', () => {
+    show(none({ outcome: 'cancelled', dispatched: false, sizeBytes: 0 }));
+    expect(text()).toContain('Cancelled before it was sent. Nothing was sent.');
+    expect(text()).toContain('Confirmedname, country · 22:21 UTC');
+    expect(text()).not.toMatch(/already been sent|Lookup cancelled|Sent(?!ing)/);
   });
 
   it('O9: cancelled with no answer from the server says it may have been sent and keeps the Confirmed row', () => {
@@ -129,7 +139,7 @@ describe('an answer that holds no text', () => {
 
   it.each([[16_384, '16,384 bytes'], [16_385, '16,385 bytes'], [40_960, '40,960 bytes']] as const)('O5: too large names the configured %i bytes as exact bytes', (bytes, shown) => {
     show(none({ outcome: 'too-large', maxResultKiB: 99, maxResultBytes: bytes, sizeBytes: 0 }));
-    expect(text()).toContain(`The answer was larger than the ${shown} allowed, so it was not read. Nothing was returned.`);
+    expect(text()).toContain(`The answer was larger than the ${shown} allowed, so reading stopped there. None of it is shown.`);
     expect(text()).not.toMatch(/KiB|KB/);
   });
 
@@ -201,6 +211,18 @@ describe('the inspector under the panel', () => {
     unmount();
     expect(inspector.hasAttribute('inert')).toBe(false);
     inspector.remove();
+  });
+
+  it('puts the resize handle and the collapse toggle of the inspector out of reach too, as they sit beside its panel in one frame', () => {
+    const frame = document.createElement('div');
+    frame.className = 'panel-frame';
+    frame.innerHTML = '<div class="panel" data-panel="inspector"><button>inside</button></div><div role="separator" tabindex="0" id="handle"></div><button id="toggle">collapse</button>';
+    document.body.append(frame);
+    const { unmount } = render(<LookupPanel state={state({ kind: 'cancelled-unknown' })} onClose={() => undefined} />);
+    for (const id of ['handle', 'toggle']) expect(frame.querySelector(`#${id}`)?.closest('[inert]')).toBe(frame);
+    unmount();
+    expect(frame.hasAttribute('inert')).toBe(false);
+    frame.remove();
   });
 
   it('gives the focus back to the control that opened the lookup when the panel goes, and announces an outcome that holds no text', async () => {
