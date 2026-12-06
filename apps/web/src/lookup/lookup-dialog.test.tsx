@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ADDRESS, COMPANY, destination, prepared, REGISTRY } from './lookup-fixtures.js';
-import { backend, deferred, fail, hangs, ok, renderDialog, server } from './lookup-test-rig.js';
+import { backend, deferred, fail, hangs, ok, refusal, renderDialog, server } from './lookup-test-rig.js';
 
 const dialog = () => screen.getByRole('dialog', { name: 'Look this up outside?' });
 const ready = async () => waitFor(() => expect(screen.getByRole('button', { name: 'Send to lookup.example.test' }).hasAttribute('disabled')).toBe(false));
@@ -183,18 +183,14 @@ describe('what the dialog shows when preparing', () => {
     expect(calls.filter((call) => call.startsWith('prepare')).length).toBe(2);
   });
 
-  it('puts the server\'s own sentence in the notice where the server gives one for a refusal of the investigation', async () => {
-    renderDialog([REGISTRY], { prepare: () => fail(server('CONFLICT', 'This investigation is closed, so nothing can be looked up.', { reason: 'investigation-read-only', status: 'closed' })) });
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('This investigation is closed, so nothing can be looked up.'));
-  });
-
   it.each([
-    ['a closed investigation', server('CONFLICT', 'This investigation is closed.', { reason: 'investigation-read-only', status: 'closed' })],
-    ['an archived investigation', server('CONFLICT', 'This investigation is archived.', { reason: 'investigation-read-only', status: 'archived' })],
-    ['a source that was re-pointed', server('CONFLICT', 'The source of this investigation changed.', { reason: 'source-changed', sourceState: 'repointed' })],
-    ['a source that is no longer configured', server('CONFLICT', 'The source of this investigation is gone.', { reason: 'source-changed', sourceState: 'removed' })],
-    ['a source that cannot be reached', server('SOURCE_UNAVAILABLE', 'The source cannot be reached just now.', { reason: 'source-unreachable', retryAfterMs: 1000 })],
-    ['an entity this destination does not take', server('INVALID_REQUEST', 'This destination does not take this entity.', { reason: 'lookup-entity-not-taken' })],
+    ['a closed investigation', refusal({ code: 'CONFLICT', reason: 'investigation-read-only', extra: { status: 'closed' } })],
+    ['an archived investigation', refusal({ code: 'CONFLICT', reason: 'investigation-read-only', extra: { status: 'archived' } })],
+    ['a source that was re-pointed', refusal({ code: 'CONFLICT', reason: 'source-changed', extra: { sourceState: 'repointed' } })],
+    ['a source that is no longer configured', refusal({ code: 'CONFLICT', reason: 'source-changed', extra: { sourceState: 'removed' } })],
+    ['a source that cannot be reached', refusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' })],
+    ['an entity this destination does not take', refusal({ code: 'INVALID_REQUEST', reason: 'lookup-entity-not-taken' })],
+    ['an approval that is not valid', refusal({ code: 'INVALID_REQUEST', reason: 'lookup-approval-invalid' })],
   ])('says the server\'s sentence for %s, with nothing sent', async (_name, failure) => {
     const sentence = (failure as { message: string }).message;
     const { calls } = renderDialog([REGISTRY], { prepare: () => fail(failure) });
@@ -212,13 +208,13 @@ describe('what the dialog shows when preparing', () => {
   });
 
   it('says a lookup is already running when it is the preparation that was refused, with Close only', async () => {
-    renderDialog([REGISTRY], { prepare: () => fail(server('CONFLICT', 'x', { reason: 'lookup-running' })) });
+    renderDialog([REGISTRY], { prepare: () => fail(refusal({ code: 'CONFLICT', reason: 'lookup-running' })) });
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('A lookup is already running'));
     expect(buttons()).toEqual(['Close', 'Close']);
   });
 
   it('says no field can be sent, with every field as not sent and Send disabled', async () => {
-    renderDialog([REGISTRY], { prepare: () => fail(server('INVALID_REQUEST', 'None.', { reason: 'lookup-nothing-to-send' })) });
+    renderDialog([REGISTRY], { prepare: () => fail(refusal({ code: 'INVALID_REQUEST', reason: 'lookup-nothing-to-send' })) });
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('No field can be sent'));
     expect(screen.getByRole('alert').textContent).toContain('None of the fields this destination takes is available for this entity, so there is nothing to look up.');
     expect(within(dialog()).getAllByText('Not sent · not available')).toHaveLength(2);
@@ -234,7 +230,7 @@ describe('what the dialog shows when preparing', () => {
 });
 
 describe('what the dialog says when Send is refused', () => {
-  const sendRefused = (failure: ReturnType<typeof server>) => async () => {
+  const sendRefused = (failure: ReturnType<typeof refusal>) => async () => {
     const made = renderDialog([REGISTRY], { send: () => fail(failure) });
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Send to lookup.example.test' }));
@@ -243,20 +239,20 @@ describe('what the dialog says when Send is refused', () => {
   };
 
   it('says the approval expired, with the minutes the answer names, and offers Close and Prepare again', async () => {
-    await sendRefused(server('CONFLICT', 'x', { reason: 'lookup-approval-expired', approvalMinutes: 20 }))();
+    await sendRefused(refusal({ code: 'CONFLICT', reason: 'lookup-approval-expired', extra: { approvalMinutes: 20 } }))();
     expect(screen.getByRole('alert').textContent).toContain('This approval has expired');
     expect(screen.getByRole('alert').textContent).toContain('An approval lasts 20 minutes. Nothing was sent. Prepare the lookup again to see what would be sent now.');
     expect(buttons()).toEqual(['Close', 'Close', 'Prepare again']);
   });
 
   it('says it was used, and that what would be sent changed, without saying what changed', async () => {
-    await sendRefused(server('CONFLICT', 'x', { reason: 'lookup-approval-used' }))();
-    expect(screen.getByRole('alert').textContent).toContain('This approval was already used');
-    expect(screen.getByRole('alert').textContent).toContain('This lookup was already sent. A new lookup needs a new approval. Prepare it again to see what would be sent now.');
+    await sendRefused(refusal({ code: 'CONFLICT', reason: 'lookup-approval-used' }))();
+    expect(screen.getByRole('alert').textContent).toContain('This approval can no longer be used');
+    expect(screen.getByRole('alert').textContent).toContain('A new lookup needs a new approval. Prepare it again to see what would be sent now.');
   });
 
   it('says what would be sent has changed with the one sentence, and Prepare again prepares and shows the new payload', async () => {
-    const { calls } = await sendRefused(server('CONFLICT', 'x', { reason: 'lookup-changed' }))();
+    const { calls } = await sendRefused(refusal({ code: 'CONFLICT', reason: 'lookup-changed' }))();
     expect(screen.getByRole('alert').textContent).toContain('What would be sent has changed');
     expect(screen.getByRole('alert').textContent).toContain('It changed since this dialog opened, so nothing was sent. Prepare the lookup again to see the current fields.');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Prepare again' }));
@@ -264,13 +260,13 @@ describe('what the dialog says when Send is refused', () => {
   });
 
   it('says a lookup is already running, with Close only, also when it is the preparation that was refused', async () => {
-    await sendRefused(server('CONFLICT', 'x', { reason: 'lookup-running' }))();
+    await sendRefused(refusal({ code: 'CONFLICT', reason: 'lookup-running' }))();
     expect(screen.getByRole('alert').textContent).toContain('A lookup is already running');
     expect(buttons()).toEqual(['Close', 'Close']);
   });
 
   it('says nothing was sent when the audit log could not record it, with Close only', async () => {
-    await sendRefused(server('AUDIT_UNAVAILABLE', 'x', { sent: false }))();
+    await sendRefused(refusal({ code: 'AUDIT_UNAVAILABLE', sent: false }))();
     expect(screen.getByRole('alert').textContent).toContain('Nothing was sent');
     expect(screen.getByRole('alert').textContent).toContain('The audit log could not record this lookup, so it was not sent. Try again later, or ask an administrator.');
     expect(buttons()).toEqual(['Close', 'Close']);

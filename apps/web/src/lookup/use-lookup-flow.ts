@@ -13,6 +13,24 @@ interface Options {
   readonly now?: () => number;
 }
 
+interface Ledger {
+  /** The approvals the server gave that are not known to be used up. */
+  readonly held: Set<string>;
+  /** The one line of work that prepares and declines: nothing else touches an approval. */
+  queue: Promise<void>;
+}
+
+const LEDGERS = new WeakMap<ApiClient, Ledger>();
+
+/** Kept per client, not per dialog, so an approval a closed dialog could not decline is still declined by the next one. */
+const ledgerOf = (client: ApiClient): Ledger => {
+  const known = LEDGERS.get(client);
+  if (known !== undefined) return known;
+  const made: Ledger = { held: new Set(), queue: Promise.resolve() };
+  LEDGERS.set(client, made);
+  return made;
+};
+
 /**
  * One lookup from the dialog's side. Every approval the server gives is tracked until it is known to be used up: sent, declined, or refused as used. Preparations run one at a time, so at most one is open,
  * and the newest choice is the only one that is shown. A denial that fails leaves the approval tracked, so the next retirement tries it again.
@@ -20,19 +38,23 @@ interface Options {
 export function useLookupFlow({ client, request, destinations, finish, now = Date.now }: Options) {
   const [chosenId, setChosenId] = useState(destinations[0]?.id ?? '');
   const [step, setStep] = useState<Step>({ kind: 'preparing' });
-  const held = useRef(new Set<string>());
-  const queue = useRef<Promise<void>>(Promise.resolve());
+  const ledger = ledgerOf(client);
+  const { held } = ledger;
   const generation = useRef(0);
   const sending = useRef<AbortController | undefined>(undefined);
   const gone = useRef(false);
   const chosen = destinations.find((destination) => destination.id === chosenId) ?? destinations[0];
 
+  const enqueue = (task: () => Promise<unknown>): void => {
+    ledger.queue = ledger.queue.then(task).then(() => undefined);
+  };
+
   const retire = async (): Promise<boolean> => {
-    for (const approval of [...held.current]) {
+    for (const approval of [...held]) {
       const denied = await client.lookupDeny(approval);
-      if (denied.ok || (isServerFailure(denied.failure) && denied.failure.details?.reason === 'lookup-approval-used')) held.current.delete(approval);
+      if (denied.ok || (isServerFailure(denied.failure) && denied.failure.details?.reason === 'lookup-approval-used')) held.delete(approval);
     }
-    return held.current.size === 0;
+    return held.size === 0;
   };
 
   const prepare = async (destination: LookupDestination, mine: number): Promise<void> => {
@@ -43,7 +65,7 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
     }
     if (mine !== generation.current || gone.current) return;
     const done = await client.lookupPrepare({ investigationId: request.investigationId, destinationId: destination.id, ref: request.ref, mask: request.mask });
-    if (done.ok) held.current.add(done.value.approvalToken);
+    if (done.ok) held.add(done.value.approvalToken);
     if (mine !== generation.current || gone.current) {
       await retire();
       return;
@@ -55,18 +77,22 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
     generation.current += 1;
     const mine = generation.current;
     setStep({ kind: 'preparing' });
-    queue.current = queue.current.then(() => prepare(destination, mine));
+    enqueue(() => prepare(destination, mine));
+  };
+
+  /** The one way a dialog ends. A request in flight is only stopped, never declined: the server may be using the approval, and what it leaves open the next dialog declines. */
+  const dispose = (): void => {
+    if (gone.current) return;
+    gone.current = true;
+    generation.current += 1;
+    if (sending.current !== undefined) sending.current.abort();
+    else enqueue(retire);
   };
 
   useEffect(() => {
     gone.current = false;
     if (chosen !== undefined) start(chosen);
-    return () => {
-      gone.current = true;
-      generation.current += 1;
-      sending.current?.abort();
-      queue.current = queue.current.then(() => void retire());
-    };
+    return dispose;
     // the first preparation only: a later choice prepares through `choose`
   }, []);
 
@@ -90,16 +116,17 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
     setStep({ kind: 'sending', prepared, startedAt: now() });
     const done = await client.lookupSend(prepared.approvalToken, request.mask, controller.signal);
     sending.current = undefined;
-    if (done.ok) held.current.delete(prepared.approvalToken);
+    if (done.ok) held.delete(prepared.approvalToken);
     if (gone.current) return;
-    const shown = { subject: prepared.subject.label, destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter) };
+    const shown = { subject: prepared.subject.label, destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo };
     if (done.ok) {
       finish({ ...shown, outcome: { kind: 'answer', answer: done.value } });
       return;
     }
     const failed = sendFailure(done.failure, prepared.approvalMinutes);
-    // a refusal that came before the server used the approval up leaves it tracked, so Prepare again and Close retire it
-    if ('panel' in failed || failed.step.kind === 'used' || failed.step.kind === 'not-recorded') held.current.delete(prepared.approvalToken);
+    // only these say the server used the approval up; any other refusal, an unknown answer and an abort leave it tracked, and the next preparation or a Close declines it
+    const usedUp = ('panel' in failed && failed.panel.kind === 'unconfirmed') || ('step' in failed && failed.step.kind === 'used');
+    if (usedUp) held.delete(prepared.approvalToken);
     if ('panel' in failed) finish({ ...shown, outcome: failed.panel });
     else setStep(failed.step);
   };
@@ -110,9 +137,7 @@ export function useLookupFlow({ client, request, destinations, finish, now = Dat
       sending.current.abort();
       return;
     }
-    gone.current = true;
-    generation.current += 1;
-    queue.current = queue.current.then(() => void retire());
+    dispose();
     finish(undefined);
   };
 

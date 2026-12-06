@@ -70,7 +70,7 @@ function ItemBlock({ item }: { readonly item: Item }) {
 
 function Notice({ notice }: { readonly notice: NoticeText }) {
   return (
-    <div className={`lookup-notice lookup-notice-${notice.tone}`}>
+    <div className={`lookup-notice lookup-notice-${notice.tone}`} role="status">
       <p className="lookup-notice-title">{notice.title}</p>
       <p>{notice.text}</p>
     </div>
@@ -103,7 +103,14 @@ export function LookupPanel({ state, onClose }: Props) {
     // the panel covers the inspector, so the inspector's controls are out of reach of Tab and of readers while it is open
     const covered = document.querySelector('[data-panel="inspector"]');
     covered?.setAttribute('inert', '');
-    return () => covered?.removeAttribute('inert');
+    return () => {
+      covered?.removeAttribute('inert');
+      const back = state.returnTo;
+      queueMicrotask(() => {
+        if (back?.isConnected === true && (document.activeElement === document.body || document.activeElement === null)) back.focus();
+      });
+    };
+    // the panel of one result: a new result is a new panel
   }, []);
   const { outcome } = state;
   const answer = outcome.kind === 'answer' ? outcome.answer : undefined;
@@ -116,7 +123,7 @@ export function LookupPanel({ state, onClose }: Props) {
     onClose();
   };
   return (
-    <div className="lookup-panel" onKeyDown={onKeyDown}>
+    <div className="lookup-panel" role="region" aria-label={PANEL_COPY.title} onKeyDown={onKeyDown}>
       <header className="lookup-panel-head">
         <div>
           <h2 className="lookup-panel-title">{PANEL_COPY.title}</h2>

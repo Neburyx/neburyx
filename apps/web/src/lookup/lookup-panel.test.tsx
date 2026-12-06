@@ -36,6 +36,17 @@ describe('a found answer', () => {
     ],
   });
 
+  it('shows markup, a link and a script as text: no element, no link, no image, nothing fetched', () => {
+    const fetching = vi.spyOn(globalThis, 'fetch');
+    const hostile = answer({ items: [item(1, 1, [{ indent: 0, text: 'note: <a href="https://evil.test">x</a> <script>run()</script> <img src="https://evil.test/p.png"> [t](https://evil.test)' }])] });
+    show(state({ kind: 'answer', answer: hostile }));
+    expect(text()).toContain('<a href="https://evil.test">x</a> <script>run()</script> <img src="https://evil.test/p.png"> [t](https://evil.test)');
+    expect(document.querySelector('a, script, img, iframe')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(fetching).not.toHaveBeenCalled();
+    fetching.mockRestore();
+  });
+
   it('shows the subject, the banner, where it came from, what was sent, the label, the note, the footer and Close', () => {
     show(state({ kind: 'answer', answer: three }));
     expect(screen.getByRole('heading', { name: 'Outside lookup' })).toBeTruthy();
@@ -190,5 +201,17 @@ describe('the inspector under the panel', () => {
     unmount();
     expect(inspector.hasAttribute('inert')).toBe(false);
     inspector.remove();
+  });
+
+  it('gives the focus back to the control that opened the lookup when the panel goes, and announces an outcome that holds no text', async () => {
+    const trigger = document.createElement('button');
+    document.body.append(trigger);
+    const { unmount } = render(<LookupPanel state={{ ...state({ kind: 'cancelled-unknown' }), returnTo: trigger }} onClose={() => undefined} />);
+    expect(screen.getByRole('region', { name: 'Outside lookup' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('Cancelled. The lookup may already have been sent.');
+    unmount();
+    await Promise.resolve();
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
   });
 });

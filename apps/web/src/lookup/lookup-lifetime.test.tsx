@@ -1,12 +1,15 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeClient } from '../api/fake-client.js';
 import { ID, shownState } from '../lifecycle/harness.js';
-import { configured, found, REGISTRY } from './lookup-fixtures.js';
+import type { LookupSendResponse } from '@neburyx/contracts';
+import type { ApiResult } from '../api/client.js';
+import { configured, found, prepared, REGISTRY } from './lookup-fixtures.js';
 import { LookupHost } from './lookup-host.js';
 import { bindLookupLifetime } from './lookup-lifetime.js';
 import type { PanelState } from './lookup-flow.js';
 import { createLookupStore } from './lookup-store.js';
+import { deferred } from './lookup-test-rig.js';
 import { ClientStateProvider } from '../state/context.js';
 
 afterEach(cleanup);
@@ -76,6 +79,39 @@ describe('what a lookup holds, and where it is held', () => {
     const { store, stop } = setup();
     act(() => store.showPanel(held));
     stop();
+    expect(store.panel.getState()).toBeUndefined();
+  });
+
+  it('drops them when the document is left, so the back-forward cache cannot bring them back', () => {
+    const { store } = setup();
+    act(() => store.showPanel(held));
+    act(() => void window.dispatchEvent(new Event('pagehide')));
+    expect(store.panel.getState()).toBeUndefined();
+  });
+
+  it('publishes no result for a dialog that was dropped before its send settled', async () => {
+    const state = shownState('open');
+    const store = createLookupStore();
+    const answer = deferred<ApiResult<LookupSendResponse>>();
+    const client = fakeClient({
+      lookupDestinations: async () => ({ ok: true as const, value: configured(REGISTRY) }),
+      lookupPrepare: async () => ({ ok: true as const, value: prepared() }),
+      lookupSend: () => answer.promise,
+      lookupDeny: async () => ({ ok: true as const, value: { denied: true as const } }),
+    });
+    render(
+      <ClientStateProvider state={state}>
+        <LookupHost client={client} store={store} />
+      </ClientStateProvider>,
+    );
+    await act(async () => store.loadDestinations(client));
+    act(() => store.open({ investigationId: ID, ref: { entityType: 'Registrant', stableId: 'y' }, mask: false, subject: { title: 't', kind: 'k' }, returnTo: null }));
+    const send = await screen.findByRole('button', { name: 'Send to lookup.example.test' });
+    await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(send);
+    await screen.findByRole('status');
+    act(() => store.close());
+    await act(async () => answer.resolve({ ok: true, value: found() }));
     expect(store.panel.getState()).toBeUndefined();
   });
 

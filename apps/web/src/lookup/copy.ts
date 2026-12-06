@@ -41,7 +41,7 @@ export const NOTICES = {
   prepareFailed: { title: 'Could not prepare this lookup', text: 'Nothing was sent. Try again in a moment. If it keeps failing, ask an administrator.', tone: 'error' },
   notRecorded: { title: 'Nothing was sent', text: 'The audit log could not record this lookup, so it was not sent. Try again later, or ask an administrator.', tone: 'error' },
   nothingToSend: { title: 'No field can be sent', text: 'None of the fields this destination takes is available for this entity, so there is nothing to look up.', tone: 'plain' },
-  used: { title: 'This approval was already used', text: 'This lookup was already sent. A new lookup needs a new approval. Prepare it again to see what would be sent now.', tone: 'plain' },
+  used: { title: 'This approval can no longer be used', text: 'A new lookup needs a new approval. Prepare it again to see what would be sent now.', tone: 'plain' },
   changed: { title: 'What would be sent has changed', text: 'It changed since this dialog opened, so nothing was sent. Prepare the lookup again to see the current fields.', tone: 'plain' },
   running: { title: 'A lookup is already running', text: 'Only one lookup runs at a time for you. Wait for it to finish, or cancel it, then try again.', tone: 'plain' },
 } as const satisfies Record<string, NoticeText>;

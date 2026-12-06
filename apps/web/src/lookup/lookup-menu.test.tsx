@@ -22,8 +22,9 @@ async function open(response: LookupDestinationsResponse | 'unread', surface: 'i
   const store = createLookupStore();
   const registry = withBuiltIns();
   registry.register('node', { ...commandItem('open-source-marker', { group: 40, order: 30 }), label: 'Open source record' });
-  registerLookupMenu(registry, store);
-  if (response !== 'unread') await store.loadDestinations(takes(response));
+  const client = response === 'unread' ? fakeClient() : takes(response);
+  registerLookupMenu(registry, store, client);
+  if (response !== 'unread') await store.loadDestinations(client);
   const state = shownState('open');
   const subject = state.visibleGraph().nodes[0]?.ref;
   if (subject === undefined) throw new Error('the investigation shows no entity');
@@ -81,5 +82,37 @@ describe('Look up outside… in the menus', () => {
     await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Look up outside…' }));
     await waitFor(() => expect(store.dialog.getState()).toBeDefined());
     expect(store.dialog.getState()).toMatchObject({ ref: { entityType: TYPE, stableId: subject.stableId }, mask: false });
+  });
+
+  it('reads the destinations again where the lookup starts, so a changed configuration is the one the dialog shows', async () => {
+    let served: LookupDestinationsResponse = configured({ ...REGISTRY, entityTypes: [TYPE] });
+    const client = fakeClient({ lookupDestinations: async () => ({ ok: true, value: served }) });
+    const store = createLookupStore();
+    const registry = withBuiltIns();
+    registerLookupMenu(registry, store, client);
+    await store.loadDestinations(client);
+    const state = shownState('open');
+    const subject = state.visibleGraph().nodes[0]?.ref;
+    if (subject === undefined) throw new Error('the investigation shows no entity');
+    show(state, {}, registry);
+    act(() => state.presentation.setOpenMenu({ kind: 'node', key: elementKey(subject), x: 40, y: 40, leaveOut: [] }));
+    served = configured({ ...COMPANY, entityTypes: [TYPE] });
+    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Look up outside…' }));
+    await waitFor(() => expect(store.dialog.getState()).toBeDefined());
+    const known = store.destinations.getState();
+    expect(known.status === 'ready' && known.value.destinations.map((entry) => entry.host)).toEqual([COMPANY.host]);
+  });
+
+  it('keeps the list it has when the read at the start fails, and opens no dialog for a type that is no longer taken', async () => {
+    let served: 'fail' | LookupDestinationsResponse = 'fail';
+    const client = fakeClient({ lookupDestinations: async () => (served === 'fail' ? ({ ok: false, failure: { code: 'INTERNAL_ERROR', message: 'x', retryable: false, traceId: 't' } } as never) : { ok: true, value: served }) });
+    const store = createLookupStore();
+    await store.loadDestinations(fakeClient({ lookupDestinations: async () => ({ ok: true, value: configured({ ...REGISTRY, entityTypes: [TYPE] }) }) }));
+    await store.refreshDestinations(client);
+    expect(store.destinations.getState().status).toBe('ready');
+    served = configured({ ...REGISTRY, entityTypes: ['another-type'] });
+    await store.refreshDestinations(client);
+    const known = store.destinations.getState();
+    expect(known.status === 'ready' && known.value.destinations[0]?.entityTypes).toEqual(['another-type']);
   });
 });

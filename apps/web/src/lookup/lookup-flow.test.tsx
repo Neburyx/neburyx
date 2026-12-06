@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { ADDRESS, COMPANY, destination, prepared, REGISTRY } from './lookup-fixtures.js';
-import { deferred, fail, hangs, ok, renderDialog, server } from './lookup-test-rig.js';
+import { deferred, fail, hangs, ok, refusal, renderDialog, server } from './lookup-test-rig.js';
 
 const dialog = () => screen.getByRole('dialog', { name: 'Look this up outside?' });
 const sendButton = (host: string) => screen.getByRole('button', { name: `Send to ${host}` });
@@ -38,18 +38,19 @@ describe('the approvals of the flow', () => {
   });
 
   it('keeps the approval after a refusal that came before it was used, and Close declines it', async () => {
-    const { calls, open, finished } = renderDialog([REGISTRY], { send: () => fail(server('CONFLICT', 'changed', { reason: 'lookup-changed' })) });
+    const { calls, open, finished } = renderDialog([REGISTRY], { send: () => fail(refusal({ code: 'CONFLICT', reason: 'lookup-changed' })) });
     await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
     await userEvent.setup().click(sendButton('lookup.example.test'));
     await waitFor(() => expect(dialog().textContent).toContain('What would be sent has changed'));
-    expect(open.size).toBe(0);
+    expect(open.size).toBe(1);
     fireEvent.keyDown(dialog(), { key: 'Escape' });
     expect(finished).toHaveBeenCalledWith(undefined);
     await waitFor(() => expect(calls).toContain('deny:token-1'));
+    await waitFor(() => expect(open.size).toBe(0));
   });
 
   it('declines an approval left open by a refusal when Prepare again is chosen, before it prepares', async () => {
-    const { calls } = renderDialog([REGISTRY], { send: () => fail(server('CONFLICT', 'changed', { reason: 'lookup-changed' })) });
+    const { calls } = renderDialog([REGISTRY], { send: () => fail(refusal({ code: 'CONFLICT', reason: 'lookup-changed' })) });
     await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
     const user = userEvent.setup();
     await user.click(sendButton('lookup.example.test'));
@@ -91,8 +92,39 @@ describe('the fields of the opened entity type', () => {
 
   it('shows no table when the destination has no names for the opened type', async () => {
     const elsewhere = destination('else', 'Synthetic else', 'else.example.test', { fieldsByType: [{ entityType: 'Other', parameterNames: ['x'] }] });
-    renderDialog([elsewhere], { prepare: () => fail(server('INVALID_REQUEST', 'nothing', { reason: 'lookup-nothing-to-send' })) });
+    renderDialog([elsewhere], { prepare: () => fail(refusal({ code: 'INVALID_REQUEST', reason: 'lookup-nothing-to-send' })) });
     await waitFor(() => expect(dialog().textContent).toContain('No field can be sent'));
     expect(within(dialog()).queryByRole('table')).toBeNull();
+  });
+});
+
+describe('the end of a dialog', () => {
+  it('declines an approval once when Close is followed by the unmount, even while the denial is slow', async () => {
+    const slow = deferred<undefined>();
+    const { calls, unmount } = renderDialog([REGISTRY], { deny: async () => (await slow.promise, { ok: true as const, value: { denied: true as const } }) });
+    await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    unmount();
+    await act(async () => slow.resolve(undefined));
+    await waitFor(() => expect(calls.filter((call) => call.startsWith('deny:'))).toEqual(['deny:token-1']));
+  });
+
+  it('makes no denial when the dialog goes during a send, and the next dialog declines what was left open', async () => {
+    const first = renderDialog([REGISTRY], { send: hangs });
+    await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
+    await userEvent.setup().click(sendButton('lookup.example.test'));
+    await waitFor(() => expect(dialog().textContent).toContain('Sending…'));
+    first.unmount();
+    expect(first.calls.filter((call) => call.startsWith('deny:'))).toEqual([]);
+    expect(first.open.size).toBe(1);
+  });
+
+  it('leaves an approval open when its denial fails, so it stays tracked', async () => {
+    const failing = renderDialog([REGISTRY], { deny: async () => fail(server('INTERNAL_ERROR', 'down')) });
+    await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    await waitFor(() => expect(failing.calls).toContain('deny:token-1'));
+    failing.unmount();
+    expect(failing.open.size).toBe(1);
   });
 });

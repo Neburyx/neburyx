@@ -13,8 +13,10 @@ export function LookupHost({ client, store }: { readonly client: ApiClient; read
       request={request}
       destinations={destinationsFor(known, request.ref.entityType)}
       finish={(panel) => {
+        // a dialog that was dropped (another investigation, another page) has no result to publish, even if its request settles before it is unmounted
+        const owned = store.dialog.getState() === request;
         store.close();
-        if (panel !== undefined) store.showPanel(panel);
+        if (owned && panel !== undefined) store.showPanel(panel);
       }}
     />
   );

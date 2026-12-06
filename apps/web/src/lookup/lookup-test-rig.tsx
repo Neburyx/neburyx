@@ -1,7 +1,7 @@
 import { render, type RenderResult } from '@testing-library/react';
-import type { LookupDestination, LookupPrepareResponse, LookupSendResponse } from '@neburyx/contracts';
+import { CONFLICT_ENTRIES, ERROR_TABLE, errorResponseSchema, INVALID_REQUEST_ENTRIES, SOURCE_UNAVAILABLE_ENTRIES, type LookupDestination, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
 import { vi } from 'vitest';
-import type { ApiFailure, ApiResult } from '../api/client.js';
+import { isServerFailure, type ApiFailure, type ApiResult } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { LookupDialog } from './lookup-dialog.js';
 import { found, prepared, REGISTRY } from './lookup-fixtures.js';
@@ -12,6 +12,23 @@ export const ok = <T,>(value: T): Promise<ApiResult<T>> => Promise.resolve({ ok:
 export const fail = (failure: ApiFailure): Promise<ApiResult<never>> => Promise.resolve({ ok: false, failure });
 export const server = (code: 'CONFLICT' | 'AUDIT_UNAVAILABLE' | 'INVALID_REQUEST' | 'INTERNAL_ERROR' | 'SOURCE_UNAVAILABLE' | 'NOT_FOUND', message: string, details?: object): ApiFailure =>
   ({ code, message, retryable: false, traceId: 't1', ...(details === undefined ? {} : { details }) }) as ApiFailure;
+
+type Refusal =
+  | { readonly code: 'CONFLICT'; readonly reason: keyof typeof CONFLICT_ENTRIES; readonly extra?: object }
+  | { readonly code: 'INVALID_REQUEST'; readonly reason: keyof typeof INVALID_REQUEST_ENTRIES }
+  | { readonly code: 'SOURCE_UNAVAILABLE'; readonly reason: keyof typeof SOURCE_UNAVAILABLE_ENTRIES; readonly extra?: object }
+  | { readonly code: 'AUDIT_UNAVAILABLE'; readonly sent: boolean };
+
+/** A refusal the way the API sends it: its sentence and retry flag come from the contract's tables and the whole answer must pass the contract's error schema, so a fixture cannot say what the API never does. */
+export function refusal(spec: Refusal): ApiFailure {
+  const [message, retryable, details] =
+    spec.code === 'CONFLICT' ? [CONFLICT_ENTRIES[spec.reason].message, CONFLICT_ENTRIES[spec.reason].retryable, { reason: spec.reason, ...spec.extra }]
+    : spec.code === 'INVALID_REQUEST' ? [INVALID_REQUEST_ENTRIES[spec.reason].message, INVALID_REQUEST_ENTRIES[spec.reason].retryable, { reason: spec.reason }]
+    : spec.code === 'SOURCE_UNAVAILABLE' ? [SOURCE_UNAVAILABLE_ENTRIES[spec.reason].message, SOURCE_UNAVAILABLE_ENTRIES[spec.reason].retryable, { reason: spec.reason, ...spec.extra }]
+    : [ERROR_TABLE.AUDIT_UNAVAILABLE.message, false, { sent: spec.sent }];
+  const { error } = errorResponseSchema.parse({ error: { code: spec.code, message, retryable, traceId: 't1', details } });
+  return error as ApiFailure;
+}
 
 const REQUEST: DialogOpening = { investigationId: 'inv-1', ref: { entityType: 'Registrant', stableId: 'C-1' }, mask: false, subject: { title: 'Jordan Lee (synthetic)', kind: 'Registrant' }, returnTo: null };
 
@@ -42,13 +59,16 @@ export function backend(destinations: readonly LookupDestination[], behaviour: B
     },
     lookupSend: async (token, _mask, signal) => {
       calls.push(`send:${token}`);
-      open.delete(token);
-      return behaviour.send?.(token, signal) ?? ok(found());
+      const done = await (behaviour.send?.(token, signal) ?? ok(found()));
+      // the server uses an approval up only once it claims it: an answer, an audit failure or "used"; a refusal before that, an abort and a transport failure leave it open
+      const reason = done.ok ? undefined : isServerFailure(done.failure) ? (done.failure.details?.reason ?? done.failure.code) : undefined;
+      if (done.ok || reason === 'lookup-approval-used' || reason === 'AUDIT_UNAVAILABLE') open.delete(token);
+      return done;
     },
     lookupDeny: async (token) => {
       denials += 1;
       calls.push(`deny:${token}`);
-      const done = await (behaviour.deny?.(token, denials) ?? ok({ denied: true as const }));
+      const done = await (behaviour.deny?.(token, denials) ?? (open.has(token) ? ok({ denied: true as const }) : fail(server('CONFLICT', 'used', { reason: 'lookup-approval-used' }))));
       if (done.ok) open.delete(token);
       return done;
     },

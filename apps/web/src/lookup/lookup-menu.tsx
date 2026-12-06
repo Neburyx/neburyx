@@ -1,12 +1,13 @@
 import type { MenuItemState, MenuRegistry } from '../workspace/menu-registry.js';
 import { elementKey, nodeRefOfKey } from '../state/keys.js';
 import { LOOKUP_COPY } from './copy.js';
+import type { ApiClient } from '../api/client.js';
 import { destinationsFor, type LookupStore } from './lookup-store.js';
 
 /** After the copy group of the node menu, which the frames separate from it. */
 const LOOKUP_GROUP = 50;
 
-export function registerLookupMenu(registry: MenuRegistry, store: LookupStore): () => void {
+export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, client: ApiClient): () => void {
   const refOf = (key: string | undefined) => (key === undefined ? undefined : nodeRefOfKey(key));
   return registry.register('node', {
     id: 'look-up-outside',
@@ -30,8 +31,12 @@ export function registerLookupMenu(registry: MenuRegistry, store: LookupStore): 
       const mask = context.state.mask.getState();
       const title = context.state.visibleGraph().nodes.find((node) => elementKey(node.ref) === context.key)?.display.title ?? '';
       const kind = context.profile?.entityTypes.find((type) => type.type === ref.entityType)?.displayName ?? ref.entityType;
-      // the menu gives the focus back to its trigger as this returns, so the trigger is read after that
-      queueMicrotask(() => store.open({ investigationId, ref: { entityType: ref.entityType, stableId: ref.stableId }, mask, subject: { title, kind }, returnTo: document.activeElement instanceof HTMLElement ? document.activeElement : null }));
+      void store.refreshDestinations(client).then(() => {
+        // the menu has given the focus back to its trigger by now, so the trigger is read here
+        const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        if (destinationsFor(store.destinations.getState(), ref.entityType).length === 0) return;
+        store.open({ investigationId, ref: { entityType: ref.entityType, stableId: ref.stableId }, mask, subject: { title, kind }, returnTo });
+      });
     },
   });
 }

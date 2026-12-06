@@ -24,6 +24,8 @@ export interface PanelState {
   readonly destination: { readonly id: string; readonly label: string; readonly host: string };
   readonly confirmedAt: string;
   readonly parameterNames: readonly string[];
+  /** Where the focus goes back to when the panel is closed: the control that opened the lookup, if it is still on the page. */
+  readonly returnTo?: HTMLElement | null;
   readonly outcome: PanelOutcome;
 }
 

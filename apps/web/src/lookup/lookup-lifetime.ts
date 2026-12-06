@@ -30,7 +30,9 @@ export function bindLookupLifetime(state: ClientState, navigation: Navigation, c
     path = next.location.pathname;
     drop();
   };
-  const stops = [state.investigation.subscribe(onInvestigation), navigation.subscribe(onNavigation)];
+  // leaving the document drops it too, so the page cannot come back from the back-forward cache with an outside result in it
+  window.addEventListener('pagehide', drop);
+  const stops = [state.investigation.subscribe(onInvestigation), navigation.subscribe(onNavigation), () => window.removeEventListener('pagehide', drop)];
   if (shown !== null) void store.loadDestinations(client);
   return () => {
     for (const stop of stops) stop();

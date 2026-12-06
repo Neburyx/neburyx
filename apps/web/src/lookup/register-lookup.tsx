@@ -21,7 +21,7 @@ interface Parts {
 }
 
 export function registerLookup({ menus, panels, state, navigation, client, store = createLookupStore() }: Parts): () => void {
-  const removals = [registerLookupMenu(menus, store), bindLookupPanel(panels, store), mountLookupHost(state, client, store), bindLookupLifetime(state, navigation, client, store)];
+  const removals = [registerLookupMenu(menus, store, client), bindLookupPanel(panels, store), mountLookupHost(state, client, store), bindLookupLifetime(state, navigation, client, store)];
   return () => {
     for (const remove of removals.reverse()) remove();
   };

@@ -20,6 +20,8 @@ export interface LookupStore {
   readonly panel: ReadableStore<PanelState | undefined>;
   /** Reads the destinations the operator authorized once; a read in flight is shared, a failed one leaves the item hidden and is read again by the next call, and a list read is never replaced under an open dialog. */
   loadDestinations(client: ApiClient): Promise<void>;
+  /** Reads the list again where a lookup is started, so a changed configuration is seen without a reload; a failed read keeps the list as it was, and nothing is replaced while a dialog is open. */
+  refreshDestinations(client: ApiClient): Promise<void>;
   open(request: DialogOpening): void;
   close(): void;
   showPanel(state: PanelState): void;
@@ -42,6 +44,10 @@ export function createLookupStore(): LookupStore {
         destinations.setState(read.ok ? { status: 'ready', value: read.value } : { status: 'failed' });
       });
       return loading;
+    },
+    refreshDestinations: async (client) => {
+      const read = await client.lookupDestinations();
+      if (read.ok && dialog.getState() === undefined) destinations.setState({ status: 'ready', value: read.value });
     },
     open: (request) => dialog.setState(request),
     close: () => dialog.setState(undefined),
