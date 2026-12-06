@@ -14,13 +14,15 @@ const base = profile.entityTypes[0];
 if (base === undefined) throw new Error('no type');
 const type: SourceProfile['entityTypes'][number] = { ...base, keyProperties: ['note'], stateProperty: null };
 const withNote = (property: Partial<GraphNode['properties'][number]>): GraphNode => ({ ...hit('demo', 'W-1'), properties: [{ key: 'note', value: 'Dear claims team', dataClass: 'text', masked: false, ...property }] });
-const row = (node: GraphNode, searched?: string) => render(<ul>{<ResultRow node={node} type={type} busy={false} {...(searched === undefined ? {} : { searched })} onOpen={() => undefined} />}</ul>);
+const prefix = (node: GraphNode, ...matchedProperties: string[]) => ({ ref: node.ref, matchedProperties, mode: 'prefix' as const });
+/** `matched` names the properties the server says the text starts: a hit of the starts-with group; without it the hit is an exact one, or an old answer. */
+const row = (node: GraphNode, searched?: string, matched?: string[]) => render(<ul>{<ResultRow node={node} type={type} busy={false} {...(searched === undefined ? {} : { searched })} {...(matched === undefined ? {} : { prefixMatch: prefix(node, ...matched) })} onOpen={() => undefined} />}</ul>);
 const unreferenced = (overrides: Partial<UnreferencedHit>): UnreferencedHit => ({ entityType: 'widget', title: 'Lamp', properties: [], reason: 'no-stable-id', ...overrides });
 const unrow = (hitValue: UnreferencedHit) => render(<ul><UnreferencedRow hit={hitValue} typeName="Widget" className="search-hit" /></ul>);
 
 describe('a hit detail that was cut', () => {
-  it('shows the kept start ending in "…" with the chip, and "Matched in the first 1,024 bytes" only when the searched text is in the kept start', () => {
-    row(withNote({ truncated: { limit: 1024 } }), 'claims');
+  it('shows the kept start ending in "…" with the chip, and "Matched in the first 1,024 bytes" when the server says the text starts the cut property and the text is in the kept start', () => {
+    row(withNote({ truncated: { limit: 1024 } }), 'Dear claims', ['note']);
     const item = screen.getByRole('listitem');
     expect(item.textContent).toContain('Dear claims team…');
     expect(within(item).getByText('Cut at 1,024 bytes')).toBeTruthy();
@@ -28,13 +30,13 @@ describe('a hit detail that was cut', () => {
   });
 
   it('shows the chip without the matched line when the searched text is not in the kept start', () => {
-    row(withNote({ truncated: { limit: 1024 } }), 'zebra');
+    row(withNote({ truncated: { limit: 1024 } }), 'zebra', ['note']);
     expect(screen.getByText('Cut at 1,024 bytes')).toBeTruthy();
     expect(screen.queryByText(/^Matched in the first/)).toBeNull();
   });
 
   it('shows a left-out detail in words, kept in the line', () => {
-    row(withNote({ value: undefined, truncated: { limit: 2048 } }), 'claims');
+    row(withNote({ value: undefined, truncated: { limit: 2048 } }), 'claims', ['note']);
     expect(screen.getByText('Left out · over 2,048 bytes')).toBeTruthy();
     expect(screen.queryByText(/^Matched in the first/)).toBeNull();
   });
@@ -50,7 +52,7 @@ describe('a hit detail that was cut', () => {
   });
 
   it('keeps the parts in order, one per key property', () => {
-    expect(summaryPartsOf(withNote({ truncated: { limit: 1024 } }), type)).toEqual([{ text: 'Dear claims team…', cut: { limit: 1024 } }]);
+    expect(summaryPartsOf(withNote({ truncated: { limit: 1024 } }), type)).toEqual([{ key: 'note', text: 'Dear claims team…', cut: { limit: 1024 } }]);
   });
 });
 
@@ -99,5 +101,26 @@ describe('a hit the mask holds', () => {
     const item = screen.getByRole('listitem');
     expect(item.textContent).not.toContain('No reference');
     expect(item.textContent).not.toContain('Title cut');
+  });
+});
+
+describe('when "Matched in the first N bytes" is said', () => {
+  const cut = { truncated: { limit: 1024 } };
+
+  it('is not said when the server names another property as the one the text starts', () => {
+    row(withNote(cut), 'Dear claims', ['title']);
+    expect(screen.queryByText(/^Matched in the first/)).toBeNull();
+    expect(screen.getByText('Cut at 1,024 bytes')).toBeTruthy();
+  });
+
+  it('is not said for an exact hit with a cut note, the whole stored value having matched, nor for a hit of an old answer that has no match field', () => {
+    row(withNote(cut), 'Dear claims team');
+    expect(screen.queryByText(/^Matched in the first/)).toBeNull();
+    expect(screen.getByText('Cut at 1,024 bytes')).toBeTruthy();
+  });
+
+  it('is not said by containment: text found in the middle of the kept start is not a start', () => {
+    row(withNote(cut), 'claims', ['note']);
+    expect(screen.queryByText(/^Matched in the first/)).toBeNull();
   });
 });

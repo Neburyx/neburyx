@@ -24,6 +24,8 @@ export function summaryOf(node: GraphNode, type: EntityTypeProfile | undefined):
 
 /** One value of a hit's detail line: its text as shown, and the label when the gate cut it or left it out. */
 export interface SummaryPart {
+  /** The key of the property the value is of. */
+  readonly key: string;
   readonly text: string;
   readonly cut?: { readonly limit: number };
   readonly leftOut?: true;
@@ -41,9 +43,9 @@ export function summaryPartsOf(node: GraphNode, type: EntityTypeProfile | undefi
     const cut = property?.masked === true ? undefined : property?.truncated;
     if (property !== undefined && cut !== undefined) {
       const text = valueText(property.value);
-      return text === undefined ? [{ text: '', cut, leftOut: true }] : [{ text: cutText(text), cut }];
+      return text === undefined ? [{ key, text: '', cut, leftOut: true }] : [{ key, text: cutText(text), cut }];
     }
     const text = valueText(property?.value);
-    return text === undefined ? [] : [{ text }];
+    return text === undefined ? [] : [{ key, text }];
   });
 }

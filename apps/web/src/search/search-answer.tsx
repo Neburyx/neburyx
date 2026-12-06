@@ -141,7 +141,7 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
           </h2>
           <ul className="search-hits">
             {exact.map((node, index) => (
-              <ResultRow key={elementKey(node.ref)} node={node} type={typeOf(node.ref.entityType)} busy={busy} searched={answeredText} {...contextProp(matchesLine(answeredText, matched.get(elementKey(node.ref))))} focus={index === pages.exact.focusAt} onOpen={onOpen} />
+              <ResultRow key={elementKey(node.ref)} node={node} type={typeOf(node.ref.entityType)} busy={busy} {...contextProp(matchesLine(answeredText, matched.get(elementKey(node.ref))))} focus={index === pages.exact.focusAt} onOpen={onOpen} />
             ))}
             {exactUnreferenced.map((hit, index) => (
               // an unreferenced hit has no key of its own; its place in the group's list is stable, since pages are only appended
