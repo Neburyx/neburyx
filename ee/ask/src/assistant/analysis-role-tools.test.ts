@@ -242,6 +242,8 @@ describe.each(SHAPES)('shared_identifiers, $name', (s) => {
     expect(runs).toEqual([]);
     expect(text).toMatch(/refused with the code deadline and gives no findings, which says nothing about what the input holds/);
     expect(text).not.toMatch(/\b0 findings\b|\b0 groups\b|no groups|none were found/);
+    expect(text).not.toMatch(/compared|only the groups/);
+    expect(text).toMatch(/holds 4 nodes and 2 links/);
     expect(parseAuditDetail(rig.events[0]?.detail).step).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
   });
 

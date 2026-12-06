@@ -1,6 +1,6 @@
 import type { AnalysisRunner } from '@neburyx-kit/agent-kit';
 import { parseAuditDetail } from '@neburyx/contracts';
-import { ANALYSIS_LIMIT_DEFAULTS, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_LIMIT_DEFAULTS, analysisRunnerForTest, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,7 @@ const idle = async (): Promise<number> => {
 };
 const stepOf = (events: readonly { readonly detail?: unknown }[], index = 0) => parseAuditDetail(events[index]?.detail).step;
 
+const QUEUED_DEADLINE_MS = 10;
 const DISPLAY_CUTS = ['groups-cut', 'members-cut'];
 const COOPERATIVE_SIZE = [300, 1500] as const;
 const WORKER_SIZE = [1000, 20000] as const;
@@ -205,10 +206,17 @@ describe.each(SHAPES)('more analyses than workers, $name', (s) => {
 
   it('runs exactly the runner\'s bound at once and never more, and a waiting run counts its wait against its own deadline', async () => {
     const projection = await projectionOf();
-    const first = community(settingsOf(), projection);
-    const queued = community(settingsOf(), projection, undefined, 1);
+    const runner = analysisRunnerForTest(settingsOf(), () => 0);
+    const run = (deadlineMs?: number) => runner.run({ algorithm: 'louvain_communities', version: '1.0.0', projection, ...(deadlineMs === undefined ? {} : { limits: { deadlineMs } }) });
+    let firstDone = false;
+    const first = run().then((result) => ((firstDone = true), result));
     await ledger.whenLive(1);
-    const waiting = await queued;
+    const queuedAt = performance.now();
+    const waiting = await run(QUEUED_DEADLINE_MS);
+    expect(performance.now() - queuedAt).toBeGreaterThanOrEqual(QUEUED_DEADLINE_MS - 2);
+    expect(firstDone).toBe(false);
+    expect(ledger.live()).toBe(1);
+    expect(ledger.peak()).toBe(1);
     expect(waiting.completion).toEqual({ status: 'refused', code: 'deadline' });
     expect((await first).completion.status).toBe('complete');
     expect(ledger.peak()).toBe(1);

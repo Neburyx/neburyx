@@ -489,7 +489,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     }
     const result: ToolResult = runs.length === 0 ? { status: 'refused', code: 'deadline' } : withInputStop(mergeRuns(runs, notStarted, keys.length > 0), input);
     const scopes = input.report.identifierKeys.map((entry) => `${entry.key} (${entry.scope === 'class' ? 'one data class' : 'one entity type'}: ${entry.entityTypes.join(', ')})`);
-    const valueSentence = keys.length === 0 ? ['No identifier value was mapped, so only the groups of actors that share an identifier node are reported.'] : [`Values were compared only within these keys: ${scopes.join('; ')}. A masked or unavailable value is never grouped.`];
+    const valueSentence = runs.length === 0 ? [] : keys.length === 0 ? ['No identifier value was mapped, so only the groups of actors that share an identifier node are reported.'] : [`Values were compared only within these keys: ${scopes.join('; ')}. A masked or unavailable value is never grouped.`];
     const said = sentencesOf(input, result, valueSentence);
     return { result, sentences: said.all, inputSentences: said.input, scopes: keyScopes };
   });
