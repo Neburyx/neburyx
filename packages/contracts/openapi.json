@@ -6694,7 +6694,12 @@
             "minLength": 1
           },
           "dispatched": {
-            "type": "boolean"
+            "type": "string",
+            "enum": [
+              "no",
+              "unknown",
+              "yes"
+            ]
           },
           "sizeBytes": {
             "type": "integer",
@@ -29034,8 +29039,8 @@
                             "const": false
                           },
                           "dispatched": {
-                            "type": "boolean",
-                            "const": false
+                            "type": "string",
+                            "const": "no"
                           }
                         },
                         "required": [
@@ -29051,7 +29056,12 @@
                             "const": true
                           },
                           "dispatched": {
-                            "type": "boolean"
+                            "type": "string",
+                            "enum": [
+                              "no",
+                              "unknown",
+                              "yes"
+                            ]
                           }
                         },
                         "required": [

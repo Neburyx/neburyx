@@ -47,7 +47,7 @@ export function sendFailure(failure: ApiFailure, approvalMinutes: number): { rea
   if (failure.code === 'AUDIT_UNAVAILABLE' && isServerFailure(failure)) {
     // a request that is not known to have left is not said to have: the wording of an unknown failure
     if (failure.details?.sent !== true) return { step: { kind: 'not-recorded' } };
-    return failure.details.dispatched === true ? { panel: { kind: 'unconfirmed' } } : { panel: { kind: 'no-answer' } };
+    return failure.details.dispatched === 'yes' ? { panel: { kind: 'unconfirmed' } } : { panel: { kind: 'no-answer' } };
   }
   const reason = reasonOf(failure);
   if (reason === 'lookup-approval-expired') return { step: { kind: 'expired', minutes: (isServerFailure(failure) ? failure.details?.approvalMinutes : undefined) ?? approvalMinutes } };

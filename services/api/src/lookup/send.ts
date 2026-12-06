@@ -1,4 +1,4 @@
-import { LOOKUP_APPROVAL_MINUTES, type AuditEvent, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode, LOOKUP_UNAVAILABLE_CODES } from '@neburyx/contracts';
+import { LOOKUP_APPROVAL_MINUTES, type AuditEvent, type LookupDispatchState, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode, LOOKUP_UNAVAILABLE_CODES } from '@neburyx/contracts';
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
@@ -132,9 +132,9 @@ export function createLookupSender(deps: Deps): LookupSender {
         const base = { actorId: principal.id, actorRole: principal.role, sourceId: approval.sourceId, investigationId: approval.investigationId, resourceType: 'lookup-approval', resourceRef: sendId, traceId: call.traceId } as const;
         const parameters = built.entries.map((entry) => entry.parameter);
         // the first record is stored before one byte leaves: when it cannot be, nothing is sent
-        if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: built.hash } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: false });
+        if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: built.hash } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
 
-        const read = { bytes: 0, dispatched: false };
+        const read: { bytes: number; dispatched: LookupDispatchState } = { bytes: 0, dispatched: 'no' };
         const provider = createLookupProvider(destination, principal.id, { transport: deps.transport, running: HELD_BY_THE_SENDER, read });
         let outcome: LookupOutcome;
         let code: LookupUnavailableCode | undefined;
@@ -143,8 +143,12 @@ export function createLookupSender(deps: Deps): LookupSender {
           const result = await provider.lookup({ approvalId: sendId, kind: destination.kind, subject: { sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId }, parameters: Object.fromEntries(built.entries.map((entry) => [entry.parameter, entry.value])) }, call.signal);
           if (result.status === 'found') {
             outcome = 'found';
+            read.dispatched = 'yes';
             shown = shownItems(result);
-          } else if (result.status === 'not-found') outcome = 'not-found';
+          } else if (result.status === 'not-found') {
+            outcome = 'not-found';
+            read.dispatched = 'yes';
+          }
           else if (result.code === 'timeout') outcome = 'timed-out';
           else if (result.code === 'too-large') outcome = 'too-large';
           else {

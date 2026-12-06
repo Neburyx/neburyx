@@ -52,6 +52,10 @@ export const lookupPrepareResponseSchema = z.strictObject({
 export type LookupPrepareRequest = z.infer<typeof lookupPrepareRequestSchema>;
 export type LookupPrepareResponse = z.infer<typeof lookupPrepareResponseSchema>;
 
+/** What the host knows of whether the request left: `no` (the connection to the destination was never made), `unknown` (it was made, but the write is not confirmed flushed) and `yes` (the write was flushed). */
+export const LOOKUP_DISPATCH_STATES = ['no', 'unknown', 'yes'] as const;
+export type LookupDispatchState = (typeof LOOKUP_DISPATCH_STATES)[number];
+
 /** How a lookup ended, as the response and the second audit event say it. */
 export const LOOKUP_OUTCOMES = ['found', 'not-found', 'unavailable', 'timed-out', 'cancelled', 'too-large'] as const;
 export type LookupOutcome = (typeof LOOKUP_OUTCOMES)[number];
@@ -92,8 +96,8 @@ export const lookupSendResponseSchema = z
     code: z.enum(LOOKUP_UNAVAILABLE_CODES).optional(),
     destination: z.strictObject({ id: z.string().min(1), label: z.string().min(1), host: z.string().min(1) }),
     retrievedAt: z.string().min(1),
-    /** True once the request had been handed to an established, verified connection to the destination, so it may have been acted on; false when the lookup failed or was cancelled before that, and nothing was sent. An outcome that needs an answer or a wait for one (`found`, `not-found`, `timed-out`, `too-large`) is always dispatched. */
-    dispatched: z.boolean(),
+    /** Whether the request left, as the host knows it: `yes` only once the write was flushed, `no` only when no connection was made. An answer (`found`, `not-found`) is always `yes`; a timeout or a too-large answer is never `no`. */
+    dispatched: z.enum(LOOKUP_DISPATCH_STATES),
     /** The bytes read from the destination, measured. */
     sizeBytes: z.number().int().nonnegative(),
     /** The parameter names that were sent, never their values. */
@@ -115,7 +119,8 @@ export const lookupSendResponseSchema = z
   .refine((answer) => (answer.outcome === 'too-large') === (answer.maxResultBytes !== undefined), { message: 'only a too-large lookup carries the exact cap' })
   .refine((answer) => answer.timeoutMs === undefined || answer.timeoutSeconds === Math.max(1, Math.round(answer.timeoutMs / 1000)), { message: 'timeoutSeconds is timeoutMs rounded to whole seconds' })
   .refine((answer) => answer.maxResultBytes === undefined || answer.maxResultKiB === Math.max(1, Math.ceil(answer.maxResultBytes / 1024)), { message: 'maxResultKiB is maxResultBytes rounded up to whole KiB' })
-  .refine((answer) => answer.dispatched || !['found', 'not-found', 'timed-out', 'too-large'].includes(answer.outcome), { message: 'an answer, a timeout and a too-large answer come only after dispatch' })
+  .refine((answer) => (answer.outcome !== 'found' && answer.outcome !== 'not-found') || answer.dispatched === 'yes', { message: 'an answer comes only after the request was flushed' })
+  .refine((answer) => (answer.outcome !== 'timed-out' && answer.outcome !== 'too-large') || answer.dispatched !== 'no', { message: 'a timeout or a too-large answer comes only after a connection was made' })
   .refine((answer) => (answer.outcome === 'found') === (answer.items !== undefined), { message: 'only a found lookup carries items' });
 
 export type LookupDenyResponse = z.infer<typeof lookupDenyResponseSchema>;

@@ -2,6 +2,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpsRequest, Agent } from 'node:https';
 import { isIP } from 'node:net';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import type { LookupDispatchState } from '@neburyx/contracts';
 import { checkLookupResult, lookupResultSchema, type LookupProvider, type LookupRequest, type LookupResult } from '@neburyx-kit/contracts';
 import { AppError } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
@@ -44,7 +45,7 @@ interface TransportCall {
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly signal: AbortSignal;
   /** Filled as the request goes: the bytes read from the destination so far, decoded, so a cut-short read still says how much was read, and whether the request had been fully written to it. */
-  readonly read?: { bytes: number; dispatched: boolean };
+  readonly read?: { bytes: number; dispatched: LookupDispatchState };
 }
 
 const USER_AGENT = 'neburyx-lookup';
@@ -124,12 +125,15 @@ function exchange(call: TransportCall, deps: TransportDeps, address: string, url
       },
     );
     request.on('error', (error) => reject(error));
-    // dispatched is marked when the secure connection is up, as the request is written to it at once: it errs only toward "may have left", never toward a claim that nothing did
-    const dispatch = (): void => {
-      if (call.read !== undefined) call.read.dispatched = true;
-    };
-    request.on('socket', (socket) => void socket.once('secureConnect', dispatch));
-    request.on('finish', dispatch);
+    // `unknown` once the verified connection is up (the request is written to it at once, but nothing confirms it), `yes` once the write is flushed; before the connection nothing could have left
+    request.on('socket', (socket) =>
+      void socket.once('secureConnect', () => {
+        if (call.read !== undefined && call.read.dispatched === 'no') call.read.dispatched = 'unknown';
+      }),
+    );
+    request.on('finish', () => {
+      if (call.read !== undefined) call.read.dispatched = 'yes';
+    });
     request.on('close', () => agent.destroy());
     request.end(body, 'utf8');
   });
@@ -204,7 +208,7 @@ export function createLookupTransport(deps: TransportDeps = {}): LookupTransport
   return {
     async send(given) {
       // the transport always tracks the dispatch, for the caller's record or for its own answer
-      const call: TransportCall & { readonly read: { bytes: number; dispatched: boolean } } = { ...given, read: given.read ?? { bytes: 0, dispatched: false } };
+      const call: TransportCall & { readonly read: { bytes: number; dispatched: LookupDispatchState } } = { ...given, read: given.read ?? { bytes: 0, dispatched: 'no' } };
       if (call.signal.aborted) throw new LookupCancelled();
       const limit = new AbortController();
       const timer = setTimeout(() => limit.abort(new Unavailable('timeout')), call.destination.timeoutMs);
@@ -221,7 +225,7 @@ export function createLookupTransport(deps: TransportDeps = {}): LookupTransport
         // whichever ended the request first is what it was: a cancel by the person, the destination's own timeout, or a refusal
         if (call.signal.aborted) throw new LookupCancelled();
         // a wait that ran out is a timeout only for a request that had left; before that the destination was never reached
-        if (limit.signal.aborted) return { status: 'unavailable', code: call.read.dispatched ? 'timeout' : 'connect-failed' };
+        if (limit.signal.aborted) return { status: 'unavailable', code: call.read.dispatched === 'no' ? 'connect-failed' : 'timeout' };
         if (error instanceof Unavailable) return { status: 'unavailable', code: error.code };
         return { status: 'unavailable', code: 'connect-failed' };
       } finally {
@@ -236,7 +240,7 @@ export function createLookupTransport(deps: TransportDeps = {}): LookupTransport
  * The part A port for one destination and one person. It only ever gets a request the host already approved: its approval, kind and subject are not sent, only the parameters.
  * A second request of the person while one runs is refused (`lookup-running`); the limit is per process and protects the destination from a double click.
  */
-export function createLookupProvider(destination: LookupDestinationConfig, userId: string, deps: { readonly transport: LookupTransport; readonly running: LookupRunning; readonly read?: { bytes: number; dispatched: boolean } }): LookupProvider {
+export function createLookupProvider(destination: LookupDestinationConfig, userId: string, deps: { readonly transport: LookupTransport; readonly running: LookupRunning; readonly read?: { bytes: number; dispatched: LookupDispatchState } }): LookupProvider {
   return {
     async lookup(request: LookupRequest, signal: AbortSignal): Promise<LookupResult> {
       const end = deps.running.begin(userId);

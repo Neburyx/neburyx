@@ -26,7 +26,7 @@ const lookupAuditVariant = z.strictObject({
   retryable: z.literal(false),
   traceId: z.string().min(1),
   // the first record failed: nothing left. The second failed: it did, and the host says whether the request was dispatched
-  details: z.union([z.strictObject({ sent: z.literal(false), dispatched: z.literal(false).optional() }), z.strictObject({ sent: z.literal(true), dispatched: z.boolean() })]),
+  details: z.union([z.strictObject({ sent: z.literal(false), dispatched: z.literal('no').optional() }), z.strictObject({ sent: z.literal(true), dispatched: errorDetailsSchema.shape.dispatched.unwrap() })]),
 });
 
 /** A ranking refused before the read says why, with that reason's sentence, and always carries the read it offers instead. */

@@ -3,7 +3,7 @@ import { errorResponseSchema } from './error-response.js';
 import { lookupSendResponseSchema } from './lookup-destinations.js';
 import { ERROR_TABLE } from './error-table.js';
 
-const base = { destination: { id: 'd', label: 'L', host: 'h.example.test' }, retrievedAt: '2026-12-05T22:21:00.000Z', sizeBytes: 0, dispatched: true, parameterNames: ['name'] };
+const base = { destination: { id: 'd', label: 'L', host: 'h.example.test' }, retrievedAt: '2026-12-05T22:21:00.000Z', sizeBytes: 0, dispatched: 'yes', parameterNames: ['name'] };
 
 describe('the exact limits of a send answer', () => {
   it('carries the exact timeout only with timed-out and the exact cap only with too-large', () => {
@@ -26,13 +26,21 @@ describe('the exact limits of a send answer', () => {
     expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'too-large', maxResultKiB: 16, maxResultBytes: 16_385 }).success).toBe(false);
   });
 
-  it('lets an answer, a timeout and a too-large answer come only after dispatch, and a cancel or an unavailable lookup before it', () => {
-    for (const outcome of ['not-found'] as const) expect(lookupSendResponseSchema.safeParse({ ...base, outcome, dispatched: false }).success).toBe(false);
-    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'timed-out', timeoutSeconds: 1, timeoutMs: 1000, dispatched: false }).success).toBe(false);
-    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'too-large', maxResultKiB: 1, maxResultBytes: 1024, dispatched: false }).success).toBe(false);
-    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'cancelled', dispatched: false }).success).toBe(true);
-    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'cancelled', dispatched: true }).success).toBe(true);
-    expect(lookupSendResponseSchema.safeParse({ ...base, outcome: 'unavailable', code: 'connect-failed', dispatched: false }).success).toBe(true);
+  it('ties each outcome to what the host knows of the dispatch', () => {
+    const answer = (outcome: string, dispatched: string, extra: object = {}) => lookupSendResponseSchema.safeParse({ ...base, outcome, dispatched, ...extra }).success;
+    const timed = { timeoutSeconds: 1, timeoutMs: 1000 };
+    const large = { maxResultKiB: 1, maxResultBytes: 1024 };
+    expect(answer('not-found', 'yes')).toBe(true);
+    expect(answer('not-found', 'unknown')).toBe(false);
+    expect(answer('not-found', 'no')).toBe(false);
+    expect(answer('timed-out', 'yes', timed)).toBe(true);
+    expect(answer('timed-out', 'unknown', timed)).toBe(true);
+    expect(answer('timed-out', 'no', timed)).toBe(false);
+    expect(answer('too-large', 'no', large)).toBe(false);
+    expect(answer('too-large', 'unknown', large)).toBe(true);
+    for (const state of ['no', 'unknown', 'yes']) expect(answer('cancelled', state)).toBe(true);
+    expect(answer('unavailable', 'no', { code: 'connect-failed' })).toBe(true);
+    expect(answer('cancelled', 'true')).toBe(false);
     const { dispatched: _left, ...without } = base;
     expect(lookupSendResponseSchema.safeParse({ ...without, outcome: 'cancelled' }).success).toBe(false);
   });
@@ -48,7 +56,7 @@ describe('the exact limits of a send answer', () => {
 
   it('accepts an unrecorded send only with a consistent pair of sent and dispatched', () => {
     const body = (details: object) => ({ error: { code: 'AUDIT_UNAVAILABLE', message: ERROR_TABLE.AUDIT_UNAVAILABLE.message, retryable: false, traceId: 't', details } });
-    for (const ok of [{ sent: false }, { sent: false, dispatched: false }, { sent: true, dispatched: true }, { sent: true, dispatched: false }]) expect(errorResponseSchema.safeParse(body(ok)).success, JSON.stringify(ok)).toBe(true);
-    for (const bad of [{ sent: false, dispatched: true }, { sent: true }]) expect(errorResponseSchema.safeParse(body(bad)).success, JSON.stringify(bad)).toBe(false);
+    for (const ok of [{ sent: false }, { sent: false, dispatched: 'no' }, { sent: true, dispatched: 'yes' }, { sent: true, dispatched: 'unknown' }, { sent: true, dispatched: 'no' }]) expect(errorResponseSchema.safeParse(body(ok)).success, JSON.stringify(ok)).toBe(true);
+    for (const bad of [{ sent: false, dispatched: 'yes' }, { sent: false, dispatched: 'unknown' }, { sent: true }, { sent: true, dispatched: true }]) expect(errorResponseSchema.safeParse(body(bad)).success, JSON.stringify(bad)).toBe(false);
   });
 });

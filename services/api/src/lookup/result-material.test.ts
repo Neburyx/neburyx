@@ -50,7 +50,7 @@ describe('the result as plain text', () => {
   it('builds the flat lines from the sanitized rows, so a key or a value that is only control characters still passes the contract', () => {
     for (const data of [{ name: '\t' }, { '\t': 'x' }, { '\t': '\n' }, { nested: { '\t': { a: 'b' } } }]) {
       const items = shownItems(found(data));
-      const base = { outcome: 'found', destination: { id: 'outside-one', label: 'Outside one', host: 'lookup.example.test' }, retrievedAt: '2026-12-04T10:00:00.000Z', sizeBytes: 1, dispatched: true, parameterNames: ['a'], items };
+      const base = { outcome: 'found', destination: { id: 'outside-one', label: 'Outside one', host: 'lookup.example.test' }, retrievedAt: '2026-12-04T10:00:00.000Z', sizeBytes: 1, dispatched: 'yes', parameterNames: ['a'], items };
       expect(lookupSendResponseSchema.safeParse(base).success, JSON.stringify(data)).toBe(true);
     }
   });
@@ -83,7 +83,7 @@ describe('the result as plain text', () => {
 
   it('is a response the contract accepts, and a response of an item without origin external is refused', () => {
     const items = shownItems(found({ a: 'b' }));
-    const base = { outcome: 'found', destination: { id: 'outside-one', label: 'Outside one', host: 'lookup.example.test' }, retrievedAt: '2026-12-04T10:00:00.000Z', sizeBytes: 12, dispatched: true, parameterNames: ['a'], items };
+    const base = { outcome: 'found', destination: { id: 'outside-one', label: 'Outside one', host: 'lookup.example.test' }, retrievedAt: '2026-12-04T10:00:00.000Z', sizeBytes: 12, dispatched: 'yes', parameterNames: ['a'], items };
     expect(lookupSendResponseSchema.safeParse(base).success).toBe(true);
     expect(lookupSendResponseSchema.safeParse({ ...base, items: [{ ...items[0], origin: 'graph' }] }).success).toBe(false);
     expect(lookupSendResponseSchema.safeParse({ ...base, items: [{ ...items[0], evidenceRef: 'e1' }] }).success).toBe(false);

@@ -17,7 +17,7 @@ type Refusal =
   | { readonly code: 'CONFLICT'; readonly reason: keyof typeof CONFLICT_ENTRIES; readonly extra?: object }
   | { readonly code: 'INVALID_REQUEST'; readonly reason: keyof typeof INVALID_REQUEST_ENTRIES }
   | { readonly code: 'SOURCE_UNAVAILABLE'; readonly reason: keyof typeof SOURCE_UNAVAILABLE_ENTRIES; readonly extra?: object }
-  | { readonly code: 'AUDIT_UNAVAILABLE'; readonly sent: boolean; readonly dispatched?: boolean };
+  | { readonly code: 'AUDIT_UNAVAILABLE'; readonly sent: boolean; readonly dispatched?: 'no' | 'unknown' | 'yes' };
 
 /** A refusal the way the API sends it: its sentence and retry flag come from the contract's tables and the whole answer must pass the contract's error schema, so a fixture cannot say what the API never does. */
 export function refusal(spec: Refusal): ApiFailure {

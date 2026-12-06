@@ -79,11 +79,11 @@ export const cutAt = (characters: number): string => `cut at ${characters.toLoca
 export const OUTCOME_NOTICES = {
   notFound: (host: string): NoticeText => ({ title: 'Nothing found', text: `${host} had no match for the fields sent. This does not mean the subject is clear.`, tone: 'plain' }),
   notComplete: { title: 'The lookup did not complete. Nothing was returned.', text: 'The request failed before an answer came back. Try again, or tell your administrator if it keeps happening.', tone: 'plain' },
-  unavailable: { title: 'Could not get an answer', text: 'The destination was unavailable. Nothing was returned.', tone: 'plain' },
-  timedOut: (limit: string): NoticeText => ({ title: 'No answer in time', text: `The destination did not answer within ${limit}. Nothing was returned.`, tone: 'plain' }),
+  unavailable: { title: 'Could not get an answer', text: 'The lookup could not be completed. Nothing was returned.', tone: 'plain' },
+  timedOut: (limit: string): NoticeText => ({ title: 'No answer in time', text: `The lookup did not complete within ${limit}. Nothing was returned.`, tone: 'plain' }),
   cancelled: { title: 'Lookup cancelled', text: 'You cancelled it. The request had already been sent; nothing was returned.', tone: 'plain' },
   cancelledBefore: { title: 'Cancelled before it was sent. Nothing was sent.', text: 'You pressed Cancel before the request left. Prepare it again to try another lookup.', tone: 'plain' },
   cancelledUnknown: { title: 'Cancelled. The lookup may already have been sent.', text: 'If it was sent, any answer is discarded and nothing is saved.', tone: 'plain' },
   tooLarge: (limit: string): NoticeText => ({ title: 'Answer too large', text: `The answer was larger than the ${limit} allowed, so reading stopped there. None of it is shown.`, tone: 'plain' }),
-  unconfirmed: { title: 'Sent, but the result can’t be shown', text: 'The lookup was sent. Its result is not shown because the audit log could not record it. The record shows this lookup as unconfirmed.', tone: 'caution' },
+  unconfirmed: { title: 'Sent, but the result can’t be shown', text: 'The lookup was sent. Its result is not shown because the audit log could not record it.', tone: 'caution' },
 } as const;

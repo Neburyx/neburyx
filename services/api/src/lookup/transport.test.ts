@@ -4,6 +4,7 @@ import { LOOKUP_HOST, destinationOf, lookupFileText, lookupMapping, makeLookupFi
 import { startStandin, type Handler, type Standin } from '../testing/lookup-standin.js';
 import { loadLookupConfig } from './load.js';
 import { createLookupRunning } from './running.js';
+import type { LookupDispatchState } from '@neburyx/contracts';
 import { createLookupProvider, createLookupTransport, LookupCancelled, type TransportDeps } from './transport.js';
 
 let standin: Standin;
@@ -242,29 +243,49 @@ describe('the provider of one person', () => {
     expect(standin.requests).toHaveLength(0);
   });
 
-  it('says whether the request had been fully written when it ended: not when the wait ran out or a cancel came before the write, yes after it', async () => {
+  it('says what it knows of the dispatch: no before the connection, unknown once it is up and before the flush, yes after it', async () => {
     reset();
     standin.handle(() => undefined);
-    const waiting = { bytes: 0, dispatched: false };
-    expect(await createLookupTransport(standinDeps()).send({ destination: destination({ timeoutMs: 1000 }), parameters: request.parameters, signal: new AbortController().signal, read: waiting })).toEqual({ status: 'unavailable', code: 'timeout' });
-    expect(waiting.dispatched).toBe(true);
-    const never = { bytes: 0, dispatched: false };
+    const wait = { bytes: 0, dispatched: 'no' as LookupDispatchState };
+    expect(await createLookupTransport(standinDeps()).send({ destination: destination({ timeoutMs: 1000 }), parameters: request.parameters, signal: new AbortController().signal, read: wait })).toEqual({ status: 'unavailable', code: 'timeout' });
+    expect(wait.dispatched).toBe('yes');
+    const never = { bytes: 0, dispatched: 'no' as LookupDispatchState };
     expect(await createLookupTransport(standinDeps({ resolve: () => new Promise<readonly string[]>(() => undefined) })).send({ destination: destination({ timeoutMs: 1000 }), parameters: request.parameters, signal: new AbortController().signal, read: never })).toEqual({ status: 'unavailable', code: 'connect-failed' });
-    expect(never.dispatched).toBe(false);
-    const before = { bytes: 0, dispatched: false };
+    expect(never.dispatched).toBe('no');
+    const before = { bytes: 0, dispatched: 'no' as LookupDispatchState };
     const early = new AbortController();
     const cancelledEarly = createLookupTransport(standinDeps({ resolve: () => new Promise<readonly string[]>(() => undefined) })).send({ destination: destination(), parameters: request.parameters, signal: early.signal, read: before });
     early.abort();
     await expect(cancelledEarly).rejects.toBeInstanceOf(LookupCancelled);
-    expect(before.dispatched).toBe(false);
+    expect(before.dispatched).toBe('no');
     reset();
     standin.handle(() => undefined);
-    const after = { bytes: 0, dispatched: false };
+    const after = { bytes: 0, dispatched: 'no' as LookupDispatchState };
     const late = new AbortController();
     const cancelledLate = createLookupTransport(standinDeps()).send({ destination: destination(), parameters: request.parameters, signal: late.signal, read: after });
     await expect.poll(() => standin.requests.length).toBeGreaterThan(0);
     late.abort();
     await expect(cancelledLate).rejects.toBeInstanceOf(LookupCancelled);
-    expect(after.dispatched).toBe(true);
+    expect(after.dispatched).toBe('yes');
+  });
+
+  it('leaves it unknown when the connection is up and a cancel lands before the write is flushed', async () => {
+    reset();
+    const stop = new AbortController();
+    let held: LookupDispatchState = 'no';
+    // the cancel is raised at the very moment the connection is marked up, before the request can be flushed
+    const state = {
+      bytes: 0,
+      get dispatched(): LookupDispatchState {
+        return held;
+      },
+      set dispatched(next: LookupDispatchState) {
+        held = next;
+        if (next === 'unknown') stop.abort();
+      },
+    };
+    const pending = createLookupTransport(standinDeps()).send({ destination: destination(), parameters: request.parameters, signal: stop.signal, read: state });
+    await expect(pending).rejects.toBeInstanceOf(LookupCancelled);
+    expect(state.dispatched).toBe('unknown');
   });
 });

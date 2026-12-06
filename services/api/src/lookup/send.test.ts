@@ -127,7 +127,7 @@ describe('POST /v1/lookup/send', () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers['cache-control']).toBe('no-store');
     const answer = lookupSendResponseSchema.parse(response.json());
-    expect(answer).toMatchObject({ outcome: 'found', dispatched: true, destination: { id: 'outside-one', host: `${LOOKUP_HOST}:${standin.port}` }, parameterNames: ['subject_name', 'subject_code'] });
+    expect(answer).toMatchObject({ outcome: 'found', dispatched: 'yes', destination: { id: 'outside-one', host: `${LOOKUP_HOST}:${standin.port}` }, parameterNames: ['subject_name', 'subject_code'] });
     expect(answer.items?.[0]).toMatchObject({ number: 1, of: 1, origin: 'external', provenance: { provider: 'outside-one' } });
     expect(answer.sizeBytes).toBeGreaterThan(0);
     expect(standin.requests).toHaveLength(1);
@@ -136,7 +136,7 @@ describe('POST /v1/lookup/send', () => {
     const ours = rig.durable.filter((event) => event.action.startsWith('lookup.'));
     expect(ours.map((event) => event.action)).toEqual(['lookup.send', 'lookup.outcome']);
     expect(ours[0]?.detail).toMatchObject({ lookup: { phase: 'send', sendId: prepared.approvalId, destinationId: 'outside-one', parameters: ['subject_name', 'subject_code'] } });
-    expect(ours[1]?.detail).toEqual({ lookup: { phase: 'outcome', sendId: prepared.approvalId, outcome: 'found', sizeBytes: answer.sizeBytes, dispatched: true } });
+    expect(ours[1]?.detail).toEqual({ lookup: { phase: 'outcome', sendId: prepared.approvalId, outcome: 'found', sizeBytes: answer.sizeBytes, dispatched: 'yes' } });
     for (const value of [NAME, CODE, RESULT_TEXT]) {
       expect(JSON.stringify([ours, rig.queued])).not.toContain(value);
       expect(rig.lines.join('\n')).not.toContain(value);
@@ -304,12 +304,12 @@ describe('POST /v1/lookup/send', () => {
     const prepared = await prepare(rig);
     const response = await sendOf(rig, prepared.approvalToken);
     expect(response.statusCode).toBe(503);
-    expect(errorOf(response)).toMatchObject({ code: 'AUDIT_UNAVAILABLE', retryable: false, details: { sent: true, dispatched: true } });
+    expect(errorOf(response)).toMatchObject({ code: 'AUDIT_UNAVAILABLE', retryable: false, details: { sent: true, dispatched: 'yes' } });
     expect(standin.requests).toHaveLength(1);
     expect(response.body).not.toContain(RESULT_TEXT);
     expect(rig.lines.join('\n')).not.toContain(RESULT_TEXT);
     expect(rig.durable.filter((event) => event.action.startsWith('lookup.')).map((event) => event.action)).toEqual(['lookup.send']);
-    expect(rig.queued.filter((event) => event.action === 'lookup.unconfirmed').map((event) => event.detail)).toEqual([{ lookup: { phase: 'unconfirmed', sendId: prepared.approvalId, outcome: 'found', dispatched: true } }]);
+    expect(rig.queued.filter((event) => event.action === 'lookup.unconfirmed').map((event) => event.detail)).toEqual([{ lookup: { phase: 'unconfirmed', sendId: prepared.approvalId, outcome: 'found', dispatched: 'yes' } }]);
     // not retryable with this approval
     expect(errorOf(await sendOf(rig, prepared.approvalToken)).details).toEqual({ reason: 'lookup-approval-used' });
     expect(standin.requests).toHaveLength(1);
@@ -345,7 +345,7 @@ describe('POST /v1/lookup/send', () => {
     const rig = await started({ registry: registryOf({ timeoutMs: 1000 }) });
     const prepared = await prepare(rig);
     const answer = lookupSendResponseSchema.parse((await sendOf(rig, prepared.approvalToken)).json());
-    expect(answer).toMatchObject({ outcome: 'timed-out', timeoutSeconds: 1, timeoutMs: 1000, dispatched: true });
+    expect(answer).toMatchObject({ outcome: 'timed-out', timeoutSeconds: 1, timeoutMs: 1000, dispatched: 'yes' });
   });
 
   it('reports a wait that ran out before the request was written as unavailable, never as timed out, and not dispatched', async () => {
@@ -353,10 +353,10 @@ describe('POST /v1/lookup/send', () => {
     const rig = await started({ registry: registryOf({ timeoutMs: 1000 }), resolve: () => new Promise(() => undefined) });
     const prepared = await prepare(rig);
     const answer = lookupSendResponseSchema.parse((await sendOf(rig, prepared.approvalToken)).json());
-    expect(answer).toMatchObject({ outcome: 'unavailable', code: 'connect-failed', dispatched: false });
+    expect(answer).toMatchObject({ outcome: 'unavailable', code: 'connect-failed', dispatched: 'no' });
     expect(answer.timeoutMs).toBeUndefined();
     expect(standin.requests).toHaveLength(0);
-    expect(rig.durable.find((event) => event.action === 'lookup.outcome')?.detail).toMatchObject({ lookup: { outcome: 'unavailable', dispatched: false } });
+    expect(rig.durable.find((event) => event.action === 'lookup.outcome')?.detail).toMatchObject({ lookup: { outcome: 'unavailable', dispatched: 'no' } });
   });
 
   it.each([
@@ -365,7 +365,7 @@ describe('POST /v1/lookup/send', () => {
     reset();
     const transportRig = await started({ registry: registryOf(over), resolve });
     const prepared = await prepare(transportRig);
-    expect(lookupSendResponseSchema.parse((await sendOf(transportRig, prepared.approvalToken)).json())).toMatchObject({ outcome: 'unavailable', code, dispatched: false });
+    expect(lookupSendResponseSchema.parse((await sendOf(transportRig, prepared.approvalToken)).json())).toMatchObject({ outcome: 'unavailable', code, dispatched: 'no' });
   });
 
   it('refuses a second lookup while one runs, and sends the next when it ends', async () => {

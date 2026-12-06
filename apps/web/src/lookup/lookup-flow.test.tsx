@@ -76,7 +76,7 @@ describe('what the dialog claims about a send', () => {
   });
 
   it('shows the answer of a send the server confirmed as cancelled as that answer', async () => {
-    const { finished } = renderDialog([REGISTRY], { send: () => ok({ outcome: 'cancelled', destination: { id: REGISTRY.id, label: REGISTRY.label, host: REGISTRY.host }, retrievedAt: '2026-12-05T22:21:00.000Z', sizeBytes: 0, dispatched: true, parameterNames: ['name', 'country'] }) });
+    const { finished } = renderDialog([REGISTRY], { send: () => ok({ outcome: 'cancelled', destination: { id: REGISTRY.id, label: REGISTRY.label, host: REGISTRY.host }, retrievedAt: '2026-12-05T22:21:00.000Z', sizeBytes: 0, dispatched: 'yes', parameterNames: ['name', 'country'] }) });
     await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
     await userEvent.setup().click(sendButton('lookup.example.test'));
     await waitFor(() => expect(finished).toHaveBeenCalled());
@@ -86,9 +86,9 @@ describe('what the dialog claims about a send', () => {
 
 describe('what an unrecorded send says about dispatch', () => {
   it.each([
-    [{ sent: true, dispatched: true }, 'unconfirmed'],
-    [{ sent: true, dispatched: false }, 'no-answer'],
-    [{ sent: true }, 'no-answer'],
+    [{ sent: true, dispatched: 'yes' }, 'unconfirmed'],
+    [{ sent: true, dispatched: 'unknown' }, 'no-answer'],
+    [{ sent: true, dispatched: 'no' }, 'no-answer'],
   ] as const)('with %j the panel is %s: "was sent" only when the host says the request left', async (details, kind) => {
     const { finished } = renderDialog([REGISTRY], { send: () => fail(refusal({ code: 'AUDIT_UNAVAILABLE', ...details })) });
     await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));

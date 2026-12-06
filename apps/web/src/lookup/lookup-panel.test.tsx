@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { createPanelRegistry, usePanels } from '../workspace/panel-registry.js';
@@ -104,30 +104,42 @@ describe('an answer that holds no text', () => {
   it.each([undefined, 'invalid-answer' as const])('O2: unavailable (sub-code %s) says the same and shows no code', (code) => {
     show(none({ outcome: 'unavailable', code: code ?? 'connect-failed', sizeBytes: 0 }));
     expect(text()).toContain('Could not get an answer');
-    expect(text()).toContain('The destination was unavailable. Nothing was returned.');
+    expect(text()).toContain('The lookup could not be completed. Nothing was returned.');
     expect(text()).toContain('Confirmedname, country · 22:21 UTC');
     expect(text()).not.toMatch(/connect-failed|invalid-answer|bytes/);
   });
 
   it.each([[10_000, '10 seconds'], [1000, '1 second'], [2500, '2,500 milliseconds'], [10_001, '10,001 milliseconds']] as const)('O3: timed out names the configured %i ms as %s', (ms, shown) => {
     show(none({ outcome: 'timed-out', timeoutSeconds: 10, timeoutMs: ms, sizeBytes: 0 }));
-    expect(text()).toContain(`The destination did not answer within ${shown}. Nothing was returned.`);
+    expect(text()).toContain(`The lookup did not complete within ${shown}. Nothing was returned.`);
     expect(text()).not.toMatch(/bytes/);
   });
 
   it('O4: cancelled after the server confirmed dispatch says the request had gone, with the Sent row', () => {
-    show(none({ outcome: 'cancelled', dispatched: true, sizeBytes: 0 }));
+    show(none({ outcome: 'cancelled', dispatched: 'yes', sizeBytes: 0 }));
     expect(text()).toContain('Lookup cancelled');
     expect(text()).toContain('You cancelled it. The request had already been sent; nothing was returned.');
     expect(text()).toContain('Sentname, country · confirmed 22:21 UTC');
   });
 
   it('O10: cancelled before the request was dispatched says nothing was sent, with the Confirmed row', () => {
-    show(none({ outcome: 'cancelled', dispatched: false, sizeBytes: 0 }));
+    show(none({ outcome: 'cancelled', dispatched: 'no', sizeBytes: 0 }));
     expect(text()).toContain('Cancelled before it was sent. Nothing was sent.');
     expect(text()).toContain('You pressed Cancel before the request left. Prepare it again to try another lookup.');
     expect(text()).toContain('Confirmedname, country · 22:21 UTC');
     expect(text()).not.toMatch(/already been sent|Lookup cancelled|Sent(?!ing)/);
+  });
+
+  it('O9 also for a cancel the server reports with the dispatch unknown, and a timeout or an oversized answer with it unknown has the Confirmed row', () => {
+    show(none({ outcome: 'cancelled', dispatched: 'unknown', sizeBytes: 0 }));
+    expect(text()).toContain('Cancelled. The lookup may already have been sent.');
+    expect(text()).toContain('Confirmedname, country · 22:21 UTC');
+    cleanup();
+    show(none({ outcome: 'timed-out', timeoutSeconds: 10, timeoutMs: 10_000, dispatched: 'unknown', sizeBytes: 0 }));
+    expect(text()).toContain('Confirmedname, country · 22:21 UTC');
+    cleanup();
+    show(none({ outcome: 'timed-out', timeoutSeconds: 10, timeoutMs: 10_000, dispatched: 'yes', sizeBytes: 0 }));
+    expect(text()).toContain('Sentname, country · confirmed 22:21 UTC');
   });
 
   it('O9: cancelled with no answer from the server says it may have been sent and keeps the Confirmed row', () => {
@@ -149,7 +161,7 @@ describe('an answer that holds no text', () => {
     expect(text()).toContain('22:21 UTC · unconfirmed');
     expect(screen.getAllByText('Unconfirmed').length).toBeGreaterThan(0);
     expect(text()).toContain('Sent, but the result can’t be shown');
-    expect(text()).toContain('The lookup was sent. Its result is not shown because the audit log could not record it. The record shows this lookup as unconfirmed.');
+    expect(text()).toContain('The lookup was sent. Its result is not shown because the audit log could not record it.');
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Close', 'Close']);
   });
 

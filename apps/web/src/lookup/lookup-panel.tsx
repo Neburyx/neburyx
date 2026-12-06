@@ -83,7 +83,7 @@ function noticeOf(state: PanelState): NoticeText {
   if (answer.outcome === 'not-found') return OUTCOME_NOTICES.notFound(answer.destination.host);
   if (answer.outcome === 'timed-out' && answer.timeoutMs !== undefined) return OUTCOME_NOTICES.timedOut(durationText(answer.timeoutMs));
   if (answer.outcome === 'too-large' && answer.maxResultBytes !== undefined) return OUTCOME_NOTICES.tooLarge(bytesText(answer.maxResultBytes));
-  if (answer.outcome === 'cancelled') return answer.dispatched ? OUTCOME_NOTICES.cancelled : OUTCOME_NOTICES.cancelledBefore;
+  if (answer.outcome === 'cancelled') return answer.dispatched === 'yes' ? OUTCOME_NOTICES.cancelled : answer.dispatched === 'no' ? OUTCOME_NOTICES.cancelledBefore : OUTCOME_NOTICES.cancelledUnknown;
   return OUTCOME_NOTICES.unavailable;
 }
 
@@ -128,7 +128,7 @@ export function LookupPanel({ state, onClose }: Props) {
   const answer = outcome.kind === 'answer' ? outcome.answer : undefined;
   const items = answer?.outcome === 'found' ? answer.items : undefined;
   // the Sent row is only for a request the host says had left; every other outcome says only what was confirmed
-  const confirmedRow = outcome.kind === 'no-answer' || outcome.kind === 'cancelled-unknown' || answer?.outcome === 'unavailable' || (answer?.outcome === 'cancelled' && !answer.dispatched);
+  const confirmedRow = outcome.kind === 'no-answer' || outcome.kind === 'cancelled-unknown' || answer?.outcome === 'unavailable' || (answer !== undefined && answer.dispatched !== 'yes');
   const moment = utcTime(answer?.retrievedAt ?? state.confirmedAt);
   return (
     <div ref={root} className="lookup-panel" role="region" aria-label={PANEL_COPY.title}>
