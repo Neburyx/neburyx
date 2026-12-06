@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES } from './audit.js';
+import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, agentRunCauseFits } from './audit.js';
 
 const wholeCount = z.number().int().nonnegative();
 
@@ -10,6 +10,8 @@ export const AGENT_COUNT_QUALITIES = ['exact', 'estimated', 'lowerBound', 'unkno
 
 /** `GET /v1/agent/investigations/{id}/runs/{runId}`: the investigation and the run, both by id. */
 export const agentRunStatusParamsSchema = z.strictObject({ id: z.uuid(), runId: z.uuid() });
+/** The status route takes no query parameter: one that is sent is refused. */
+export const agentRunStatusQuerySchema = z.strictObject({});
 export type AgentRunStatusParams = z.infer<typeof agentRunStatusParamsSchema>;
 
 const limitedSchema = z.strictObject({ used: wholeCount, limit: wholeCount });
@@ -39,7 +41,7 @@ export const agentRunStatusResponseSchema = z.strictObject({
   usage: z.strictObject({ reads: limitedSchema, timeMs: limitedSchema, steps: limitedSchema, rows: limitedSchema, refusedSteps: wholeCount, modelCalls: wholeCount }),
   notRead: z.enum(['lowerBound', 'unknown']).optional(),
   steps: z.array(agentRunStepSchema).max(100),
-});
+}).refine((status) => (status.state === 'running' || status.state === 'waiting' ? status.cause === undefined : agentRunCauseFits(status.state, status.cause)), { message: 'a run in progress has no cause; an ended run has one of its state\'s causes' });
 export type AgentRunStatusResponse = z.infer<typeof agentRunStatusResponseSchema>;
 
 /** `POST /v1/agent/investigations/{id}/runs/{runId}/cancel`: the same two ids and an empty body. */

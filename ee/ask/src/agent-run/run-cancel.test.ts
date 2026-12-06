@@ -257,23 +257,40 @@ describe('one decision on a wait', () => {
 });
 
 describe('a wait whose summary cannot be written', () => {
-  it('ends the run failed with cause store on entering the wait and on leaving it', async () => {
-    for (const phase of ['enter', 'leave'] as const) {
-      const w = world();
-      const a = copy(w, 'owner-a');
-      const id = await startOn(a, stepsThenHold);
-      const progress = w.store.progress.bind(w.store);
-      let failing = phase === 'enter';
-      w.store.progress = (...args) => (failing ? Promise.resolve(false) : progress(...args));
-      if (phase === 'enter') expect(await a.wait(id, 'dig')).toBe(false);
-      else {
-        expect(await a.wait(id, 'dig')).toBe(true);
-        failing = true;
-        await a.decide(id, 'confirm');
-      }
-      await vi.advanceTimersByTimeAsync(0);
-      expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'store' });
-    }
+  it('ends the run failed with cause store when entering the wait cannot be written', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a, stepsThenHold);
+    const progress = w.store.progress.bind(w.store);
+    w.store.progress = () => Promise.resolve(false);
+    expect(await a.wait(id, 'dig')).toBe(false);
+    w.store.progress = progress;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'store' });
+  });
+
+  it('leaves the wait and its summary in one write, so a failing summary write cannot lose the decision', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a, stepsThenHold);
+    expect(await a.wait(id, 'dig')).toBe(true);
+    w.store.failing.add('progress');
+    expect(await a.decide(id, 'decline')).toBe(true);
+    expect(rowOf(w, id)).toMatchObject({ state: 'running', waitDecision: undefined });
+    expect(rowOf(w, id).summary[1]).toMatchObject({ key: 'dig', state: 'not run', reason: 'declined' });
+  });
+
+  it('keeps the wait and the decision when the store fails the write that leaves it, and applies it once the store is back', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a, stepsThenHold);
+    await a.wait(id, 'dig');
+    w.store.failing.add('leaveWait');
+    expect(await a.decide(id, 'decline')).toBe(true);
+    expect(rowOf(w, id)).toMatchObject({ state: 'waiting', waitDecision: 'decline' });
+    w.store.failing.clear();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    expect(rowOf(w, id).summary[1]).toMatchObject({ key: 'dig', state: 'not run', reason: 'declined' });
   });
 });
 

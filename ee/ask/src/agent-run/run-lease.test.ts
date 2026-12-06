@@ -107,6 +107,35 @@ describe('a stale owner', () => {
   });
 });
 
+describe('the last look before a step reaches the gate', () => {
+  it('makes no gate call when another copy took the run over, or its time ran out, while the step\'s own summary was being written', async () => {
+    for (const change of ['takeover', 'deadline'] as const) {
+      const w = world();
+      const a = copy(w, 'owner-a');
+      const progress = w.store.progress.bind(w.store);
+      let armed = false;
+      w.store.progress = async (id, ownerId, usage, summary) => {
+        const written = await progress(id, ownerId, usage, summary);
+        const row = w.store.rows.get(id);
+        if (armed && row !== undefined) {
+          armed = false;
+          w.store.rows.set(id, change === 'takeover' ? { ...row, ownerId: 'owner-b' } : { ...row, deadlineAtMs: w.store.rows.get(id)?.startedAtMs ?? 0 });
+        }
+        return written;
+      };
+      let handle: Parameters<RunPlan>[0] | undefined;
+      await startOn(a, async (run) => {
+        handle = run;
+        return new Promise<'finished'>(() => undefined);
+      });
+      armed = true;
+      const before = w.dispatched.count;
+      await handle?.step('look', call).catch(() => 'ended');
+      expect(w.dispatched.count, change).toBe(before);
+    }
+  });
+});
+
 describe('a process that dies mid-run', () => {
   it('is ended failed with cause restart by any copy that starts a run for the person, with its closing event, and the slot is freed', async () => {
     const w = world();
@@ -199,6 +228,20 @@ describe('a process that dies mid-run', () => {
     expect(writes).toEqual(['first', 'expiry-1']);
   });
 
+  it('keeps a decline that won the wait through the death of the owner and a Cancel: the step is not run, declined', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a);
+    expect(await a.wait(id, 'look')).toBe(true);
+    die();
+    expect(await w.store.requestDecision(id, 'decline')).toBe(true);
+    expect(await w.store.requestCancel(id)).toBe(true);
+    w.store.advance(LEASE_MS + 1_000);
+    await copy(w, 'owner-b').reap();
+    expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
+    expect(rowOf(w, id).summary[0]).toMatchObject({ key: 'look', state: 'not run', reason: 'declined' });
+  });
+
   it('leaves the run for the next pass when the store is down at the end, and ends it once the store is back', async () => {
     const w = world();
     const id = await startOn(copy(w, 'owner-a'));
@@ -220,7 +263,7 @@ describe('a process that dies mid-run', () => {
     w.store.advance(LEASE_MS + 1_000);
     w.audit.failing = true;
     await copy(w, 'owner-b').reap();
-    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit', recordCleared: true });
+    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit', recordCleared: false });
     expect(w.queued.filter((event) => event.action !== 'agent.run.expired').map((event) => [event.action, event.detail])).toEqual([['agent.run.unconfirmed', { run: { phase: 'unconfirmed', runId: id } }]]);
     expect(closed(w)).toEqual([]);
   });

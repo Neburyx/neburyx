@@ -62,9 +62,11 @@ export interface RunUsage {
   readonly rows: number;
   readonly refusedSteps: number;
   readonly modelCalls: number;
+  /** The calls that ended `done` or `partial`: the one stored fact that tells whether a run did any completed work, kept beside the other counts so the owner, the status and the reaper never disagree. */
+  readonly completedCalls: number;
 }
 
-export const EMPTY_USAGE: RunUsage = { reads: 0, steps: 0, rows: 0, refusedSteps: 0, modelCalls: 0 };
+export const EMPTY_USAGE: RunUsage = { reads: 0, steps: 0, rows: 0, refusedSteps: 0, modelCalls: 0, completedCalls: 0 };
 
 /** What a run is bound to, read from the request and never from the plan. */
 export interface RunBinding {
@@ -148,3 +150,6 @@ export function sumCounts(counts: readonly (StepCount | undefined)[]): StepCount
   if (held.length === 0) return undefined;
   return { value: held.reduce((total, count) => total + count.value, 0), quality: held.reduce<CountQuality>((weakest, count) => (SEVERITY[count.quality] > SEVERITY[weakest] ? count.quality : weakest), 'exact') };
 }
+
+/** Whether a run holds a result: it finished, found nothing, or reached a limit after completed work. Decided from stored facts only, so a record that was not yet physically cleared is still withheld from a run that has none. */
+export const hasResultOf = (row: Pick<RunRow, 'state' | 'usage'>): boolean => row.state === 'finished' || row.state === 'found-nothing' || (row.state === 'limit-reached' && row.usage.completedCalls > 0);

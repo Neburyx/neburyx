@@ -265,6 +265,17 @@ type LookupAuditDetail = z.infer<typeof lookupAuditDetailSchema>;
 export const AGENT_RUN_ENDED_STATES = ['finished', 'found-nothing', 'cancelled', 'failed', 'limit-reached'] as const;
 export const AGENT_RUN_CAUSES = ['cancelled-by-user', 'access-lost', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart', 'reads', 'time', 'steps', 'rows', 'record-size'] as const;
 /** Why a run's record went: the way the run ended (a cleared record), or the retention of a record that was kept for a result. */
+/** The causes each ended state can carry: a run with a result has none, every other ended state names one of its own. */
+const AGENT_RUN_CAUSES_OF: Readonly<Record<(typeof AGENT_RUN_ENDED_STATES)[number], readonly (typeof AGENT_RUN_CAUSES)[number][]>> = {
+  finished: [],
+  'found-nothing': [],
+  cancelled: ['cancelled-by-user', 'access-lost'],
+  failed: ['plan-error', 'dispatch-error', 'audit', 'store', 'restart'],
+  'limit-reached': ['reads', 'time', 'steps', 'rows', 'record-size'],
+};
+
+export const agentRunCauseFits = (state: (typeof AGENT_RUN_ENDED_STATES)[number], cause: (typeof AGENT_RUN_CAUSES)[number] | undefined): boolean => (cause === undefined ? AGENT_RUN_CAUSES_OF[state].length === 0 : AGENT_RUN_CAUSES_OF[state].includes(cause));
+
 export const AGENT_RUN_EXPIRY_REASONS = ['cancelled', 'time-limit', 'restart', 'limit', 'failed', 'retention'] as const;
 /** Why a start was refused before anything was read. */
 export const AGENT_RUN_REFUSALS = ['not-available', 'closed', 'already-running', 'invalid-plan'] as const;
@@ -290,7 +301,7 @@ export const agentRunAuditDetailSchema = z.discriminatedUnion('phase', [
       unconfirmedSteps: wholeCount.optional(),
       cost: z.strictObject({ reads: wholeCount, rows: wholeCount, timeMs: wholeCount, modelCalls: wholeCount }),
     })
-    .refine((detail) => (detail.state === 'finished' || detail.state === 'found-nothing') === (detail.cause === undefined), { message: 'a run with a result has no cause; every other ended state names one' }),
+    .refine((detail) => agentRunCauseFits(detail.state, detail.cause), { message: 'a run with a result has no cause; every other ended state names one of its own causes' }),
   z.strictObject({ phase: z.literal('refused'), reason: z.enum(AGENT_RUN_REFUSALS) }),
   /** A run whose start was stored and whose end could not be: the run ID only. */
   z.strictObject({ phase: z.literal('unconfirmed'), runId: z.string().uuid() }),

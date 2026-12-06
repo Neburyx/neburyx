@@ -1,6 +1,6 @@
 import type { AgentRunEntry, AgentRunLead } from '@neburyx/contracts';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
-import type { RunRow } from './model.js';
+import { hasResultOf, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 
 export type RunRecordAnswer =
@@ -17,7 +17,7 @@ export interface RunRecordOptions {
   readonly planVersion: string;
 }
 
-const hasResult = (row: RunRow): boolean => !row.recordCleared && (row.state === 'finished' || row.state === 'found-nothing' || row.state === 'limit-reached');
+const hasResult = (row: RunRow): boolean => !row.recordCleared && hasResultOf(row);
 
 /**
  * The accessor the checked list calls. It answers the record of a run that ended with a result, for the person who started it on the investigation it ran on, and only while the four bindings still hold; any mismatch is one identical

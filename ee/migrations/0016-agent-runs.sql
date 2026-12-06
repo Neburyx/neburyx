@@ -22,6 +22,7 @@ CREATE TABLE agent_runs (
   usage_rows integer NOT NULL DEFAULT 0 CHECK (usage_rows >= 0),
   usage_refused_steps integer NOT NULL DEFAULT 0 CHECK (usage_refused_steps >= 0),
   usage_model_calls integer NOT NULL DEFAULT 0 CHECK (usage_model_calls >= 0),
+  completed_calls integer NOT NULL DEFAULT 0 CHECK (completed_calls >= 0),
   released boolean NOT NULL DEFAULT false,
   started_at timestamptz NOT NULL,
   deadline_at timestamptz NOT NULL,

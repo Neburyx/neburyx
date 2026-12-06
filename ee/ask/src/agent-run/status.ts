@@ -1,4 +1,4 @@
-import { ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import type { RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 
@@ -29,7 +29,7 @@ export function statusOf(row: RunRow, nowMs: number, matches: boolean): AgentRun
   const inProgress = IN_PROGRESS.has(row.state);
   const activeEnd = row.state === 'waiting' && row.waitStartedAtMs !== undefined ? row.waitStartedAtMs : (row.endedAtMs ?? nowMs);
   const elapsedMs = Math.max(0, activeEnd - row.startedAtMs - row.waitedMs);
-  const completed = row.summary.some((entry) => entry.state === 'done' || entry.state === 'partial');
+  const completed = row.usage.completedCalls > 0;
   const notRead = row.state === 'limit-reached' ? ('lowerBound' as const) : row.state === 'cancelled' || row.state === 'failed' ? ('unknown' as const) : undefined;
   return {
     runId: row.id,
@@ -63,6 +63,7 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
     url: '/v1/agent/investigations/:id/runs/:runId',
     permission: 'principal',
     params: agentRunStatusParamsSchema,
+    query: agentRunStatusQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     responseSchema: agentRunStatusResponseSchema,
     async handler(request: ExtensionRequest): Promise<AgentRunStatusResponse> {

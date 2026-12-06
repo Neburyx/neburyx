@@ -379,7 +379,7 @@ describe('the expiry event is stored before anything is removed', () => {
     w.down = true;
     await a.shutdown(1_000);
     await vi.advanceTimersByTimeAsync(0);
-    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit', recordCleared: true, expiryLogged: false });
+    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit', recordCleared: false, expiryLogged: false });
     w.store.advance(STATUS_WINDOW_MS + 1);
     expect(await a.expire()).toBe(0);
     expect(w.store.rows.has(id)).toBe(true);
@@ -389,3 +389,19 @@ describe('the expiry event is stored before anything is removed', () => {
     expect(w.durable.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.unconfirmed', 'agent.run.expired']);
   });
 });
+
+describe('a record withheld from a run with no result', () => {
+  it('answers not-found at once while its record waits for the expiry event, which is stored before the record is cleared', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, cancelled);
+    w.down = true;
+    await a.shutdown(1_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit', recordCleared: false });
+    const reader = createRunRecordReader({ store: w.store, planVersion: 'plan.1', resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }) });
+    expect(await reader(requestOf(), INVESTIGATION, id)).toEqual({ ok: false, code: 'NOT_FOUND' });
+    expect(expired(w)).toHaveLength(0);
+  });
+});
+

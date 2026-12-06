@@ -209,11 +209,13 @@ describe('what the status says of a run', () => {
   });
 
   it('says a limit-reached run with a completed step is partial, and that what it did not read is a lower bound', () => {
-    const row = (state: RunRow['state'], summary: RunRow['summary']): RunRow => ({ id: 'x', state, summary, userId: PERSON, investigationId: INVESTIGATION, startedAtMs: 0, waitedMs: 0, endedAtMs: 10, limits: DEFAULT_RUN_LIMITS, usage: { steps: 1, reads: 1, rows: 3, refusedSteps: 0, modelCalls: 0 } }) as unknown as RunRow;
+    const row = (state: RunRow['state'], summary: RunRow['summary']): RunRow => ({ id: 'x', state, summary, userId: PERSON, investigationId: INVESTIGATION, startedAtMs: 0, waitedMs: 0, endedAtMs: 10, limits: DEFAULT_RUN_LIMITS, usage: { steps: 1, reads: 1, rows: 3, refusedSteps: 0, modelCalls: 0, completedCalls: summary.some((entry) => entry.state === 'done' || entry.state === 'partial') ? 1 : 0 } }) as unknown as RunRow;
     const done = [{ key: 'look', producesLeads: false, state: 'done' as const, count: { value: 3, quality: 'exact' as const } }];
     const none = [{ key: 'look', producesLeads: false, state: 'stopped' as const }];
     expect(statusOf(row('limit-reached', done), 100, true)).toMatchObject({ partial: true, notRead: 'lowerBound' });
     expect(statusOf(row('limit-reached', none), 100, true)).toMatchObject({ partial: false, notRead: 'lowerBound' });
+    const mixed = { ...row('limit-reached', none), usage: { ...row('limit-reached', none).usage, completedCalls: 1 } };
+    expect(statusOf(mixed, 100, true)).toMatchObject({ partial: true });
     expect(statusOf(row('cancelled', done), 100, true)).toMatchObject({ partial: false, notRead: 'unknown' });
     expect(statusOf(row('failed', none), 100, true)).toMatchObject({ partial: false, notRead: 'unknown' });
     expect(statusOf(row('finished', done), 100, true)).not.toHaveProperty('notRead');

@@ -228,6 +228,6 @@ export type { ReadAskResult, StoredAskResult } from './ask-result-stored.js';
 export { SOURCE_READS_IN_A_ROW, SOURCE_REQUEST_DEADLINE_MS } from './read-limits.js';
 export { AGENT_LEAD_REASONS, AGENT_RUN_MAX_LEADS, AGENT_RUN_MAX_LEAD_REFERENCES, agentRunEntrySchema, agentRunLeadSchema, agentRunLeadsSchema, type AgentRunEntry, type AgentRunLead } from './agent-run-record.js';
 export { AGENT_RUN_CANCEL_OUTCOMES, agentRunCancelRequestSchema, agentRunCancelResponseSchema, type AgentRunCancelResponse } from './agent-runs.js';
-export { AGENT_COUNT_QUALITIES, AGENT_RUN_STATES, AGENT_STEP_NOT_RUN_REASONS, AGENT_STEP_STATES, agentRunStatusParamsSchema, agentRunStatusResponseSchema, agentRunStepSchema, type AgentRunStatusParams, type AgentRunStatusResponse } from './agent-runs.js';
+export { AGENT_COUNT_QUALITIES, AGENT_RUN_STATES, AGENT_STEP_NOT_RUN_REASONS, AGENT_STEP_STATES, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, agentRunStepSchema, type AgentRunStatusParams, type AgentRunStatusResponse } from './agent-runs.js';
 export { ASSISTANT_CHAT_LOOKUP_IDS_MAX, assistantChatLookupRequestSchema, assistantChatLookupResponseSchema } from './assistant-chats.js';
 export type { AssistantChatLookupRequest, AssistantChatLookupResponse } from './assistant-chats.js';

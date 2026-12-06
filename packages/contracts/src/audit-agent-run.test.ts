@@ -27,6 +27,10 @@ describe('the audit detail of an agent run', () => {
   });
 
   it('refuses a close whose cause does not fit its state', () => {
+    expect(() => agentRunAuditDetailSchema.parse({ ...closed, state: 'failed' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...closed, state: 'limit-reached', cause: 'access-lost' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...closed, state: 'cancelled', cause: 'reads' })).toThrow();
+    expect(agentRunAuditDetailSchema.parse({ ...closed, state: 'limit-reached', cause: 'time' })).toMatchObject({ cause: 'time' });
     expect(() => agentRunAuditDetailSchema.parse({ ...closed, state: 'finished' })).toThrow();
     expect(() => agentRunAuditDetailSchema.parse({ ...closed, cause: undefined })).toThrow();
     const { cause: _cause, ...none } = closed;

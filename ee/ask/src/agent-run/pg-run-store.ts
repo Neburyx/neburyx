@@ -1,4 +1,4 @@
-import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, agentRunEntrySchema, agentRunLeadsSchema, type StoreContext } from '@neburyx/contracts';
+import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, agentRunEntrySchema, agentRunLeadsSchema, agentRunStepSchema, type StoreContext } from '@neburyx/contracts';
 import pg from 'pg';
 import { z } from 'zod';
 import type { ThreadClient, ThreadPool } from '../assistant/thread-store.js';
@@ -18,7 +18,7 @@ const FIND_BUSY = `SELECT id FROM agent_runs WHERE user_id = $1 AND ${IN_PROGRES
 const HELD = `id = $1 AND owner_id = $2 AND lease_until > now()`;
 const RELEASE = `UPDATE agent_runs SET released = true, deadline_at = now() + limit_time_ms * interval '1 millisecond' WHERE ${HELD} AND released = false RETURNING id`;
 const REMOVE = 'DELETE FROM agent_runs WHERE id = $1 AND owner_id = $2 AND released = false RETURNING id';
-const PROGRESS = `UPDATE agent_runs SET usage_reads = $3, usage_steps = $4, usage_rows = $5, usage_refused_steps = $6, usage_model_calls = $7, step_summary = $8::jsonb WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
+const PROGRESS = `UPDATE agent_runs SET usage_reads = $3, usage_steps = $4, usage_rows = $5, usage_refused_steps = $6, usage_model_calls = $7, step_summary = $8::jsonb, completed_calls = $9 WHERE ${HELD} AND closing_state IS NULL AND ${IN_PROGRESS} RETURNING id`;
 const REQUEST_CANCEL = `UPDATE agent_runs SET cancel_requested = true, wait_decision = CASE WHEN state = 'waiting' AND wait_decision IS NULL THEN 'cancel' ELSE wait_decision END
   WHERE id = $1 AND ${IN_PROGRESS} AND closing_state IS NULL RETURNING id`;
 const REQUEST_DECISION = `UPDATE agent_runs SET wait_decision = $2 WHERE id = $1 AND state = 'waiting' AND closing_state IS NULL AND wait_decision IS NULL RETURNING id`;
@@ -29,10 +29,10 @@ const CLAIM = `UPDATE agent_runs SET closing_state = $3, closing_cause = $4 WHER
 const FINALIZE = `UPDATE agent_runs SET state = $3, cause = $4, closing_state = NULL, closing_cause = NULL, ended_at = now(), expires_at = now() + $5::int * interval '1 millisecond',
   steps = CASE WHEN $6 THEN '[]'::jsonb ELSE steps END, leads = CASE WHEN $6 THEN NULL ELSE leads END, plan_version = CASE WHEN $6 THEN '' ELSE plan_version END,
   waited_ms = waited_ms + CASE WHEN wait_started_at IS NULL THEN 0 ELSE floor(extract(epoch FROM now() - wait_started_at) * 1000)::bigint END, wait_started_at = NULL, wait_expires_at = NULL,
-  usage_reads = $7, usage_steps = $8, usage_rows = $9, usage_refused_steps = $10, usage_model_calls = $11, step_summary = $12::jsonb
+  usage_reads = $7, usage_steps = $8, usage_rows = $9, usage_refused_steps = $10, usage_model_calls = $11, step_summary = $12::jsonb, completed_calls = $13
   WHERE ${HELD} AND closing_state IS NOT NULL RETURNING id`;
 const ENTER_WAIT = `UPDATE agent_runs SET state = 'waiting', wait_started_at = now(), wait_expires_at = now() + $3::int * interval '1 millisecond' WHERE ${HELD} AND state = 'running' AND closing_state IS NULL RETURNING id`;
-const LEAVE_WAIT = `UPDATE agent_runs SET state = 'running', waited_ms = waited_ms + floor(extract(epoch FROM now() - wait_started_at) * 1000)::bigint, deadline_at = deadline_at + (now() - wait_started_at), wait_started_at = NULL, wait_expires_at = NULL, wait_decision = NULL
+const LEAVE_WAIT = `UPDATE agent_runs SET state = 'running', waited_ms = waited_ms + floor(extract(epoch FROM now() - wait_started_at) * 1000)::bigint, deadline_at = deadline_at + (now() - wait_started_at), wait_started_at = NULL, wait_expires_at = NULL, wait_decision = NULL, step_summary = COALESCE($4::jsonb, step_summary)
   WHERE ${HELD} AND state = 'waiting' AND closing_state IS NULL AND wait_started_at IS NOT NULL
   AND (($3 = 'lapse' AND wait_expires_at <= now() AND wait_decision IS NULL) OR ($3 <> 'lapse' AND wait_decision = $3)) RETURNING id`;
 const LAPSED = `SELECT *, floor(extract(epoch FROM started_at) * 1000) AS started_ms, floor(extract(epoch FROM deadline_at) * 1000) AS deadline_ms, floor(extract(epoch FROM ended_at) * 1000) AS ended_ms,
@@ -72,6 +72,7 @@ const stateOf = z.enum(['running', 'waiting', ...AGENT_RUN_ENDED_STATES]);
 const endedOf = z.enum(AGENT_RUN_ENDED_STATES);
 const causeOf = z.enum(AGENT_RUN_CAUSES);
 const entriesOf = z.array(agentRunEntrySchema);
+const summaryOf = z.array(agentRunStepSchema);
 
 const count = (value: unknown): number => Number(value);
 const optionalMs = (value: unknown): number | undefined => (value === null || value === undefined ? undefined : Number(value));
@@ -91,7 +92,7 @@ function rowOf(found: Readonly<Record<string, unknown>>): RunRow {
     cause: found['cause'] === null ? undefined : causeOf.parse(found['cause']),
     closing: closingState === null ? undefined : { state: endedOf.parse(closingState), cause: found['closing_cause'] === null ? undefined : causeOf.parse(found['closing_cause']) },
     limits: { reads: count(found['limit_reads']), timeMs: count(found['limit_time_ms']), steps: count(found['limit_steps']), rows: count(found['limit_rows']), references: count(found['limit_references']) },
-    usage: { reads: count(found['usage_reads']), steps: count(found['usage_steps']), rows: count(found['usage_rows']), refusedSteps: count(found['usage_refused_steps']), modelCalls: count(found['usage_model_calls']) },
+    usage: { reads: count(found['usage_reads']), steps: count(found['usage_steps']), rows: count(found['usage_rows']), refusedSteps: count(found['usage_refused_steps']), modelCalls: count(found['usage_model_calls']), completedCalls: count(found['completed_calls']) },
     released: found['released'] === true,
     startedAtMs: count(found['started_ms']),
     deadlineAtMs: count(found['deadline_ms']),
@@ -104,7 +105,7 @@ function rowOf(found: Readonly<Record<string, unknown>>): RunRow {
     waitExpiresAtMs: optionalMs(found['wait_expires_ms']),
     waitedMs: count(found['waited_ms']),
     waitDecision: found['wait_decision'] === null || found['wait_decision'] === undefined ? undefined : (String(found['wait_decision']) as RunRow['waitDecision']),
-    summary: found['step_summary'] as RunRow['summary'],
+    summary: summaryOf.parse(found['step_summary']),
     entries: entriesOf.parse(found['steps'] ?? []),
     leads: found['leads'] === null || found['leads'] === undefined ? [] : agentRunLeadsSchema.parse(found['leads']),
     recordCleared: Array.isArray(found['steps']) && (found['steps'] as unknown[]).length === 0 && found['state'] !== 'running' && found['state'] !== 'waiting' && found['state'] !== 'finished' && found['state'] !== 'found-nothing',
@@ -184,16 +185,16 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
       }),
     release: (id, ownerId) => changed(RELEASE, [id, ownerId]),
     remove: (id, ownerId) => changed(REMOVE, [id, ownerId]),
-    progress: (id, ownerId, usage, summary) => changed(PROGRESS, [id, ownerId, usage.reads, usage.steps, usage.rows, usage.refusedSteps, usage.modelCalls, JSON.stringify(summary)]),
+    progress: (id, ownerId, usage, summary) => changed(PROGRESS, [id, ownerId, usage.reads, usage.steps, usage.rows, usage.refusedSteps, usage.modelCalls, JSON.stringify(summary), usage.completedCalls]),
     requestCancel: (id) => changed(REQUEST_CANCEL, [id]),
     requestDecision: (id, decision) => changed(REQUEST_DECISION, [id, decision]),
     appendEntry: (id, ownerId, entry) => changed(APPEND, [id, ownerId, JSON.stringify([entry])]),
     setLeads: (id, ownerId, leads) => changed(SET_LEADS, [id, ownerId, JSON.stringify(leads)]),
     renew: (id, ownerId) => changed(RENEW, [id, ownerId, LEASE_MS]),
     claimEnd: (id, ownerId, state, cause) => changed(CLAIM, [id, ownerId, state, cause ?? null]),
-    finalize: (id, ownerId, outcome) => changed(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary)]),
+    finalize: (id, ownerId, outcome) => changed(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary), outcome.usage.completedCalls]),
     enterWait: (id, ownerId, expiresInMs) => changed(ENTER_WAIT, [id, ownerId, expiresInMs]),
-    leaveWait: (id, ownerId, mode) => changed(LEAVE_WAIT, [id, ownerId, mode]),
+    leaveWait: (id, ownerId, mode, summary) => changed(LEAVE_WAIT, [id, ownerId, mode, summary === undefined ? null : JSON.stringify(summary)]),
     lapsed: (userId) => withClient(async (client) => (await client.query(LAPSED, [userId ?? null])).rows.map((found) => rowOf(found))),
     takeOver: (id, ownerId) =>
       withClient(async (client) => {

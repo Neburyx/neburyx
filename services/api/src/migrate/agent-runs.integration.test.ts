@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { stringify } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createAgentRuns, createPgAgentRunStore, DEFAULT_RUN_LIMITS, type AgentRunStore } from '@neburyx/ee-ask';
+import { createAgentRuns, createPgAgentRunStore, createPgRunAuditReader, runTraceOf, DEFAULT_RUN_LIMITS, type AgentRunStore } from '@neburyx/ee-ask';
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
 import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
@@ -53,7 +53,7 @@ const contextOf = (database: TestDatabase) => ({ databaseUrl: database.appUrl, p
 const LIMITS = { reads: 40, timeMs: 60_000, steps: 20, rows: 2_000, references: 2_000 };
 const SUMMARY = [{ key: 'look', producesLeads: false, state: 'not run' as const }];
 const run = (over: Partial<Parameters<AgentRunStore['insert']>[0]> = {}) => ({ id: randomUUID(), userId: OWNER, investigationId: FIRST, sourceId: 'alpha', mask: false, policyVersion: 'p1', mappingVersion: 'm1', planVersion: 'plan.1', limits: LIMITS, ownerId: 'owner-a', summary: SUMMARY, ...over });
-const USAGE = { reads: 2, steps: 1, rows: 5, refusedSteps: 0, modelCalls: 0 };
+const USAGE = { reads: 2, steps: 1, rows: 5, refusedSteps: 0, modelCalls: 0, completedCalls: 1 };
 
 async function withStores<T>(database: TestDatabase, work: (first: AgentRunStore & { close(): Promise<void> }, second: AgentRunStore & { close(): Promise<void> }) => Promise<T>): Promise<T> {
   const first = createPgAgentRunStore(contextOf(database));
@@ -73,7 +73,7 @@ describe('the table of the agent runs', () => {
     const columns = (await rows(database.ownerUrl, `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agent_runs' ORDER BY ordinal_position`)).map((row) => String(row['column_name']));
     expect(columns).toEqual([
       'id', 'user_id', 'investigation_id', 'source_id', 'mask', 'policy_version', 'mapping_version', 'plan_version', 'state', 'cause', 'closing_state', 'closing_cause',
-      'limit_reads', 'limit_time_ms', 'limit_steps', 'limit_rows', 'limit_references', 'usage_reads', 'usage_steps', 'usage_rows', 'usage_refused_steps', 'usage_model_calls',
+      'limit_reads', 'limit_time_ms', 'limit_steps', 'limit_rows', 'limit_references', 'usage_reads', 'usage_steps', 'usage_rows', 'usage_refused_steps', 'usage_model_calls', 'completed_calls',
       'released', 'started_at', 'deadline_at', 'ended_at', 'expires_at', 'owner_id', 'lease_until', 'cancel_requested', 'wait_started_at', 'wait_expires_at', 'waited_ms', 'wait_decision', 'step_summary', 'steps', 'leads', 'close_logged', 'expiry_logged', 'expiry_claim_until',
     ]);
   });
@@ -330,6 +330,59 @@ await store.close();
       expect(await events('agent.run.expired')).toBe(1);
       await first.finalize(held.id, 'owner-a', { state: 'cancelled', cause: 'cancelled-by-user', clearRecord: true, expiresInMs: 600_000, summary: SUMMARY, usage: USAGE });
       expect(await first.get(held.id)).toMatchObject({ closeLogged: true, expiryLogged: true });
+    });
+  });
+
+  it('reads the events of a run by its trace, counts distinct steps apart from refused ones, and fails with the fixed error on a malformed event', async () => {
+    const database = await seeded();
+    const id = randomUUID();
+    const insert = (action: string, detail: unknown, trace = runTraceOf(id)) => rows(database.ownerUrl, `INSERT INTO audit_events (id, actor_id, actor_role, action, result, trace_id, detail) VALUES ('${randomUUID()}', '${OWNER}', 'system', '${action}', 'success', '${trace}', '${JSON.stringify(detail)}'::jsonb)`);
+    const step = (stepId: string, outcome: string, reads = 1) => ({ step: { stepId, dispatchId: `d-${stepId}`, tool: 'lookup', kind: 'read', outcome, ...(outcome === 'ok' ? { operation: 'read' } : {}), cost: { reads, pages: 0, rows: 0, timeMs: 1 } } });
+    const reader = createPgRunAuditReader(contextOf(database));
+    try {
+      expect(await reader.read(id)).toEqual({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0 });
+      await insert('agent.run.started', { run: { phase: 'started', runId: id, planVersion: 'plan.1', limits: LIMITS, versions: { policy: 'p1', mapping: 'm1', mask: false } } });
+      await insert('assistant.turn.step', step('s1', 'ok'));
+      await insert('assistant.turn.step', step('s1', 'ok'));
+      await insert('assistant.turn.step', step('s2', 'ok'));
+      await insert('assistant.turn.step', step('s3', 'refused', 0));
+      await insert('assistant.turn.step', step('other', 'ok'), runTraceOf(randomUUID()));
+      expect(await reader.read(id)).toMatchObject({ started: { atMs: expect.any(Number) }, closed: undefined, steps: 2, refusedSteps: 1 });
+      await insert('agent.run.closed', { run: { phase: 'closed', runId: id, state: 'finished', steps: 2, refusedSteps: 1, cost: { reads: 2, rows: 0, timeMs: 3, modelCalls: 0 } } });
+      expect(await reader.read(id)).toMatchObject({ closed: { steps: 2, refusedSteps: 1, unconfirmedSteps: 0 } });
+      await insert('assistant.turn.step', { step: { stepId: 'bad' } });
+      await expect(reader.read(id)).rejects.toMatchObject({ code: 'AGENT_RUN_STORE_FAILED' });
+    } finally {
+      await reader.close();
+    }
+  });
+
+  it('rejects a step summary that is not a list of entries when a row is read, with the fixed error', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const held = run();
+      await store.insert(held);
+      await rows(database.ownerUrl, `UPDATE agent_runs SET step_summary = '[{"key":"look","state":"exploded"}]'::jsonb WHERE id = '${held.id}'`);
+      await expect(store.get(held.id)).rejects.toMatchObject({ code: 'AGENT_RUN_STORE_FAILED' });
+    });
+  });
+
+  it('writes the summary with the wait it leaves, in the same statement, and keeps the completed calls through progress and finalize', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const held = run();
+      await store.insert(held);
+      await store.release(held.id, 'owner-a');
+      await store.enterWait(held.id, 'owner-a', 600_000);
+      await store.requestDecision(held.id, 'decline');
+      const declined = [{ key: 'look', producesLeads: false, state: 'not run' as const, reason: 'declined' as const }];
+      expect(await store.leaveWait(held.id, 'owner-a', 'decline', declined)).toBe(true);
+      expect((await store.get(held.id))?.summary).toEqual(declined);
+      await store.progress(held.id, 'owner-a', USAGE, declined);
+      expect((await store.get(held.id))?.usage.completedCalls).toBe(1);
+      await store.claimEnd(held.id, 'owner-a', 'limit-reached', 'steps');
+      await store.finalize(held.id, 'owner-a', { state: 'limit-reached', cause: 'steps', clearRecord: false, expiresInMs: 600_000, summary: declined, usage: { ...USAGE, completedCalls: 3 } });
+      expect((await store.get(held.id))?.usage.completedCalls).toBe(3);
     });
   });
 

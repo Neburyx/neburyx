@@ -64,6 +64,7 @@ describe('the status route of a run, mounted in the application', () => {
     const refused = await Promise.all([ask(MINE, '0192f000-0000-7000-8000-00000000ffff'), ask(NOT_MINE, started.runId), ask(GONE, started.runId)]);
     for (const answer of refused) expect(answer.statusCode).toBe(404);
     expect((await ask(MINE, 'not-an-id')).statusCode).toBe(400);
+    expect((await app.inject({ url: `/v1/agent/investigations/${MINE}/runs/${started.runId}?verbose=1` })).statusCode).toBe(400);
     expect(new Set(refused.map((answer) => JSON.stringify((answer.json() as { error: { code: string; message: string } }).error).replace(/,?"traceId":"[^"]*"/, ''))).size).toBe(1);
     expect(executor.calls).toEqual([]);
     await app.close();

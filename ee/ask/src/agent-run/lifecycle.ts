@@ -13,6 +13,7 @@ import {
   sumCounts,
   RETENTION_MS,
   STATUS_WINDOW_MS,
+  hasResultOf,
   type EndedState,
   type PlanDescriptor,
   type RunBinding,
@@ -24,6 +25,7 @@ import {
   type StepState,
   type SummaryEntry,
 } from './model.js';
+import { runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
 import { AgentRunStoreError, type AgentRunStore, type RemovalHook } from './run-store.js';
 
@@ -92,6 +94,8 @@ export interface AgentRunDeps {
   readonly now?: () => number;
   /** Removes the rows that carry a run ID beside the run, in the transaction of the removal (the continuation rows of a heavy step register theirs here). */
   readonly removalHook?: RemovalHook;
+  /** Reads the durable events of a run by its ID: the reaper counts the steps of a run it takes over from them, and `verify` checks a run against them. */
+  readonly runEvents?: RunAuditReader;
 }
 
 export type StartResult =
@@ -140,6 +144,15 @@ const stepStateOf = (outcome: string, stopped: boolean): StepState => {
   if (outcome === 'waited') return 'waiting';
   if (REFUSED_OUTCOMES.has(outcome)) return 'refused';
   return 'failed';
+};
+
+const QUALITY_RANK = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
+
+/** The count a step reports for its own call: the rows the run retrieved, labelled with the weakest quality the gate gave this call's coverage (a partial step is a lower bound at best); a count whose quality is `unknown` is withheld with no number. */
+const countOf = (state: StepState, rows: number, coverage: readonly (typeof QUALITY_RANK)[number][]): StepCount | undefined => {
+  if (state !== 'done' && state !== 'partial') return undefined;
+  const weakest = coverage.reduce<(typeof QUALITY_RANK)[number]>((worst, each) => (QUALITY_RANK.indexOf(each) > QUALITY_RANK.indexOf(worst) ? each : worst), state === 'partial' ? 'lowerBound' : 'exact');
+  return weakest === 'unknown' ? undefined : { value: rows, quality: weakest };
 };
 
 /** Raised inside a plan when the run has ended under it, so the plan stops where it is. */
@@ -207,11 +220,14 @@ export function createAgentRuns(deps: AgentRunDeps) {
     }
     if (marker === undefined) return false;
     const at = await store.now().catch(() => row.startedAtMs);
+    // the closing counts come from the durable step events: a crash between a step's event and its progress write leaves the row behind the audit
+    const evidence = await deps.runEvents?.(row.id).catch(() => undefined);
+    const usage: RunUsage = evidence === undefined ? row.usage : { ...row.usage, steps: evidence.steps, refusedSteps: evidence.refusedSteps };
     let state = marker.state;
     let cause = marker.cause;
     if (!marker.closeLogged) {
       try {
-        const closedEvent = systemEvent(row, RUN_CLOSED_ACTION, RESULT_OF_STATE[state], { phase: 'closed', runId: row.id, state, ...(cause === undefined ? {} : { cause }), steps: row.usage.steps, refusedSteps: row.usage.refusedSteps, cost: { reads: row.usage.reads, rows: row.usage.rows, timeMs: Math.max(0, at - row.startedAtMs - row.waitedMs), modelCalls: row.usage.modelCalls } });
+        const closedEvent = systemEvent(row, RUN_CLOSED_ACTION, RESULT_OF_STATE[state], { phase: 'closed', runId: row.id, state, ...(cause === undefined ? {} : { cause }), steps: usage.steps, refusedSteps: usage.refusedSteps, cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, at - row.startedAtMs - row.waitedMs), modelCalls: usage.modelCalls } });
         // the event and its mark are one commit: a run taken over again after it writes nothing a second time
         if ((await store.logClose(row.id, ownerId, logged(closedEvent))) === 'lost') return false;
       } catch {
@@ -221,10 +237,11 @@ export function createAgentRuns(deps: AgentRunDeps) {
         deps.queue(systemEvent(row, RUN_UNCONFIRMED_ACTION, 'failed', { phase: 'unconfirmed', runId: row.id }));
       }
     }
-    const withResult = state === 'finished' || state === 'found-nothing' || (state === 'limit-reached' && row.summary.some((entry) => entry.state === 'done' || entry.state === 'partial'));
-    const summary = row.summary.map((entry) => (entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
+    const withResult = hasResultOf({ state, usage });
+    // a decline that won the wait before the owner died stands: the step never ran
+    const summary = row.summary.map((entry) => (entry.state === 'waiting' && row.waitDecision === 'decline' ? { key: entry.key, producesLeads: entry.producesLeads, state: 'not run' as const, reason: 'declined' as const } : entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
     const expiryStored = withResult ? false : marker.expiryLogged || (await store.logExpiry(row.id, ownerId, logged(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason: expiryReasonOf(state, cause) }))).then((result) => result !== 'lost', () => false));
-    await store.finalize(row.id, ownerId, { state, cause, clearRecord: !withResult && (expiryStored || cause === 'audit'), expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary, usage: row.usage }).catch(() => false);
+    await store.finalize(row.id, ownerId, { state, cause, clearRecord: !withResult && expiryStored, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary, usage }).catch(() => false);
     return true;
   }
 
@@ -279,7 +296,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
         remember(row.id);
       }
       if (!row.expiryLogged) {
-        const reason = row.recordCleared || !(row.state === 'finished' || row.state === 'found-nothing' || row.state === 'limit-reached') ? expiryReasonOf(row.state === 'running' || row.state === 'waiting' ? 'failed' : row.state, row.cause) : 'retention';
+        const reason = hasResultOf(row) ? 'retention' : expiryReasonOf(row.state === 'running' || row.state === 'waiting' ? 'failed' : row.state, row.cause);
         const stored = await store.logExpiry(row.id, undefined, logged(systemEvent(row, RUN_EXPIRED_ACTION, 'success', { phase: 'expired', runId: row.id, reason }))).catch(() => 'lost' as const);
         if (stored === 'lost') {
           held = true;
@@ -351,7 +368,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const record = async (detail: AuditEvent['detail'], action: string, result: AuditResult, transaction?: AuditTransaction): Promise<void> => {
       const writer = deps.durable();
       if (writer === undefined) throw new Error('no durable audit writer is attached');
-      const event: AuditEvent = { actorId: request.principalId, actorRole: request.principalRole, action, result, sourceId: binding.sourceId, investigationId: binding.investigationId, traceId: request.traceId, ...(detail === undefined ? {} : { detail }) };
+      const event: AuditEvent = { actorId: request.principalId, actorRole: request.principalRole, action, result, sourceId: binding.sourceId, investigationId: binding.investigationId, traceId: runTraceOf(id), ...(detail === undefined ? {} : { detail }) };
       if (transaction === undefined) await writer.record(event);
       else await writer.record(event, { transaction });
     };
@@ -397,13 +414,15 @@ export function createAgentRuns(deps: AgentRunDeps) {
       if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
       deadlineTimer = undefined;
     };
-    const summaryNow = (): readonly SummaryEntry[] =>
+    const summaryOf = (source: ReadonlyMap<string, readonly Call[]>): readonly SummaryEntry[] =>
       descriptor.steps.map((step) => {
-        const list = calls.get(step.key) ?? [];
+        const list = source.get(step.key) ?? [];
         const count = sumCounts(list.map((call) => call.count));
-        const reason = list.find((call) => call.reason !== undefined)?.reason;
-        return { key: step.key, producesLeads: step.producesLeads, state: combineStepStates(list.map((call) => call.state)), ...(count === undefined ? {} : { count }), ...(reason === undefined ? {} : { reason }) };
+        const state = combineStepStates(list.map((call) => call.state));
+        const reason = state === 'not run' ? list.find((call) => call.reason !== undefined)?.reason : undefined;
+        return { key: step.key, producesLeads: step.producesLeads, state, ...(count === undefined ? {} : { count }), ...(reason === undefined ? {} : { reason }) };
       });
+    const summaryNow = (): readonly SummaryEntry[] => summaryOf(calls);
     const completed = (): number => [...calls.values()].flat().filter((call) => call.state === 'done' || call.state === 'partial').length;
 
     /** The row is gone (the investigation was closed, archived or deleted and the trigger removed it): this owner is the sole closer, so it writes the closing event with cause `access-lost` with no compare-and-set. If the row still exists the claim was lost to another copy, which closes it. */
@@ -422,6 +441,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([Promise.all([...stepsInFlight]), new Promise<void>((resolve) => (timer = setTimeout(resolve, STEP_STOP_WAIT_MS)))]);
       if (timer !== undefined) clearTimeout(timer);
+      // a step whose event write is still pending is not confirmed either: the closing event says so and the run fails closed
+      unconfirmedSteps += stepsInFlight.size;
     };
 
     const endRun = async (intended: EndedState, intendedCause: RunCause | undefined): Promise<EndedState | undefined> => {
@@ -454,13 +475,18 @@ export function createAgentRuns(deps: AgentRunDeps) {
         finalState = 'failed';
         finalCause = 'audit';
       }
-      const withResult = finalState === 'finished' || finalState === 'found-nothing' || (finalState === 'limit-reached' && completed() > 0);
+      const finalUsage: RunUsage = { ...usage, completedCalls: completed() };
+      const withResult = hasResultOf({ state: finalState, usage: finalUsage });
       // a decline that won the wait before this end stands in the summary: the step is `not run` with its reason, not stopped
-      if (waitingNow && (await store.get(id).then((row) => row?.waitDecision, () => undefined)) === 'decline') dropWaiting('declined');
+      if (waitingNow && (await store.get(id).then((row) => row?.waitDecision, () => undefined)) === 'decline') {
+        const declined = afterWait('declined');
+        calls.clear();
+        for (const [key, list] of declined) calls.set(key, list);
+      }
       const summaryFinal = summaryNow().map((entry) => (entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
       const expiryStored = withResult ? false : await store.logExpiry(id, ownerId, (transaction) => record({ run: { phase: 'expired', runId: id, reason: expiryReasonOf(finalState, finalCause) } }, RUN_EXPIRED_ACTION, 'success', transaction)).then((result) => result !== 'lost', () => false);
       // the end is reported only once the row holds its final state; a finalize that failed leaves the claim for the reaper
-      const finalized = await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult && (expiryStored || finalCause === 'audit'), expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage }).catch(() => false);
+      const finalized = await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult && expiryStored, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage: finalUsage }).catch(() => false);
       void expire();
       return finalized ? finalState : undefined;
     };
@@ -471,7 +497,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const next = writes.then(async () => {
         let held = false;
         try {
-          held = await store.progress(id, ownerId, usage, summaryNow());
+          held = await store.progress(id, ownerId, { ...usage, completedCalls: completed() }, summaryNow());
         } catch {
           held = false;
         }
@@ -491,7 +517,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
     let dispatch: ReturnType<AgentRunDeps['createDispatch']>;
     try {
       dispatch = deps.createDispatch({
-      request: { ...request, signal: controller.signal },
+      // every event of the run, the steps' and the gate's included, carries the run's own trace, so the audit can be read by run ID
+      request: { ...request, traceId: runTraceOf(id), signal: controller.signal },
       scope: { sourceId: binding.sourceId, investigationId: binding.investigationId, mask: binding.mask },
       limits: deps.limits,
       deadline: deadline.signal,
@@ -600,6 +627,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
       } catch (error) {
         const failed = calls.get(key) ?? [];
         const stopped = limitHit !== undefined || controller.signal.aborted;
+        // a step the signal stopped has its own event when the dispatch could store it, and it then counts as a step, with what it read, so the closing counts equal the step events
+        const stoppedCounts = dispatch.counts();
+        if (stopped && (stoppedCounts.unrecorded ?? 0) === (before.unrecorded ?? 0)) usage = { ...usage, steps: usage.steps + Math.max(0, stoppedCounts.steps - before.steps), reads: usage.reads + (stoppedCounts.reads - before.reads), rows: usage.rows + (stoppedCounts.rows - before.rows) };
         calls.set(key, failed.map((call, at) => (at === index ? { state: stopped ? ('stopped' as const) : ('failed' as const) } : call)));
         inFlight -= 1;
         if (limitHit !== undefined) await endRun('limit-reached', limitHit);
@@ -639,7 +669,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const stopped = controller.signal.aborted || limitHit === 'time';
       const finalState = stepStateOf(answer.outcome, stopped);
       const rowsRead = after.rows - before.rows;
-      const count: StepCount | undefined = finalState === 'done' ? { value: rowsRead, quality: 'exact' } : finalState === 'partial' ? { value: rowsRead, quality: 'lowerBound' } : undefined;
+      const count = countOf(finalState, rowsRead, entry.coverage);
       calls.set(key, settled.map((call, at) => (at === index ? { state: finalState, ...(count === undefined ? {} : { count }) } : call)));
       await persist();
       if (endCause !== undefined) {
@@ -708,10 +738,10 @@ export function createAgentRuns(deps: AgentRunDeps) {
       deadlineTimer.unref();
     };
 
-    /** A waiting step ends with the wait: it runs on after a confirm, and a decline or a lapse leaves it `not run` with the reason. */
-    const dropWaiting = (outcome: 'resumed' | 'declined' | 'lapsed'): void => {
+    /** The calls as they stand once a wait ends: a waiting step runs on after a confirm, and a decline or a lapse leaves it `not run` with the reason. Nothing changes until the store has taken the end of the wait. */
+    const afterWait = (outcome: 'resumed' | 'declined' | 'lapsed'): Map<string, Call[]> => {
       const dropped = outcome === 'declined' ? ('declined' as const) : ('confirmation-expired' as const);
-      for (const [key, list] of calls) calls.set(key, list.map((call) => (call.state === 'waiting' ? (outcome === 'resumed' ? { state: 'running' as const } : { state: 'not run' as const, reason: dropped }) : call)));
+      return new Map([...calls].map(([key, list]) => [key, list.map((call): Call => (call.state === 'waiting' ? (outcome === 'resumed' ? { state: 'running' } : { state: 'not run', reason: dropped }) : call))]));
     };
 
     /** Applies what another copy wrote to the row for this owner: a decision of the investigator first, then a Cancel; the first of them to reach the row is the one that stands. Answers whether the run ended. */
@@ -727,12 +757,13 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
     const leave = async (outcome: 'resumed' | 'declined' | 'lapsed'): Promise<boolean> => {
       if (ending || !waitingNow) return false;
-      const left = await store.leaveWait(id, ownerId, outcome === 'resumed' ? 'confirm' : outcome === 'declined' ? 'decline' : 'lapse').catch(() => false);
+      const next = afterWait(outcome);
+      // the decision is cleared and the summary it produces is written in one statement, so a crash between the two cannot lose a winning decline
+      const left = await store.leaveWait(id, ownerId, outcome === 'resumed' ? 'confirm' : outcome === 'declined' ? 'decline' : 'lapse', summaryOf(next)).catch(() => false);
       if (!left) return false;
       waitingNow = false;
-      dropWaiting(outcome);
-      // a summary that cannot be written ends the run failed with cause store, as a step's does, and the reaper recovers the row
-      if (!(await persisted())) return false;
+      calls.clear();
+      for (const [key, list] of next) calls.set(key, list);
       void checkDeadline();
       return true;
     };
@@ -785,6 +816,26 @@ export function createAgentRuns(deps: AgentRunDeps) {
     return { ok: true, runId: id, settled };
   }
 
+  /**
+   * Reads the durable audit of one run by its ID and classifies it. `complete`: the closing event's counts agree with the step events (a step whose own event could not be stored is named in the closing event and may be missing). `incomplete`: they differ. `unconfirmed`: the start has no closing event and more time has passed than the rule allows (DR4: the row is absent, or ended without a closing event, or its lease lapsed, plus the audit write timeout; a live run, a waiting one included, never is). `pending`: the start has no closing event yet and the rule does not call it unconfirmed. Nothing in the audit for the run, or no way to read it, answers undefined.
+   */
+  const verify = async (runId: string): Promise<'complete' | 'incomplete' | 'unconfirmed' | 'pending' | undefined> => {
+    if (deps.runEvents === undefined) return undefined;
+    const evidence = await deps.runEvents(runId).catch(() => undefined);
+    if (evidence === undefined || evidence.started === undefined) return undefined;
+    if (evidence.closed !== undefined) {
+      const { steps, refusedSteps, unconfirmedSteps } = evidence.closed;
+      return evidence.steps >= steps && evidence.steps <= steps + unconfirmedSteps && evidence.refusedSteps === refusedSteps ? 'complete' : 'incomplete';
+    }
+    const at = await store.now().catch(() => undefined);
+    const row = await store.get(runId).then((found) => ({ found }), () => undefined);
+    if (at === undefined || row === undefined) return undefined;
+    const { found } = row;
+    if (found === undefined) return at - evidence.started.atMs > LEASE_MS + AUDIT_WRITE_TIMEOUT_MS ? 'unconfirmed' : 'pending';
+    if (found.state === 'running' || found.state === 'waiting') return at - found.leaseUntilMs > AUDIT_WRITE_TIMEOUT_MS ? 'unconfirmed' : 'pending';
+    return found.endedAtMs !== undefined && at - found.endedAtMs > LEASE_MS + AUDIT_WRITE_TIMEOUT_MS ? 'unconfirmed' : 'pending';
+  };
+
   /** The wait entry: a step of the run waits for the investigator, and the run's clock stops. Only the process that owns the run can enter it. */
   const wait = (runId: string, key: string): Promise<boolean> => live.get(runId)?.enterWait(key) ?? Promise.resolve(false);
 
@@ -829,5 +880,5 @@ export function createAgentRuns(deps: AgentRunDeps) {
     return true;
   };
 
-  return { start, wait, decide, lapse, cancel, accessLost, reap, expire, shutdown };
+  return { start, wait, decide, lapse, cancel, accessLost, reap, expire, shutdown, verify };
 }

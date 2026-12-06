@@ -14,6 +14,15 @@ describe('the status of an agent run', () => {
     expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [{ ...ok.steps[0], count: { value: 3, quality: 'about' } }] }).success).toBe(false);
   });
 
+  it('accepts only the causes a state can carry: none while in progress or with a result, one of its own after an end', () => {
+    for (const [state, cause] of [['running', 'time'], ['waiting', 'restart'], ['finished', 'audit'], ['found-nothing', 'reads'], ['cancelled', 'reads'], ['failed', 'cancelled-by-user'], ['failed', undefined], ['limit-reached', 'audit'], ['limit-reached', undefined], ['cancelled', undefined]] as const) {
+      expect(agentRunStatusResponseSchema.safeParse({ ...ok, state, ...(cause === undefined ? {} : { cause }) }).success, `${state} with ${cause}`).toBe(false);
+    }
+    for (const [state, cause] of [['running', undefined], ['waiting', undefined], ['finished', undefined], ['found-nothing', undefined], ['cancelled', 'access-lost'], ['failed', 'restart'], ['limit-reached', 'record-size']] as const) {
+      expect(agentRunStatusResponseSchema.safeParse({ ...ok, state, ...(cause === undefined ? {} : { cause }) }).success, `${state} with ${cause}`).toBe(true);
+    }
+  });
+
   it('carries nothing beyond its members', () => {
     expect(agentRunStatusResponseSchema.safeParse({ ...ok, record: {} }).success).toBe(false);
     expect(agentRunStatusParamsSchema.safeParse({ id: ID, runId: ID, extra: 1 }).success).toBe(false);

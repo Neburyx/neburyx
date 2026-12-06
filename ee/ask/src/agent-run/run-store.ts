@@ -80,8 +80,8 @@ export interface AgentRunStore {
   finalize(id: string, ownerId: string, outcome: FinalOutcome): Promise<boolean>;
   /** Moves a running run to `waiting` and sets when the wait expires. */
   enterWait(id: string, ownerId: string, expiresInMs: number): Promise<boolean>;
-  /** Moves a waiting run back to `running` by one compare-and-set on the wait's decision: `confirm` and `decline` only when that decision is the one written, `lapse` only once the wait's expiry has passed on the store's clock with nothing decided. The time waited is kept and the deadline moves forward by it. */
-  leaveWait(id: string, ownerId: string, mode: WaitLeave): Promise<boolean>;
+  /** Moves a waiting run back to `running` by one compare-and-set on the wait's decision: `confirm` and `decline` only when that decision is the one written, `lapse` only once the wait's expiry has passed on the store's clock with nothing decided. The time waited is kept and the deadline moves forward by it. The summary the wait's end produces is written in the same statement, so a crash never leaves the decision gone and the summary unchanged. */
+  leaveWait(id: string, ownerId: string, mode: WaitLeave, summary?: readonly SummaryEntry[]): Promise<boolean>;
   /** The runs in progress whose lease has lapsed on the store's clock, released or not; of one person when given. Oldest first, a bounded number. */
   lapsed(userId?: string): Promise<readonly RunRow[]>;
   /** Takes a lapsed run over by one compare-and-set on the lapse: the caller becomes its owner with a fresh lease, and the answer is the closing marker now on the row (the intended end of a run claimed and left, else `failed` with cause `restart`). Another caller of the same instant gets nothing. */
@@ -166,7 +166,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         cause: undefined,
         closing: undefined,
         state: 'running',
-        usage: { reads: 0, steps: 0, rows: 0, refusedSteps: 0, modelCalls: 0 },
+        usage: { reads: 0, steps: 0, rows: 0, refusedSteps: 0, modelCalls: 0, completedCalls: 0 },
         released: false,
         startedAtMs: clock,
         deadlineAtMs: clock + run.limits.timeMs,
@@ -308,7 +308,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       rows.set(id, { ...row, state: 'waiting', waitStartedAtMs: clock, waitExpiresAtMs: clock + expiresInMs });
       return Promise.resolve(true);
     },
-    leaveWait: (id, ownerId, mode) => {
+    leaveWait: (id, ownerId, mode, summary) => {
       try {
         check('leaveWait');
       } catch (error) {
@@ -318,7 +318,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       if (row === undefined || row.state !== 'waiting' || row.closing !== undefined || row.waitStartedAtMs === undefined) return Promise.resolve(false);
       if (mode === 'lapse' ? row.waitExpiresAtMs === undefined || row.waitExpiresAtMs > clock || row.waitDecision !== undefined : row.waitDecision !== mode) return Promise.resolve(false);
       const waited = clock - row.waitStartedAtMs;
-      rows.set(id, { ...row, state: 'running', waitDecision: undefined, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited });
+      rows.set(id, { ...row, state: 'running', waitDecision: undefined, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited, summary: summary ?? row.summary });
       return Promise.resolve(true);
     },
     lapsed: (userId) => {

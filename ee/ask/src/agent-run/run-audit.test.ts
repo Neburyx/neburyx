@@ -1,6 +1,7 @@
 import { agentRunAuditDetailSchema, parseAuditDetail, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ELEMENT, hostRig, node, reading } from '../../../assistant-agent/src/testing/host-rig.js';
+import { runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { createAgentRuns, type RunPlan, type StartRequest } from './lifecycle.js';
 import { AUDIT_WRITE_TIMEOUT_MS, DEFAULT_RUN_LIMITS, HEARTBEAT_MS, LEASE_MS, type PlanDescriptor, type RunLimits } from './model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
@@ -22,12 +23,36 @@ interface World {
   readonly queued: AuditEvent[];
   readonly rigs: ReturnType<typeof hostRig>[];
   readonly stepLog: AuditEvent[];
-  rig: { sourceReadable?: () => Promise<void>; reading?: () => Promise<ReturnType<typeof reading>> | ReturnType<typeof reading>; writer: 'ok' | 'rejects'; hang: boolean };
+  readonly times: Map<AuditEvent, number>;
+  rig: { sourceReadable?: () => Promise<void>; reading?: () => Promise<ReturnType<typeof reading>> | ReturnType<typeof reading>; writer: 'ok' | 'rejects' | 'hangs'; hang: boolean };
 }
-const world = (): World => ({ store: createMemoryAgentRunStore(), lifecycle: [], queued: [], rigs: [], stepLog: [], rig: { writer: 'ok', hang: false } });
+const world = (): World => ({ store: createMemoryAgentRunStore(), lifecycle: [], queued: [], rigs: [], stepLog: [], times: new Map(), rig: { writer: 'ok', hang: false } });
+
+/** The audit as the store would read it by run ID: the run's own events by their trace, and the steps of the world's one run (the rig gives its steps a trace of its own). */
+const auditOf =
+  (w: World): RunAuditReader =>
+  async (runId) => {
+    const own = (action: string) => w.lifecycle.find((event) => event.action === action && event.traceId === runTraceOf(runId));
+    const started = own('agent.run.started');
+    const closed = own('agent.run.closed');
+    const detail = closed === undefined ? undefined : agentRunAuditDetailSchema.parse((closed.detail as { run: unknown }).run);
+    const outcomes = w.stepLog.map((event) => parseAuditDetail(event.detail).step).filter((step) => step !== undefined);
+    const refused = new Set(['refused', 'denied', 'not-offered', 'over-ceiling', 'invalid-arguments']);
+    return {
+      started: started === undefined ? undefined : { atMs: w.times.get(started) ?? 0 },
+      closed: closed === undefined || detail?.phase !== 'closed' ? undefined : { atMs: w.times.get(closed) ?? 0, steps: detail.steps, refusedSteps: detail.refusedSteps, unconfirmedSteps: detail.unconfirmedSteps ?? 0 },
+      steps: new Set(outcomes.filter((step) => !refused.has(step.outcome)).map((step) => step.stepId)).size,
+      refusedSteps: new Set(outcomes.filter((step) => refused.has(step.outcome)).map((step) => step.stepId)).size,
+    };
+  };
 
 function agentOf(w: World, limits: RunLimits = DEFAULT_RUN_LIMITS, ownerId = 'owner-a') {
-  const sink = { record: async (event: AuditEvent) => void w.lifecycle.push(event) } as unknown as AuditSink;
+  const sink = {
+    record: async (event: AuditEvent) => {
+      w.times.set(event, await w.store.now());
+      w.lifecycle.push(event);
+    },
+  } as unknown as AuditSink;
   return createAgentRuns({
     store: w.store,
     durable: () => sink,
@@ -40,7 +65,7 @@ function agentOf(w: World, limits: RunLimits = DEFAULT_RUN_LIMITS, ownerId = 'ow
           sourceReadable: () => w.rig.sourceReadable?.() ?? Promise.resolve(),
           reading: () => (w.rig.hang ? new Promise<never>(() => undefined) : (w.rig.reading?.() ?? reading([node('a-1')]))),
         },
-        { deadline: context.deadline, runCeilings: context.runCeilings, usage: context.usage, durable: () => ({ record: async (event: AuditEvent) => { if (w.rig.writer === 'rejects') throw new Error('down'); w.stepLog.push(event); } }) as unknown as AuditSink },
+        { deadline: context.deadline, runCeilings: context.runCeilings, usage: context.usage, durable: () => ({ record: async (event: AuditEvent) => { if (w.rig.writer === 'rejects') throw new Error('down'); if (w.rig.writer === 'hangs') await new Promise<never>(() => undefined); w.stepLog.push(event); } }) as unknown as AuditSink },
         'ok',
       );
       w.rigs.push(rig);
@@ -48,6 +73,7 @@ function agentOf(w: World, limits: RunLimits = DEFAULT_RUN_LIMITS, ownerId = 'ow
     },
     limits,
     ownerId,
+    runEvents: auditOf(w),
   });
 }
 type Agent = ReturnType<typeof agentOf>;
@@ -128,7 +154,7 @@ describe('every step of a run has one durable event, refused steps included', ()
     expect(rowOf(w, id).summary.map((entry) => entry.state)).toEqual(['done', 'done', 'stopped']);
     expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok', 'ok', 'cancelled']);
     expect(new Set(stepsOf(w).map((step) => step.id)).size).toBe(3);
-    expect(closedOf(w)[0]).toMatchObject({ steps: 2, refusedSteps: 0 });
+    expect(closedOf(w)[0]).toMatchObject({ steps: 3, refusedSteps: 0 });
     expect(closedOf(w)[0]).not.toHaveProperty('unconfirmedSteps');
   });
 
@@ -285,3 +311,129 @@ describe('a run cut off by a crash', () => {
     expect(stepEvents(w)).toHaveLength(1);
   });
 });
+
+describe('the audit of a run, read by its ID', () => {
+  const finishedRun = async (w: World, a: Agent): Promise<string> => {
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      await run.step('dig', read());
+      return 'finished';
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    return id;
+  };
+
+  it('reads a run as complete when the closing counts equal the step events, and as incomplete when one step event is missing', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await finishedRun(w, a);
+    expect(closedOf(w)[0]).toMatchObject({ steps: 2, refusedSteps: 0 });
+    expect(await a.verify(id)).toBe('complete');
+    w.stepLog.pop();
+    expect(await a.verify(id)).toBe('incomplete');
+  });
+
+  it('counts a step the signal stopped, with its stored event, in the closing counts, so a cancelled run reads as complete', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      w.rig.hang = true;
+      await run.step('dig', read()).catch(() => undefined);
+      return hold;
+    });
+    await a.cancel(id);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok', 'cancelled']);
+    expect(closedOf(w)[0]).toMatchObject({ steps: 2 });
+    expect(await a.verify(id)).toBe('complete');
+  });
+
+  it('reads a start with no closing event as unconfirmed only after the lease lapse and the audit write timeout, whether its row is absent, ended or lapsed, and never a live waiting run', async () => {
+    const absent = world();
+    const a = agentOf(absent);
+    const id = await finishedRun(absent, a);
+    absent.lifecycle.splice(absent.lifecycle.findIndex((event) => event.action === 'agent.run.closed'), 1);
+    absent.store.rows.delete(id);
+    expect(await a.verify(id)).toBe('pending');
+    absent.store.advance(LEASE_MS + AUDIT_WRITE_TIMEOUT_MS + 1);
+    expect(await a.verify(id)).toBe('unconfirmed');
+
+    const ended = world();
+    const b = agentOf(ended);
+    const failed = await startOn(b, async (run) => {
+      await run.step('look', read());
+      return hold;
+    });
+    await b.cancel(failed);
+    ended.lifecycle.splice(ended.lifecycle.findIndex((event) => event.action === 'agent.run.closed'), 1);
+    expect(await b.verify(failed)).toBe('pending');
+    ended.store.advance(LEASE_MS + AUDIT_WRITE_TIMEOUT_MS + 1);
+    expect(await b.verify(failed)).toBe('unconfirmed');
+
+    const live = world();
+    const c = agentOf(live);
+    const waiting = await startOn(c, async (run) => {
+      await run.step('look', read());
+      return hold;
+    });
+    await c.wait(waiting, 'look');
+    for (let spent = 0; spent < LEASE_MS + AUDIT_WRITE_TIMEOUT_MS + 60_000; spent += HEARTBEAT_MS) {
+      live.store.advance(HEARTBEAT_MS);
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    }
+    expect(rowOf(live, waiting).state).toBe('waiting');
+    expect(await c.verify(waiting)).toBe('pending');
+  });
+
+  it('does not read a run whose closing event was stored as unconfirmed because a step event failed', async () => {
+    const w = world();
+    w.rig.writer = 'rejects';
+    const a = agentOf(w);
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read()).catch(() => undefined);
+      return hold;
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit', closeLogged: true });
+    w.store.advance(LEASE_MS + AUDIT_WRITE_TIMEOUT_MS + 1);
+    expect(await w.store.unconfirmed(LEASE_MS + AUDIT_WRITE_TIMEOUT_MS)).toEqual([]);
+    expect(await a.verify(id)).toBe('complete');
+  });
+
+  it('takes the closing counts of a run it takes over from the durable step events, when the row is behind a step event that committed', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      return hold;
+    });
+    const row = rowOf(w, id);
+    w.store.rows.set(id, { ...row, usage: { ...row.usage, steps: 0, reads: 0 } });
+    vi.clearAllTimers();
+    w.store.advance(LEASE_MS + 1_000);
+    await agentOf(w, DEFAULT_RUN_LIMITS, 'owner-b').reap();
+    expect(closedOf(w)).toHaveLength(1);
+    expect(closedOf(w)[0]).toMatchObject({ cause: 'restart', steps: 1 });
+    expect(await a.verify(id)).toBe('complete');
+  });
+
+  it('ends a run failed with cause audit when a stopped step\'s event write is still pending at the close, and says so in the closing event', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      w.rig.hang = true;
+      w.rig.writer = 'hangs';
+      await run.step('dig', read()).catch(() => undefined);
+      return hold;
+    });
+    const cancelled = a.cancel(id);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await cancelled;
+    expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'audit' });
+    expect(closedOf(w)[0]).toMatchObject({ state: 'failed', cause: 'audit', steps: 1, unconfirmedSteps: 1 });
+    expect(await a.verify(id)).toBe('complete');
+  });
+});
+
