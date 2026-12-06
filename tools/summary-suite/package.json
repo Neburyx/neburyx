@@ -15,7 +15,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@neburyx-kit/grounded-answers": "file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.2.1.tgz",
+    "@neburyx-kit/grounded-answers": "file:../../vendor/neburyx-kit/neburyx-kit-grounded-answers-0.3.0.tgz",
     "@neburyx/ee-ask": "workspace:*",
     "@neburyx/ee-audit": "workspace:*",
     "@types/node": "24.19.2",
