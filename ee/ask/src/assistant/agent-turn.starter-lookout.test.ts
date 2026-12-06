@@ -295,7 +295,7 @@ describe('a read the turn\'s time stops while it is in the gate', () => {
     const { r, outcome } = await turnOf({ calls: [[view], [elements(['n1'])]], bind, over: { elementsHold: (call) => (call === 2 ? new Promise<void>(() => bind.expire?.()) : undefined) }, answer: answerOn('Never kept.', ['n1']) });
     expect(JSON.stringify(outcome)).not.toContain('Never kept.');
     const steps = stepsOf(r.events);
-    expect(steps.map((step) => step?.outcome)).toEqual(['ok', 'failed']);
+    expect(steps.map((step) => step?.outcome)).toEqual(['ok', 'deadline']);
     expect(steps[1]?.cost).toMatchObject({ reads: 0, pages: 0, rows: 0 });
   });
 });

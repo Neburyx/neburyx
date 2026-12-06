@@ -214,13 +214,13 @@ describe('a ceiling reached is reported as reached, and nothing runs past it', (
     expect(stepsOf(events)[0]).toMatchObject({ outcome });
   });
 
-  it('rethrows the stop when the event of the stopped step cannot be written', async () => {
+  it('fails closed with the audit refusal, not the stop, when the event of the stopped step cannot be written, and counts that step as unrecorded', async () => {
     const stop = new AbortController();
     const { dispatch, events } = hostRig({ signal: stop.signal, reading: () => new Promise(() => undefined) }, {}, 'rejects');
     const running = dispatch.dispatch(call('get_elements', valid), control());
     for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
     stop.abort('cancel');
-    await expect(running).rejects.toBe('cancel');
+    await expect(running).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(events).toHaveLength(0);
     expect(dispatch.counts().unrecorded).toBe(1);
   });
