@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createClientState } from '../state/client-state.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { edge, edgeRef, key, node, ref } from '../state/test-data.js';
-import { idsOfSelection } from './copy-ids.js';
+import { copiedIdOf, idsOfSelection } from './copy-ids.js';
 
 const a = ref('a', 'type-a', 'n1');
 const b = ref('a', 'type-a', 'n2');
@@ -33,5 +33,19 @@ describe('the IDs of a selection', () => {
     const graph = loaded([aggregate, derived]);
     expect(idsOfSelection(graph, new Set([edgeKey(aggregate.ref), edgeKey(derived.ref)]))).toEqual({ ids: [], withoutId: 2 });
     expect(idsOfSelection(graph, new Set(['ghost']))).toEqual({ ids: [], withoutId: 0 });
+  });
+});
+
+describe('what Copy ID copies for a keyed entity', () => {
+  const profile = { entityTypes: [{ type: 'type-a', keyed: true, stableIdProperty: 'phone', properties: ['phone'] }] } as unknown as Parameters<typeof copiedIdOf>[1];
+  const keyed = (property: object) => ({ ...node('a', 'tok-1'), properties: [{ key: 'phone', value: '+1 555 0100', ...property }] }) as Parameters<typeof copiedIdOf>[0];
+
+  it('is the value of the stable-ID property when it is whole, and the reference when the view is masked', () => {
+    expect(copiedIdOf(keyed({}), profile, false)).toBe('+1 555 0100');
+    expect(copiedIdOf(keyed({}), profile, true)).toBe('tok-1');
+  });
+
+  it('is the reference, never the kept start, when the value of the property is cut', () => {
+    expect(copiedIdOf(keyed({ truncated: { limit: 8 } }), profile, false)).toBe('tok-1');
   });
 });

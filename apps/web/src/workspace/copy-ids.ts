@@ -17,7 +17,10 @@ export interface CopiedIds {
 export function copiedIdOf(node: GraphNode, profile: SourceProfile | undefined, mask: boolean): string {
   const type = profile?.entityTypes.find((candidate) => candidate.type === node.ref.entityType);
   if (type?.keyed !== true || mask) return node.ref.stableId;
-  const value = node.properties.find((property) => property.key === type.stableIdProperty)?.value;
+  const property = node.properties.find((candidate) => candidate.key === type.stableIdProperty);
+  // a cut start is not the ID: the reference holds the whole one
+  if (property?.truncated !== undefined) return node.ref.stableId;
+  const value = property?.value;
   if (typeof value === 'string' && value !== '') return value;
   return typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : node.ref.stableId;
 }
