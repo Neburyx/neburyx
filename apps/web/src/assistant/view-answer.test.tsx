@@ -228,6 +228,65 @@ describe('the Assistant panel: an answer from the view', () => {
   });
 });
 
+describe('the Assistant panel: a source whose title the read cut', () => {
+  const cutNode = { ...node('a', 'ent-1'), display: { title: 'Item', type: 'type-a', truncated: { limit: 1024 } } };
+  const shownCut = (h: ReturnType<typeof harness>, held: ReturnType<typeof node>[] = [cutNode, node('a', 'ent-2')]): void => {
+    h.state.show({ id: 'inv-2', sourceId: 'a', record: RECORD, resultKeys: [key('a')], nodeRefs: [A, B], edgeRefs: [EDGE.ref] }, [{ key: key('a'), result: { sourceId: 'a', nodes: held, edges: [EDGE] } }]);
+  };
+
+  it('says nothing of a cut on a source row whose title is whole, and adds no cut line', async () => {
+    const h = harness(async () => ok(ANSWER));
+    shown(h);
+    render(h.tree());
+    await typeAndSend('what is linked?');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sources · 3' }));
+    expect(screen.queryByText(/Title cut at/)).toBeNull();
+    expect(screen.queryByText(/Counts and labels in this answer/)).toBeNull();
+  });
+
+  it('shows the chip on the row, the hover and the accessible name with the words of the frame, and the line once under the sources', async () => {
+    const h = harness(async () => ok(ANSWER));
+    shownCut(h);
+    render(h.tree());
+    await typeAndSend('what is linked?');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sources · 3' }));
+    const words = 'Title cut at 1,024 bytes. Only the start of this title was read. The canvas shows the start only.';
+    const row = need(screen.getAllByRole('button', { name: /^Sources: 1, / })[0]);
+    expect(row.getAttribute('title')).toBe(`Select on graph\n${words}`);
+    expect(row.getAttribute('aria-label')).toContain(words);
+    expect(row.textContent).toContain('Item…');
+    expect(screen.getAllByText('Title cut at 1,024 bytes')).toHaveLength(1);
+    expect(screen.getAllByText('Counts and labels in this answer are as the read returned them.')).toHaveLength(1);
+  });
+});
+
+describe('the Assistant panel: a source whose stored title was cut and whose element the view does not hold', () => {
+  it('shows the stored title with the chip, the hover and the line, from the field the citation records', async () => {
+    const answer: AssistantTurnAnswer = { ...ANSWER, citations: [{ key: 'n1', kind: 'entity', ref: A, title: 'Item…', titleCut: { limitBytes: 1024 } }, { key: 'n2', kind: 'entity', ref: B }, { key: 'e1', kind: 'relationship', ref: EDGE.ref }] } as AssistantTurnAnswer;
+    const h = harness(async () => ok(answer));
+    h.state.show({ id: 'inv-2', sourceId: 'a', record: RECORD, resultKeys: [key('a')], nodeRefs: [B], edgeRefs: [] }, [{ key: key('a'), result: { sourceId: 'a', nodes: [node('a', 'ent-2')], edges: [] } }]);
+    render(h.tree());
+    await typeAndSend('what is linked?');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sources · 3' }));
+    const row = need(screen.getAllByRole('button', { name: /^Sources: 1, / })[0]);
+    expect(row.textContent).toContain('Item…');
+    expect(row.textContent).toContain('Title cut at 1,024 bytes');
+    expect(row.getAttribute('title')).toContain('Only the start of this title was read.');
+    expect(screen.getAllByText('Counts and labels in this answer are as the read returned them.')).toHaveLength(1);
+  });
+
+  it('shows no chip for the same citation when it records no cut', async () => {
+    const answer: AssistantTurnAnswer = { ...ANSWER, citations: [{ key: 'n1', kind: 'entity', ref: A, title: 'Item' }, { key: 'n2', kind: 'entity', ref: B }, { key: 'e1', kind: 'relationship', ref: EDGE.ref }] } as AssistantTurnAnswer;
+    const h = harness(async () => ok(answer));
+    h.state.show({ id: 'inv-2', sourceId: 'a', record: RECORD, resultKeys: [key('a')], nodeRefs: [B], edgeRefs: [] }, [{ key: key('a'), result: { sourceId: 'a', nodes: [node('a', 'ent-2')], edges: [] } }]);
+    render(h.tree());
+    await typeAndSend('what is linked?');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sources · 3' }));
+    expect(screen.queryByText(/Title cut at/)).toBeNull();
+    expect(screen.queryByText(/Counts and labels in this answer/)).toBeNull();
+  });
+});
+
 describe('the Assistant panel: what a type means', () => {
   const MEANING = { key: 'm1', kind: 'description' as const, typeKind: 'entity' as const, type: 'Widget', description: 'A widget that <script>holds</script> a balance, in a_very_long_word_'.concat('x'.repeat(120)) };
   const WITH_MEANING: AssistantTurnAnswer = {

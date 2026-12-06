@@ -3,7 +3,7 @@ import type { CitationEntry } from "../summary/summary-model.js";
 import { ASSISTANT_COPY, GROUP_MEMBERS_SHOWN, moreInGroupText, pageSourcesText, sourcesGroupedText, sourcesText } from "./copy.js";
 import type { RowState } from "./row-state.js";
 import { groupSources, type SourceRow } from "./source-groups.js";
-import { COUNTS_AS_READ, hasCutLabel } from "../cut/cut-label.js";
+import { COUNTS_AS_READ, hasCutLabel, TITLE_CUT_LINE, titleCutLabel } from "../cut/cut-label.js";
 import { UiIcon } from "../shell/ui-icon.js";
 
 export function SourcesList({
@@ -61,6 +61,8 @@ export function SourcesList({
   };
   const rowOf = (entry: CitationEntry, nested: boolean) => {
     const rowState = rowStateOf?.(entry);
+    const said = rowState === undefined ? statusOf(entry) : rowState.text;
+    const titleCutText = entry.titleCut === undefined ? undefined : `${titleCutLabel(entry.titleCut)}. ${TITLE_CUT_LINE}`;
     return (
     <li key={entry.key} className={nested ? "assistant-source-member" : undefined} ref={(item) => {
       if (item === null) items.current.delete(entry.number);
@@ -77,16 +79,16 @@ export function SourcesList({
           focusAfterShowAll.current = undefined;
           button.focus();
         }}
-        title={rowState === undefined ? statusOf(entry) : rowState.text}
+        title={titleCutText === undefined ? said : `${said}\n${titleCutText}`}
         data-selection={rowState === undefined || rowState.kind === "idle" ? undefined : rowState.kind}
-        aria-label={`${ASSISTANT_COPY.sources}: ${entry.number}, ${labelOf(entry)}. ${rowState === undefined ? statusOf(entry) : rowState.text}`}
+        aria-label={`${ASSISTANT_COPY.sources}: ${entry.number}, ${labelOf(entry)}. ${said}${titleCutText === undefined ? "" : `. ${titleCutText}`}`}
         onClick={() => onPress(entry)}
       >
         <span className="summary-chip assistant-marker" aria-hidden="true">[{entry.number}]</span>
         <span className="assistant-source-label">
           {labelOf(entry)}
           {isSelectable(entry) || rowState !== undefined ? null : <span className="summary-chip-note">{statusOf(entry)}</span>}
-          {entry.cut === undefined ? null : <span className="badge cut-chip assistant-source-cut">{hasCutLabel(entry.cut)}</span>}
+          {entry.titleCut !== undefined ? <span className="badge cut-chip assistant-source-cut">{titleCutLabel(entry.titleCut)}</span> : entry.cut === undefined ? null : <span className="badge cut-chip assistant-source-cut">{hasCutLabel(entry.cut)}</span>}
         </span>
         {rowState === undefined ? null : <span className="assistant-source-state" data-selection={rowState.kind}>{rowState.text}</span>}
       </button>
@@ -157,7 +159,7 @@ export function SourcesList({
         {rowStateOf === undefined ? null : <span className="assistant-sources-hint">{ASSISTANT_COPY.selectHint}</span>}
       </p>
       <ul>{rows.map((row) => (row.kind === "group" ? groupOf(row) : rowOf(row.entry, false)))}</ul>
-      {entries.some((entry) => entry.cut !== undefined) ? <p className="assistant-sources-note">{COUNTS_AS_READ}</p> : null}
+      {entries.some((entry) => entry.cut !== undefined || entry.titleCut !== undefined) ? <p className="assistant-sources-note">{COUNTS_AS_READ}</p> : null}
     </>
   );
 }

@@ -68,7 +68,8 @@ describe('the Sources of a stored answer that cite an element holding a cut valu
     open(async () => read({ nodes: [cutNode('ent-1', { display: { title: 'Account ent-1', type: 'type-a', truncated: { limit: 2048 } } }), cutNode('ent-2', {})] }), true);
     await screen.findByText('They are linked.');
     await toggle();
-    expect(await screen.findByText('Has a value cut at 2,048 bytes')).toBeTruthy();
+    expect(await screen.findByText('Title cut at 2,048 bytes')).toBeTruthy();
+    expect(screen.queryByText(/Has a value cut/)).toBeNull();
   });
 
   it('shows no chip for a masked value, a whole element or an element the read did not return', async () => {
@@ -94,5 +95,57 @@ describe('the Sources of a stored answer that cite an element holding a cut valu
     await toggle();
     await screen.findAllByRole('button', { name: new RegExp(`^${ASSISTANT_COPY.sources}: `) });
     expect(screen.queryByText(/Counts and labels in this answer/)).toBeNull();
+  });
+});
+
+describe('the Sources of a stored answer that cite an element whose title was cut', () => {
+  const titleCut = { title: 'Account ent', type: 'type-a', truncated: { limit: 1024 } };
+  const cutProperty = { key: 'note', value: 'Dear', dataClass: 'text' as const, masked: false, truncated: { limit: 1024 } };
+  const maskedCut = { key: 'note', value: 'J•••', dataClass: 'text' as const, masked: true, truncated: { limit: 1024 } };
+  const withTitle = (extra: object = {}) => ({ ...node('a', 'ent-1'), display: titleCut, ...extra });
+  const rowsOf = async () => screen.findAllByRole('button', { name: new RegExp(`^${ASSISTANT_COPY.sources}: `) });
+
+  it('shows no chip and no cut line for a whole title, a property cut alone shows its own chip, and an element the read did not return shows neither', async () => {
+    open(async () => read({ nodes: [{ ...node('a', 'ent-1'), properties: [cutProperty] }] }), true);
+    await screen.findByText('They are linked.');
+    await toggle();
+    await rowsOf();
+    expect(screen.queryByText(/Title cut at/)).toBeNull();
+    expect(screen.getByText('Has a value cut at 1,024 bytes')).toBeTruthy();
+    expect(screen.queryByText(/Only the start of this title/)).toBeNull();
+  });
+
+  it('shows no title chip for a masked element or one the read did not return', async () => {
+    open(async () => read({ nodes: [{ ...node('a', 'ent-1'), properties: [maskedCut] }] }), true);
+    await screen.findByText('They are linked.');
+    await toggle();
+    const rows = await rowsOf();
+    expect(screen.queryByText(/Title cut at/)).toBeNull();
+    expect(rows.some((row) => row.textContent?.includes(ASSISTANT_COPY.sourceUnavailable))).toBe(true);
+    expect(screen.queryByText(/Counts and labels in this answer/)).toBeNull();
+  });
+
+  it('shows the title chip, the hover and the accessible name with the limit the element carries, and the line once under the sources, and the row still selects the element', async () => {
+    const h = open(async () => read({ nodes: [withTitle(), withTitle({ ...node('a', 'ent-2'), display: { ...titleCut, title: 'Other ent' } })] }), true);
+    await screen.findByText('They are linked.');
+    await toggle();
+    const rows = await rowsOf();
+    const row = rows[0] as HTMLElement;
+    expect(row.textContent).toContain('Account ent…');
+    expect(row.textContent).toContain('Title cut at 1,024 bytes');
+    expect(row.getAttribute('title')).toBe('Select on graph\nTitle cut at 1,024 bytes. Only the start of this title was read. The canvas shows the start only.');
+    expect(row.getAttribute('aria-label')).toContain('Title cut at 1,024 bytes. Only the start of this title was read. The canvas shows the start only.');
+    expect(screen.getAllByText('Counts and labels in this answer are as the read returned them.')).toHaveLength(1);
+    await userEvent.click(row);
+    expect([...h.state.presentation.view.getState().selection]).toEqual([elementKey(A)]);
+  });
+
+  it('shows only the title chip for an element with a cut title and a cut property', async () => {
+    open(async () => read({ nodes: [withTitle({ properties: [cutProperty] })] }), true);
+    await screen.findByText('They are linked.');
+    await toggle();
+    await rowsOf();
+    expect(screen.getAllByText('Title cut at 1,024 bytes')).toHaveLength(1);
+    expect(screen.queryByText(/Has a value cut/)).toBeNull();
   });
 });

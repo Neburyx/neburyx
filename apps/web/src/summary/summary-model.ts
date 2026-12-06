@@ -27,6 +27,8 @@ export interface CitationEntry {
   readonly shape?: CitationShape | undefined;
   /** The limit of the read when the element, or a property or title the answer may quote, was cut; absent for a whole element, a masked one or one the read did not return. */
   readonly cut?: { readonly limit: number } | undefined;
+  /** The limit of the read when the title of the element was cut: the row says so with its own chip; absent for a whole title, a masked or an unread element. */
+  readonly titleCut?: { readonly limit: number } | undefined;
 }
 
 export interface CitationEnd {
@@ -54,6 +56,12 @@ function shapeOf(edge: GraphEdge, nodes: ReadonlyMap<string, GraphNode>, typeNam
   return { relationshipType: edge.type, from: end(from), to: end(to) };
 }
 
+/** The cut of a cited element's title: what the element holds now when the view has it, which a mask in force removes; the limit the citation recorded only when the view does not hold the element and the row's label is the stored title. */
+function titleCutOf(node: GraphNode | undefined, stored: { readonly limitBytes: number } | undefined): { readonly limit: number } | undefined {
+  if (node !== undefined) return node.display.truncated;
+  return stored === undefined ? undefined : { limit: stored.limitBytes };
+}
+
 /** The limit of the read when an element's title, or a property an answer may quote, was cut; a masked property shows no label. */
 export function cutOf(element: { readonly display?: { readonly truncated?: { readonly limit: number } | undefined } | undefined; readonly properties: readonly { readonly masked: boolean; readonly truncated?: { readonly limit: number } | undefined }[] }): { readonly limit: number } | undefined {
   return element.display?.truncated ?? element.properties.find((property) => !property.masked && property.truncated !== undefined)?.truncated;
@@ -65,7 +73,7 @@ function relationshipLabel(edge: GraphEdge, nodes: ReadonlyMap<string, GraphNode
 }
 
 /** The numbers 1, 2, 3 of the cited elements in the order of their first citation, then those of the response that no sentence cites; one number for one key. The labels are fixed here, from the graph the person holds, so a later change of the graph never rewrites a draft. */
-export function citationEntries(response: { readonly sentences: readonly { readonly cites: readonly string[] }[]; readonly citations: readonly (DraftResponse['citations'][number] & { readonly title?: string })[] }, graph: LoadedGraph, typeName: (type: string) => string = (type) => type): readonly CitationEntry[] {
+export function citationEntries(response: { readonly sentences: readonly { readonly cites: readonly string[] }[]; readonly citations: readonly (DraftResponse['citations'][number] & { readonly title?: string; readonly titleCut?: { readonly limitBytes: number } | undefined })[] }, graph: LoadedGraph, typeName: (type: string) => string = (type) => type): readonly CitationEntry[] {
   const nodes = new Map(graph.nodes.map((node) => [elementKey(node.ref), node]));
   const edges = new Map(graph.edges.map((edge) => [edgeKey(edge.ref), edge]));
   const known = new Map(response.citations.map((citation) => [citation.key, citation]));
@@ -78,7 +86,7 @@ export function citationEntries(response: { readonly sentences: readonly { reado
     const { ref } = citation;
     if ('entityType' in ref) {
       const node = nodes.get(elementKey(ref));
-      return [{ key, number: index + 1, kind: citation.kind, graphKey: elementKey(ref), label: node === undefined ? citation.title : titleOf(node), ...(node === undefined || cutOf(node) === undefined ? {} : { cut: cutOf(node) }) }];
+      return [{ key, number: index + 1, kind: citation.kind, graphKey: elementKey(ref), label: node === undefined ? citation.title : titleOf(node), ...(node === undefined || cutOf(node) === undefined ? {} : { cut: cutOf(node) }), ...(titleCutOf(node, citation.titleCut) === undefined ? {} : { titleCut: titleCutOf(node, citation.titleCut) }) }];
     }
     const edge = edges.get(edgeKey(ref));
     const shape = edge === undefined ? undefined : shapeOf(edge, nodes, typeName);

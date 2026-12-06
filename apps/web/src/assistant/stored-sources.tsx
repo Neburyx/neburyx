@@ -25,7 +25,7 @@ function entryFromRead(entry: CitationEntry, ref: Ref, reads: RefReads): Citatio
   if ('entityType' in ref) {
     const node = reads.nodes.get(elementKey(ref));
     const cut = node === undefined ? undefined : cutOf(node);
-    return { ...entry, label: node === undefined ? undefined : titleOf(node, ref), ...(cut === undefined ? {} : { cut }) };
+    return { ...entry, label: node === undefined ? undefined : titleOf(node, ref), ...(cut === undefined ? {} : { cut }), ...(node?.display.truncated === undefined ? {} : { titleCut: node.display.truncated }) };
   }
   const edge: GraphEdge | undefined = reads.edges.get(edgeKey(ref));
   if (edge === undefined) return { ...entry, label: undefined };
