@@ -1076,6 +1076,7 @@ function api(path: string, options: SupportServerOptions, response: ServerRespon
   const profiles = profilesOf(options);
   if (path === '/healthz' || path === '/readyz') return json(response, 200, { status: 'ok' });
   if (path === '/v1/me') return json(response, 200, me(profiles.map((profile) => profile.sourceId)));
+  if (path === '/v1/lookup/destinations') return json(response, 200, { configured: false, destinations: [] });
   if (path === '/v1/ai/status') return json(response, 200, { ask: { available: false }, summary: { available: false }, assistant: { available: false } });
   const profile = profiles.find((candidate) => path === `/v1/sources/${encodeURIComponent(candidate.sourceId)}/profile`);
   // T6, and a fixture asked with the personal amount, serve their own profile while they hold
