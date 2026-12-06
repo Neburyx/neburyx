@@ -9,7 +9,7 @@ import { heavyResult, okResult } from '../testing/assistant-rig.js';
 import { allowedToolNames } from '../testing/tool-allowlist.js';
 import { productStarterOffer } from './starter-production.js';
 import { readAssistantSettings } from './settings.js';
-import { starterFinding, starterReadOf, starterRemainder, type StarterRead } from './starter-read.js';
+import { starterCounts, starterFinding, starterReadOf, type StarterRead } from './starter-read.js';
 import { listOf } from '../summary/core.js';
 
 afterAll(removeAskFolders);
@@ -31,6 +31,8 @@ interface Script {
   /** The nodes the second read of elements returns (the first is the view's). */
   /** Filled with the rig's cancel once the rig is built, for a read that has to be stopped from inside. */
   readonly bind?: { expire?: () => void };
+  /** The nodes of the view's own read, when it is to differ from the default. */
+  readonly first?: readonly GraphNode[];
   readonly second?: (refs: unknown) => readonly GraphNode[];
 }
 
@@ -47,7 +49,7 @@ async function turnOf(script: Script) {
     agent: { model: final, maxCalls: 8, starter: productStarterOffer({ settings: () => settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => script.rowsAllowed }) },
     ...(script.second === undefined ? {} : { readNodes: (refs) => {
       reads += 1;
-      return reads === 1 ? [nodeOf('A-1'), nodeOf('A-2')] : script.second?.(refs) ?? [];
+      return reads === 1 ? [...(script.first ?? [nodeOf('A-1'), nodeOf('A-2')])] : script.second?.(refs) ?? [];
     } }),
     ...script.over,
   });
@@ -69,11 +71,27 @@ describe('what a read by key brings that the view line did not have', () => {
   it('keeps the element\'s key and title and writes the values the read returned, so a fact only the read holds can be cited', async () => {
     const second = () => [withProperties('A-1', [{ key: 'code', dataClass: 'text', masked: false, value: 'ZX-77' }])];
     const { model, outcome } = await turnOf({ calls: [[view], [elements(['n1'])]], second, answer: answerOn(`${V.title} A-1 has the code ZX-77.`, ['n1']) });
-    expect(toolTexts(model, 'get_elements').join('\n')).toMatch(/n1: .*code: "ZX-77"/u);
+    expect(toolTexts(model, 'get_elements').join('\n')).toMatch(/n1 \|.*read by key: code: "ZX-77"/u);
     expect(JSON.stringify(outcome)).toContain('has the code ZX-77');
     // the view alone does not hold the value: the same answer without the read is not kept
     const without = await turnOf({ calls: [[view]], answer: answerOn(`${V.title} A-1 has the code ZX-77.`, ['n1']) });
     expect(JSON.stringify(without.outcome)).not.toContain('has the code ZX-77');
+  });
+
+  it('keeps the title of the line the view wrote, with its cut mark, when the read adds values', async () => {
+    const titled: GraphNode = { ...nodeOf('A-1'), display: { title: 'Pat Example', type: V.anchor, truncated: { limit: 11 } } };
+    const second = () => [withProperties('A-1', [{ key: 'code', dataClass: 'text', masked: false, value: 'ZX-77' }])];
+    const { model } = await turnOf({ calls: [[view], [elements(['n1'])]], first: [titled, nodeOf('A-2')], second });
+    const text = toolTexts(model, 'get_elements').join('\n');
+    expect(text).toMatch(/n1 \|.*title: "?Pat Example/u);
+    expect(text).toMatch(/n1 \|.*Pat Example.*11.*read by key/u);
+    expect(text).not.toMatch(/title: "?A-1"?\b.*read by key/u);
+  });
+
+  it('is not refused with the view-first rule when the keys came from a product read and the view was never called', async () => {
+    const { outcome, r } = await turnOf({ calls: [[{ name: 'byId', args: { id: 'A-1' } }], [elements(['r1'])]], answer: answerOn('The read of elements by key returned one element.', ['s2']) });
+    expect(stepsOf(r.events).map((step) => step?.tool)).toEqual(['byId', 'get_elements']);
+    expect(JSON.stringify(outcome)).toContain('returned one element');
   });
 
   it('writes a masked value as masked and never cites it, a cut text with its limit, and a value left out for its size as left out', async () => {
@@ -124,6 +142,20 @@ describe('the rows and references a call may use', () => {
     expect(r.elementReads).toHaveLength(1);
   });
 
+  it('counts what a product read took against the same allowance: a starter call that no longer fits is refused before any read', async () => {
+    const { r } = await turnOf({ calls: [[{ name: 'byId', args: { id: 'A-1' } }], [elements(['r1'])]], rowsAllowed: 1, over: { loopRows: 1 } });
+    expect(stepsOf(r.events).map((step) => [step?.outcome, step?.ceiling])).toEqual([['ok', undefined], ['over-ceiling', 'run-rows']]);
+    expect(r.elementReads).toHaveLength(0);
+  });
+
+  it('gives the model the dispatch\'s sentence for a ceiling refusal and reads nothing for a smaller call queued behind it', async () => {
+    const { r, model } = await turnOf({ calls: [[view], [elements(['n1', 'n2']), elements(['n1'])]], rowsAllowed: 1 });
+    const steps = stepsOf(r.events);
+    expect(steps.map((step) => [step?.outcome, step?.ceiling])).toEqual([['ok', undefined], ['over-ceiling', 'rows'], ['over-ceiling', 'rows']]);
+    expect(r.elementReads).toHaveLength(1);
+    expect(JSON.stringify((model as { calls?: unknown }).calls)).toContain('Not run: the rows limit of this turn was reached.');
+  });
+
   it('refuses a call that names more keys than the references the settings allow, below the tool maximum', async () => {
     const { r } = await turnOf({ calls: [[view], [elements(['n1', 'n2', 'n1'])]], env: { NEBURYX_ASSISTANT_MAX_REFERENCES: '2' } });
     expect(stepsOf(r.events).map((step) => step?.outcome)).toEqual(['ok', 'invalid-arguments']);
@@ -131,30 +163,48 @@ describe('the rows and references a call may use', () => {
   });
 });
 
+describe('the steps of the closed audit', () => {
+  it('count a starter step as any other', async () => {
+    const { r } = await turnOf({ calls: [[view], [elements(['n1'])]] });
+    const closed = r.events.map((event) => JSON.stringify(event.detail)).filter((detail) => /"steps":\d/u.test(detail) && !detail.includes('"step":'));
+    expect(closed.length).toBeGreaterThan(0);
+    expect(closed.some((detail) => /"steps":2\b/u.test(detail))).toBe(true);
+  });
+});
+
 describe('the lines of a read, as typed evidence', () => {
   const read = (over: Partial<StarterRead> = {}): StarterRead => ({ kind: 'elements', listed: listOf([]), notRead: [], partial: false, unlisted: 0, ...over });
-  it('label the shown figure exact and bind it to typed evidence when nothing was left out', () => {
+  it('label the shown figure exact and give it a count entry, also when something was left out', () => {
     expect(starterFinding(read())).toBe('0 shown · exact');
-    expect(starterRemainder(read(), 's1').remainder?.coverage).toMatchObject({ retrieved: { quality: 'exact', value: 0 }, notRetrieved: { quality: 'exact', value: 0 } });
+    expect(starterCounts(read(), 's1')).toEqual([{ key: 's1', label: { quality: 'exact', value: 0, scope: 'page' } }]);
+    const partial = read({ partial: true, notRead: [{ code: 'not-available', count: { quality: 'exact', value: 2, scope: 'input' } }] });
+    expect(starterFinding(partial)).toBe('0 shown · partial · exact · 2 not yet retrieved (not available) · exact');
   });
   it.each([
-    ['exact', 3, '3 not yet retrieved · exact'],
-    ['estimated', 3, '~ 3 not yet retrieved · estimated'],
-    ['lowerBound', 3, '≥ 3 not yet retrieved · lower bound'],
-  ] as const)('label what was not read with its quality: %s', (quality, value, phrase) => {
-    const partial = read({ partial: true, notRead: [{ code: 'not-available', count: { quality, value, scope: 'input' } }] });
+    ['exact', '2 not yet retrieved (not available) · exact'],
+    ['estimated', '~ 2 not yet retrieved (not available) · estimated'],
+    ['lowerBound', '≥ 2 not yet retrieved (not available) · lower bound'],
+  ] as const)('label what was not read with its own quality and keep it as an entry of that quality: %s', (quality, phrase) => {
+    const partial = read({ partial: true, notRead: [{ code: 'not-available', count: { quality, value: 2, scope: 'input' } }] });
     expect(starterFinding(partial)).toContain(phrase);
-    const stated = starterRemainder(partial, 's1');
-    expect(stated.remainder?.coverage).toMatchObject({ notRetrieved: { quality, value } });
-    if (quality !== 'exact') expect(stated.count).toMatchObject({ key: 's1', label: { quality, value } });
+    expect(starterCounts(partial, 's1')).toContainEqual({ key: 's1', label: { quality, value: 2, scope: 'input' }, ...(quality === 'exact' ? {} : { phrase: phrase.split(' not yet')[0] }) });
   });
-  it('state an unknown count as unknown, and never add counts of two units', () => {
+  it('state an unknown count as unknown with no number, and keep separate omissions separate, each with its own quality and scope', () => {
     const unknown = read({ partial: true, notRead: [{ code: 'x', count: { quality: 'unknown' } }] });
-    expect(starterFinding(unknown)).toContain('count unknown');
-    expect(starterRemainder(unknown, 's1').count).toMatchObject({ label: { quality: 'unknown' } });
-    const mixed = read({ partial: true, notRead: [{ code: 'a', count: { quality: 'exact', value: 2, scope: 'input' } }, { code: 'b', count: { quality: 'exact', value: 3, scope: 'members' } }] });
-    expect(starterFinding(mixed)).not.toContain('5');
-    expect(starterFinding(mixed)).toContain('count unknown');
+    expect(starterFinding(unknown)).toContain('not yet retrieved (x): count unknown');
+    expect(starterCounts(unknown, 's1')).toContainEqual({ key: 's1', label: { quality: 'unknown', scope: 'not-retrieved' } });
+    const mixed = read({ partial: true, notRead: [{ code: 'a', count: { quality: 'estimated', value: 2, scope: 'input' } }, { code: 'b', count: { quality: 'lowerBound', value: 3, scope: 'members' } }] });
+    const line = starterFinding(mixed);
+    expect(line).toContain('~ 2 not yet retrieved (a) · estimated');
+    expect(line).toContain('≥ 3 not yet retrieved (b) · lower bound');
+    expect(line).not.toContain('5');
+    expect(starterCounts(mixed, 's1').map((count) => count.label)).toEqual([{ quality: 'exact', value: 0, scope: 'page' }, { quality: 'estimated', value: 2, scope: 'input' }, { quality: 'lowerBound', value: 3, scope: 'members' }]);
+  });
+  it('have an entry for every figure of the line', () => {
+    const mixed = read({ partial: true, notRead: [{ code: 'a', count: { quality: 'exact', value: 4, scope: 'input' } }, { code: 'b', count: { quality: 'lowerBound', value: 3, scope: 'members' } }] });
+    const figures = [...starterFinding(mixed).matchAll(/[~≥]?\s?\d[\d,]*/gu)].map((match) => match[0].replace(/[~≥\s]/gu, ''));
+    const entries = starterCounts(mixed, 's1').map((count) => ('value' in count.label ? String(count.label.value) : ''));
+    for (const value of figures) expect(entries).toContain(value);
   });
   it('are no read at all for a result whose node or relationship has not the library\'s shape', () => {
     const bad = JSON.stringify({ status: 'ok', output: { nodes: [{ ref: { sourceId: 's', entityType: 'T', stableId: 'a' }, values: 'x' }], edges: [] }, citations: [], coverage: { scope: 'input', retrieved: { quality: 'exact', value: 1, scope: 'input' }, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' } } });
@@ -170,8 +220,8 @@ describe('a key of a read the model has not yet seen', () => {
   });
 });
 
-describe('a read the request\'s cancel stops while it is in the gate', () => {
-  it('is recorded as one failed step with no cost, and no result reaches the answer', async () => {
+describe('a read the turn\'s time stops while it is in the gate', () => {
+  it('is recorded as one failed step with no cost, and no result reaches the answer (the cancel of the request, and a call made after it, are in the dispatch suite)', async () => {
     const bind: { expire?: () => void } = {};
     const { r, outcome } = await turnOf({ calls: [[view], [elements(['n1'])]], bind, over: { elementsHold: (call) => (call === 2 ? new Promise<void>(() => bind.expire?.()) : undefined) }, answer: answerOn('Never kept.', ['n1']) });
     expect(JSON.stringify(outcome)).not.toContain('Never kept.');
@@ -184,17 +234,17 @@ describe('a read the request\'s cancel stops while it is in the gate', () => {
 describe('what a turn spent before a wait', () => {
   const settings = readAssistantSettings({});
   if (!settings.ok) throw new Error('the default settings are not valid');
-  const turnWithWait = async (calls: readonly { name: string; args: Record<string, unknown> }[][]) => {
+  const turnWithWait = async (calls: readonly { name: string; args: Record<string, unknown> }[][], over: RigOptions = {}, finalText = `${V.title} A-1 is in view.`) => {
     const pending = createMemoryAssistantPendingStore();
     let model = fakeModel();
     for (const call of calls) model = model.respondWithTools([...call]);
-    const final = model.respondWithTools([answerOn(`${V.title} A-1 is in view.`, ['n1'])]).respond(new AIMessage('Done.'));
-    const r = await rig({ reply: VIEW, agent: { model: final, maxCalls: 8, starter: productStarterOffer({ settings: () => settings.settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined }) }, pending, run: (continuing: boolean, asked: unknown) => ({ status: 'ok' as const, result: JSON.stringify(asked).includes('A-9') && !continuing ? heavyResult() : okResult() }) });
+    const final = model.respondWithTools([answerOn(finalText, ['n1'])]).respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, agent: { model: final, maxCalls: 8, starter: productStarterOffer({ settings: () => settings.settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined }) }, pending, ...over, run: (continuing: boolean, asked: unknown) => ({ status: 'ok' as const, result: JSON.stringify(asked).includes('A-9') && !continuing ? heavyResult() : okResult() }) });
     const first = await answerOf(r.route.handler(r.request(VIEW_BODY)));
     if (first.status !== 'confirmation') throw new Error('not waiting');
     const counters = (JSON.parse(Buffer.from(first.plan.split('.')[1] ?? '', 'base64url').toString('utf8')) as { counters: Record<string, number> }).counters;
     const after = await answerOf(r.route.handler(r.request({ ...VIEW_BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } })));
-    return { counters, after, model: final };
+    return { counters, after, model: final, r };
   };
   const byId = { name: 'byId', args: { id: 'A-9' } };
 
@@ -203,6 +253,24 @@ describe('what a turn spent before a wait', () => {
     expect(counters.starterSteps).toBe(1);
     expect(counters.starterRows).toBe(1);
     expect(counters.steps).toBeGreaterThanOrEqual(2);
+  });
+
+  it('counts the steps spent before the wait against the limit of the turn that goes on: a starter call after the confirmation runs once and the next is refused with the run steps ceiling', async () => {
+    const { after, r } = await turnWithWait([[view], [elements(['n1'])], [byId], [elements(['n1'])], [elements(['n1'])]], { loopSteps: 4 });
+    expect(after.status).toBeDefined();
+    const steps = stepsOf(r.events).map((step) => [step?.tool, step?.outcome, step?.ceiling]);
+    expect(steps.at(-1)).toEqual(['get_elements', 'over-ceiling', 'run-steps']);
+    expect(steps.filter((step) => step[0] === 'get_elements' && step[1] === 'ok')).toHaveLength(2);
+  });
+
+  it('cannot cite after the wait a fact only the earlier starter read held', async () => {
+    let reads = 0;
+    const readNodes = () => {
+      reads += 1;
+      return reads === 2 ? [withProperties('A-1', [{ key: 'code', dataClass: 'text', masked: false, value: 'ZX-77' }]), nodeOf('A-2')] : [nodeOf('A-1'), nodeOf('A-2')];
+    };
+    const { after } = await turnWithWait([[view], [elements(['n1'])], [byId]], { readNodes }, `${V.title} A-1 has the code ZX-77.`);
+    expect(JSON.stringify(after)).not.toContain('has the code ZX-77');
   });
 
   it('tells the model of an earlier read only when a starter read was made, and cites nothing from it', async () => {
@@ -249,15 +317,19 @@ describe('the tools the turn offers with the production starter offer', () => {
   if (!settings.ok) throw new Error('the default settings are not valid');
   const offer = () => productStarterOffer({ settings: () => settings.settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined });
 
-  it('is exactly the names of the allowlist with the starter tool, and the starter tool once', async () => {
-    const model = fakeModel().respond(new AIMessage('Done.'));
-    const sent = offeredNames(model);
-    const r = await rig({ reply: VIEW, agent: { model, starter: offer() } });
-    await answerOf(r.route.handler(r.request(VIEW_BODY)));
-    const names = sent[0] ?? [];
-    expect(names.filter((name) => !allowedToolNames(['get_elements']).includes(name))).toEqual([]);
-    expect(names.filter((name) => name === 'get_elements')).toHaveLength(1);
-    expect(names).toContain('view');
+  it('is exactly the list without the starter offer, with the starter tool added once', async () => {
+    const listOf = async (starter: ReturnType<typeof offer> | undefined) => {
+      const model = fakeModel().respond(new AIMessage('Done.'));
+      const sent = offeredNames(model);
+      const r = await rig({ reply: VIEW, agent: { model, ...(starter === undefined ? {} : { starter }) } });
+      await answerOf(r.route.handler(r.request(VIEW_BODY)));
+      return sent[0] ?? [];
+    };
+    const without = await listOf(undefined);
+    const withOffer = await listOf(offer());
+    expect(withOffer).toEqual([...without, 'get_elements'].sort());
+    expect(withOffer.filter((name) => !allowedToolNames(['get_elements']).includes(name))).toEqual([]);
+    expect(without).toContain('view');
   });
 
   it('leaves the starter tool out where the folder has an intent of that name, and the intent runs', async () => {
@@ -271,9 +343,12 @@ describe('the tools the turn offers with the production starter offer', () => {
   });
 
   it('is not offered a read where the gate cannot read elements for the scope', () => {
-    const scope = { sourceId: 'demo', investigationId: 'inv-1', request: {} } as never;
-    expect(offer().reads?.(scope)).toEqual([]);
-    const withGate = { sourceId: 'demo', investigationId: 'inv-1', request: { readElements: async () => ({}) } } as never;
-    expect(offer().reads?.(withGate)).toHaveLength(1);
+    const readElements = async () => ({});
+    const reads = (request: object, investigationId?: string) => offer().reads?.({ sourceId: 'demo', ...(investigationId === undefined ? {} : { investigationId }), request } as never);
+    expect(reads({}, 'inv-1')).toEqual([]);
+    expect(reads({ readElements }, 'inv-1')).toEqual([]);
+    expect(reads({ readElements, askSourceReadable: async () => undefined }, 'inv-1')).toEqual([]);
+    expect(reads({ readElements, askSourceReadable: async () => undefined, investigationReadable: async () => undefined }, 'inv-1')).toHaveLength(1);
+    expect(reads({ readSourceElements: readElements, askSourceReadable: async () => undefined })).toHaveLength(1);
   });
 });

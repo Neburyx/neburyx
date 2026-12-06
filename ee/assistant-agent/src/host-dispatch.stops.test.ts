@@ -69,3 +69,25 @@ describe('a gate that could not write its own audit record', () => {
     expect(parseAuditDetail(events[0]?.detail).step).toMatchObject({ outcome: 'failed' });
   });
 });
+
+describe('a call made after the turn was stopped', () => {
+  it('is refused as a client cancel when the request was cancelled, and as the time ceiling when only the turn\'s time was spent, with nothing read', async () => {
+    let ran = 0;
+    const work = () => { ran += 1; return Promise.resolve({ status: 'ok' as const, output: { done: true }, citations: [] as [] }); };
+    const cancelled = new AbortController();
+    cancelled.abort();
+    const a = hostRig({ signal: cancelled.signal });
+    a.dispatch.addTool(tool(work));
+    const first = await a.dispatch.run({ callId: 'c-1', name: 'probe', args: {} }, control());
+    expect(first.outcome).toBe('refused');
+    expect(parseAuditDetail(a.events[0]?.detail).step).toMatchObject({ outcome: 'refused' });
+    const spent = new AbortController();
+    spent.abort();
+    const b = hostRig({}, { deadline: spent.signal });
+    b.dispatch.addTool(tool(work));
+    const second = await b.dispatch.run({ callId: 'c-2', name: 'probe', args: {} }, control());
+    expect(second).toMatchObject({ outcome: 'over-ceiling', ceiling: 'time' });
+    expect(parseAuditDetail(b.events[0]?.detail).step).toMatchObject({ outcome: 'over-ceiling', ceiling: 'time' });
+    expect(ran).toBe(0);
+  });
+});

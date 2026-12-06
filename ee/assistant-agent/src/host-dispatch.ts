@@ -508,10 +508,14 @@ export function createHostDispatch(options: HostDispatchOptions) {
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'invalid-arguments', { fields }));
       return { text: INVALID_ARGUMENTS_TEXT, stepId, outcome: 'invalid-arguments' };
     }
+    if (request.signal.aborted) {
+      await write(refusedDetail(stepId, toolName, tool, dispatchId, 'refused'));
+      return { text: 'Not run: the request was cancelled.', stepId, outcome: 'refused' };
+    }
     const blocked = ceilingFor(tool, parsed.data);
     if (blocked !== undefined) {
       reached ??= blocked;
-      if (blocked === 'steps' || blocked === 'run-steps') {
+      if (blocked === 'steps' || blocked === 'run-steps' || blocked === 'rows' || blocked === 'run-rows') {
         control.answerOnly = true;
         keptForAnswerBy ??= blocked;
       }

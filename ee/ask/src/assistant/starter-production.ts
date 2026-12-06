@@ -15,9 +15,10 @@ export function productStarterOffer(parts: { readonly settings: () => AssistantS
     operations: () => [getElementsOperation()],
     bindings: { get_elements: { operation: 'get_elements' } },
     reads: (scope) => {
-      // offered only where the gate can read elements for the turn's scope: an investigation's, or the source's
+      // offered only where the gate can read elements for the turn's scope and authorize the source and, for an investigation, the investigation
       const gate = gateClientOf(scope.request);
-      if ((scope.investigationId === undefined ? gate.readSourceElements : gate.readElements) === undefined) return [];
+      const elementsRead = scope.investigationId === undefined ? gate.readSourceElements : gate.readElements;
+      if (elementsRead === undefined || gate.sourceReadable === undefined || (scope.investigationId !== undefined && gate.investigationReadable === undefined)) return [];
       // each turn keeps its own evidence of what the tool read, and the tool refuses to read when the turn's audit writer is gone
       const store = createEvidenceStore(parts.durable);
       const elements = getElementsTool({ sourceId: scope.sourceId, record: store.record });

@@ -105,7 +105,7 @@ describe('get_elements in the live turn', () => {
   it('makes no model call for the step: the calls are those of a turn that reads a product tool', async () => {
     const product = await turnOf({ calls: [[view], [view]] });
     const starter = await turnOf({ calls: [[view], [elements(['n1'])]] });
-    expect(sentText(starter.model).split('"SystemMessage"').length).toBe(sentText(product.model).split('"SystemMessage"').length);
+    expect((starter.model as { calls?: unknown[] }).calls?.length).toBe((product.model as { calls?: unknown[] }).calls?.length);
   });
 
   it('tells the model after a wait that a read of the tool before it is not read again', async () => {

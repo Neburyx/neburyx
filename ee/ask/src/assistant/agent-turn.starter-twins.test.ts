@@ -4,7 +4,8 @@ import { STEP_ACTION } from '@neburyx/ee-assistant-agent';
 import { parseAuditDetail } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { BODY, VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, okResult, rig } from '../testing/assistant-rig.js';
+import { askRunResultSchema } from '@neburyx/contracts';
+import { BODY, VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, rig } from '../testing/assistant-rig.js';
 import { offeredTwiceFailures } from './starter-offering.js';
 import { productStarterOffer } from './starter-production.js';
 import { readAssistantSettings } from './settings.js';
@@ -21,6 +22,13 @@ const offer = () => {
   const read = readAssistantSettings({});
   if (!read.ok) throw new Error('the default settings are not valid');
   return productStarterOffer({ settings: () => read.settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined });
+};
+const exact = (value: number) => ({ quality: 'exact' as const, value, scope: 'test' });
+const searchResult = () => ({ templateId: 'search', result: { sourceId: 'demo', exact: [], exactMatches: [], facets: [], filters: [], cap: 25, searchable: true, counts: { exact: exact(0) }, disabledTypes: [], related: { hits: [], count: exact(0), searchable: true, disabledTypes: [] }, evidence: { hits: [], count: exact(0), searchable: true, disabledRelationshipTypes: [] }, failures: [], dropped: { 'not-mapped': 0, 'ambiguous-type': 0, 'no-stable-id': 0 }, warnings: [], elapsedMs: 1 } }) as never;
+const pathsResult = () => {
+  const [a, b] = [nodeOf('A-1'), nodeOf('A-2')];
+  const edge = { ref: { sourceId: 'demo', type: V.links[0], from: 'A-1', to: 'A-2', stableId: 'e-1' }, from: a.ref, to: b.ref, type: V.links[0], direction: 'out', semantics: 'stored', properties: [], evidenceRefs: [], qualityFlags: [] };
+  return askRunResultSchema.parse({ templateId: 'shortest-paths', result: { status: 'ok', paths: [{ hops: 1, steps: [{ from: a.ref, to: b.ref, relationshipType: V.links[0], evidenceRefs: [] }] }], nodes: [a, b], edges: [edge], capReached: false, partial: false, elapsedMs: 1, warnings: [] } });
 };
 const answer = { name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `${V.title} A-1 is in view.`, cites: ['n1'] }] }] } };
 
@@ -60,11 +68,11 @@ describe('a read that a starter tool could also make is made by the product tool
     const model = fakeModel()
       .respondWithTools([{ name: 'view', args: {} }])
       .respondWithTools([{ name: 'search', args: { entityType: V.anchor, text: 'A-1' } }])
-      .respondWithTools([answer])
+      .respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: 'The search found nothing.', cites: ['s1'] }] }] } }])
       .respond(new AIMessage('Done.'));
-    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 6, maxInputTokens: 200_000, starter: offer() }, loopSteps: 3, run: () => ({ status: 'ok', result: okResult() }) });
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 6, maxInputTokens: 200_000, starter: offer() }, loopSteps: 3, run: () => ({ status: 'ok', result: searchResult() }) });
     const outcome = await answerOf(r.route.handler(r.request(VIEW_BODY)));
-    expect(outcome).toMatchObject({ status: 'answered', reads: [{ tool: 'view' }, { tool: 'search' }] });
+    expect(outcome).toMatchObject({ status: 'answered', reads: [{ tool: 'view' }, { tool: 'search', quality: 'exact' }], citations: expect.arrayContaining([expect.objectContaining({ key: 's1', kind: 'read' })]) });
     expect(r.runs[0]?.asked).toEqual({ templateId: 'search', params: { entityTypes: [V.anchor], text: 'A-1' } });
   });
 
@@ -72,11 +80,11 @@ describe('a read that a starter tool could also make is made by the product tool
     const model = fakeModel()
       .respondWithTools([{ name: 'view', args: {} }])
       .respondWithTools([{ name: 'shortest-paths', args: { fromType: V.anchor, fromId: 'A-1', toType: V.anchor, toId: 'A-2', relType: V.links[0] } }])
-      .respondWithTools([answer])
+      .respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `The path search found one path between ${V.title} A-1 and ${V.title} A-2.`, cites: ['n1', 'n2', 's1'] }] }] } }])
       .respond(new AIMessage('Done.'));
-    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 6, maxInputTokens: 200_000, starter: offer() }, loopSteps: 3, run: () => ({ status: 'ok', result: okResult() }) });
+    const r = await rig({ reply: VIEW, agent: { model, maxCalls: 6, maxInputTokens: 200_000, starter: offer() }, loopSteps: 3, run: () => ({ status: 'ok', result: pathsResult() }) });
     const outcome = await answerOf(r.route.handler(r.request(VIEW_BODY)));
-    expect(outcome).toMatchObject({ status: 'answered', reads: [{ tool: 'view' }, { tool: 'shortest-paths' }] });
+    expect(outcome).toMatchObject({ status: 'answered', reads: [{ tool: 'view' }, { tool: 'shortest-paths', quality: 'exact' }] });
     expect(r.runs).toHaveLength(1);
     expect(r.runs[0]?.asked).toMatchObject({ templateId: 'shortest-paths', params: { relTypes: [V.links[0]], maxHops: 3, limit: 10 } });
   });

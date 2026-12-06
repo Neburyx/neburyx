@@ -22,7 +22,7 @@ import { productOutcomeOf } from './step-outcome.js';
 import { screeningOfferOf, type ScreeningTurnOptions } from './screening-offer.js';
 import { shareSteps, stepsOf } from './steps.js';
 import { noDescriptionSentence, undescribedNamesOf } from './type-lines.js';
-import { noteCheckRefused, type CheckRefusedReason, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, startModelCall } from './turn-audit.js';
+import { noteCheckRefused, type CheckRefusedReason, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, noteStep, startModelCall } from './turn-audit.js';
 import type { ViewInstructions } from './view-instructions.js';
 
 const AGENT_AUDIT_ACTION = 'assistant.agent';
@@ -191,7 +191,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     let rows = 0;
     /** The rows a starter step read before a wait: the starter dispatch of the resumed turn begins at none, and its steps are never read again. */
     let carriedRows = 0;
-    const starter = ledger === undefined || options.starter === undefined || options.durable === undefined ? undefined : createStarterTurn({ offer: options.starter, scope: readScope, request: readRequest, deadline: input.deadline, ledger, durable: options.durable, settings, product: () => ({ steps, rows }), reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL] });
+    const starter = ledger === undefined || options.starter === undefined || options.durable === undefined ? undefined : createStarterTurn({ offer: options.starter, scope: readScope, request: scope.request, deadline: input.deadline, ledger, durable: options.durable, settings, product: () => ({ steps, rows: rows + carriedRows }), reserved: [...registry.tools.map((tool) => tool.name), ANSWER_TOOL] });
     // the starter steps count against the turn's steps and rows beside the product's, in either order
     const starterSpent = (): { readonly steps: number; readonly rows: number } => starter?.dispatch.counts() ?? { steps: 0, rows: 0 };
     const stepsUsed = (): number => steps + starterSpent().steps;
@@ -241,7 +241,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           return step.refused.cause === 'nothing-found' ? 'Nothing was found.' : 'Not read.';
         case 'heavy':
           done.pop();
-          ended = { kind: 'waiting', wait: { request: { tool, values }, answer: step.answer }, steps: [...done], counters: { steps: Math.max(1, stepsUsed()), rows, starterSteps: starterSpent().steps, starterRows: starterSpent().rows, calls: callsNow() }, reads: entries, fromView: input.route === 'view' };
+          ended = { kind: 'waiting', wait: { request: { tool, values }, answer: step.answer }, steps: [...done], counters: { steps: Math.max(1, stepsUsed()), rows, starterSteps: reads.filter((read) => read.starter !== undefined).length, starterRows: starterSpent().rows, calls: callsNow() }, reads: entries, fromView: input.route === 'view' };
           control.stop = true;
           return 'This read needs the analyst to confirm it; the turn waits.';
         case 'typology':
@@ -303,6 +303,9 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     let shownTokens: AssembledText['keys'] = new Map();
     /** How many reads the model's latest request held: a starter read made after it, in the same reply, is not one the model has seen the lines of. */
     let readsShown = 0;
+    /** The view the model's latest request held: with a starter read in play, an answer is judged against it, not against a view a later call of the same reply drew again. */
+    let viewShown: typeof view;
+    const judgedView = (): typeof view => (reads.some((read) => read.starter !== undefined) ? viewShown : view);
     const judgedReads = (): readonly ReadDone[] => {
       const unseen = reads.findIndex((read, at) => at >= readsShown && read.starter !== undefined);
       return unseen === -1 ? reads : reads.slice(0, unseen);
@@ -377,8 +380,11 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           const keyed = byKeys ? elementsOfKeys(args.keys, shownTokens) : undefined;
           const named = keyed === undefined ? toolRequest : { ...toolRequest, args: keyed.args };
           const unreadable = keyed === undefined || keyed.unreadable === 0 ? [] : [`${keyed.unreadable} of the keys name a derived relationship, which this tool does not read: not read.`];
+          const stepsBefore = starterSpent().steps;
           const ran = await starter?.dispatch.run(named, control);
           if (ran === undefined) return LIMIT_TEXT;
+          // a step the dispatch ran counts in the closed audit and the saved thread as any step does
+          if (starterSpent().steps > stepsBefore) noteStep();
           // the ceiling the dispatch says refused the call, or kept the rest of the turn for the answer when the call ran, ends the reading as a refused product read does
           if (ran.ceiling === 'steps' || ran.ceiling === 'run-steps') limited ??= 'steps';
           else if (ran.ceiling === 'rows' || ran.ceiling === 'run-rows') limited ??= 'rows';
@@ -387,7 +393,8 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           const notes = [...ranNotes, ...unreadable];
           const read = starterReadOf(resultText);
           let text: string;
-          if (read === undefined) text = `${starterSentenceOf(resultText)}${notes.length === 0 ? '' : `\n${notes.join('\n')}`}`;
+          // the dispatch's own sentence for a call it refused before any read is given as it is; the sentence of a result that gave no element is the product's
+          if (read === undefined) text = ran.outcome === 'over-ceiling' || ran.outcome === 'invalid-arguments' || ran.outcome === 'not-offered' ? ran.text : `${starterSentenceOf(resultText)}${notes.length === 0 ? '' : `\n${notes.join('\n')}`}`;
           else {
             reads.push({ tool: agent.name, label: STARTER_LABELS[agent.name] ?? agent.name, starter: read });
             text = `${render()}${notes.length === 0 ? '' : `\n${notes.join('\n')}`}`;
@@ -428,7 +435,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       stepsOf(scope.request).answering();
       // an answer written on the last call the turn allows, where no read was offered: said so in a fixed sentence, whether the model was done or not
       const isLast = control.calls + control.extra + input.callsUsed >= settings.maxCalls;
-      const basis = answerBasisOf({ reads: judgedReads(), ...(view === undefined ? {} : { view }), scope, message: input.message });
+      const basis = answerBasisOf({ reads: judgedReads(), ...(judgedView() === undefined ? {} : { view: judgedView() as NonNullable<typeof view> }), scope, message: input.message });
       if (basis === undefined) return refuse(NOT_ANSWERED);
       const parsed = answerSchema.safeParse(args);
       const inputs = parsed.success ? parseBlocksInput(parsed.data.blocks, scope.form === 'table') : undefined;
@@ -593,6 +600,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     const beforeCall = (request: { readonly system: string; readonly messages: readonly string[]; readonly tools: string }): boolean => {
       shownTokens = new Map(keysShown());
       readsShown = reads.length;
+      viewShown = view;
       return estimateTokens(request.system, `${request.messages.join('\n')}\n${request.tools}`) <= settings.maxInputTokens;
     };
     try {

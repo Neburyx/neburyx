@@ -13,7 +13,7 @@ import { noteOfTable, unitsOfTable } from './blocks.js';
 import type { NoteSentence, StepScope } from './tool-step.js';
 import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
 import { refId } from '../summary/title.js';
-import { starterFinding, starterRemainder, type StarterRead } from './starter-read.js';
+import { starterCounts, starterFinding, type StarterRead } from './starter-read.js';
 
 export interface ReadDone {
   readonly tool: string;
@@ -99,8 +99,7 @@ const findingOf = (read: ReadDone, names?: ReadonlyMap<string, string>): string 
 const readLine = (key: string, read: ReadDone, names?: ReadonlyMap<string, string>): string => `${key}: read of ${read.label ?? read.tool}: ${findingOf(read, names)}`;
 
 /**
- * The lines the model may cite. The elements the reads listed, once each (those of a view keep the view's keys, the reads' are r1, r2, ...): the type and the title as the result gave them (masked as it was asked), never
- * a property value. Then one line for each read, written by the server (s1, s2, ...): what the read found with its count and its quality, so that a sentence can state that a read found nothing and the numbers of the
+ * The lines the model may cite. The elements the reads listed, once each (those of a view keep the view's keys, the reads' are r1, r2, ...): the type and the title as the result gave them (masked as it was asked). A read of the built-in elements tool adds the property values it returned, each with its own cut or masked marker. Then one line for each read, written by the server (s1, s2, ...): what the read found with its count and its quality, so that a sentence can state that a read found nothing and the numbers of the
  * sentence are checked against the line it cites. A read's key is no element: it is in the lines and the checked keys, and a sentence that cites it carries a citation of the kind `read` that holds what the server wrote of that read.
  */
 export interface AssembledResults {
@@ -184,16 +183,30 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
         titledKeys.add(key);
       }
     };
+    // what a read by key adds to the line of an element that is already held, with the values the checks hold for it
+    const extend = (key: string, listed: Listed): void => {
+      const held = listed.node ?? listed.edge;
+      if (held === undefined) return;
+      const segment = listed.node !== undefined ? propertiesOf(listed.node.properties, true).text : edgeDetailOf(listed.edge as GraphEdge, true).parts.join(' | ');
+      const line = lines.get(key) ?? '';
+      if (segment !== '' && !line.includes(segment)) lines.set(key, `${line} | read by key: ${segment}`);
+      const detail = listed.edge === undefined ? undefined : edgeDetailOf(listed.edge, true);
+      carriesPropertyValues ||= detail?.carriesValue ?? propertiesOf(listed.node?.properties ?? [], true).carriesValue;
+      if (detail?.count !== undefined && !counts.some((count) => count.key === key)) counts.push({ key, ...detail.count });
+      propertyKeys.set(key, [...new Set([...(propertyKeys.get(key) ?? []), ...valueKeysOf(held.properties)])]);
+      const fresh = rankedOf(held.properties);
+      rankedValues.set(key, [...(rankedValues.get(key) ?? []).filter((old) => !fresh.some((value) => value.key === old.key)), ...fresh]);
+      const known = sentValues.get(key) ?? [];
+      const seenValue = new Set(known.map((value) => JSON.stringify(value)));
+      sentValues.set(key, [...known, ...sentValuesOf(held.properties).filter((value) => !seenValue.has(JSON.stringify(value)))]);
+    };
     for (const [id, listed] of listedOfRead ?? []) {
       if (seen.has(id)) {
         const held = seen.get(id);
         if (held !== undefined && held !== '') {
           listedKeys.push(held);
-          // an element the person already holds keeps its key and its title, and a starter read, which reads the whole element, brings the values and the relationship details the line did not have
-          if (read.starter !== undefined && (listed.node !== undefined || listed.edge !== undefined)) {
-            if (listed.edge?.memberCount !== undefined) for (let at = counts.length - 1; at >= 0; at -= 1) if (counts[at]?.key === held) counts.splice(at, 1);
-            write(held, listed, keys.get(held)?.title ?? listed.title);
-          }
+          // an element the person already holds keeps its key, its line and its title with the cut mark; a starter read, which reads the whole element, adds what it returned that the line did not hold
+          if (read.starter !== undefined && (listed.node !== undefined || listed.edge !== undefined)) extend(held, listed);
         }
         continue;
       }
@@ -247,11 +260,7 @@ export function assembleResults(reads: readonly ReadDone[], view?: AssembledText
     if (read.result?.templateId === 'file-query' && read.result.result.count.quality !== 'exact') counts.push({ key: `s${index + 1}`, label: countLabelOf(read.result.result.count), ...(inexact === undefined || inexact === 'unknown' ? {} : { phrase: inexact.phrase }) });
     const remainder = read.result === undefined ? undefined : remainderOf(read.result);
     if (remainder !== undefined) statedRemainders.set(`s${index + 1}`, remainder);
-    if (read.starter !== undefined) {
-      const stated = starterRemainder(read.starter, `s${index + 1}`);
-      if (stated.remainder !== undefined) statedRemainders.set(`s${index + 1}`, stated.remainder);
-      if (stated.count !== undefined) counts.push(stated.count);
-    }
+    if (read.starter !== undefined) counts.push(...starterCounts(read.starter, `s${index + 1}`));
   });
   return { assembled: { text: [...lines.values()].join('\n'), keys, lines, counts, readLineKeys: reads.map((_, index) => `s${index + 1}`), statedRemainders, typology, carriesPropertyValues, propertyKeys, readElements, relationshipEnds, rankedValues, sentValues, titledKeys }, readKeys, noteLines, noteElements };
 }

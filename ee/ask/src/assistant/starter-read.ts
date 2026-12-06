@@ -27,7 +27,7 @@ const propertyOf = (value: Value): GraphProperty => {
   return { key: value.key, dataClass: value.dataClass, masked: false, value: value.text, ...cut };
 };
 
-const valuesOf = (item: unknown): readonly GraphProperty[] => ((item as { values?: readonly Value[] }).values ?? []).map(propertyOf);
+const valuesOf = (values: readonly Value[]): readonly GraphProperty[] => values.map(propertyOf);
 
 const objectOf = (item: unknown): Record<string, unknown> => item as Record<string, unknown>;
 
@@ -52,10 +52,10 @@ const memberCountOf = (value: unknown): Count => {
   return { quality: count.quality, ...(count.value === undefined ? {} : { value: count.value }), scope: 'members', ...(count.observedAt === undefined ? {} : { observedAt: count.observedAt }) } as Count;
 };
 
-function edgeOf(item: unknown, ref: EdgeRef): GraphEdge {
+function edgeOf(item: unknown, ref: EdgeRef, values: readonly Value[]): GraphEdge {
   const edge = objectOf(item);
   const elementRef = objectOf(edge.ref);
-  const base = { ref, from: edge.from as ElementRef, to: edge.to as ElementRef, direction: 'from-to' as const, properties: [...valuesOf(item)], evidenceRefs: [], qualityFlags: [] };
+  const base = { ref, from: edge.from as ElementRef, to: edge.to as ElementRef, direction: 'from-to' as const, properties: [...valuesOf(values)], evidenceRefs: [], qualityFlags: [] };
   const times = { ...(typeof edge.observedAt === 'string' ? { observedAt: edge.observedAt } : {}), ...(typeof edge.validFrom === 'string' ? { validFrom: edge.validFrom } : {}), ...(typeof edge.validTo === 'string' ? { validTo: edge.validTo } : {}) };
   if ('aggregate' in ref) return { ...base, ...times, type: ref.aggregate.type, semantics: 'stored', memberCount: memberCountOf(edge.memberCount), ...(typeof edge.observedFirst === 'string' ? { observedFirst: edge.observedFirst } : {}), ...(typeof edge.observedLast === 'string' ? { observedLast: edge.observedLast } : {}) };
   if ('derived' in ref) return { ...base, ...times, type: ref.derived.ruleId, semantics: 'derived', derivation: { ruleId: ref.derived.ruleId, ruleVersion: Number(elementRef.ruleVersion ?? 0), supportingEdgeRefs: [] } };
@@ -77,58 +77,52 @@ export function starterReadOf(text: string): StarterRead | undefined {
   const items: Listed[] = [];
   for (const entry of output.nodes) {
     // a node or relationship that does not hold the library's shape is no result: the model is given a sentence, never a part of it
-    if (!nodeSchema.safeParse(entry).success) return undefined;
-    const ref = objectOf(entry).ref as ElementRef;
-    const node: GraphNode = { ref, display: { title: ref.stableId, type: ref.entityType }, properties: [...valuesOf(entry)], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
+    const checked = nodeSchema.safeParse(entry);
+    if (!checked.success) return undefined;
+    const { ref } = checked.data;
+    // what the read says of the person's rights is nothing: the evidence claims no right to export
+    const node: GraphNode = { ref, display: { title: ref.stableId, type: ref.entityType }, properties: [...valuesOf(checked.data.values)], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: false } };
     items.push({ element: ref, type: ref.entityType, title: ref.stableId, node });
   }
   let unlisted = 0;
   for (const entry of output.edges) {
-    if (!edgeSchema.safeParse(entry).success) return undefined;
+    const checkedEdge = edgeSchema.safeParse(entry);
+    if (!checkedEdge.success) return undefined;
     const ref = edgeRefOf(objectOf(objectOf(entry).ref));
     if (ref === undefined) {
       unlisted += 1;
       continue;
     }
-    const edge = edgeOf(entry, ref);
+    const edge = edgeOf(entry, ref, 'values' in checkedEdge.data ? (checkedEdge.data.values as readonly Value[]) : []);
     items.push({ element: ref, type: edge.type, title: `${edge.type}: ${edge.from.stableId} to ${edge.to.stableId}`, edge });
   }
   const notRead = result.status === 'partial' ? result.omitted.map((entry) => ({ code: entry.code, ...(entry.count === undefined ? {} : { count: entry.count.quality === 'unknown' || !('value' in entry.count) ? { quality: 'unknown' as const, scope: entry.count.scope } : { quality: entry.count.quality as Quality, value: entry.count.value as number, scope: entry.count.scope } }) })) : [];
   return { kind: 'elements', listed: listOf(items), notRead, partial: result.status === 'partial', unlisted };
 }
 
-/** The strongest doubt among the counts of what was not read; an omission with no count, or counts of different units, make the whole unknown. */
-function remainderOfRead(read: StarterRead): { readonly quality: Quality; readonly value: number } | 'unknown' | undefined {
-  if (read.notRead.length === 0) return undefined;
-  let value = 0;
-  let quality: Quality = 'exact';
-  // counts of different units are never added: what they leave out is not one figure
-  if (new Set(read.notRead.map((entry) => entry.count?.scope)).size > 1) return 'unknown';
-  for (const entry of read.notRead) {
-    if (entry.count === undefined || entry.count.quality === 'unknown' || entry.count.value === undefined) return 'unknown';
-    value += entry.count.value;
-    if (entry.count.quality === 'lowerBound') quality = 'lowerBound';
-    else if (entry.count.quality === 'estimated' && quality !== 'lowerBound') quality = 'estimated';
-  }
-  return { quality, value };
+const codeWords = (code: string): string => code.replaceAll('-', ' ');
+
+/** One count of what the result did not read: its own quality and scope, never added to another. */
+interface Omission {
+  readonly code: string;
+  readonly label: HostCount['label'];
 }
 
-/** The finding line of a read: what was shown, and what was not read, each with its quality. */
+const omissionsOf = (read: StarterRead): readonly Omission[] =>
+  read.notRead.map((entry) => ({ code: entry.code, label: entry.count === undefined || entry.count.quality === 'unknown' || entry.count.value === undefined ? { quality: 'unknown', scope: entry.count?.scope ?? 'not-retrieved' } : { quality: entry.count.quality, value: entry.count.value, scope: entry.count.scope ?? 'not-retrieved' } }) as Omission);
+
+const figureOf = (label: HostCount['label']): string => (label.quality === 'unknown' || !('value' in label) ? QUALITY_WORDS.unknown : phraseOf(label.quality, label.value));
+
+/** The finding line of a read: the elements it lists, exact, and each omission with its own label. */
 export function starterFinding(read: StarterRead): string {
-  const shown = read.listed.size;
-  const rest = remainderOfRead(read);
-  const tail = rest === undefined ? ` · ${QUALITY_WORDS.exact}` : rest === 'unknown' ? ` · not yet retrieved: ${QUALITY_WORDS.unknown}` : rest.value === 0 && rest.quality === 'exact' ? ` · ${QUALITY_WORDS.exact}` : ` · ${phraseOf(rest.quality, rest.value)} not yet retrieved · ${QUALITY_WORDS[rest.quality]}`;
-  return `${figure(shown)} shown${read.partial ? ' · partial' : ''}${tail}${read.unlisted === 0 ? '' : ` · ${read.unlisted === 1 ? 'one relationship through an intermediary' : 'relationships through an intermediary'} not listed`}`;
+  const omitted = omissionsOf(read).map((entry) => (entry.label.quality === 'unknown' ? `not yet retrieved (${codeWords(entry.code)}): ${QUALITY_WORDS.unknown}` : `${figureOf(entry.label)} not yet retrieved (${codeWords(entry.code)}) · ${QUALITY_WORDS[entry.label.quality]}`));
+  return [`${figure(read.listed.size)} shown${read.partial ? ' · partial' : ''} · ${QUALITY_WORDS.exact}`, ...omitted, ...(read.unlisted === 0 ? [] : [`${read.unlisted === 1 ? 'one relationship through an intermediary' : 'relationships through an intermediary'} not listed`])].join(' · ');
 }
 
-/** The remainder a read states as typed evidence, and the count entry of a figure that is not exact. */
-export function starterRemainder(read: StarterRead, key: string): { readonly remainder?: TypedRemainder; readonly count?: HostCount } {
-  const rest = remainderOfRead(read);
-  const shown = read.listed.size;
-  const retrieved = { quality: 'exact', value: shown, scope: 'page' } as const;
-  if (rest === undefined || (rest !== 'unknown' && rest.value === 0 && rest.quality === 'exact')) return { remainder: { coverage: { scope: 'page', retrieved, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' }, uncounted: 0 } } };
-  if (rest === 'unknown') return { remainder: { coverage: { scope: 'page', retrieved, notRetrieved: { quality: 'unknown', scope: 'not-retrieved' }, uncounted: shown } }, count: { key, label: { quality: 'unknown', scope: 'not-retrieved' } } };
-  if (rest.quality === 'exact') return { remainder: { coverage: { scope: 'page', retrieved, notRetrieved: { quality: 'exact', value: rest.value, scope: 'not-retrieved' }, uncounted: 0 } } };
-  const phrase = phraseOf(rest.quality, rest.value);
-  return { remainder: { coverage: { scope: 'page', retrieved, notRetrieved: { quality: rest.quality, value: rest.value, scope: 'not-retrieved' }, uncounted: 0 }, phrases: { notRetrieved: phrase } }, count: { key, label: { quality: rest.quality, value: rest.value, scope: 'not-retrieved' }, phrase } };
+/** The count entries of the figures the finding line writes, each with the label the line gives it. */
+export function starterCounts(read: StarterRead, key: string): readonly HostCount[] {
+  return [
+    { key, label: { quality: 'exact', value: read.listed.size, scope: 'page' } },
+    ...omissionsOf(read).map((entry) => ({ key, label: entry.label, ...(entry.label.quality === 'unknown' || entry.label.quality === 'exact' ? {} : { phrase: figureOf(entry.label) }) })),
+  ];
 }
