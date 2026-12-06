@@ -35,6 +35,8 @@ export const unknownSourceText = (sourceId: string): string => `The source “${
 const REFERENCED_ID = 'Referenced ID';
 export const referencesLine = (text: string, properties: readonly string[]): string => (properties.length === 0 ? REFERENCED_ID : `References ${text} in ${properties.join(', ')}`);
 /** The line of an exact hit: the `search` properties that hold the typed text; none when the server could not name one. */
+export const notPagedLine = (property: string): string => `Matches in ${property} are not paged. Only the first page of them is shown.`;
+
 export const matchesLine = (text: string, properties: readonly string[] | undefined): string | undefined => (properties === undefined || properties.length === 0 ? undefined : `Matches ${text} in ${properties.join(', ')}`);
 /** The properties of each exact hit by its key, the first entry kept when a later page brings the hit again. */
 export function matchedByKey(entries: readonly (ExactMatch | PrefixMatch)[]): ReadonlyMap<string, readonly string[]> {

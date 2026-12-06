@@ -97,6 +97,22 @@ describe('the starts-with group on the Search results page', () => {
     expect(within(main()).getByText(/1 match that starts with the text/)).toBeDefined();
   });
 
+  it('says once for each property that its matches are not paged, after Show more and before the evidence records', async () => {
+    const notPaged = [{ entityType: 'kind-a', property: 'note' }, { entityType: 'kind-b', property: 'note' }, { entityType: 'kind-a', property: 'other' }];
+    const kit = kitOf(resultOf({ startsWith: groupOf(prefixes(1, 2), { count: lowerBound(2), nextCursor: 'c1', notPaged }) }));
+    renderApp(searchAt('demo', 'AC'), kit.client);
+    await screen.findByRole('heading', { level: 2, name: 'Matches that start with the text (≥ 2 · lower bound)' });
+    expect(within(main()).getAllByText('Matches in note are not paged. Only the first page of them is shown.')).toHaveLength(1);
+    expect(within(main()).getByText('Matches in other are not paged. Only the first page of them is shown.')).toBeDefined();
+    expect(within(main()).getByRole('button', { name: /show more/i })).toBeDefined();
+  });
+
+  it('says nothing about paging when the group holds no property that is not paged', async () => {
+    renderApp(searchAt('demo', 'AC'), kitOf(resultOf({ startsWith: groupOf(prefixes(1, 2), { count: lowerBound(2), nextCursor: 'c1' }) })).client);
+    await screen.findByRole('heading', { level: 2, name: 'Matches that start with the text (≥ 2 · lower bound)' });
+    expect(within(main()).queryByText(/are not paged/)).toBeNull();
+  });
+
   it('does not say "No matching entities" beside hits that only the group holds', async () => {
     const kit = kitOf(answerOf('demo', [], { counts: { exact: { value: 0, quality: 'exact', scope: 'search:exact' } }, startsWith: groupOf(prefixes(1, 2)) }));
     renderApp(searchAt('demo', 'AC'), kit.client);

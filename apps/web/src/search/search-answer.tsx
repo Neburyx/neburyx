@@ -2,7 +2,7 @@ import { shownTitle } from '../cut/cut-label.js';
 import { typeaheadTextSchema, type GraphNode, type PrefixMatch, type RelatedHit, type SearchResult, type SourceProfile } from '@neburyx/contracts';
 import { elementKey } from '../state/keys.js';
 import { countText, evidenceText, matchesText, relatedText, secondsText, startsWithSummaryText } from './count-label.js';
-import { contextNotReadLine, FILTERS_COPY, groupFailedText, relationshipContextLine, groupNotReadSummary, hiddenBySelection, NOTHING_SEARCHABLE_MASKED, notSearchedLines, matchedByKey, matchesLine, referencesLine, RETRY, SEARCH_COPY, showingResultsFor } from './copy.js';
+import { contextNotReadLine, FILTERS_COPY, groupFailedText, relationshipContextLine, groupNotReadSummary, hiddenBySelection, NOTHING_SEARCHABLE_MASKED, notSearchedLines, matchedByKey, matchesLine, notPagedLine, referencesLine, RETRY, SEARCH_COPY, showingResultsFor } from './copy.js';
 import { EvidenceNotes, EvidenceSection, evidenceRowsOf } from './evidence-section.js';
 import { ResultRow } from './result-row.js';
 import { ShowMore } from './show-more.js';
@@ -57,6 +57,7 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
   const more = { current: pages.current, onShowMore: pages.showMore, onSearchAgain: onRetry };
   const typeOf = (entityType: string) => profile.entityTypes.find((type) => type.type === entityType);
   const typeName = (entityType: string): string => typeOf(entityType)?.displayName ?? entityType;
+  const notPagedNames = [...new Set((result.startsWith?.notPaged ?? []).map((entry) => typeOf(entry.entityType)?.propertyDisplay?.[entry.property]?.label ?? entry.property))];
   const states = statesOf(result, mask);
   const failureOf = (group: 'exact' | 'related' | 'evidence' | 'startsWith' | 'context') => result.failures.find((failure) => failure.group === group);
   // a relationship context line names the exact match by the title it has in this answer; one that names a record the page does not hold gets no line
@@ -199,6 +200,11 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
             ))}
           </ul>
           <ShowMore group="startsWith" pages={pages.startsWith} {...more} />
+          {notPagedNames.map((name) => (
+            <p key={name} className="search-note">
+              {notPagedLine(name)}
+            </p>
+          ))}
         </section>
       )}
       {evidenceFailure === undefined ? null : failureLine(evidenceFailure)}
