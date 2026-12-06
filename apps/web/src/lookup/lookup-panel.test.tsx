@@ -156,6 +156,39 @@ describe('an answer that holds no text', () => {
     expect(text()).not.toMatch(/KiB|KB/);
   });
 
+  describe('the second row of every outcome: Sent only when the request was written out, Confirmed otherwise', () => {
+    const base = { sizeBytes: 0 };
+    const cases: ReadonlyArray<[string, Partial<LookupSendResponse>, 'Sent' | 'Confirmed']> = [
+      ['found', { outcome: 'found', dispatched: 'yes' }, 'Sent'],
+      ['not-found', { outcome: 'not-found', dispatched: 'yes' }, 'Sent'],
+      ['unavailable', { outcome: 'unavailable', code: 'connect-failed', dispatched: 'no' }, 'Confirmed'],
+      ['timed-out, written out', { outcome: 'timed-out', timeoutSeconds: 10, timeoutMs: 10_000, dispatched: 'yes' }, 'Sent'],
+      ['timed-out, write unconfirmed', { outcome: 'timed-out', timeoutSeconds: 10, timeoutMs: 10_000, dispatched: 'unknown' }, 'Confirmed'],
+      ['too-large, written out', { outcome: 'too-large', maxResultKiB: 16, maxResultBytes: 16_384, dispatched: 'yes' }, 'Sent'],
+      ['too-large, write unconfirmed', { outcome: 'too-large', maxResultKiB: 16, maxResultBytes: 16_384, dispatched: 'unknown' }, 'Confirmed'],
+      ['cancelled, never connected', { outcome: 'cancelled', dispatched: 'no' }, 'Confirmed'],
+      ['cancelled, write unconfirmed', { outcome: 'cancelled', dispatched: 'unknown' }, 'Confirmed'],
+      ['cancelled, written out', { outcome: 'cancelled', dispatched: 'yes' }, 'Sent'],
+    ];
+    it.each(cases)('%s: %s', (_name, over, row) => {
+      show(none({ ...base, ...over }));
+      const labels = [...document.querySelectorAll('dt')].map((term) => term.textContent);
+      expect(labels).toContain(row);
+      expect(labels).not.toContain(row === 'Sent' ? 'Confirmed' : 'Sent');
+    });
+
+    it.each([
+      ['a failure of unknown kind', { kind: 'no-answer' }, 'Confirmed'],
+      ['a cancel with no word from the server', { kind: 'cancelled-unknown' }, 'Confirmed'],
+      ['an unconfirmed record (the request was written out)', { kind: 'unconfirmed' }, 'Sent'],
+    ] as const)('%s', (_name, outcome, row) => {
+      show(none({}, outcome));
+      const labels = [...document.querySelectorAll('dt')].map((term) => term.textContent);
+      expect(labels).toContain(row);
+      expect(labels).not.toContain(row === 'Sent' ? 'Confirmed' : 'Sent');
+    });
+  });
+
   it('O6: unconfirmed shows the chip, the time as unconfirmed and no result, and offers nothing but Close', () => {
     show(none({}, { kind: 'unconfirmed' }));
     expect(text()).toContain('22:21 UTC · unconfirmed');
