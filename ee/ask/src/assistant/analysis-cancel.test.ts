@@ -76,8 +76,8 @@ describe.each(SHAPES)('an analysis cancelled after it has started, $name', (s) =
     expect(result).toEqual({ status: 'refused', code: 'cancelled' });
     expect(performance.now() - started).toBeLessThan(4000);
     expect(rig.events).toHaveLength(1);
-    expect(stepOf(rig.events)).toMatchObject({ tool: 'find_cycles', outcome: 'refused', codes: ['cancelled'] });
-    expect(rig.events[0]?.result).toBe('refused');
+    expect(stepOf(rig.events)).toMatchObject({ tool: 'find_cycles', outcome: 'cancelled', codes: ['cancelled'] });
+    expect(rig.events[0]?.result).toBe('partial');
   });
 
   it('terminates the worker of a synchronous run before the tool answers: the worker count is back at its prior value, and the one worker of the runner is free for the next run', async () => {
@@ -95,7 +95,7 @@ describe.each(SHAPES)('an analysis cancelled after it has started, $name', (s) =
     expect(ledger.peak()).toBeGreaterThanOrEqual(1);
     expect(during).toBe(before + 1);
     expect(after).toBe(before);
-    expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'cancelled', codes: ['cancelled'] });
     const next = analysisRig({ ...small(s), roles: rolesOf(s), settings: settingsOf() });
     const waited = performance.now();
     expect((await next.call('rank_and_group', {})).result.status).toBe('ok');
@@ -346,7 +346,7 @@ describe.each(SHAPES)('the end of an analysis step, $name', (s) => {
     const { result } = await rig.call('find_cycles', {});
     expect(result).toEqual({ status: 'refused', code: 'cancelled' });
     expect(calls).toEqual([]);
-    expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'cancelled', codes: ['cancelled'] });
   });
 
   it('is a refusal with the code deadline, never cancelled, when the turn\'s time is spent while the analysis computes, and leaves no worker', async () => {
@@ -361,7 +361,7 @@ describe.each(SHAPES)('the end of an analysis step, $name', (s) => {
     const after = ledger.live();
     ledger.stop();
     expect(result).toEqual({ status: 'refused', code: 'deadline' });
-    expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'deadline', codes: ['deadline'] });
     expect(during).toBe(before + 1);
     expect(after).toBe(before);
   });
@@ -384,7 +384,7 @@ describe.each(SHAPES)('the end of an analysis step, $name', (s) => {
     expect(runs).toBe(2);
     expect(result).toEqual({ status: 'refused', code: 'cancelled' });
     expect(text).not.toContain('"groups"');
-    expect(stepOf(rig.events)).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    expect(stepOf(rig.events)).toMatchObject({ outcome: 'cancelled', codes: ['cancelled'] });
     expect(rig.coverage.records()).toEqual([]);
   });
 
@@ -449,7 +449,7 @@ describe.each(SHAPES)('the end of an analysis step, $name', (s) => {
       const { result } = await rig.call(name, args);
       expect(result.status).toBe(status);
       if (status === 'refused') expect(result).toEqual({ status: 'refused', code: 'cancelled' });
-      expect(stepOf(rig.events)).toMatchObject({ outcome: status });
+      expect(stepOf(rig.events)).toMatchObject({ outcome: status === 'refused' ? 'cancelled' : status });
     });
   });
 });

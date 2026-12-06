@@ -345,13 +345,13 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(shared.events).toEqual([]);
   });
 
-  it('writes one refused event with the code cancelled when the request is cancelled during the read, and answers the model with the refusal', async () => {
+  it('writes one cancelled event with the code cancelled when the request is cancelled during the read, and answers the model with the tool\'s refusal', async () => {
     const abort = new AbortController();
     const rig = make({ signal: abort.signal, reader: () => (abort.abort(), Promise.reject(new Error('stopped'))) });
     const { result } = await rig.call('find_cycles', {});
     expect(result).toEqual({ status: 'refused', code: 'cancelled' });
     expect(rig.events).toHaveLength(1);
-    expect(stepsOf(rig.events)[0]).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    expect(stepsOf(rig.events)[0]).toMatchObject({ outcome: 'cancelled', codes: ['cancelled'] });
   });
 
   it('writes one failed event with the code unexpected-error when the runner fails, and keeps no message in it', async () => {
@@ -446,7 +446,7 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'budgetDimension', names: ['reads'] }, { name: 'inputReads', count: 1, quality: 'exact' }, { name: 'unreadReferences', count: 1, quality: 'exact' }]));
   });
 
-  it('keeps the known counts and the number of reads when the request is cancelled during a later read, and the step is still the cancelled refusal', async () => {
+  it('keeps the known counts and the number of reads when the request is cancelled during a later read, and the step is still recorded as cancelled', async () => {
     const abort = new AbortController();
     const entities = Array.from({ length: 250 }, (_, index) => node(s.party, `zqk${index}`));
     let calls = 0;
@@ -470,7 +470,7 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(text).toContain('50 references were not asked for');
     expect(text).toContain('100 references were asked for in a call that failed or was stopped and returned no elements to the analysis');
     const step = stepsOf(rig.events)[0];
-    expect(step).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    expect(step).toMatchObject({ outcome: 'cancelled', codes: ['cancelled'] });
     expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'inputReads', count: 2, quality: 'exact' }, { name: 'unreadReferences', count: 50, quality: 'exact' }, { name: 'failedReferences', count: 100, quality: 'exact' }, { name: 'unresolvedReferences', count: 100, quality: 'exact' }]));
   });
 
@@ -499,7 +499,7 @@ describe.each(SHAPES)('an analysis step that ends before its result, $name', (s)
     expect(text).toContain('the read that was stopped returned no elements to the analysis');
     expect(text).not.toContain('nothing was read');
     const step = stepsOf(rig.events)[0];
-    expect(step).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    expect(step).toMatchObject({ outcome: 'cancelled', codes: ['cancelled'] });
     expect(step?.parameters).toEqual(expect.arrayContaining([{ name: 'readNodes', count: 100, quality: 'exact' }, { name: 'readEdges', count: 1, quality: 'exact' }, { name: 'failedReferences', count: 100, quality: 'exact' }]));
   });
 

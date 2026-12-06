@@ -2,6 +2,8 @@ import { agentRunAuditDetailSchema, parseAuditDetail, type AuditEvent, type Audi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ELEMENT, hostRig, node, reading } from '../../../assistant-agent/src/testing/host-rig.js';
+import type { HostTool } from '@neburyx/ee-assistant-agent';
+import { z } from 'zod';
 import { runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { createAgentRuns, type RunPlan, type StartRequest } from './lifecycle.js';
 import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
@@ -358,6 +360,63 @@ describe('a run cut off by a crash', () => {
     expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'restart' });
     expect(closedOf(w)[0]).toMatchObject({ state: 'failed', cause: 'restart', steps: 1 });
     expect(stepEvents(w)).toHaveLength(1);
+  });
+});
+
+describe('an analysis step the run stopped after it began', () => {
+  /** An analysis that runs until the run's signal stops it, then answers the way the starter analysis tools do (a refusal with the stop's code) or ends by an error. */
+  const stoppable = (dispatch: () => { readonly signal: AbortSignal; readonly stopReason: () => string | undefined } | undefined, how: 'answers' | 'throws'): HostTool => ({
+    kind: 'analysis',
+    implementation: {
+      descriptor: { name: 'analyse', version: '1.0.0', kind: 'analysis', costClass: 'low', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, outputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+      description: 'Analyses.',
+      schema: z.strictObject({}),
+      run: () =>
+        new Promise((resolve, reject) => {
+          const held = dispatch();
+          const stopped = held?.signal;
+          const end = (): void => (how === 'answers' ? resolve({ status: 'refused', code: held?.stopReason() ?? 'cancelled' }) : reject(new Error('stopped')));
+          if (stopped?.aborted === true) end();
+          else stopped?.addEventListener('abort', end, { once: true });
+        }),
+    },
+  });
+  const analyse = { callId: PLAN_TEXT, name: 'analyse', args: {} };
+
+  it.each(['answers', 'throws'] as const)('counts it as one executed step, never as refused, when the run is cancelled and the analysis %s', async (how) => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      w.rigs[0]?.dispatch.addTool(stoppable(() => w.rigs[0]?.dispatch, how));
+      await run.step('dig', analyse).catch(() => undefined);
+      return hold;
+    });
+    await a.cancel(id);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok', 'cancelled']);
+    expect(new Set(stepsOf(w).map((step) => step.id)).size).toBe(2);
+    expect(closedOf(w)[0]).toMatchObject({ steps: 2, refusedSteps: 0 });
+    expect(rowOf(w, id).usage).toMatchObject({ steps: 2, refusedSteps: 0 });
+    expect(await a.verify(id)).toBe('complete');
+    expect(JSON.stringify(w.stepLog)).not.toContain(PLAN_TEXT);
+  });
+
+  it.each(['answers', 'throws'] as const)('counts it as one executed step with the outcome deadline when the run\'s time limit stops it and the analysis %s', async (how) => {
+    const w = world();
+    const a = agentOf(w, { ...DEFAULT_RUN_LIMITS, timeMs: 1_000 });
+    const id = await startOn(a, async (run) => {
+      await run.step('look', read());
+      w.rigs[0]?.dispatch.addTool(stoppable(() => w.rigs[0]?.dispatch, how));
+      await run.step('dig', analyse).catch(() => undefined);
+      return hold;
+    });
+    w.store.advance(2_000);
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2);
+    expect([rowOf(w, id).state, rowOf(w, id).cause]).toEqual(['limit-reached', 'time']);
+    expect(stepsOf(w).map((step) => step.outcome)).toEqual(['ok', 'deadline']);
+    expect(closedOf(w)[0]).toMatchObject({ steps: 2, refusedSteps: 0 });
+    expect(await a.verify(id)).toBe('complete');
   });
 });
 

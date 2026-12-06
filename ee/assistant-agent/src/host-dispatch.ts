@@ -278,6 +278,8 @@ const outcomeOf = (result: ToolResult): AssistantStepOutcome => {
   return result.status === 'ok' ? 'ok' : result.status;
 };
 
+/** The codes of an analysis the turn's stop ended: with the turn stopped, its step is recorded by the turn's reason, as a read stopped the same way is. */
+const STOP_CODES: ReadonlySet<string> = new Set(['cancelled', 'deadline']);
 const CODE_SET: ReadonlySet<string> = new Set(ASSISTANT_STEP_CODES);
 const MAX_CODES = 8;
 
@@ -651,7 +653,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
     if (gateCode === 'AUDIT_UNAVAILABLE') return;
     const denied = gateCode === 'NOT_FOUND';
     const why = stopOf();
-    const outcome: AssistantStepOutcome = denied ? 'denied' : !stopped ? 'failed' : tool.kind === 'analysis' ? 'refused' : (why ?? 'failed');
+    // a step the turn stopped after it began is recorded by the turn's reason, whatever its kind: it ran, so it is never a refusal before dispatch; an analysis stopped for no named reason is cancelled, as its code says
+    const outcome: AssistantStepOutcome = denied ? 'denied' : !stopped ? 'failed' : (why ?? (tool.kind === 'analysis' ? 'cancelled' : 'failed'));
     const codes = tool.kind !== 'analysis' || denied ? [] : stopped ? [why ?? 'cancelled'] : ['unexpected-error'];
     const cost = denied || unread ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - at.started) } : { reads: step.reads, pages: step.pages, rows: 0, timeMs: Math.max(0, now() - at.started) };
     try {
@@ -796,7 +799,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
     const { qualities, rows: counted } = result === undefined ? { qualities: [], rows: 0 } : waitDetail === undefined ? coverageOf(result) : { qualities: ['lowerBound' as const], rows: 0 };
     const returned = tool.kind === 'analysis' ? 0 : counted;
     rows += returned;
-    const outcome: AssistantStepOutcome = result === undefined ? 'failed' : waitDetail !== undefined ? 'waited' : outcomeOf(result);
+    const stoppedBy = tool.kind === 'analysis' && signal.aborted && result?.status === 'refused' && STOP_CODES.has(result.code) ? (stopOf() ?? 'cancelled') : undefined;
+    const outcome: AssistantStepOutcome = result === undefined ? 'failed' : waitDetail !== undefined ? 'waited' : (stoppedBy ?? outcomeOf(result));
     const held = waitDetail === undefined ? undefined : { waitId: randomBytes(16).toString('hex'), token: randomBytes(32).toString('hex') };
     if (waitDetail !== undefined) {
       text = `${JSON.stringify({ status: 'waiting', tool: toolName, ...waitDetail })}\nThis search is waiting for the analyst's decision; nothing was read beyond the estimate. It is not a result: do not say that any path or none was found.`;

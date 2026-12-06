@@ -49,17 +49,17 @@ describe('a step that ends in an error', () => {
     expect(stepOf(events[0])?.codes).toBeUndefined();
   });
 
-  it('writes a refused event with the code cancelled when the request was cancelled, and deadline when the turn\'s time was spent', async () => {
+  it('records the stopped step by the turn\'s reason with its code, cancelled when the request was cancelled and deadline when the turn\'s time was spent, never as refused', async () => {
     const request = new AbortController();
     const cancelled = hostRig({ signal: request.signal });
     cancelled.dispatch.addTool(throwing(() => (request.abort(), new Error('stopped'))));
     await expect(cancelled.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toThrow('stopped');
-    expect(stepOf(cancelled.events[0])).toMatchObject({ outcome: 'refused', codes: ['cancelled'] });
+    expect(stepOf(cancelled.events[0])).toMatchObject({ outcome: 'cancelled', codes: ['cancelled'] });
     const deadline = new AbortController();
     const timed = hostRig({}, { deadline: deadline.signal });
     timed.dispatch.addTool(throwing(() => (deadline.abort(), new Error('stopped'))));
     await expect(timed.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toThrow('stopped');
-    expect(stepOf(timed.events[0])).toMatchObject({ outcome: 'refused', codes: ['deadline'] });
+    expect(stepOf(timed.events[0])).toMatchObject({ outcome: 'deadline', codes: ['deadline'] });
   });
 
   it('keeps the audit failure of the writer as the error, and writes no second event for an audit refusal the tool itself raised', async () => {
