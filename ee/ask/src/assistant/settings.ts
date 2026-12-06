@@ -1,6 +1,6 @@
 import { AI_LIMITS, MAX_READ_REFS, SUMMARY_DEFAULTS, THREAD_READ_TURNS_CEILING, THREAD_READ_TURNS_DEFAULT } from '@neburyx/contracts';
 import { given, integerChoice, type Env } from '@neburyx/ee-ai-runtime';
-import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, type AnalysisSettingNames, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, analysisRunnerFor, type AnalysisPolicy, type AnalysisSettingNames, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 
 export const ASSISTANT_VARIABLES = {
   model: 'NEBURYX_ASSISTANT_MODEL',
@@ -83,6 +83,12 @@ export const ANALYSIS_SETTING_NAMES: AnalysisSettingNames = {
 
 /** The most workers an operator may give the analysis runner: a hypothesis to be measured, never below the library's own default for the machine. */
 export const ANALYSIS_WORKERS_CEILING = Math.max(32, ANALYSIS_DEFAULT_WORKERS);
+
+/** The names an error gives the analysis settings and the host's worker ceiling: every analysis runner of the process is checked against them. */
+export const ANALYSIS_POLICY: AnalysisPolicy = Object.freeze({ names: ANALYSIS_SETTING_NAMES, maxWorkersCeiling: ANALYSIS_WORKERS_CEILING });
+
+/** The process's one analysis runner under the operator's settings: the same settings give the same runner, and other settings are refused with `AnalysisRunnerConflictError`, never given a second pool of workers. */
+export const analysisRunnerOf = (settings: AnalysisSettings): ReturnType<typeof analysisRunnerFor> => analysisRunnerFor(settings, ANALYSIS_POLICY);
 
 export interface AssistantSettings {
   readonly model: string;

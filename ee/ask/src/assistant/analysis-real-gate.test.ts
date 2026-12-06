@@ -14,7 +14,8 @@ import type { AuditSink } from '../../../../services/api/src/seams/seams.js';
 import type { ExecuteCall, ExecuteOutcome } from '../../../../services/api/src/gate/executor.js';
 import { TestExecutor, TEST_REFERENCE_KEYS } from '../../../../services/api/src/testing/gate.js';
 import { baseSource, fileOf } from '../../../../services/api/src/testing/mapping.js';
-import { plainNode } from '../../../../services/api/src/testing/normalize-fixtures.js';
+import { redactItems } from '../../../../services/api/src/gate/redact/index.js';
+import { plainNode, plainRelationship } from '../../../../services/api/src/testing/normalize-fixtures.js';
 import { principalFixture } from '../../../../services/api/src/testing/principal-fixture.js';
 import { communityAccess } from '../../../../services/api/src/testing/source-access.js';
 import { testSourceGate } from '../../../../services/api/src/testing/source-gate.js';
@@ -51,17 +52,31 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
     ['i-1', plainNode([source.entities[1]?.label ?? ''], { ref: 'i-1', [s.number]: PHONE }, '4:s:i1')],
   ]);
 
+  const link = { r: plainRelationship(s.plainRel, { elementId: '4:s:a1' }, { elementId: '4:s:i1' }, { linkId: 'L-1' }, '5:s:L-1'), a: known.get('a-1'), b: known.get('i-1') };
+
+  /** The gate over a fake source, whose redaction takes the export right off the entity `forbid` names, as an operator's policy does, from the next read on. */
   function build(mask: boolean, investigationSource = 'demo') {
+    let unexportable: string | undefined;
     const executor = new TestExecutor(
       withSchema(
         () => schemaAnswer(onlineIndexesOf(source)),
-        async (call): Promise<ExecuteOutcome> => (call.templateId === 'entity-load-many' ? { status: 'rows', rows: idsOf(call).flatMap((id, i) => (known.has(id) ? [{ i, n: known.get(id), dup: false }] : [])) } : { status: 'rows', rows: [] }),
+        async (call): Promise<ExecuteOutcome> =>
+          call.templateId === 'entity-load-many'
+            ? { status: 'rows', rows: idsOf(call).flatMap((id, i) => (known.has(id) ? [{ i, n: known.get(id), dup: false }] : [])) }
+            : call.templateId === 'edge-load-many'
+              ? { status: 'rows', rows: idsOf(call).flatMap((id, i) => (id === 'L-1' ? [{ i, dup: false, ...link }] : [])) }
+              : { status: 'rows', rows: [] },
       ),
     );
+    const forbidExport = (items: readonly Record<string, unknown>[], context: Parameters<typeof redactItems>[1]) =>
+      redactItems(
+        items.map((item) => (Array.isArray(item['nodes']) ? { ...item, nodes: (item['nodes'] as { readonly ref: { readonly stableId: string }; readonly authorization: object }[]).map((node) => (node.ref.stableId === unexportable ? { ...node, authorization: { ...node.authorization, canExport: false } } : node)) } : item)),
+        context,
+      );
     const gateEvents: unknown[] = [];
     const defaults = communitySeams();
     const seams = { policy: defaults.policy, coordinator: defaults.coordinator, audit: { record: (event: unknown) => (gateEvents.push(event), Promise.resolve()) } as AuditSink, readAudit: { record: (event: unknown) => (gateEvents.push(event), Promise.resolve()) } as AuditSink };
-    const parts = testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS });
+    const parts = testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS, redact: forbidExport });
     const access = communityAccess(mapping);
     const logger = { warn: () => undefined };
     const readRefs = createReadRefsService({ gate: parts.gate, mapping, access, audit: seams.audit, logger });
@@ -125,7 +140,8 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
       return { text, result: JSON.parse(text.split('\n')[0] ?? '{}') as Record<string, unknown> };
     };
     const entityLoads = (): ExecuteCall[] => executor.calls.filter((made) => made.templateId === 'entity-load-many');
-    return { call, dispatch, events, seen, inputs, install, entityLoads, record };
+    const forbid = (stableId: string): void => void (unexportable = stableId);
+    return { call, dispatch, events, seen, inputs, install, entityLoads, record, forbid };
   }
 
   const refs = ['a-1', 'a-2'].map((stableId) => ({ sourceId: 'demo', entityType: s.party, stableId })).concat([{ sourceId: 'demo', entityType: s.ident, stableId: 'i-1' }]);
@@ -171,6 +187,41 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
     const step = await rig.call('shared_identifiers', { basis: 'both' });
     expect(rig.seen.every((made) => made.scope.mask === false)).toBe(true);
     expect(JSON.stringify([step.text, rig.events])).not.toContain(PHONE);
+  });
+
+  const stored = { form: 'stored' as const, sourceId: 'demo', type: s.plainRel, from: s.party, to: s.ident, stableId: 'L-1' };
+
+  it('leaves out a relationship one of whose ends the person may no longer export when the analysis reads it, with its values, and says so in the result\'s sentence', async () => {
+    const rig = build(false);
+    await rig.call('get_elements', { entities: refs, relationships: [stored] });
+    rig.forbid('i-1');
+    const step = await rig.call('shared_identifiers', { basis: 'both' });
+    const [input] = rig.inputs;
+    if (input?.status !== 'ok') throw new Error('the input was not read');
+    expect(rig.seen[1]?.refs.edges.map((ref) => ref.stableId)).toEqual(['L-1']);
+    expect(input.retrieval).toMatchObject({ edges: 0, leftOutForExport: true });
+    expect(input.projection.edges).toEqual([]);
+    expect(input.projection.nodes.map((node) => node.ref.stableId).sort()).toEqual(['a-1', 'a-2']);
+    expect(step.text).toContain('some elements the person may not export were left out');
+    expect(JSON.stringify([step.text, rig.events, input.projection])).not.toContain(PHONE);
+  });
+
+  it('reads a stored relationship whose two ends the turn read through the gate with its ends, and puts it in the projection as a link', async () => {
+    const rig = build(true);
+    await rig.call('get_elements', { entities: refs, relationships: [stored] });
+    const loadsAfterRead = rig.entityLoads().length;
+    const step = await rig.call('shared_identifiers', { basis: 'both' });
+    expect(step.result.status).toBe('ok');
+    const [input] = rig.inputs;
+    if (input?.status !== 'ok') throw new Error('the input was not read');
+    expect(rig.seen[1]?.refs.edges).toEqual([{ sourceId: 'demo', type: s.plainRel, from: s.party, to: s.ident, stableId: 'L-1' }]);
+    expect(input.retrieval).toMatchObject({ edges: 1, leftOutForExport: false, unresolved: 0 });
+    expect(rig.entityLoads().slice(loadsAfterRead)).not.toHaveLength(0);
+    expect(input.projection.edges).toHaveLength(1);
+    const [edge] = input.projection.edges;
+    expect(edge).toMatchObject({ ref: stored, from: refs[0], to: refs[2] });
+    expect(input.projection.nodes.map((node) => node.ref.stableId).sort()).toEqual(['a-1', 'a-2', 'i-1']);
+    expect(step.text).not.toContain('may not export');
   });
 
   it('answers the gate\'s own refusal of the investigation as a denied event, with no input and no run, and a read of the same refusal the same way', async () => {

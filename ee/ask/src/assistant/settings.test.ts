@@ -1,6 +1,6 @@
-import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS } from '@neburyx/ee-assistant-agent';
+import { ANALYSIS_DEFAULT_WORKERS, ANALYSIS_LIMIT_CEILINGS, ANALYSIS_LIMIT_DEFAULTS, AnalysisRunnerConflictError, AnalysisSettingError } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it } from 'vitest';
-import { ANALYSIS_SETTING_NAMES, ANALYSIS_WORKERS_CEILING, ASSISTANT_VARIABLES, DEFAULTS, RANGES, readAssistantSettings, rowsAllowed } from './settings.js';
+import { ANALYSIS_POLICY, ANALYSIS_SETTING_NAMES, ANALYSIS_WORKERS_CEILING, ASSISTANT_VARIABLES, analysisRunnerOf, DEFAULTS, RANGES, readAssistantSettings, rowsAllowed } from './settings.js';
 
 const ANALYSIS = { limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: ANALYSIS_DEFAULT_WORKERS };
 
@@ -211,5 +211,22 @@ describe('the analysis settings', () => {
     const names = Object.values(ANALYSIS_SETTING_NAMES);
     expect(new Set(names).size).toBe(names.length);
     expect(names.every((name) => name.startsWith('NEBURYX_ASSISTANT_ANALYSIS_'))).toBe(true);
+  });
+});
+
+describe('the analysis policy and the process\'s one runner', () => {
+  it('exports the policy of the setting names and the host\'s worker ceiling', () => {
+    expect(ANALYSIS_POLICY).toEqual({ names: ANALYSIS_SETTING_NAMES, maxWorkersCeiling: ANALYSIS_WORKERS_CEILING });
+    expect(Object.isFrozen(ANALYSIS_POLICY)).toBe(true);
+  });
+
+  it('gives the same runner for the same settings, refuses other settings without a second pool, and checks the settings against the policy', () => {
+    const settings = settingsOf().analysis;
+    const runner = analysisRunnerOf(settings);
+    expect(analysisRunnerOf({ limits: { ...settings.limits }, maxWorkers: settings.maxWorkers })).toBe(runner);
+    expect(() => analysisRunnerOf({ ...settings, maxWorkers: settings.maxWorkers === 1 ? 2 : 1 })).toThrow(AnalysisRunnerConflictError);
+    expect(() => analysisRunnerOf({ ...settings, maxWorkers: ANALYSIS_WORKERS_CEILING + 1 })).toThrow(AnalysisSettingError);
+    expect(() => analysisRunnerOf({ ...settings, maxWorkers: ANALYSIS_WORKERS_CEILING + 1 })).toThrow(ASSISTANT_VARIABLES.analysisMaxWorkers);
+    expect(analysisRunnerOf(settings)).toBe(runner);
   });
 });

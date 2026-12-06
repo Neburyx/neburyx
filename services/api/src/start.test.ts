@@ -525,6 +525,32 @@ describe('the enterprise extension at start', () => {
         await result.app.close();
       });
 
+      describe('the analysis settings of the real extension', () => {
+        const ASSISTANT_ONLY = { ...KEY_ONLY, NEBURYX_ASK_ENABLED: 'off', NEBURYX_SUMMARY_ENABLED: 'off' };
+        const startReal = async (env: Record<string, string>) => {
+          const extension = createEnterpriseExtension({ runStore: () => ({ record: async () => undefined, close: async () => undefined }), summaryRunStore: () => createMemorySummaryRunStore() });
+          const base = io({ portOverride: 0, extensionLoader: { load: async () => extension } });
+          const result = await start(env, base.io);
+          if (result.exitCode === 0) await result.app.close();
+          return { exitCode: result.exitCode, errors: base.errors.join('') };
+        };
+
+        it.each([
+          ['a limit above its ceiling', 'NEBURYX_ASSISTANT_ANALYSIS_MAX_ELEMENTS', '987654321'],
+          ['a worker count that is not a whole number', 'NEBURYX_ASSISTANT_ANALYSIS_MAX_WORKERS', '2.75'],
+        ])('stops start-up with the Assistant on and %s, naming the setting and never the value', async (_case, variable, value) => {
+          const refused = await startReal({ ...ASSISTANT_ONLY, [variable]: value });
+          expect(refused.exitCode).not.toBe(0);
+          expect(refused.errors).toContain(variable);
+          expect(refused.errors).not.toContain(value);
+        });
+
+        it('starts with the Assistant on and the analysis settings in range, and does not read them with the Assistant off', async () => {
+          expect(await startReal({ ...ASSISTANT_ONLY, NEBURYX_ASSISTANT_ANALYSIS_MAX_ELEMENTS: '50', NEBURYX_ASSISTANT_ANALYSIS_MAX_WORKERS: '2' })).toEqual({ exitCode: 0, errors: '' });
+          expect(await startReal({ ...KEY_ONLY, NEBURYX_ASK_ENABLED: 'off', NEBURYX_ASSISTANT_ENABLED: 'off', NEBURYX_ASSISTANT_ANALYSIS_MAX_ELEMENTS: '987654321', NEBURYX_ASSISTANT_ANALYSIS_MAX_WORKERS: '2.75' })).toEqual({ exitCode: 0, errors: '' });
+        });
+      });
+
       it('tells the extension the assistant is off when no provider is configured, so its settings are not read, with the old switch on', async () => {
         const rig = withCalls();
         const result = await start({ ...CONFIGURED, NEBURYX_ASSISTANT_MAX_CALLS: 'SENTINEL-CALLS' }, rig.io);
