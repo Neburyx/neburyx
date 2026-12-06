@@ -38178,6 +38178,9 @@
                         "limit"
                       ],
                       "additionalProperties": false
+                    },
+                    "masked": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
