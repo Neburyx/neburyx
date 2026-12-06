@@ -150,7 +150,11 @@ export function createLookupSender(deps: Deps): LookupSender {
             read.dispatched = 'yes';
           }
           else if (result.code === 'timeout') outcome = 'timed-out';
-          else if (result.code === 'too-large') outcome = 'too-large';
+          else if (result.code === 'too-large') {
+            // the answer came back, so the request had been written out
+            outcome = 'too-large';
+            read.dispatched = 'yes';
+          }
           else {
             outcome = 'unavailable';
             code = unavailableCodeOf(result.code);

@@ -193,5 +193,19 @@ describe('Look up outside… in the menus', () => {
       expect(reads).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('menuitem', { name: 'Look up outside…' })).toBeNull();
     });
+
+    it('leaves the menu and the other items alone when one item throws as the menu opens', async () => {
+      const registry = withBuiltIns();
+      const after = vi.fn();
+      registry.register('node', { ...commandItem('throws', { group: 10, order: 1 }), label: 'Throws', onMenuOpen: () => { throw new Error('broken'); } });
+      registry.register('node', { ...commandItem('after', { group: 10, order: 2 }), label: 'After', onMenuOpen: after });
+      const state = shownState('open');
+      const subject = state.visibleGraph().nodes[0]?.ref;
+      if (subject === undefined) throw new Error('the investigation shows no entity');
+      show(state, {}, registry);
+      act(() => state.presentation.setOpenMenu({ kind: 'node', key: elementKey(subject), x: 40, y: 40, leaveOut: [] }));
+      expect(screen.getByRole('menuitem', { name: 'After' })).toBeTruthy();
+      expect(after).toHaveBeenCalledTimes(1);
+    });
   });
 });

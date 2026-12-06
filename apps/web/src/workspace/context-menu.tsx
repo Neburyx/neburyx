@@ -113,7 +113,15 @@ export function ContextMenu() {
     if (open === undefined || openedFor.current === open) return;
     openedFor.current = open;
     const context = contextFor(open);
-    for (const item of registered) if (item.onMenuOpen !== undefined && (item.surface === undefined || item.surface === context.surface)) item.onMenuOpen(context);
+    for (const item of registered) {
+      if (item.onMenuOpen === undefined || (item.surface !== undefined && item.surface !== context.surface)) continue;
+      // one item that throws must not break the menu or the items after it
+      try {
+        item.onMenuOpen(context);
+      } catch {
+        // the web client has no logger; the item simply is not brought up to date
+      }
+    }
     // once per opening: the registered list and the context are read as they are at that moment
   }, [open]);
   useEffect(() => {

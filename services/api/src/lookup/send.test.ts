@@ -324,7 +324,7 @@ describe('POST /v1/lookup/send', () => {
     ['not-found', json(200, { status: 'not-found' }), { outcome: 'not-found' }],
     ['unavailable', json(500, RESULT_TEXT), { outcome: 'unavailable', code: 'bad-status' }],
     ['unparsable', json(200, { status: 'maybe' }), { outcome: 'unavailable', code: 'invalid-answer' }],
-    ['too-large', json(200, JSON.stringify({ status: 'found', items: [{ data: { text: 'x'.repeat(40_000) } }] })), { outcome: 'too-large', maxResultKiB: 16, maxResultBytes: 16_384 }],
+    ['too-large', json(200, JSON.stringify({ status: 'found', items: [{ data: { text: 'x'.repeat(40_000) } }] })), { outcome: 'too-large', maxResultKiB: 16, maxResultBytes: 16_384, dispatched: 'yes' }],
   ])('answers a %s lookup with its stable outcome, no returned text, and a second record of the same kind', async (_name, handler, expected) => {
     reset(handler);
     const rig = await started();
