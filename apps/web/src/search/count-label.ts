@@ -13,6 +13,12 @@ export function matchesText(count: Count): string | undefined {
   return count.quality === 'exact' ? `${text} exact ${count.value === 1 ? 'match' : 'matches'}` : `≥ ${count.value} exact matches · lower bound`;
 }
 
+export function startsWithSummaryText(count: Count): string | undefined {
+  const text = countText(count);
+  if (text === undefined) return undefined;
+  return count.quality === 'exact' ? (count.value === 1 ? '1 match that starts with the text' : `${text} matches that start with the text`) : `≥ ${count.value} matches that start with the text · lower bound`;
+}
+
 export function relatedText(count: Count): string | undefined {
   const text = countText(count);
   if (text === undefined) return undefined;

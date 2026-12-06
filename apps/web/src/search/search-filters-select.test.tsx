@@ -26,7 +26,7 @@ describe('choosing an entry of the Filters', () => {
     const { kit, view } = await render();
     await userEvent.setup().click(box());
     await waitFor(() => expect(kit.searches).toHaveLength(2));
-    expect(kit.searches[1]).toEqual({ sourceId: 'demo', text: 'AC', entityTypes: ['kind-a'] });
+    expect(kit.searches[1]).toEqual({ sourceId: 'demo', text: 'AC', startsWith: true, entityTypes: ['kind-a'] });
     expect(view.router.state.location.search).toBe('?source=demo&type=kind-a');
     expect(view.router.state.location.state).toEqual({ q: 'AC' });
     expect(view.router.state.location.search).not.toContain('AC');
@@ -54,14 +54,14 @@ describe('choosing an entry of the Filters', () => {
     await user.click(screen.getByRole('checkbox', { name: /KIND-A/ }));
     await waitFor(() => expect(kit.searches).toHaveLength(5));
     expect(view.router.state.location.search).toBe('?source=demo&type=kind-a&type=kind-b&mode=exact&mode=evidence');
-    expect(kit.searches[4]).toEqual({ sourceId: 'demo', text: 'AC', entityTypes: ['kind-a', 'kind-b'], matchModes: ['exact', 'evidence'] });
+    expect(kit.searches[4]).toEqual({ sourceId: 'demo', text: 'AC', startsWith: true, entityTypes: ['kind-a', 'kind-b'], matchModes: ['exact', 'evidence'] });
   });
 
   it('omits the fields, and does not send an empty list, when the last box is unchecked', async () => {
     const { kit, view } = await render('&type=kind-a');
     await userEvent.setup().click(box());
     await waitFor(() => expect(kit.searches).toHaveLength(2));
-    expect(kit.searches[1]).toEqual({ sourceId: 'demo', text: 'AC' });
+    expect(kit.searches[1]).toEqual({ sourceId: 'demo', text: 'AC', startsWith: true });
     expect(Object.keys(kit.searches[1] ?? {})).not.toContain('entityTypes');
     expect(view.router.state.location.search).toBe('?source=demo');
   });
@@ -72,7 +72,7 @@ describe('choosing an entry of the Filters', () => {
     expect(reset.className).toContain('link');
     await userEvent.setup().click(reset);
     await waitFor(() => expect(kit.searches).toHaveLength(2));
-    expect(kit.searches[1]).toEqual({ sourceId: 'demo', text: 'AC' });
+    expect(kit.searches[1]).toEqual({ sourceId: 'demo', text: 'AC', startsWith: true });
     expect(view.router.state.location.search).toBe('?source=demo');
     await waitFor(() => expect(panel().queryByRole('button', { name: 'Reset' })).toBeNull());
   });
@@ -83,7 +83,7 @@ describe('choosing an entry of the Filters', () => {
     await waitFor(() => expect(kit.searches).toHaveLength(2));
     await act(async () => void (await view.router.navigate(-1)));
     await waitFor(() => expect(kit.searches).toHaveLength(3));
-    expect(kit.searches[2]).toEqual({ sourceId: 'demo', text: 'AC' });
+    expect(kit.searches[2]).toEqual({ sourceId: 'demo', text: 'AC', startsWith: true });
     expect(view.router.state.location.search).toBe('?source=demo');
     expect(view.router.state.location.state).toEqual({ q: 'AC' });
     expect(box()).toHaveProperty('checked', false);
@@ -96,7 +96,7 @@ describe('choosing an entry of the Filters', () => {
     await user.clear(field);
     await user.type(field, 'XY{Enter}');
     await waitFor(() => expect(kit.searches).toHaveLength(2));
-    expect(kit.searches[1]).toEqual({ sourceId: 'demo', text: 'XY', entityTypes: ['kind-b'] });
+    expect(kit.searches[1]).toEqual({ sourceId: 'demo', text: 'XY', startsWith: true, entityTypes: ['kind-b'] });
     expect(view.router.state.location.search).toBe('?source=demo&type=kind-b');
     expect(view.router.state.location.state).toEqual({ q: 'XY' });
   });
@@ -105,7 +105,7 @@ describe('choosing an entry of the Filters', () => {
 describe('the selection of an address', () => {
   it('is checked and sent as it stands, ignoring a name the profile does not know and counting a name given twice once', async () => {
     const { kit } = await render('&type=kind-b&type=kind-b&type=nothing&mode=exact&mode=exact&mode=startsWith');
-    expect(kit.searches[0]).toEqual({ sourceId: 'demo', text: 'AC', entityTypes: ['kind-b'], matchModes: ['exact'] });
+    expect(kit.searches[0]).toEqual({ sourceId: 'demo', text: 'AC', startsWith: true, entityTypes: ['kind-b'], matchModes: ['exact'] });
     expect(screen.getByRole('checkbox', { name: /KIND-B/ })).toHaveProperty('checked', true);
   });
 
@@ -131,7 +131,7 @@ describe('the selection of an address', () => {
 
   it('reaches a type with reserved characters through a real address', async () => {
     const { kit } = await render(`&type=${encodeURIComponent('kind é&=/x')}`, ['kind-a', 'kind é&=/x']);
-    expect(kit.searches[0]).toEqual({ sourceId: 'demo', text: 'AC', entityTypes: ['kind é&=/x'] });
+    expect(kit.searches[0]).toEqual({ sourceId: 'demo', text: 'AC', startsWith: true, entityTypes: ['kind é&=/x'] });
   });
 });
 

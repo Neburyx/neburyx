@@ -42,9 +42,11 @@ export function statesOf(result: SearchResult, mask: boolean): AnswerStates {
   const exact = stateOf(result.exact.length + (result.exactUnreferenced?.length ?? 0), result.searchable, failedIn('exact'), hiddenIn('exact'));
   const related = stateOf(result.related.hits.length + (result.related.unreferenced?.length ?? 0), result.related.searchable, failedIn('related'), hiddenIn('related'));
   const evidence = stateOf(result.evidence.hits.length, result.evidence.searchable, failedIn('evidence'), hiddenIn('evidence'));
+  // the starts-with group is no mode of its own: it is shown with the exact group's targets, and a hit of it is a hit of the page
+  const startsWithHits = (result.startsWith?.nodes.length ?? 0) + (result.startsWith?.unreferenced?.length ?? 0);
   const states = [exact, related, evidence];
   const hidden = (['exact', 'related', 'evidence'] as const).filter(hiddenIn);
-  if (states.includes('hits')) return { noMatches: false, message: 'none', reasons: [], hidden };
+  if (states.includes('hits') || startsWithHits > 0) return { noMatches: false, message: 'none', reasons: [], hidden };
   const anyFailed = states.includes('failed');
   const narrowed = types.length > 0 || modes.length > 0;
   const message: EmptyMessage = anyFailed || !states.includes('empty') ? 'none' : matchesFound(result.facets) ? (narrowed ? 'no-result-for-selection' : 'unshown') : 'no-matches';

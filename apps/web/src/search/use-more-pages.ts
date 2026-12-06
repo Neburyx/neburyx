@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Count, DisabledType, EvidenceHit, ExactMatch, GraphNode, GroupFailure, RelatedHit, SearchMoreRequest, SearchMoreResult, SearchPagedGroup, SearchResult, UnreferencedHit } from '@neburyx/contracts';
+import type { Count, DisabledType, EvidenceHit, ExactMatch, GraphNode, GroupFailure, PrefixMatch, RelatedHit, SearchMoreAnswer, SearchMoreGroup, SearchMoreRequest, SearchResult, UnreferencedHit } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { UNEXPECTED } from '../api/use-request.js';
 import { boundedRead, SEARCH_MORE_WAIT_MS } from '../api/read-wait.js';
 
 /** The groups that page with Show more: those of the Search results page, and the exact group of the canvas Search panel. */
-export type PagedGroup = SearchPagedGroup;
+export type PagedGroup = SearchMoreGroup;
 
 interface HitsOf {
   readonly exact: GraphNode;
   readonly related: RelatedHit;
   readonly evidence: EvidenceHit;
+  readonly startsWith: GraphNode;
 }
 
 const NO_UNREFERENCED: readonly UnreferencedHit[] = [];
-const NO_MATCHES: readonly ExactMatch[] = [];
+const NO_MATCHES: readonly (ExactMatch | PrefixMatch)[] = [];
 const NO_DISABLED: readonly DisabledType[] = [];
 
 /** Why the last Show more of a group added nothing: the read of its page failed (`group`), the request failed (`request`), or the cursor no longer fits the search (`invalidated`). */
@@ -23,7 +24,7 @@ type PageProblem = { readonly kind: 'group'; readonly failure: GroupFailure } | 
 interface Stored<Hit> {
   readonly more: readonly Hit[];
   /** The matched properties of the exact group's later hits; empty for the other groups. */
-  readonly matches: readonly ExactMatch[];
+  readonly matches: readonly (ExactMatch | PrefixMatch)[];
   readonly unreferenced: readonly UnreferencedHit[];
   readonly nextCursor: string | undefined;
   /** The group's count as the last page read gave it: the server counts the hits of every page so far, so it is shown as it is; absent until a page is read. */
@@ -41,7 +42,7 @@ export interface GroupPages<Hit> {
   /** The hits of the pages read after the first, in the order they came. */
   readonly more: readonly Hit[];
   /** The matched properties of the exact group's hits of those pages; empty for the other groups. */
-  readonly matches: readonly ExactMatch[];
+  readonly matches: readonly (ExactMatch | PrefixMatch)[];
   /** The hits with no usable stable ID of the pages read after the first, in the order they came. */
   readonly unreferenced: readonly UnreferencedHit[];
   /** The cursor of the next page; absent when the group has no more. */
@@ -74,6 +75,7 @@ export interface MorePages {
   readonly exact: GroupPages<GraphNode>;
   readonly related: GroupPages<RelatedHit>;
   readonly evidence: GroupPages<EvidenceHit>;
+  readonly startsWith: GroupPages<GraphNode>;
   /** True when Show more can run: the answer shown is for what is asked now. */
   readonly current: boolean;
   /** Reads the next page of a group; nothing while one of that group runs or when it has no more. */
@@ -97,6 +99,8 @@ function firstOf(result: SearchResult, group: PagedGroup): FirstPage {
       return { held: result.related.hits.length, unreferenced: result.related.unreferenced?.length ?? 0, cursor: result.related.nextCursor, count: result.related.count };
     case 'evidence':
       return { held: result.evidence.hits.length, unreferenced: 0, cursor: result.evidence.nextCursor, count: result.evidence.count };
+    case 'startsWith':
+      return { held: result.startsWith?.nodes.length ?? 0, unreferenced: result.startsWith?.unreferenced?.length ?? 0, cursor: result.startsWith?.nextCursor, count: result.startsWith?.count ?? { quality: 'unknown', scope: 'search:startsWith' } };
     default: {
       const unreachable: never = group;
       return unreachable;
@@ -124,7 +128,7 @@ function pagesOf<Hit>(result: SearchResult, group: PagedGroup, stored: Stored<Hi
 /** The hits a page of a group holds, in that group's shape, and its unreferenced hits. */
 interface PageHits<Hit> {
   readonly hits: readonly Hit[];
-  readonly matches: readonly ExactMatch[];
+  readonly matches: readonly (ExactMatch | PrefixMatch)[];
   readonly unreferenced: readonly UnreferencedHit[];
 }
 
@@ -134,7 +138,7 @@ function mergedDisabled(before: readonly DisabledType[], added: readonly Disable
   return [...before, ...added.filter((entry) => !before.some((known) => known.entityType === entry.entityType && known.property === entry.property))];
 }
 
-function withAnswer<Hit>(held: Stored<Hit>, answer: ApiResult<SearchMoreResult>, hitsOf: (page: SearchMoreResult) => PageHits<Hit> | undefined, first: FirstPage): Stored<Hit> {
+function withAnswer<Hit>(held: Stored<Hit>, answer: ApiResult<SearchMoreAnswer>, hitsOf: (page: SearchMoreAnswer) => PageHits<Hit> | undefined, first: FirstPage): Stored<Hit> {
   if (!answer.ok) return { ...held, loading: false, problem: answer.failure.code === 'CURSOR_INVALIDATED' ? { kind: 'invalidated' } : { kind: 'request', failure: answer.failure } };
   const page = answer.value;
   if (page.failure !== undefined) return { ...held, loading: false, problem: { kind: 'group', failure: page.failure } };
@@ -156,10 +160,11 @@ function withAnswer<Hit>(held: Stored<Hit>, answer: ApiResult<SearchMoreResult>,
   };
 }
 
-const unreferencedOf = (page: SearchMoreResult): readonly UnreferencedHit[] => ('unreferenced' in page ? (page.unreferenced ?? NO_UNREFERENCED) : NO_UNREFERENCED);
-const nodesOf = (page: SearchMoreResult): PageHits<GraphNode> | undefined => (page.group === 'exact' ? { hits: page.nodes, matches: page.matches, unreferenced: unreferencedOf(page) } : undefined);
-const relatedOf = (page: SearchMoreResult): PageHits<RelatedHit> | undefined => (page.group === 'related' ? { hits: page.hits, matches: NO_MATCHES, unreferenced: unreferencedOf(page) } : undefined);
-const evidenceOf = (page: SearchMoreResult): PageHits<EvidenceHit> | undefined => (page.group === 'evidence' ? { hits: page.hits, matches: NO_MATCHES, unreferenced: NO_UNREFERENCED } : undefined);
+const unreferencedOf = (page: SearchMoreAnswer): readonly UnreferencedHit[] => ('unreferenced' in page ? (page.unreferenced ?? NO_UNREFERENCED) : NO_UNREFERENCED);
+const nodesOf = (page: SearchMoreAnswer): PageHits<GraphNode> | undefined => (page.group === 'exact' ? { hits: page.nodes, matches: page.matches, unreferenced: unreferencedOf(page) } : undefined);
+const relatedOf = (page: SearchMoreAnswer): PageHits<RelatedHit> | undefined => (page.group === 'related' ? { hits: page.hits, matches: NO_MATCHES, unreferenced: unreferencedOf(page) } : undefined);
+const startsWithOf = (page: SearchMoreAnswer): PageHits<GraphNode> | undefined => (page.group === 'startsWith' ? { hits: page.nodes, matches: page.matches ?? NO_MATCHES, unreferenced: unreferencedOf(page) } : undefined);
+const evidenceOf = (page: SearchMoreAnswer): PageHits<EvidenceHit> | undefined => (page.group === 'evidence' ? { hits: page.hits, matches: NO_MATCHES, unreferenced: NO_UNREFERENCED } : undefined);
 
 /** The groups with one of them changed. */
 function withGroup(groups: Groups, group: PagedGroup, change: { readonly [Group in PagedGroup]: (stored: Stored<HitsOf[Group]> | undefined) => Stored<HitsOf[Group]> }): Groups {
@@ -170,6 +175,8 @@ function withGroup(groups: Groups, group: PagedGroup, change: { readonly [Group 
       return { ...groups, related: change.related(groups.related) };
     case 'evidence':
       return { ...groups, evidence: change.evidence(groups.evidence) };
+    case 'startsWith':
+      return { ...groups, startsWith: change.startsWith(groups.startsWith) };
     default: {
       const unreachable: never = group;
       return unreachable;
@@ -216,13 +223,13 @@ export function useMorePages(client: ApiClient, shown: SearchShown | undefined, 
         contextFailure: previous?.contextFailure,
         contextDisabled: previous?.contextDisabled ?? NO_DISABLED,
       });
-      put((groups) => withGroup(groups, group, { exact: loading, related: loading, evidence: loading }));
+      put((groups) => withGroup(groups, group, { exact: loading, related: loading, evidence: loading, startsWith: loading }));
       const controller = new AbortController();
       controllers.current.add(controller);
       // a page of the related group asks for the relationship context of its records against the exact matches held, at most the cap of them
       const exactRefs = group === 'related' ? [...result.exact, ...(held.exact?.more ?? [])].slice(0, result.cap).map((node) => node.ref) : [];
       const request: SearchMoreRequest = { sourceId: current.sourceId, text: current.text, group, cursor, ...(current.mask ? { mask: true } : {}), ...(current.entityTypes.length === 0 ? {} : { entityTypes: [...current.entityTypes] }), ...(exactRefs.length === 0 ? {} : { exactRefs }) };
-      const send = async (): Promise<ApiResult<SearchMoreResult>> => {
+      const send = async (): Promise<ApiResult<SearchMoreAnswer>> => {
         try {
           return await boundedRead((signal) => client.searchMore(request, signal), controller.signal, SEARCH_MORE_WAIT_MS);
         } catch {
@@ -239,6 +246,7 @@ export function useMorePages(client: ApiClient, shown: SearchShown | undefined, 
             exact: (held) => withAnswer(loading(held), answer, nodesOf, first),
             related: (held) => withAnswer(loading(held), answer, relatedOf, first),
             evidence: (held) => withAnswer(loading(held), answer, evidenceOf, first),
+            startsWith: (held) => withAnswer(loading(held), answer, startsWithOf, first),
           }),
         );
       });
@@ -250,12 +258,13 @@ export function useMorePages(client: ApiClient, shown: SearchShown | undefined, 
   const current = shown !== undefined && shown.identity === asked;
   if (result === undefined) {
     const none = { more: [], matches: NO_MATCHES, unreferenced: NO_UNREFERENCED, nextCursor: undefined, count: { quality: 'unknown' as const, scope: 'search:none' }, loading: false, problem: undefined, focusAt: undefined, unreferencedFocusAt: undefined, contextFailure: undefined, contextDisabled: NO_DISABLED };
-    return { exact: none, related: none, evidence: none, current, showMore };
+    return { exact: none, related: none, evidence: none, startsWith: none, current, showMore };
   }
   return {
     exact: pagesOf(result, 'exact', groups.exact),
     related: pagesOf(result, 'related', groups.related),
     evidence: pagesOf(result, 'evidence', groups.evidence),
+    startsWith: pagesOf(result, 'startsWith', groups.startsWith),
     current,
     showMore,
   };

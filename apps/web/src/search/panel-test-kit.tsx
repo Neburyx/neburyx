@@ -1,7 +1,7 @@
 import { createBuiltInBannerController } from '../banner/built-in-causes.js';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { vi } from 'vitest';
-import type { GraphEdge, GraphNode, SearchMoreRequest, SearchMoreResult, SearchRequest, SearchResult } from '@neburyx/contracts';
+import type { GraphEdge, GraphNode, SearchMoreAnswer, SearchMoreRequest, SearchRequest, SearchResult } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
@@ -28,7 +28,7 @@ export interface SentSearch {
 export interface SentMore {
   readonly request: SearchMoreRequest;
   readonly signal: AbortSignal | undefined;
-  readonly answer: (result: ApiResult<SearchMoreResult>) => void;
+  readonly answer: (result: ApiResult<SearchMoreAnswer>) => void;
 }
 
 export interface SentLoad {
@@ -57,7 +57,7 @@ export function holding(): { readonly client: ApiClient; readonly searches: Sent
     getMe: async () => ({ ok: true, value: me() }),
     getSources: async () => ({ ok: true, value: { items: [source('a')], nextCursor: null } }),
     searchEntities: (request, signal) => new Promise<ApiResult<SearchResult>>((resolve) => void searches.push({ request, signal, answer: resolve })),
-    searchMore: (request, signal) => new Promise<ApiResult<SearchMoreResult>>((resolve) => void pages.push({ request, signal, answer: resolve })),
+    searchMore: (request, signal) => new Promise<ApiResult<SearchMoreAnswer>>((resolve) => void pages.push({ request, signal, answer: resolve })),
     getEntity: (ref, options, signal) => new Promise<ApiResult<GraphNode>>((resolve) => void loads.push({ key: `${ref.entityType}/${ref.stableId}`, mask: options?.mask, signal, answer: resolve })),
   });
   return { client, searches, pages, loads };

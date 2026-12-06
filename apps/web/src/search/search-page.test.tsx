@@ -17,7 +17,7 @@ describe('the Search results page', () => {
     const kit = searchKit(['demo'], async () => ok(answerOf('demo', [hit('demo', 'AC-1', { status: 'open', tier: 'gold', stableCode: 'AC-1' })])));
     renderApp(searchAt('demo', 'AC-1'), kit.client);
     expect(await screen.findByRole('heading', { level: 2, name: 'Exact ID match (1)' })).toBeDefined();
-    expect(kit.searches).toEqual([{ sourceId: 'demo', text: 'AC-1' }]);
+    expect(kit.searches).toEqual([{ sourceId: 'demo', text: 'AC-1', startsWith: true }]);
     expect(screen.getByRole('heading', { level: 1, name: 'Search results' })).toBeDefined();
     expect(within(main()).getByText('Source demo · read-only')).toBeDefined();
     expect(within(main()).getByText('Synthetic data')).toBeDefined();
@@ -95,7 +95,7 @@ describe('typing a search', () => {
     const user = userEvent.setup();
     await user.clear(box());
     await user.type(box(), ' ac 2 {Enter}');
-    await waitFor(() => expect(kit.searches.at(-1)).toEqual({ sourceId: 'demo', text: ' ac 2 ' }));
+    await waitFor(() => expect(kit.searches.at(-1)).toEqual({ sourceId: 'demo', text: ' ac 2 ', startsWith: true }));
     expect(view.router.state.location.search).toBe('?source=demo');
     expect(view.router.state.location.state).toEqual({ q: ' ac 2 ' });
     expect(JSON.stringify(view.router.state.location.pathname + view.router.state.location.search)).not.toContain('ac');
@@ -118,7 +118,7 @@ describe('typing a search', () => {
     view.unmount();
     const second = searchKit(['demo'], async () => ok(answerOf('demo', [])));
     renderApp({ pathname, search, state }, second.client);
-    await waitFor(() => expect(second.searches).toEqual([{ sourceId: 'demo', text: '  spaced  ' }]));
+    await waitFor(() => expect(second.searches).toEqual([{ sourceId: 'demo', text: '  spaced  ', startsWith: true }]));
   });
 
   it('searches again when the same text is submitted again, with no second history entry, and keeps the earlier results on screen while it waits and when it fails', async () => {
@@ -132,7 +132,7 @@ describe('typing a search', () => {
     const user = userEvent.setup();
     await user.click(box());
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(kit.searches).toEqual([{ sourceId: 'demo', text: 'AC-1' }, { sourceId: 'demo', text: 'AC-1' }]));
+    await waitFor(() => expect(kit.searches).toEqual([{ sourceId: 'demo', text: 'AC-1', startsWith: true }, { sourceId: 'demo', text: 'AC-1', startsWith: true }]));
     expect(screen.getByRole('heading', { level: 2, name: 'Exact ID match (1)' })).toBeDefined();
     await act(async () => second.settle({ ok: false, failure: { code: 'QUERY_TIMEOUT', message: 'A fixed message.', retryable: true, traceId: 'tr-9', details: { timeoutMs: 5000 } } }));
     expect(await screen.findByText('Search timed out after 5 s')).toBeDefined();

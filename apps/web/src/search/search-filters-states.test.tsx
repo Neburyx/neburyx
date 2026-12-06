@@ -101,7 +101,7 @@ describe('the page with those messages', () => {
     if (empty === null) throw new Error('the message has no block');
     await userEvent.setup().click(within(empty).getByRole('button', { name: 'Reset' }));
     await screen.findByRole('complementary', { name: 'Filters' });
-    expect(kit.searches.at(-1)).toEqual({ sourceId: 'demo', text: 'AC' });
+    expect(kit.searches.at(-1)).toEqual({ sourceId: 'demo', text: 'AC', startsWith: true });
   });
 
   it('says "Matches were found in the source but none could be shown" with nothing chosen, and no Reset', async () => {

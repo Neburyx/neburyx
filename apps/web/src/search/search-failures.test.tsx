@@ -63,8 +63,8 @@ describe('a search that timed out', () => {
     await user().click(await within(main()).findByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Title AC-1')).toBeDefined();
     expect(kit.searches).toEqual([
-      { sourceId: 'demo', text: 'AC-1' },
-      { sourceId: 'demo', text: 'AC-1' },
+      { sourceId: 'demo', text: 'AC-1', startsWith: true },
+      { sourceId: 'demo', text: 'AC-1', startsWith: true },
     ]);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();

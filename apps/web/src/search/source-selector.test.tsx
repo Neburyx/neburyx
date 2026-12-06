@@ -39,7 +39,7 @@ describe('the source selector', () => {
     expect(new URLSearchParams(view.router.state.location.search).get('source')).toBe('other');
     expect(view.router.state.location.search).toBe('?source=other');
     expect(view.router.state.location.state).toMatchObject({ q: 'AC-1' });
-    expect(kit.searches).toEqual([{ sourceId: 'other', text: 'AC-1' }]);
+    expect(kit.searches).toEqual([{ sourceId: 'other', text: 'AC-1', startsWith: true }]);
   });
 
   it('holds, with no investigation opened, the first source by name', async () => {
@@ -59,7 +59,7 @@ describe('the source selector', () => {
     expect(within(main()).queryByText('Synthetic data')).toBeNull();
     await userEvent.setup().selectOptions(selector(), 'other');
     await waitFor(() => expect(kit.searches).toHaveLength(2));
-    expect(kit.searches[1]).toEqual({ sourceId: 'other', text: 'AC-1' });
+    expect(kit.searches[1]).toEqual({ sourceId: 'other', text: 'AC-1', startsWith: true });
     expect(new URLSearchParams(view.router.state.location.search).get('source')).toBe('other');
     expect(screen.queryByText('Title ID-demo')).toBeNull();
     expect(within(main()).getByText('Searches only configured, indexed properties in Source other.')).toBeDefined();

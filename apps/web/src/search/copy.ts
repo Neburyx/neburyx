@@ -1,4 +1,4 @@
-import type { Count, DisabledType, EvidenceRecord, ExactMatch, SearchFailureGroup, SearchPagedGroup } from '@neburyx/contracts';
+import type { Count, DisabledType, EvidenceRecord, ExactMatch, PrefixMatch, SearchFailureGroup, SearchMoreGroup } from '@neburyx/contracts';
 import { codeText } from '../failure-notice.js';
 import type { FailureCode } from '../failure-words.js';
 import { elementKey } from '../state/keys.js';
@@ -19,6 +19,9 @@ export const SEARCH_COPY = {
   groupTitle: 'Exact ID match',
   relatedTitle: 'Related records · Referenced ID',
   relatedNote: 'Related records reference the ID; they are not extra exact matches.',
+  startsWithTitle: 'Matches that start with the text',
+  startsWithNote: 'Related records reference the ID; matches that start with the text begin with it. Neither is an extra exact match.',
+  startsWithMasked: 'Matches that start with the text cannot be searched while personal data is masked. Turn masking off to search personal data.',
   evidenceTitle: 'Evidence records · Supporting relationships',
   viewEvidence: 'View evidence',
   openInGraph: 'Open in graph',
@@ -34,7 +37,7 @@ export const referencesLine = (text: string, properties: readonly string[]): str
 /** The line of an exact hit: the `search` properties that hold the typed text; none when the server could not name one. */
 export const matchesLine = (text: string, properties: readonly string[] | undefined): string | undefined => (properties === undefined || properties.length === 0 ? undefined : `Matches ${text} in ${properties.join(', ')}`);
 /** The properties of each exact hit by its key, the first entry kept when a later page brings the hit again. */
-export function matchedByKey(entries: readonly ExactMatch[]): ReadonlyMap<string, readonly string[]> {
+export function matchedByKey(entries: readonly (ExactMatch | PrefixMatch)[]): ReadonlyMap<string, readonly string[]> {
   const byKey = new Map<string, readonly string[]>();
   for (const entry of entries) {
     const key = elementKey(entry.ref);
@@ -123,9 +126,9 @@ export const MORE_COPY = {
   searchAgain: 'Search again',
 } as const;
 /** The accessible name of Show more under a group: what it reads more of. */
-export const showMoreLabel = (group: SearchPagedGroup): string => `${MORE_COPY.showMore}: ${PAGE_GROUP_NAMES[group]}`;
+export const showMoreLabel = (group: SearchMoreGroup): string => `${MORE_COPY.showMore}: ${PAGE_GROUP_NAMES[group]}`;
 /** The line that says the next page of a group could not be read: the group's hits stay. */
-export function moreFailedText(group: SearchPagedGroup, code: FailureCode, timeoutMs: number | undefined): string {
+export function moreFailedText(group: SearchMoreGroup, code: FailureCode, timeoutMs: number | undefined): string {
   const name = PAGE_GROUP_NAMES[group];
   if (code === 'QUERY_TIMEOUT') return timeoutMs === undefined ? `More ${name.toLowerCase()} were not read: the source did not answer in time.` : `More ${name.toLowerCase()} were not read: the source did not answer within ${secondsOf(timeoutMs)} s.`;
   return `More ${name.toLowerCase()} were not read. ${codeText(code)}`;

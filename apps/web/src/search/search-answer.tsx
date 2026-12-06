@@ -1,8 +1,8 @@
 import { shownTitle } from '../cut/cut-label.js';
-import type { GraphNode, RelatedHit, SearchResult, SourceProfile } from '@neburyx/contracts';
+import { typeaheadTextSchema, type GraphNode, type PrefixMatch, type RelatedHit, type SearchResult, type SourceProfile } from '@neburyx/contracts';
 import { elementKey } from '../state/keys.js';
-import { countText, evidenceText, matchesText, relatedText, secondsText } from './count-label.js';
-import { contextNotReadLine, FILTERS_COPY, groupFailedText, relationshipContextLine, groupNotReadSummary, hiddenBySelection, notSearchedLines, matchedByKey, matchesLine, referencesLine, RETRY, SEARCH_COPY, showingResultsFor } from './copy.js';
+import { countText, evidenceText, matchesText, relatedText, secondsText, startsWithSummaryText } from './count-label.js';
+import { contextNotReadLine, FILTERS_COPY, groupFailedText, relationshipContextLine, groupNotReadSummary, hiddenBySelection, NOTHING_SEARCHABLE_MASKED, notSearchedLines, matchedByKey, matchesLine, referencesLine, RETRY, SEARCH_COPY, showingResultsFor } from './copy.js';
 import { EvidenceNotes, EvidenceSection, evidenceRowsOf } from './evidence-section.js';
 import { ResultRow } from './result-row.js';
 import { ShowMore } from './show-more.js';
@@ -22,6 +22,7 @@ function uniqueBy<Hit>(hits: readonly Hit[], keyOf: (hit: Hit) => string): Hit[]
 }
 
 const contextProp = (context: string | undefined): { readonly context?: string } => (context === undefined ? {} : { context });
+const prefixMatchProp = (match: PrefixMatch | undefined): { readonly prefixMatch?: PrefixMatch } => (match === undefined ? {} : { prefixMatch: match });
 const relationshipProp = (relationship: string | undefined): { readonly relationship?: string } => (relationship === undefined ? {} : { relationship });
 
 export interface AnswerProps {
@@ -45,13 +46,19 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
   const matched = matchedByKey([...result.exactMatches, ...pages.exact.matches]);
   const related = uniqueBy([...result.related.hits, ...pages.related.more], (hit) => elementKey(hit.node.ref));
   const evidence = evidenceRowsOf([...result.evidence.hits, ...pages.evidence.more], pages.evidence.nextCursor !== undefined, pages.evidence.focusAt);
+  // a later page can bring an entity the exact group shows: the group keeps what the exact group does not hold, each once, in the order the server gave; the count shown is the server's
+  const exactKeys = new Set(exact.map((node) => elementKey(node.ref)));
+  const prefixRows = uniqueBy([...(result.startsWith?.nodes ?? []), ...pages.startsWith.more].map((node, place) => ({ node, place })), (row) => elementKey(row.node.ref)).filter((row) => !exactKeys.has(elementKey(row.node.ref)));
+  const prefixFocus = prefixRows.find((row) => pages.startsWith.focusAt !== undefined && row.place >= pages.startsWith.focusAt)?.place;
+  const prefixMatches = new Map([...(result.startsWith?.matches ?? []), ...pages.startsWith.matches].filter((entry): entry is PrefixMatch => 'mode' in entry).map((entry) => [elementKey(entry.ref), entry]));
+  const prefixUnreferenced = [...(result.startsWith?.unreferenced ?? []), ...pages.startsWith.unreferenced];
   const exactUnreferenced = [...(result.exactUnreferenced ?? []), ...pages.exact.unreferenced];
   const relatedUnreferenced = [...(result.related.unreferenced ?? []), ...pages.related.unreferenced];
   const more = { current: pages.current, onShowMore: pages.showMore, onSearchAgain: onRetry };
   const typeOf = (entityType: string) => profile.entityTypes.find((type) => type.type === entityType);
   const typeName = (entityType: string): string => typeOf(entityType)?.displayName ?? entityType;
   const states = statesOf(result, mask);
-  const failureOf = (group: 'exact' | 'related' | 'evidence' | 'context') => result.failures.find((failure) => failure.group === group);
+  const failureOf = (group: 'exact' | 'related' | 'evidence' | 'startsWith' | 'context') => result.failures.find((failure) => failure.group === group);
   // a relationship context line names the exact match by the title it has in this answer; one that names a record the page does not hold gets no line
   const exactTitles = new Map(exact.map((node) => [elementKey(node.ref), shownTitle(node.display)]));
   const relationshipOf = (context: RelatedHit['context']): string | undefined => {
@@ -61,6 +68,8 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
   const exactFailure = failureOf('exact');
   const relatedFailure = failureOf('related');
   const evidenceFailure = failureOf('evidence');
+  const prefixFailure = failureOf('startsWith');
+  const prefixMasked = mask && !states.reasons.includes(NOTHING_SEARCHABLE_MASKED) && typeaheadTextSchema.safeParse(answeredText).success && (result.filters === undefined || result.filters.matchModes.length === 0 || result.filters.matchModes.includes('exact'));
   const contextFailure = failureOf('context') ?? pages.related.contextFailure;
   const contextNotRead = [...new Set([...(result.related.context?.disabledTypes ?? []), ...pages.related.contextDisabled].map((entry) => entry.entityType))].map((entityType) => ({ key: `context:${entityType}`, text: contextNotReadLine(typeName(entityType)) }));
   const failureLine = (failure: NonNullable<typeof exactFailure>) => (
@@ -76,6 +85,7 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
           {[
             result.searchable ? (exactFailure === undefined ? matchesText(count) : groupNotReadSummary('exact')) : undefined,
             result.related.searchable ? (relatedFailure === undefined ? relatedText(pages.related.count) : groupNotReadSummary('related')) : undefined,
+            prefixFailure !== undefined ? groupNotReadSummary('startsWith') : prefixRows.length + prefixUnreferenced.length === 0 ? undefined : startsWithSummaryText(pages.startsWith.count),
             result.evidence.searchable ? (evidenceFailure === undefined ? evidenceText(pages.evidence.count) : groupNotReadSummary('evidence')) : undefined,
             secondsText(result.elapsedMs),
           ]
@@ -83,7 +93,11 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
             .join(' · ')}
         </p>
       ) : null}
-      {result.related.hits.length + (result.related.unreferenced?.length ?? 0) === 0 ? null : <p className="search-note">{SEARCH_COPY.relatedNote}</p>}
+      {prefixRows.length + prefixUnreferenced.length > 0 ? (
+        <p className="search-note">{SEARCH_COPY.startsWithNote}</p>
+      ) : result.related.hits.length + (result.related.unreferenced?.length ?? 0) === 0 ? null : (
+        <p className="search-note">{SEARCH_COPY.relatedNote}</p>
+      )}
       {(['exact', 'related'] as const).map((group) => {
         const lines = notSearchedLines(group === 'exact' ? result.disabledTypes : result.related.disabledTypes, (entityType) => typeOf(entityType)?.displayName ?? entityType, group);
         const shownLines = group === 'related' ? [...lines, ...contextNotRead] : lines;
@@ -167,6 +181,24 @@ export function SearchAnswer({ result, answeredText, currentText, profile, busy,
             ))}
           </ul>
           <ShowMore group="related" pages={pages.related} {...more} />
+        </section>
+      )}
+      {prefixFailure === undefined ? null : failureLine(prefixFailure)}
+      {prefixMasked ? <p className="search-note">{SEARCH_COPY.startsWithMasked}</p> : null}
+      {prefixRows.length + prefixUnreferenced.length === 0 ? null : (
+        <section aria-labelledby="search-starts-with-title">
+          <h2 id="search-starts-with-title">
+            {SEARCH_COPY.startsWithTitle} ({countText(pages.startsWith.count)})
+          </h2>
+          <ul className="search-hits">
+            {prefixRows.map(({ node, place }) => (
+              <ResultRow key={elementKey(node.ref)} node={node} type={typeOf(node.ref.entityType)} busy={busy} {...contextProp(matchesLine(answeredText, prefixMatches.get(elementKey(node.ref))?.matchedProperties))} searched={answeredText} {...prefixMatchProp(prefixMatches.get(elementKey(node.ref)))} focus={place === prefixFocus} onOpen={onOpen} />
+            ))}
+            {prefixUnreferenced.map((hit, index) => (
+              <UnreferencedRow key={`unreferenced:${index}`} hit={hit} typeName={typeName(hit.entityType)} className="search-hit" focus={index === pages.startsWith.unreferencedFocusAt} />
+            ))}
+          </ul>
+          <ShowMore group="startsWith" pages={pages.startsWith} {...more} />
         </section>
       )}
       {evidenceFailure === undefined ? null : failureLine(evidenceFailure)}
