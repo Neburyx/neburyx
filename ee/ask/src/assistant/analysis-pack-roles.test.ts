@@ -5,7 +5,11 @@ import { analysisRolesOf, stopListPropertiesOf } from '../../../../services/api/
 import { PACKS, packSource, type Pack } from '../../../../services/api/src/testing/pack-fixtures.js';
 import { analysisRig, link, node, prop } from '../testing/analysis-rig.js';
 import type { ProjectionRoles } from './projection/roles.js';
+import { askRunResultSchema, type AskRunResult } from '@neburyx/contracts';
+import { judgeSentences } from '@neburyx-kit/grounded-answers';
+import { checkedTextOf } from '../case-summary/judge.js';
 import { analysisReadOf } from './starter-read.js';
+import { assembleResults } from './tool-answer.js';
 
 const chosen = process.env['NEBURYX_TEST_PACK'];
 const packs: readonly Pack[] = PACKS.filter((pack) => chosen === undefined || chosen === pack);
@@ -29,6 +33,16 @@ function packOf(pack: Pack) {
 }
 
 const flagged = (held: GraphNode): GraphNode => ({ ...held, qualityFlags: [STOP_LISTED_FLAG] });
+const PRODUCT: AskRunResult = askRunResultSchema.parse({ templateId: 'file-query', result: { status: 'ok', intent: 'byId', count: { quality: 'exact', value: 1, scope: 'rows' }, nodes: [], edges: [], notices: [], warnings: [] } });
+
+/** Whether the answer's checker keeps a sentence that cites the analysis's finding line, built from what the tool gave the model. */
+function keptOn(text: string): (sentence: string) => boolean {
+  const [first = '', ...sentences] = text.split('\n');
+  const starter = analysisReadOf('shared_identifiers', first, sentences);
+  if (starter === undefined) throw new Error('the result is not a usable result');
+  const { assembled } = assembleResults([{ tool: 'byId', result: PRODUCT }, { tool: 'shared_identifiers', starter }]);
+  return (sentence) => judgeSentences([{ text: sentence, cites: ['s2'] }], checkedTextOf(assembled)).kept.length === 1;
+}
 
 describe.each(packs)('shared_identifiers over the roles of the %s pack', (pack) => {
   const { roles, projection, actor, identifiers } = packOf(pack);
@@ -125,5 +139,32 @@ describe.each(packs)('shared_identifiers over the roles of the %s pack', (pack) 
     const { text } = await rig.call('shared_identifiers', { basis: 'node' });
     const properties = [...stopListPropertiesOf(packSource(pack).derived).values()].flat();
     for (const written of [text, JSON.stringify(rig.events)]) for (const property of properties) expect(written).not.toContain(property);
+  });
+
+  const [listedType] = stopListed;
+  const listedOnly = async (reader?: Parameters<typeof analysisRig>[0]['reader']) => {
+    if (listedType === undefined) throw new Error('the pack has no stop list');
+    const listed = flagged(node(listedType.entityType, 'I1'));
+    const edges = [link(listedType.link, a1, listed, 'E1'), link(listedType.link, a2, listed, 'E2')];
+    return rigOf([a1, a2, listed], edges, reader === undefined ? {} : { reader }).call('shared_identifiers', { basis: 'node' });
+  };
+
+  it.runIf(listedType !== undefined)('lets an answer state the exact stop-list count the finding line labels, and refuses another figure', async () => {
+    const kept = keptOn((await listedOnly()).text);
+    expect(kept('The analysis found 3 identifiers on a stop list.')).toBe(false);
+    expect(kept('The analysis left out 1 identifier on a stop list.')).toBe(true);
+  });
+
+  it.runIf(listedType !== undefined)('lets an answer state a lower-bound stop-list count only with its label', async () => {
+    const kept = keptOn((await listedOnly((refs) => ({ nodes: [a1, a2, flagged(node(listedType?.entityType ?? '', 'I1'))].filter((held) => refs.entities.some((ref) => ref.stableId === held.ref.stableId)), edges: [], unresolved: 1, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'coverage' }, uncounted: 0 }))).text);
+    expect(kept('The analysis left out exactly 1 identifier on a stop list.')).toBe(false);
+    expect(kept('The analysis left out 1 identifier on a stop list.')).toBe(false);
+    expect(kept('The analysis left out ≥ 1 identifier on a stop list.')).toBe(true);
+  });
+
+  // the checker reads no part of a finding line as a scope of its absence claims, so "none found" over an input whose only shared identifier was on the stop list is kept; the refusal comes with the checker's line parts (grounded-answers 0.3.0) and this case turns green with its pin
+  it.runIf(listedType !== undefined).fails('refuses a claim that no identifier is shared when the only shared one was on the stop list', async () => {
+    const kept = keptOn((await listedOnly()).text);
+    expect(kept('No shared identifier was found.')).toBe(false);
   });
 });
