@@ -496,7 +496,7 @@ describe('the bound step and the redact step, in either order', () => {
         sourceWith('alpha', {
           entities: [
             { type: 'holder', label: 'Holder', stable_id: 'holderId', title: '{ownerLabel}', search: ['holderId'], pii: [{ property: 'ownerLabel', class: 'name' }, { property: 'visits', class: 'text' }] },
-            { type: 'device', label: 'Device', stable_id: 'deviceId', title: '{deviceName}', search: ['deviceId'] },
+            { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId', title: '{gizmoName}', search: ['gizmoId'] },
           ],
           relationships: [],
         }),
@@ -505,7 +505,7 @@ describe('the bound step and the redact step, in either order', () => {
     const mixedModel = normalizeModelOf(mixed);
     const rows = [
       { n: plainNode(['Holder'], { holderId: 'H-1', ownerLabel: 'Ana', visits: 1_234_567_890_123_456_789 }) },
-      { n: plainNode(['Device'], { deviceId: 'D-1', deviceName: 'A device with a long descriptive name' }) },
+      { n: plainNode(['Gizmo'], { gizmoId: 'GZ-1', gizmoName: 'A gizmo with a long descriptive name' }) },
     ];
     const result = normalizeRows({ sourceId: REQUEST, hasMore: false, model: mixedModel }, rows);
     const ctx = { ...redactContext(mixedModel, true), budgets: { ...redactContext(mixedModel, true).budgets, maxValueBytes: 18 } };
@@ -517,7 +517,7 @@ describe('the bound step and the redact step, in either order', () => {
       expect(visits).toEqual(expect.objectContaining({ value: '••••••', masked: true, maskedBy: 'request' }));
       expect(visits).not.toHaveProperty('truncated');
       // a title with no personal data in it is not a mask: its cut keeps its label
-      expect(out.nodes.find((node) => node.ref.entityType === 'device')?.display.truncated).toEqual({ limit: 18 });
+      expect(out.nodes.find((node) => node.ref.entityType === 'gizmo')?.display.truncated).toEqual({ limit: 18 });
     }
   });
 });
