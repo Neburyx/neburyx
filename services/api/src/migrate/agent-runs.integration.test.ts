@@ -673,6 +673,40 @@ describe('the wait a run is in, on its row', () => {
     });
   });
 
+  it('keeps a wait decidable on the database clock after the run\'s time limit has passed, until its own window, and lapses it there', async () => {
+    const database = await seeded();
+    await withStores(database, async (store, other) => {
+      const held = run();
+      await store.insert(held);
+      await store.release(held.id, 'owner-a');
+      const wait = waitOf();
+      await store.enterWait(held.id, 'owner-a', 600_000, wait);
+      // the run's time limit passes while it waits: what the route reads still shows the wait open, and the decision wins
+      await rows(database.ownerUrl, `UPDATE agent_runs SET deadline_at = now() - interval '1 second' WHERE id = $1`, [held.id]);
+      const open = await other.get(held.id);
+      const now = await other.now();
+      expect(open?.state).toBe('waiting');
+      expect(open?.deadlineAtMs).toBeLessThan(now);
+      expect(open?.waitExpiresAtMs).toBeGreaterThan(now);
+      expect(await other.requestDecision(held.id, wait.id, 'confirm')).toEqual({ won: true });
+      expect(await store.leaveWait(held.id, 'owner-a', 'confirm')).toBe(true);
+      // leaving the wait gives the run back the time it waited: its deadline moves by that time
+      expect((await store.get(held.id))?.deadlineAtMs).toBeGreaterThanOrEqual(open?.deadlineAtMs ?? Infinity);
+
+      const lapsing = run({ userId: OTHER, investigationId: SECOND });
+      await store.insert(lapsing);
+      await store.release(lapsing.id, 'owner-a');
+      const next = waitOf();
+      await store.enterWait(lapsing.id, 'owner-a', 600_000, next);
+      await rows(database.ownerUrl, `UPDATE agent_runs SET deadline_at = now() - interval '1 second', wait_expires_at = now() - interval '1 millisecond' WHERE id = $1`, [lapsing.id]);
+      expect((await other.get(lapsing.id))?.waitExpiresAtMs).toBeLessThanOrEqual(await other.now());
+      expect(await other.requestDecision(lapsing.id, next.id, 'confirm')).toEqual({ won: false, reason: 'lapsed' });
+      expect(await store.leaveWait(lapsing.id, 'owner-a', 'lapse')).toBe(true);
+      expect(await waitColumns(database, lapsing.id)).toEqual(NO_WAIT);
+      expect(await other.requestDecision(lapsing.id, next.id, 'confirm')).toEqual({ won: false, reason: 'not-waiting' });
+    });
+  });
+
   it('writes a decision and its event in one transaction: the event\'s write sees the decision, and a write that fails rolls the decision back', async () => {
     const database = await seeded();
     await withStores(database, async (store, other) => {
