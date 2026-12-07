@@ -8,7 +8,7 @@ const SOURCE = 'demo';
 const key = (type: string, id: string) => JSON.stringify(['node', SOURCE, type, id]);
 const selection: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }], relationships: [] };
 const ENDS = ['LINKS'].flatMap((type) => ['Alpha', 'Beta'].flatMap((from) => ['Alpha', 'Beta'].map((to) => ({ type, from, to }))));
-const widenToBeta: WidenScope = { neighbourTypes: ['Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: [], ends: ENDS, today: '2026-03-31' };
+const widenToBeta: WidenScope = { neighbourTypes: ['Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: [], ends: ENDS, mappedEnds: ENDS, today: '2026-03-31' };
 
 const preset = (id: string, anchorType: string): PackPattern => ({ id, label: `Label ${id}`, anchorType, form: { kind: 'preset', template: 'shared-attribute', parameters: { anchor: anchorType, attribute: 'Gamma', via: 'LINKS' } } });
 

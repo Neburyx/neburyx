@@ -22,6 +22,14 @@ const mapping = parseMapping(
   fileOf(baseSource({ id: SOURCE, entities: [{ type: TYPE, label: LABEL, stable_id: 'holderId', search: ['holderId'] }], relationships: [{ type: RELATIONSHIP, from: TYPE, to: TYPE, observed_at: 'lastAt' }] })),
   'neburyx.yaml',
 );
+/**
+ * The same source with a second relationship type between holders, and a role on the first only: the widening reads along the roles' type and leaves the second out, so it cannot say the holders have no relationship.
+ */
+const OTHER = 'KNOWS';
+const roleMapping = parseMapping(
+  fileOf(baseSource({ id: SOURCE, entities: [{ type: TYPE, label: LABEL, stable_id: 'holderId', search: ['holderId'], analysis_role: 'actor' }], relationships: [{ type: RELATIONSHIP, from: TYPE, to: TYPE, observed_at: 'lastAt', evidence: ['quantity'], analysis: { value_property: 'quantity' } }, { type: OTHER, from: TYPE, to: TYPE }] })),
+  'neburyx.yaml',
+);
 const PAIRS: readonly (readonly [string, string])[] = [
   ['h-1', 'h-2'],
   ['h-2', 'h-1'],
@@ -59,7 +67,7 @@ const respond = async (call: ExecuteCall): Promise<ExecuteOutcome> => {
 };
 
 /** The real application with the real enterprise extension and the agent alone on, over the real gate and the scripted source. */
-async function cycleRig() {
+async function cycleRig(source = mapping) {
   const durable: AuditEvent[] = [];
   const store = createMemoryAgentRunStore();
   const extension = createEnterpriseExtension({
@@ -71,7 +79,7 @@ async function cycleRig() {
   const sink = { record: async (event: AuditEvent) => void durable.push(event) };
   extension.attachAudit?.(sink);
   extension.attachDurableAudit?.(sink);
-  const app = await startSearchApp({ mapping, respond, appOptions: { extension, previewOn: true } });
+  const app = await startSearchApp({ mapping: source, respond, appOptions: { extension, previewOn: true } });
   const opened = await app.app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: SOURCE, entity: ref('h-1') } });
   const investigation = openInvestigationResponseSchema.parse(opened.json()).investigation;
   const url = `/v1/agent/investigations/${investigation.id}/runs`;
@@ -136,6 +144,36 @@ describe('a run of the fixed plan over cycles of aggregate relationships, with n
     expect(widen).toEqual({ key: 'widen', state: 'partial', codes: ['widening-stopped-at-budget'] });
     expect(done.result?.steps.find((step) => step.key === 'widen')).toMatchObject({ state: 'partial', count: { quality: 'lowerBound' }, outcomes: [{ code: 'widening-stopped-at-budget' }] });
     expect(done.status.partial).toBe(true);
+    await rig.stop();
+  });
+
+  it('finds nothing, an exact nothing, for holders with no relationship when the widening read every relationship type of theirs to the end and each expansion counted none', async () => {
+    const rig = await cycleRig();
+    const done = await rig.run(['z-1', 'z-2'].map(entityKey));
+    expect(done.steps.find((step) => step.key === 'widen')).toEqual({ key: 'widen', state: 'done', codes: ['widened-to-none'] });
+    expect(done.status.state).toBe('found-nothing');
+    expect(done.status.partial).toBe(false);
+    for (const key of ['find-cycles', 'rank-and-group']) expect(done.result?.steps.find((step) => step.key === key)).toMatchObject({ state: 'done', count: { quality: 'exact', value: 0 } });
+    expect(done.events.flatMap((step) => step.codes ?? [])).not.toContain('no-relationship-read');
+    await rig.stop();
+  });
+
+  it('never finds an exact nothing for the same holders when the widening left a relationship type of theirs out', async () => {
+    const rig = await cycleRig(roleMapping);
+    const done = await rig.run(['z-1', 'z-2'].map(entityKey));
+    expect(done.steps.find((step) => step.key === 'widen')?.codes).not.toContain('widened-to-none');
+    expect(done.status.state).not.toBe('found-nothing');
+    expect(done.status.partial).toBe(true);
+    expect(done.result?.steps.find((step) => step.key === 'find-cycles')).toMatchObject({ state: 'partial', count: { quality: 'lowerBound', value: 0 } });
+    await rig.stop();
+  });
+
+  it('never finds an exact nothing for holders with no relationship when the widening stopped at the budget', async () => {
+    const rig = await cycleRig();
+    const done = await rig.run(Array.from({ length: AGENT_RUN_SELECTION_MAX }, (_unused, index) => entityKey(`z-${index}`)));
+    expect(done.steps.find((step) => step.key === 'widen')).toEqual({ key: 'widen', state: 'partial', codes: ['widening-stopped-at-budget'] });
+    expect(done.status.state).not.toBe('found-nothing');
+    expect(done.result?.steps.find((step) => step.key === 'find-cycles')).toMatchObject({ state: 'partial', count: { quality: 'lowerBound', value: 0 } });
     await rig.stop();
   });
 

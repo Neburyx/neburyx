@@ -490,8 +490,8 @@ describe('the widening of a run', () => {
     const rig = await agentRig(roles);
     const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
     const status = await rig.ended(runId);
-    // the reads return entities and no relationship, so the analyses answer partial for that and the run is finished, partial, never found nothing on exact zeros
-    expect(status).toMatchObject({ state: 'finished', partial: true });
+    // the widening read every relationship type of the selected entity to the end and each expansion counted none exactly: it widened to none, so the analyses' zeros are exact and the run found nothing
+    expect(status).toMatchObject({ state: 'found-nothing', partial: false });
     expect(status.steps.find((step) => step.key === 'widen')?.state).toBe('done');
     // the widget joins only the gadget: one read of the gadgets, none of other widgets, and the gate read it
     expect(expansions(rig, runId)).toEqual([expect.objectContaining({ operation: 'expand_neighbours', outcome: 'ok', parameters: expect.arrayContaining([{ name: 'neighbourType', names: ['gadget'] }]) })]);
@@ -561,12 +561,12 @@ describe('the analyses of a run', () => {
     const rig = await agentRig(roles);
     const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
     const status = await rig.ended(runId);
-    // the reads return entities and no relationship, so the analyses answer partial for that and the run is finished, partial, never found nothing on exact zeros
-    expect(status).toMatchObject({ state: 'finished', partial: true });
+    // the widening read every relationship type of the selected entity to the end and each expansion counted none exactly: it widened to none, so the analyses' zeros are exact and the run found nothing
+    expect(status).toMatchObject({ state: 'found-nothing', partial: false });
     expect(analysisSteps(rig, runId).map((step) => step.tool)).toEqual(['find_cycles', 'rank_and_group', 'shared_identifiers']);
     const steps = new Map(status.steps.map((step) => [step.key, step]));
-    // one widget and no relationship read: each analysis ran and found nothing it could, partial, a lower-bound zero, never an exact one
-    for (const key of ['find-cycles', 'rank-and-group', 'shared-identifiers']) expect(steps.get(key)).toMatchObject({ state: 'partial', count: { quality: 'lowerBound', value: 0 } });
+    // one widget the widening showed has no relationship: each analysis ran and measured nothing, an exact zero
+    for (const key of ['find-cycles', 'rank-and-group', 'shared-identifiers']) expect(steps.get(key)).toMatchObject({ state: 'done', count: { quality: 'exact', value: 0 } });
     expect(steps.get('flow-summary')?.count).toBeUndefined();
     expect(steps.get('flow-summary')?.state).not.toBe('done');
     const row = rig.runs.rows.get(runId);
@@ -606,8 +606,8 @@ describe('a start with no AI provider and every AI feature off', () => {
     expect(answer.statusCode).toBe(200);
     const { runId } = answer.json() as { runId: string };
     const status = await rig.ended(runId);
-    // the reads return entities and no relationship, so the analyses answer partial for that and the run is finished, partial, never found nothing on exact zeros
-    expect(status).toMatchObject({ state: 'finished', partial: true });
+    // the widening read every relationship type of the selected entity to the end and each expansion counted none exactly: it widened to none, so the analyses' zeros are exact and the run found nothing
+    expect(status).toMatchObject({ state: 'found-nothing', partial: false });
     expect(status.usage.reads.used).toBeGreaterThan(0);
     expect(status.usage.modelCalls).toBe(0);
     // the rig's source has no pattern and no role: it widens along every relationship type the mapping lists, the pattern step is noted, not run, and only the two shape analyses, which need no role, run on what was read
@@ -615,8 +615,8 @@ describe('a start with no AI provider and every AI feature off', () => {
       expect.objectContaining({ key: 'read-selection', state: 'done' }),
       expect.objectContaining({ key: 'widen', state: 'done' }),
       expect.objectContaining({ key: 'run-patterns', state: 'not run' }),
-      expect.objectContaining({ key: 'find-cycles', state: 'partial' }),
-      expect.objectContaining({ key: 'rank-and-group', state: 'partial' }),
+      expect.objectContaining({ key: 'find-cycles', state: 'done' }),
+      expect.objectContaining({ key: 'rank-and-group', state: 'done' }),
       expect.objectContaining({ key: 'flow-summary', state: 'not run' }),
       expect.objectContaining({ key: 'shared-identifiers', state: 'not run' }),
     ]);

@@ -46,6 +46,8 @@ export interface ProjectionInput {
   readonly limits: { readonly maxElements: number; readonly maxEdges: number };
   /** True when the page was stopped by its limit, so a leg missing from it may be on the next page. */
   readonly pageStopped?: boolean;
+  /** True when the run has shown the entities have no relationship, so entities with none read are counted as the reads counted them. */
+  readonly relationshipsKnownNone?: boolean;
 }
 
 export type ProjectionOutcome =
@@ -325,7 +327,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     edges.set(JSON.stringify(ref), link);
   }
 
-  const coverage = coverageOf(input.read, [...edges.values()], missingLegs + withoutEnd, nodes.size > 0 && input.edges.length === 0);
+  const coverage = coverageOf(input.read, [...edges.values()], missingLegs + withoutEnd, nodes.size > 0 && input.edges.length === 0 && input.relationshipsKnownNone !== true);
   const byKey = <T>(items: readonly T[], keyOf: (item: T) => string): T[] => [...items].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
   const projection = {
     coverage,

@@ -73,6 +73,7 @@ export const AGENT_STEP_OUTCOME_CODES = [
   'wait-not-held',
   'nothing-to-widen-along',
   'no-entity-to-widen-from',
+  'widened-to-none',
 ] as const;
 export type AgentStepOutcomeCode = (typeof AGENT_STEP_OUTCOME_CODES)[number];
 

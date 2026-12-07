@@ -10,7 +10,7 @@ import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, PLAN_CONSTANTS, type PlanSelectio
 const SOURCE = 'demo';
 const key = (id: string) => entityViewKey({ sourceId: SOURCE, entityType: 'Alpha', stableId: id });
 const selection: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }], relationships: [] };
-const NO_WIDENING: WidenScope = { neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], today: '2026-03-31' };
+const NO_WIDENING: WidenScope = { neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], mappedEnds: [], today: '2026-03-31' };
 const finding = (kind: AgentStepFinding['kind'], ids: readonly string[], extra: Partial<AgentStepFinding> = {}): AgentStepFinding => ({ kind, references: ids.map(key), partial: false, notDone: [], size: { quality: 'exact', value: ids.length }, ...extra });
 const shuffled = <T>(items: readonly T[], seed: number): T[] => [...items].map((item, at) => ({ item, at: (at * 7919 + seed * 104_729) % 1_000_003 })).sort((a, b) => a.at - b.at).map((entry) => entry.item);
 

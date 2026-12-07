@@ -226,6 +226,23 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     });
   });
 
+  describe('entities read with no relationship', () => {
+    const a = node(s.party, 'a1');
+    const keys = [entityKey(s.party, 'a1')];
+    const exactRead = (refs: ElementRefs) => ({ ...reading(refs.entities.length > 0 ? [a] : [], []), notRetrieved: { quality: 'exact' as const, value: 0, scope: 'page' } });
+
+    it('say nothing is known of their relationships, never an exact nothing, when the run has not shown they have none', async () => {
+      const result = await readAnalysisInput({ request: rigOf(exactRead).request, scope: INVESTIGATION, viewKeys: keys, roles: rolesOf(s), limits: LIMITS });
+      expect(result).toMatchObject({ status: 'ok', projection: { coverage: { notRetrieved: { quality: 'unknown' } } } });
+      expect(result.status === 'ok' ? result.retrieval.relationshipsKnownNone : 'not ok').toBeUndefined();
+    });
+
+    it('keep the reads\' exact count, and say the run knows they have none, when the run widened them to none', async () => {
+      const result = await readAnalysisInput({ request: rigOf(exactRead).request, scope: INVESTIGATION, viewKeys: keys, roles: rolesOf(s), limits: LIMITS, relationshipsKnownNone: true });
+      expect(result).toMatchObject({ status: 'ok', retrieval: { relationshipsKnownNone: true }, projection: { coverage: { notRetrieved: { quality: 'exact', value: 0 } } } });
+    });
+  });
+
   it('projects the relationships the gate returned, from the same read as the nodes', async () => {
     const a = node(s.party, 'a1');
     const i = node(s.ident, 'i1');

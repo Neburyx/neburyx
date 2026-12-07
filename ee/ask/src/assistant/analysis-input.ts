@@ -31,6 +31,8 @@ export interface AnalysisInputOptions {
   readonly tool?: AnalysisToolName;
   /** Told of a failure no code names, so the operator can find it: where it failed and the error's kind, or the projection's issues by path and code. Never a message, a value or a key. */
   readonly onFault?: (fault: AnalysisInputFault) => void;
+  /** True when the run has shown the entities it read have no relationship (its widening read every relationship type of theirs to the end and counted none exactly): an input of entities and no relationship is then exactly that, not a read that missed them. */
+  readonly relationshipsKnownNone?: boolean;
 }
 
 /** A failure of the input that no code names, as its fault hook is told of it: value-free. */
@@ -219,7 +221,9 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
       chunks.push(...chunksOf(endsNotRead(options.scope.sourceId, nodes, edges)));
     }
   }
-  const retrieval = retrievalOf();
+  // the run's fact holds only for an input whose reads returned no relationship
+  const knownNone = options.relationshipsKnownNone === true && edges.size === 0;
+  const retrieval = { ...retrievalOf(), ...(knownNone ? { relationshipsKnownNone: true as const } : {}) };
   const incomplete = unread > 0 || unresolved > 0 || omitted;
   if (nodes.size === 0 && edges.size === 0) return stoppedBy !== undefined ? { status: 'stopped', reason: stoppedBy, retrieval } : { status: 'empty', retrieval };
   const kept = withoutStopListed(options, [...nodes.values()], [...edges.values()]);
@@ -230,6 +234,7 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
     read: { scope: 'input', notRetrieved: retrieval.notRetrieved, uncounted },
     limits: options.limits,
     pageStopped: incomplete,
+    ...(knownNone ? { relationshipsKnownNone: true } : {}),
   };
   const built = buildProjection({ sourceId: options.scope.sourceId }, input);
   // every identifier read was checked by the gate; one never read was not, so the count is a lower bound when the reads were not complete

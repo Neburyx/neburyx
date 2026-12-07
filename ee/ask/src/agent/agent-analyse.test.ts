@@ -6,7 +6,7 @@ import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, PLAN_CONSTANTS, type PlanSelectio
 const SOURCE = 'demo';
 const key = (type: string, id: string) => JSON.stringify(['node', SOURCE, type, id]);
 const selection: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }], relationships: [] };
-const NO_WIDENING: WidenScope = { neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], today: '2026-03-31' };
+const NO_WIDENING: WidenScope = { neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], mappedEnds: [], today: '2026-03-31' };
 const ALL = ['find_cycles', 'rank_and_group', 'flow_summary', 'shared_identifiers'] as const;
 const KEYS = ['find-cycles', 'rank-and-group', 'flow-summary', 'shared-identifiers'];
 

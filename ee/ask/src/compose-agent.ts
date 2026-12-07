@@ -188,7 +188,7 @@ function createRunDispatch(durable: () => AuditSink | undefined, analysis: Analy
       settings: analysis,
       policy: ANALYSIS_POLICY,
       runner: analysisRunnerOf(analysis),
-      readInput: (access) => readAnalysisInput({ request, scope: inputScope, viewKeys: [], recorded: access.recorded, roles: access.roles, limits: { maxElements: limits.maxElements, maxEdges: limits.maxEdges }, charge: access.charge, release: access.release, signal: access.signal, tool: access.tool, onFault: (fault) => logger()?.warn({ event: 'agent.analysis_input_unexpected_error', traceId: request.traceId, tool: access.tool, ...fault }, 'the input of an analysis of an agent run failed for a reason no code names') }),
+      readInput: (access) => readAnalysisInput({ request, scope: inputScope, viewKeys: [], recorded: access.recorded, roles: access.roles, limits: { maxElements: limits.maxElements, maxEdges: limits.maxEdges }, charge: access.charge, release: access.release, signal: access.signal, tool: access.tool, relationshipsKnownNone: context.noted('widened-to-none'), onFault: (fault) => logger()?.warn({ event: 'agent.analysis_input_unexpected_error', traceId: request.traceId, tool: access.tool, ...fault }, 'the input of an analysis of an agent run failed for a reason no code names') }),
       record,
       coverage,
       roles: { actorRole: NODE_ROLES.actor, identifierRole: NODE_ROLES.identifier, linkRole: EDGE_ROLE },

@@ -253,7 +253,7 @@ describe('the heavy share', () => {
   });
 
   it('never makes the selection read or a widening read wait, and a call at or below the share runs as before', async () => {
-    const widen = { neighbourTypes: ['Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: [], ends: [{ type: 'LINKS', from: 'Alpha', to: 'Beta' }], today: '2026-03-31' };
+    const widen = { neighbourTypes: ['Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: [], ends: [{ type: 'LINKS', from: 'Alpha', to: 'Beta' }], mappedEnds: [{ type: 'LINKS', from: 'Alpha', to: 'Beta' }], today: '2026-03-31' };
     const r = await heavyRig({ heavyStepPercent: 100, plan: lookForMePlan(selection, [preset('p0')], PLAN_CONSTANTS, widen, undefined, 1) });
     // under a share of 1 every call would be heavy: the selection read and the expansion run, the pattern waits
     await r.waiting();

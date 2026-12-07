@@ -101,6 +101,8 @@ export interface AnalysisRetrieval {
   readonly uncounted: number;
   /** Why the reads ended before all references were asked for, when they did. */
   readonly stoppedBy?: 'budget' | 'cancelled';
+  /** True when the reads returned no relationship and the run has shown the entities have none: the input is then whole, not a read that missed them. */
+  readonly relationshipsKnownNone?: true;
 }
 
 /** The turn's authorized input as the analysis tools read it: the projection the host built from what the gate returned, what its report says of the keys and of the values left unread, and what was read. */
@@ -349,7 +351,7 @@ export function analysisInputSizeOf(sentences: readonly string[]): { readonly no
 const EDGES_WITHOUT_END_CODE = 'edges-without-end';
 const NO_RELATIONSHIP_CODE = 'no-relationship-read';
 /** An input whose reads returned entities and no relationship: the reads asked for none of theirs, so an analysis of it finds nothing it could have found, and never an exact nothing. A relationship read and then left out (a stop-listed or unread end) is not this. */
-const noRelationship = (input: AnalysisInputOk): boolean => input.retrieval.nodes > 0 && input.retrieval.edges === 0;
+const noRelationship = (input: AnalysisInputOk): boolean => input.retrieval.nodes > 0 && input.retrieval.edges === 0 && input.retrieval.relationshipsKnownNone !== true;
 /** The count of the relationships read that the projection left out for an end not read, when there are any. */
 const droppedOf = (input: AnalysisInputOk): CountLabel | undefined => {
   const dropped = input.report.edgesWithoutEnd;

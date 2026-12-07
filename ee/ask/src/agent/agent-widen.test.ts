@@ -9,7 +9,7 @@ const key = (type: string, id: string) => JSON.stringify(['node', SOURCE, type, 
 const selection: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }], relationships: [] };
 /** Every relationship type of the tests joins each pair of the entity types, so only what a test changes decides the calls. */
 const ENDS = ['LINKS', 'MOVES'].flatMap((type) => ['Alpha', 'Beta', 'Gamma'].flatMap((from) => ['Alpha', 'Beta', 'Gamma'].map((to) => ({ type, from, to }))));
-const scope = (over: Partial<WidenScope> = {}): WidenScope => ({ neighbourTypes: ['Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: [], ends: ENDS, today: '2026-03-31', ...over });
+const scope = (over: Partial<WidenScope> = {}): WidenScope => ({ neighbourTypes: ['Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: [], ends: ENDS, mappedEnds: ENDS, today: '2026-03-31', ...over });
 /** The entries the plan reserves after the widening with no pattern: its analysis steps. */
 const RESERVED = 4;
 
@@ -45,7 +45,7 @@ function budgeted(left: Left, answerOf: (call: number, args: Record<string, unkn
       left.reads -= EXPAND_GATE_READS;
       left.entries -= 1;
       left.references -= keys.length;
-      return { ok: true, text: '', stepId: `s${calls.length}`, outcome: 'ok', references: keys, findings: [] };
+      return { ok: true, text: '', stepId: `s${calls.length}`, outcome: 'ok', references: keys, findings: [], coverage: ['exact'] };
     },
     note: async (stepKey, outcome) => (notes.push([stepKey, outcome]), { ok: true }),
     setLeads: async () => ({ ok: true }),
@@ -54,6 +54,8 @@ function budgeted(left: Left, answerOf: (call: number, args: Record<string, unkn
   return { handle, calls, notes, controller };
 }
 
+/** A key of a relationship an expansion returned: it says the entity has one, and adds no entity to the next hop. */
+const LINK = JSON.stringify(['edge', SOURCE, 'LINKS', 'Alpha', 'Beta', 'l-1']);
 /** A pack pattern that starts from the selection's entity type. */
 const PATTERN: PackPattern = { id: 'p', label: 'P', anchorType: 'Alpha', form: { kind: 'preset', template: 'shared-attribute', parameters: { anchor: 'Alpha', attribute: 'Beta', via: 'LINKS' } } };
 /** The plan's constants with a widening share that does not bind, for the tests of what the widening reads. */
@@ -73,7 +75,7 @@ describe('the widening\'s names', () => {
     const [plain, timed] = relationships as [string, string];
     const ends = [{ type: plain, from: first, to: third }, { type: timed, from: second, to: second }, { type: 'OTHER', from: first, to: second }];
     const read = widenScopeOf(roles([second, 'Unlisted'], [{ type: timed, hasTime: true }, { type: 'UNLISTED', hasTime: true }]), descriptions(entities, [...relationships, 'OTHER']), ends, [{ id: 'p', label: 'P', anchorType: first, form: { kind: 'definition', definition: { anchorType: first, steps: [{ relationshipTypes: [plain], direction: 'out', arrivesAt: third }] } } }] as never, '2026-03-31');
-    expect(read).toEqual({ neighbourTypes: [first, second, third].sort(), relationshipTypes: [plain, timed].sort(), timedRelationshipTypes: [timed], ends: ends.slice(0, 2), today: '2026-03-31' });
+    expect(read).toEqual({ neighbourTypes: [first, second, third].sort(), relationshipTypes: [plain, timed].sort(), timedRelationshipTypes: [timed], ends: ends.slice(0, 2), mappedEnds: ends, today: '2026-03-31' });
   });
 
   it.each([
@@ -83,7 +85,7 @@ describe('the widening\'s names', () => {
     const [first, second, third] = entities as [string, string, string];
     const [plain, timed] = relationships as [string, string];
     const ends = [{ type: plain, from: first, to: second }, { type: timed, from: second, to: second, timed: true as const }, { type: 'UNLISTED', from: first, to: third }];
-    expect(widenScopeOf(undefined, descriptions(entities, relationships), ends, [], '2026-03-31')).toEqual({ neighbourTypes: [first, second].sort(), relationshipTypes: [plain, timed].sort(), timedRelationshipTypes: [timed], ends: ends.slice(0, 2).map(({ type, from, to }) => ({ type, from, to })), today: '2026-03-31' });
+    expect(widenScopeOf(undefined, descriptions(entities, relationships), ends, [], '2026-03-31')).toEqual({ neighbourTypes: [first, second].sort(), relationshipTypes: [plain, timed].sort(), timedRelationshipTypes: [timed], ends: ends.slice(0, 2).map(({ type, from, to }) => ({ type, from, to })), mappedEnds: ends.slice(0, 2).map(({ type, from, to }) => ({ type, from, to })), today: '2026-03-31' });
     expect(widenScopeOf(roles([], []), descriptions(entities, relationships), ends, [], '2026-03-31').relationshipTypes).toEqual([plain, timed].sort());
   });
 
@@ -93,7 +95,7 @@ describe('the widening\'s names', () => {
   });
 
   it('are none without a mapping, and the plan then does not widen and says why', async () => {
-    expect(widenScopeOf(undefined, undefined, undefined, [], '2026-03-31')).toEqual({ neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], today: '2026-03-31' });
+    expect(widenScopeOf(undefined, undefined, undefined, [], '2026-03-31')).toEqual({ neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], mappedEnds: [], today: '2026-03-31' });
     const run = budgeted(plenty());
     await lookForMePlan(selection, [], PLAN_CONSTANTS, widenScopeOf(undefined, undefined, undefined, [], '2026-03-31'))(run.handle);
     expect(run.calls).toEqual([]);
@@ -131,15 +133,55 @@ describe('the widening', () => {
     expect(run.notes.filter(([stepKey]) => stepKey === 'widen')).toEqual([['widen', { code: 'no-entity-to-widen-from' }]]);
   });
 
-  it('notes no reason when it made a call, even one that returned nothing', async () => {
+  it('notes no reason when it made a call, even one that returned nothing, while a relationship type of the mapping was left out', async () => {
     const run = budgeted(plenty());
     await lookForMePlan(selection, [], PLAN_CONSTANTS, scope())(run.handle);
     expect(run.calls.length).toBeGreaterThan(0);
     expect(run.notes.filter(([stepKey]) => stepKey === 'widen')).toEqual([]);
   });
 
+  it('does not read an entity again in a time window when its read over all the relationship types counted none exactly, since a window holds no more', async () => {
+    const run = budgeted(plenty(), (call) => (call === 0 ? [] : [LINK]));
+    const two: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }, { sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-2' }], relationships: [] };
+    await lookForMePlan(two, [], UNCAPPED, scope({ relationshipTypes: ['LINKS', 'MOVES'], timedRelationshipTypes: ['MOVES'] }))({ ...run.handle, step: async (stepKey, request) => (stepKey === 'read-selection' ? { ok: true, text: '', stepId: 's0', outcome: 'ok', references: [key('Alpha', 'alpha-1'), key('Alpha', 'alpha-2')], findings: [] } : run.handle.step(stepKey, request)) });
+    // alpha-1 counted none, so only alpha-2 is read again in each window
+    expect(run.calls.filter((args) => args.from !== undefined).map((args) => (args.entity as { stableId: string }).stableId)).toEqual(['alpha-2', 'alpha-2']);
+  });
+
+  describe('says it widened to none only when it can know the selected entities have no relationship', () => {
+    const WHOLE = { neighbourTypes: ['Alpha', 'Beta', 'Gamma'], relationshipTypes: ['LINKS', 'MOVES'] };
+    const widened = (notes: readonly [string, unknown][]) => notes.some(([stepKey, outcome]) => stepKey === 'widen' && (outcome as { code: string }).code === 'widened-to-none');
+
+    it('notes it when the widening ran to the end along every relationship type the mapping lists for the entity, the selection read returned every entity and each expansion counted none exactly', async () => {
+      const run = budgeted(plenty());
+      await lookForMePlan(selection, [], UNCAPPED, scope(WHOLE))(run.handle);
+      expect(run.calls.length).toBeGreaterThan(0);
+      expect(run.notes.filter(([stepKey]) => stepKey === 'widen')).toEqual([['widen', { code: 'widened-to-none' }]]);
+    });
+
+    it.each([
+      ['a relationship type of the mapping was left out', () => ({ run: budgeted(plenty()), constants: UNCAPPED, over: { ...WHOLE, relationshipTypes: ['LINKS'] } })],
+      ['the widening stopped at the budget', () => ({ run: budgeted(fit(1)), constants: PLAN_CONSTANTS, over: WHOLE })],
+      ['an expansion returned a key', () => ({ run: budgeted(plenty(), (call) => (call === 0 ? [key('Beta', 'beta-1')] : [])), constants: UNCAPPED, over: WHOLE })],
+      ['an expansion was refused', () => ({ run: budgeted(plenty(), (call) => (call === 0 ? { ok: false, code: 'invalid-outcome' } : [])), constants: UNCAPPED, over: WHOLE })],
+      ['an expansion counted none only as a lower bound', () => ({ run: budgeted(plenty(), () => ({ ok: true, text: '', stepId: 'sx', outcome: 'ok', references: [], findings: [], coverage: ['lowerBound'] })), constants: UNCAPPED, over: WHOLE })],
+      ['an expansion was partial', () => ({ run: budgeted(plenty(), () => ({ ok: true, text: '', stepId: 'sx', outcome: 'partial', references: [], findings: [], coverage: ['exact'] })), constants: UNCAPPED, over: WHOLE })],
+    ] as const)('does not note it when %s', async (_name, make) => {
+      const { run, constants, over } = make();
+      await lookForMePlan(selection, [], constants, scope(over))(run.handle);
+      expect(widened(run.notes)).toBe(false);
+    });
+
+    it('does not note it when the selection read did not return every selected entity', async () => {
+      const run = budgeted(plenty());
+      const two: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }, { sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-2' }], relationships: [] };
+      await lookForMePlan(two, [], UNCAPPED, scope(WHOLE))(run.handle);
+      expect(widened(run.notes)).toBe(false);
+    });
+  });
+
   it('reads again in each time window over the relationship types that carry a time, the window ending on the run\'s day', async () => {
-    const run = budgeted(plenty());
+    const run = budgeted(plenty(), (call) => (call === 0 ? [LINK] : []));
     await lookForMePlan(selection, [], UNCAPPED, scope({ relationshipTypes: ['LINKS', 'MOVES'], timedRelationshipTypes: ['MOVES'] }))(run.handle);
     expect(run.calls).toEqual([
       { entity: { entityType: 'Alpha', stableId: 'alpha-1' }, neighbourTypes: ['Beta'], direction: 'any', relationshipTypes: ['LINKS', 'MOVES'] },
@@ -185,7 +227,7 @@ describe('the widening', () => {
   });
 
   it('reads every entity of a hop over all its relationship types before it reads any of them again in a time window', async () => {
-    const run = budgeted(plenty());
+    const run = budgeted(plenty(), () => [LINK]);
     const two: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }, { sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-2' }], relationships: [] };
     await lookForMePlan(two, [], UNCAPPED, scope({ relationshipTypes: ['LINKS', 'MOVES'], timedRelationshipTypes: ['MOVES'] }))({ ...run.handle, step: async (stepKey, request) => (stepKey === 'read-selection' ? { ok: true, text: '', stepId: 's0', outcome: 'ok', references: [key('Alpha', 'alpha-1'), key('Alpha', 'alpha-2')], findings: [] } : run.handle.step(stepKey, request)) });
     expect(run.calls.map((args) => [(args.entity as { stableId: string }).stableId, args.from ?? 'all'])).toEqual([

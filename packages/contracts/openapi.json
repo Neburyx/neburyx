@@ -7253,7 +7253,8 @@
                           "over-allowance",
                           "wait-not-held",
                           "nothing-to-widen-along",
-                          "no-entity-to-widen-from"
+                          "no-entity-to-widen-from",
+                          "widened-to-none"
                         ]
                       },
                       "position": {
@@ -7369,7 +7370,8 @@
                     "over-allowance",
                     "wait-not-held",
                     "nothing-to-widen-along",
-                    "no-entity-to-widen-from"
+                    "no-entity-to-widen-from",
+                    "widened-to-none"
                   ]
                 },
                 "call": {

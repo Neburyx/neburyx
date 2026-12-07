@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AGENT_RUN_EXPIRY_REASONS, AGENT_STEP_OUTCOMES_MAX, type AgentStepFinding, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest } from '@neburyx/contracts';
+import { AGENT_COUNT_QUALITIES, AGENT_RUN_EXPIRY_REASONS, type AgentStepOutcomeCode, AGENT_STEP_OUTCOMES_MAX, type AgentStepFinding, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest } from '@neburyx/contracts';
 import type { createHostDispatch } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 import {
@@ -45,7 +45,7 @@ export const RUN_REMOVAL_FAILED_ACTION = 'agent.run.removal-failed';
 export type PlanResult = 'finished' | 'found-nothing';
 
 /** What a step came to. A dispatch answer, whatever its outcome, carries the step's references as its entry holds them and its typed, value-free findings (none for a refusal, a failure or a read); a refusal of the handle carries nothing more. */
-export type StepAnswer = { readonly ok: true; readonly text: string; readonly stepId: string; readonly outcome: Awaited<ReturnType<HostDispatch['run']>>['outcome']; readonly references: readonly string[]; readonly findings: readonly AgentStepFinding[] } | { readonly ok: false; readonly code: 'undeclared-key' | 'run-stopped' | 'run-waiting' | 'invalid-outcome' };
+export type StepAnswer = { readonly ok: true; readonly text: string; readonly stepId: string; readonly outcome: Awaited<ReturnType<HostDispatch['run']>>['outcome']; readonly references: readonly string[]; readonly findings: readonly AgentStepFinding[]; /** The count qualities of the step's coverage, value-free; absent when the step gave none. */ readonly coverage?: readonly (typeof AGENT_COUNT_QUALITIES)[number][] } | { readonly ok: false; readonly code: 'undeclared-key' | 'run-stopped' | 'run-waiting' | 'invalid-outcome' };
 
 /** A value-free tag of a step that calls a pattern: the pattern's position in the pack's list bound at the start. The run writes the `pattern-called` outcome with the call's own entry. */
 export interface StepTag {
@@ -138,6 +138,8 @@ export interface RunDispatchContext {
   readonly deadline: AbortSignal;
   /** The element keys the run's record may still take: the dispatch admits each page of a tool that declares its keys per page against it. */
   readonly referencesLeft: () => number;
+  /** Whether the plan has noted an outcome of this code on a step of the run so far: a value-free fact a later step may act on. */
+  readonly noted: (code: AgentStepOutcomeCode) => boolean;
 }
 
 export interface AgentRunDeps {
@@ -674,6 +676,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       },
       runCeilings: { steps: deps.limits.steps, reads: deps.limits.reads, rows: deps.limits.rows },
       referencesLeft: () => Math.max(0, deps.limits.references - referenceCount),
+      noted: (code) => [...outcomes.values()].some((list) => list.some((outcome) => outcome.code === code)),
       usage: () => ({ steps: baseline.steps, reads: baseline.reads, rows: baseline.rows }),
     });
     } catch {
@@ -903,7 +906,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
           await endRun('limit-reached', endCause);
           throw new RunEnded();
         }
-        return { ok: true, text: answer.text, stepId: answer.stepId, outcome: answer.outcome, references: answer.references ?? answer.entry.references, findings: answer.findings ?? [] };
+        return { ok: true, text: answer.text, stepId: answer.stepId, outcome: answer.outcome, references: answer.references ?? answer.entry.references, findings: answer.findings ?? [], ...(answer.entry.coverage === undefined ? {} : { coverage: answer.entry.coverage }) };
       } finally {
         writesDone();
       }

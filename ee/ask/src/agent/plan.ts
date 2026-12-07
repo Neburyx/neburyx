@@ -97,6 +97,8 @@ export interface WidenScope {
   readonly timedRelationshipTypes: readonly string[];
   /** The entity types each of those relationship types joins, from the mapping: a call reads only along the types that join its entity to its neighbour type. */
   readonly ends: readonly RelationshipEnds[];
+  /** Every relationship type the mapping lists with the entity types it joins, read or not: the widening says it widened to none only when it read along all of an entity's. */
+  readonly mappedEnds: readonly RelationshipEnds[];
   /** The run's day (`YYYY-MM-DD`), from which the time windows reach back. */
   readonly today: string;
 }
@@ -114,16 +116,17 @@ export function widenScopeOf(roles: AnalysisRoles | undefined, descriptions: Typ
   const roleEntities = [...(roles?.actors ?? []), ...(roles?.identifiers.map((identifier) => identifier.entityType) ?? []), ...(roles?.intermediaries.map((intermediary) => intermediary.entityType) ?? [])];
   const only = (names: readonly string[], listed: ReadonlySet<string>): string[] => [...new Set(names)].filter((name) => listed.has(name)).sort();
   const byRoles = only([...roleRelationships, ...named], relationshipTypes);
+  const mappedEnds = (ends ?? []).filter((end) => relationshipTypes.has(end.type)).map((end) => ({ type: end.type, from: end.from, to: end.to }));
   if (byRoles.length === 0) {
     // a mapping with no role and a pack with no pattern that names a relationship type: every relationship type the mapping lists, between the entity types it joins, timed where the mapping gives it an observed time
     const listed = (ends ?? []).filter((end) => relationshipTypes.has(end.type) && entityTypes.has(end.from) && entityTypes.has(end.to));
     const along = only(listed.map((end) => end.type), relationshipTypes);
     const timed = only(listed.filter((end) => end.timed === true).map((end) => end.type), relationshipTypes);
-    return { neighbourTypes: only(listed.flatMap((end) => [end.from, end.to]), entityTypes), relationshipTypes: along, timedRelationshipTypes: timed, ends: listed.map((end) => ({ type: end.type, from: end.from, to: end.to })), today };
+    return { neighbourTypes: only(listed.flatMap((end) => [end.from, end.to]), entityTypes), relationshipTypes: along, timedRelationshipTypes: timed, ends: listed.map((end) => ({ type: end.type, from: end.from, to: end.to })), mappedEnds, today };
   }
   const along = byRoles;
   const timed = only(roles?.relationships.filter((relationship) => relationship.hasTime).map((relationship) => relationship.type) ?? [], relationshipTypes).filter((type) => along.includes(type));
-  return { neighbourTypes: only([...roleEntities, ...named], entityTypes), relationshipTypes: along, timedRelationshipTypes: timed, ends: (ends ?? []).filter((end) => along.includes(end.type)).map((end) => ({ type: end.type, from: end.from, to: end.to })), today };
+  return { neighbourTypes: only([...roleEntities, ...named], entityTypes), relationshipTypes: along, timedRelationshipTypes: timed, ends: (ends ?? []).filter((end) => along.includes(end.type)).map((end) => ({ type: end.type, from: end.from, to: end.to })), mappedEnds, today };
 }
 
 /** How many of the pack's patterns a run considers: never more than the plan's limit, nor than the contract's. */
@@ -179,7 +182,7 @@ export function lookForMePlan(
     const hops = new Map<string, number>();
     for (const key of answer.ok ? answer.references : []) hops.set(key, 0);
     // with no pattern to run, the widening may also spend the patterns' share; the run's admission and the reads reserved after it still bind
-    const read = await widenFrom(run, answer.ok ? answer.references : [], sourceId, widen, constants, ANALYSIS_STEPS + considered, hops, considered === 0 ? Number.POSITIVE_INFINITY : constants.widenReads);
+    const read = await widenFrom(run, answer.ok ? answer.references : [], sourceId, widen, constants, ANALYSIS_STEPS + considered, hops, considered === 0 ? Number.POSITIVE_INFINITY : constants.widenReads, selection.entities.length);
     if (read === STOPPED) return 'finished';
     if (patterns.length === 0) await run.note(RUN_PATTERNS, { code: 'no-pattern-defined' });
     else if (patterns.length > considered) await run.note(RUN_PATTERNS, { code: 'over-plan-limit', count: { quality: 'exact', value: patterns.length - considered } });
@@ -391,7 +394,7 @@ async function leadsOf(run: RunHandle, ranked: StepAnswer | undefined, measured:
 /** The widening's answer when the run ended or waits: nothing after it runs. */
 const STOPPED = Symbol('stopped');
 
-const NO_WIDENING: WidenScope = Object.freeze({ neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], today: '1970-01-01' });
+const NO_WIDENING: WidenScope = Object.freeze({ neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], mappedEnds: [], today: '1970-01-01' });
 
 const DAY_MS = 86_400_000;
 const instantOf = (day: string, back: number): string => new Date(Date.parse(`${day}T00:00:00Z`) - back * DAY_MS).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -410,7 +413,7 @@ function entitiesOf(keys: readonly string[], sourceId: string): ElementRef[] {
  * is admitted only while the widening's own reads stay within its `share` (the plan's share, or with no pattern to run the patterns' share too), the run has left its declared reads plus the reads reserved for the phases after it, one entry plus the entries reserved for them (one start for each
  * pattern and each analysis), and the keys one page can add; when one is short the widening stops and says so, and when it makes no call at all it says why. Each key a call returns is noted in `hops` with the hop it was first reached at, for the ranking.
  */
-async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: string, scope: WidenScope, constants: PlanConstants, reservedEntries: number, hops: Map<string, number>, share: number): Promise<readonly ElementRef[] | typeof STOPPED> {
+async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: string, scope: WidenScope, constants: PlanConstants, reservedEntries: number, hops: Map<string, number>, share: number, selectedEntities: number): Promise<readonly ElementRef[] | typeof STOPPED> {
   const read = entitiesOf(selected, sourceId).filter((entity, index, all) => all.findIndex((other) => JSON.stringify(other) === JSON.stringify(entity)) === index);
   if (scope.neighbourTypes.length === 0) return noteNotWidened(run, read, 'nothing-to-widen-along');
   if (read.length === 0) return noteNotWidened(run, read, 'no-entity-to-widen-from');
@@ -427,6 +430,10 @@ async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: 
   let frontier = [...read];
   for (const anchor of frontier) seen.add(JSON.stringify(anchor));
   let calls = 0;
+  // whether every call so far answered in full that its entity has no relationship of the types read: no key but its own, an ok outcome, every count exact
+  let none = true;
+  // the entities and neighbour types whose read over all the relationship types counted none exactly: a window over some of those types holds no more, so it is not read again
+  const empty = new Set<string>();
   for (let hop = 0; hop < constants.widenHops && frontier.length > 0; hop += 1) {
     const next: ElementRef[] = [];
     // every entity of the hop over all its relationship types first, then each time window again, so a short budget reaches every entity before it reads one again
@@ -436,6 +443,8 @@ async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: 
           if (run.signal.aborted) return STOPPED;
           const along = joining(window === undefined ? scope.relationshipTypes : scope.timedRelationshipTypes, anchor.entityType, neighbourType);
           if (along.length === 0) continue;
+          const pair = JSON.stringify([anchor, neighbourType]);
+          if (window !== undefined && empty.has(pair)) continue;
           if (!admitted()) {
             await run.note(WIDEN, { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: calls } });
             return read;
@@ -452,7 +461,13 @@ async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: 
           calls += 1;
           // a run that ended or waits takes no further read; any other refusal leaves the next call to its own admission
           if (!answer.ok && (answer.code === 'run-stopped' || answer.code === 'run-waiting')) return STOPPED;
-          if (!answer.ok) continue;
+          if (!answer.ok) {
+            none = false;
+            continue;
+          }
+          const counted = answer.outcome === 'ok' && answer.coverage !== undefined && answer.coverage.every((quality) => quality === 'exact') && answer.references.every((key) => isEntityKey(key, anchor, sourceId));
+          if (!counted) none = false;
+          else if (window === undefined) empty.add(pair);
           for (const key of answer.references) if (!hops.has(key)) hops.set(key, hop + 1);
           for (const entity of entitiesOf(answer.references, sourceId)) {
             const key = JSON.stringify(entity);
@@ -468,7 +483,18 @@ async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: 
     frontier = next;
   }
   // every neighbour type was one no listed relationship type joins to an entity read
-  return calls === 0 ? noteNotWidened(run, read, 'nothing-to-widen-along') : read;
+  if (calls === 0) return noteNotWidened(run, read, 'nothing-to-widen-along');
+  // it ran to the end, the selection read returned every selected entity, it read along every relationship type the mapping lists for their types, and each call counted none exactly: the entities have no relationship, which the analyses may say exactly
+  const types = new Set(read.map((entity) => entity.entityType));
+  const everyType = scope.mappedEnds.filter((end) => types.has(end.from) || types.has(end.to)).every((end) => scope.relationshipTypes.includes(end.type));
+  if (none && read.length === selectedEntities && everyType) await run.note(WIDEN, { code: 'widened-to-none' });
+  return read;
+}
+
+/** Whether a key is the key of one entity, the given one: an expansion cites its own entity. */
+function isEntityKey(key: string, entity: ElementRef, sourceId: string): boolean {
+  const [only, ...more] = entitiesOf([key], sourceId);
+  return more.length === 0 && only !== undefined && only.entityType === entity.entityType && only.stableId === entity.stableId;
 }
 
 /** A widening that makes no call says why on its step: the mapping and the pack name nothing to widen along from the entities read, or the selection read returned no entity to widen from. */
