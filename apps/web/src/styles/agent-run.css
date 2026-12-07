@@ -1,8 +1,8 @@
 .agent-panel {
   display: flex;
   flex-direction: column;
-  height: calc(var(--full-height) - var(--header-height) - 2 * var(--space-16) - 2 * var(--border-width));
-  max-height: calc(var(--full-height) - var(--header-height) - 2 * var(--space-16));
+  height: calc(var(--floating-panel-height-limit, calc(var(--full-height) - var(--header-height) - 2 * var(--space-16))) - 2 * var(--border-width));
+  max-height: var(--floating-panel-height-limit, calc(var(--full-height) - var(--header-height) - 2 * var(--space-16)));
   overflow: hidden;
   color: var(--color-text);
   font-size: var(--font-size-body);

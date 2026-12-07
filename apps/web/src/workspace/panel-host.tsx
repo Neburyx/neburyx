@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -134,8 +134,9 @@ function FloatingPanel({ panel, side, top, inset, canvas, windowWidth, obstacles
   const width = drawnWidth(sizes.get(panel.id), panel.initialWidth, limits);
   const span = canvas.width === undefined ? undefined : side === 'right' ? { left: canvas.width - inset - width, right: canvas.width - inset } : { left: inset, right: inset + width };
   const placement = floatingPlacement(span === undefined ? top : topBelowObstacles(top, span, obstacles), canvas.height);
+  const limit = placement.maxHeight === undefined ? {} : ({ maxHeight: placement.maxHeight, '--floating-panel-height-limit': `${placement.maxHeight}px` } as CSSProperties);
   return (
-    <aside className="floating-panel" aria-label={panel.title} style={{ top: placement.top, [side]: inset, width, ...(placement.maxHeight === undefined ? {} : { maxHeight: placement.maxHeight }) }}>
+    <aside className="floating-panel" aria-label={panel.title} style={{ top: placement.top, [side]: inset, width, ...limit }}>
       <PanelBox panel={panel} anchor={side} width={width} limits={limits} collapsed={collapsed} form="bar" onToggle={toggle} />
     </aside>
   );

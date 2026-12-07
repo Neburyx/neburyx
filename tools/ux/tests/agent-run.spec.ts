@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { agentPlanResponseSchema, agentRunStatusResponseSchema, CONFLICT_ENTRIES, type AgentRunStatusResponse } from '@neburyx/contracts';
-import { expectInsideViewport } from './support/regions.ts';
+import { expectContained, expectInsideViewport } from './support/regions.ts';
+import { openFixture } from './support/states.ts';
 import { canvasOf } from './support/workspace.ts';
 
 const RUN_ID = '0192f000-0000-7000-8000-000000000001';
@@ -55,7 +56,7 @@ interface Script {
   startRefusal?: { status: number; body: unknown };
 }
 
-async function openWorkspace(page: Page, agent: boolean): Promise<Script> {
+async function routeAgent(page: Page, agent: boolean): Promise<Script> {
   const script: Script = { statuses: [RUNNING], starts: [], cancels: 0 };
   await page.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: { ask: { available: true }, summary: { available: true }, assistant: { available: false }, ...(agent ? { agent: { available: true } } : { agent: { available: false, reason: 'switched off' } }) } }));
   await page.route((url) => url.pathname === '/v1/agent/plan', (route) => route.fulfill({ json: PLAN }));
@@ -73,6 +74,11 @@ async function openWorkspace(page: Page, agent: boolean): Promise<Script> {
     script.statuses = [CANCELLED];
     return route.fulfill({ json: { runId: RUN_ID, outcome: 'cancelling', state: 'running' } });
   });
+  return script;
+}
+
+async function openWorkspace(page: Page, agent: boolean): Promise<Script> {
+  const script = await routeAgent(page, agent);
   await page.goto('/dev/open-entity');
   await page.getByRole('button', { name: 'banking-demo' }).click();
   const form = page.getByRole('form', { name: 'Open an entity' });
@@ -133,5 +139,24 @@ test.describe('Look for me, the agent run view', () => {
     await panel(page).getByRole('button', { name: 'Start' }).click();
     await expect(panel(page).getByRole('alert')).toHaveText('This investigation is closed, so a run cannot start.');
     await expect(panel(page).getByRole('button', { name: 'Start' })).toBeDisabled();
+  });
+});
+
+test.describe('Look for me below a state banner', () => {
+  // a fixture stays on the source until a reset, and the specs that open an entity by hand read from it
+  test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
+
+  test('keeps the whole panel and its foot inside the window and 16 px above the canvas bottom', async ({ page }) => {
+    await routeAgent(page, true);
+    const id = await openFixture(page, 'T3');
+    expect((await page.request.post('/__support/set-status', { data: { id, status: 'closed' } })).status()).toBe(200);
+    await page.reload();
+    await expect(page.getByRole('region', { name: 'Request status' })).toBeVisible();
+    await lookForMe(page).click();
+    await expect(panel(page).getByRole('button', { name: 'Start' })).toBeVisible();
+    await expectInsideViewport(page, { panel: panel(page), foot: panel(page).locator('.agent-foot') }, { bottom: true });
+    await expectContained('foot', panel(page).locator('.agent-foot'), page.locator('.floating-panel', { has: panel(page) }));
+    const [layer, frame] = [await page.locator('.panel-layer').boundingBox(), await page.locator('.floating-panel', { has: panel(page) }).boundingBox()];
+    expect(frame === null || layer === null ? Number.NaN : layer.y + layer.height - (frame.y + frame.height)).toBeGreaterThanOrEqual(16 - 0.5);
   });
 });

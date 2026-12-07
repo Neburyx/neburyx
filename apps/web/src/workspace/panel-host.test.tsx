@@ -492,7 +492,7 @@ describe('floating panels', () => {
     expect(box(container, 'legend').style.width).toBe(width);
   });
 
-  it('limit the height to the canvas less the offset and 16 px, and let the offset yield so that the collapsed bar fits exactly, 16 px from the bottom', async () => {
+  it('limit the height to the canvas less the offset and 16 px, give that limit to the content, and let the offset yield so that the collapsed bar fits exactly, 16 px from the bottom', async () => {
     stub = stubSizeObserver();
     const { container, panels } = renderApp('/explore', client);
     await screen.findByText('Local workspace');
@@ -502,9 +502,11 @@ describe('floating panels', () => {
     act(() => stub?.resize(layer(container), 900, 500));
     expect(box(container, 'legend').style.top).toBe('64px');
     expect(box(container, 'legend').style.maxHeight).toBe('420px');
+    expect(box(container, 'legend').style.getPropertyValue('--floating-panel-height-limit')).toBe('420px');
     act(() => stub?.resize(layer(container), 900, 100));
     expect(box(container, 'legend').style.top).toBe('44px');
     expect(box(container, 'legend').style.maxHeight).toBe('40px');
+    expect(box(container, 'legend').style.getPropertyValue('--floating-panel-height-limit')).toBe('40px');
     fireEvent.click(screen.getByRole('button', { name: 'Collapse legend' }));
     const frame = need(box(container, 'legend').querySelector<HTMLElement>('.panel-frame'), 'the frame');
     expect(frame.style.height).toBe('40px');
