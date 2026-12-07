@@ -126,11 +126,11 @@ const NEVER_PARTIAL: ReadonlySet<RunState> = new Set(['cancelled', 'failed']);
 export const stepsRanLine = (time: string, state: RunState, steps: StepsOfRun, partial: boolean): string =>
   `${time} · ${steps.filter((step) => RAN.has(step.state)).length} of ${steps.length} ${steps.length === 1 ? 'phase' : 'phases'} ran${partial && !NEVER_PARTIAL.has(state) ? ' · partial' : ''}`;
 
-/** How a finished run's phases ended, counted from the server's per-phase list: completed, partial and not run (a stopped phase reads as not run), and refused or failed only where a phase has it. */
-export function endCountsLine(steps: StepsOfRun): string {
+/** How a finished run's phases ended, counted from the server's per-phase list: completed, partial and not run (a stopped phase reads as not run), and refused or failed only where a phase has it; it points to the Checked list only where that is offered. */
+export function endCountsLine(steps: StepsOfRun, checkedListShown: boolean): string {
   const count = (...states: StepState[]): number => steps.filter((step) => states.includes(step.state)).length;
   const others = (['refused', 'failed'] as const).filter((state) => count(state) > 0).map((state) => `${count(state)} ${state}`);
-  return `${[`${count('done')} phases completed`, `${count('partial')} partial`, ...others, `${count('not run', 'stopped')} not run`].join(', ')}. See what was checked.`;
+  return `${[`${count('done')} phases completed`, `${count('partial')} partial`, ...others, `${count('not run', 'stopped')} not run`].join(', ')}.${checkedListShown ? ' See what was checked.' : ''}`;
 }
 
 /** The name of each phase of the plan by its key, in the server's order. A key the table lacks shows the generic name. */

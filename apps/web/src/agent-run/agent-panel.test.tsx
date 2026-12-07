@@ -289,6 +289,15 @@ describe('how a run ended', () => {
     expect(screen.getByText('0:42 · 2 of 3 phases ran')).toBeTruthy();
   });
 
+  it('points to the Checked list from the counts of a finished run only where the Checked list is offered', async () => {
+    draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })) }, { remembered: RUN_ID });
+    expect(await within(panel()).findByText('2 phases completed, 1 partial, 0 not run.')).toBeTruthy();
+    cleanup();
+    const { entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })) }, { remembered: RUN_ID });
+    entries.register('checked-list', () => <p>checked body</p>);
+    expect(await within(panel()).findByText('2 phases completed, 1 partial, 0 not run. See what was checked.')).toBeTruthy();
+  });
+
   it('offers leads only where the run reached its lead step, and moves between tabs with the arrow keys', async () => {
     const { entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })) }, { remembered: RUN_ID });
     entries.register('leads', () => <p>leads body</p>);

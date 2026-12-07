@@ -272,7 +272,7 @@ export function EndView({
                 {words.sentence === '' ? null : <p className="agent-sentence">{words.sentence}</p>}
               </>
             )}
-            {status.state === 'finished' ? <p className="agent-sentence">{endCountsLine(status.steps)}</p> : null}
+            {status.state === 'finished' ? <p className="agent-sentence">{endCountsLine(status.steps, tabs.includes('checked-list'))}</p> : null}
             <div className="agent-actions">
               {actions.map(({ action, primary }) => (
                 <button key={action} type="button" className={primary ? 'primary' : 'secondary'} onClick={() => press(action)}>
