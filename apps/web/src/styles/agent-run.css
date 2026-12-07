@@ -219,10 +219,15 @@
   border-color: transparent;
 }
 
-.agent-chip-running,
-.agent-chip-waiting {
+.agent-chip-running {
   background: var(--color-accent-surface);
   color: var(--color-badge-text);
+}
+
+/* a run waiting on the person is paused, not working: the caution colours, as the card */
+.agent-chip-waiting {
+  background: var(--color-caution-surface);
+  color: var(--color-caution-text);
 }
 
 .agent-chip-finished {
@@ -374,11 +379,29 @@
   color: var(--color-text-muted);
 }
 
-.agent-step-running .agent-step-mark,
-.agent-step-waiting .agent-step-mark {
+.agent-step-running .agent-step-mark {
   border-color: var(--color-accent-surface);
   border-top-color: var(--color-accent);
   border-right-color: var(--color-accent);
+}
+
+/* the pause mark of a waiting phase: two bars in a caution ring, never turning */
+.agent-step-waiting .agent-step-mark {
+  border-color: var(--color-caution-text);
+  background: var(--color-caution-surface);
+}
+
+.agent-step-waiting .agent-step-mark::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: var(--space-6);
+  height: var(--space-6);
+  border: solid var(--color-caution-text);
+  border-width: 0 var(--space-2);
+  transform: translate(-50%, -50%);
+  content: '';
 }
 
 .agent-step-running .agent-step-mark {
