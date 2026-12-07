@@ -269,16 +269,16 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
     },
     requestCancel: (id) =>
       afterWrites(id, () => {
-      try {
-        check('requestCancel');
-      } catch (error) {
-        return Promise.reject(error);
-      }
-      const row = rows.get(id);
-      if (row === undefined || !inProgress(row) || row.closing !== undefined) return Promise.resolve(false);
-      rows.set(id, { ...row, cancelRequested: true, waitDecision: row.state === 'waiting' && row.waitDecision === undefined ? 'cancel' : row.waitDecision });
-      return Promise.resolve(true);
-    }),
+        try {
+          check('requestCancel');
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        const row = rows.get(id);
+        if (row === undefined || !inProgress(row) || row.closing !== undefined) return Promise.resolve(false);
+        rows.set(id, { ...row, cancelRequested: true, waitDecision: row.state === 'waiting' && row.waitDecision === undefined ? 'cancel' : row.waitDecision });
+        return Promise.resolve(true);
+      }),
     requestDecision: (id, waitId, decision, write) =>
       locked(id, 'requestDecision', async () => {
         const row = rows.get(id);
@@ -325,29 +325,29 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
     },
     claimEnd: (id, ownerId, state, cause) =>
       afterWrites(id, () => {
-      try {
-        check('claimEnd');
-      } catch (error) {
-        return Promise.reject(error);
-      }
-      const row = held(id, ownerId);
-      if (row === undefined || row.closing !== undefined || !inProgress(row)) return Promise.resolve(false);
-      rows.set(id, { ...row, closing: { state, cause } });
-      return Promise.resolve(true);
-    }),
+        try {
+          check('claimEnd');
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        const row = held(id, ownerId);
+        if (row === undefined || row.closing !== undefined || !inProgress(row)) return Promise.resolve(false);
+        rows.set(id, { ...row, closing: { state, cause } });
+        return Promise.resolve(true);
+      }),
     finalize: (id, ownerId, outcome) =>
       afterWrites(id, () => {
-      try {
-        check('finalize');
-      } catch (error) {
-        return Promise.reject(error);
-      }
-      const row = rows.get(id);
-      if (row === undefined || row.ownerId !== ownerId || row.closing === undefined) return Promise.resolve(false);
-      const openWait = row.waitStartedAtMs === undefined ? 0 : Math.max(0, clock - row.waitStartedAtMs);
-      rows.set(id, { ...row, waitedMs: row.waitedMs + openWait, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, wait: undefined, planVersion: outcome.clearRecord ? '' : row.planVersion, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord, entries: outcome.clearRecord ? [] : row.entries, leads: outcome.clearRecord ? [] : row.leads });
-      return Promise.resolve(true);
-    }),
+        try {
+          check('finalize');
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        const row = rows.get(id);
+        if (row === undefined || row.ownerId !== ownerId || row.closing === undefined) return Promise.resolve(false);
+        const openWait = row.waitStartedAtMs === undefined ? 0 : Math.max(0, clock - row.waitStartedAtMs);
+        rows.set(id, { ...row, waitedMs: row.waitedMs + openWait, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, wait: undefined, planVersion: outcome.clearRecord ? '' : row.planVersion, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord, entries: outcome.clearRecord ? [] : row.entries, leads: outcome.clearRecord ? [] : row.leads });
+        return Promise.resolve(true);
+      }),
     enterWait: (id, ownerId, expiresInMs, wait) => {
       try {
         check('enterWait');
@@ -361,18 +361,18 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
     },
     leaveWait: (id, ownerId, mode, summary) =>
       afterWrites(id, () => {
-      try {
-        check('leaveWait');
-      } catch (error) {
-        return Promise.reject(error);
-      }
-      const row = held(id, ownerId);
-      if (row === undefined || row.state !== 'waiting' || row.closing !== undefined || row.waitStartedAtMs === undefined) return Promise.resolve(false);
-      if (mode === 'lapse' ? row.waitExpiresAtMs === undefined || row.waitExpiresAtMs > clock || row.waitDecision !== undefined : row.waitDecision !== mode) return Promise.resolve(false);
-      const waited = clock - row.waitStartedAtMs;
-      rows.set(id, { ...row, state: 'running', waitDecision: undefined, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, wait: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited, summary: summary ?? row.summary });
-      return Promise.resolve(true);
-    }),
+        try {
+          check('leaveWait');
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        const row = held(id, ownerId);
+        if (row === undefined || row.state !== 'waiting' || row.closing !== undefined || row.waitStartedAtMs === undefined) return Promise.resolve(false);
+        if (mode === 'lapse' ? row.waitExpiresAtMs === undefined || row.waitExpiresAtMs > clock || row.waitDecision !== undefined : row.waitDecision !== mode) return Promise.resolve(false);
+        const waited = clock - row.waitStartedAtMs;
+        rows.set(id, { ...row, state: 'running', waitDecision: undefined, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, wait: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited, summary: summary ?? row.summary });
+        return Promise.resolve(true);
+      }),
     admit: (id, ownerId) => {
       try {
         check('admit');
@@ -422,17 +422,17 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
     },
     takeOver: (id, ownerId) =>
       afterWrites(id, () => {
-      try {
-        check('takeOver');
-      } catch (error) {
-        return Promise.reject(error);
-      }
-      const row = rows.get(id);
-      if (row === undefined || !row.released || !inProgress(row) || row.leaseUntilMs > clock) return Promise.resolve(undefined);
-      const closing = row.closing ?? (row.cancelRequested ? { state: 'cancelled' as const, cause: 'cancelled-by-user' as const } : { state: 'failed' as const, cause: 'restart' as const });
-      rows.set(id, { ...row, ownerId, leaseUntilMs: clock + LEASE_MS, closing, wait: undefined });
-      return Promise.resolve({ ...closing, closeLogged: row.closeLogged, expiryLogged: row.expiryLogged, waitDecision: row.waitDecision, summary: row.summary });
-    }),
+        try {
+          check('takeOver');
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        const row = rows.get(id);
+        if (row === undefined || !row.released || !inProgress(row) || row.leaseUntilMs > clock) return Promise.resolve(undefined);
+        const closing = row.closing ?? (row.cancelRequested ? { state: 'cancelled' as const, cause: 'cancelled-by-user' as const } : { state: 'failed' as const, cause: 'restart' as const });
+        rows.set(id, { ...row, ownerId, leaseUntilMs: clock + LEASE_MS, closing, wait: undefined });
+        return Promise.resolve({ ...closing, closeLogged: row.closeLogged, expiryLogged: row.expiryLogged, waitDecision: row.waitDecision, summary: row.summary });
+      }),
     removeLapsed: (id) => {
       try {
         check('removeLapsed');
