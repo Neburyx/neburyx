@@ -83,13 +83,15 @@ describe('the words of the run view', () => {
     expect(phaseCountText('find-cycles', { value: 2, quality: 'exact' }, false)).toBe('2 found · exact');
     expect(phaseCountText('rank-and-group', { value: 4, quality: 'lowerBound' }, false)).toBe('≥ 4 found · lower bound');
     expect(phaseCountText('a-later-phase', { value: 6, quality: 'exact' }, false)).toBe('Count 6 · exact');
+    expect(phaseCountText('shared-identifiers', { quality: 'unknown' }, false)).toBe('Found not known');
+    expect(phaseCountText('a-later-phase', { quality: 'unknown' }, false)).toBe('Count not known');
   });
 
   it('say why Start is not offered when only rule-derived relationships are selected or loaded', () => {
-    expect(nothingSendableText('selection', 2)).toEqual({
-      line: '2 selected relationships, both rule-derived · exact',
-      note: 'A run cannot start from rule-derived relationships. Select an entity or a sourced relationship.',
-    });
+    const note = 'A run cannot start from rule-derived relationships. Select an entity or a sourced relationship.';
+    expect(nothingSendableText('selection', 1)).toEqual({ line: '1 selected relationship, rule-derived · exact', note });
+    expect(nothingSendableText('selection', 2)).toEqual({ line: '2 selected relationships, both rule-derived · exact', note });
+    expect(nothingSendableText('selection', 5)).toEqual({ line: '5 selected relationships, all rule-derived · exact', note });
     expect(nothingSendableText('loaded', 0)).toEqual({ line: 'Only rule-derived relationships are loaded.', note: 'There is nothing to start from. Load a view first.' });
   });
 
