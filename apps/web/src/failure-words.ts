@@ -86,6 +86,7 @@ const TABLE: { readonly [C in FailureCode]: Entry } = {
   INTERNAL_ERROR: said('Something went wrong on the server. Try again; if it keeps happening, tell an administrator.', 'try-again'),
   SOURCE_MISMATCH: said('The answer belongs to another source, so it was not used.', 'close'),
   AUDIT_UNAVAILABLE: said('The record of this could not be kept, so nothing was done. Try again later.', 'try-again'),
+  CONTINUATION_UNAVAILABLE: said('This step is no longer waiting for your decision.', 'close'),
   NETWORK_UNAVAILABLE: said('The server could not be reached.', 'try-again'),
   UNREADABLE_RESPONSE: said('The answer could not be read.', 'try-again'),
   SCHEMA_MISMATCH: said('The answer was not in the form expected.', 'close'),

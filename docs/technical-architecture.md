@@ -1099,7 +1099,9 @@ other resource), `EXPORT_FAILED`, `ASK_UNSUPPORTED`, `ASK_INTENT_INVALID`. Five 
 with the first API skeleton (2026-10-31), for answers that had no code: `INVALID_REQUEST` (400:
 malformed URL, JSON, chunk framing or body), `UNSUPPORTED_MEDIA_TYPE` (415), `NOT_FOUND` (404),
 `INTERNAL_ERROR` (500) and `SOURCE_MISMATCH` (400: a reference names a different source than the
-one bound to the request; a structural rule, not a permission, so it is not `ACCESS_DENIED`). Each
+one bound to the request; a structural rule, not a permission, so it is not `ACCESS_DENIED`).
+`CONTINUATION_UNAVAILABLE` (409, not retryable) was added with the waiting step of an agent run: the
+step cannot be described or decided now, with one body whatever the cause. Each
 code has one fixed message, an HTTP status and a retryable flag in `packages/contracts`; the status
 and flag of a code are defaults until the first endpoint that returns it confirms them. Messages never
 contain Cypher or sensitive IDs: the text a throw site passes is never sent, and `details` carries

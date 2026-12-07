@@ -408,6 +408,8 @@ const invalidRequestRefusalSchema = z.object({ name: named, code: z.literal('INV
 /** The refusals of the gate's reads and of a run, which carry no more than their code, or the figures the error model allows for it. */
 const accessDeniedRefusalSchema = z.object({ name: named, code: z.literal('ACCESS_DENIED'), reason: none, audited: none });
 const sourceMismatchRefusalSchema = z.object({ name: named, code: z.literal('SOURCE_MISMATCH'), reason: none });
+/** A waiting step of a run that cannot be described or decided now; the same refusal whatever the cause. */
+const continuationUnavailableRefusalSchema = z.object({ name: named, code: z.literal('CONTINUATION_UNAVAILABLE'), reason: none });
 const sourceBusyRefusalSchema = z.object({ name: named, code: z.literal('SOURCE_BUSY'), reason: none });
 const cursorInvalidatedRefusalSchema = z.object({ name: named, code: z.literal('CURSOR_INVALIDATED'), reason: none });
 const askIntentInvalidRefusalSchema = z.object({ name: named, code: z.literal('ASK_INTENT_INVALID'), reason: none });
@@ -431,6 +433,7 @@ const refusalSchemas = [
   auditUnavailableRefusalSchema,
   accessDeniedRefusalSchema,
   sourceMismatchRefusalSchema,
+  continuationUnavailableRefusalSchema,
   sourceBusyRefusalSchema,
   cursorInvalidatedRefusalSchema,
   askIntentInvalidRefusalSchema,

@@ -21,6 +21,7 @@ export const ERROR_CODES = [
   'INTERNAL_ERROR',
   'SOURCE_MISMATCH',
   'AUDIT_UNAVAILABLE',
+  'CONTINUATION_UNAVAILABLE',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

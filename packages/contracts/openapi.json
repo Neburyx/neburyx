@@ -1476,6 +1476,95 @@
         }
       }
     },
+    "/v1/agent/investigations/{id}/runs/{runId}/continuation": {
+      "get": {
+        "operationId": "getAgentRunContinuation",
+        "summary": "The waiting step of one agent run of the caller",
+        "description": "A read: no Idempotency-Key. Answers the step a run the caller started is waiting on, from the run's own record, the same on every copy of the application: the wait's ID (sent back with the decision), the step's key, the pattern's position and its label (from the pack's list only while its version is the one the run was bound to), the most the call may read (quality maximum; absent when the call declares none), the reads left at the wait, the run's time left (paused while it waits), the time left to decide and whether a decision is already written. It makes no source read and changes nothing. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same. When the caller may no longer read the source the answer is SOURCE_UNAVAILABLE; when the access rules, the mapping, the pack's patterns, the mask or the source changed since the run, or the run is not waiting (running, ended, past the wait's window, or cancelled), it is CONTINUATION_UNAVAILABLE, the same body for each. No value and no title.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The waiting step of the run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunContinuationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a UUID, or a query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run is not waiting for a decision now, or what it was bound to changed: CONTINUATION_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when the run cannot be read (no text of the failure)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The caller may no longer read the source: SOURCE_UNAVAILABLE with the reason run-source-unavailable. The route reads no source and records nothing, so it never answers AUDIT_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/assistant/investigations/{id}/thread/clear": {
       "post": {
         "operationId": "clearAssistantThread",
@@ -7586,6 +7675,82 @@
           "runId",
           "outcome",
           "state"
+        ],
+        "additionalProperties": false
+      },
+      "AgentRunContinuationResponse": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "waitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "stepKey": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 29
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "cost": {
+            "type": "object",
+            "properties": {
+              "quality": {
+                "type": "string",
+                "const": "maximum"
+              },
+              "reads": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "quality",
+              "reads"
+            ],
+            "additionalProperties": false
+          },
+          "readsLeft": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "runTimeLeftMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "decideTimeLeftMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "decided": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "runId",
+          "waitId",
+          "stepKey",
+          "readsLeft",
+          "runTimeLeftMs",
+          "decideTimeLeftMs",
+          "decided"
         ],
         "additionalProperties": false
       },
@@ -28898,6 +29063,34 @@
                   "retryable": {
                     "type": "boolean",
                     "const": true
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONTINUATION_UNAVAILABLE"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "This step is no longer waiting for your decision."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
                   },
                   "traceId": {
                     "type": "string",

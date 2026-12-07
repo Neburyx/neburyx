@@ -96,6 +96,7 @@ export const ERROR_TABLE: Readonly<Record<ErrorCode, ErrorEntry>> = {
   INTERNAL_ERROR: { message: 'Something went wrong. Quote the trace ID if you contact support.', status: 500, retryable: false },
   SOURCE_MISMATCH: { message: 'The request mixes more than one source.', status: 400, retryable: false },
   AUDIT_UNAVAILABLE: { message: 'The action could not be recorded, so nothing was returned.', status: 503, retryable: true },
+  CONTINUATION_UNAVAILABLE: { message: 'This step is no longer waiting for your decision.', status: 409, retryable: false },
 };
 
 export function findMissingCodes(table: Readonly<Record<string, unknown>>): readonly ErrorCode[] {

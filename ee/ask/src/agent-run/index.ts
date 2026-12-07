@@ -6,6 +6,7 @@ export { DEFAULT_WAIT_EXPIRY_MS, readRunSettings, RUN_RANGES, RUN_VARIABLES, typ
 export { createAgentRunStatusRoute, statusOf, type AgentRunStatusOptions, type CurrentBinding } from './status.js';
 export { createRunRecordReader, type RunRecordAnswer, type RunRecordOptions } from './record.js';
 export { createAgentRunCancelRoute, type AgentRunCancelOptions } from './cancel.js';
+export { createAgentRunContinuationRoute, type AgentRunContinuationOptions } from './continuation.js';
 export { createAgentRunStartRoute, RUN_ANSWER_NOT_KEPT_ACTION, type AgentRunStartOptions } from './start.js';
 export { createPgRunAuditReader, runTraceOf, type RunAuditEvidence, type RunAuditReader } from './audit-reader.js';
 export { createAgentRunResultRoute, type AgentRunResultOptions, type ResultBounds } from './result.js';

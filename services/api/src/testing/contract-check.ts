@@ -47,6 +47,7 @@ const PRODUCT_EXAMPLES: Readonly<Record<string, OperationExample>> = {
   'GET /v1/agent/investigations/{id}/runs/{runId}': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1' },
   'GET /v1/agent/plan': { url: '/v1/agent/plan' },
   'GET /v1/agent/investigations/{id}/runs/{runId}/result': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1/result' },
+  'GET /v1/agent/investigations/{id}/runs/{runId}/continuation': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1/continuation' },
   'POST /v1/agent/investigations/{id}/runs/{runId}/cancel': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1/cancel', payload: '{}', headers: { 'content-type': 'application/json' } },
   'GET /v1/entities/{sourceId}/{entityType}/{stableId}': { url: '/v1/entities/demo/node_a/A-1' },
   'GET /v1/edges/{ref}': { url: `/v1/edges/${Buffer.from(JSON.stringify({ sourceId: 'demo', type: 'LINKS', from: 'node_a', to: 'node_b', stableId: 'L-1' })).toString('base64url')}` },

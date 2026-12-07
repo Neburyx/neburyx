@@ -151,6 +151,27 @@ export const AGENT_RUN_CANCEL_OUTCOMES = ['cancelled', 'cancelling', 'already-en
 export const agentRunCancelResponseSchema = z.strictObject({ runId: z.uuid(), outcome: z.enum(AGENT_RUN_CANCEL_OUTCOMES), state: z.enum(AGENT_RUN_STATES) });
 export type AgentRunCancelResponse = z.infer<typeof agentRunCancelResponseSchema>;
 
+/**
+ * `GET /v1/agent/investigations/{id}/runs/{runId}/continuation`: the waiting step of a run, as its owner is asked to decide it. The wait's ID, the step's key, the pattern's position and its label (rendered from the pack's list only while
+ * its version is the run's), the most the call may read (absent when the call declares no maximum), the reads left at the wait, the run's time left (paused while it waits), the time left to decide and whether a decision is already
+ * written. Counts and bounds only: no reference, value or title.
+ */
+export const agentRunContinuationResponseSchema = z
+  .strictObject({
+    runId: z.uuid(),
+    waitId: z.uuid(),
+    stepKey: agentRunStepSchema.shape.key,
+    position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1).optional(),
+    label: z.string().min(1).max(200).optional(),
+    cost: z.strictObject({ quality: z.literal('maximum'), reads: z.number().int().positive() }).optional(),
+    readsLeft: wholeCount,
+    runTimeLeftMs: wholeCount,
+    decideTimeLeftMs: wholeCount,
+    decided: z.boolean(),
+  })
+  .refine((answer) => answer.label === undefined || answer.position !== undefined, { message: 'a label names a pattern by its position' });
+export type AgentRunContinuationResponse = z.infer<typeof agentRunContinuationResponseSchema>;
+
 /** `GET /v1/agent/plan`: no query parameter. */
 export const agentPlanQuerySchema = z.strictObject({});
 
