@@ -606,6 +606,10 @@
   white-space: nowrap;
 }
 
+.checked-list-count-chips .checked-list-chip {
+  padding-inline: var(--space-6);
+}
+
 .checked-list-chip-completed {
   background: var(--color-success-surface);
   color: var(--color-success-text);

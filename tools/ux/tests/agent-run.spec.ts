@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { agentPlanResponseSchema, agentRunStatusResponseSchema, CONFLICT_ENTRIES, type AgentRunStatusResponse } from '@neburyx/contracts';
+import { agentCheckedListResponseSchema, agentPlanResponseSchema, agentRunStatusResponseSchema, CONFLICT_ENTRIES, type AgentCheckedListItem, type AgentCheckedListResponse, type AgentRunStatusResponse } from '@neburyx/contracts';
 import { boxOf, expectContained, expectInsideViewport } from './support/regions.ts';
 import { openFixture } from './support/states.ts';
 import { canvasOf } from './support/workspace.ts';
@@ -139,6 +139,39 @@ test.describe('Look for me, the agent run view', () => {
     expect(Math.abs(button.y + button.height / 2 - (chipBox.y + chipBox.height / 2)), 'Run again is on the chip\'s row').toBeLessThanOrEqual(1);
     expect(time.x + time.width, 'the status line ends before Run again').toBeLessThanOrEqual(button.x + 0.5);
     await expectContained('Run again', head.getByRole('button', { name: 'Run again' }), panel(page));
+  });
+
+  test('fits the checked list\'s counts on one row as the frame draws them, and wraps longer counts inside the panel', async ({ page }) => {
+    const version = { plan: 'plan-1' };
+    const checks = (completed: number, partial: number, failed: number, notRun: number): AgentCheckedListResponse => {
+      const states = [...Array<string>(completed).fill('completed'), ...Array<string>(partial).fill('partial'), ...Array<string>(failed).fill('failed'), ...Array<string>(notRun).fill('not-run')];
+      const items = states.map((state, position): AgentCheckedListItem => {
+        const base = { checkId: `check-${position + 1}`, version, figures: [] };
+        if (state === 'partial') return { ...base, state, notDone: ['read-budget'] } as AgentCheckedListItem;
+        if (state === 'failed') return { ...base, state, failure: 'deadline' } as AgentCheckedListItem;
+        if (state === 'not-run') return { ...base, state, reason: 'not-reached', reasonClass: 'execution' } as AgentCheckedListItem;
+        return { ...base, state } as AgentCheckedListItem;
+      });
+      return agentCheckedListResponseSchema.parse({ runId: RUN_ID, runState: 'finished', planVersion: 'plan-1', counts: { completed, partial, failed, 'not-run': notRun }, items });
+    };
+    const lists = [checks(4, 1, 1, 1), checks(12, 10, 11, 13)];
+    await page.route((url) => /^\/v1\/agent\/investigations\/[^/]+\/runs\/[^/]+\/checked-list$/.test(url.pathname), (route) => route.fulfill({ json: lists.shift() ?? checks(4, 1, 1, 1) }));
+    const script = await openWorkspace(page, true);
+    script.statuses = [FINISHED];
+    await lookForMe(page).click();
+    await panel(page).getByRole('button', { name: 'Start' }).click();
+    await expect(chip(page)).toHaveText('Finished', { timeout: 10000 });
+    await panel(page).getByRole('button', { name: 'Checked list' }).click();
+    const row = panel(page).locator('.checked-list-counts');
+    const parts = row.locator('.checked-list-total, .checked-list-chip');
+    await expect(parts).toHaveCount(5);
+    const tops = await parts.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top + node.getBoundingClientRect().height / 2));
+    expect(Math.max(...tops) - Math.min(...tops), 'the count and its four chips share one row').toBeLessThanOrEqual(1);
+    await panel(page).getByRole('tab', { name: 'Phases' }).click();
+    await panel(page).getByRole('tab', { name: 'Checked list' }).click();
+    await expect(row.locator('.checked-list-total')).toHaveText('46 checks');
+    for (const name of ['46 checks', '12 completed', '10 partial', '11 failed', '13 not run']) await expectContained(name, row.locator('.checked-list-total, .checked-list-chip').filter({ hasText: name }), panel(page).locator('.checked-list'));
+    expect(await row.evaluate((node) => node.scrollWidth <= node.clientWidth), 'the longer counts wrap, never overflow').toBe(true);
   });
 
   test('closes on Escape without cancelling, marks the run going on its button, and Cancel ends it', async ({ page }) => {
