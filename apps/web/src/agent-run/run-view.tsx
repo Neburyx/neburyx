@@ -3,7 +3,8 @@ import type { AgentPlanResponse, AgentRunStatusResponse } from '@neburyx/contrac
 import { AgentAlert, AgentNotice } from './banner.js';
 import { AGENT_COPY, CANCELLING_CHIP, STATE_CHIPS, elapsedOf, fixedPlanLine, readsLine } from './copy.js';
 import { durationText, shownElapsedMs, type ElapsedAnchor } from './run-elapsed.js';
-import { LOST_CONTACT_AFTER, type CancelState, type RunSession } from './run-session.js';
+import { LOST_CONTACT_AFTER, type CancelState, type ContinuationState, type RunSession } from './run-session.js';
+import { ContinuationCard } from './continuation-card.js';
 import { AgentFoot } from './foot.js';
 import { StepsList } from './steps-list.js';
 
@@ -29,6 +30,7 @@ export function RunView({
   failedPolls,
   cancel,
   plan,
+  continuation,
 }: {
   readonly session: RunSession;
   readonly status: AgentRunStatusResponse | undefined;
@@ -36,6 +38,7 @@ export function RunView({
   readonly failedPolls: number;
   readonly cancel: CancelState;
   readonly plan: AgentPlanResponse | undefined;
+  readonly continuation?: ContinuationState | undefined;
 }) {
   const limitMs = status?.usage.timeMs.limit ?? 0;
   const advancing = status?.state === 'running' && failedPolls === 0;
@@ -58,12 +61,17 @@ export function RunView({
         {cancel === 'failed' ? <AgentAlert tone="red" text={AGENT_COPY.cancelFailed} /> : null}
         {failedPolls >= LOST_CONTACT_AFTER ? <AgentAlert tone="amber" text={AGENT_COPY.lostContact} action={{ label: AGENT_COPY.checkAgain, onPress: () => session.checkAgain() }} /> : null}
         <p className="agent-note">{fixedPlanLine(plan?.version)}</p>
-        {status?.state === 'waiting' ? (
-          <div className="agent-slot" data-agent-slot="heavy-step">
-            {AGENT_COPY.slot}
-          </div>
-        ) : null}
-        {status === undefined ? null : <StepsList steps={status.steps} going notCurrent={notCurrent} />}
+        <p className="visually-hidden" aria-live="polite">
+          {status?.state === 'waiting' ? AGENT_COPY.stepWaiting : ''}
+        </p>
+        {status === undefined ? null : (
+          <StepsList
+            steps={status.steps}
+            going
+            notCurrent={notCurrent}
+            {...(status.state === 'waiting' && continuation !== undefined ? { waiting: <ContinuationCard session={session} continuation={continuation} /> } : {})}
+          />
+        )}
         {status === undefined ? null : (
           <section className="agent-box">
             <p className="agent-label">{AGENT_COPY.budgetHeading}</p>

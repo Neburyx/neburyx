@@ -138,7 +138,7 @@ import {
   type SourceTestReport,
   type EdgeReadRef,
 } from '@neburyx/contracts';
-import { agentPlanResponseSchema, agentRunCancelResponseSchema, agentRunStartResponseSchema, agentRunStatusResponseSchema, agentRunResultResponseSchema, type AgentPlanResponse, type AgentRunResultResponse, type AgentRunCancelResponse, type AgentRunStartRequest, type AgentRunStartResponse, type AgentRunStatusResponse } from '@neburyx/contracts';
+import { agentPlanResponseSchema, agentRunCancelResponseSchema, agentRunStartResponseSchema, agentRunStatusResponseSchema, agentRunResultResponseSchema, agentRunContinuationResponseSchema, agentRunDecisionResponseSchema, type AgentRunContinuationResponse, type AgentRunDecisionRequest, type AgentRunDecisionResponse, type AgentPlanResponse, type AgentRunResultResponse, type AgentRunCancelResponse, type AgentRunStartRequest, type AgentRunStartResponse, type AgentRunStatusResponse } from '@neburyx/contracts';
 import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema, type LookupDenyResponse, type LookupDestinationsResponse, type LookupPrepareRequest, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
@@ -282,6 +282,10 @@ export interface ApiClient {
   getAgentRunResult(investigationId: string, runId: string, signal?: AbortSignal): Promise<AgentCallResult<AgentRunResultResponse>>;
   /** Asks the caller's own run to stop. */
   cancelAgentRun(investigationId: string, runId: string, signal?: AbortSignal): Promise<AgentCallResult<AgentRunCancelResponse>>;
+  /** The step the caller's own run waits on: the wait's ID, the step, the pattern's label where the pack gives it, its declared cost, the reads and the time left. */
+  getAgentRunContinuation(investigationId: string, runId: string, signal?: AbortSignal): Promise<AgentCallResult<AgentRunContinuationResponse>>;
+  /** Confirms or declines the wait the description named; accepted means the decision was written, and the status shows the run go on. */
+  decideAgentRun(investigationId: string, runId: string, request: AgentRunDecisionRequest, signal?: AbortSignal): Promise<AgentCallResult<AgentRunDecisionResponse>>;
   /** The file of an export, with the name the server gave it. A refusal is the server's own failure. */
   downloadExport(id: string, signal?: AbortSignal): Promise<ApiResult<DownloadedFile>>;
   /** Deletes the caller's investigation when `version` is its version; the answer names the investigation asked for and the date until which it can be restored. */
@@ -625,6 +629,8 @@ export function createApiClient(fetcher: Fetcher = (input, init) => fetch(input,
     getAgentRunStatus: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}`, agentRunStatusResponseSchema, signal, undefined, undefined, { noStore: true })),
     getAgentRunResult: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/result`, agentRunResultResponseSchema, signal, undefined, undefined, { noStore: true })),
     cancelAgentRun: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/cancel`, agentRunCancelResponseSchema, signal, 'POST', {})),
+    getAgentRunContinuation: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/continuation`, agentRunContinuationResponseSchema, signal, undefined, undefined, { noStore: true })),
+    decideAgentRun: (investigationId, runId, body, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/continuation`, agentRunDecisionResponseSchema, signal, 'POST', body)),
     downloadExport: (id, signal) => download(fetcher, `/v1/exports/${encodeURIComponent(id)}/download`, signal),
     deleteInvestigation: async (id, version, signal) => {
       const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(id)}`, deleteInvestigationResponseSchema, signal, 'DELETE', undefined, { headers: { 'if-match': `"${version}"` } });

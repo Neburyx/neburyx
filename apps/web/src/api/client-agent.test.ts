@@ -28,4 +28,18 @@ describe('the calls of the agent run', () => {
     await client.cancelAgentRun('inv-1', RUN_ID);
     expect(fetcher.mock.calls[2]?.[0]).toBe(`/v1/agent/investigations/inv-1/runs/${RUN_ID}/cancel`);
   });
+
+  it('read the waiting step without a cached copy, and post the decision with the wait ID and nothing else', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => new Response(JSON.stringify({ accepted: true }), { status: 202, headers: { 'content-type': 'application/json' } }));
+    const client = createApiClient(fetcher);
+    await client.getAgentRunContinuation('inv-1', RUN_ID);
+    expect(fetcher.mock.calls[0]?.[0]).toBe(`/v1/agent/investigations/inv-1/runs/${RUN_ID}/continuation`);
+    expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ cache: 'no-store' });
+    const decided = await client.decideAgentRun('inv-1', RUN_ID, { waitId: RUN_ID, decision: 'decline' });
+    expect(decided).toEqual({ ok: true, value: { accepted: true } });
+    const [path, init] = fetcher.mock.calls[1] ?? [];
+    expect(path).toBe(`/v1/agent/investigations/inv-1/runs/${RUN_ID}/continuation`);
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({ waitId: RUN_ID, decision: 'decline' });
+  });
 });

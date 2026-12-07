@@ -16,6 +16,9 @@ export interface FailureWords {
   readonly waitMs?: number;
 }
 
+/** A decision on a waiting step that can no longer be taken: used, lapsed, its rules changed or access lost, all one answer. */
+export const CONTINUATION_UNAVAILABLE_SENTENCE = 'This check can no longer be confirmed. Nothing was run.';
+
 export const TRY_AGAIN = 'Try again';
 export const tryAgainIn = (seconds: number): string => (seconds > 0 ? `Try again in ${seconds} s` : TRY_AGAIN);
 /** The sentence of a rate limit that names the wait, or says the wait is over. */
@@ -86,7 +89,7 @@ const TABLE: { readonly [C in FailureCode]: Entry } = {
   INTERNAL_ERROR: said('Something went wrong on the server. Try again; if it keeps happening, tell an administrator.', 'try-again'),
   SOURCE_MISMATCH: said('The answer belongs to another source, so it was not used.', 'close'),
   AUDIT_UNAVAILABLE: said('The record of this could not be kept, so nothing was done. Try again later.', 'try-again'),
-  CONTINUATION_UNAVAILABLE: said('This step is no longer waiting for your decision.', 'close'),
+  CONTINUATION_UNAVAILABLE: said(CONTINUATION_UNAVAILABLE_SENTENCE, 'close'),
   NETWORK_UNAVAILABLE: said('The server could not be reached.', 'try-again'),
   UNREADABLE_RESPONSE: said('The answer could not be read.', 'try-again'),
   SCHEMA_MISMATCH: said('The answer was not in the form expected.', 'close'),

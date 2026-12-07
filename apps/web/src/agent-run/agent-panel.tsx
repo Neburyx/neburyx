@@ -57,7 +57,7 @@ function Body() {
       return stage.status !== undefined && ENDED_STATES.has(stage.status.state) ? (
         <EndView key={stage.runId} session={session} status={stage.status} entries={entries} alreadyEnded={stage.alreadyEnded} leads={stage.leads} />
       ) : (
-        <RunView session={session} status={stage.status} anchor={stage.anchor} failedPolls={stage.failedPolls} cancel={stage.cancel} plan={held.plan} />
+        <RunView session={session} status={stage.status} anchor={stage.anchor} failedPolls={stage.failedPolls} cancel={stage.cancel} plan={held.plan} continuation={stage.continuation} />
       );
     case 'session-ended':
       return (

@@ -40,9 +40,38 @@ export const AGENT_COPY = {
   sessionEndedRunning: 'Your session ended. This panel cannot say how the run is going.',
   alreadyEnded: 'This run had already ended.',
   noLongerAvailable: 'This run is no longer available.',
-  slot: 'The step that needs you appears here.',
   nothingAddedSentence: 'Nothing was added to the canvas.',
+  stepWaiting: 'A step is waiting for your confirmation',
+  readingStep: 'Reading what this step needs…',
+  confirmAndRun: 'Confirm and run',
+  confirming: 'Confirming…',
+  decline: 'Decline',
+  declining: 'Declining…',
+  confirmed: 'Confirmed. The check is about to run.',
+  updatesItself: 'This updates by itself.',
+  decisionNotRecorded: 'This could not be recorded, so nothing was run.',
+  decisionNotSent: 'Not sent. Could not reach the server. Nothing ran and nothing was skipped.',
 } as const;
+
+const readsText = (reads: number): string => `${formatNumber(reads)} ${reads === 1 ? 'read' : 'reads'}`;
+
+/** The cost of the waiting check (FR-1c2m): its declared maximum, labelled, or not known; then the reads left of the run's budget. The figure is returned apart so the card can set it off. */
+export function waitCostText(cost: { readonly reads: number } | undefined, readsLeft: number): { readonly before: string; readonly figure?: string; readonly after: string } {
+  const left = `${readsText(readsLeft)} ${readsLeft === 1 ? 'is' : 'are'} left.`;
+  if (cost === undefined) return { before: `This check reads wider than a normal one. Its cost is not known. ${left}`, after: '' };
+  return { before: 'This check reads wider than a normal one. It needs ', figure: `up to ${readsText(cost.reads)} · maximum`, after: `; ${left}` };
+}
+
+/** The note under the waiting check's buttons, with the time left to decide. */
+export const waitNoteText = (timeLeftMs: number): string =>
+  `It runs once, on the reads that are left, not on a new budget. The time limit is paused while you decide. Decline skips this check and the run goes on. The confirmation lapses if you cancel the run, after ${durationText(timeLeftMs)}, or if the server restarts.`;
+
+/** A call of a step that did not run: its line after the pattern's label, and the sentence under it where the frame gives one. */
+export const CALL_NOT_RUN_WORDS: { readonly [R in StepReason]: { readonly line: string; readonly sentence?: string } } = {
+  declined: { line: 'not run · declined', sentence: 'You declined this check, so it did not run. The run goes on.' },
+  'confirmation-expired': { line: 'not run · confirmation expired', sentence: 'The confirmation was not given in time, so the check did not run. The run went on.' },
+  'over-allowance': { line: 'not run · over limit' },
+};
 
 export const STATE_CHIPS: { readonly [S in RunState]: string } = {
   running: 'Running',

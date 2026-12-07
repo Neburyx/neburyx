@@ -69,6 +69,8 @@ function recording(client: ApiClient) {
     getAgentRunStatus: (investigationId, runId, signal) => client.getAgentRunStatus(investigationId, runId, signal),
     getAgentRunResult: (investigationId, runId, signal) => client.getAgentRunResult(investigationId, runId, signal),
     cancelAgentRun: (investigationId, runId, signal) => client.cancelAgentRun(investigationId, runId, signal),
+    getAgentRunContinuation: (investigationId, runId, signal) => client.getAgentRunContinuation(investigationId, runId, signal),
+    decideAgentRun: (investigationId, runId, body, signal) => client.decideAgentRun(investigationId, runId, body, signal),
     saveView: (id, version, view, signal) => (calls.push('saveView'), client.saveView(id, version, view, signal)),
     listViews: (id, page, signal) => (calls.push('listViews'), client.listViews(id, page, signal)),
     renameView: (id, viewId, version, name, signal) => (calls.push('renameView'), client.renameView(id, viewId, version, name, signal)),

@@ -240,12 +240,97 @@
   color: var(--color-danger);
 }
 
+.agent-slot,
+.agent-step-call {
+  grid-column: 2;
+}
+
 .agent-slot {
-  padding: var(--space-10);
-  border: var(--border-width) dashed var(--color-border);
-  border-radius: var(--radius);
+  margin-top: var(--space-8);
+}
+
+.agent-step-call {
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-step-call-sentence {
   color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.agent-confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-10);
+  padding: var(--space-12);
+  border-radius: var(--radius);
+  background: var(--color-caution-surface);
+  color: var(--color-text-strong);
   font-size: var(--font-size-small);
+}
+
+.agent-confirm-title {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+}
+
+.agent-confirm-text strong {
+  font-weight: 500;
+}
+
+.agent-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.agent-confirm-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.agent-confirm-note {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.agent-confirm-done {
+  background: var(--color-success-surface);
+}
+
+.agent-confirm-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-weight: 500;
+}
+
+.agent-confirm-message {
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.agent-confirm .agent-confirm-failed {
+  color: var(--color-danger-action);
+  font-family: var(--font-family);
+  font-weight: 500;
+}
+
+.agent-confirm-loading {
+  align-self: stretch;
+  align-items: stretch;
+}
+
+.agent-confirm-bar {
+  height: var(--space-8);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.agent-confirm-bar-short {
+  width: 60%;
 }
 
 .agent-steps {

@@ -1,4 +1,4 @@
-import type { AgentPlanResponse, AgentRunStartRequest, AgentRunStatusResponse } from '@neburyx/contracts';
+import type { AgentPlanResponse, AgentRunContinuationResponse, AgentRunDecisionRequest, AgentRunStartRequest, AgentRunStatusResponse } from '@neburyx/contracts';
 import { isServerFailure, type AgentCallResult, type ApiClient, type ApiFailure } from '../api/client.js';
 import { reasonOf } from '../failure-words.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
@@ -29,6 +29,20 @@ export type StartRefusal =
 /** The leads of an ended run whose lead step completed: how many the result shows and whether it says more were found, or that the result was not released or could not be read. */
 export type LeadsOfRun = { readonly kind: 'shown'; readonly shown: number; readonly moreNotShown: boolean } | { readonly kind: 'not-read' };
 
+/** Why a decision on the waiting step was not taken: the wait can no longer be decided, the decision could not be recorded, the server failed, or it could not be reached. */
+type DecisionRefusal = 'unavailable' | 'audit' | 'server-error' | 'no-contact';
+
+type Decision = AgentRunDecisionRequest['decision'];
+
+/** The step a waiting run waits on, as the panel holds it: the description once read (absent while it is read), the local time it was read at, the decision being sent or accepted, and why the last one was not taken. */
+export interface ContinuationState {
+  readonly description?: AgentRunContinuationResponse;
+  readonly readAtMs?: number;
+  readonly sending?: Decision;
+  readonly accepted?: Decision;
+  readonly refusal?: DecisionRefusal;
+}
+
 /** What Cancel has come to on the run shown. */
 export type CancelState = 'none' | 'pending' | 'cancelling' | 'failed';
 
@@ -45,6 +59,8 @@ type RunStage =
       readonly alreadyEnded: boolean;
       /** The leads as the run's result gives them: read once when the run is seen ended with its lead step completed. */
       readonly leads?: LeadsOfRun;
+      /** The waiting step, held only while the status says the run waits. */
+      readonly continuation?: ContinuationState;
     }
   | { readonly kind: 'session-ended' }
   | { readonly kind: 'gone' };
@@ -89,6 +105,8 @@ export interface RunSession {
   checkAgain(): void;
   /** Reads the leads of the ended run once more, after its result could not be read. */
   readLeadsAgain(): void;
+  /** Confirms or declines the wait the description named, once: a press while a decision is out, accepted or no longer possible sends nothing. */
+  decide(decision: Decision): void;
   /** Follows a run the start refusal named as the person's own. */
   showRun(runId: string): void;
   /** Back to the ready view, starting nothing. */
@@ -130,6 +148,22 @@ const isUnkept = (refusal: StartRefusal): boolean => refusal.kind === 'no-contac
 const isNotFound = (result: AgentCallResult<unknown>): boolean => !result.ok && isServerFailure(result.failure) && result.failure.code === 'NOT_FOUND';
 const sessionEnded = (result: AgentCallResult<unknown>): boolean => !result.ok && 'sessionEnded' in result;
 
+/** Whether a decision on the card can still be sent: its description is read and live, nothing is out or accepted, and no answer said it can no longer be taken. A decision that could not be recorded may be sent again by hand, with the same wait ID. */
+export const decisionOpen = (continuation: ContinuationState | undefined): boolean =>
+  continuation?.description !== undefined &&
+  !continuation.description.decided &&
+  continuation.sending === undefined &&
+  continuation.accepted === undefined &&
+  continuation.refusal !== 'unavailable';
+
+function decisionRefusalOf(result: { readonly failure: ApiFailure }): DecisionRefusal {
+  const { failure } = result;
+  if (!isServerFailure(failure)) return 'no-contact';
+  if (failure.code === 'CONTINUATION_UNAVAILABLE') return 'unavailable';
+  if (failure.code === 'AUDIT_UNAVAILABLE') return 'audit';
+  return 'server-error';
+}
+
 /** One person's run on one investigation, outside React: the start, the polls while it goes, Cancel, and what is remembered across a reload. */
 export function createRunSession(options: RunSessionOptions): RunSession {
   const { client, investigationId, memory, timers } = options;
@@ -140,6 +174,8 @@ export function createRunSession(options: RunSessionOptions): RunSession {
   let leadsAsked: string | undefined;
   /** The latest read of the status issued; an answer to an earlier one is dropped, so a slow answer never overwrites a newer one. */
   let latestRead = 0;
+  /** The latest read of the waiting step's description issued; an earlier answer is dropped. */
+  let latestDescribe = 0;
   /** A run followed from a start refusal that named it, not yet read: it may be on another investigation, whose status this one cannot read. */
   let namedByRefusal: string | undefined;
   let lastAttempt: { readonly key: string; readonly body: string; readonly unkept: boolean } | undefined;
@@ -203,12 +239,31 @@ export function createRunSession(options: RunSessionOptions): RunSession {
     const advancing = now.status?.state === 'running' && now.failedPolls === 0;
     const anchor = anchorAfterPoll(now.anchor, status.elapsedMs, timers.now(), advancing, status.usage.timeMs.limit);
     const cancel: CancelState = isEnded ? 'none' : now.cancel;
+    const waiting = status.state === 'waiting';
+    const { continuation: _left, ...rest } = now;
     set({
-      stage: { ...now, status, anchor: isEnded ? { ms: status.elapsedMs, atMs: timers.now(), held: false } : anchor, failedPolls: 0, cancel },
+      stage: { ...rest, status, anchor: isEnded ? { ms: status.elapsedMs, atMs: timers.now(), held: false } : anchor, failedPolls: 0, cancel, ...(waiting ? { continuation: now.continuation ?? {} } : {}) },
       ...(isEnded && now.status !== undefined && !ENDED_STATES.has(now.status.state) ? { endUnseen: true } : {}),
     });
+    if (waiting && now.continuation?.sending === undefined) void describe(now.runId);
     if (!isEnded) schedule();
     else if (leadsAsked !== status.runId && (status.state === 'finished' || (status.state === 'limit-reached' && leadStepCompleted(status)))) void readLeads(status.runId);
+  }
+
+  /** Reads the description of the waiting step; a new wait ID draws the card again from it, so an older wait is never sent. */
+  async function describe(runId: string): Promise<void> {
+    const asked = generation;
+    latestDescribe += 1;
+    const read = latestDescribe;
+    const result = await client.getAgentRunContinuation(investigationId, runId);
+    const now = following();
+    if (disposed || asked !== generation || read !== latestDescribe || now === undefined || now.runId !== runId || now.continuation === undefined) return;
+    if (sessionEnded(result)) return ended();
+    if (isNotFound(result)) return gone();
+    if (!result.ok || now.continuation.sending !== undefined) return;
+    const description = result.value;
+    const sameWait = now.continuation.description?.waitId === description.waitId;
+    set({ stage: { ...now, continuation: sameWait ? { ...now.continuation, description, readAtMs: timers.now() } : { description, readAtMs: timers.now() } } });
   }
 
   async function readLeads(runId: string): Promise<void> {
@@ -279,6 +334,23 @@ export function createRunSession(options: RunSessionOptions): RunSession {
         }
         if (result.value.outcome === 'already-ended') set({ stage: { ...now, cancel: 'none', alreadyEnded: true } });
         else set({ stage: { ...now, cancel: 'cancelling' } });
+        stopPolling();
+        void readStatus();
+      });
+    },
+    decide(decision) {
+      const current = following();
+      const description = current?.continuation?.description;
+      if (current === undefined || description === undefined || !decisionOpen(current.continuation)) return;
+      const { refusal: _cleared, ...held } = current.continuation ?? {};
+      set({ stage: { ...current, continuation: { ...held, sending: decision } } });
+      void client.decideAgentRun(investigationId, current.runId, { waitId: description.waitId, decision }).then((result) => {
+        const now = following();
+        if (disposed || now === undefined || now.runId !== current.runId || now.continuation?.description?.waitId !== description.waitId) return;
+        if (sessionEnded(result)) return ended();
+        if (isNotFound(result)) return gone();
+        const { sending: _sent, ...after } = now.continuation;
+        set({ stage: { ...now, continuation: result.ok ? { ...after, accepted: decision } : { ...after, refusal: decisionRefusalOf(result) } } });
         stopPolling();
         void readStatus();
       });
