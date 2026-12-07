@@ -1,4 +1,4 @@
-import { act, cleanup, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GraphNode, ReadRefsResponse } from '@neburyx/contracts';
@@ -24,7 +24,7 @@ describe('the citations of a lead', () => {
     expect([...state.presentation.view.getState().selection]).toEqual([canvasKeyOf('a-1')]);
     expect(state.loadedGraph()).toEqual(before.graph);
     expect(state.investigation.getState()).toBe(before.held);
-    expect(screen.getByText('Selected on the canvas.')).toBeTruthy();
+    expect(await screen.findByText('Selected on the canvas.')).toBeTruthy();
   });
 
   it('opens a read-only card for an element that is not drawn: reading first, then its key properties, and nothing on the canvas changes', async () => {
@@ -223,9 +223,9 @@ describe('the citations of a lead', () => {
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]), { state: stateWith(['a-1']) });
     const marker = screen.getByRole('button', { name: 'Citation 1, a-1' });
     await userEvent.click(marker);
-    const first = screen.getByText('Selected on the canvas.');
+    const region = await screen.findByText('Selected on the canvas.');
     await userEvent.click(marker);
-    const second = screen.getByText('Selected on the canvas.');
-    expect(second).not.toBe(first);
+    expect(region.textContent).toBe('');
+    await waitFor(() => expect(region.textContent).toBe('Selected on the canvas.'));
   });
 });

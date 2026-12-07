@@ -1,9 +1,10 @@
-import { act, cleanup, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReadRefsResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { setMaskKeepingView } from '../state/test-data.js';
+import { LIVE_TEXT_DELAY_MS } from './live-status.js';
 import { entityKey, leadOf, relationshipKey, resultOf, SOURCE } from './leads-test-kit.js';
 import { canvasEdgeKeyOf, canvasKeyOf, drawnCount, RECORD, renderLeads, readsAll, settle, stateWith } from './leads-view-kit.js';
 
@@ -36,7 +37,7 @@ describe('adding a lead to the canvas', () => {
     expect(reads.mock.calls[0]?.[0]).toMatchObject({ entities: [{ stableId: 'a-1' }, { stableId: 'a-2' }], edges: [] });
     expect(drawnCount(state)).toEqual({ nodes: 2, edges: 0 });
     expect([...state.presentation.view.getState().selection].sort()).toEqual([canvasKeyOf('a-1'), canvasKeyOf('a-2')].sort());
-    expect(screen.getByText('Added 2 entities and 0 relationships.')).toBeTruthy();
+    expect(await screen.findByText('Added 2 entities and 0 relationships.')).toBeTruthy();
     expect(screen.getByText('On canvas')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add to canvas' })).toBeNull();
   });
@@ -181,6 +182,23 @@ describe('adding a lead to the canvas', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await settle();
     expect(getAgentRunResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('says an add once, says the same words again for a second add, and says nothing stale when the tab is shown again', async () => {
+    const rig = await renderLeads(resultOf([leadOf(1, [entityKey('a-1')]), leadOf(2, [entityKey('b-1')])]));
+    const [first, second] = screen.getAllByRole('button', { name: 'Add to canvas' });
+    await userEvent.click(first as HTMLElement);
+    await settle();
+    const region = await screen.findByText('Added 1 entity and 0 relationships.');
+    await userEvent.click(second as HTMLElement);
+    await settle();
+    expect(region.textContent).toBe('');
+    await waitFor(() => expect(region.textContent).toBe('Added 1 entity and 0 relationships.'));
+    rig.view.unmount();
+    await renderLeads(resultOf([leadOf(1, [entityKey('a-1')]), leadOf(2, [entityKey('b-1')])]), { state: rig.state });
+    await new Promise((done) => setTimeout(done, LIVE_TEXT_DELAY_MS * 2));
+    expect(screen.queryByText(/^Added /)).toBeNull();
+    expect(screen.getAllByRole('status').every((each) => each.textContent === '')).toBe(true);
   });
 
   it('keeps the out-of-date mark and its words after Refresh, until the source matches again', async () => {

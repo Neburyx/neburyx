@@ -7,6 +7,7 @@ import { useClientState } from '../state/context.js';
 import { StateError } from '../state/errors.js';
 import { readOnlyOf } from '../state/investigation-state.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
+import { NO_MESSAGE, type LiveMessage } from './live-status.js';
 import { readCited } from './leads-read.js';
 
 /** Where one add stands: working, refused by a failed read, dropped because the investigation, its source or the mask changed while it worked, or done. */
@@ -15,7 +16,7 @@ export type AddState = 'adding' | 'failed' | 'dropped' | 'added';
 export interface LeadAdd {
   readonly states: ReadonlyMap<string, AddState>;
   /** What the last add did, in the product's words for an add, for assistive technology. */
-  readonly announcement: string;
+  readonly announcement: LiveMessage;
   /** Reads the cited references and merges them into the loaded graph, once per id while it works. */
   readonly add: (id: string, keys: readonly string[]) => void;
 }
@@ -30,7 +31,7 @@ export function useLeadAdd({ investigationId, runId }: { readonly investigationI
   const principalId = usePrincipalIdWhenProvided();
   const expansions = useExpandStoreWhenProvided();
   const [states, setStates] = useState<ReadonlyMap<string, AddState>>(new Map());
-  const [announcement, setAnnouncement] = useState('');
+  const [announcement, setAnnouncement] = useState<LiveMessage>(NO_MESSAGE);
   const working = useRef(new Set<string>());
   const mounted = useRef(true);
   useEffect(() => {
@@ -60,7 +61,7 @@ export function useLeadAdd({ investigationId, runId }: { readonly investigationI
       const finish = (next: AddState, text?: string): void => {
         working.current.delete(id);
         set(id, next);
-        if (text !== undefined && mounted.current) setAnnouncement(text);
+        if (text !== undefined && mounted.current) setAnnouncement((current) => ({ text, serial: current.serial + 1 }));
       };
       void readCited(client, { investigationId, runId, sourceId, mask }, keys).then(
         (read) => {

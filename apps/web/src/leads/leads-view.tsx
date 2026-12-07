@@ -14,6 +14,7 @@ import { headingOf, leadCardsOf, type DisplayEntry, type LeadCard, type LeadsDis
 import type { LeadsAnswer, LeadsTarget } from './leads-read.js';
 import { useLeadAdd, type LeadAdd } from './use-lead-add.js';
 import { useTypeNameOf } from './use-type-name.js';
+import { LiveStatus, NO_MESSAGE, type LiveMessage } from './live-status.js';
 import { useLeads } from './use-leads.js';
 
 const SHOWN_FIRST = 3;
@@ -96,7 +97,7 @@ function LeadsList({ answer, target, retry, adds }: { readonly answer: Extract<L
     opened.current = next;
     setOpenState(next);
   };
-  const [note, setNote] = useState({ text: '', serial: 0 });
+  const [note, setNote] = useState<LiveMessage>(NO_MESSAGE);
   const display: LeadsDisplay = answer.display;
   const typeNameOf = useTypeNameOf();
   const cards = useMemo(() => leadCardsOf(answer.result.leads, display, typeNameOf), [answer.result.leads, display, typeNameOf]);
@@ -249,9 +250,7 @@ function LeadsList({ answer, target, retry, adds }: { readonly answer: Extract<L
         </button>
       ) : null}
       {notShown ? <p className="lead-quiet">{LEADS_COPY.notShown}</p> : null}
-      <p key={note.serial} className="visually-hidden" role="status">
-        {note.text}
-      </p>
+      <LiveStatus message={note} />
     </div>
   );
 }
@@ -277,9 +276,7 @@ function LeadsOfRun({ investigationId, runId, mask, offered, open }: RunViewEntr
   return (
     <>
       {content}
-      <p className="visually-hidden" role="status">
-        {adds.announcement}
-      </p>
+      <LiveStatus message={adds.announcement} />
     </>
   );
 }
