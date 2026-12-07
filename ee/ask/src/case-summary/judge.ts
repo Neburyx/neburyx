@@ -20,8 +20,44 @@ export function withCutsSaid(judged: Judged, text: CheckedText): Judged {
   return { ...judged, kept: judged.kept.filter((sentence) => !unsaid(sentence)), removed: judged.removed + dropped.length, rejected: [...judged.rejected, ...dropped.map((sentence) => ({ text: sentence.text, reason: 'citation' as const }))] };
 }
 
-/** The outcome of a judging, with `withCutsSaid` applied to what it kept. */
-export const judgedWithCuts = (outcome: CheckOutcome<Judged>, text: CheckedText): CheckOutcome<Judged> => (outcome.status === 'refused' ? outcome : { status: 'done', value: withCutsSaid(outcome.value, text) });
+/** A word that denies or negates: a sentence without one says nothing is absent. */
+const DENIAL = /(?<![\p{L}\p{N}_-])(?:no|none|nothing|neither|nor|zero|not|never|without|absent|missing|lacks?|lacking)(?![\p{L}\p{N}_-])|n['\u2019]t(?![\p{L}])/iu;
+
+/** A text as lower-case words: the capitals inside a key and the underscores are word breaks, as the library reads a part's name. */
+const flatWords = (text: string): string => text.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2').replaceAll('_', ' ').toLowerCase().replace(/\s+/gu, ' ');
+
+/** Whether a part's name occurs in a sentence as a whole phrase, in its singular or its plural. */
+function namesPart(name: string, sentence: string): boolean {
+  const word = flatWords(name).trim();
+  if (word === '') return false;
+  const escape = (part: string): string => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/ /gu, '\\s+');
+  const noun = word.endsWith('y') ? `(?:${escape(word)}|${escape(word.slice(0, -1))}ies)` : `${escape(word)}(?:s|es)?`;
+  return new RegExp(`(?<![\\p{L}\\p{N}_-])${noun}(?![\\p{L}\\p{N}_-])`, 'iu').test(flatWords(sentence));
+}
+
+/**
+ * The library holds an absence to the parts of a line only when the sentence cites that line, so a sentence of absence could name a part that was not examined in full and cite another line. The product closes that: a kept
+ * sentence that denies something and names a part of a line with parts that it does not cite is judged again as if it cited that line too, and is removed, with the reason the library gives, when it is not kept then.
+ */
+export function withPartsCited(judged: Judged, text: CheckedText, options: { readonly tableRows?: boolean } = {}): Judged {
+  const { readParts } = text;
+  if (readParts === undefined || readParts.size === 0) return judged;
+  const rejected: Judged['rejected'][number][] = [];
+  const kept = judged.kept.filter((sentence) => {
+    if (!DENIAL.test(sentence.text)) return true;
+    const uncited = [...readParts].filter(([key, parts]) => !sentence.cites.includes(key) && parts.some((part) => namesPart(part.name, sentence.text))).map(([key]) => key);
+    if (uncited.length === 0) return true;
+    const again = judgeSentences([{ text: sentence.text, cites: [...sentence.cites, ...uncited] }], text, { tableRows: options.tableRows === true });
+    if (again.kept.length === 1) return true;
+    rejected.push({ text: sentence.text, reason: again.rejected[0]?.reason ?? 'citation' });
+    return false;
+  });
+  if (rejected.length === 0) return judged;
+  return { ...judged, kept, removed: judged.removed + rejected.length, rejected: [...judged.rejected, ...rejected] };
+}
+
+/** The outcome of a judging, with `withPartsCited` and `withCutsSaid` applied to what it kept. */
+export const judgedWithCuts = (outcome: CheckOutcome<Judged>, text: CheckedText, options: { readonly tableRows?: boolean } = {}): CheckOutcome<Judged> => (outcome.status === 'refused' ? outcome : { status: 'done', value: withCutsSaid(withPartsCited(outcome.value, text, options), text) });
 
 export const judgeCheck: HeavyCheck<JudgeInput, Judged> = { name: 'judge-sentences', inline: (input) => judgeSentences(input.sentences, input.text, { tableRows: input.tableRows === true }), module: JUDGE_MODULE, parse: parseJudged };
 

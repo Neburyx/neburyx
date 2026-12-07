@@ -267,9 +267,10 @@ function flowParts(output: Readonly<Record<string, unknown>>, result: Ok): Parts
     return Array.isArray(list) ? list.length : 0;
   };
   const skipped = isRecord(output.skipped) ? output.skipped : {};
+  // fan-in and fan-out run as one part, and each is named apart so that a sentence of absence can name either
   const fan = flowPart('fan-in and fan-out', 'fan-', length('fanIn') + length('fanOut'), Array.isArray(skipped.fan) && skipped.fan.length > 0, omitted);
   const moves = flowPart('rapid movement', 'rapid-movement-', length('rapidMovement'), Array.isArray(skipped.rapidMovement) && skipped.rapidMovement.length > 0, omitted);
-  return { parts: [...fan.parts, ...moves.parts], counts: [...fan.counts, ...moves.counts, ...skippedOf(skipped.fan, 'fan-in and fan-out '), ...skippedOf(skipped.rapidMovement, 'rapid movement ')], examined: [...fan.examined, ...moves.examined] };
+  return { parts: [...fan.parts, ...moves.parts], counts: [...fan.counts, ...moves.counts, ...skippedOf(skipped.fan, 'fan-in and fan-out '), ...skippedOf(skipped.rapidMovement, 'rapid movement ')], examined: [...fan.examined.flatMap((part) => [{ ...part, name: 'fan-in' }, { ...part, name: 'fan-out' }]), ...moves.examined] };
 }
 
 /** The parts of a `shared_identifiers` result: the keys an identifier value was compared within, each with its scope and never a value, or that no value was mapped; and the identifiers each skipped, counted by code. */

@@ -7,7 +7,7 @@ import { analysisRig, link, node, prop } from '../testing/analysis-rig.js';
 import type { ProjectionRoles } from './projection/roles.js';
 import { askRunResultSchema, type AskRunResult } from '@neburyx/contracts';
 import { judgeSentences } from '@neburyx-kit/grounded-answers';
-import { checkedTextOf } from '../case-summary/judge.js';
+import { checkedTextOf, withPartsCited } from '../case-summary/judge.js';
 import { analysisReadOf } from './starter-read.js';
 import { assembleResults } from './tool-answer.js';
 
@@ -41,7 +41,8 @@ function keptOn(text: string): (sentence: string) => boolean {
   const starter = analysisReadOf('shared_identifiers', first, sentences);
   if (starter === undefined) throw new Error('the result is not a usable result');
   const { assembled } = assembleResults([{ tool: 'byId', result: PRODUCT }, { tool: 'shared_identifiers', starter }]);
-  return (sentence) => judgeSentences([{ text: sentence, cites: ['s2'] }], checkedTextOf(assembled)).kept.length === 1;
+  const checked = checkedTextOf(assembled);
+  return (sentence) => withPartsCited(judgeSentences([{ text: sentence, cites: ['s2'] }], checked), checked).kept.length === 1;
 }
 
 describe.each(packs)('shared_identifiers over the roles of the %s pack', (pack) => {
@@ -183,5 +184,15 @@ describe.each(packs)('shared_identifiers over the roles of the %s pack', (pack) 
   it.runIf(listedType !== undefined)('refuses a claim that no identifier is shared when the only shared one was on the stop list', async () => {
     const kept = keptOn((await listedOnly()).text);
     expect(kept('No shared identifier was found.')).toBe(false);
+  });
+
+  it('keeps a claim of no shared identifier when the part was examined in full, and refuses one that names no part of the analysis', async () => {
+    const [identifier] = identifiers;
+    if (identifier === undefined) throw new Error('the pack declares no identifier');
+    const own = [node(identifier.entityType, 'I1'), node(identifier.entityType, 'I2')] as const;
+    const kept = keptOn((await rigOf([a1, a2, ...own], [link(identifier.link, a1, own[0], 'E1'), link(identifier.link, a2, own[1], 'E2')]).call('shared_identifiers', { basis: 'node' })).text);
+    expect(kept('No shared identifiers were found in the input.')).toBe(true);
+    // "shared identifier" is the name of the part; a sentence that does not name it is not backed by the analysis, whatever it means
+    expect(kept('No identifiers are shared.')).toBe(false);
   });
 });

@@ -133,7 +133,7 @@ export async function judgeTableRows(input: {
 }): Promise<JudgedRows> {
   const none: JudgedRows = { kept: [], removed: input.rows.length, rejected: input.rows.map((row) => ({ text: row.text, reason: 'label' as const })), verdictFound: false, keysStripped: 0, keysRemoved: 0, positions: [] };
   if (input.columns !== undefined && !labelsHold(input.columns, input.text.text)) return none;
-  const runs = await Promise.all(input.rows.map((row) => (input.drop(row) ? undefined : input.checks.run(input.judge, { sentences: [row], text: input.text, tableRows: true }, { timeoutMs: input.timeoutMs, signal: input.signal }).then((outcome) => judgedWithCuts(outcome, input.text)))));
+  const runs = await Promise.all(input.rows.map((row) => (input.drop(row) ? undefined : input.checks.run(input.judge, { sentences: [row], text: input.text, tableRows: true }, { timeoutMs: input.timeoutMs, signal: input.signal }).then((outcome) => judgedWithCuts(outcome, input.text, { tableRows: true })))));
   const kept: Judged['kept'][number][] = [];
   const positions: number[] = [];
   const rejected: RejectedSentence[] = [];

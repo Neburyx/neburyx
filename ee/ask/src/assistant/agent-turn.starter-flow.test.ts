@@ -3,7 +3,7 @@ import { judgeSentences } from '@neburyx-kit/grounded-answers';
 import { STEP_ACTION, type AgentRun } from '@neburyx/ee-assistant-agent';
 import { askRunResultSchema, parseAuditDetail, type AnalysisRoles, type AskRunResult, type AuditEvent, type GraphEdge, type GraphNode, type GraphProperty } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
-import { checkedTextOf } from '../case-summary/judge.js';
+import { checkedTextOf, withPartsCited } from '../case-summary/judge.js';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { SHAPES, type Shape } from '../testing/analysis-rig.js';
 import { VIEW_BODY, answerOf, ok, rig, type RigOptions } from '../testing/assistant-rig.js';
@@ -204,16 +204,15 @@ describe('the rapid movement part of flow_summary, through the checked answer', 
   const fanIn = [{ node: z, direction: 'in', status: 'fan', counts: [{ name: 'links', count: { quality: 'exact', value: 2, scope: 'members' } }, { name: 'counterparts', count: { quality: 'exact', value: 2, scope: 'input' } }] }];
   const coverage = { scope: 'input', retrieved: { quality: 'exact', value: 3, scope: 'input' }, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' }, uncounted: 0 };
   const SIZE = 'The input read holds 4 nodes and 3 links; the result lists 1 findings.';
-  const resultOf = (status: 'ok' | 'partial', skipped: Record<string, unknown>, omitted: unknown[] = []) => JSON.stringify({ status, output: { fanIn, fanOut: [], rapidMovement: [], skipped }, citations: [{ kind: 'coverage', key: 'c1' }], coverage, ...(status === 'partial' ? { omitted } : {}) });
+  const resultOf = (status: 'ok' | 'partial', skipped: Record<string, unknown>, omitted: unknown[] = [], found: unknown[] = fanIn) => JSON.stringify({ status, output: { fanIn: found, fanOut: [], rapidMovement: [], skipped }, citations: [{ kind: 'coverage', key: 'c1' }], coverage, ...(status === 'partial' ? { omitted } : {}) });
   const product: AskRunResult = askRunResultSchema.parse({ templateId: 'file-query', result: { status: 'ok', intent: 'byId', count: { quality: 'exact', value: 1, scope: 'rows' }, nodes: [nodeOf(party, 'Z')], edges: [], notices: [], warnings: [] } });
   const judgedOf = (text: string) => {
     const starter = analysisReadOf('flow_summary', text, [SIZE]);
     if (starter === undefined) throw new Error('the result is not a usable result');
     const { assembled } = assembleResults([{ tool: 'byId', result: product }, { tool: 'flow_summary', starter }]);
     const checked = checkedTextOf(assembled);
-    return { line: assembled.lines.get('s2') ?? '', kept: (sentence: string, cites: string[] = ['s2']) => judgeSentences([{ text: sentence, cites }], checked).kept.length === 1 };
+    return { line: assembled.lines.get('s2') ?? '', kept: (sentence: string, cites: string[] = ['s2']) => withPartsCited(judgeSentences([{ text: sentence, cites }], checked), checked).kept.length === 1 };
   };
-  // a sentence of absence with no figure ("No rapid movement was found.") is judged by the checker's absence rule, which knows kinds and types of elements only: the refusal it needs is a change of the checker, recorded apart
   const NONE = ['Rapid movement: 0.', 'The analysis found 0 rapid movements in the input read.'];
 
   it('says a part that did not run, or stopped with nothing, is not covered, with no count, no zero and no "none", and refuses a figure for it', () => {
@@ -229,6 +228,25 @@ describe('the rapid movement part of flow_summary, through the checked answer', 
   it('refuses a sentence of absence with no figure for a part that is not covered', () => {
     const notRun = judgedOf(resultOf('partial', { fan: [] }, [{ code: 'rapid-movement-deadline' }]));
     expect(notRun.kept('No rapid movement was found.')).toBe(false);
+  });
+
+  it('refuses a sentence of absence for a part that is not covered when it cites another line, with or without a word of presence', () => {
+    const notRun = judgedOf(resultOf('partial', { fan: [] }, [{ code: 'rapid-movement-deadline' }]));
+    for (const sentence of ['No rapid movement was found.', 'There is no rapid movement.']) {
+      expect(notRun.kept(sentence)).toBe(false);
+      expect(notRun.kept(sentence, ['s1'])).toBe(false);
+    }
+    const covered = judgedOf(resultOf('ok', { fan: [], rapidMovement: [] }));
+    expect(covered.kept('No rapid movement was found in the input.')).toBe(true);
+  });
+
+  it('names fan-in and fan-out apart: an absence of either is kept when they were examined in full and refused when they were not', () => {
+    const covered = judgedOf(resultOf('ok', { fan: [], rapidMovement: [] }, [], []));
+    expect(covered.kept('No fan-in was found in the input.')).toBe(true);
+    expect(covered.kept('No fan-out was found in the input.')).toBe(true);
+    const stopped = judgedOf(resultOf('partial', { rapidMovement: [] }, [{ code: 'fan-deadline' }]));
+    expect(stopped.kept('No fan-in was found in the input.')).toBe(false);
+    expect(stopped.kept('No fan-out was found in the input.', ['s1'])).toBe(false);
   });
 
   it('keeps a part that stopped with a labelled count partial: the figure is accepted with its label and refused stated bare or as exact', () => {
