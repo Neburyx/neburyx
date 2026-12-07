@@ -1,0 +1,318 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { AGENT_LEAD_REASONS, ExtensionRefusal, agentRunResultResponseSchema, entityViewKey, type AgentRunEntry, type AgentRunResultResponse, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
+import { describe, expect, it } from 'vitest';
+import { leadTextOf } from './lead-text.js';
+import type { ScopeResolution } from './lifecycle.js';
+import { DEFAULT_RUN_LIMITS, EMPTY_USAGE, type RunRow, type SummaryEntry } from './model.js';
+import { createRunRecordReader } from './record.js';
+import { createAgentRunResultRoute, resultOf } from './result.js';
+import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
+
+const PERSON = '0192f000-0000-7000-8000-000000000001';
+const OTHER = '0192f000-0000-7000-8000-000000000002';
+const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+const ELSEWHERE = '0192f000-0000-7000-8000-0000000000a2';
+const RUN = '0192f000-0000-7000-8000-0000000000c1';
+const UNKNOWN = '0192f000-0000-7000-8000-0000000000c9';
+const SOURCE = 'src-1';
+const PLAN = 'plan.1';
+const LIST = 'list.1';
+const BOUNDS = { hops: 2, windowsDays: [90, 365] };
+
+const key = (id: string): string => entityViewKey({ sourceId: SOURCE, entityType: 'Item', stableId: id });
+const keys = (prefix: string, count: number): string[] => Array.from({ length: count }, (_, at) => key(`${prefix}-${String(at).padStart(3, '0')}`));
+
+const entry = (stepId: string, stepKey: string | undefined, references: readonly string[], over: Partial<AgentRunEntry> = {}): AgentRunEntry => ({ stepId, ...(stepKey === undefined ? {} : { stepKey }), tool: 'a_tool', kind: 'read', outcome: 'ok', coverage: ['exact'], cost: { reads: 1, pages: 1, rows: references.length, timeMs: 3 }, references: [...references], ...over });
+
+const SELECTED = keys('sel', 3);
+const PATTERN_HITS = keys('pat', 4);
+const GROUPED = keys('grp', 30);
+
+function row(over: Partial<RunRow> = {}): RunRow {
+  const summary: SummaryEntry[] = [
+    { key: 'read-selection', producesLeads: false, state: 'done', count: { quality: 'exact', value: 3 } },
+    { key: 'run-patterns', producesLeads: false, state: 'done', count: { quality: 'exact', value: 1 }, outcomes: [{ code: 'pattern-called', position: 0, stepId: 'step-2' }, { code: 'no-anchor-in-read', position: 1 }] },
+    { key: 'rank-and-group', producesLeads: true, state: 'done', count: { quality: 'exact', value: 2 }, outcomes: [{ code: 'dropped-no-citable-element', count: { quality: 'exact', value: 4 } }] },
+  ];
+  return {
+    id: RUN,
+    userId: PERSON,
+    investigationId: INVESTIGATION,
+    sourceId: SOURCE,
+    mask: false,
+    policyVersion: 'p1',
+    mappingVersion: 'm1',
+    patternListVersion: LIST,
+    planVersion: PLAN,
+    state: 'finished',
+    cause: undefined,
+    closing: undefined,
+    limits: DEFAULT_RUN_LIMITS,
+    usage: { ...EMPTY_USAGE, reads: 7, steps: 3, completedCalls: 3 },
+    released: true,
+    startedAtMs: 1_000_000,
+    deadlineAtMs: 1_060_000,
+    endedAtMs: 1_010_000,
+    expiresAtMs: 1_000_000 + 24 * 3_600_000,
+    ownerId: 'owner-1',
+    leaseUntilMs: 0,
+    cancelRequested: false,
+    waitStartedAtMs: undefined,
+    waitExpiresAtMs: undefined,
+    waitedMs: 0,
+    waitDecision: undefined,
+    summary,
+    entries: [entry('step-1', 'read-selection', SELECTED), entry('step-2', 'run-patterns', PATTERN_HITS, { kind: 'pattern', coverage: ['exact', 'lowerBound'], cost: { reads: 2, pages: 2, rows: 9, timeMs: 12 } }), entry('step-3', 'rank-and-group', GROUPED, { kind: 'analysis' })],
+    leads: [
+      { reason: 'repeated-structure', references: PATTERN_HITS, finding: { position: 0, partial: false, notDone: [], size: { quality: 'exact', value: 4 } } },
+      { reason: 'shared-connection', references: GROUPED.slice(0, 20), finding: { partial: false, notDone: [], size: { quality: 'exact', value: 30 } } },
+    ],
+    recordCleared: false,
+    closeLogged: true,
+    expiryLogged: false,
+    ...over,
+  };
+}
+
+interface Reads {
+  readonly calls: { readonly scope: unknown; readonly size: number }[];
+}
+
+/** A gate's read by references that returns every entity asked for except the hidden ones. */
+function gateOf(hidden: ReadonlySet<string>, reads: Reads, failure?: Error): NonNullable<ExtensionRequest['readElements']> {
+  return async (scope, refs: ElementRefs) => {
+    reads.calls.push({ scope, size: refs.entities.length + refs.edges.length + refs.aggregates.length + refs.derived.length });
+    if (failure !== undefined) throw failure;
+    const nodes = refs.entities.filter((ref) => !hidden.has(entityViewKey(ref))).map((ref) => ({ ref }));
+    return { nodes, edges: [], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0 }, uncounted: 0 } as unknown as SummaryReading;
+  };
+}
+
+interface RigOptions {
+  readonly scope?: Partial<{ policyVersion: string; mappingVersion: string; patternListVersion: string; sourceId: string; mask: boolean }>;
+  readonly planVersion?: string;
+  readonly hidden?: ReadonlySet<string>;
+  readonly failure?: Error;
+  readonly patterns?: PackPatternList;
+  readonly principalId?: string;
+  readonly investigationId?: string;
+}
+
+function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
+  const reads: Reads = { calls: [] };
+  const resolveScope = async (_request: unknown, _investigationId: string, boundMask: boolean): Promise<ScopeResolution> => ({ status: 'ok', scope: { sourceId: SOURCE, mask: boundMask, policyVersion: 'p1', mappingVersion: 'm1', patternListVersion: LIST, ...options.scope } });
+  const route = createAgentRunResultRoute({ readRecord: createRunRecordReader({ store, resolveScope, planVersion: options.planVersion ?? PLAN }), bounds: BOUNDS });
+  const investigationId = options.investigationId ?? INVESTIGATION;
+  const request = {
+    principalId: options.principalId ?? PERSON,
+    params: { id: investigationId, runId: RUN },
+    investigation: { id: investigationId, sourceId: SOURCE },
+    readElements: gateOf(options.hidden ?? new Set(), reads, options.failure),
+    packPatterns: () => options.patterns ?? { version: LIST, patterns: [{ id: 'p0', label: 'First pattern', anchorType: 'Item', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } }] },
+  } as unknown as ExtensionRequest;
+  const call = async (runId = RUN): Promise<AgentRunResultResponse> => agentRunResultResponseSchema.parse(await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest));
+  return { route, reads, call };
+}
+
+const storeWith = (...rows: RunRow[]): MemoryAgentRunStore => {
+  const store = createMemoryAgentRunStore(1_020_000);
+  for (const each of rows) store.rows.set(each.id, each);
+  return store;
+};
+
+const refusalOf = async (work: Promise<unknown>): Promise<Record<string, unknown>> => {
+  const error = await work.then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(ExtensionRefusal);
+  return Object.fromEntries(Object.entries(error as ExtensionRefusal).filter(([name, value]) => value !== undefined && name !== 'name'));
+};
+
+/** Every number an answer shows, by where it is. */
+function numbersOf(answer: AgentRunResultResponse): Map<string, number> {
+  const found = new Map<string, number>();
+  answer.leads.forEach((lead, at) => (lead.count.quality === 'unknown' ? undefined : found.set(`lead.${at}`, lead.count.value)));
+  for (const step of answer.steps) {
+    if (step.count !== undefined && step.count.quality !== 'unknown') found.set(`step.${step.key}`, step.count.value);
+    step.outcomes.forEach((outcome, at) => (outcome.count === undefined || outcome.count.quality === 'unknown' ? undefined : found.set(`outcome.${step.key}.${at}`, outcome.count.value)));
+  }
+  return found;
+}
+
+describe('the result route (failure cases first)', () => {
+  it('answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed', async () => {
+    const changes: RigOptions[] = [{ scope: { policyVersion: 'p2' } }, { scope: { mappingVersion: 'm2' } }, { scope: { patternListVersion: 'list.2' } }, { scope: { sourceId: 'src-2' } }, { planVersion: 'plan.2' }];
+    for (const change of changes) {
+      const r = rig(storeWith(row()), change);
+      expect(await refusalOf(r.call())).toEqual({ code: 'CONFLICT', reason: 'record-no-longer-valid' });
+      expect(r.reads.calls).toEqual([]);
+    }
+  });
+
+  it('answers the one identical NOT_FOUND for a run of another person, another investigation, an unknown run, an expired one and one with no result', async () => {
+    const cases: [MemoryAgentRunStore, RigOptions, string?][] = [
+      [storeWith(row()), { principalId: OTHER }],
+      [storeWith(row()), { investigationId: ELSEWHERE }],
+      [storeWith(row()), {}, UNKNOWN],
+      [storeWith(row({ expiresAtMs: 1_015_000 })), {}],
+      [storeWith(row({ state: 'cancelled', cause: 'cancelled-by-user' })), {}],
+      [storeWith(row({ state: 'failed', cause: 'dispatch-error' })), {}],
+      [storeWith(row({ state: 'limit-reached', cause: 'reads', usage: { ...EMPTY_USAGE, reads: 40 } })), {}],
+      [storeWith(row({ recordCleared: true })), {}],
+    ];
+    for (const [store, options, runId] of cases) {
+      const r = rig(store, options);
+      expect(await refusalOf(r.call(runId))).toEqual({ code: 'NOT_FOUND' });
+      expect(r.reads.calls).toEqual([]);
+    }
+    const closed = storeWith(row());
+    closed.drop(RUN);
+    expect(await refusalOf(rig(closed).call())).toEqual({ code: 'NOT_FOUND' });
+  });
+
+  it('passes the gate refusal on and returns nothing when the source or its audit is unavailable', async () => {
+    const unavailable = new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
+    expect(await refusalOf(rig(storeWith(row()), { failure: unavailable }).call())).toEqual({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
+    expect(await refusalOf(rig(storeWith(row()), { failure: new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' }) }).call())).toEqual({ code: 'AUDIT_UNAVAILABLE' });
+  });
+
+  it('drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld', async () => {
+    const answer = await rig(storeWith(row()), { hidden: new Set([...PATTERN_HITS, GROUPED[0] ?? '']) }).call();
+    expect(answer.leads.map((lead) => [lead.rank, lead.reason, lead.subject])).toEqual([[1, 'shared-connection', GROUPED[1]]]);
+    expect(answer.leads[0]?.references).toEqual(GROUPED.slice(1, 20));
+  });
+
+  it('never shows a count whose counted scope holds a withheld reference: the step and its outcomes are unknown, other steps keep their figure', async () => {
+    const answer = await rig(storeWith(row()), { hidden: new Set([GROUPED[25] ?? '']) }).call();
+    const step = (name: string) => answer.steps.find((each) => each.key === name);
+    expect(step('rank-and-group')?.count).toEqual({ quality: 'unknown' });
+    expect(step('read-selection')?.count).toEqual({ quality: 'exact', value: 3 });
+    // the withheld reference is outside the lead's shown references, and the lead is whole
+    expect(answer.leads[1]?.references).toEqual(GROUPED.slice(0, 20));
+  });
+
+  it('shows no stored count when an entry has no step key, as in a record written before it was kept', async () => {
+    const old = row({ entries: row().entries.map(({ stepKey: _dropped, ...rest }) => rest) });
+    const answer = await rig(storeWith(old)).call();
+    expect(answer.steps.every((step) => step.count === undefined || step.count.quality === 'unknown')).toBe(true);
+  });
+});
+
+describe('the result route', () => {
+  it('reads every reference again through the gate in chunks of at most 100, for the run investigation and the mask it was bound to', async () => {
+    const many = keys('wide', 230);
+    const wide = row({ mask: true, entries: [entry('step-1', 'read-selection', many)], leads: [{ reason: 'connecting-path', references: many.slice(0, 5) }] });
+    const r = rig(storeWith(wide));
+    const answer = await r.call();
+    expect(r.reads.calls.map((each) => each.size)).toEqual([100, 100, 30]);
+    expect(r.reads.calls.every((each) => JSON.stringify(each.scope) === JSON.stringify({ sourceId: SOURCE, investigationId: INVESTIGATION, mask: true }))).toBe(true);
+    expect(answer.leads).toHaveLength(1);
+  });
+
+  it('answers the leads ranked, each with its reason, sentence, label by position, partial flag, codes, a lower-bound count and its subject', async () => {
+    const answer = await rig(storeWith(row())).call();
+    expect(answer.leads[0]).toEqual({ rank: 1, reason: 'repeated-structure', text: 'A pattern of the pack matched these elements: at least 4 elements.', position: 0, label: 'First pattern', partial: false, notDone: [], count: { quality: 'lowerBound', value: 4 }, subject: PATTERN_HITS[0], references: PATTERN_HITS });
+    expect(answer.planVersion).toBe(PLAN);
+    expect(answer.bounds).toEqual(BOUNDS);
+    expect(answer.usage).toEqual({ reads: { used: 7, limit: DEFAULT_RUN_LIMITS.reads } });
+    expect(answer).not.toHaveProperty('notRead');
+    expect(answer.partial).toBe(false);
+  });
+
+  it('never shows the finding size or the capped reference count as exact: a finding of 30 with 20 references is a lower bound of 20', async () => {
+    const answer = await rig(storeWith(row())).call();
+    expect(answer.leads[1]?.count).toEqual({ quality: 'lowerBound', value: 20 });
+    expect(JSON.stringify(answer.leads[1])).not.toContain('30');
+    const fewer = await rig(storeWith(row()), { hidden: new Set(GROUPED.slice(0, 2)) }).call();
+    expect(fewer.leads[1]?.count).toEqual({ quality: 'lowerBound', value: 18 });
+  });
+
+  it('gives no label where the application has no pattern list now, and a label from each pack list by position', async () => {
+    const answer = await rig(storeWith(row()), { patterns: undefined as never }).call();
+    expect(answer.leads[0]?.label).toBe('First pattern');
+    const other: PackPatternList = { version: LIST, patterns: [{ id: 'q0', label: 'Another pack pattern', anchorType: 'Thing', form: { kind: 'preset', template: 'linked-entities', parameters: {} } }] };
+    const relabelled = await rig(storeWith(row()), { patterns: other }).call();
+    expect(relabelled.leads[0]?.label).toBe('Another pack pattern');
+    expect(relabelled.patterns[0]?.label).toBe('Another pack pattern');
+  });
+
+  it('answers each pattern outcome by its position, a call with its entry outcome, coverage and cost', async () => {
+    const answer = await rig(storeWith(row())).call();
+    expect(answer.patterns).toEqual([
+      { position: 0, label: 'First pattern', code: 'pattern-called', call: { outcome: 'ok', coverage: ['exact', 'lowerBound'], cost: { reads: 2, pages: 2, rows: 9, timeMs: 12 } } },
+      { position: 1, code: 'no-anchor-in-read' },
+    ]);
+    expect(answer.steps.find((step) => step.key === 'run-patterns')?.coverage).toEqual(['exact', 'lowerBound']);
+  });
+
+  it('says the dropped findings and the leads not shown with no number', async () => {
+    const cut = row({ summary: row().summary.map((each) => (each.producesLeads ? { ...each, outcomes: [...(each.outcomes ?? []), { code: 'leads-not-shown' as const, count: { quality: 'exact' as const, value: 50 } }] } : each)) });
+    const answer = await rig(storeWith(cut)).call();
+    expect(answer.leadsNotShown).toEqual({ quality: 'unknown' });
+    expect(answer.steps.find((step) => step.producesLeads)?.outcomes).toEqual([
+      { code: 'dropped-no-citable-element', count: { quality: 'unknown' } },
+      { code: 'leads-not-shown', count: { quality: 'unknown' } },
+    ]);
+    expect(JSON.stringify(answer)).not.toContain('"value":50');
+  });
+
+  it('returns the leads of a retained limit-reached result labelled partial, with the status partial and notRead', async () => {
+    const answer = await rig(storeWith(row({ state: 'limit-reached', cause: 'reads' }))).call();
+    expect(answer.state).toBe('limit-reached');
+    expect([answer.partial, answer.notRead]).toEqual([true, 'lowerBound']);
+    expect(answer.leads.every((lead) => lead.partial)).toBe(true);
+    expect(answer.leads[0]?.text).toContain('Not everything was read');
+    const none = await rig(storeWith(row({ state: 'limit-reached', cause: 'reads', leads: [] }))).call();
+    expect(none.leads).toEqual([]);
+  });
+
+  it('a masked reader gives no number that differs from the unmasked one by a hidden reference', async () => {
+    const hidden = new Set([PATTERN_HITS[2] ?? '', GROUPED[4] ?? '', SELECTED[1] ?? '']);
+    const open = numbersOf(await rig(storeWith(row())).call());
+    const maskedAnswer = await rig(storeWith(row({ mask: true })), { hidden }).call();
+    const masked = numbersOf(maskedAnswer);
+    for (const [where, value] of masked) {
+      // a lead's number is the count of the references it shows, which the viewer sees anyway
+      if (where.startsWith('lead.')) expect(value).toBe(maskedAnswer.leads[Number(where.slice(5))]?.references.length);
+      else expect(value).toBe(open.get(where));
+    }
+    expect(maskedAnswer.steps.map((step) => step.count)).toEqual([{ quality: 'unknown' }, { quality: 'unknown' }, { quality: 'unknown' }]);
+  });
+});
+
+const BANNED = /\b(guilt|guilty|suspect|suspects|suspicious|suspicion|intent|intended|intends|intention|criminal|crime|culprit|fraudster|launder|laundering|wrongdoing|offender|perpetrator)\b/i;
+const PACKS = fileURLToPath(new URL('../../../../domain-packs/', import.meta.url));
+
+/** The names a pack gives its patterns, in its list's order, read from its mapping file. */
+function patternNamesOf(pack: string): string[] {
+  const text = readFileSync(`${PACKS}${pack}/neburyx.yaml`, 'utf8');
+  const section = text.slice(text.indexOf('\n    patterns:'));
+  return [...section.matchAll(/^ {8}name: "([^"]+)"$/gm)].map((match) => match[1] ?? '');
+}
+
+describe('the sentence of a lead', () => {
+  it('never says a person or an entity is guilty, suspect or intended anything, over every template and a rendered lead of each pattern on two packs', () => {
+    const sentences = AGENT_LEAD_REASONS.flatMap((reason) => [1, 7].flatMap((elements) => [false, true].map((partial) => leadTextOf({ reason, elements, partial }))));
+    for (const sentence of sentences) expect(sentence).not.toMatch(BANNED);
+    for (const pack of ['banking-fraud', 'insurance-claims']) {
+      const names = patternNamesOf(pack);
+      expect(names.length).toBeGreaterThan(1);
+      const leads = names.slice(0, 30).map((_, position) => ({ reason: 'repeated-structure' as const, references: [key(`${pack}-${position}`)], finding: { position, partial: position % 2 === 1, notDone: [], size: { quality: 'exact' as const, value: 1 } } }));
+      const rendered = resultOf(row({ leads }), leads, new Set(leads.flatMap((lead) => lead.references)), names, BOUNDS);
+      expect(rendered.leads.map((lead) => lead.label)).toEqual(names.slice(0, 30));
+      for (const lead of rendered.leads) {
+        expect(lead.text).not.toMatch(BANNED);
+        // the label is the lead's own field and never part of its sentence
+        expect(lead.text).not.toContain(lead.label ?? '');
+      }
+    }
+    expect(BANNED.test('a suspect account')).toBe(true);
+  });
+
+  it('is fixed text: the count and the partial flag are the only parts that vary', () => {
+    expect(leadTextOf({ reason: 'shared-connection', elements: 1, partial: false })).toBe('These elements share a connection: at least 1 element.');
+    expect(leadTextOf({ reason: 'connecting-path', elements: 5, partial: true })).toBe('A connecting path joins these elements: at least 5 elements. Not everything was read, so there may be more.');
+  });
+});

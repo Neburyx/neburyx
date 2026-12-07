@@ -314,16 +314,16 @@ describe('the end of a run', () => {
 
   it('ends failed with plan-error for a plan that throws, and keeps no text of the error anywhere', async () => {
     const r = rig();
-    const started = await createAgentRuns(r.deps).start(input(() => Promise.reject(new Error('secret value 12345'))));
+    const started = await createAgentRuns(r.deps).start(input(() => Promise.reject(new Error('secret value Kq739184265137'))));
     if (!started.ok) throw new Error('start');
     await started.settled;
     expect(r.store.rows.get(started.runId)).toMatchObject({ state: 'failed', cause: 'plan-error' });
-    expect(JSON.stringify([...r.store.rows.values(), ...r.durable, ...r.queued])).not.toContain('12345');
+    expect(JSON.stringify([...r.store.rows.values(), ...r.durable, ...r.queued])).not.toContain('Kq739184265137');
   });
 
   it('ends failed with dispatch-error when the dispatch throws, and with audit when the step event cannot be stored', async () => {
     const first = rig();
-    first.dispatch.throws = new Error('dispatch broke 777');
+    first.dispatch.throws = new Error('dispatch broke Zr582047391626');
     const a = await createAgentRuns(first.deps).start(input(async (run) => {
       await run.step('look', call);
       return 'finished';
@@ -331,7 +331,7 @@ describe('the end of a run', () => {
     if (!a.ok) throw new Error('start');
     await a.settled;
     expect(first.store.rows.get(a.runId)).toMatchObject({ state: 'failed', cause: 'dispatch-error' });
-    expect(JSON.stringify([...first.store.rows.values(), ...first.durable])).not.toContain('777');
+    expect(JSON.stringify([...first.store.rows.values(), ...first.durable])).not.toContain('Zr582047391626');
     const second = rig();
     second.dispatch.throws = new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
     const b = await createAgentRuns(second.deps).start(input(async (run) => {

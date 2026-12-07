@@ -45,7 +45,7 @@ export type AgentRunStatusParams = z.infer<typeof agentRunStatusParamsSchema>;
 const limitedSchema = z.strictObject({ used: wholeCount, limit: wholeCount });
 
 /** A count of what the run itself was authorized for, with the quality of the count: never a total of the source. */
-const stepCountSchema = z.discriminatedUnion('quality', [
+export const agentRunCountSchema = z.discriminatedUnion('quality', [
   z.strictObject({ quality: z.enum(['exact', 'estimated', 'lowerBound']), value: wholeCount }),
   /** A count whose quality is unknown carries no number: a total that includes one never reads as a figure. */
   z.strictObject({ quality: z.literal('unknown') }),
@@ -83,7 +83,7 @@ export const agentRunStepOutcomeSchema = z.strictObject({
   code: z.enum(AGENT_STEP_OUTCOME_CODES),
   position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1).optional(),
   stepId: z.string().min(1).max(64).optional(),
-  count: stepCountSchema.optional(),
+  count: agentRunCountSchema.optional(),
 });
 export type AgentRunStepOutcome = z.infer<typeof agentRunStepOutcomeSchema>;
 
@@ -104,7 +104,7 @@ export const agentStepFindingSchema = z.strictObject({
   position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1).optional(),
   partial: z.boolean(),
   notDone: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,47}$/)).max(8),
-  size: stepCountSchema,
+  size: agentRunCountSchema,
 });
 export type AgentStepFinding = z.infer<typeof agentStepFindingSchema>;
 
@@ -113,7 +113,7 @@ export const agentRunStepSchema = z.strictObject({
   key: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/),
   producesLeads: z.boolean(),
   state: z.enum(AGENT_STEP_STATES),
-  count: stepCountSchema.optional(),
+  count: agentRunCountSchema.optional(),
   reason: z.enum(AGENT_STEP_NOT_RUN_REASONS).optional(),
   /** What the plan noted on the step, in the order it noted it; kept in the run's stored summary and never on the status route. A row written before outcomes existed has none. */
   outcomes: z.array(agentRunStepOutcomeSchema).max(AGENT_STEP_OUTCOMES_MAX).optional(),

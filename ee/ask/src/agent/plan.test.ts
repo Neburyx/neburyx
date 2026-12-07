@@ -12,7 +12,7 @@ describe('the plan of a start', () => {
     expectTypeOf(lookForMePlan).returns.toEqualTypeOf<RunPlan>();
     expectTypeOf<RunPlan>().parameters.toEqualTypeOf<[RunHandle]>();
     // the plan's constants hold no limit of the run, and the selection bound is the contract's
-    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax' | 'widenHops' | 'widenPage' | 'widenWindowsDays' | 'readsReserve' | 'patternPage' | 'anchorsPerPattern' | 'cycleLength' | 'rankTop' | 'rankSeed' | 'flowMinLinks' | 'flowMaxDelaySeconds'>();
+    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax' | 'widenHops' | 'widenPage' | 'widenWindowsDays' | 'readsReserve' | 'patternPage' | 'anchorsPerPattern' | 'cycleLength' | 'rankTop' | 'rankSeed' | 'flowMinLinks' | 'flowMaxDelaySeconds' | 'leadsShown'>();
     expect(PLAN_CONSTANTS.selectionMax).toBe(AGENT_RUN_SELECTION_MAX);
     expect(lookForMePlan(selection, [], PLAN_CONSTANTS)).toHaveLength(1);
   });
@@ -33,12 +33,12 @@ describe('the plan of a start', () => {
     const plan = lookForMePlan(selection, [], PLAN_CONSTANTS);
     expect(await (plan as (...given: unknown[]) => Promise<unknown>)(handle, 'an extra argument')).toBe('finished');
     expect(new Set(touched)).toEqual(new Set(['step', 'note', 'signal', 'remaining']));
-    expect(calls).toEqual([['read-selection', { callId: 'read-selection', name: 'get_elements', args: { entities: selection.entities, relationships: [] } }]]);
+    expect(calls).toEqual([['read-selection', { callId: 'read-selection', name: 'get_elements', args: { entities: selection.entities, relationships: [] } }, undefined]]);
   });
 
-  it('declares found-nothing when the read of the selection did not complete', async () => {
+  it('never declares found-nothing when the read of the selection did not complete: the check did not complete, so the run is finished', async () => {
     const refused = { signal: new AbortController().signal, step: async () => ({ ok: true, text: '', stepId: 's', outcome: 'refused', references: [], findings: [] }), note: async () => ({ ok: true }), remaining: () => ({ reads: 40, entries: 20, references: 2000, held: 0, analyses: [] }) } as unknown as RunHandle;
-    expect(await lookForMePlan(selection, [], PLAN_CONSTANTS)(refused)).toBe('found-nothing');
+    expect(await lookForMePlan(selection, [], PLAN_CONSTANTS)(refused)).toBe('finished');
   });
 
   it('refuses an empty selection and one above its constant', () => {

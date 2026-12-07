@@ -142,6 +142,7 @@ A read that needs several indexes that are not online names the least recoverabl
 | `investigation-read-only` | `closed` or `archived` | This investigation is closed or archived. Reopen it to make changes. | `false` |
 | `source-changed` | `details.sourceState`: `repointed` or `removed` | This source now points to a different database or is no longer configured. This investigation is read-only. | `false` |
 | `run-in-progress` | `details.runId`: the caller's own run that is in progress or waiting | You already have a run in progress or waiting. Wait for it to end or cancel it, then start again. | `false` |
+| `record-no-longer-valid` | none | The access rules, the mapping or the patterns of this source changed since the run, so its result is no longer shown. Start a new run. | `false` |
 
 A reason of `SOURCE_UNAVAILABLE` is not valid on `CONFLICT`, and a reason of `CONFLICT` is not valid on `SOURCE_UNAVAILABLE`.
 

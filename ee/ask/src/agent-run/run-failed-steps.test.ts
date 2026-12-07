@@ -163,7 +163,7 @@ describe('a step that ends in an error after it ran', () => {
     // the run has no result, so the retention rules clear its record once it ends; the store took the entry before that
     expect(row).toMatchObject({ state: 'failed', cause: 'dispatch-error', recordCleared: true });
     expect(w.appended).toEqual(['step-1']);
-    expect(w.entries).toEqual([{ stepId: 'step-1', tool: 'a_tool', kind: 'read', outcome: 'failed', coverage: [], cost: { reads: 2, pages: 2, rows: 0, timeMs: 5 }, references: ['ref-a'] }]);
+    expect(w.entries).toEqual([{ stepId: 'step-1', stepKey: 'look', tool: 'a_tool', kind: 'read', outcome: 'failed', coverage: [], cost: { reads: 2, pages: 2, rows: 0, timeMs: 5 }, references: ['ref-a'] }]);
     expect(row.usage).toMatchObject({ steps: 1, reads: 2 });
     expect(closedOf(w)).toHaveLength(1);
     expect(closedOf(w)[0]).toMatchObject({ steps: 1, refusedSteps: 0, cost: { reads: 2 } });

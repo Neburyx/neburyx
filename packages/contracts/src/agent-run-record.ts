@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ASSISTANT_STEP_OUTCOMES, ASSISTANT_STEP_TOOL_KINDS } from './audit.js';
-import { AGENT_COUNT_QUALITIES } from './agent-runs.js';
+import { AGENT_COUNT_QUALITIES, AGENT_PLAN_PATTERNS_MAX } from './agent-runs.js';
 
 const wholeCount = z.number().int().nonnegative();
 const reference = z.string().min(1).max(512);
@@ -12,9 +12,11 @@ export const AGENT_LEAD_REASONS = ['shared-connection', 'connecting-path', 'repe
 export const AGENT_RUN_MAX_LEADS = 50;
 export const AGENT_RUN_MAX_LEAD_REFERENCES = 20;
 
-/** One step of a run as its record keeps it: the step's own event fields and the references the gate authorized for it. It holds no value, title, property or free text. */
+/** One step of a run as its record keeps it: the step's own event fields, the plan step it belongs to and the references the gate authorized for it. It holds no value, title, property or free text. */
 export const agentRunEntrySchema = z.strictObject({
   stepId: z.string().min(1).max(64),
+  /** The key of the plan step the call belongs to, so a count or a coverage of a step can be told from its own entries; an entry written before it was kept has none. */
+  stepKey: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/).optional(),
   tool: z.string().min(1).max(64),
   kind: z.enum(ASSISTANT_STEP_TOOL_KINDS).optional(),
   outcome: z.enum(ASSISTANT_STEP_OUTCOMES),
@@ -24,10 +26,33 @@ export const agentRunEntrySchema = z.strictObject({
 });
 export type AgentRunEntry = z.infer<typeof agentRunEntrySchema>;
 
-/** A lead: a value-free reason code and references that belong to the record of the run. */
+/** What an analysis did not do, as the library names it: a limit it stopped at, a cancel or a deadline, the same for each part of a flow summary, and a list the ranking cut. A closed list of codes; none names a value. */
+const STOPS = ['limit-path-length', 'limit-cycles', 'limit-steps', 'cancelled', 'deadline'] as const;
+export const AGENT_LEAD_NOT_DONE_CODES = [...STOPS, ...STOPS.map((code) => `fan-${code}` as const), ...STOPS.map((code) => `rapid-movement-${code}` as const), 'groups-cut', 'members-cut'] as const;
+
+/** The most not-done codes one lead holds. */
+const LEAD_NOT_DONE_MAX = 8;
+
+/** A labelled count of a finding's own size: a number with its quality, or `unknown` with none. */
+const leadSizeSchema = z.discriminatedUnion('quality', [z.strictObject({ quality: z.enum(['exact', 'estimated', 'lowerBound']), value: wholeCount }), z.strictObject({ quality: z.literal('unknown') })]);
+
+/**
+ * What a lead keeps of the finding it was built from: the position in the pack's list of the pattern that produced it (none for an analysis), whether the finding is partial, the codes of what was not done and the finding's own size, labelled.
+ * No value, no source vocabulary and no pack: a position is none of these.
+ */
+export const agentRunLeadFindingSchema = z.strictObject({
+  position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1).optional(),
+  partial: z.boolean(),
+  notDone: z.array(z.enum(AGENT_LEAD_NOT_DONE_CODES)).max(LEAD_NOT_DONE_MAX),
+  size: leadSizeSchema,
+});
+export type AgentRunLeadFinding = z.infer<typeof agentRunLeadFindingSchema>;
+
+/** A lead: a value-free reason code and references that belong to the record of the run, and what it keeps of its finding; a lead written before the finding was kept has none. */
 export const agentRunLeadSchema = z.strictObject({
   reason: z.enum(AGENT_LEAD_REASONS),
   references: z.array(reference).min(1).max(AGENT_RUN_MAX_LEAD_REFERENCES),
+  finding: agentRunLeadFindingSchema.optional(),
 });
 export type AgentRunLead = z.infer<typeof agentRunLeadSchema>;
 

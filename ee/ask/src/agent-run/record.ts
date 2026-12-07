@@ -4,13 +4,14 @@ import { hasResultOf, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 
 export type RunRecordAnswer =
-  | { readonly ok: true; readonly runId: string; readonly entries: readonly AgentRunEntry[]; readonly leads: readonly AgentRunLead[]; /** The pages the run's steps read, for information; absent when a step's entry is not in the record. */ readonly pages?: number }
+  | { readonly ok: true; readonly runId: string; readonly entries: readonly AgentRunEntry[]; readonly leads: readonly AgentRunLead[]; /** The row the record was read from, for the result route's other parts (its summary, usage and state). */ readonly row: RunRow; /** The pages the run's steps read, for information; absent when a step's entry is not in the record. */ readonly pages?: number }
   | { readonly ok: false; readonly code: 'NOT_FOUND' | 'RECORD_NO_LONGER_VALID' };
 
 export interface RunRecordOptions {
   readonly store: AgentRunStore;
   /** The host-side read of the current policy, mask and mapping version of the investigation's source; no gate call and no source read. */
-  readonly resolveScope: (request: StartRequest, investigationId: string) => Promise<ScopeResolution>;
+  /** Also given the mask the run was bound to, for a host whose current mask of a run is the one it started with (a read of a record has no start body to take it from). */
+  readonly resolveScope: (request: StartRequest, investigationId: string, boundMask: boolean) => Promise<ScopeResolution>;
   /** Removes the rows past their expiry; a read of a record is one of the places it runs. */
   readonly expire?: () => Promise<number>;
   /** The plan version the caller reads records for; a record stored under another version is not valid for it. */
@@ -33,9 +34,9 @@ export function createRunRecordReader(options: RunRecordOptions) {
     const row = await options.store.get(runId);
     const nowMs = await options.store.now();
     if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigationId || !row.released || (row.expiresAtMs !== undefined && row.expiresAtMs <= nowMs) || !hasResult(row)) return { ok: false, code: 'NOT_FOUND' };
-    const current = await options.resolveScope(request, investigationId).catch(() => ({ status: 'not-available' as const }));
+    const current = await options.resolveScope(request, investigationId, row.mask).catch(() => ({ status: 'not-available' as const }));
     if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion) return { ok: false, code: 'RECORD_NO_LONGER_VALID' };
     const pages = pageTotalOf(row);
-    return { ok: true, runId: row.id, entries: row.entries, leads: row.leads, ...(pages === undefined ? {} : { pages }) };
+    return { ok: true, runId: row.id, entries: row.entries, leads: row.leads, row, ...(pages === undefined ? {} : { pages }) };
   };
 }

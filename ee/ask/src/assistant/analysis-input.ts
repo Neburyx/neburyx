@@ -81,7 +81,7 @@ const slice = <T>(items: readonly T[], call: number): T[] => items.slice(call * 
 const sizeOf = (refs: ElementRefs): number => KINDS.reduce((total, kind) => total + refs[kind].length, 0);
 
 /** The calls that read the references: at most `MAX_READ_REFS` entities and stored links in one, and at most that many aggregate and derived references together, as the investigation's reader takes them. */
-function chunksOf(refs: ElementRefs): ElementRefs[] {
+export function chunksOf(refs: ElementRefs): ElementRefs[] {
   const shapes = [...refs.aggregates.map((ref) => ({ aggregate: ref })), ...refs.derived.map((ref) => ({ derived: ref }))];
   const calls = Math.max(Math.ceil(refs.entities.length / MAX_READ_REFS), Math.ceil(refs.edges.length / MAX_READ_REFS), Math.ceil(shapes.length / MAX_COMBINED_AGGREGATE_REFS));
   return Array.from({ length: calls }, (_, call) => {
@@ -93,7 +93,7 @@ function chunksOf(refs: ElementRefs): ElementRefs[] {
 const keyOfNode = (node: GraphNode): string => canonical(node.ref);
 
 /** The gate references of what one input read returned, for the step's record. */
-const refsOfReading = (reading: SummaryReading): ElementRefs => ({
+export const refsOfReading = (reading: SummaryReading): ElementRefs => ({
   entities: reading.nodes.map((node) => node.ref),
   edges: reading.edges.flatMap((edge) => ('stableId' in edge.ref ? [edge.ref] : [])),
   aggregates: reading.edges.flatMap((edge) => ('aggregate' in edge.ref ? [edge.ref] : [])),

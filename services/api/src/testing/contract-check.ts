@@ -45,6 +45,7 @@ const PRODUCT_EXAMPLES: Readonly<Record<string, OperationExample>> = {
   'POST /v1/sources/{id}/test': { url: '/v1/sources/demo/test' },
   'POST /v1/agent/investigations/{id}/runs': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs', payload: JSON.stringify({ sourceId: 'demo', selection: [JSON.stringify(['node', 'demo', 'type-a', 'id-1'])] }), headers: { 'content-type': 'application/json', 'idempotency-key': 'contract-example-0001' } },
   'GET /v1/agent/investigations/{id}/runs/{runId}': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1' },
+  'GET /v1/agent/investigations/{id}/runs/{runId}/result': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1/result' },
   'POST /v1/agent/investigations/{id}/runs/{runId}/cancel': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1/cancel', payload: '{}', headers: { 'content-type': 'application/json' } },
   'GET /v1/entities/{sourceId}/{entityType}/{stableId}': { url: '/v1/entities/demo/node_a/A-1' },
   'GET /v1/edges/{ref}': { url: `/v1/edges/${Buffer.from(JSON.stringify({ sourceId: 'demo', type: 'LINKS', from: 'node_a', to: 'node_b', stableId: 'L-1' })).toString('base64url')}` },

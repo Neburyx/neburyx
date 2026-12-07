@@ -38,6 +38,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'pattern-unavailable': { message: 'The saved pattern can no longer run against the source. Ask the question again.', retryable: false },
   'lookup-running': { message: 'Another outside lookup of yours is still running. Wait for it to finish, then try again.', retryable: true },
   'run-in-progress': { message: 'You already have a run in progress or waiting. Wait for it to end or cancel it, then start again.', retryable: false },
+  'record-no-longer-valid': { message: 'The access rules, the mapping or the patterns of this source changed since the run, so its result is no longer shown. Start a new run.', retryable: false },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */

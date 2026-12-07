@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AGENT_RUN_SELECTION_MAX, agentRunStatusResponseSchema, parseAuditDetail, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
+import { AGENT_RUN_SELECTION_MAX, agentRunResultResponseSchema, agentRunStatusResponseSchema, parseAuditDetail, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
 import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentRunStore, RUN_ANSWER_NOT_KEPT_ACTION, runTraceOf, type RunAuditReader, type StartResult } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
@@ -221,7 +221,7 @@ describe('the investigation and the source of a start (failure cases first)', ()
     const answer = await rig.start({ sourceId: SOURCE, selection: [W1, GONE] });
     expect(answer.statusCode).toBe(200);
     const { runId } = answer.json() as { runId: string };
-    expect((await rig.ended(runId)).state).toBe('finished');
+    expect((await rig.ended(runId)).state).toBe('found-nothing');
     // the selection's read; the analyses after it read again only what it returned
     expect(rig.runReads()[0]?.detail).toEqual({ counts: { nodes: 1, edges: 0, missing: 1 } });
     const step = runEvents(rig, runId).find((event) => event.action === 'assistant.turn.step');
@@ -487,7 +487,7 @@ describe('the widening of a run', () => {
     const rig = await agentRig(roles);
     const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
     const status = await rig.ended(runId);
-    expect(status.state).toBe('finished');
+    expect(status.state).toBe('found-nothing');
     expect(status.steps.find((step) => step.key === 'widen')?.state).toBe('done');
     // the widget joins only the gadget: one read of the gadgets, none of other widgets, and the gate read it
     expect(expansions(rig, runId)).toEqual([expect.objectContaining({ operation: 'expand_neighbours', outcome: 'ok', parameters: expect.arrayContaining([{ name: 'neighbourType', names: ['gadget'] }]) })]);
@@ -556,7 +556,7 @@ describe('the analyses of a run', () => {
     const rig = await agentRig(roles);
     const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
     const status = await rig.ended(runId);
-    expect(status.state).toBe('finished');
+    expect(status.state).toBe('found-nothing');
     expect(analysisSteps(rig, runId).map((step) => step.tool)).toEqual(['find_cycles', 'rank_and_group', 'shared_identifiers']);
     const steps = new Map(status.steps.map((step) => [step.key, step]));
     // one widget and no relationship: each analysis ran and measured nothing, an exact zero
@@ -600,7 +600,7 @@ describe('a start with no AI provider and every AI feature off', () => {
     expect(answer.statusCode).toBe(200);
     const { runId } = answer.json() as { runId: string };
     const status = await rig.ended(runId);
-    expect(status.state).toBe('finished');
+    expect(status.state).toBe('found-nothing');
     expect(status.usage.reads.used).toBeGreaterThan(0);
     expect(status.usage.modelCalls).toBe(0);
     // the rig's source has no pattern and no role: there is nothing to widen along, the pattern step is noted, not run, and only the two shape analyses, which need no role, run on what was read
@@ -617,5 +617,58 @@ describe('a start with no AI provider and every AI feature off', () => {
     expect(runEvents(rig, runId).at(-1)?.detail).toMatchObject({ run: { cost: { modelCalls: 0 } } });
     expect(rig.model.calls()).toBe(0);
     await rig.stop();
+  });
+});
+
+describe('the result of a run', () => {
+  const PRESET = { id: 'shared', name: 'Shared made', template: 'shared-attribute', bind: { anchor: 'widget', attribute: 'gadget', via: 'MADE_FROM' } };
+  const sharedAnswer = (call: ExecuteCall): ExecuteOutcome | undefined => {
+    if (call.templateId === 'shared-attribute-count') return { status: 'rows', rows: [{ matches: 1, anchorBounded: false, skipped: false }] };
+    if (call.templateId !== 'shared-attribute') return undefined;
+    const made = (from: string, id: string) => plainRelationship('MADE_FROM', widget(from), gadget(), { linkId: id }, `5:s:${id}`);
+    return { status: 'rows', rows: [{ a: widget('W-1'), skipped: false, bounded: false, b: widget('W-2'), xs: [gadget()], ras: [made('W-1', 'L-1')], rbs: [made('W-2', 'L-2')], shared: 1, evidenceCut: false }] };
+  };
+
+  it('answers CONFLICT record-no-longer-valid, not retryable and with no other detail, once the policy changed, and NOT_FOUND for an unknown run', async () => {
+    let policy = 'policy-1';
+    const rig = await agentRig({ patterns: [PRESET], answer: sharedAnswer, policyVersion: () => policy });
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    await rig.ended(runId);
+    policy = 'policy-2';
+    const changed = await rig.rig.app.inject({ url: `${rig.url}/${runId}/result` });
+    expectRefusal(changed, 409, 'CONFLICT', false, { reason: 'record-no-longer-valid' });
+    expect(JSON.stringify(changed.json())).not.toMatch(/W-1|widget|Shared made/);
+    expectRefusal(await rig.rig.app.inject({ url: `${rig.url}/0192f000-0000-7000-8000-0000000000c9/result` }), 404, 'NOT_FOUND', false);
+    await rig.stop();
+  });
+
+  it('answers the ranked leads of a finished run with the pack label rendered at the route only, every reference read again through the gate, and no value in the row or the events', async () => {
+    const rig = await agentRig({ patterns: [PRESET], answer: sharedAnswer });
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    expect((await rig.ended(runId)).state).toBe('finished');
+    const before = rig.rig.events.length;
+    const answer = await rig.rig.app.inject({ url: `${rig.url}/${runId}/result` });
+    expect(answer.statusCode).toBe(200);
+    expect(answer.headers['idempotent-replay']).toBeUndefined();
+    const result = agentRunResultResponseSchema.parse(answer.json());
+    const lead = result.leads.find((each) => each.reason === 'repeated-structure');
+    expect(lead).toMatchObject({ rank: 1, position: 0, label: 'Shared made', partial: false, count: { quality: 'lowerBound' } });
+    expect(lead?.references).toContain(W2);
+    expect(lead?.subject).toBe([...(lead?.references ?? [])].sort()[0]);
+    expect(result.patterns[0]).toMatchObject({ position: 0, label: 'Shared made', code: 'pattern-called', call: { outcome: 'ok' } });
+    // the route read the references again through the gate, as reads of the person's own request, not of the run
+    expect(rig.rig.events.slice(before).some((event) => event.action === 'graph.read_refs' && !event.traceId.startsWith('run-'))).toBe(true);
+    // a label only in the label fields of the authenticated answer; no value anywhere
+    const unlabelled = { ...result, leads: result.leads.map(({ label: _label, ...rest }) => rest), patterns: result.patterns.map(({ label: _label, ...rest }) => rest) };
+    expect(JSON.stringify(unlabelled)).not.toContain('Shared made');
+    const row = rig.runs.rows.get(runId);
+    expect(JSON.stringify([row, runEvents(rig, runId)])).not.toMatch(/Shared made|Ana Silva/);
+    expect(JSON.stringify(answer.json())).not.toContain('Ana Silva');
+    await rig.stop();
+  });
+
+  it('names the new reason in the error table of the docs', () => {
+    const docs = readFileSync(fileURLToPath(new URL('../../../../docs/api-conventions.md', import.meta.url)), 'utf8');
+    expect(docs).toContain('`record-no-longer-valid`');
   });
 });

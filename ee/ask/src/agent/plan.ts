@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { AGENT_PLAN_PATTERNS_MAX, AGENT_RUN_SELECTION_MAX, MAX_READ_REFS, patternDefinitionSchema, PRESET_TEMPLATES, readViewKeys, type AgentStepOutcomeCode, type AnalysisRoles, type ElementRef, type PackPattern, type RelationshipEnds, type TypeDescriptions } from '@neburyx/contracts';
+import { AGENT_PLAN_PATTERNS_MAX, AGENT_RUN_MAX_LEADS, AGENT_RUN_SELECTION_MAX, MAX_READ_REFS, patternDefinitionSchema, PRESET_TEMPLATES, readViewKeys, type AgentStepOutcomeCode, type AnalysisRoles, type ElementRef, type PackPattern, type RelationshipEnds, type TypeDescriptions } from '@neburyx/contracts';
 import { EXPAND_GATE_READS, PACK_PATTERN_GATE_READS, PACK_PATTERN_MATCH_KEYS } from '@neburyx/ee-assistant-agent';
 import type { PlanResult, RunHandle, RunPlan, StepAnswer } from '../agent-run/lifecycle.js';
 import type { PlanDescriptor, PlanStep } from '../agent-run/model.js';
+import { buildLeads } from './leads.js';
 
 const READ_SELECTION = 'read-selection';
 const WIDEN = 'widen';
@@ -14,7 +15,10 @@ type AnalysisName = (typeof ANALYSES)[number];
 const analysisKeyOf = (name: AnalysisName): string => name.replaceAll('_', '-');
 
 /** The plan's steps in order. The step that produces the leads is marked when the plan has one. */
-const PLAN_STEPS: readonly PlanStep[] = Object.freeze([READ_SELECTION, WIDEN, RUN_PATTERNS, ...ANALYSES.map(analysisKeyOf)].map((key) => Object.freeze({ key, producesLeads: false })));
+/** The step whose call produces the leads: the ranking's, which is always offered. */
+const LEAD_STEP = analysisKeyOf('rank_and_group');
+
+const PLAN_STEPS: readonly PlanStep[] = Object.freeze([READ_SELECTION, WIDEN, RUN_PATTERNS, ...ANALYSES.map(analysisKeyOf)].map((key) => Object.freeze({ key, producesLeads: key === LEAD_STEP })));
 
 /** The analysis tools the plan reserves an entry each for, `rank_and_group` among them and counted once. */
 const ANALYSIS_STEPS = 4;
@@ -45,9 +49,11 @@ export interface PlanConstants {
   /** The flow analysis: the fewest relationships that make a fan, and the longest delay between two relationships of a rapid movement, in seconds; its window is the widening's longest. */
   readonly flowMinLinks: number;
   readonly flowMaxDelaySeconds: number;
+  /** The most leads a run stores and shows, by rank; never above the record's most leads. */
+  readonly leadsShown: number;
 }
 
-export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([90, 365]), readsReserve: 10, patternPage: 25, anchorsPerPattern: 3, cycleLength: 4, rankTop: 10, rankSeed: 1, flowMinLinks: 3, flowMaxDelaySeconds: 86_400 });
+export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([90, 365]), readsReserve: 10, patternPage: 25, anchorsPerPattern: 3, cycleLength: 4, rankTop: 10, rankSeed: 1, flowMinLinks: 3, flowMaxDelaySeconds: 86_400, leadsShown: 10 });
 
 /** The version of the function that ranks the leads; it is part of the plan's version. */
 export const RANKING_VERSION = 'rank.1';
@@ -150,17 +156,17 @@ export function lookForMePlan(selection: PlanSelection, patterns: readonly PlanP
   const considered = consideredPatterns(patterns, constants);
   const list = patterns.slice(0, considered);
   const sourceId = selection.entities[0]?.sourceId ?? selection.relationships[0]?.sourceId ?? '';
-  return async (run: RunHandle): Promise<PlanResult> => {
+  return async (given: RunHandle): Promise<PlanResult> => {
+    const { run, citable, measured } = tracking(given);
     const answer = await run.step(READ_SELECTION, { callId: READ_SELECTION, name: 'get_elements', args });
-    const found = answer.ok && (answer.outcome === 'ok' || answer.outcome === 'partial');
     const read = await widenFrom(run, answer.ok ? answer.references : [], sourceId, widen, constants, ANALYSIS_STEPS + considered * constants.anchorsPerPattern);
-    if (read === STOPPED) return found ? 'finished' : 'found-nothing';
+    if (read === STOPPED) return 'finished';
     if (patterns.length === 0) await run.note(RUN_PATTERNS, { code: 'no-pattern-defined' });
     else if (patterns.length > considered) await run.note(RUN_PATTERNS, { code: 'over-plan-limit', count: { quality: 'exact', value: patterns.length - considered } });
     await runPatterns(run, list, read, constants, boundOf);
-    if (run.signal.aborted) return found ? 'finished' : 'found-nothing';
-    await analyse(run, constants, widen.today);
-    return found ? 'finished' : 'found-nothing';
+    if (run.signal.aborted) return 'finished';
+    const ranked = (await analyse(run, constants, widen.today)).get('rank_and_group');
+    return leadsOf(run, ranked, measured, citable, constants);
   };
 }
 
@@ -240,8 +246,8 @@ const NOT_USED: ReadonlySet<string> = new Set(['refused', 'denied', 'not-offered
  * noted `over-allowance`. A result refused by the analysis or the dispatch is noted `result-not-used`; a failed one is the step's own state. A run that ended or waits takes no further call. The findings of the answers are returned for the
  * leads, in the plan's order.
  */
-async function analyse(run: RunHandle, constants: PlanConstants, today: string): Promise<readonly StepAnswer[]> {
-  const answers: StepAnswer[] = [];
+async function analyse(run: RunHandle, constants: PlanConstants, today: string): Promise<ReadonlyMap<AnalysisName, StepAnswer>> {
+  const answers = new Map<AnalysisName, StepAnswer>();
   for (const name of ANALYSES) {
     if (run.signal.aborted) return answers;
     const key = analysisKeyOf(name);
@@ -261,9 +267,55 @@ async function analyse(run: RunHandle, constants: PlanConstants, today: string):
       continue;
     }
     if (NOT_USED.has(answer.outcome)) await run.note(key, { code: 'result-not-used' });
-    answers.push(answer);
+    answers.set(name, answer);
   }
   return answers;
+}
+
+/** The pattern and analysis answers of a run, in order: the findings counts the run measured. */
+type Measured = readonly Extract<StepAnswer, { ok: true }>[];
+
+/** The handle the plan uses: the run's own, keeping the keys every step returned (the only keys a lead may cite) and the answers of the pattern and analysis steps. */
+function tracking(run: RunHandle): { readonly run: RunHandle; readonly citable: ReadonlySet<string>; readonly measured: Measured } {
+  const citable = new Set<string>();
+  const measured: Extract<StepAnswer, { ok: true }>[] = [];
+  const counted = new Set([RUN_PATTERNS, ...ANALYSES.map(analysisKeyOf)]);
+  const tracked: RunHandle = {
+    get signal() {
+      return run.signal;
+    },
+    step: async (key, call, tag) => {
+      const answer = await run.step(key, call, tag);
+      if (answer.ok) {
+        for (const reference of answer.references) citable.add(reference);
+        if (counted.has(key) && (answer.outcome === 'ok' || answer.outcome === 'partial')) measured.push(answer);
+      }
+      return answer;
+    },
+    note: (key, outcome) => run.note(key, outcome),
+    remaining: () => run.remaining(),
+    setLeads: (leads) => run.setLeads(leads),
+  };
+  return { run: tracked, citable, measured };
+}
+
+/**
+ * The leads and the end of the run, one decision for both (DP3): with no ranking call that ended `done` or `partial` no lead can be set and the run is `finished`, its lead step shown as it ended; otherwise the findings of the pattern and
+ * analysis steps become leads citing only keys a step returned, those with none are dropped and counted, those past the shown leads are counted, and the rest are set. The run found nothing only when the ranking call ended `done` and every
+ * findings count the run measured is an exact zero; a finding with nothing to cite, a partial result or a not-done code is `finished`, never `found-nothing`.
+ */
+async function leadsOf(run: RunHandle, ranked: StepAnswer | undefined, measured: Measured, citable: ReadonlySet<string>, constants: PlanConstants): Promise<PlanResult> {
+  if (ranked === undefined || !ranked.ok || (ranked.outcome !== 'ok' && ranked.outcome !== 'partial') || run.signal.aborted) return 'finished';
+  const findings = measured.flatMap((answer) => answer.findings);
+  const built = buildLeads(findings, citable, Math.min(constants.leadsShown, AGENT_RUN_MAX_LEADS));
+  if (built.dropped > 0) await run.note(LEAD_STEP, { code: 'dropped-no-citable-element', count: { quality: 'exact', value: built.dropped } });
+  if (built.notShown > 0) await run.note(LEAD_STEP, { code: 'leads-not-shown', count: { quality: 'exact', value: built.notShown } });
+  if (built.leads.length > 0) {
+    await run.setLeads(built.leads);
+    return 'finished';
+  }
+  const nothing = ranked.outcome === 'ok' && measured.every((answer) => answer.outcome === 'ok' && answer.findings.length === 0);
+  return nothing ? 'found-nothing' : 'finished';
 }
 
 /** The widening's answer when the run ended or waits: nothing after it runs. */

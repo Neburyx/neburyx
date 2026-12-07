@@ -8,6 +8,8 @@ import { createPgAgentRunStore } from './agent-run/pg-run-store.js';
 import { createPgRunAuditReader, type RunAuditReader } from './agent-run/audit-reader.js';
 import type { AgentRunStore } from './agent-run/run-store.js';
 import { readRunSettings, type RunSettings } from './agent-run/settings.js';
+import { createAgentRunResultRoute } from './agent-run/result.js';
+import { createRunRecordReader } from './agent-run/record.js';
 import { createAgentRunStatusRoute } from './agent-run/status.js';
 import { CEILING_LIMITS } from './assistant/host-ceilings.js';
 import { readAnalysisInput } from './assistant/analysis-input.js';
@@ -98,6 +100,12 @@ async function resolveRunScope(request: StartRequest, investigationId: string): 
   const body = request.body;
   const mask = typeof body === 'object' && body !== null && Object.getOwnPropertyDescriptor(body, 'mask')?.value === true;
   return { status: 'ok', scope: { sourceId: bound.sourceId, mask, policyVersion: request.policyVersion(bound.sourceId), mappingVersion: request.mappingVersion(bound.sourceId), patternListVersion: request.packPatterns?.(bound.sourceId).version ?? NO_PATTERN_LIST } };
+}
+
+/** The scope a stored record is checked against: the run's scope now, with the mask it was bound to, since no policy masks a run more and a read of a record has no start body. */
+async function resolveRecordScope(request: StartRequest, investigationId: string, boundMask: boolean): Promise<ScopeResolution> {
+  const resolved = await resolveRunScope(request, investigationId);
+  return resolved.status === 'ok' ? { status: 'ok', scope: { ...resolved.scope, mask: boundMask } } : resolved;
 }
 
 /** The ceilings the run's dispatch checks: the steps are the run's own setting and range, the per-read bounds the assistant's. */
@@ -228,6 +236,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
     createAgentRunStartRoute({ start: runs.start, cancel: runs.cancel, descriptor: configuration.descriptor, planOf, durable: parts.durable }),
     createAgentRunStatusRoute({ store, reap: runs.reap, expire: runs.expire, currentBinding }),
     createAgentRunCancelRoute({ store, cancel: runs.cancel, reap: runs.reap }),
+    createAgentRunResultRoute({ readRecord: createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version }), bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays } }),
   ];
   let stopping: Promise<void> | undefined;
   const stop = (): Promise<void> =>

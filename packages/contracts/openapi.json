@@ -1269,6 +1269,105 @@
         }
       }
     },
+    "/v1/agent/investigations/{id}/runs/{runId}/result": {
+      "get": {
+        "operationId": "getAgentRunResult",
+        "summary": "The result of one agent run of the caller",
+        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. A read: no Idempotency-Key. Answers the result of a run the caller started on the investigation that ended finished, found-nothing, or limit-reached after a completed step: the ranked leads, each with its reason, the sentence of it, the pattern's label and position where a pattern produced it, its partial flag and the codes of what was not done, the references the caller may read now and its subject (the first of them), and a count that is never exact (a lower bound of the references shown); the plan's version and the configured bounds of its widening; each step's state, count, outcomes and coverage labels; each pattern's outcome by its position; the read units the run used. Every reference is read again through the gate for the caller, with the mask the run was bound to; one the caller may not read now is left out, and a count whose references are not all readable is unknown. When more leads were found than shown it says so, with no number. No value and no title. A run of another person, on another investigation, unknown, past its expiry or with no result is NOT_FOUND, all the same.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The result of the run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunResultResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a UUID, or a query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run is not the caller's, is on another investigation, is unknown, has expired or has no result: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The access rules, the mapping, the pack's patterns or the plan changed since the run: CONFLICT with the reason record-no-longer-valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when the run cannot be read (no text of the failure)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The source cannot be read now (SOURCE_UNAVAILABLE), or the audit record of the read cannot be written (AUDIT_UNAVAILABLE); nothing is returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/agent/investigations/{id}/runs/{runId}/cancel": {
       "post": {
         "operationId": "cancelAgentRun",
@@ -6815,6 +6914,536 @@
           "elapsedMs",
           "usage",
           "steps"
+        ],
+        "additionalProperties": false
+      },
+      "AgentRunResultResponse": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "finished",
+              "found-nothing",
+              "limit-reached"
+            ]
+          },
+          "planVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "notRead": {
+            "type": "string",
+            "enum": [
+              "lowerBound",
+              "unknown"
+            ]
+          },
+          "usage": {
+            "type": "object",
+            "properties": {
+              "reads": {
+                "type": "object",
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "reads"
+            ],
+            "additionalProperties": false
+          },
+          "bounds": {
+            "type": "object",
+            "properties": {
+              "hops": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "windowsDays": {
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "required": [
+              "hops",
+              "windowsDays"
+            ],
+            "additionalProperties": false
+          },
+          "leads": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rank": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "shared-connection",
+                    "connecting-path",
+                    "repeated-structure",
+                    "partly-read"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 29
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "partial": {
+                  "type": "boolean"
+                },
+                "notDone": {
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "limit-path-length",
+                      "limit-cycles",
+                      "limit-steps",
+                      "cancelled",
+                      "deadline",
+                      "fan-limit-path-length",
+                      "fan-limit-cycles",
+                      "fan-limit-steps",
+                      "fan-cancelled",
+                      "fan-deadline",
+                      "rapid-movement-limit-path-length",
+                      "rapid-movement-limit-cycles",
+                      "rapid-movement-limit-steps",
+                      "rapid-movement-cancelled",
+                      "rapid-movement-deadline",
+                      "groups-cut",
+                      "members-cut"
+                    ]
+                  }
+                },
+                "count": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "quality": {
+                          "type": "string",
+                          "enum": [
+                            "exact",
+                            "estimated",
+                            "lowerBound"
+                          ]
+                        },
+                        "value": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "quality",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "quality": {
+                          "type": "string",
+                          "const": "unknown"
+                        }
+                      },
+                      "required": [
+                        "quality"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "subject": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "references": {
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  }
+                }
+              },
+              "required": [
+                "rank",
+                "reason",
+                "text",
+                "partial",
+                "notDone",
+                "count",
+                "subject",
+                "references"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "leadsNotShown": {
+            "type": "object",
+            "properties": {
+              "quality": {
+                "type": "string",
+                "const": "unknown"
+              }
+            },
+            "required": [
+              "quality"
+            ],
+            "additionalProperties": false
+          },
+          "steps": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                },
+                "producesLeads": {
+                  "type": "boolean"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "not run",
+                    "waiting",
+                    "running",
+                    "done",
+                    "partial",
+                    "refused",
+                    "failed",
+                    "stopped"
+                  ]
+                },
+                "count": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "quality": {
+                          "type": "string",
+                          "enum": [
+                            "exact",
+                            "estimated",
+                            "lowerBound"
+                          ]
+                        },
+                        "value": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "quality",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "quality": {
+                          "type": "string",
+                          "const": "unknown"
+                        }
+                      },
+                      "required": [
+                        "quality"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "outcomes": {
+                  "maxItems": 64,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "no-pattern-defined",
+                          "not-offered",
+                          "invalid-definition",
+                          "no-anchor-parameter",
+                          "no-anchor-in-read",
+                          "pattern-called",
+                          "over-plan-limit",
+                          "not-mapped",
+                          "result-not-used",
+                          "widening-stopped-at-budget",
+                          "dropped-no-citable-element",
+                          "leads-not-shown",
+                          "declined",
+                          "confirmation-expired",
+                          "cost-unknown",
+                          "over-allowance"
+                        ]
+                      },
+                      "position": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 29
+                      },
+                      "count": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "quality": {
+                                "type": "string",
+                                "enum": [
+                                  "exact",
+                                  "estimated",
+                                  "lowerBound"
+                                ]
+                              },
+                              "value": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "quality",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "quality": {
+                                "type": "string",
+                                "const": "unknown"
+                              }
+                            },
+                            "required": [
+                              "quality"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "code"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "coverage": {
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "exact",
+                      "estimated",
+                      "lowerBound",
+                      "unknown"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "producesLeads",
+                "state",
+                "outcomes",
+                "coverage"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "patterns": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 29
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "no-pattern-defined",
+                    "not-offered",
+                    "invalid-definition",
+                    "no-anchor-parameter",
+                    "no-anchor-in-read",
+                    "pattern-called",
+                    "over-plan-limit",
+                    "not-mapped",
+                    "result-not-used",
+                    "widening-stopped-at-budget",
+                    "dropped-no-citable-element",
+                    "leads-not-shown",
+                    "declined",
+                    "confirmation-expired",
+                    "cost-unknown",
+                    "over-allowance"
+                  ]
+                },
+                "call": {
+                  "type": "object",
+                  "properties": {
+                    "outcome": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "partial",
+                        "refused",
+                        "failed",
+                        "not-offered",
+                        "denied",
+                        "over-ceiling",
+                        "invalid-arguments",
+                        "waited",
+                        "cancelled",
+                        "deadline"
+                      ]
+                    },
+                    "coverage": {
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "exact",
+                          "estimated",
+                          "lowerBound",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "cost": {
+                      "type": "object",
+                      "properties": {
+                        "reads": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "pages": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "rows": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "timeMs": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "reads",
+                        "pages",
+                        "rows",
+                        "timeMs"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "outcome",
+                    "coverage",
+                    "cost"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "position",
+                "code"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "runId",
+          "state",
+          "planVersion",
+          "partial",
+          "usage",
+          "bounds",
+          "leads",
+          "steps",
+          "patterns"
         ],
         "additionalProperties": false
       },
@@ -29063,6 +29692,48 @@
                     "required": [
                       "reason",
                       "runId"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "The access rules, the mapping or the patterns of this source changed since the run, so its result is no longer shown. Start a new run."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "record-no-longer-valid"
+                      }
+                    },
+                    "required": [
+                      "reason"
                     ],
                     "additionalProperties": false
                   }

@@ -766,7 +766,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const appendStep = async (step: { readonly stepId: string; readonly outcome: string; readonly entry: Awaited<ReturnType<HostDispatch['run']>>['entry'] }): Promise<{ readonly kept: AgentRunEntry } | 'over' | 'malformed' | 'store'> => {
         const after = dispatch.counts();
         const refused = REFUSED_OUTCOMES.has(step.outcome);
-        const parsedEntry = agentRunEntrySchema.safeParse({ stepId: step.stepId, tool: step.entry.tool, ...(step.entry.kind === undefined ? {} : { kind: step.entry.kind }), outcome: step.outcome, coverage: step.entry.coverage, cost: step.entry.cost, references: step.entry.references });
+        const parsedEntry = agentRunEntrySchema.safeParse({ stepId: step.stepId, stepKey: key, tool: step.entry.tool, ...(step.entry.kind === undefined ? {} : { kind: step.entry.kind }), outcome: step.outcome, coverage: step.entry.coverage, cost: step.entry.cost, references: step.entry.references });
         // more references than an entry holds is the record's size, as the run's allowance is; any other malformed entry is the dispatch's error
         const overEntryMaximum = !parsedEntry.success && parsedEntry.error.issues.every((issue) => issue.code === 'too_big' && issue.path.length === 1 && issue.path[0] === 'references');
         if (!parsedEntry.success && !overEntryMaximum) return 'malformed';
