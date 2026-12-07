@@ -130,6 +130,12 @@ describe('the status the view reads', () => {
     const withOutcomes = statusOf({}, [{ key: 'widen', producesLeads: false, state: 'done', outcomes: [] } as never]);
     expect(agentRunStatusResponseSchema.safeParse(withOutcomes).success).toBe(false);
   });
+
+  it('reads a phase that lists its calls that did not run, with their labels, and words the phase as before', () => {
+    const step = { key: 'run-patterns', producesLeads: false, state: 'not run' as const, reason: 'declined' as const, notRun: [{ position: 2, reason: 'declined' as const, label: 'A pattern name' }] };
+    expect(agentRunStatusResponseSchema.safeParse(statusOf({}, [step])).success).toBe(true);
+    expect(stepDetailOf(step, false, false)).toBe('Not run · declined');
+  });
 });
 
 describe('the buttons of an ended run', () => {
