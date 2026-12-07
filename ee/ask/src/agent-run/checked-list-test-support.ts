@@ -1,5 +1,7 @@
-import { ExtensionRefusal, agentCheckedListResponseSchema, entityViewKey, type AgentCheckedListResponse, type AgentRunEntry, type ExtensionRequest, type PackPatternList } from '@neburyx/contracts';
+import { ExtensionRefusal, agentCheckedListResponseSchema, entityViewKey, type AgentCheckedListResponse, type AgentRunEntry, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
+import { viewKeysOf } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCheckedListRoute } from './checked-list.js';
+import { createRunListBindings } from './record.js';
 import { DEFAULT_RUN_LIMITS, EMPTY_USAGE, type RunRow, type SummaryEntry } from './model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
 
@@ -87,16 +89,51 @@ export const storeWith = (...rows: RunRow[]): MemoryAgentRunStore => {
   return store;
 };
 
-export function rig(store: MemoryAgentRunStore, options: { readonly principalId?: string; readonly investigationId?: string; readonly patterns?: PackPatternList } = {}) {
-  const reads = { gate: 0, model: 0 };
-  const route = createAgentRunCheckedListRoute({ store });
+export interface RigOptions {
+  readonly principalId?: string;
+  readonly investigationId?: string;
+  readonly patterns?: PackPatternList;
+  /** The scope now, over the run's own: a changed policy, mapping, mask, pattern list or source. */
+  readonly scope?: Partial<{ policyVersion: string; mappingVersion: string; patternListVersion: string; sourceId: string; mask: boolean }>;
+  /** How the scope resolves when it does not answer `ok`; `throws` when the resolution fails outright. */
+  readonly resolution?: 'not-available' | 'closed' | 'throws';
+  /** The plan version the server runs now. */
+  readonly planVersion?: string;
+  /** The keys the gate no longer returns. */
+  readonly hidden?: ReadonlySet<string>;
+  /** What the gate's read throws. */
+  readonly failure?: Error;
+}
+
+const EMPTY_REFS: ElementRefs = { entities: [], edges: [], aggregates: [], derived: [] };
+
+/** The keys of a reading: one per element. */
+const keysOf = (refs: ElementRefs): string[] => viewKeysOf(refs);
+
+export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
+  const reads = { gate: 0, model: 0, keys: 0 };
+  const bindingsOf = createRunListBindings({
+    planVersion: options.planVersion ?? PLAN,
+    resolveScope: async () => {
+      if (options.resolution === 'throws') throw new Error('the scope could not be resolved');
+      if (options.resolution !== undefined) return { status: options.resolution };
+      return { status: 'ok', scope: { policyVersion: 'p1', mappingVersion: 'm1', patternListVersion: LIST, sourceId: SOURCE, mask: false, ...options.scope } };
+    },
+  });
+  const route = createAgentRunCheckedListRoute({ store, bindingsOf });
   const investigationId = options.investigationId ?? INVESTIGATION;
+  const hidden = options.hidden ?? new Set<string>();
   const request = {
     principalId: options.principalId ?? PERSON,
     investigation: { id: investigationId, sourceId: SOURCE },
-    readElements: async () => {
+    readElements: async (_scope: unknown, refs: ElementRefs) => {
       reads.gate += 1;
-      throw new Error('the list reads nothing');
+      const asked = keysOf(refs);
+      reads.keys += asked.length;
+      if (options.failure !== undefined) throw options.failure;
+      const nodes = refs.entities.filter((ref) => !hidden.has(viewKeysOf({ ...EMPTY_REFS, entities: [ref] })[0] ?? '')).map((ref) => ({ ref }));
+      const edges = refs.edges.filter((ref) => !hidden.has(viewKeysOf({ ...EMPTY_REFS, edges: [ref] })[0] ?? '')).map((ref) => ({ ref }));
+      return { nodes, edges, unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0 }, uncounted: 0 } as unknown as SummaryReading;
     },
     packPatterns: () => options.patterns ?? PACK_A,
   } as unknown as ExtensionRequest;

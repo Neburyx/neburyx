@@ -111,6 +111,10 @@ export const agentCheckedListResponseSchema = z.strictObject({
   runId: z.uuid(),
   runState: z.enum(AGENT_RUN_ENDED_STATES),
   planVersion: z.string().min(1).max(64),
+  /** The plan the server runs is no longer the run's: the states are still true of the run, labelled with its own plan version. */
+  planChanged: z.literal(true).optional(),
+  /** The pack's pattern list changed since the run, its plan did not: the pattern checks keep their states and carry no label. */
+  patternsChanged: z.literal(true).optional(),
   /** How many checks are in each state: derived from the items, exact, and absent for a state with none. Checks, never steps. */
   counts: z.strictObject(Object.fromEntries(AGENT_CHECK_STATES.map((state) => [state, z.number().int().positive().optional()])) as Record<AgentCheckState, z.ZodOptional<z.ZodNumber>>),
   items: z.array(agentCheckedListItemSchema).max(AGENT_CHECKED_LIST_MAX),

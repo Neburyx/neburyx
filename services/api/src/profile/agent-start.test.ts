@@ -710,7 +710,11 @@ describe('the result of a run', () => {
     const list = agentCheckedListResponseSchema.parse(answer.json());
     expect(list.items[0]?.checkId).toBe('read-selection');
     expect(list.items.find((item) => item.checkId === 'run-patterns:0')).toMatchObject({ label: 'Shared made', version: { plan: list.planVersion } });
-    expect(rig.rig.events.slice(before).some((event) => event.action === 'graph.read_refs')).toBe(false);
+    const readsOnce = rig.rig.events.slice(before).filter((event) => event.action === 'graph.read_refs').length;
+    expect(readsOnce).toBeGreaterThan(0);
+    const again = rig.rig.events.length;
+    expect((await rig.rig.app.inject({ url: `${rig.url}/${runId}/checked-list` })).statusCode).toBe(200);
+    expect(rig.rig.events.slice(again).filter((event) => event.action === 'graph.read_refs').length).toBe(readsOnce);
     expect(JSON.stringify(answer.json())).not.toMatch(/W-1|widget|Ana Silva/);
     expectRefusal(await rig.rig.app.inject({ url: `${rig.url}/0192f000-0000-7000-8000-0000000000c9/checked-list` }), 404, 'NOT_FOUND', false);
     expectRefusal(await rig.rig.app.inject({ url: `${rig.url}/${runId}/checked-list?x=1` }), 400, 'INVALID_REQUEST', false);

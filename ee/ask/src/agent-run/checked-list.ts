@@ -20,6 +20,9 @@ import {
   type ExtensionRoute,
 } from '@neburyx/contracts';
 import { stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry } from './model.js';
+import type { StartRequest } from './lifecycle.js';
+import type { RunListBindings } from './record.js';
+import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable, shownLabel } from './status.js';
 
@@ -155,8 +158,8 @@ const failureOf = (calls: readonly AgentRunEntry[]): string => calls.filter((ent
 const countOf = (count: StepCount): AgentCheckFigure['count'] => (count.quality === 'unknown' ? { quality: 'unknown' } : { quality: count.quality, value: count.value });
 
 /** The `read` figures of a read check: the distinct keys its calls hold, counted per element kind (an entity, or a relationship of any form); a kind with none has no figure. Starting points are among them. */
-function readFigures(calls: readonly AgentRunEntry[], sourceId: string): AgentCheckFigure[] {
-  const keys = [...new Set(calls.flatMap((entry) => entry.references))];
+function readFigures(calls: readonly AgentRunEntry[], sourceId: string, display: Display): AgentCheckFigure[] {
+  const keys = [...new Set(calls.flatMap((entry) => entry.references))].filter((each) => display.bindings !== 'current' || display.readable.has(each));
   let entities = 0;
   let relationships = 0;
   for (const key of keys) {
@@ -181,12 +184,28 @@ interface Built {
   readonly failure?: string;
 }
 
+/**
+ * What the viewer may see of the figures now. `stored`: every figure as the record holds it (the builder alone, with no display). `stale`: a policy, mask or mapping changed since the run, so only the figures the plan fixed are shown. `current`:
+ * the keys the gate returned for the viewer now; a `read` figure counts only those, and a check any of whose keys was withheld shows no `source`, `finding` or `work` figure (each would need a new read). Nothing says a figure was withheld.
+ */
+export type Display = { readonly bindings: 'stored' } | { readonly bindings: 'stale' } | { readonly bindings: 'current'; readonly readable: ReadonlySet<string> };
+
+const STORED: Display = { bindings: 'stored' };
+
+/** The figures of a check as the display allows; states, reasons and codes are never touched. */
+function shownFigures(calls: readonly AgentRunEntry[], figures: readonly AgentCheckFigure[], display: Display): AgentCheckFigure[] {
+  if (display.bindings === 'stored') return [...figures];
+  if (display.bindings === 'stale') return figures.filter((figure) => figure.kind === 'fixed');
+  const whole = calls.every((entry) => entry.references.every((each) => display.readable.has(each)));
+  return whole ? [...figures] : figures.filter((figure) => figure.kind === 'fixed' || figure.kind === 'read');
+}
+
 /** A check's state with what it did not do and the tool's code of a failure; the figures are given only for a check that returned a result, a failed check has none. */
-function built(calls: readonly AgentRunEntry[], codes: readonly Code[], fallback: AgentCheckNotRunReason, figuresOf: (state: AgentCheckState) => readonly AgentCheckFigure[]): Built {
+function built(calls: readonly AgentRunEntry[], codes: readonly Code[], fallback: AgentCheckNotRunReason, display: Display, figuresOf: (state: AgentCheckState) => readonly AgentCheckFigure[]): Built {
   const state = checkStateOf(calls, codes, fallback);
   if (state.state === 'failed') return { state, figures: [], failure: failureOf(calls) };
   if (state.state === 'not-run') return { state, figures: [] };
-  return { state, figures: figuresOf(state.state), ...(state.state === 'partial' ? { notDone: notDoneOf(calls, codes) } : {}) };
+  return { state, figures: shownFigures(calls, figuresOf(state.state), display), ...(state.state === 'partial' ? { notDone: notDoneOf(calls, codes) } : {}) };
 }
 
 const itemOf = (checkId: string, version: AgentCheckedListItem['version'], check: Built, label?: string): AgentCheckedListItem => ({
@@ -204,7 +223,7 @@ const itemOf = (checkId: string, version: AgentCheckedListItem['version'], check
  * The checked list of a run from its stored summary and entries alone: one item per check in the plan's order, a plan step being one check and each pattern of the pack one check by its position, the patterns past the plan's limit one
  * more. It reads nothing, stores nothing and calls no model. `labels` is the pack's pattern list, given only while its version is the one the run was bound to.
  */
-export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'sourceId' | 'planVersion' | 'patternListVersion' | 'summary' | 'entries' | 'leads'>, labels: readonly string[] | undefined): AgentCheckedListResponse {
+export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'sourceId' | 'planVersion' | 'patternListVersion' | 'summary' | 'entries' | 'leads'>, labels: readonly string[] | undefined, display: Display = STORED, changed: { readonly planChanged?: boolean; readonly patternsChanged?: boolean } = {}): AgentCheckedListResponse {
   const byStep = new Map<string, AgentRunEntry[]>();
   for (const entry of row.entries) if (entry.stepKey !== undefined) byStep.set(entry.stepKey, [...(byStep.get(entry.stepKey) ?? []), entry]);
   const byId = new Map(row.entries.map((entry) => [entry.stepId, entry]));
@@ -221,19 +240,19 @@ export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'sourceId' | 'p
   for (const step of row.summary) {
     const outcomes = step.outcomes ?? [];
     if (step.key === RUN_PATTERNS) {
-      items.push(...patternItems(outcomes, byId, patternVersion, labels, row.sourceId, leads));
+      items.push(...patternItems(outcomes, byId, patternVersion, labels, row.sourceId, leads, display));
       continue;
     }
     const codes = outcomes.map((outcome) => outcome.code);
     const calls = byStep.get(step.key) ?? [];
     const fallback = step.reason !== undefined ? REASON_OF_STEP[step.reason] : step.key === WIDEN ? 'not-mapped' : 'not-recorded';
-    items.push(itemOf(step.key, plan, built(calls, codes, fallback, (state) => stepFigures(step, calls, state, row.sourceId, leads))));
+    items.push(itemOf(step.key, plan, built(calls, codes, fallback, display, (state) => stepFigures(step, calls, state, row.sourceId, leads, display))));
   }
   const counts = Object.fromEntries(AGENT_CHECK_STATES.flatMap((state) => {
     const count = items.filter((item) => item.state === state).length;
     return count === 0 ? [] : [[state, count]];
   }));
-  return { runId: row.id, runState: row.state as EndedState, planVersion: row.planVersion, counts, items };
+  return { runId: row.id, runState: row.state as EndedState, planVersion: row.planVersion, ...(changed.planChanged === true ? { planChanged: true as const } : {}), ...(changed.patternsChanged === true ? { patternsChanged: true as const } : {}), counts, items };
 }
 
 interface Leads {
@@ -247,9 +266,9 @@ interface Leads {
  * The figures of a plan step that returned a result: a read step's elements read and calls made, the lead step's leads shown and, for a partial read step, what it left unread. An analysis has no `read` figure, and what it found is not
  * kept by the record, so it has none of that either: no number stands for one the record does not hold.
  */
-function stepFigures(step: SummaryEntry, calls: readonly AgentRunEntry[], state: AgentCheckState, sourceId: string, leads: Leads): AgentCheckFigure[] {
+function stepFigures(step: SummaryEntry, calls: readonly AgentRunEntry[], state: AgentCheckState, sourceId: string, leads: Leads, display: Display): AgentCheckFigure[] {
   const figures: AgentCheckFigure[] = [];
-  if (READ_STEPS.has(step.key)) figures.push(...readFigures(calls, sourceId));
+  if (READ_STEPS.has(step.key)) figures.push(...readFigures(calls, sourceId, display));
   if (step.key === WIDEN && calls.length > 0) figures.push({ kind: 'work', unit: 'calls', count: { quality: 'exact', value: calls.length } });
   if (step.producesLeads && leads.held) figures.push({ kind: 'finding', unit: 'leads', count: { quality: leads.quality, value: leads.all.length }, withinInput: true });
   if (READ_STEPS.has(step.key) && state === 'partial') figures.push(UNREAD);
@@ -260,7 +279,7 @@ function stepFigures(step: SummaryEntry, calls: readonly AgentRunEntry[], state:
  * Each pattern the plan considered, by its position, with the calls its `pattern-called` links name and the codes noted with its position; then the patterns past the plan's limit, as one check of the plan with their number. A pattern
  * that returned a result has its elements read, its calls (of the starting points it had, when the plan noted those it could not afford) and the leads shown that came from it.
  */
-function patternItems(outcomes: readonly Outcome[], byId: ReadonlyMap<string, AgentRunEntry>, version: AgentCheckedListItem['version'], labels: readonly string[] | undefined, sourceId: string, leads: Leads): AgentCheckedListItem[] {
+function patternItems(outcomes: readonly Outcome[], byId: ReadonlyMap<string, AgentRunEntry>, version: AgentCheckedListItem['version'], labels: readonly string[] | undefined, sourceId: string, leads: Leads, display: Display): AgentCheckedListItem[] {
   const positions = [...new Set(outcomes.flatMap((outcome) => (outcome.position === undefined ? [] : [outcome.position])))].sort((a, b) => a - b);
   const items = positions.map((position) => {
     const own = outcomes.filter((outcome) => outcome.position === position);
@@ -270,13 +289,13 @@ function patternItems(outcomes: readonly Outcome[], byId: ReadonlyMap<string, Ag
       const of = notTried === undefined || notTried.quality === 'unknown' ? undefined : calls.length + notTried.value;
       const fromIt = leads.all.filter((lead) => lead.finding?.position === position).length;
       return [
-        ...readFigures(calls, sourceId),
+        ...readFigures(calls, sourceId, display),
         { kind: 'work', unit: 'calls', count: { quality: 'exact', value: calls.length }, ...(of === undefined ? {} : { of }) },
         ...(leads.held ? [{ kind: 'finding', unit: 'leads', count: { quality: leads.quality, value: fromIt }, withinInput: true } as const] : []),
         ...(state === 'partial' ? [UNREAD] : []),
       ];
     };
-    return itemOf(`${RUN_PATTERNS}:${position}`, version, built(calls, own.map((outcome) => outcome.code), 'not-recorded', figuresOf), shownLabel(labels?.[position]));
+    return itemOf(`${RUN_PATTERNS}:${position}`, version, built(calls, own.map((outcome) => outcome.code), 'not-recorded', display, figuresOf), shownLabel(labels?.[position]));
   });
   const past = outcomes.find((outcome) => outcome.code === 'over-plan-limit');
   if (past !== undefined) {
@@ -286,9 +305,27 @@ function patternItems(outcomes: readonly Outcome[], byId: ReadonlyMap<string, Ag
   return items;
 }
 
+/** The one stable answer when the list's figures cannot be checked: never a list with figures nobody re-authorized. */
+const UNREADABLE = (): ExtensionRefusal => new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
+
+/**
+ * The record's keys the viewer may read now: each distinct key of the run's entries read again through the gate's registered read, in bounded chunks, for the run's investigation, source and mask; the gate writes its own read rows and the run
+ * is not charged. A refusal of the gate is the answer; any other failure is the one stable answer. Nothing is cached: each display reads again.
+ */
+async function reauthorized(request: ExtensionRequest, row: RunRow): Promise<ReadonlySet<string>> {
+  const keys = [...new Set(row.entries.flatMap((entry) => entry.references))];
+  try {
+    return await readableKeys(request, row, keys);
+  } catch (caught) {
+    throw caught instanceof ExtensionRefusal ? caught : UNREADABLE();
+  }
+}
+
 export interface AgentRunCheckedListOptions {
-  /** The run's row as stored, and the store's clock; no gate call and no source read. */
+  /** The run's row as stored, and the store's clock. */
   readonly store: Pick<AgentRunStore, 'get' | 'now'>;
+  /** How the run's bindings stand now (`record.ts`): what changed, never a refusal for a change. */
+  readonly bindingsOf: (request: StartRequest, row: RunRow) => Promise<RunListBindings>;
   /** Removes the rows past their expiry; a read of a list is one of the places it runs. */
   readonly expire?: () => Promise<number>;
   /** Ends a person's runs whose lease lapsed, so a run whose copy stopped is not read as still going. */
@@ -297,7 +334,7 @@ export interface AgentRunCheckedListOptions {
 
 /**
  * `GET /v1/agent/investigations/{id}/runs/{runId}/checked-list`: the checked list of a run for the person who started it. A run that is not theirs, on another investigation, unknown or past its expiry is the one identical NOT_FOUND; a run
- * still in progress or waiting is a CONFLICT with no list.
+ * still in progress or waiting is a CONFLICT with no list. Its figures are those the viewer may see now: the bindings are compared and the references read again through the gate on every display (DC5).
  */
 export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptions): ExtensionRoute {
   return {
@@ -322,9 +359,12 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
       if (!theirs(row) || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       if (row.state === 'running' || row.state === 'waiting') throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'run-not-ended' });
       if (row.recordCleared) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      const bindings = await options.bindingsOf(request, row);
+      if (!bindings.ok) throw bindings.code === 'NOT_FOUND' ? new ExtensionRefusal({ code: 'NOT_FOUND' }) : UNREADABLE();
+      const display: Display = bindings.bindings === 'stale' ? { bindings: 'stale' } : { bindings: 'current', readable: await reauthorized(request, row) };
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
-      return checkedListOf(row, labels);
+      return checkedListOf(row, labels, display, bindings);
     },
   };
 }

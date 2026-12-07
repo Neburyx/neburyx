@@ -7804,6 +7804,14 @@
             "minLength": 1,
             "maxLength": 64
           },
+          "planChanged": {
+            "type": "boolean",
+            "const": true
+          },
+          "patternsChanged": {
+            "type": "boolean",
+            "const": true
+          },
           "counts": {
             "type": "object",
             "properties": {

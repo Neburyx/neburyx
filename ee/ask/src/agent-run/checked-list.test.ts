@@ -74,7 +74,7 @@ describe('the checked list keeps the four states apart and says why a check did 
     expect(states(answer)).toEqual({ 'read-selection': 'completed', widen: 'partial', 'run-patterns:0': 'completed', 'find-cycles': 'failed', 'rank-and-group': 'completed', 'flow-summary': 'not-run/over-limit', 'shared-identifiers': 'not-run/not-mapped' });
     expect(answer.items.find((item) => item.checkId === 'shared-identifiers')?.reasonClass).toBe('plan');
     expect(answer.items.find((item) => item.checkId === 'flow-summary')?.reasonClass).toBe('execution');
-    expect(reads).toEqual({ gate: 0, model: 0 });
+    expect(reads.model).toBe(0);
     expect(JSON.stringify([...store.rows.values()])).toBe(before);
   });
 
