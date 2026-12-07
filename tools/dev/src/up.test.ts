@@ -122,6 +122,16 @@ describe('pnpm dev', () => {
     expect(plain.supervision()?.api.env).not.toHaveProperty('NEBURYX_AI_CACHE_TTL');
   });
 
+  it('gives the agent\'s switch to the migrate step and the API, so both reach the same load decision, and the settings of a run to the API alone', async () => {
+    const run = rig({ env: { NEBURYX_AGENT_ENABLED: 'off', NEBURYX_AGENT_RUN_READS: '30', NEBURYX_AGENT_HEAVY_STEP_PERCENT: '40' } });
+    await up(run.deps);
+    expect(run.supervision()?.api.env).toMatchObject({ NEBURYX_AGENT_ENABLED: 'off', NEBURYX_AGENT_RUN_READS: '30', NEBURYX_AGENT_HEAVY_STEP_PERCENT: '40' });
+    const migrating = run.calls.filter((call) => call.args.includes('migrate'));
+    expect(migrating).toHaveLength(1);
+    expect(Object.entries(migrating[0]?.options.env ?? {}).filter(([name]) => name.startsWith('NEBURYX_AGENT_'))).toEqual([['NEBURYX_AGENT_ENABLED', 'off']]);
+    expect(JSON.stringify(run.supervision()?.children.map((child) => child.env))).not.toContain('NEBURYX_AGENT_');
+  });
+
   it('gives the API, and no other child, the settings of Ask when they are set, and not the other secrets', async () => {
     const run = rig({ env: { NEBURYX_ASK_API_KEY: 'ask-key-value', NEBURYX_ASK_MAPPING_FOLDER: '/ask', NEBURYX_ASK_EFFORT: 'high', ANTHROPIC_API_KEY: 'not passed', NEBURYX_SECRET: 'not passed' } });
     await up(run.deps);

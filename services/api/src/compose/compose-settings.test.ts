@@ -17,6 +17,8 @@ const example = readFileSync(join(repository, 'deploy/compose/.env.example'), 'u
 const API_SETTINGS = ['NEBURYX_PROFILE', 'NEBURYX_AI_CACHE', 'NEBURYX_AI_CACHE_TTL', 'NEBURYX_DATABASE_CONNECT_TIMEOUT_MS', 'NEBURYX_READINESS_LIMIT_MS'];
 const ASK_SETTINGS = ['NEBURYX_ASK_PROVIDER', 'NEBURYX_ASK_CLASSIFICATION_MODEL', 'NEBURYX_ASK_EFFORT', 'NEBURYX_ASK_TIMEOUT_MS', 'NEBURYX_ASK_MAX_RETRIES', 'NEBURYX_ASK_MAX_TOKENS'];
 const MIGRATE_SETTINGS = ['NEBURYX_PROFILE', 'NEBURYX_DATABASE_CONNECT_TIMEOUT_MS'];
+const AGENT_SWITCH = 'NEBURYX_AGENT_ENABLED';
+const AGENT_SETTINGS = ['NEBURYX_AGENT_HEAVY_STEP_PERCENT', 'NEBURYX_AGENT_RUN_READS', 'NEBURYX_AGENT_RUN_TIME_MS', 'NEBURYX_AGENT_RUN_STEPS', 'NEBURYX_AGENT_RUN_ROWS', 'NEBURYX_AGENT_RUN_REFERENCES', 'NEBURYX_AGENT_RUN_WAIT_EXPIRY_MS'];
 const MAPPING_MOUNT = '${NEBURYX_CONFIG_DIR:-./config}:/etc/neburyx:ro';
 
 describe('the settings the Community compose file passes', () => {
@@ -44,6 +46,18 @@ describe('the settings the Community compose file passes', () => {
     for (const name of ['NEBURYX_AI_CACHE', 'NEBURYX_AI_CACHE_TTL', 'NEBURYX_READINESS_LIMIT_MS']) expect(community['migrate']?.environment, name).not.toHaveProperty(name);
   });
 
+  it('gives the agent\'s switch to both the api and the migrate service with an empty default, so an operator can switch it off and both reach the same load decision; the settings of a run to the api alone', () => {
+    for (const service of ['api', 'migrate']) expect(community[service]?.environment?.[AGENT_SWITCH], service).toBe(`\${${AGENT_SWITCH}:-}`);
+    for (const name of AGENT_SETTINGS) {
+      expect(community['api']?.environment?.[name], name).toBe(`\${${name}:-}`);
+      expect(community['migrate']?.environment, name).not.toHaveProperty(name);
+    }
+    for (const file of ['deploy/compose/.env.example', 'deploy/demo/.env.example']) {
+      const text = readFileSync(join(repository, file), 'utf8');
+      for (const name of [AGENT_SWITCH, ...AGENT_SETTINGS]) expect(text, `${file} ${name}`).toContain(`# ${name}=\n`);
+    }
+  });
+
   it('gives migrate the mapping the way api has it: the same path and the same read-only mount', () => {
     expect(community['migrate']?.environment?.['NEBURYX_CONFIG']).toBe('/etc/neburyx/neburyx.yaml');
     expect(community['api']?.environment?.['NEBURYX_CONFIG']).toBe(community['migrate']?.environment?.['NEBURYX_CONFIG']);
@@ -53,7 +67,7 @@ describe('the settings the Community compose file passes', () => {
 
   it('holds no secret, and no default other than empty, for a setting', () => {
     const text = readFileSync(join(repository, 'deploy/compose/compose.yaml'), 'utf8');
-    for (const name of [...API_SETTINGS, ...ASK_SETTINGS]) expect(text).not.toMatch(new RegExp(`\\$\\{${name}:-[^}]`));
+    for (const name of [...API_SETTINGS, ...ASK_SETTINGS, AGENT_SWITCH, ...AGENT_SETTINGS]) expect(text).not.toMatch(new RegExp(`\\$\\{${name}:-[^}]`));
   });
 
   it('lists the five in the settings example as optional, commented out, each with a description above it', () => {
@@ -69,6 +83,13 @@ describe('the settings the Community compose file passes', () => {
 });
 
 describe('the demo compose file', () => {
+  it('has api and migrate extend the Community services, so they carry the agent\'s switch and do not replace it', () => {
+    for (const service of ['api', 'migrate']) {
+      expect((demo[service] as { extends?: unknown } | undefined)?.extends, service).toEqual({ file: '../compose/compose.yaml', service });
+      expect(demo[service]?.environment, service).not.toHaveProperty(AGENT_SWITCH);
+    }
+  });
+
   it('has the migrate service read no mapping, since the demo makes its own for the api', () => {
     expect(demo['migrate']?.environment?.['NEBURYX_CONFIG']).toBe('');
     expect(demo['migrate']?.volumes).toEqual([]);

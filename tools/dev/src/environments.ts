@@ -29,8 +29,19 @@ const ASK_VARIABLES = [
 const WATCHLISTS_VARIABLE = 'NEBURYX_WATCHLISTS_FOLDER';
 const LOOKUP_VARIABLE = 'NEBURYX_LOOKUP_CONFIG';
 
-/** What decides whether the AI extension is loaded besides the mapping: the key (or its file) and the three on/off settings. The migrate step and the API both read them, so that both reach the same decision. */
-const AI_DECISION_VARIABLES = ['NEBURYX_ASK_API_KEY', 'NEBURYX_ASK_API_KEY_FILE', 'NEBURYX_ASK_ENABLED', 'NEBURYX_SUMMARY_ENABLED', 'NEBURYX_ASSISTANT_ENABLED'] as const;
+/** What decides whether the AI extension is loaded besides the mapping: the key (or its file), the three on/off settings and the agent's switch. The migrate step and the API both read them, so that both reach the same decision. */
+const AI_DECISION_VARIABLES = ['NEBURYX_ASK_API_KEY', 'NEBURYX_ASK_API_KEY_FILE', 'NEBURYX_ASK_ENABLED', 'NEBURYX_SUMMARY_ENABLED', 'NEBURYX_ASSISTANT_ENABLED', 'NEBURYX_AGENT_ENABLED'] as const;
+
+/** The settings of an agent run the developer may set; only the API reads them (its switch is one of the AI decision settings). */
+const AGENT_VARIABLES = [
+  'NEBURYX_AGENT_HEAVY_STEP_PERCENT',
+  'NEBURYX_AGENT_RUN_READS',
+  'NEBURYX_AGENT_RUN_TIME_MS',
+  'NEBURYX_AGENT_RUN_STEPS',
+  'NEBURYX_AGENT_RUN_ROWS',
+  'NEBURYX_AGENT_RUN_REFERENCES',
+  'NEBURYX_AGENT_RUN_WAIT_EXPIRY_MS',
+] as const;
 
 const SUMMARY_VARIABLES = [
   'NEBURYX_SUMMARY_MODEL',
@@ -74,7 +85,7 @@ const ASSISTANT_VARIABLES = [
 ] as const;
 
 /** Every setting the AI settings file of `pnpm dev:enterprise` may hold: the ones `pnpm dev` already takes from the shell for the AI features, and nothing else. */
-export const AI_FILE_VARIABLES: readonly string[] = [...new Set([PROFILE_VARIABLE, DEV_VARIABLE, ...CACHE_VARIABLES, ...ASK_VARIABLES, ...AI_DECISION_VARIABLES, ...SUMMARY_VARIABLES, ...ASSISTANT_VARIABLES, WATCHLISTS_VARIABLE])];
+export const AI_FILE_VARIABLES: readonly string[] = [...new Set([PROFILE_VARIABLE, DEV_VARIABLE, ...CACHE_VARIABLES, ...ASK_VARIABLES, ...AI_DECISION_VARIABLES, ...SUMMARY_VARIABLES, ...ASSISTANT_VARIABLES, ...AGENT_VARIABLES, WATCHLISTS_VARIABLE])];
 
 type Source = Readonly<Record<string, string | undefined>>;
 export type Environment = Readonly<Record<string, string>>;
@@ -124,6 +135,11 @@ export function summaryEnvironment(source: Source): Environment {
 /** The settings of the assistant the developer may set; only the API reads them. */
 export function assistantEnvironment(source: Source): Environment {
   return pick(source, [...ASSISTANT_VARIABLES, WATCHLISTS_VARIABLE]);
+}
+
+/** The settings of an agent run the developer may set; only the API reads them. */
+export function agentEnvironment(source: Source): Environment {
+  return pick(source, AGENT_VARIABLES);
 }
 
 /** The file of the external lookup's destinations, only when the developer's shell sets it with a value; only the API reads it. With none set, no destination is offered, as without this function. */

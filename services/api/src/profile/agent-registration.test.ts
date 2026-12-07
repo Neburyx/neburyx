@@ -1,128 +1,15 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentPlanResponseSchema, aiStatusResponseSchema, AGENT_ENABLED_VARIABLE, HEAVY_STEP_PERCENT_VARIABLE, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type ConfigureContext, type StoreContext } from '@neburyx/contracts';
-import { createEnterpriseExtension, createMemoryAgentRunStore, RUN_RANGES as EE_RUN_RANGES, RUN_VARIABLES as EE_RUN_VARIABLES, type AgentRunDeps, type RunAuditReader } from '@neburyx/ee-ask';
-import pino from 'pino';
-import { stringify } from 'yaml';
+import { agentPlanResponseSchema, aiStatusResponseSchema, AGENT_ENABLED_VARIABLE, HEAVY_STEP_PERCENT_VARIABLE, RUN_RANGES, RUN_VARIABLES } from '@neburyx/contracts';
+import { RUN_RANGES as EE_RUN_RANGES, RUN_VARIABLES as EE_RUN_VARIABLES, type AgentRunDeps } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it } from 'vitest';
-import { registeredRoutesOf } from '../app.js';
-import { AppError } from '../errors.js';
-import type { SourceGate } from '../gate/source-gate.js';
-import { start, type StartIo } from '../start.js';
-import { memoryAppStore } from '../testing/app-store.js';
-import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
-import { makeExportDirectory } from '../testing/export-directory.js';
-import { baseSource } from '../testing/mapping.js';
-import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
-import { makeWebRoot } from '../testing/web-root.js';
 import { extensionWanted, providerFeaturesWanted, type AiEnablement } from './ai-enablement.js';
+import { agentMounts, ALL_OFF, answerOf, appOf, ASSISTANT_ONLY, boot, Booted, folder, NO_PROVIDER, noSource, OLD_SWITCH_ASK, oldSwitch, PROVIDER, providerRoutes, removeAgentBootFolders, RUN_STATUS_URL, statusOf, UNKNOWN_INVESTIGATION, withSource } from '../testing/agent-boot.js';
 
-const webRoot = makeWebRoot();
-const exportDirectory = makeExportDirectory();
-const folder = mkdtempSync(join(tmpdir(), 'agent-registration-'));
-afterAll(() => {
-  rmSync(folder, { recursive: true, force: true });
-  removeAskFolders();
-});
-
-const DATABASE_ENV = { DATABASE_URL: 'postgres://app_user@db.example.test:5432/neburyx' };
-const withSource = join(folder, 'with-source.yaml');
-writeFileSync(withSource, stringify({ sources: [baseSource()] }));
-const noSource = join(folder, 'no-source.yaml');
-writeFileSync(noSource, stringify({ sources: [] }));
-const oldSwitch = join(folder, 'old-switch.yaml');
-writeFileSync(oldSwitch, stringify({ sources: [baseSource()], ai: { preview: true } }));
-const UNKNOWN_INVESTIGATION = '0192f000-0000-7000-8000-00000000aaaa';
-const UNKNOWN_RUN = '0192f000-0000-7000-8000-00000000bbbb';
-const RUN_STATUS_URL = `/v1/agent/investigations/${UNKNOWN_INVESTIGATION}/runs/${UNKNOWN_RUN}`;
-const NO_PROVIDER = { NEBURYX_ASK_API_KEY: '', NEBURYX_ASK_API_KEY_FILE: '' };
-const PROVIDER = { NEBURYX_ASK_API_KEY: 'not-a-real-key' };
-const ALL_OFF = { NEBURYX_ASK_ENABLED: 'off', NEBURYX_SUMMARY_ENABLED: 'off', NEBURYX_ASSISTANT_ENABLED: 'off' };
-const ASSISTANT_ONLY = { NEBURYX_ASK_ENABLED: 'off', NEBURYX_SUMMARY_ENABLED: 'off' };
-/** The old switch with Ask on: it needs a key and the folder of intents. */
-const OLD_SWITCH_ASK = { NEBURYX_CONFIG: oldSwitch, NEBURYX_PROFILE: 'enterprise', NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo']) };
-
-const sourceGate = (closed: string[]): SourceGate => ({
-  gate: { run: () => Promise.reject(new Error('not used')), runMany: () => Promise.reject(new Error('not used')), fileQuery: () => Promise.reject(new Error('not used')) },
-  system: { run: () => Promise.reject(new AppError('SOURCE_UNAVAILABLE', undefined, 'unreachable')) },
-  indexes: { read: () => Promise.resolve('unverified') },
-  catalog: { find: () => undefined, isEnabled: () => true },
-  close: () => (closed.push('gate'), Promise.resolve()),
-});
-
-/** One start with the real extension over stores that open no connection: what it configured, which stores it opened, what it logged, and the order things closed in. */
-async function boot(env: Record<string, string>, options: { readonly plan?: Parameters<typeof createEnterpriseExtension>[0] extends infer O ? O extends { agentPlan?: infer P } ? P : never : never; readonly build?: 'with-extension' | 'without-extension'; readonly modelBaseUrl?: string } = {}) {
-  const lines: { event?: string; level?: number }[] = [];
-  const errors: string[] = [];
-  const opened: string[] = [];
-  const order: string[] = [];
-  const contexts: ConfigureContext[] = [];
-  const composed: AgentRunDeps[] = [];
-  const audits: AuditEvent[] = [];
-  const memoryRuns = createMemoryAgentRunStore();
-  const reader: RunAuditReader = async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 });
-  const refuse = (name: string) => (): never => {
-    opened.push(name);
-    throw new Error(`the store ${name} must not be opened`);
-  };
-  const extension = createEnterpriseExtension({
-    ...(options.plan === undefined ? {} : { agentPlan: options.plan }),
-    ...(options.modelBaseUrl === undefined ? {} : { modelBaseUrl: options.modelBaseUrl }),
-    agentStores: {
-      runStore: (_context: StoreContext) => (opened.push('agent-run-store'), { ...memoryRuns, close: async () => void order.push('agent-run-store') }),
-      auditReader: (_context: StoreContext) => (opened.push('agent-audit-reader'), { read: reader, close: async () => void order.push('agent-audit-reader') }),
-    },
-    onAgentCompose: (deps) => void composed.push(deps),
-    ...(env[AGENT_ENABLED_VARIABLE] === 'off' || (env['NEBURYX_ASK_API_KEY'] ?? '') !== '' || options.plan !== undefined
-      ? {}
-      : { runStore: refuse('ask-run-store'), summaryRunStore: refuse('summary-run-store'), assistantRunStore: refuse('assistant-run-store'), assistantThreadStore: refuse('assistant-thread-store'), assistantPendingStore: refuse('assistant-pending-store') }),
-  });
-  const configure = extension.configure?.bind(extension);
-  const watched = Object.assign(Object.create(extension) as typeof extension, {
-    configure: configure === undefined ? undefined : async (settings: Parameters<typeof configure>[0], given: Parameters<typeof configure>[1], context: ConfigureContext) => (contexts.push(context), configure(settings, given, context)),
-  });
-  const closed: string[] = [];
-  const io: StartIo = {
-    stderr: { write: (text) => errors.push(text) },
-    logger: pino({ level: 'info' }, { write: (line: string) => void lines.push(JSON.parse(line) as (typeof lines)[number]) }),
-    defaultWebRoot: webRoot,
-    defaultExportDirectory: exportDirectory,
-    openStore: memoryAppStore,
-    openAuditStore: () => {
-      const store = createMemoryAuditStore();
-      return { ...store, sink: { record: async (event: AuditEvent, writeOptions?: Parameters<typeof store.sink.record>[1]) => (audits.push(event), event.action === 'agent.run.closed' && order.push('closing-event'), store.sink.record(event, writeOptions)) }, close: async (limit?: number) => (order.push('audit-store'), store.close(limit)) } as typeof store;
-    },
-    openSourceGate: () => {
-      const gate = sourceGate(closed);
-      return { ...gate, close: () => (order.push('gate'), gate.close()) };
-    },
-    startupProblem: () => undefined,
-    pingIntervalMs: 3_600_000,
-    tasks: [],
-    portOverride: 0,
-    ...(options.build === 'without-extension' ? { extensionLoader: undefined } : { extensionLoader: { load: async () => watched } }),
-  };
-  const result = await start({ ...DATABASE_ENV, ...env }, io);
-  return { result, lines, errors, opened, order, contexts, composed, audits, extension, memoryRuns };
-}
-
-type Booted = Awaited<ReturnType<typeof boot>>;
-const appOf = (booted: Booted) => {
-  if (booted.result.exitCode !== 0) throw new Error(`the start failed: ${booted.errors.join('')}`);
-  return booted.result.app;
-};
-const statusOf = async (booted: Booted) => aiStatusResponseSchema.parse((await appOf(booted).inject({ url: '/v1/ai/status' })).json());
-const agentMounts = (booted: Booted) => registeredRoutesOf(appOf(booted)).filter((entry) => entry.url === '/v1/agent/investigations/:id/runs/:runId').length;
-const providerRoutes = (booted: Booted) => registeredRoutesOf(appOf(booted)).filter((entry) => /^\/v1\/(assistant|ask|summary|investigations\/:id\/(screenings|summary|ai-notes))/.test(entry.url)).map((entry) => `${entry.method} ${entry.url}`);
-const answerOf = async (booted: Booted, url: string, method: 'GET' | 'POST' = 'POST') => {
-  const answer = await appOf(booted).inject({ method, url, ...(method === 'POST' ? { payload: {} } : {}) });
-  const body = answer.json() as { error?: { code?: string; details?: unknown } };
-  return [answer.statusCode, body.error?.code, body.error?.details];
-};
+afterAll(removeAgentBootFolders);
 
 describe('the agent is composed inside the one extension and loaded by its own rule', () => {
   it('stops at a bad switch value with or without a provider, naming the key and never the value; unset or empty is silent', async () => {
@@ -442,9 +329,11 @@ describe('the agent\'s availability, its reason and its plan (failure cases firs
     expect(guide).toContain('`GET /v1/agent/plan`');
     expect(guide).toContain('`NEBURYX_AGENT_HEAVY_STEP_PERCENT` is a whole number from 1 to 100 (default 25)');
     expect(guide).toMatch(/\| `NEBURYX_AGENT_RUN_WAIT_EXPIRY_MS` [^|]*\| 600000 \| 1800000 \|/);
-    expect(example).toContain('# NEBURYX_AGENT_ENABLED=');
+    // the extension's settings are named in a comment: the root example lists as variables only what the API itself reads
+    expect(example).toContain('NEBURYX_AGENT_ENABLED turns it off (off) or requires it');
+    expect(example).toContain('the migrate command must be given the same value');
     expect(example).toContain('a whole number from 1 to 100 (default 25)');
-    expect(example).toContain('# NEBURYX_AGENT_HEAVY_STEP_PERCENT=25');
+    expect(example).toContain('NEBURYX_AGENT_HEAVY_STEP_PERCENT is the share of a run');
     expect(example).toContain('NEBURYX_AGENT_RUN_WAIT_EXPIRY_MS (600000 ms, from 1000 to 1800000)');
     for (const text of [guide, example]) expect(text).not.toMatch(/EP-\d+|reconciliation|\bstory\b/);
   });

@@ -37,12 +37,12 @@ const eeNames = (url: string) => rows(url, 'SELECT name FROM kysely_migration_ee
 const communityNames = (url: string) => rows(url, 'SELECT name FROM kysely_migration ORDER BY name');
 const found = async (url: string, table: string) => (await rows(url, `SELECT to_regclass('public.${table}') IS NOT NULL AS found`))[0]?.found;
 
-describe('migrate with neither part of the preview switch set', () => {
+describe('migrate with neither part of the preview switch set and the agent switched off', () => {
   it('applies only the community migrations, creates no enterprise history, and never loads the extension', async () => {
     const db = await database();
     let loads = 0;
     const loader: ExtensionLoader = { load: () => (loads++, loaderFor(fixtureFolder(EE)).load()) };
-    const result = await runInProcess(db.env, fixtureFolder(COMMUNITY), { extensionLoader: loader });
+    const result = await runInProcess({ ...db.env, NEBURYX_AGENT_ENABLED: 'off' }, fixtureFolder(COMMUNITY), { extensionLoader: loader });
     expect(result.code).toBe(0);
     expect(result.stdout).toBe('applied 0001-a\n');
     expect(loads).toBe(0);
