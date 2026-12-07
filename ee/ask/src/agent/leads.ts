@@ -22,6 +22,12 @@ const KIND_RANK: Readonly<Record<AgentStepFinding['kind'], number>> = { 'pattern
 
 const NOT_DONE: ReadonlySet<string> = new Set(AGENT_LEAD_NOT_DONE_CODES);
 
+/** The elements of a lead's finding: its own size where it has a number, else the references the lead keeps. */
+const elementsOf = (candidate: Candidate): number => {
+  const size = candidate.lead.finding?.size;
+  return size === undefined || size.quality === 'unknown' ? candidate.lead.references.length : size.value;
+};
+
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const contentOf = (candidate: Candidate): string => JSON.stringify([KIND_RANK[candidate.kind], candidate.lead.finding?.position ?? -1, candidate.lead.finding?.partial === true, candidate.lead]);
 
@@ -40,13 +46,15 @@ interface Candidate {
 }
 
 /**
- * The ranking of the leads, a function of the findings and the hops the run read them at: more selected elements held first, then more distinct patterns supporting the lead, then nearer the selection, then a match of the pack's patterns before the other kinds, a whole
+ * The ranking of the leads, a function of the findings and the hops the run read them at: more selected elements held first, then more elements in the finding, then more distinct patterns supporting the lead, then nearer the selection, then a match of the pack's patterns before the other kinds, a whole
  * finding before a partial one, a larger finding before a smaller one (by its references), and the stable key last, so the same findings in any order give the same order. Its version is part of the plan's.
  */
 const rankLeads = (candidates: readonly Candidate[]): Candidate[] =>
   [...candidates].sort((a, b) => {
     const touched = b.touched - a.touched;
     if (touched !== 0) return touched;
+    const elements = elementsOf(b) - elementsOf(a);
+    if (elements !== 0) return elements;
     const patterns = b.patterns - a.patterns;
     if (patterns !== 0) return patterns;
     const distance = a.distance - b.distance;

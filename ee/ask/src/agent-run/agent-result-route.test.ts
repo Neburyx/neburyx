@@ -211,14 +211,37 @@ describe('the result route', () => {
     expect(answer.leads).toHaveLength(1);
   });
 
-  it('answers the leads ranked, each with its reason, sentence, label by position, partial flag, codes, a lower-bound count and its subject', async () => {
+  it('answers the leads ranked, each with its reason, sentence, label by position, partial flag, codes, its count (exact only when read and shown whole) and its subject', async () => {
     const answer = await rig(storeWith(row())).call();
-    expect(answer.leads[0]).toEqual({ rank: 1, reason: 'repeated-structure', text: 'A pattern of the pack matched these elements: at least 4 elements.', position: 0, label: 'First pattern', partial: false, notDone: [], count: { quality: 'lowerBound', value: 4 }, subject: PATTERN_HITS[0], references: PATTERN_HITS });
+    expect(answer.leads[0]).toEqual({ rank: 1, reason: 'repeated-structure', text: 'A pattern of the pack matched these elements: 4 elements.', position: 0, label: 'First pattern', partial: false, notDone: [], count: { quality: 'exact', value: 4 }, subject: PATTERN_HITS[0], references: PATTERN_HITS });
     expect(answer.planVersion).toBe(PLAN);
     expect(answer.bounds).toEqual(BOUNDS);
     expect(answer.usage).toEqual({ reads: { used: 7, limit: DEFAULT_RUN_LIMITS.reads } });
     expect(answer).not.toHaveProperty('notRead');
     expect(answer.partial).toBe(false);
+  });
+
+  it('counts a lead of any reason read whole, every element shown, exactly; the same lead partial, cut or with one element withheld as a lower bound', async () => {
+    const pair = keys('pair', 2);
+    const lead = (partial: boolean): AgentRunLead => ({ reason: 'shared-connection', references: pair, finding: { partial, notDone: [], size: { quality: 'exact', value: 2 } } });
+    expect((await rig(storeWith(row({ leads: [lead(false)] }))).call()).leads[0]).toMatchObject({ count: { quality: 'exact', value: 2 }, text: 'These elements share a connection: 2 elements.' });
+    expect((await rig(storeWith(row({ leads: [lead(true)] }))).call()).leads[0]?.count).toEqual({ quality: 'lowerBound', value: 2 });
+    expect((await rig(storeWith(row({ leads: [lead(false)] })), { hidden: new Set(pair.slice(0, 1)) }).call()).leads[0]?.count).toEqual({ quality: 'lowerBound', value: 1 });
+    expect((await rig(storeWith(row({ leads: [{ reason: 'shared-connection', references: pair }] }))).call()).leads[0]?.count).toEqual({ quality: 'lowerBound', value: 2 });
+  });
+
+  it('never shows exact coverage alone on a step that stopped at the budget or was cut: its coverage gains a lower bound, while its call count stays exact', async () => {
+    for (const code of ['widening-stopped-at-budget', 'widening-cut'] as const) {
+      const base = row();
+      const stopped = row({
+        summary: [...base.summary, { key: 'widen', producesLeads: false, state: 'partial', count: { quality: 'lowerBound', value: 3 }, outcomes: [{ code, ...(code === 'widening-cut' ? {} : { count: { quality: 'exact' as const, value: 4 } }) }] }],
+        entries: [...base.entries, entry('step-4', 'widen', SELECTED, { kind: 'expand' as never })],
+      });
+      const widen = (await rig(storeWith(stopped)).call()).steps.find((step) => step.key === 'widen');
+      expect(widen?.coverage).toEqual(['exact', 'lowerBound']);
+      if (code === 'widening-stopped-at-budget') expect(widen?.outcomes).toEqual([{ code, count: { quality: 'exact', value: 4 } }]);
+    }
+    expect((await rig(storeWith(row())).call()).steps.find((step) => step.key === 'read-selection')?.coverage).toEqual(['exact']);
   });
 
   it('counts a cycle read whole, every element shown, exactly, and says so; a cycle cut, partial or not all shown, as a lower bound', async () => {

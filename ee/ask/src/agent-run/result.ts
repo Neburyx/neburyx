@@ -2,7 +2,7 @@ import { ExtensionRefusal, agentRunResultResponseSchema, agentRunStatusParamsSch
 import { viewKeysOf } from '@neburyx/ee-assistant-agent';
 import { chunksOf, refsOfReading } from '../assistant/analysis-input.js';
 import { leadTextOf } from './lead-text.js';
-import type { StartRequest } from './lifecycle.js';
+import { STOPPED_SHORT, type StartRequest } from './lifecycle.js';
 import type { RunRow, SummaryEntry } from './model.js';
 import type { RunRecordAnswer } from './record.js';
 import { statusOf } from './status.js';
@@ -54,7 +54,10 @@ const countShown = (count: SummaryEntry['count'], whole: boolean): ResultStep['c
 
 function stepOf(entry: SummaryEntry, own: readonly AgentRunEntry[], whole: boolean): ResultStep {
   const count = countShown(entry.count, whole);
-  const coverage = [...new Set(own.flatMap((each) => each.coverage))];
+  const read = [...new Set(own.flatMap((each) => each.coverage))];
+  // a step that stopped at the budget or was cut read less than it set out to: its coverage is never exact alone
+  const cut = (entry.outcomes ?? []).some((outcome) => STOPPED_SHORT.has(outcome.code)) && read.every((quality) => quality === 'exact');
+  const coverage = cut ? [...read, 'lowerBound' as const] : read;
   const outcomes = (entry.outcomes ?? []).map((outcome) => {
     const shown = outcome.count === undefined ? undefined : UNSTORED_COUNTS.has(outcome.code) ? { quality: 'unknown' as const } : countShown(outcome.count, whole);
     return { code: outcome.code, ...(outcome.position === undefined ? {} : { position: outcome.position }), ...(shown === undefined ? {} : { count: shown }) };
@@ -68,7 +71,7 @@ function patternOf(outcome: Outcome & { readonly position: number }, entries: Re
   return { position: outcome.position, ...(label === undefined ? {} : { label }), code: outcome.code, ...(call === undefined ? {} : { call: { outcome: call.outcome, coverage: [...call.coverage], cost: { ...call.cost } } }) };
 }
 
-/** The leads the viewer may see: each lead's readable references in their stable-key order, its subject the first of them, its count a lower bound of them, exact for a cycle read whole and shown whole; a lead with none left is dropped and the rest ranked again in their stored order. */
+/** The leads the viewer may see: each lead's readable references in their stable-key order, its subject the first of them, its count a lower bound of them, exact for a finding read whole and shown whole; a lead with none left is dropped and the rest ranked again in their stored order. */
 function leadsOf(leads: readonly AgentRunLead[], readable: ReadonlySet<string>, labels: readonly string[] | undefined, limitReached: boolean): Result['leads'] {
   const shown: Result['leads'][number][] = [];
   for (const lead of leads) {
@@ -78,8 +81,8 @@ function leadsOf(leads: readonly AgentRunLead[], readable: ReadonlySet<string>, 
     const position = lead.finding?.position;
     const label = position === undefined ? undefined : labels?.[position];
     const partial = limitReached || lead.finding?.partial === true;
-    // a cycle is counted exactly only when it was read whole and every element of it is shown; anything else is a lower bound of what is shown
-    const exact = (lead.reason === 'cycle' || lead.reason === 'self-loop') && !partial && lead.finding?.size.quality === 'exact' && lead.finding.size.value === references.length && references.length === lead.references.length;
+    // a lead is counted exactly only when its finding was read whole and every element of it is shown; anything else is a lower bound of what is shown
+    const exact = !partial && lead.finding?.size.quality === 'exact' && lead.finding.size.value === references.length && references.length === lead.references.length;
     shown.push({
       rank: shown.length + 1,
       reason: lead.reason,

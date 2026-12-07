@@ -56,6 +56,31 @@ describe('the leads of a run\'s findings (failure cases first)', () => {
     expect(built.leads.map((lead) => lead.reason)).toEqual(['cycle', 'shared-connection', 'repeated-structure', 'self-loop']);
   });
 
+  it('rank, of two leads that hold as many selected elements, the larger finding first: on the shape of two selected entities, the two relationships between them and a self-loop on each, the two-cycle, then what they share, then the self-loops', () => {
+    const [s1, s2] = ['s1', 's2'];
+    const between = [JSON.stringify(['edge', SOURCE, 'aggregate', 'LINKS', key(s1), key(s2)]), JSON.stringify(['edge', SOURCE, 'aggregate', 'LINKS', key(s2), key(s1)])];
+    const loops = [s1, s2].map((id) => JSON.stringify(['edge', SOURCE, 'aggregate', 'LINKS', key(id), key(id)]));
+    const sized = (kind: AgentStepFinding['kind'], references: string[]): AgentStepFinding => ({ kind, references, partial: true, notDone: ['widening-cut'], size: { quality: 'exact', value: references.length } });
+    const findings = [
+      sized('cycle', [key(s1), key(s2), ...between]),
+      sized('cycle', [key(s1), loops[0] as string]),
+      sized('cycle', [key(s2), loops[1] as string]),
+      sized('group', [key(s1), ...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(key)]),
+      sized('group', [key(s2), ...['i', 'j', 'k', 'l', 'm', 'n'].map(key)]),
+    ];
+    const hops = new Map([key(s1), key(s2), ...between].map((reference) => [reference, 0]));
+    const citable = new Set(findings.flatMap((each) => each.references));
+    const built = buildLeads(findings, citable, 10, hops);
+    for (const seed of [1, 2, 3]) expect(buildLeads(shuffled(findings, seed), citable, 10, hops)).toEqual(built);
+    expect(built.leads.map((lead) => [lead.reason, lead.references.length])).toEqual([
+      ['cycle', 4],
+      ['shared-connection', 9],
+      ['shared-connection', 7],
+      ['self-loop', 2],
+      ['self-loop', 2],
+    ]);
+  });
+
   it('keep of the not-done codes only those of the closed list', () => {
     const [lead] = buildLeads([finding('flow', ['a'], { partial: true, notDone: ['rapid-movement-deadline', 'a-code-of-no-list'] })], new Set([key('a')]), 10).leads;
     expect(lead?.finding).toEqual({ partial: true, notDone: ['rapid-movement-deadline'], size: { quality: 'exact', value: 1 } });
@@ -76,19 +101,19 @@ describe('the leads of a run\'s findings', () => {
   ];
   const citable = new Set(findings.flatMap((each) => each.references));
 
-  it('are ranked the same for the same findings in any order: the pack\'s matches, then what entities share, the paths and the groups; whole before partial; larger first; the stable key last', () => {
+  it('are ranked the same for the same findings in any order: the larger finding first, then the pack\'s matches, what entities share, the paths and the groups; whole before partial; the stable key last', () => {
     const first = buildLeads(findings, citable, 10);
     for (const seed of [1, 2, 3, 4, 5]) expect(buildLeads(shuffled(findings, seed), citable, 10)).toEqual(first);
     expect(first.leads.map((lead) => [lead.reason, lead.finding?.position, lead.references.length])).toEqual([
       ['repeated-structure', 0, 3],
+      ['shared-connection', undefined, 3],
       ['repeated-structure', 1, 2],
       ['shared-connection', undefined, 2],
       ['shared-connection', undefined, 2],
       ['cycle', undefined, 2],
       ['connecting-path', undefined, 2],
-      ['shared-connection', undefined, 3],
     ]);
-    expect(first.leads[3]?.finding?.partial).toBe(true);
+    expect(first.leads[4]?.finding?.partial).toBe(true);
   });
 
   it('put a lead that touches more of the selection first, then one more patterns support, then one nearer the selection, before the kind of its finding', () => {

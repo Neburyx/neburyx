@@ -57,7 +57,7 @@ export interface PlanConstants {
 export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([90, 365]), widenReads: 12, readsReserve: 10, patternPage: 25, anchorsPerPattern: 3, cycleLength: 4, rankTop: 10, rankSeed: 1, flowMinLinks: 3, flowMaxDelaySeconds: 86_400, leadsShown: 10 });
 
 /** The version of the function that ranks the leads; it is part of the plan's version. */
-export const RANKING_VERSION = 'rank.3';
+export const RANKING_VERSION = 'rank.4';
 
 /**
  * The plan's version: a hash of its ordered steps, its constants and the ranking function's version, in the descriptor's version form. It names no pack: the pack is bound to a run by the mapping version and the pattern list version.
