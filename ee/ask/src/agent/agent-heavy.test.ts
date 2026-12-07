@@ -143,7 +143,7 @@ describe('a heavy call of the plan waits for the investigator (failure cases fir
     expect(r.gate).toEqual(['get_elements']);
     expect(r.row().state).toBe('waiting');
     expect(r.stepOf('run-patterns')?.state).toBe('waiting');
-    expect(described).toEqual({ key: 'run-patterns', reads: packPatternToolName(0), maxReads: PATTERN_READS });
+    expect(described).toEqual({ waitId: r.row().wait?.id, key: 'run-patterns', reads: packPatternToolName(0), maxReads: PATTERN_READS });
     expect(JSON.stringify(described)).not.toContain(SELECTED_ID);
     expect(JSON.stringify(described)).not.toContain('Zr582047391626');
     expect(await r.agent.cancel(r.runId)).toBe('cancelled');
@@ -164,19 +164,19 @@ describe('a heavy call of the plan waits for the investigator (failure cases fir
   it('waits on the same key after a probe that answered heavy: the probe charged once, no further read until the decision', async () => {
     const r = await heavyRig({ probeWaits: () => true });
     const described = await r.waiting();
-    expect(described).toEqual({ key: 'run-patterns', reads: packPatternToolName(0), maxReads: PATTERN_READS });
+    expect(described).toEqual({ waitId: r.row().wait?.id, key: 'run-patterns', reads: packPatternToolName(0), maxReads: PATTERN_READS });
     expect(r.patternCalls()).toHaveLength(1);
     expect(r.row().usage.reads).toBe(1 + PATTERN_READS);
     expect(r.row().entries.map((entry) => entry.outcome)).toEqual(['ok', 'waited']);
     expect(r.stepOf('run-patterns')?.state).toBe('waiting');
-    expect(await r.agent.decide(r.runId, 'decline')).toBe(true);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'decline')).won).toBe(true);
     await r.settled;
   });
 
   it('declines: the call not run, declined and named so in the record, never as checked, no read, and the plan goes on to its analyses', async () => {
     const r = await heavyRig({ limits: { reads: HEAVY_READS } });
     await r.waiting();
-    expect(await r.agent.decide(r.runId, 'decline')).toBe(true);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'decline')).won).toBe(true);
     await r.settled;
     expect(r.patternCalls()).toEqual([]);
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'not run', reason: 'declined', outcomes: [{ code: 'declined', position: 0 }] });
@@ -206,7 +206,7 @@ describe('a heavy call of the plan waits for the investigator (failure cases fir
       if (decision === 'lapse') {
         r.store.advance(5_001);
         expect(await r.agent.lapse(r.runId)).toBe(true);
-      } else expect(await r.agent.decide(r.runId, 'decline')).toBe(true);
+      } else expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'decline')).won).toBe(true);
       await r.settled;
       expect(r.patternCalls()).toEqual([packPatternToolName(1)]);
       const step = r.stepOf('run-patterns');
@@ -271,7 +271,7 @@ describe('a confirmed heavy call', () => {
   it('runs a pre-call wait once within the reads left less the reserve: one call under the key, done, and the analyses and the lead call still run', async () => {
     const r = await heavyRig({ limits: { reads: HEAVY_READS + ANALYSES.length }, heavyStepPercent: 20 });
     await r.waiting();
-    expect(await r.agent.decide(r.runId, 'confirm')).toBe(true);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'confirm')).won).toBe(true);
     await r.settled;
     expect(r.patternCalls()).toEqual([packPatternToolName(0)]);
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'done', outcomes: [{ code: 'pattern-called', position: 0 }] });
@@ -282,8 +282,8 @@ describe('a confirmed heavy call', () => {
   it('changes nothing on a second confirm of the same wait', async () => {
     const r = await heavyRig({ limits: { reads: HEAVY_READS } });
     await r.waiting();
-    expect(await r.agent.decide(r.runId, 'confirm')).toBe(true);
-    expect(await r.agent.decide(r.runId, 'confirm')).toBe(false);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'confirm')).won).toBe(true);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'confirm')).won).toBe(false);
     await r.settled;
     expect(r.patternCalls()).toEqual([packPatternToolName(0)]);
   });
@@ -291,7 +291,7 @@ describe('a confirmed heavy call', () => {
   it('runs a post-probe continuation once, never the probe again: the probe and the resumed call each charged once and each with one entry, the gate\'s unknown label kept', async () => {
     const r = await heavyRig({ probeWaits: () => true, resumedCoverage: ['unknown'] });
     await r.waiting();
-    expect(await r.agent.decide(r.runId, 'confirm')).toBe(true);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'confirm')).won).toBe(true);
     await r.settled;
     expect(r.resumes.map((each) => each.decision)).toEqual(['confirm']);
     expect(r.patternCalls()).toEqual([packPatternToolName(0), packPatternToolName(0)]);
@@ -305,7 +305,7 @@ describe('a confirmed heavy call', () => {
     // the probe leaves fewer reads than the call and the reserve need
     const r = await heavyRig({ probeWaits: () => true, limits: { reads: 1 + 2 * PATTERN_READS + PLAN_CONSTANTS.readsReserve - 1 } });
     await r.waiting();
-    expect(await r.agent.decide(r.runId, 'confirm')).toBe(true);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'confirm')).won).toBe(true);
     await r.settled;
     expect(r.resumes.map((each) => each.decision)).toEqual(['skip']);
     expect(r.patternCalls()).toHaveLength(1);
@@ -353,7 +353,7 @@ describe('RunHandle.wait (failure cases first)', () => {
     const waited = run.wait('run-patterns', { ...pending(), call: call('pattern-0-1') });
     await vi.waitFor(() => expect(r.row().state).toBe('waiting'));
     expect(r.stepOf('run-patterns')?.state).toBe('waiting');
-    expect(await r.agent.decide(r.runId, 'confirm')).toBe(true);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'confirm')).won).toBe(true);
     const answer: WaitAnswer = await waited;
     expect(answer).toMatchObject({ ok: true, decision: 'confirm', answer: { ok: true, outcome: 'ok' } });
     expect(r.patternCalls()).toHaveLength(2);
@@ -369,7 +369,7 @@ describe('RunHandle.wait (failure cases first)', () => {
     const run = await hand.handle;
     const waited = run.wait('run-patterns', pending());
     await vi.waitFor(() => expect(r.row().state).toBe('waiting'));
-    expect(await r.agent.decide(r.runId, 'decline')).toBe(true);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'decline')).won).toBe(true);
     expect(await waited).toEqual({ ok: true, decision: 'declined' });
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'not run', reason: 'declined' });
     expect(r.patternCalls()).toEqual([]);
@@ -400,7 +400,7 @@ describe('RunHandle.wait (failure cases first)', () => {
     // a position past the run's patterns is refused by the step, after the confirm and before the continuation runs
     const waited = run.wait('run-patterns', { tag: { position: 5 }, fits: () => true, description: { reads: packPatternToolName(0), maxReads: PATTERN_READS } });
     await vi.waitFor(() => expect(r.row().state).toBe('waiting'));
-    expect(await r.agent.decide(r.runId, 'confirm')).toBe(true);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'confirm')).won).toBe(true);
     expect(await waited).toEqual({ ok: true, decision: 'confirm', answer: { ok: false, code: 'invalid-outcome' } });
     expect(r.resumes.map((each) => each.decision)).toEqual(['skip']);
     expect(r.patternCalls()).toHaveLength(1);
@@ -422,7 +422,7 @@ describe('RunHandle.wait (failure cases first)', () => {
     const run = await hand.handle;
     const waited = run.wait('run-patterns', pending(false));
     await vi.waitFor(() => expect(r.row().state).toBe('waiting'));
-    expect(await r.agent.decide(r.runId, 'confirm')).toBe(true);
+    expect((await r.agent.decide(r.runId, r.row().wait?.id ?? 'none', 'confirm')).won).toBe(true);
     expect(await waited).toEqual({ ok: true, decision: 'over-allowance' });
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'not run', reason: 'over-allowance' });
     expect(r.patternCalls()).toEqual([]);
@@ -449,5 +449,41 @@ describe('the heavy share setting', () => {
     expect(read.ok && read.settings.heavyStepPercent).toBe(25);
     const set = readRunSettings({ [HEAVY_STEP_PERCENT_VARIABLE]: '40' });
     expect(set.ok && set.settings.heavyStepPercent).toBe(40);
+  });
+});
+
+describe('the wait of a heavy call, on the run\'s row', () => {
+  it('keeps which wait it is, value-free, with a tool of the run\'s dispatch and the reads left, and gives each heavy pattern under the same key its own wait', async () => {
+    const r = await heavyRig({ patterns: [preset('p0'), preset('p1')], boundOf: () => ({ reads: 12, keysPerPage: KEYS_PER_PAGE }) });
+    const described = await r.waiting();
+    const first = r.row().wait;
+    expect(first).toEqual({ id: described?.waitId, stepKey: 'run-patterns', tool: packPatternToolName(0), position: 0, maxReads: described?.maxReads, readsLeft: r.row().limits.reads - r.row().usage.reads });
+    const serialised = JSON.stringify(r.row().wait);
+    for (const value of [SELECTED_ID, SELECTED, 'Zr582047391626', 'Alpha', 'Gamma', 'LINKS']) expect(serialised).not.toContain(value);
+    expect((await r.agent.decide(r.runId, first?.id ?? 'none', 'decline')).won).toBe(true);
+    await vi.waitFor(() => expect(r.row().wait?.position).toBe(1));
+    const second = r.row().wait;
+    expect(second).toMatchObject({ stepKey: 'run-patterns', tool: packPatternToolName(1), position: 1 });
+    expect(second?.id).not.toBe(first?.id);
+    expect(await r.agent.decide(r.runId, first?.id ?? 'none', 'confirm')).toEqual({ won: false, reason: 'other-wait' });
+    expect((await r.agent.decide(r.runId, second?.id ?? 'none', 'decline')).won).toBe(true);
+    await r.settled;
+    expect(r.row().wait).toBeUndefined();
+  });
+
+  it('loses a decision written after the expiry and before the owner\'s next heartbeat, on the owner or another copy, keeps no decision, and the heartbeat lapses the wait', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    const r = await heavyRig({ limits: { reads: HEAVY_READS }, waitExpiryMs: 5_000 });
+    await r.waiting();
+    const waitId = r.row().wait?.id ?? 'none';
+    r.store.advance(5_000);
+    expect(await r.agent.decide(r.runId, waitId, 'confirm')).toEqual({ won: false, reason: 'lapsed' });
+    expect(await createAgentRuns(r.deps).decide(r.runId, waitId, 'confirm')).toEqual({ won: false, reason: 'lapsed' });
+    expect(r.row()).toMatchObject({ state: 'waiting', waitDecision: undefined });
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    await r.settled;
+    expect(r.stepOf('run-patterns')).toMatchObject({ state: 'not run', reason: 'confirmation-expired' });
+    expect(r.patternCalls()).toEqual([]);
+    expect(r.row().wait).toBeUndefined();
   });
 });

@@ -210,11 +210,11 @@ describe.each(PACKS.map((pack) => [pack] as const))('a full run of the fixed pla
     await vi.waitFor(() => expect(rig.runs().waiting(runId)).toBeDefined(), { timeout: 10_000, interval: 10 });
     expect(JSON.stringify(rig.runs().waiting(runId))).not.toMatch(new RegExp(`${TITLE_VALUE}|${rig.shape.preset.name}`));
     const before = rig.events(runId).filter((event) => event.action === STEP_ACTION).length;
-    expect(await rig.runs().decide(runId, 'decline')).toBe(true);
+    expect((await rig.runs().decide(runId, rig.runs().waiting(runId)?.waitId ?? 'none', 'decline')).won).toBe(true);
     // every later pattern call is heavy too: each is declined as it comes
     await vi.waitFor(
       async () => {
-        if (rig.runs().waiting(runId) !== undefined) await rig.runs().decide(runId, 'decline');
+        if (rig.runs().waiting(runId) !== undefined) await rig.runs().decide(runId, rig.runs().waiting(runId)?.waitId ?? 'none', 'decline');
         expect(['running', 'waiting']).not.toContain((await rig.status(runId)).state);
       },
       { timeout: 10_000, interval: 10 },
@@ -235,7 +235,7 @@ describe.each(PACKS.map((pack) => [pack] as const))('a full run of the fixed pla
     const runId = await rig.begin();
     await vi.waitFor(
       async () => {
-        if (rig.runs().waiting(runId) !== undefined) await rig.runs().decide(runId, 'confirm');
+        if (rig.runs().waiting(runId) !== undefined) await rig.runs().decide(runId, rig.runs().waiting(runId)?.waitId ?? 'none', 'confirm');
         expect(['running', 'waiting']).not.toContain((await rig.status(runId)).state);
       },
       { timeout: 10_000, interval: 10 },

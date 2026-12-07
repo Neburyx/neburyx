@@ -61,6 +61,7 @@ const rowOf = (store: MemoryAgentRunStore, id: string): RunRow => {
   if (found === undefined) throw new Error('no such run');
   return found;
 };
+const waitIdOf = (store: MemoryAgentRunStore, id: string): string => store.rows.get(id)?.wait?.id ?? 'none';
 const call = { callId: 'c1', name: 'invented_tool', args: {} };
 
 /** Starts a run whose plan takes one step and then waits for the test to let it end. */
@@ -191,7 +192,7 @@ describe('what the status says of a run', () => {
     const later = (await route.handler(readRequest(held.runId))) as ReturnType<typeof statusOf>;
     expect(later.elapsedMs).toBe(at.elapsedMs);
     const deadlineBefore = rowOf(r.store, held.runId).deadlineAtMs;
-    expect(await held.agent.decide(held.runId, 'confirm')).toBe(true);
+    expect((await held.agent.decide(held.runId, waitIdOf(r.store, held.runId), 'confirm')).won).toBe(true);
     expect(rowOf(r.store, held.runId).deadlineAtMs).toBe(deadlineBefore + 30_000);
     await pass(r.store, 5_000);
     const resumed = (await route.handler(readRequest(held.runId))) as ReturnType<typeof statusOf>;
@@ -205,8 +206,8 @@ describe('what the status says of a run', () => {
     const held = await startHeld(r);
     expect(await held.agent.wait(held.runId, 'rank')).toBe(false);
     expect(await createAgentRuns(r.deps).wait(held.runId, 'look')).toBe(false);
-    expect(await createAgentRuns(r.deps).decide(held.runId, 'confirm')).toBe(false);
-    expect(await held.agent.decide(held.runId, 'confirm')).toBe(false);
+    expect((await createAgentRuns(r.deps).decide(held.runId, waitIdOf(r.store, held.runId), 'confirm')).won).toBe(false);
+    expect((await held.agent.decide(held.runId, waitIdOf(r.store, held.runId), 'confirm')).won).toBe(false);
     await held.end();
   });
 

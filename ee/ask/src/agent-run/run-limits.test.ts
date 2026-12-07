@@ -70,6 +70,7 @@ const rowOf = (r: Rig, id: string): RunRow => {
   if (found === undefined) throw new Error('no such run');
   return found;
 };
+const waitIdOf = (r: Rig, id: string): string => r.store.rows.get(id)?.wait?.id ?? 'none';
 async function begin(r: Rig, plan: RunPlan) {
   const agent = createAgentRuns(r.deps);
   const started = await agent.start({ request, investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan });
@@ -224,7 +225,7 @@ describe('the time limit', () => {
     await pass(r, 60_000);
     expect(rowOf(r, run.runId).state).toBe('waiting');
     const before = rowOf(r, run.runId).deadlineAtMs;
-    expect(await run.agent.decide(run.runId, 'confirm')).toBe(true);
+    expect((await run.agent.decide(run.runId, waitIdOf(r, run.runId), 'confirm')).won).toBe(true);
     expect(rowOf(r, run.runId).deadlineAtMs).toBe(before + 60_000);
     expect(rowOf(r, run.runId)).toMatchObject({ state: 'running', waitedMs: 60_000 });
     await pass(r, 10_000);
@@ -277,20 +278,20 @@ describe('a wait for the investigator', () => {
 
   it('ignores a lapse that arrives after the step was confirmed, and a decision that arrives after the lapse', async () => {
     const { r, run } = await waiting({ waitExpiryMs: 20_000 });
-    expect(await run.agent.decide(run.runId, 'confirm')).toBe(true);
+    expect((await run.agent.decide(run.runId, waitIdOf(r, run.runId), 'confirm')).won).toBe(true);
     await pass(r, 30_000);
     expect(await run.agent.lapse(run.runId)).toBe(false);
     expect(rowOf(r, run.runId).summary[1]).toMatchObject({ key: 'dig', state: 'running' });
     const second = await waiting({ waitExpiryMs: 20_000 });
     await pass(second.r, 25_000);
-    expect(await second.run.agent.decide(second.run.runId, 'confirm')).toBe(false);
+    expect((await second.run.agent.decide(second.run.runId, waitIdOf(second.r, second.run.runId), 'confirm')).won).toBe(false);
     expect(rowOf(second.r, second.run.runId).summary[1]).toMatchObject({ state: 'not run', reason: 'confirmation-expired' });
   });
 
   it('drops a declined step as not run with the reason declined, returns to running, reads nothing and does not end the run', async () => {
     const { r, run } = await waiting();
     const before = r.dispatched.count;
-    expect(await run.agent.decide(run.runId, 'decline')).toBe(true);
+    expect((await run.agent.decide(run.runId, waitIdOf(r, run.runId), 'decline')).won).toBe(true);
     const row = rowOf(r, run.runId);
     expect(row.state).toBe('running');
     expect(row.summary[1]).toMatchObject({ key: 'dig', state: 'not run', reason: 'declined' });
@@ -298,14 +299,19 @@ describe('a wait for the investigator', () => {
     expect(closed(r.durable)).toHaveLength(0);
   });
 
-  it('lets the first of a decision and a lapse in the same tick stand, whichever order they come in', async () => {
+  it('lets the lapse stand over a decision that arrives in the same tick after the expiry, whichever order they come in', async () => {
     for (const order of ['decide-first', 'lapse-first'] as const) {
       const { r, run } = await waiting({ waitExpiryMs: 20_000 });
       await pass(r, 18_000);
       r.store.advance(3_000);
-      const results = order === 'decide-first' ? [run.agent.decide(run.runId, 'decline'), run.agent.lapse(run.runId)] : [run.agent.lapse(run.runId), run.agent.decide(run.runId, 'decline')];
-      expect(await Promise.all(results)).toEqual([true, false]);
-      expect(rowOf(r, run.runId).summary[1]?.reason).toBe(order === 'decide-first' ? 'declined' : 'confirmation-expired');
+      const waitId = waitIdOf(r, run.runId);
+      const decide = () => run.agent.decide(run.runId, waitId, 'decline');
+      const lapse = () => run.agent.lapse(run.runId);
+      const [decided, lapsed] = order === 'decide-first' ? await Promise.all([decide(), lapse()]) : await Promise.all([lapse(), decide()]).then(([first, second]) => [second, first] as const);
+      expect(decided, order).toMatchObject({ won: false });
+      if (order === 'decide-first') expect(decided).toEqual({ won: false, reason: 'lapsed' });
+      expect(lapsed, order).toBe(true);
+      expect(rowOf(r, run.runId).summary[1]?.reason, order).toBe('confirmation-expired');
     }
   });
 
@@ -320,11 +326,11 @@ describe('a wait for the investigator', () => {
     await settle();
     await run.agent.wait(run.runId, 'look');
     await pass(r, 10_000);
-    await run.agent.decide(run.runId, 'confirm');
+    await run.agent.decide(run.runId, waitIdOf(r, run.runId), 'confirm');
     await pass(r, 5_000);
     await run.agent.wait(run.runId, 'dig');
     await pass(r, 20_000);
-    await run.agent.decide(run.runId, 'confirm');
+    await run.agent.decide(run.runId, waitIdOf(r, run.runId), 'confirm');
     const row = rowOf(r, run.runId);
     expect(row.waitedMs).toBe(30_000);
     expect(row.deadlineAtMs).toBe(row.startedAtMs + DEFAULT_RUN_LIMITS.timeMs + 30_000);

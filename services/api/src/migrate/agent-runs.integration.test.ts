@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -37,10 +37,16 @@ afterAll(async () => {
   clearRegisteredExtension();
 });
 
+const migrateOn = (database: TestDatabase, extensionLoader: ExtensionLoader) => runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: PREVIEW_FILE, NEBURYX_PROFILE: 'enterprise' }, SHIPPED, { extensionLoader });
+const loaderOf = (directory: string): ExtensionLoader => ({ load: () => Promise.resolve({ name: 'preview', routeGroups: [], migrationsDirectory: directory }) });
+const WAIT_COLUMNS = ['wait_id', 'wait_step_key', 'wait_tool', 'wait_position', 'wait_max_reads', 'wait_reads_left'] as const;
+const waitColumns = async (database: TestDatabase, id: string) => (await rows(database.ownerUrl, `SELECT ${WAIT_COLUMNS.join(', ')} FROM agent_runs WHERE id = $1`, [id]))[0];
+const NO_WAIT = Object.fromEntries(WAIT_COLUMNS.map((column) => [column, null]));
+
 /** A migrated database holding two people, a source and two open investigations of the first person. */
-async function seeded(): Promise<TestDatabase> {
-  const database = await postgres.newDatabase();
-  const result = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: PREVIEW_FILE, NEBURYX_PROFILE: 'enterprise' }, SHIPPED, { extensionLoader: loader });
+async function seeded(database?: TestDatabase, extensionLoader: ExtensionLoader = loader): Promise<TestDatabase> {
+  database ??= await postgres.newDatabase();
+  const result = await migrateOn(database, extensionLoader);
   expect([result.code, result.stderr]).toEqual([0, '']);
   await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ('${OWNER}', 'issuer', 'one', 'One'), ('${OTHER}', 'issuer', 'two', 'Two')`);
   await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('alpha', 'alpha', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i')`);
@@ -56,6 +62,7 @@ const LIMITS = { reads: 40, timeMs: 60_000, steps: 20, rows: 2_000, references: 
 const SUMMARY = [{ key: 'look', producesLeads: false, state: 'not run' as const }];
 const run = (over: Partial<Parameters<AgentRunStore['insert']>[0]> = {}) => ({ id: randomUUID(), userId: OWNER, investigationId: FIRST, sourceId: 'alpha', mask: false, policyVersion: 'p1', mappingVersion: 'm1', planVersion: 'plan.1', limits: LIMITS, ownerId: 'owner-a', summary: SUMMARY, ...over });
 const USAGE = { reads: 2, steps: 1, rows: 5, refusedSteps: 0, modelCalls: 0, completedCalls: 1 };
+const waitOf = (over: Partial<Parameters<AgentRunStore['enterWait']>[3]> = {}) => ({ id: randomUUID(), stepKey: 'look', tool: 'pack_pattern_0', position: 0, maxReads: 4, readsLeft: 30, ...over });
 
 async function withStores<T>(database: TestDatabase, work: (first: AgentRunStore & { close(): Promise<void> }, second: AgentRunStore & { close(): Promise<void> }) => Promise<T>): Promise<T> {
   const first = createPgAgentRunStore(contextOf(database));
@@ -77,6 +84,7 @@ describe('the table of the agent runs', () => {
       'id', 'user_id', 'investigation_id', 'source_id', 'mask', 'policy_version', 'mapping_version', 'plan_version', 'state', 'cause', 'closing_state', 'closing_cause',
       'limit_reads', 'limit_time_ms', 'limit_steps', 'limit_rows', 'limit_references', 'usage_reads', 'usage_steps', 'usage_rows', 'usage_refused_steps', 'usage_model_calls', 'completed_calls',
       'released', 'started_at', 'deadline_at', 'ended_at', 'expires_at', 'owner_id', 'lease_until', 'cancel_requested', 'wait_started_at', 'wait_expires_at', 'waited_ms', 'wait_decision', 'step_summary', 'steps', 'leads', 'close_logged', 'expiry_logged', 'expiry_claim_until', 'pattern_list_version',
+      'wait_id', 'wait_step_key', 'wait_tool', 'wait_position', 'wait_max_reads', 'wait_reads_left',
     ]);
   });
 
@@ -179,9 +187,10 @@ describe('the table of the agent runs', () => {
       const waiting = run();
       await store.insert(waiting);
       await store.release(waiting.id, 'owner-a');
-      expect(await store.requestDecision(waiting.id, 'confirm')).toBe(false);
-      expect(await store.enterWait(waiting.id, 'owner-a', 600_000)).toBe(true);
-      const winners = await Promise.all([store.requestDecision(waiting.id, 'confirm'), other.requestDecision(waiting.id, 'decline')]);
+      const wait = waitOf();
+      expect(await store.requestDecision(waiting.id, wait.id, 'confirm')).toEqual({ won: false, reason: 'not-waiting' });
+      expect(await store.enterWait(waiting.id, 'owner-a', 600_000, wait)).toBe(true);
+      const winners = (await Promise.all([store.requestDecision(waiting.id, wait.id, 'confirm'), other.requestDecision(waiting.id, wait.id, 'decline')])).map((each) => each.won);
       expect(winners.filter(Boolean)).toHaveLength(1);
       expect((await store.get(waiting.id))?.waitDecision).toBe(winners[0] ? 'confirm' : 'decline');
       expect(await store.requestCancel(waiting.id)).toBe(true);
@@ -191,9 +200,10 @@ describe('the table of the agent runs', () => {
       const cancelled = run({ investigationId: SECOND, userId: OTHER });
       await store.insert(cancelled);
       await store.release(cancelled.id, 'owner-a');
-      await store.enterWait(cancelled.id, 'owner-a', 600_000);
+      const cancelledWait = waitOf();
+      await store.enterWait(cancelled.id, 'owner-a', 600_000, cancelledWait);
       expect(await store.requestCancel(cancelled.id)).toBe(true);
-      expect(await store.requestDecision(cancelled.id, 'confirm')).toBe(false);
+      expect(await store.requestDecision(cancelled.id, cancelledWait.id, 'confirm')).toEqual({ won: false, reason: 'ended' });
       expect((await store.get(cancelled.id))).toMatchObject({ cancelRequested: true, waitDecision: 'cancel' });
       await rows(database.ownerUrl, `UPDATE agent_runs SET lease_until = now() - interval '1 second' WHERE id = '${cancelled.id}'`);
       expect(await other.takeOver(cancelled.id, 'owner-c')).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user', closeLogged: false, expiryLogged: false });
@@ -375,8 +385,9 @@ await store.close();
       const held = run();
       await store.insert(held);
       await store.release(held.id, 'owner-a');
-      await store.enterWait(held.id, 'owner-a', 600_000);
-      await store.requestDecision(held.id, 'decline');
+      const wait = waitOf();
+      await store.enterWait(held.id, 'owner-a', 600_000, wait);
+      await store.requestDecision(held.id, wait.id, 'decline');
       const declined = [{ key: 'look', producesLeads: false, state: 'not run' as const, reason: 'declined' as const }];
       expect(await store.leaveWait(held.id, 'owner-a', 'decline', declined)).toBe(true);
       expect((await store.get(held.id))?.summary).toEqual(declined);
@@ -526,8 +537,9 @@ await store.close();
       const waiting = run();
       await store.insert(waiting);
       await store.release(waiting.id, 'owner-a');
-      await store.enterWait(waiting.id, 'owner-a', 600_000);
-      await store.requestDecision(waiting.id, 'decline');
+      const wait = waitOf();
+      await store.enterWait(waiting.id, 'owner-a', 600_000, wait);
+      await store.requestDecision(waiting.id, wait.id, 'decline');
       await store.requestCancel(waiting.id);
       await rows(database.ownerUrl, `UPDATE agent_runs SET lease_until = now() - interval '1 second' WHERE id = '${waiting.id}'`);
       const lapsed = await other.takeOver(waiting.id, 'owner-b');
@@ -595,5 +607,90 @@ await store.close();
     const store = createPgAgentRunStore({ databaseUrl: 'postgres://nobody@127.0.0.1:1/none', poolSize: 1, connectionTimeoutMs: 300, statementTimeoutMs: 300, queryTimeoutMs: 300, newId: () => randomUUID(), onConnectionError: () => undefined });
     await expect(store.insert(run())).rejects.toMatchObject({ code: 'AGENT_RUN_STORE_FAILED' });
     await store.close();
+  });
+});
+
+describe('the wait a run is in, on its row', () => {
+  it('loses a decision past the wait\'s expiry on the database clock, for another wait, a second one, after the wait and after the run, each with its reason, and keeps no decision', async () => {
+    const database = await seeded();
+    await withStores(database, async (store, other) => {
+      const held = run();
+      await store.insert(held);
+      await store.release(held.id, 'owner-a');
+      const wait = waitOf();
+      await store.enterWait(held.id, 'owner-a', 600_000, wait);
+      await rows(database.ownerUrl, `UPDATE agent_runs SET wait_expires_at = now() - interval '1 millisecond' WHERE id = $1`, [held.id]);
+      expect(await other.requestDecision(held.id, wait.id, 'confirm')).toEqual({ won: false, reason: 'lapsed' });
+      expect((await store.get(held.id))?.waitDecision).toBeUndefined();
+      await rows(database.ownerUrl, `UPDATE agent_runs SET wait_expires_at = now() + interval '1 second' WHERE id = $1`, [held.id]);
+      expect(await other.requestDecision(held.id, randomUUID(), 'confirm')).toEqual({ won: false, reason: 'other-wait' });
+      expect((await store.get(held.id))?.waitDecision).toBeUndefined();
+      expect(await other.requestDecision(held.id, wait.id, 'decline')).toEqual({ won: true });
+      expect(await store.requestDecision(held.id, wait.id, 'confirm')).toEqual({ won: false, reason: 'decided' });
+      expect((await store.get(held.id))?.waitDecision).toBe('decline');
+      expect(await store.leaveWait(held.id, 'owner-a', 'decline')).toBe(true);
+      expect(await waitColumns(database, held.id)).toEqual(NO_WAIT);
+      expect(await other.requestDecision(held.id, wait.id, 'confirm')).toEqual({ won: false, reason: 'not-waiting' });
+      await store.claimEnd(held.id, 'owner-a', 'finished', undefined);
+      await store.finalize(held.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 600_000, summary: SUMMARY, usage: USAGE });
+      expect(await other.requestDecision(held.id, wait.id, 'confirm')).toEqual({ won: false, reason: 'ended' });
+      expect(await other.requestDecision(randomUUID(), wait.id, 'confirm')).toEqual({ won: false, reason: 'ended' });
+    });
+  });
+
+  it('holds which wait it is from the statement that enters it until the one that leaves it, ends the run or takes it over, with a new ID for each wait under the same key', async () => {
+    const database = await seeded();
+    await withStores(database, async (store, other) => {
+      const held = run();
+      await store.insert(held);
+      await store.release(held.id, 'owner-a');
+      expect(await waitColumns(database, held.id)).toEqual(NO_WAIT);
+      const first = waitOf({ readsLeft: 30 });
+      await store.enterWait(held.id, 'owner-a', 600_000, first);
+      expect(await waitColumns(database, held.id)).toEqual({ wait_id: first.id, wait_step_key: 'look', wait_tool: 'pack_pattern_0', wait_position: 0, wait_max_reads: 4, wait_reads_left: 30 });
+      expect((await other.get(held.id))?.wait).toEqual(first);
+      await rows(database.ownerUrl, `UPDATE agent_runs SET wait_expires_at = now() - interval '1 millisecond' WHERE id = $1`, [held.id]);
+      expect(await store.leaveWait(held.id, 'owner-a', 'lapse')).toBe(true);
+      expect(await waitColumns(database, held.id)).toEqual(NO_WAIT);
+      expect((await other.get(held.id))?.wait).toBeUndefined();
+      const second = waitOf({ tool: 'pack_pattern_1', position: 1, readsLeft: 26 });
+      await store.enterWait(held.id, 'owner-a', 600_000, second);
+      expect(second.id).not.toBe(first.id);
+      expect(await waitColumns(database, held.id)).toMatchObject({ wait_id: second.id, wait_step_key: 'look', wait_position: 1, wait_reads_left: 26 });
+      expect(await other.requestDecision(held.id, first.id, 'confirm')).toEqual({ won: false, reason: 'other-wait' });
+      await store.claimEnd(held.id, 'owner-a', 'cancelled', 'cancelled-by-user');
+      await store.finalize(held.id, 'owner-a', { state: 'cancelled', cause: 'cancelled-by-user', clearRecord: false, expiresInMs: 600_000, summary: SUMMARY, usage: USAGE });
+      expect(await waitColumns(database, held.id)).toEqual(NO_WAIT);
+
+      const lapsed = run({ userId: OTHER, investigationId: SECOND });
+      await store.insert(lapsed);
+      await store.release(lapsed.id, 'owner-a');
+      await store.enterWait(lapsed.id, 'owner-a', 600_000, waitOf({ stepKey: 'look', maxReads: undefined, position: undefined, tool: undefined }));
+      expect(await waitColumns(database, lapsed.id)).toMatchObject({ wait_step_key: 'look', wait_tool: null, wait_position: null, wait_max_reads: null });
+      await rows(database.ownerUrl, `UPDATE agent_runs SET lease_until = now() - interval '1 second' WHERE id = $1`, [lapsed.id]);
+      expect(await other.takeOver(lapsed.id, 'owner-b')).toBeDefined();
+      expect(await waitColumns(database, lapsed.id)).toEqual(NO_WAIT);
+    });
+  });
+
+  it('adds the wait\'s columns nullable, with no default and no index, and an upgrade from the folder before them keeps the existing runs', async () => {
+    const before = readdirSync(PREVIEW_MIGRATIONS).filter((name) => name.endsWith('.sql') && name < '0019').sort();
+    const folder = mkdtempSync(join(tmpdir(), 'agent-wait-'));
+    for (const name of before) copyFileSync(join(PREVIEW_MIGRATIONS, name), join(folder, name));
+    const database = await seeded(undefined, loaderOf(folder));
+    const kept = run();
+    await withStores(database, async (store) => {
+      await store.insert(kept);
+      await store.release(kept.id, 'owner-a');
+    });
+    const old = await rows(database.ownerUrl, `SELECT * FROM agent_runs ORDER BY id`);
+    const upgrade = await migrateOn(database, loader);
+    expect([upgrade.code, upgrade.stderr]).toEqual([0, '']);
+    const after = await rows(database.ownerUrl, `SELECT * FROM agent_runs ORDER BY id`);
+    expect(after).toEqual(old.map((row) => ({ ...row, ...NO_WAIT })));
+    const columns = await rows(database.ownerUrl, `SELECT column_name, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agent_runs' AND column_name LIKE 'wait\\_%' AND column_name NOT IN ('wait_started_at', 'wait_expires_at', 'wait_decision') ORDER BY column_name`);
+    expect(columns).toEqual([...WAIT_COLUMNS].sort().map((column) => ({ column_name: column, is_nullable: 'YES', column_default: null })));
+    const indexes = await rows(database.ownerUrl, `SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'agent_runs'`);
+    expect(indexes.filter((index) => WAIT_COLUMNS.some((column) => String(index['indexdef']).includes(column)))).toEqual([]);
   });
 });

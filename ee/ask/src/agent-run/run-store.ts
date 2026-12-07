@@ -1,5 +1,5 @@
 import type { AgentRunEntry, AgentRunLead, AuditTransaction } from '@neburyx/contracts';
-import { EXPIRY_BATCH, EXPIRY_HOLD_MS, LEASE_MS, type EndedState, type RunBinding, type RunCause, type RunLimits, type RunRow, type RunUsage, type SummaryEntry } from './model.js';
+import { decisionLossOf, EXPIRY_BATCH, EXPIRY_HOLD_MS, LEASE_MS, type DecisionLoss, type EndedState, type RunBinding, type RunCause, type RunLimits, type RunRow, type RunUsage, type RunWait, type SummaryEntry } from './model.js';
 
 /** What a failed statement says: a fixed message, never the driver's text or a stored value. */
 export class AgentRunStoreError extends Error {
@@ -46,6 +46,9 @@ export type LoggedWrite = (transaction?: AuditTransaction) => Promise<void>;
 /** What takes a run out of a wait: the decision that was written, or the lapse of the wait. */
 type WaitLeave = 'confirm' | 'decline' | 'lapse';
 
+/** What a decision came to on the row: written, or the reason it lost. */
+export type DecisionWrite = { readonly won: true } | { readonly won: false; readonly reason: DecisionLoss };
+
 /** The answer of a marked write: stored now, stored before by another, or not the caller's to store. */
 export type LogResult = 'logged' | 'already' | 'lost';
 
@@ -75,16 +78,19 @@ export interface AgentRunStore {
   setLeads(id: string, ownerId: string, leads: readonly AgentRunLead[]): Promise<boolean>;
   /** Sets the cancel flag of a run in progress, on any copy; while the run waits and nothing is decided it also takes the wait's decision, so a decision and a Cancel are one race with one winner. False when the run is not in progress. */
   requestCancel(id: string): Promise<boolean>;
-  /** Writes a decision of the investigator for a waiting step to the row, by one compare-and-set on the wait: false when nothing waits or a decision, a lapse or a Cancel won already. The owner applies it at its heartbeat or before its next step. */
-  requestDecision(id: string, decision: 'confirm' | 'decline'): Promise<boolean>;
+  /**
+   * Writes a decision of the investigator for the named wait of a waiting step to the row, by one compare-and-set on the wait: it wins only while that wait is the row's, nothing is decided and the wait's expiry is still ahead on the
+   * store's clock. A loss is answered with its reason, read from the row in the same call. The owner applies a win at its heartbeat or before its next step.
+   */
+  requestDecision(id: string, waitId: string, decision: 'confirm' | 'decline'): Promise<DecisionWrite>;
   /** Extends the lease of a run the owner still holds. */
   renew(id: string, ownerId: string): Promise<boolean>;
   /** Claims the end: one compare-and-set moves the row to the closing marker holding the intended state and cause. */
   claimEnd(id: string, ownerId: string, state: EndedState, cause: RunCause | undefined): Promise<boolean>;
   /** Sets the final state of a claimed run, clears the record when told to, and sets the expiry. */
   finalize(id: string, ownerId: string, outcome: FinalOutcome): Promise<boolean>;
-  /** Moves a running run to `waiting` and sets when the wait expires. */
-  enterWait(id: string, ownerId: string, expiresInMs: number): Promise<boolean>;
+  /** Moves a running run to `waiting`, sets when the wait expires and keeps the wait's identity and its waiting step on the row, in one statement. */
+  enterWait(id: string, ownerId: string, expiresInMs: number, wait: RunWait): Promise<boolean>;
   /** Moves a waiting run back to `running` by one compare-and-set on the wait's decision: `confirm` and `decline` only when that decision is the one written, `lapse` only once the wait's expiry has passed on the store's clock with nothing decided. The time waited is kept and the deadline moves forward by it. The summary the wait's end produces is written in the same statement, so a crash never leaves the decision gone and the summary unchanged. */
   leaveWait(id: string, ownerId: string, mode: WaitLeave, summary?: readonly SummaryEntry[]): Promise<boolean>;
   /** The one check before a step starts, on one statement and the store's clock: `ok` only while the owner holds an unlapsed lease on a running, unclaimed run with no Cancel pending and time left; a pending Cancel is `cancel`, an elapsed deadline `deadline`, anything else `lost`. */
@@ -202,6 +208,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         waitStartedAtMs: undefined,
         waitExpiresAtMs: undefined,
         waitedMs: 0,
+        wait: undefined,
         waitDecision: undefined,
         entries: [],
         leads: [],
@@ -255,16 +262,17 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       rows.set(id, { ...row, cancelRequested: true, waitDecision: row.state === 'waiting' && row.waitDecision === undefined ? 'cancel' : row.waitDecision });
       return Promise.resolve(true);
     },
-    requestDecision: (id, decision) => {
+    requestDecision: (id, waitId, decision) => {
       try {
         check('requestDecision');
       } catch (error) {
         return Promise.reject(error);
       }
       const row = rows.get(id);
-      if (row === undefined || row.state !== 'waiting' || row.closing !== undefined || row.waitDecision !== undefined) return Promise.resolve(false);
+      const open = row !== undefined && row.state === 'waiting' && row.closing === undefined && row.waitDecision === undefined && row.wait?.id === waitId && row.waitExpiresAtMs !== undefined && row.waitExpiresAtMs > clock;
+      if (!open) return Promise.resolve({ won: false, reason: decisionLossOf(row, waitId, clock) });
       rows.set(id, { ...row, waitDecision: decision });
-      return Promise.resolve(true);
+      return Promise.resolve({ won: true });
     },
     appendEntry: (id, ownerId, entry) => {
       try {
@@ -319,10 +327,10 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       const row = rows.get(id);
       if (row === undefined || row.ownerId !== ownerId || row.closing === undefined) return Promise.resolve(false);
       const openWait = row.waitStartedAtMs === undefined ? 0 : Math.max(0, clock - row.waitStartedAtMs);
-      rows.set(id, { ...row, waitedMs: row.waitedMs + openWait, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, planVersion: outcome.clearRecord ? '' : row.planVersion, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord, entries: outcome.clearRecord ? [] : row.entries, leads: outcome.clearRecord ? [] : row.leads });
+      rows.set(id, { ...row, waitedMs: row.waitedMs + openWait, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, wait: undefined, planVersion: outcome.clearRecord ? '' : row.planVersion, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord, entries: outcome.clearRecord ? [] : row.entries, leads: outcome.clearRecord ? [] : row.leads });
       return Promise.resolve(true);
     },
-    enterWait: (id, ownerId, expiresInMs) => {
+    enterWait: (id, ownerId, expiresInMs, wait) => {
       try {
         check('enterWait');
       } catch (error) {
@@ -330,7 +338,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       }
       const row = held(id, ownerId);
       if (row === undefined || row.state !== 'running' || row.closing !== undefined) return Promise.resolve(false);
-      rows.set(id, { ...row, state: 'waiting', waitStartedAtMs: clock, waitExpiresAtMs: clock + expiresInMs });
+      rows.set(id, { ...row, state: 'waiting', waitStartedAtMs: clock, waitExpiresAtMs: clock + expiresInMs, wait });
       return Promise.resolve(true);
     },
     leaveWait: (id, ownerId, mode, summary) => {
@@ -343,7 +351,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       if (row === undefined || row.state !== 'waiting' || row.closing !== undefined || row.waitStartedAtMs === undefined) return Promise.resolve(false);
       if (mode === 'lapse' ? row.waitExpiresAtMs === undefined || row.waitExpiresAtMs > clock || row.waitDecision !== undefined : row.waitDecision !== mode) return Promise.resolve(false);
       const waited = clock - row.waitStartedAtMs;
-      rows.set(id, { ...row, state: 'running', waitDecision: undefined, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited, summary: summary ?? row.summary });
+      rows.set(id, { ...row, state: 'running', waitDecision: undefined, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, wait: undefined, waitedMs: row.waitedMs + waited, deadlineAtMs: row.deadlineAtMs + waited, summary: summary ?? row.summary });
       return Promise.resolve(true);
     },
     admit: (id, ownerId) => {
@@ -402,7 +410,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       const row = rows.get(id);
       if (row === undefined || !row.released || !inProgress(row) || row.leaseUntilMs > clock) return Promise.resolve(undefined);
       const closing = row.closing ?? (row.cancelRequested ? { state: 'cancelled' as const, cause: 'cancelled-by-user' as const } : { state: 'failed' as const, cause: 'restart' as const });
-      rows.set(id, { ...row, ownerId, leaseUntilMs: clock + LEASE_MS, closing });
+      rows.set(id, { ...row, ownerId, leaseUntilMs: clock + LEASE_MS, closing, wait: undefined });
       return Promise.resolve({ ...closing, closeLogged: row.closeLogged, expiryLogged: row.expiryLogged, waitDecision: row.waitDecision, summary: row.summary });
     },
     removeLapsed: (id) => {

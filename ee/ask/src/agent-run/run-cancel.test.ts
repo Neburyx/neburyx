@@ -56,6 +56,7 @@ const rowOf = (w: World, id: string): RunRow => {
   return found;
 };
 const closed = (w: World) => w.durable.filter((event) => event.action === 'agent.run.closed');
+const waitIdOf = (w: World, id: string): string => w.store.rows.get(id)?.wait?.id ?? 'none';
 const hold = new Promise<'finished'>(() => undefined);
 async function startOn(agent: ReturnType<typeof copy>, plan: RunPlan): Promise<string> {
   const started = await agent.start({ request: requestOf(), investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan });
@@ -218,7 +219,7 @@ describe('Cancel on the copy that owns the run', () => {
     expect(await a.cancel(id)).toBe('cancelled');
     expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
     expect(rowOf(w, id).summary[1]?.state).toBe('stopped');
-    expect(await a.decide(id, 'confirm')).toBe(false);
+    expect((await a.decide(id, waitIdOf(w, id), 'confirm')).won).toBe(false);
   });
 });
 
@@ -229,8 +230,8 @@ describe('one decision on a wait', () => {
     const remote = copy(w, 'owner-b');
     const id = await startOn(a, stepsThenHold);
     await a.wait(id, 'dig');
-    expect(await remote.decide(id, 'decline')).toBe(true);
-    expect(await a.decide(id, 'confirm')).toBe(false);
+    expect((await remote.decide(id, waitIdOf(w, id), 'decline')).won).toBe(true);
+    expect((await a.decide(id, waitIdOf(w, id), 'confirm')).won).toBe(false);
     expect(rowOf(w, id)).toMatchObject({ state: 'waiting', waitDecision: 'decline' });
     expect(await a.cancel(id)).toBe('cancelled');
     expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
@@ -242,7 +243,7 @@ describe('one decision on a wait', () => {
     const a = copy(w, 'owner-a');
     const id = await startOn(a, stepsThenHold);
     await a.wait(id, 'dig');
-    expect(await copy(w, 'owner-b').decide(id, 'confirm')).toBe(true);
+    expect((await copy(w, 'owner-b').decide(id, waitIdOf(w, id), 'confirm')).won).toBe(true);
     w.store.advance(700_000);
     await w.store.renew(id, 'owner-a');
     expect(await a.lapse(id)).toBe(false);
@@ -253,7 +254,7 @@ describe('one decision on a wait', () => {
     await b.wait(other, 'dig');
     await pass(second, 605_000);
     expect(rowOf(second, other).state).toBe('running');
-    expect(await copy(second, 'owner-b').decide(other, 'confirm')).toBe(false);
+    expect((await copy(second, 'owner-b').decide(other, waitIdOf(second, other), 'confirm')).won).toBe(false);
     expect(rowOf(second, other).summary[1]).toMatchObject({ state: 'not run', reason: 'confirmation-expired' });
   });
 });
@@ -277,7 +278,7 @@ describe('a wait whose summary cannot be written', () => {
     const id = await startOn(a, stepsThenHold);
     expect(await a.wait(id, 'dig')).toBe(true);
     w.store.failing.add('progress');
-    expect(await a.decide(id, 'decline')).toBe(true);
+    expect((await a.decide(id, waitIdOf(w, id), 'decline')).won).toBe(true);
     expect(rowOf(w, id)).toMatchObject({ state: 'running', waitDecision: undefined });
     expect(rowOf(w, id).summary[1]).toMatchObject({ key: 'dig', state: 'not run', reason: 'declined' });
   });
@@ -288,7 +289,7 @@ describe('a wait whose summary cannot be written', () => {
     const id = await startOn(a, stepsThenHold);
     await a.wait(id, 'dig');
     w.store.failing.add('leaveWait');
-    expect(await a.decide(id, 'decline')).toBe(false);
+    expect((await a.decide(id, waitIdOf(w, id), 'decline')).won).toBe(false);
     w.store.failing.clear();
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
     expect(rowOf(w, id)).toMatchObject({ state: 'failed', cause: 'store' });
@@ -311,14 +312,14 @@ describe('a Cancel that overlaps the acknowledgement of a wait that ended', () =
       await held;
       return done;
     };
-    const decided = a.decide(id, 'decline');
+    const decided = a.decide(id, waitIdOf(w, id), 'decline');
     await vi.advanceTimersByTimeAsync(0);
     expect(rowOf(w, id)).toMatchObject({ state: 'running', waitDecision: undefined });
     const cancelled = a.cancel(id);
     await vi.advanceTimersByTimeAsync(0);
     expect(rowOf(w, id).closing).toBeUndefined();
     answer();
-    expect(await decided).toBe(true);
+    expect((await decided).won).toBe(true);
     expect(await cancelled).toBe('cancelled');
     expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
     expect(rowOf(w, id).summary[1]).toMatchObject({ key: 'dig', state: 'not run', reason: 'declined' });
@@ -330,7 +331,7 @@ describe('a Cancel that overlaps the acknowledgement of a wait that ended', () =
       const a = copy(w, 'owner-a');
       const id = await startOn(a, stepsThenHold);
       await a.wait(id, 'dig');
-      const calls = order.map((each) => (each === 'cancel' ? a.cancel(id) : a.decide(id, each)));
+      const calls = order.map((each) => (each === 'cancel' ? a.cancel(id) : a.decide(id, waitIdOf(w, id), each)));
       await Promise.all(calls);
       await vi.advanceTimersByTimeAsync(0);
       expect(rowOf(w, id), order.join()).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
@@ -364,7 +365,7 @@ describe('access lost and a declined step', () => {
     const a = copy(w, 'owner-a');
     const id = await startOn(a, stepsThenHold);
     await a.wait(id, 'dig');
-    expect(await a.decide(id, 'decline')).toBe(true);
+    expect((await a.decide(id, waitIdOf(w, id), 'decline')).won).toBe(true);
     expect(rowOf(w, id)).toMatchObject({ state: 'running' });
     expect(rowOf(w, id).summary[1]).toMatchObject({ state: 'not run', reason: 'declined' });
   });
@@ -452,7 +453,7 @@ describe('Cancel racing the other ways a run ends or a wait is settled', () => {
     const a = copy(w, 'owner-a');
     const id = await startOn(a, stepsThenHold);
     await a.wait(id, 'dig');
-    expect(await a.decide(id, 'confirm')).toBe(true);
+    expect((await a.decide(id, waitIdOf(w, id), 'confirm')).won).toBe(true);
     expect(await a.cancel(id)).toBe('cancelled');
     expect(rowOf(w, id)).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
   });
@@ -462,7 +463,7 @@ describe('Cancel racing the other ways a run ends or a wait is settled', () => {
     const a = copy(w, 'owner-a');
     const id = await startOn(a, stepsThenHold);
     await a.wait(id, 'dig');
-    await Promise.all([a.cancel(id), a.decide(id, 'confirm')]);
+    await Promise.all([a.cancel(id), a.decide(id, waitIdOf(w, id), 'confirm')]);
     const row = rowOf(w, id);
     expect(row).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
     expect(row.summary[1]?.state).toBe('stopped');
@@ -473,9 +474,9 @@ describe('Cancel racing the other ways a run ends or a wait is settled', () => {
     const a = copy(w, 'owner-a');
     const id = await startOn(a, stepsThenHold);
     await a.wait(id, 'dig');
-    expect(await copy(w, 'owner-b').decide(id, 'decline')).toBe(true);
+    expect((await copy(w, 'owner-b').decide(id, waitIdOf(w, id), 'decline')).won).toBe(true);
     expect(rowOf(w, id)).toMatchObject({ state: 'waiting', waitDecision: 'decline' });
-    expect(await copy(w, 'owner-c').decide(id, 'confirm')).toBe(false);
+    expect((await copy(w, 'owner-c').decide(id, waitIdOf(w, id), 'confirm')).won).toBe(false);
     await pass(w, HEARTBEAT_MS);
     expect(rowOf(w, id)).toMatchObject({ state: 'running', waitDecision: undefined });
     expect(rowOf(w, id).summary[1]).toMatchObject({ state: 'not run', reason: 'declined' });
@@ -489,11 +490,11 @@ describe('Cancel racing the other ways a run ends or a wait is settled', () => {
       const id = await startOn(a, stepsThenHold);
       await a.wait(id, 'dig');
       if (order === 'decision-first') {
-        expect(await b.decide(id, 'confirm')).toBe(true);
+        expect((await b.decide(id, waitIdOf(w, id), 'confirm')).won).toBe(true);
         await b.cancel(id);
       } else {
         await b.cancel(id);
-        expect(await b.decide(id, 'confirm')).toBe(false);
+        expect((await b.decide(id, waitIdOf(w, id), 'confirm')).won).toBe(false);
       }
       await pass(w, HEARTBEAT_MS);
       const row = rowOf(w, id);
@@ -518,7 +519,7 @@ describe('a decline that wins, and a Cancel, between the reaper\'s listing and i
     w.store.lapsed = async (userId) => {
       const list = await listed(userId);
       // after the listing, before the takeover
-      await w.store.requestDecision(id, 'decline');
+      await w.store.requestDecision(id, waitIdOf(w, id), 'decline');
       await w.store.requestCancel(id);
       return list;
     };

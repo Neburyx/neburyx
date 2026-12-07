@@ -62,6 +62,7 @@ function row(over: Partial<RunRow> = {}): RunRow {
     waitExpiresAtMs: undefined,
     waitedMs: 0,
     waitDecision: undefined,
+    wait: undefined,
     summary,
     entries: [entry('step-1', 'read-selection', SELECTED), entry('step-2', 'run-patterns', PATTERN_HITS, { kind: 'pattern', coverage: ['exact', 'lowerBound'], cost: { reads: 2, pages: 2, rows: 9, timeMs: 12 } }), entry('step-3', 'rank-and-group', GROUPED, { kind: 'analysis' })],
     leads: [

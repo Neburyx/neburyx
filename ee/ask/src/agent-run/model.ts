@@ -82,6 +82,33 @@ export interface RunBinding {
   readonly patternListVersion: string;
 }
 
+/** Which wait a run is in and what its waiting step is: identifiers and counts, never a value. The tool, the pattern's position and the declared maximum are absent for a wait that did not give them. */
+export interface RunWait {
+  readonly id: string;
+  readonly stepKey: string;
+  readonly tool: string | undefined;
+  readonly position: number | undefined;
+  readonly maxReads: number | undefined;
+  /** The charged reads the run had left when the wait began. */
+  readonly readsLeft: number;
+}
+
+/** Why a decision did not win: the wait has one already, its window has passed, it names another wait than the run's, the run does not wait, or the run has ended or is ending. */
+export type DecisionLoss = 'decided' | 'lapsed' | 'other-wait' | 'not-waiting' | 'ended';
+
+/**
+ * Why a decision for a wait did not win, read from the row as it is after the compare-and-set and the store's clock. A Cancel written in the wait ends the run, so it reads `ended`; a wait that is the row's own, undecided and still open
+ * cannot have lost, and reads `not-waiting` only if the row changed between the two reads.
+ */
+export function decisionLossOf(row: RunRow | undefined, waitId: string, nowMs: number): DecisionLoss {
+  if (row === undefined || row.closing !== undefined || (row.state !== 'running' && row.state !== 'waiting') || row.waitDecision === 'cancel') return 'ended';
+  if (row.state !== 'waiting' || row.wait === undefined) return 'not-waiting';
+  if (row.wait.id !== waitId) return 'other-wait';
+  if (row.waitDecision !== undefined) return 'decided';
+  if (row.waitExpiresAtMs !== undefined && row.waitExpiresAtMs <= nowMs) return 'lapsed';
+  return 'not-waiting';
+}
+
 export interface RunRow extends RunBinding {
   readonly id: string;
   readonly planVersion: string;
@@ -103,6 +130,8 @@ export interface RunRow extends RunBinding {
   readonly waitedMs: number;
   /** What was written to the row for the owner to apply: a decision of the investigator, or a Cancel that arrived while the run waited. */
   readonly waitDecision: 'confirm' | 'decline' | 'cancel' | undefined;
+  /** The wait the run is in and its waiting step, while it waits; any copy describes and decides the wait from this. */
+  readonly wait: RunWait | undefined;
   readonly summary: readonly SummaryEntry[];
   /** The record of the run: one entry for each step that ended, in order, and the leads. Cleared when the run ended without a result. */
   readonly entries: readonly AgentRunEntry[];

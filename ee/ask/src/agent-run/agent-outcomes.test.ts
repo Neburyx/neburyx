@@ -55,6 +55,7 @@ const rowOf = (r: Rig, id: string): RunRow => {
   if (found === undefined) throw new Error('no such run');
   return found;
 };
+const waitIdOf = (r: Rig, id: string): string => r.store.rows.get(id)?.wait?.id ?? 'none';
 const outcomesOf = (row: RunRow, key: string): readonly AgentRunStepOutcome[] => row.summary.find((entry) => entry.key === key)?.outcomes ?? [];
 
 /** Runs a plan to its end and answers the run's ID; a check that fails inside the plan fails the test. */
@@ -200,7 +201,7 @@ describe('an outcome the plan notes, stored', () => {
     await r.agent.wait(id, 'patterns');
     expect(rowOf(r, id).state).toBe('waiting');
     expect(outcomesOf(rowOf(r, id), 'patterns')).toEqual([{ code: 'cost-unknown', position: 1 }]);
-    expect(await r.agent.decide(id, 'confirm')).toBe(true);
+    expect((await r.agent.decide(id, waitIdOf(r, id), 'confirm')).won).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(outcomesOf(rowOf(r, id), 'patterns')).toEqual([{ code: 'cost-unknown', position: 1 }]);
     expect(await r.agent.cancel(id)).toBe('cancelled');

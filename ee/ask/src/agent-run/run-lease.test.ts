@@ -270,7 +270,7 @@ describe('a process that dies mid-run', () => {
     const id = await startOn(a);
     expect(await a.wait(id, 'look')).toBe(true);
     die();
-    expect(await w.store.requestDecision(id, 'decline')).toBe(true);
+    expect((await w.store.requestDecision(id, w.store.rows.get(id)?.wait?.id ?? 'none', 'decline')).won).toBe(true);
     expect(await w.store.requestCancel(id)).toBe(true);
     w.store.advance(LEASE_MS + 1_000);
     await copy(w, 'owner-b').reap();
