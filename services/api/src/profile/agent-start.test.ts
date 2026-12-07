@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AGENT_RUN_SELECTION_MAX, agentRunResultResponseSchema, agentRunStatusResponseSchema, parseAuditDetail, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
+import { AGENT_RUN_SELECTION_MAX, agentPlanResponseSchema, agentRunResultResponseSchema, agentRunStatusResponseSchema, parseAuditDetail, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
 import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentRunStore, RUN_ANSWER_NOT_KEPT_ACTION, runTraceOf, type RunAuditReader, type StartResult } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
@@ -670,5 +670,33 @@ describe('the result of a run', () => {
   it('names the new reason in the error table of the docs', () => {
     const docs = readFileSync(fileURLToPath(new URL('../../../../docs/api-conventions.md', import.meta.url)), 'utf8');
     expect(docs).toContain('`record-no-longer-valid`');
+  });
+});
+
+describe('the plan a start hands its run', () => {
+  it('is the plan the plan route answers before any start: the same version and the same steps in order, the one producing the leads included', async () => {
+    const rig = await agentRig();
+    const plan = agentPlanResponseSchema.parse((await rig.rig.app.inject({ url: '/v1/agent/plan' })).json());
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    await rig.ended(runId);
+    const row = rig.runs.rows.get(runId);
+    expect(row?.planVersion).toBe(plan.version);
+    expect(row?.summary.map((entry) => ({ key: entry.key, producesLeads: entry.producesLeads }))).toEqual(plan.steps);
+    await rig.stop();
+  });
+});
+
+describe('the agent\'s routes in the API conventions', () => {
+  it('lists each route with its codes, statuses, reasons, retry notes and key rules, in neutral words', () => {
+    const docs = readFileSync(fileURLToPath(new URL('../../../../docs/api-conventions.md', import.meta.url)), 'utf8');
+    for (const path of ['POST /v1/agent/investigations/{id}/runs', 'GET /v1/agent/investigations/{id}/runs/{runId}', 'GET /v1/agent/investigations/{id}/runs/{runId}/result', 'POST /v1/agent/investigations/{id}/runs/{runId}/cancel', 'GET /v1/agent/plan']) expect(docs).toContain(`\`${path}\``);
+    for (const entry of ['`INVALID_REQUEST` (400)', '`NOT_FOUND` (404)', '`ACCESS_DENIED` (403)', '`SOURCE_UNAVAILABLE` (503)', '`CONFLICT` (409)', '`AUDIT_UNAVAILABLE` (503)', '`INTERNAL_ERROR` (500)']) expect(docs).toContain(entry);
+    for (const reason of ['agent-source-mismatch', 'run-source-unavailable', 'investigation-read-only', 'run-in-progress', 'record-no-longer-valid']) expect(docs).toContain(`\`${reason}\``);
+    expect(docs).toContain('If the stored answer could not be saved, a retry after the first run has ended may start a new run.');
+    expect(docs).toContain('`agent.run.answer-not-kept`');
+    expect(docs).toContain('a `run-in-progress` refusal is kept like any other answer, so a later start needs a fresh key');
+    expect(docs).toContain('alert creation, the start of an agent run |');
+    expect(docs).toContain('None of these takes an `Idempotency-Key`');
+    expect(docs).not.toMatch(/EP-\d+/);
   });
 });

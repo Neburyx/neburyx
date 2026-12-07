@@ -113,7 +113,7 @@ describe('POST /v1/assistant/turns in the real application, with the assistant a
     expect(rig.stub.bodies).toHaveLength(1);
     expect(rig.events.filter((event) => event.action === 'assistant.route')).toHaveLength(1);
     const status = await rig.rig.app.inject({ url: '/v1/ai/status' });
-    expect(status.json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } });
+    expect(status.json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, agent: { available: false, reason: 'switched off' } });
     await rig.stop();
   });
 
@@ -129,7 +129,7 @@ describe('POST /v1/assistant/turns in the real application, with the assistant a
   it('says the effective model of the assistant, its own setting rather than the model of Ask, and never the key', async () => {
     const rig = await assistantRig({ env: { NEBURYX_ASK_CLASSIFICATION_MODEL: 'ask-model', NEBURYX_ASSISTANT_MODEL: 'assistant-model' } });
     const status = await rig.rig.app.inject({ url: '/v1/ai/status' });
-    expect(status.json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'assistant-model' } });
+    expect(status.json()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'assistant-model' }, agent: { available: false, reason: 'switched off' } });
     expect(status.body).not.toContain(ENV.NEBURYX_ASK_API_KEY);
     await rig.stop();
   });

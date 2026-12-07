@@ -454,6 +454,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       extension,
       previewOn: extension !== undefined,
       agentOnly,
+      // where no extension is loaded the status says why the agent is not there: the build has no agent code, or its switch is off
+      agentUnavailable: extension !== undefined ? undefined : loader === undefined ? 'not in this build' : agentSettings.agent === 'off' ? 'switched off' : undefined,
       extensionAudit: audit.queue.sink,
       patternHistory: historyQueue.sink,
       auditCounts: () => combinedCounts(queues),

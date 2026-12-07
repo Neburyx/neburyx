@@ -382,7 +382,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       ask: { available: features.ask && askClassifier() !== undefined },
       summary: { available: features.summary && caseSummarizer()?.availability().available === true },
       assistant: assistantRouter() !== undefined && assistantSettings !== undefined ? { available: true, messageWords: assistantSettings.maxMessageWords, model: assistantSettings.model } : { available: false },
-      ...(agentState.status === 'off' ? {} : { agent: { available: agentRuntime !== undefined } }),
+      // the extension loaded with the agent not asked for: its switch is off; one that cannot be configured, or whose stores are not open, is not configured
+      agent: agentState.status === 'off' ? { available: false, reason: 'switched off' } : agentRuntime !== undefined ? { available: true } : { available: false, reason: 'not configured' },
     }),
     openStores(context) {
       const store = features.ask ? (options.runStore ?? createPgRunStore)(context) : undefined;

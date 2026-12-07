@@ -154,12 +154,22 @@ A reason of `SOURCE_UNAVAILABLE` is not valid on `CONFLICT`, and a reason of `CO
 |---|---|
 | `INVALID_REQUEST` (400) | the body, the key or a selection key does not fit; with `details.reason` `agent-source-mismatch` ("The source named is not the source of this investigation.") when `sourceId` is not the investigation's own, checked before anything starts or is read |
 | `NOT_FOUND` (404) | the investigation is deleted, unknown or another person's |
+| `ACCESS_DENIED` (403) | a retry with the key after the caller lost access to the source: the stored answer is checked again before it is replayed |
 | `SOURCE_UNAVAILABLE` (503) | `details.reason` `run-source-unavailable`, not retryable: the same answer whether the source cannot be reached or the caller may no longer read it |
 | `CONFLICT` (409) | `investigation-read-only` with no `details.status` (the investigation is closed or archived); `run-in-progress` with `details.runId`, the caller's own run, and nothing else (one run in progress or waiting per person); or, with no reason, the key's rules below |
 | `AUDIT_UNAVAILABLE` (503) | the start of the run could not be recorded; retryable |
 | `INTERNAL_ERROR` (500) | the run could not be stored, or the server failed; not kept by the key, so a retry with it starts again |
 
-A retry with the same key and body answers the first answer with `Idempotent-Replay: true` and starts nothing, also once the run has ended; a `run-in-progress` refusal is kept like any other answer, so a later start needs a fresh key. If the stored answer could not be saved, the caller gets `INTERNAL_ERROR` and a retry after the first run has ended may start a new run; the first run's audit records `agent.run.answer-not-kept` (reason `idempotency-save-failed`) so the two runs can be told apart, and a run whose record of that cannot be written is cancelled.
+A retry with the same key and body answers the first answer with `Idempotent-Replay: true` and starts nothing, also once the run has ended; a `run-in-progress` refusal is kept like any other answer, so a later start needs a fresh key. If the stored answer could not be saved, a retry after the first run has ended may start a new run. The caller of that first start got `INTERNAL_ERROR`, and the first run's audit records `agent.run.answer-not-kept` (reason `idempotency-save-failed`) so the two runs can be told apart, and a run whose record of that cannot be written is cancelled.
+
+## The other routes of an agent run
+
+None of these takes an `Idempotency-Key`: each reads, or a repeat changes nothing. Each is there only where the agent is available (`GET /v1/ai/status`); elsewhere it is `404`, as any path the API does not have.
+
+- `GET /v1/agent/plan` answers the plan before any start (`AgentPlanResponse`): its version, its steps in order with the one step that produces the leads, and the limits of a run. A query parameter is `INVALID_REQUEST` (400).
+- `GET /v1/agent/investigations/{id}/runs/{runId}` answers the status of a run (`AgentRunStatusResponse`). An id that is not a UUID or a query parameter is `INVALID_REQUEST` (400); a run of another person, on another investigation, unknown or past its expiry is `NOT_FOUND` (404), all the same.
+- `GET /v1/agent/investigations/{id}/runs/{runId}/result` answers the result of a run that ended with one (`AgentRunResultResponse`), every reference read again through the gate for the caller. `INVALID_REQUEST` (400) and `NOT_FOUND` (404) as for the status, a run with no result included; `CONFLICT` (409) with `details.reason` `record-no-longer-valid`, not retryable, when the access rules, the mapping, the pack's patterns or the plan changed since the run; `SOURCE_UNAVAILABLE` (503) with the gate's reason when the source cannot be read now; `AUDIT_UNAVAILABLE` (503, retryable) when the read cannot be recorded.
+- `POST /v1/agent/investigations/{id}/runs/{runId}/cancel` takes `{}` and stops a run in progress (`AgentRunCancelResponse`); a run that has ended answers its state. `INVALID_REQUEST` (400) and `NOT_FOUND` (404) as for the status.
 
 ## A call to an AI route of a feature that is off
 
@@ -266,7 +276,7 @@ Every edit of a resource that has a `version` is guarded, so a stale edit never 
 
 | Convention | Applies to |
 |---|---|
-| `Idempotency-Key` required | export creation, template and pattern runs, summary runs, alert creation |
+| `Idempotency-Key` required | export creation, template and pattern runs, summary runs, alert creation, the start of an agent run |
 | `If-Match` | draft saves, view saves, renames, deletes and restores, and every delete of a versioned resource |
 | `expectedVersion` in the body | investigation edits, status changes and restores; grants; settings; limits; saved-pattern edits |
 | Neither | reads, and calls that create or change nothing that has a version |

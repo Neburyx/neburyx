@@ -143,3 +143,19 @@ export const AGENT_RUN_CANCEL_OUTCOMES = ['cancelled', 'cancelling', 'already-en
 /** What Cancel came to: `cancelled` when the run ended at once, `cancelling` when the flag was set for the copy that owns the run, `already-ended` when the run had ended (its own state stands). It holds no result and no count. */
 export const agentRunCancelResponseSchema = z.strictObject({ runId: z.uuid(), outcome: z.enum(AGENT_RUN_CANCEL_OUTCOMES), state: z.enum(AGENT_RUN_STATES) });
 export type AgentRunCancelResponse = z.infer<typeof agentRunCancelResponseSchema>;
+
+/** `GET /v1/agent/plan`: no query parameter. */
+export const agentPlanQuerySchema = z.strictObject({});
+
+/**
+ * The agent's fixed plan before any start: its version, its steps in order each with its key and the one neutral marker of the step that produces the leads, and the limits a run takes from the run settings. The same descriptor is what a
+ * start hands its run. No reference, value, title or investigation data.
+ */
+export const agentPlanResponseSchema = z
+  .strictObject({
+    version: z.string().regex(/^[A-Za-z0-9._:/-]{1,64}$/),
+    steps: z.array(z.strictObject({ key: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/), producesLeads: z.boolean() })).min(1).max(100),
+    limits: z.strictObject({ reads: wholeCount, timeMs: wholeCount, steps: wholeCount, rows: wholeCount, references: wholeCount }),
+  })
+  .refine((plan) => plan.steps.filter((step) => step.producesLeads).length === 1, { message: 'exactly one step produces the leads' });
+export type AgentPlanResponse = z.infer<typeof agentPlanResponseSchema>;

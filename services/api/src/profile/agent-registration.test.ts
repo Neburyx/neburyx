@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { aiStatusResponseSchema, AGENT_ENABLED_VARIABLE, HEAVY_STEP_PERCENT_VARIABLE, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type ConfigureContext, type StoreContext } from '@neburyx/contracts';
+import { agentPlanResponseSchema, aiStatusResponseSchema, AGENT_ENABLED_VARIABLE, HEAVY_STEP_PERCENT_VARIABLE, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type ConfigureContext, type StoreContext } from '@neburyx/contracts';
 import { createEnterpriseExtension, createMemoryAgentRunStore, RUN_RANGES as EE_RUN_RANGES, RUN_VARIABLES as EE_RUN_VARIABLES, type AgentRunDeps, type RunAuditReader } from '@neburyx/ee-ask';
 import pino from 'pino';
 import { stringify } from 'yaml';
@@ -193,7 +193,7 @@ describe('the agent is composed inside the one extension and loaded by its own r
       expect(booted.errors.join('')).toBe('');
       expect(booted.lines.filter((line) => line.event === 'agent.not_configured')).toEqual([expect.objectContaining({ cause, level: 40 })]);
       expect(booted.extension.agentState()).toEqual({ status: 'not-configured', cause });
-      expect((await statusOf(booted)).agent).toEqual({ available: false });
+      expect((await statusOf(booted)).agent).toEqual({ available: false, reason: 'not configured' });
       expect(agentMounts(booted)).toBe(0);
       expect((await appOf(booted).inject({ url: RUN_STATUS_URL })).statusCode).toBe(404);
       expect(booted.opened).toEqual([]);
@@ -209,7 +209,7 @@ describe('the agent is composed inside the one extension and loaded by its own r
     expect(plain.errors.join('')).toBe('');
     expect(plain.lines.filter((line) => (line.level ?? 0) >= 50)).toEqual([]);
     expect((await appOf(plain).inject({ url: RUN_STATUS_URL })).statusCode).toBe(404);
-    expect(await statusOf(plain)).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false } });
+    expect(await statusOf(plain)).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false }, agent: { available: false, reason: 'not in this build' } });
     await appOf(plain).close();
     const required = await boot({ ...NO_PROVIDER, NEBURYX_CONFIG: withSource, [AGENT_ENABLED_VARIABLE]: 'on' }, { build: 'without-extension' });
     expect(required.result).toEqual({ exitCode: 1 });
@@ -306,6 +306,8 @@ describe('with the agent off, or a provider, the load decision and the provider 
     const none = await boot({ ...NO_PROVIDER, NEBURYX_CONFIG: withSource, [AGENT_ENABLED_VARIABLE]: 'off' });
     expect(none.contexts).toEqual([]);
     expect((await appOf(none).inject({ url: RUN_STATUS_URL })).statusCode).toBe(404);
+    // no extension is loaded: the status route says why the agent is not there
+    expect((await statusOf(none)).agent).toEqual({ available: false, reason: 'switched off' });
     await appOf(none).close();
     for (const env of [{ ...PROVIDER, ...ASSISTANT_ONLY, NEBURYX_CONFIG: withSource }, { ...OLD_SWITCH_ASK, NEBURYX_SUMMARY_ENABLED: 'off' }]) {
       const booted = await boot({ ...env, [AGENT_ENABLED_VARIABLE]: 'off' });
@@ -315,7 +317,8 @@ describe('with the agent off, or a provider, the load decision and the provider 
       expect(booted.extension.agentState()).toEqual({ status: 'off' });
       expect(booted.opened.filter((name) => name.startsWith('agent'))).toEqual([]);
       expect(agentMounts(booted)).toBe(0);
-      expect((await statusOf(booted)).agent).toBeUndefined();
+      // the extension is loaded for the provider features and says itself that the agent is switched off
+      expect((await statusOf(booted)).agent).toEqual({ available: false, reason: 'switched off' });
       await appOf(booted).close();
     }
   });
@@ -334,8 +337,9 @@ describe('with the agent off, or a provider, the load decision and the provider 
       expect(providerRoutes(on)).toEqual(providerRoutes(off));
       expect(await answerOf(on, '/v1/assistant/turns')).toEqual(await answerOf(off, '/v1/assistant/turns'));
       const { agent, ...rest } = await statusOf(on);
-      expect(rest).toEqual(await statusOf(off));
-      expect(agent).toEqual({ available: true });
+      const { agent: offAgent, ...offRest } = await statusOf(off);
+      expect(rest).toEqual(offRest);
+      expect([agent, offAgent]).toEqual([{ available: true }, { available: false, reason: 'switched off' }]);
       expect(agentMounts(on)).toBe(1);
       await appOf(on).close();
       await appOf(off).close();
@@ -359,8 +363,9 @@ describe('with the agent off, or a provider, the load decision and the provider 
     expect(providerRoutes(on)).toEqual(providerRoutes(off));
     expect(await answerOf(on, '/v1/assistant/turns')).toEqual(await answerOf(off, '/v1/assistant/turns'));
     const { agent, ...rest } = await statusOf(on);
-    expect(rest).toEqual(await statusOf(off));
-    expect(agent).toEqual({ available: true });
+    const { agent: offAgent, ...offRest } = await statusOf(off);
+    expect(rest).toEqual(offRest);
+    expect([agent, offAgent]).toEqual([{ available: true }, { available: false, reason: 'switched off' }]);
     await appOf(on).close();
     await appOf(off).close();
   });
@@ -382,5 +387,65 @@ describe('the agent\'s code and its documentation', () => {
     expect(guide).toContain('The agent is available only in a build that includes it and where it can be configured');
     expect(guide).toContain('Unlike the three settings above, `NEBURYX_AGENT_ENABLED` is checked with or without a provider key');
     expect(guide).not.toMatch(/EP-\d+/);
+  });
+});
+
+describe('the agent\'s availability, its reason and its plan (failure cases first)', () => {
+  const START_URL = `/v1/agent/investigations/${UNKNOWN_INVESTIGATION}/runs`;
+  const startAnswer = async (booted: Booted) => (await appOf(booted).inject({ method: 'POST', url: START_URL, headers: { 'content-type': 'application/json', 'idempotency-key': 'availability-00000001' }, payload: { sourceId: 'demo', selection: ['x'] } })).statusCode;
+
+  it('answers every way the agent is unavailable with its one reason, no configuration value, and no agent path: a start and the plan are 404 and nothing starts', async () => {
+    const cases: { env: Record<string, string>; build?: 'without-extension'; reason: string }[] = [
+      { env: { ...NO_PROVIDER, NEBURYX_CONFIG: withSource, [AGENT_ENABLED_VARIABLE]: 'off' }, reason: 'switched off' },
+      { env: { ...PROVIDER, ...ASSISTANT_ONLY, NEBURYX_CONFIG: withSource, [AGENT_ENABLED_VARIABLE]: 'off' }, reason: 'switched off' },
+      { env: { ...NO_PROVIDER, NEBURYX_CONFIG: withSource }, build: 'without-extension', reason: 'not in this build' },
+      { env: { ...NO_PROVIDER, NEBURYX_CONFIG: noSource }, reason: 'not configured' },
+    ];
+    for (const { env, build, reason } of cases) {
+      const booted = await boot(env, build === undefined ? {} : { build });
+      const answer = await appOf(booted).inject({ url: '/v1/ai/status' });
+      expect(aiStatusResponseSchema.parse(answer.json()).agent).toEqual({ available: false, reason });
+      expect(answer.body).not.toMatch(new RegExp(`${folder}|not-a-real-key|with-source|no-source`));
+      expect(await startAnswer(booted)).toBe(404);
+      expect((await appOf(booted).inject({ url: '/v1/agent/plan' })).statusCode).toBe(404);
+      expect(booted.memoryRuns.rows.size).toBe(0);
+      await appOf(booted).close();
+    }
+  });
+
+  it('refuses a query parameter on the plan', async () => {
+    const booted = await boot({ ...NO_PROVIDER, NEBURYX_CONFIG: withSource });
+    expect(await answerOf(booted, '/v1/agent/plan?x=1', 'GET')).toEqual([400, 'INVALID_REQUEST', undefined]);
+    await appOf(booted).close();
+  });
+
+  it('answers the plan before any start: its version, its steps in order with exactly one producing the leads, and the run limits from the settings, with no reference or value', async () => {
+    const booted = await boot({ ...NO_PROVIDER, NEBURYX_CONFIG: withSource, [RUN_VARIABLES.reads]: '30', [RUN_VARIABLES.steps]: '12' });
+    const answer = await appOf(booted).inject({ url: '/v1/agent/plan' });
+    expect(answer.statusCode).toBe(200);
+    const plan = agentPlanResponseSchema.parse(answer.json());
+    const state = booted.extension.agentState();
+    if (state.status !== 'configured') throw new Error('the agent is not configured');
+    expect(plan.version).toBe(state.configuration.descriptor.version);
+    expect(plan.steps).toEqual(state.configuration.descriptor.steps.map((step) => ({ key: step.key, producesLeads: step.producesLeads })));
+    expect(plan.steps.filter((step) => step.producesLeads).map((step) => step.key)).toEqual(['rank-and-group']);
+    expect(plan.limits).toEqual({ reads: 30, timeMs: 60_000, steps: 12, rows: 2_000, references: 2_000 });
+    expect(answer.body).not.toMatch(/demo|stableId|sourceId/);
+    expect(booted.memoryRuns.rows.size).toBe(0);
+    await appOf(booted).close();
+  });
+
+  it('documents the switch, the heavy share, the run settings, the reasons and the plan, in neutral words, in the guide and in .env.example', () => {
+    const guide = readFileSync(fileURLToPath(new URL('../../../../docs/ai-preview.md', import.meta.url)), 'utf8');
+    const example = readFileSync(fileURLToPath(new URL('../../../../.env.example', import.meta.url)), 'utf8');
+    for (const reason of ['switched off', 'not in this build', 'not configured']) expect(guide).toContain(`\`${reason}\``);
+    expect(guide).toContain('`GET /v1/agent/plan`');
+    expect(guide).toContain('`NEBURYX_AGENT_HEAVY_STEP_PERCENT` is a whole number from 1 to 100 (default 25)');
+    expect(guide).toMatch(/\| `NEBURYX_AGENT_RUN_WAIT_EXPIRY_MS` [^|]*\| 600000 \| 1800000 \|/);
+    expect(example).toContain('# NEBURYX_AGENT_ENABLED=');
+    expect(example).toContain('a whole number from 1 to 100 (default 25)');
+    expect(example).toContain('# NEBURYX_AGENT_HEAVY_STEP_PERCENT=25');
+    expect(example).toContain('NEBURYX_AGENT_RUN_WAIT_EXPIRY_MS (600000 ms, from 1000 to 1800000)');
+    for (const text of [guide, example]) expect(text).not.toMatch(/EP-\d+|reconciliation|\bstory\b/);
   });
 });

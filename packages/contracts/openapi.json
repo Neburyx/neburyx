@@ -1075,7 +1075,7 @@
       "post": {
         "operationId": "startAgentRun",
         "summary": "Start an agent run on the caller's selection",
-        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Starts a run of the fixed plan on the investigation, over the elements the body selects (the keys of the view, at most 25), and answers the run's ID at once; the run goes on after the answer, reads only through the gate and makes no model call, and its status and Cancel are the two paths below. `sourceId` must be the source of the investigation (INVALID_REQUEST with the reason agent-source-mismatch otherwise, before anything starts); a limit, a plan, a prompt, a tool or any other member is refused. Requires an `Idempotency-Key` header: a retry with the same key and body answers the first answer with `Idempotent-Replay: true` and starts nothing; once a run was accepted a retry answers its ID, unless the answer could not be stored, in which case the caller got INTERNAL_ERROR and a retry after the first run has ended may start another run (the first run's audit says its answer was not kept). One run per person at a time.",
+        "description": "Starts a run of the fixed plan on the investigation, over the elements the body selects (the keys of the view, at most 25), and answers the run's ID at once; the run goes on after the answer, reads only through the gate and makes no model call, and its status and Cancel are the two paths below. `sourceId` must be the source of the investigation (INVALID_REQUEST with the reason agent-source-mismatch otherwise, before anything starts); a limit, a plan, a prompt, a tool or any other member is refused. Requires an `Idempotency-Key` header: a retry with the same key and body answers the first answer with `Idempotent-Replay: true` and starts nothing; once a run was accepted a retry answers its ID, unless the answer could not be stored, in which case the caller got INTERNAL_ERROR and a retry after the first run has ended may start another run (the first run's audit says its answer was not kept). One run per person at a time.",
         "parameters": [
           {
             "name": "id",
@@ -1128,7 +1128,7 @@
             }
           },
           "403": {
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off), or a retry with the key after the caller lost the source: ACCESS_DENIED",
+            "description": "A retry with the key after the caller lost the source: ACCESS_DENIED",
             "content": {
               "application/json": {
                 "schema": {
@@ -1190,11 +1190,50 @@
         }
       }
     },
+    "/v1/agent/plan": {
+      "get": {
+        "operationId": "getAgentPlan",
+        "summary": "The agent's fixed plan",
+        "description": "Mounted only where the agent is available: in a build that includes it and where it can be configured; elsewhere this path is NOT_FOUND, as any path that does not exist. Answers, before any start, the plan's version, its steps in order, each with its key and whether it is the one step that produces the leads, and the limits of a run as the run settings give them (gate reads, time, steps, rows and element references kept). The same steps are what a start hands its run. It holds no reference, no value and no title, and it reads no source.",
+        "responses": {
+          "200": {
+            "description": "The plan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPlanResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The agent is not available here: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/agent/investigations/{id}/runs/{runId}": {
       "get": {
         "operationId": "getAgentRunStatus",
         "summary": "The status of one agent run of the caller",
-        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Answers the state and cause of a run the caller started on the investigation, its active time (the time it waited for a decision is not counted), its usage against its limits, the steps and refused steps it took, the model calls it made and one entry for each step of its plan in the plan's order, with the step's state and, where it has one, a count with its quality. It holds no reference, no value and no title, and it makes no read of the source. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same.",
+        "description": "Answers the state and cause of a run the caller started on the investigation, its active time (the time it waited for a decision is not counted), its usage against its limits, the steps and refused steps it took, the model calls it made and one entry for each step of its plan in the plan's order, with the step's state and, where it has one, a count with its quality. It holds no reference, no value and no title, and it makes no read of the source. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same.",
         "parameters": [
           {
             "name": "id",
@@ -1236,16 +1275,6 @@
               }
             }
           },
-          "403": {
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
           "404": {
             "description": "The run is not the caller's, is on another investigation, is unknown or has expired, or the path does not exist where the assistant is not part of the edition: NOT_FOUND",
             "content": {
@@ -1273,7 +1302,7 @@
       "get": {
         "operationId": "getAgentRunResult",
         "summary": "The result of one agent run of the caller",
-        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. A read: no Idempotency-Key. Answers the result of a run the caller started on the investigation that ended finished, found-nothing, or limit-reached after a completed step: the ranked leads, each with its reason, the sentence of it, the pattern's label and position where a pattern produced it, its partial flag and the codes of what was not done, the references the caller may read now and its subject (the first of them), and a count that is never exact (a lower bound of the references shown); the plan's version and the configured bounds of its widening; each step's state, count, outcomes and coverage labels; each pattern's outcome by its position; the read units the run used. Every reference is read again through the gate for the caller, with the mask the run was bound to; one the caller may not read now is left out, and a count whose references are not all readable is unknown. When more leads were found than shown it says so, with no number. No value and no title. A run of another person, on another investigation, unknown, past its expiry or with no result is NOT_FOUND, all the same.",
+        "description": "A read: no Idempotency-Key. Answers the result of a run the caller started on the investigation that ended finished, found-nothing, or limit-reached after a completed step: the ranked leads, each with its reason, the sentence of it, the pattern's label and position where a pattern produced it, its partial flag and the codes of what was not done, the references the caller may read now and its subject (the first of them), and a count that is never exact (a lower bound of the references shown); the plan's version and the configured bounds of its widening; each step's state, count, outcomes and coverage labels; each pattern's outcome by its position; the read units the run used. Every reference is read again through the gate for the caller, with the mask the run was bound to; one the caller may not read now is left out, and a count whose references are not all readable is unknown. When more leads were found than shown it says so, with no number. No value and no title. A run of another person, on another investigation, unknown, past its expiry or with no result is NOT_FOUND, all the same.",
         "parameters": [
           {
             "name": "id",
@@ -1307,16 +1336,6 @@
           },
           "400": {
             "description": "An id is not a UUID, or a query parameter was sent: INVALID_REQUEST",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1372,7 +1391,7 @@
       "post": {
         "operationId": "cancelAgentRun",
         "summary": "Cancel one agent run of the caller",
-        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Takes no member in its body (the body is `{}`). A run the caller started that is still in progress is stopped: when this copy of the application owns it the run ends at once as cancelled with the cause cancelled-by-user (outcome cancelled); when another copy owns it the cancel is recorded and the owner ends the run within a heartbeat (outcome cancelling). A run that has ended answers its own state and outcome already-ended, and the state stands. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same, and nothing is stopped. The answer holds no result, no count and no reference.",
+        "description": "Takes no member in its body (the body is `{}`). A run the caller started that is still in progress is stopped: when this copy of the application owns it the run ends at once as cancelled with the cause cancelled-by-user (outcome cancelled); when another copy owns it the cancel is recorded and the owner ends the run within a heartbeat (outcome cancelling). A run that has ended answers its own state and outcome already-ended, and the state stands. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same, and nothing is stopped. The answer holds no result, no count and no reference.",
         "parameters": [
           {
             "name": "id",
@@ -1416,16 +1435,6 @@
           },
           "400": {
             "description": "An id is not a UUID, or the body is absent, is not an object or holds a member: INVALID_REQUEST",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7447,6 +7456,81 @@
         ],
         "additionalProperties": false
       },
+      "AgentPlanResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:/-]{1,64}$"
+          },
+          "steps": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                },
+                "producesLeads": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "producesLeads"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "reads": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "timeMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "steps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "references": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "reads",
+              "timeMs",
+              "steps",
+              "rows",
+              "references"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "version",
+          "steps",
+          "limits"
+        ],
+        "additionalProperties": false
+      },
       "AgentRunCancelRequest": {
         "type": "object",
         "properties": {},
@@ -7557,16 +7641,43 @@
             ]
           },
           "agent": {
-            "type": "object",
-            "properties": {
-              "available": {
-                "type": "boolean"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "available": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "available"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "available": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "switched off",
+                      "not in this build",
+                      "not configured"
+                    ]
+                  }
+                },
+                "required": [
+                  "available",
+                  "reason"
+                ],
+                "additionalProperties": false
               }
-            },
-            "required": [
-              "available"
-            ],
-            "additionalProperties": false
+            ]
           }
         },
         "required": [

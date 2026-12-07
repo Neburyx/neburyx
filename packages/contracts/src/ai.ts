@@ -9,8 +9,15 @@ const assistantAvailabilitySchema = z.union([
   z.strictObject({ available: z.literal(true), messageWords: z.number().int().positive(), model: z.string().min(1) }),
 ]);
 
-/** The agent's own entry: present only when the extension composes the agent. */
-export const aiStatusResponseSchema = z.strictObject({ ask: featureAvailabilitySchema, summary: featureAvailabilitySchema, assistant: assistantAvailabilitySchema, agent: featureAvailabilitySchema.optional() });
+/** Why the agent is not available, from a closed list that names no value and no path of the operator's configuration. */
+export const AGENT_UNAVAILABLE_REASONS = ['switched off', 'not in this build', 'not configured'] as const;
+
+/** The agent's own entry: available, or not with its one reason. */
+export const agentAvailabilitySchema = z.union([z.strictObject({ available: z.literal(true) }), z.strictObject({ available: z.literal(false), reason: z.enum(AGENT_UNAVAILABLE_REASONS) })]);
+export type AgentAvailability = z.infer<typeof agentAvailabilitySchema>;
+
+/** The agent's entry is additive: an answer without it is still valid. */
+export const aiStatusResponseSchema = z.strictObject({ ask: featureAvailabilitySchema, summary: featureAvailabilitySchema, assistant: assistantAvailabilitySchema, agent: agentAvailabilitySchema.optional() });
 
 export type AiStatusResponse = z.infer<typeof aiStatusResponseSchema>;
 

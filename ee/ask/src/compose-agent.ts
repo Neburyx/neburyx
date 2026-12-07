@@ -8,6 +8,7 @@ import { createPgAgentRunStore } from './agent-run/pg-run-store.js';
 import { createPgRunAuditReader, type RunAuditReader } from './agent-run/audit-reader.js';
 import type { AgentRunStore } from './agent-run/run-store.js';
 import { readRunSettings, type RunSettings } from './agent-run/settings.js';
+import { createAgentPlanRoute } from './agent-run/plan-route.js';
 import { createAgentRunResultRoute } from './agent-run/result.js';
 import { createRunRecordReader } from './agent-run/record.js';
 import { createAgentRunStatusRoute } from './agent-run/status.js';
@@ -233,6 +234,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
   const currentBinding = (request: ExtensionRequest, sourceId: string, boundMask: boolean) =>
     request.policyVersion === undefined || request.mappingVersion === undefined ? undefined : { policyVersion: request.policyVersion(sourceId), mappingVersion: request.mappingVersion(sourceId), mask: boundMask };
   const routes = [
+    createAgentPlanRoute({ descriptor: configuration.descriptor, limits: configuration.settings.limits }),
     createAgentRunStartRoute({ start: runs.start, cancel: runs.cancel, descriptor: configuration.descriptor, planOf, durable: parts.durable }),
     createAgentRunStatusRoute({ store, reap: runs.reap, expire: runs.expire, currentBinding }),
     createAgentRunCancelRoute({ store, cancel: runs.cancel, reap: runs.reap }),

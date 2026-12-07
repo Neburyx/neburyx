@@ -96,6 +96,8 @@ export interface AppOptions {
   readonly previewOn?: boolean | undefined;
   /** The extension is loaded for the agent alone: the provider features answer as when no extension is loaded. */
   readonly agentOnly?: boolean | undefined;
+  /** Why the agent is not available where no extension is loaded: the build has none, or the agent is switched off; absent, the status names no agent. */
+  readonly agentUnavailable?: 'switched off' | 'not in this build' | undefined;
   /** Where the events of the pattern history are handed to be written; absent, the store writes each at once and an event it cannot write is dropped. */
   readonly patternHistory?: PatternHistory;
   /** What `/readyz` reports of the audit writers of this process; absent, all zero. */
@@ -416,7 +418,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const identity = await options.store.current();
     return preferencesResponseSchema.parse({ preferences: await options.store.writePreferences(identity.principal.id, body.data.preferences) });
   });
-  app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(options.extension?.aiAvailability?.() ?? { ask: { available: false }, summary: { available: false }, assistant: { available: false } }));
+  app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(options.extension?.aiAvailability?.() ?? { ask: { available: false }, summary: { available: false }, assistant: { available: false }, ...(options.agentUnavailable === undefined ? {} : { agent: { available: false, reason: options.agentUnavailable } }) }));
 
   // the assistant answers that it is not available while no AI code is loaded for it (no provider, or every AI feature off, the extension loaded for the agent alone or not at all); with the code loaded its own route answers
   if (options.extension === undefined || options.agentOnly === true) {

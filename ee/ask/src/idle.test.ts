@@ -178,11 +178,11 @@ describe('a route of a feature that is switched off', () => {
 
   it('says which features can be used: none before the extension is mounted, Ask once its folder and sink are in, the summary only with its token key, and the assistant once its model and sink are in', async () => {
     const { extension } = counted();
-    expect(extension.aiAvailability?.()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false } });
+    expect(extension.aiAvailability?.()).toEqual({ ask: { available: false }, summary: { available: false }, assistant: { available: false } , agent: { available: false, reason: 'switched off' } });
     await extension.configure?.({ preview: true }, ENV, CONTEXT);
     extension.openStores?.(SINK_CONTEXT);
     extension.attachDurableAudit?.(sink);
-    expect(extension.aiAvailability?.()).toEqual({ ask: { available: true }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } });
+    expect(extension.aiAvailability?.()).toEqual({ ask: { available: true }, summary: { available: false }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } , agent: { available: false, reason: 'switched off' } });
   });
 
   it('says the model of the assistant: its own setting when given, which differs from the model of Ask, and no model while unavailable', async () => {
@@ -207,7 +207,7 @@ describe('a route of a feature that is switched off', () => {
       await extension.configure?.({ preview: true }, { ...ENV, NEBURYX_SUMMARY_TOKEN_KEY_FILE: path }, CONTEXT);
       extension.openStores?.(SINK_CONTEXT);
       extension.attachDurableAudit?.(sink);
-      expect(extension.aiAvailability?.()).toEqual({ ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } });
+      expect(extension.aiAvailability?.()).toEqual({ ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } , agent: { available: false, reason: 'switched off' } });
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
