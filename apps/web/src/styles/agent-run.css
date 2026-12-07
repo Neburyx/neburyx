@@ -185,11 +185,17 @@
   cursor: pointer;
 }
 
+/* the chip and Run again keep their size on the one row; the status text takes what is left and wraps within it */
 .agent-run-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
+}
+
+.agent-run-head > .agent-chip,
+.agent-run-head > button {
+  flex: none;
+  white-space: nowrap;
 }
 
 .agent-run-head > button {
@@ -197,6 +203,8 @@
 }
 
 .agent-time {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
   font-variant-numeric: tabular-nums;

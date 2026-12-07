@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { agentPlanResponseSchema, agentRunStatusResponseSchema, CONFLICT_ENTRIES, type AgentRunStatusResponse } from '@neburyx/contracts';
-import { expectContained, expectInsideViewport } from './support/regions.ts';
+import { boxOf, expectContained, expectInsideViewport } from './support/regions.ts';
 import { openFixture } from './support/states.ts';
 import { canvasOf } from './support/workspace.ts';
 
@@ -105,6 +105,9 @@ test.describe('Look for me, the agent run view', () => {
     await panel(page).getByRole('button', { name: 'Start' }).click();
     await expect(chip(page)).toHaveText('Running');
     await expect(panel(page).getByText(/^Reads 6 of 40 · exact/)).toBeVisible();
+    const [runningChip, cancel] = [await boxOf(chip(page)), await boxOf(panel(page).getByRole('button', { name: 'Cancel' }))];
+    expect(Math.abs(cancel.y + cancel.height / 2 - (runningChip.y + runningChip.height / 2)), 'Cancel is on the chip\'s row').toBeLessThanOrEqual(1);
+    await expectContained('Cancel', panel(page).getByRole('button', { name: 'Cancel' }), panel(page));
     await expect(chip(page)).toHaveText('Finished', { timeout: 10000 });
     await expect(panel(page).getByText('0:42 · 3 of 3 phases ran')).toBeVisible();
     await panel(page).getByRole('tab', { name: 'Steps' }).click();
@@ -114,6 +117,28 @@ test.describe('Look for me, the agent run view', () => {
     expect(script.starts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
     expect(script.starts[0]?.body).toMatchObject({ sourceId: 'banking-demo', mask: false });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+
+  test('keeps Run again on the status row beside the longest status line, the line wrapping before the button moves', async ({ page }) => {
+    const script = await openWorkspace(page, true);
+    const steps: Step[] = Array.from({ length: 20 }, (_, index) => ({ key: `phase-${index + 1}`, producesLeads: index === 19, state: index === 19 ? 'done' : 'partial', count: { value: 40, quality: 'lowerBound' } }));
+    const LONGEST = statusOf({ state: 'limit-reached', cause: 'time', partial: true, elapsedMs: 3599000 }, steps);
+    const subject = JSON.stringify(['node', 'banking-demo', 'account', 'AC-1']);
+    const lead = { rank: 1, reason: 'shared-connection', text: 'These elements share a connection: 1 element.', partial: true, notDone: [], count: { quality: 'lowerBound', value: 1 }, subject, references: [subject] };
+    await page.route((url) => /^\/v1\/agent\/investigations\/[^/]+\/runs\/[^/]+\/result$/.test(url.pathname), (route) =>
+      route.fulfill({ json: { runId: RUN_ID, state: 'limit-reached', planVersion: 'plan-1', partial: true, usage: { reads: { used: 40, limit: 40 } }, bounds: { hops: 2, windowsDays: [] }, leads: [lead], steps: [], patterns: [] } }),
+    );
+    await lookForMe(page).click();
+    script.statuses = [RUNNING, LONGEST];
+    await panel(page).getByRole('button', { name: 'Start' }).click();
+    await expect(chip(page)).toHaveText('Limit reached', { timeout: 10000 });
+    await panel(page).getByRole('button', { name: /^Show leads/ }).click();
+    const head = panel(page).locator('.agent-run-head');
+    await expect(head.getByText('59:59 · 20 of 20 phases ran · partial')).toBeVisible();
+    const [chipBox, time, button] = [await boxOf(chip(page)), await boxOf(head.locator('.agent-time')), await boxOf(head.getByRole('button', { name: 'Run again' }))];
+    expect(Math.abs(button.y + button.height / 2 - (chipBox.y + chipBox.height / 2)), 'Run again is on the chip\'s row').toBeLessThanOrEqual(1);
+    expect(time.x + time.width, 'the status line ends before Run again').toBeLessThanOrEqual(button.x + 0.5);
+    await expectContained('Run again', head.getByRole('button', { name: 'Run again' }), panel(page));
   });
 
   test('closes on Escape without cancelling, marks the run going on its button, and Cancel ends it', async ({ page }) => {
