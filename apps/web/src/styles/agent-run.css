@@ -1,0 +1,409 @@
+.agent-panel {
+  display: flex;
+  flex-direction: column;
+  height: calc(var(--full-height) - var(--header-height) - 2 * var(--space-16) - 2 * var(--border-width));
+  max-height: calc(var(--full-height) - var(--header-height) - 2 * var(--space-16));
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--font-size-body);
+}
+
+.agent-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  padding: var(--space-12) var(--space-14);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.agent-search-mark {
+  flex: 0 0 auto;
+  width: var(--space-14);
+  height: var(--space-14);
+  color: var(--color-accent);
+}
+
+.agent-head-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.agent-title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: 600;
+}
+
+.agent-subtitle {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-close {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-title);
+  cursor: pointer;
+}
+
+.agent-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-height: 0;
+  padding: var(--space-14) var(--space-16);
+  overflow: auto;
+}
+
+.agent-panel p {
+  margin: 0;
+}
+
+.agent-foot {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.agent-foot .agent-note {
+  flex: 1 1 auto;
+}
+
+.agent-intro,
+.agent-sentence {
+  line-height: 1.45;
+}
+
+.agent-headline {
+  color: var(--color-text-strong);
+  font-size: var(--font-size-title);
+  font-weight: 500;
+}
+
+.agent-sentence {
+  color: var(--color-text-muted);
+}
+
+.agent-strong {
+  color: var(--color-text-strong);
+}
+
+.agent-note {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.agent-label,
+.agent-plan-line {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.agent-starts,
+.agent-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.agent-plan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.agent-box {
+  gap: var(--space-6);
+  padding: var(--space-10) var(--space-10);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+}
+
+.agent-figures {
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.agent-actions:empty {
+  display: none;
+}
+
+.agent-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius);
+  font-size: var(--font-size-small);
+}
+
+.agent-banner-text {
+  margin: 0;
+  font: inherit;
+}
+
+.agent-banner-neutral {
+  background: var(--color-state-banner-neutral-surface);
+  color: var(--color-state-banner-text);
+}
+
+.agent-banner-amber {
+  background: var(--color-caution-surface);
+  color: var(--color-caution-text);
+}
+
+.agent-banner-red {
+  background: var(--color-danger-surface);
+  color: var(--color-danger);
+}
+
+.agent-banner .link-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.agent-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.agent-run-head > button {
+  margin-left: auto;
+}
+
+.agent-time {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-chip {
+  padding: var(--space-2) var(--space-8);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral-text);
+  font-size: var(--font-size-small);
+}
+
+.agent-chip-running,
+.agent-chip-waiting,
+.agent-chip-finished,
+.agent-chip-limit-reached,
+.agent-chip-failed {
+  border-color: transparent;
+}
+
+.agent-chip-running,
+.agent-chip-waiting {
+  background: var(--color-accent-surface);
+  color: var(--color-badge-text);
+}
+
+.agent-chip-finished {
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
+}
+
+.agent-chip-limit-reached {
+  background: var(--color-caution-surface);
+  color: var(--color-caution-text);
+}
+
+.agent-chip-failed {
+  background: var(--color-danger-surface);
+  color: var(--color-danger);
+}
+
+.agent-slot {
+  padding: var(--space-10);
+  border: var(--border-width) dashed var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.agent-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-step {
+  display: grid;
+  grid-template-columns: var(--space-16) 1fr;
+  column-gap: var(--space-10);
+  align-items: center;
+}
+
+.agent-step-mark {
+  position: relative;
+  grid-row: 1;
+  box-sizing: border-box;
+  width: var(--space-16);
+  height: var(--space-16);
+  border: var(--border-width-thick) solid var(--color-border);
+  border-radius: 50%;
+}
+
+.agent-step-name {
+  grid-column: 2;
+  color: var(--color-text-strong);
+}
+
+.agent-step-detail {
+  grid-column: 2;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.agent-step-not-run .agent-step-name {
+  color: var(--color-text-muted);
+}
+
+.agent-step-running .agent-step-mark,
+.agent-step-waiting .agent-step-mark {
+  border-color: var(--color-accent-surface);
+  border-top-color: var(--color-accent);
+  border-right-color: var(--color-accent);
+}
+
+.agent-step-running .agent-step-mark {
+  animation: agent-turn 1s linear infinite;
+}
+
+@keyframes agent-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-step-running .agent-step-mark {
+    animation: none;
+  }
+}
+
+.agent-step-done .agent-step-mark {
+  border-color: var(--color-success-text);
+  background: var(--color-success-text);
+}
+
+/* the tick of a step done, drawn in the surface colour on its filled mark */
+.agent-step-done .agent-step-mark::after {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-4);
+  width: var(--space-3);
+  height: var(--space-6);
+  border: solid var(--color-surface);
+  border-width: 0 var(--border-width-thick) var(--border-width-thick) 0;
+  transform: rotate(45deg);
+  content: '';
+}
+
+.agent-step-partial .agent-step-mark {
+  border-color: var(--color-caution-text);
+  background: linear-gradient(90deg, var(--color-caution-text) 50%, transparent 50%);
+}
+
+.agent-step-failed .agent-step-mark,
+.agent-step-refused .agent-step-mark {
+  border-color: var(--color-danger);
+  background: var(--color-danger-surface);
+}
+
+.agent-bar {
+  position: relative;
+  height: var(--space-3);
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--color-border);
+}
+
+.agent-bar span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: var(--radius-small);
+  background: var(--color-accent);
+}
+
+.agent-tabs {
+  display: flex;
+  gap: var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.agent-tab {
+  padding: var(--space-6) var(--space-8);
+  border: 0;
+  border-bottom: var(--border-width-current) solid transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.agent-tab-selected {
+  border-bottom-color: var(--color-accent);
+  color: var(--color-text-strong);
+  font-weight: 600;
+}
+
+.agent-mark {
+  display: inline-flex;
+  width: var(--space-10);
+  height: var(--space-10);
+  color: var(--color-accent);
+  fill: currentColor;
+}
+
+.agent-mark svg {
+  width: 100%;
+  height: 100%;
+}
+
+.agent-mark-ended {
+  color: var(--color-success-text);
+}
+
+/* above an open table drawer the panel takes the height its floating panel has, with its foot at the bottom */
+.canvas-column .canvas-region:has(~ .table-drawer) .floating-panel .panel-content:has(.agent-panel) {
+  display: flex;
+  flex-direction: column;
+}
+
+.canvas-column .canvas-region:has(~ .table-drawer) .floating-panel .agent-panel {
+  flex: 0 1 auto;
+  min-height: 0;
+}

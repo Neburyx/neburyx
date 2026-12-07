@@ -5,6 +5,7 @@ export const BENCHMARK = 'benchmark';
 
 /** Specs whose result depends on the width of the window (a region inside the window, boxes that must not overlap): they run at both widths. */
 export const WIDTH_DEPENDENT: readonly string[] = [
+  'agent-run.spec.ts',
   'ai-header.spec.ts',
   'ask-panel.spec.ts',
   'assistant-clear.spec.ts',

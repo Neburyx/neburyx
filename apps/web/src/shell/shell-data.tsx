@@ -75,6 +75,19 @@ export function useAiAvailabilityWhenProvided(feature: AiFeature): AiAvailabilit
   return useStoreSelector<ShellData | undefined, AiAvailability>(store ?? NO_ONE, (data) => aiAvailabilityOf(data, feature));
 }
 
+/** What the status of the AI features says of the agent: `pending` while the answer is not here, `unavailable` when it says no, says nothing of the agent (an older server), or its read failed. */
+function agentAvailabilityOf(data: ShellData | undefined): AiAvailability {
+  if (data === undefined) return 'unavailable';
+  const status = answeredData(data.aiStatus);
+  if (status === undefined) return retainedFailure(data.aiStatus) === undefined ? 'pending' : 'unavailable';
+  return status.agent?.available === true ? 'available' : 'unavailable';
+}
+
+export function useAgentAvailabilityWhenProvided(): AiAvailability {
+  const store = useContext(ShellDataContext);
+  return useStoreSelector<ShellData | undefined, AiAvailability>(store ?? NO_ONE, agentAvailabilityOf);
+}
+
 /** The words a message may hold, from the status of the AI features; nothing while the assistant is not available or the status is not here. */
 export function useAssistantWordLimitWhenProvided(): number | undefined {
   const store = useContext(ShellDataContext);

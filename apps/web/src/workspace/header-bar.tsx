@@ -11,6 +11,7 @@ export function HeaderBar() {
         <Slot name="ask" />
         <Slot name="assistant" />
         <Slot name="summarize" />
+        <Slot name="look-for-me" />
         <Slot name="views" />
         <Slot name="export" />
         <Slot name="save" />

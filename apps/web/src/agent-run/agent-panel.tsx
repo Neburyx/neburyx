@@ -1,0 +1,137 @@
+import { useEffect, useRef } from 'react';
+import { useClientState } from '../state/context.js';
+import { useStoreSelector } from '../state/store.js';
+import { AgentAlert } from './banner.js';
+import { useAgentRunContext, useRunSession, useRunSessionState } from './agent-context.js';
+import { AGENT_COPY, CANCELLING_CHIP, STATE_CHIPS } from './copy.js';
+import { EndView } from './end-view.js';
+import { AgentFoot } from './foot.js';
+import { SearchMark } from './search-mark.js';
+import { ReadyView } from './ready-view.js';
+import { ENDED_STATES, type RunSessionState } from './run-session.js';
+import { RunView } from './run-view.js';
+
+const NO_ENTRIES = new Map();
+
+/** The words the live region says when the view changes: once per change of state, never per poll. */
+function announcementOf(held: RunSessionState): string {
+  const { stage } = held;
+  switch (stage.kind) {
+    case 'ready':
+      return stage.starting ? AGENT_COPY.starting : '';
+    case 'following':
+      if (stage.status === undefined) return '';
+      if (stage.cancel === 'pending' || stage.cancel === 'cancelling') return CANCELLING_CHIP;
+      return STATE_CHIPS[stage.status.state];
+    case 'session-ended':
+      return AGENT_COPY.sessionEndedRunning;
+    case 'gone':
+      return AGENT_COPY.noLongerAvailable;
+    default: {
+      const unreachable: never = stage;
+      return unreachable;
+    }
+  }
+}
+
+/** The header's Look for me control, to give the focus back to when the panel is closed from inside. */
+function focusControl(): void {
+  document.querySelector<HTMLElement>('.header-agent')?.focus();
+}
+
+function Body() {
+  const context = useAgentRunContext();
+  const session = useRunSession();
+  const held = useRunSessionState(session);
+  const entries = useStoreSelector(context?.entries.view ?? { getState: () => NO_ENTRIES, subscribe: () => () => undefined }, (view) => view);
+  const { stage } = held;
+  const ended = stage.kind === 'following' && stage.status !== undefined && ENDED_STATES.has(stage.status.state);
+  useEffect(() => {
+    if (ended) session?.markSeen();
+  }, [ended, session]);
+  if (session === undefined) return null;
+  switch (stage.kind) {
+    case 'ready':
+      return <ReadyView session={session} plan={held.plan} starting={stage.starting} refusal={stage.refusal} />;
+    case 'following':
+      return stage.status !== undefined && ENDED_STATES.has(stage.status.state) ? (
+        <EndView key={stage.runId} session={session} status={stage.status} entries={entries} alreadyEnded={stage.alreadyEnded} leads={stage.leads} />
+      ) : (
+        <RunView session={session} status={stage.status} anchor={stage.anchor} failedPolls={stage.failedPolls} cancel={stage.cancel} plan={held.plan} />
+      );
+    case 'session-ended':
+      return (
+        <>
+          <div className="agent-body">
+            <AgentAlert tone="neutral" text={AGENT_COPY.sessionEndedRunning} />
+          </div>
+          <AgentFoot />
+        </>
+      );
+    case 'gone':
+      return (
+        <>
+          <div className="agent-body">
+            <p className="agent-headline">{AGENT_COPY.noLongerAvailable}</p>
+            <div className="agent-actions">
+              <button type="button" className="primary" onClick={() => session.runAgain()}>
+                {AGENT_COPY.runAgain}
+              </button>
+            </div>
+          </div>
+          <AgentFoot />
+        </>
+      );
+    default: {
+      const unreachable: never = stage;
+      return unreachable;
+    }
+  }
+}
+
+/** The agent's run panel: the investigation it runs on, and the run's view below. Escape and × close it and never cancel a run. */
+export function AgentPanel({ onClose }: { readonly onClose: () => void }) {
+  const state = useClientState();
+  const title = useStoreSelector(state.investigation, (held) => held.record?.title);
+  const session = useRunSession();
+  const held = useRunSessionState(session);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const view = held.stage.kind === 'following' ? `following:${held.stage.status !== undefined && ENDED_STATES.has(held.stage.status.state) ? 'ended' : 'going'}` : held.stage.kind;
+  useEffect(() => {
+    // The control that had the focus (Start, Cancel, Run again) leaves with the view it was in; the focus then goes to the panel's heading, so Escape and the keyboard still reach the panel.
+    const active = document.activeElement;
+    if (active === null || active === document.body) heading.current?.focus();
+  }, [view]);
+  const close = (): void => {
+    onClose();
+    focusControl();
+  };
+  return (
+    <section
+      className="agent-panel"
+      aria-label={AGENT_COPY.title}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        close();
+      }}
+    >
+      <header className="agent-head">
+        <SearchMark />
+        <div className="agent-head-text">
+          <h2 className="agent-title" ref={heading} tabIndex={-1}>
+            {AGENT_COPY.title}
+          </h2>
+          {title === undefined ? null : <p className="agent-subtitle">{title}</p>}
+        </div>
+        <button type="button" className="agent-close" aria-label={AGENT_COPY.close} onClick={close}>
+          ×
+        </button>
+      </header>
+      <p className="visually-hidden" role="status" aria-live="polite">
+        {announcementOf(held)}
+      </p>
+      <Body />
+    </section>
+  );
+}

@@ -138,6 +138,7 @@ import {
   type SourceTestReport,
   type EdgeReadRef,
 } from '@neburyx/contracts';
+import { agentPlanResponseSchema, agentRunCancelResponseSchema, agentRunStartResponseSchema, agentRunStatusResponseSchema, agentRunResultResponseSchema, type AgentPlanResponse, type AgentRunResultResponse, type AgentRunCancelResponse, type AgentRunStartRequest, type AgentRunStartResponse, type AgentRunStatusResponse } from '@neburyx/contracts';
 import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema, type LookupDenyResponse, type LookupDestinationsResponse, type LookupPrepareRequest, type LookupPrepareResponse, type LookupSendResponse } from '@neburyx/contracts';
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
@@ -172,6 +173,9 @@ export interface DownloadedFile {
 }
 
 export type ApiResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: ApiFailure };
+
+/** A call of the agent's routes: a refusal for an ended session (401) is told apart, since the run view then stops and claims nothing about the run. */
+export type AgentCallResult<T> = ApiResult<T> | { readonly ok: false; readonly failure: ApiFailure; readonly sessionEnded: true };
 
 export interface InvestigationPageQuery {
   readonly status?: Investigation['status'];
@@ -268,6 +272,16 @@ export interface ApiClient {
   lookupSend(approvalToken: string, mask: boolean, signal?: AbortSignal): Promise<ApiResult<LookupSendResponse>>;
   /** Declines one prepared lookup, so its approval can no longer send. */
   lookupDeny(approvalToken: string, signal?: AbortSignal): Promise<ApiResult<LookupDenyResponse>>;
+  /** The agent's fixed plan: its version, its steps in order and the run limits; absent (404) where the agent is not available. */
+  getAgentPlan(signal?: AbortSignal): Promise<AgentCallResult<AgentPlanResponse>>;
+  /** Starts a run of the agent on the investigation; `key` is the idempotency key, new for each activation and the same only for a retry of a request whose answer was not kept. */
+  startAgentRun(investigationId: string, request: AgentRunStartRequest, key: string, signal?: AbortSignal): Promise<AgentCallResult<AgentRunStartResponse>>;
+  /** The status of the caller's own run; every way it is not theirs to see is one NOT_FOUND. */
+  getAgentRunStatus(investigationId: string, runId: string, signal?: AbortSignal): Promise<AgentCallResult<AgentRunStatusResponse>>;
+  /** The result of the caller's own ended run, every reference authorized again for the viewer now; references and codes, no value and no title. */
+  getAgentRunResult(investigationId: string, runId: string, signal?: AbortSignal): Promise<AgentCallResult<AgentRunResultResponse>>;
+  /** Asks the caller's own run to stop. */
+  cancelAgentRun(investigationId: string, runId: string, signal?: AbortSignal): Promise<AgentCallResult<AgentRunCancelResponse>>;
   /** The file of an export, with the name the server gave it. A refusal is the server's own failure. */
   downloadExport(id: string, signal?: AbortSignal): Promise<ApiResult<DownloadedFile>>;
   /** Deletes the caller's investigation when `version` is its version; the answer names the investigation asked for and the date until which it can be restored. */
@@ -426,6 +440,21 @@ async function download(fetcher: Fetcher, path: string, signal: AbortSignal | un
   const filename = FILENAME.exec(response.headers.get('content-disposition') ?? '')?.[1];
   if (filename === undefined) return failed('UNREADABLE_RESPONSE');
   return { ok: true, value: { blob: new Blob([bytes], { type: response.headers.get('content-type') ?? 'application/octet-stream' }), filename } };
+}
+
+const SESSION_ENDED_STATUS = 401;
+
+const agentRunsPath = (investigationId: string): string => `/v1/agent/investigations/${encodeURIComponent(investigationId)}/runs`;
+
+/** Runs one call of the agent's routes and tells a 401 apart, which the shared reading of a refusal does not. */
+async function agentCall<T>(fetcher: Fetcher, call: (tracked: Fetcher) => Promise<ApiResult<T>>): Promise<AgentCallResult<T>> {
+  let status: number | undefined;
+  const result = await call(async (input, init) => {
+    const response = await fetcher(input, init);
+    status = response.status;
+    return response;
+  });
+  return !result.ok && status === SESSION_ENDED_STATUS ? { ok: false, failure: result.failure, sessionEnded: true } : result;
 }
 
 export function createApiClient(fetcher: Fetcher = (input, init) => fetch(input, init)): ApiClient {
@@ -591,6 +620,11 @@ export function createApiClient(fetcher: Fetcher = (input, init) => fetch(input,
     lookupPrepare: (body, signal) => request(fetcher, '/v1/lookup/prepare', lookupPrepareResponseSchema, signal, 'POST', body),
     lookupSend: (approvalToken, mask, signal) => request(fetcher, '/v1/lookup/send', lookupSendResponseSchema, signal, 'POST', { approvalToken, mask }),
     lookupDeny: (approvalToken, signal) => request(fetcher, '/v1/lookup/deny', lookupDenyResponseSchema, signal, 'POST', { approvalToken }),
+    getAgentPlan: (signal) => agentCall(fetcher, (tracked) => request(tracked, '/v1/agent/plan', agentPlanResponseSchema, signal, undefined, undefined, { noStore: true })),
+    startAgentRun: (investigationId, body, key, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}`, agentRunStartResponseSchema, signal, 'POST', body, { headers: { 'idempotency-key': key } })),
+    getAgentRunStatus: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}`, agentRunStatusResponseSchema, signal, undefined, undefined, { noStore: true })),
+    getAgentRunResult: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/result`, agentRunResultResponseSchema, signal, undefined, undefined, { noStore: true })),
+    cancelAgentRun: (investigationId, runId, signal) => agentCall(fetcher, (tracked) => request(tracked, `${agentRunsPath(investigationId)}/${encodeURIComponent(runId)}/cancel`, agentRunCancelResponseSchema, signal, 'POST', {})),
     downloadExport: (id, signal) => download(fetcher, `/v1/exports/${encodeURIComponent(id)}/download`, signal),
     deleteInvestigation: async (id, version, signal) => {
       const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(id)}`, deleteInvestigationResponseSchema, signal, 'DELETE', undefined, { headers: { 'if-match': `"${version}"` } });

@@ -1,0 +1,471 @@
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AgentRunStatusResponse } from '@neburyx/contracts';
+import type { AgentCallResult, ApiClient } from '../api/client.js';
+import { createShellData, ShellDataProvider } from '../shell/shell-data.js';
+import { createClientState, type ClientState } from '../state/client-state.js';
+import { ClientStateProvider } from '../state/context.js';
+import { key, node, ref } from '../state/test-data.js';
+import { aiStatus, clientWith, me } from '../test-utils.js';
+import { AgentRunProvider } from './agent-context.js';
+import { AgentPanel } from './agent-panel.js';
+import { manualTimers, OTHER_RUN_ID, PLAN, RUN_ID, settle, statusOf } from './agent-test-kit.js';
+import { AGENT_COPY, CAUSE_WORDS, GENERIC_STEP_NAME, REFUSAL_WORDS } from './copy.js';
+import { LookForMeControl } from './look-for-me-control.js';
+import { createRunSessions, runMemoryKey, type KeyValueStorage } from './run-sessions.js';
+import { createRunViewEntryRegistry, type RunViewEntryProps, type RunViewEntryRegistry } from './run-view-entries.js';
+
+afterEach(cleanup);
+
+const RECORD = { title: 'Linked accounts', caseRef: null, status: 'open' as const, readOnly: false, version: 1, save: { kind: 'unsaved' as const } };
+const PRINCIPAL = me().principal.id;
+
+type Status = AgentRunStatusResponse;
+const ok = <T,>(value: T): AgentCallResult<T> => ({ ok: true, value });
+
+function storage(): KeyValueStorage & { readonly items: Map<string, string> } {
+  const items = new Map<string, string>();
+  return { items, getItem: (name) => items.get(name) ?? null, setItem: (name, value) => void items.set(name, value), removeItem: (name) => void items.delete(name) };
+}
+
+function loadedState(mask = false): ClientState {
+  const state = createClientState();
+  state.setMask(mask);
+  const read = { ...key('a'), mask };
+  state.show({ id: 'inv-1', sourceId: 'a', record: RECORD, resultKeys: [read], nodeRefs: [ref('a', 'type-a', 'n1'), ref('a', 'type-a', 'n2')], edgeRefs: [] }, [
+    { key: read, result: { sourceId: 'a', nodes: [node('a', 'n1'), node('a', 'n2')], edges: [] } },
+  ]);
+  return state;
+}
+
+interface Drawn {
+  readonly state: ClientState;
+  readonly entries: RunViewEntryRegistry;
+  readonly held: ReturnType<typeof storage>;
+}
+
+function draw(
+  overrides: Partial<ApiClient>,
+  options: { readonly agent?: boolean; readonly remembered?: string; readonly state?: ClientState; readonly timers?: ReturnType<typeof manualTimers>; readonly closed?: boolean } = {},
+): Drawn {
+  const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), ...(options.agent === false ? {} : { agent: { available: true } }) } });
+  const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), ...overrides };
+  const held = storage();
+  if (options.remembered !== undefined) held.items.set(runMemoryKey(PRINCIPAL, 'inv-1'), options.remembered);
+  const state = options.state ?? loadedState();
+  const entries = createRunViewEntryRegistry();
+  const sessions = createRunSessions({ client, storage: held, timers: options.timers ?? manualTimers(), newKey: () => 'k' });
+  render(
+    <ShellDataProvider store={createShellData(client)}>
+      <ClientStateProvider state={state}>
+        <AgentRunProvider value={{ sessions, entries }}>
+          <LookForMeControl />
+          {options.closed === true ? null : <AgentPanel onClose={() => state.presentation.setAgentOpen(false)} />}
+        </AgentRunProvider>
+      </ClientStateProvider>
+    </ShellDataProvider>,
+  );
+  return { state, entries, held };
+}
+
+const panel = () => screen.getByRole('region', { name: AGENT_COPY.title });
+
+describe('the Look for me button', () => {
+  it('is not drawn when the status has no agent entry or says it is not available', async () => {
+    draw({}, { agent: false });
+    await settle();
+    expect(screen.queryByRole('button', { name: AGENT_COPY.title })).toBeNull();
+  });
+
+  it('opens and closes the panel', async () => {
+    const { state } = draw({});
+    await userEvent.click(await screen.findByRole('button', { name: AGENT_COPY.title }));
+    expect(state.presentation.view.getState().agentOpen).toBe(true);
+    expect(screen.getByRole('button', { name: AGENT_COPY.title }).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('marks a run going while the panel is closed, in words for a screen reader', async () => {
+    draw({ getAgentRunStatus: async () => ok(statusOf()) }, { remembered: RUN_ID });
+    const button = await screen.findByRole('button', { name: AGENT_COPY.title });
+    await settle();
+    expect(button.getAttribute('aria-describedby')).toBe('agent-mark-words');
+    expect(screen.getByText('A run is going.')).toBeTruthy();
+  });
+  it('draws nothing while the status of the AI features has not answered', async () => {
+    const base = clientWith({ me: me() });
+    const client: ApiClient = { ...base, getAiStatus: () => new Promise(() => undefined) };
+    const state = loadedState();
+    const sessions = createRunSessions({ client, storage: storage(), timers: manualTimers(), newKey: () => 'k' });
+    render(
+      <ShellDataProvider store={createShellData(client)}>
+        <ClientStateProvider state={state}>
+          <AgentRunProvider value={{ sessions, entries: createRunViewEntryRegistry() }}>
+            <LookForMeControl />
+          </AgentRunProvider>
+        </ClientStateProvider>
+      </ShellDataProvider>,
+    );
+    await settle();
+    expect(screen.queryByRole('button', { name: AGENT_COPY.title })).toBeNull();
+  });
+
+  it.each([
+    ['has not answered', () => new Promise<never>(() => undefined)],
+    ['says the agent is not available', async () => ok(aiStatus({}))],
+  ] as const)('makes no call of the agent while the status of the AI features %s', async (_, getAiStatus) => {
+    const plan = vi.fn<ApiClient['getAgentPlan']>(async () => ok(PLAN));
+    const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(statusOf()));
+    draw({ getAiStatus: getAiStatus as ApiClient['getAiStatus'], getAgentPlan: plan, getAgentRunStatus: read }, { remembered: RUN_ID });
+    await settle();
+    expect(plan).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('marks a run that ended while the panel was closed until the panel is opened', async () => {
+    const answers = [ok(statusOf()), ok(statusOf({ state: 'finished' }))];
+    const timers = manualTimers();
+    const { state } = draw({ getAgentRunStatus: async () => answers.shift() ?? ok(statusOf({ state: 'finished' })) }, { remembered: RUN_ID, timers, closed: true });
+    await screen.findByText('A run is going.');
+    act(() => timers.advance(1000));
+    expect(await screen.findByText('The run ended. Open the panel to see how.')).toBeTruthy();
+    act(() => state.presentation.setAgentOpen(true));
+    expect(screen.queryByText('The run ended. Open the panel to see how.')).toBeNull();
+  });
+});
+
+describe('the ready view', () => {
+  it('shows a refusal that cannot be helped by trying again, and leaves Start off', async () => {
+    draw({ startAgentRun: async () => ({ ok: false, failure: { code: 'CONFLICT', message: 'no', details: { reason: 'investigation-read-only' } } }) as never });
+    await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.start }));
+    expect((await screen.findByRole('alert')).textContent).toContain(REFUSAL_WORDS['read-only'].text);
+    expect((screen.getByRole('button', { name: AGENT_COPY.start }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  const refusal = (code: string, details?: Record<string, unknown>) => async () => ({ ok: false, failure: { code, message: 'no', ...(details === undefined ? {} : { details }) } }) as never;
+  const CASES: ReadonlyArray<readonly [string, Partial<ApiClient>['startAgentRun'], keyof typeof REFUSAL_WORDS]> = [
+    ['not found', refusal('NOT_FOUND'), 'not-found'],
+    ['access denied', refusal('ACCESS_DENIED'), 'access-denied'],
+    ['source unavailable', refusal('SOURCE_UNAVAILABLE', { reason: 'run-source-unavailable' }), 'source-unavailable'],
+    ['audit unavailable', refusal('AUDIT_UNAVAILABLE'), 'audit-unavailable'],
+    ['invalid request', refusal('INVALID_REQUEST', { reason: 'agent-source-mismatch' }), 'invalid-request'],
+    ['a key used with another body', refusal('CONFLICT'), 'key-conflict'],
+    ['a server error', refusal('INTERNAL_ERROR'), 'internal-error'],
+    ['no contact', async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }), 'no-contact'],
+    ['an ended session', async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' }, sessionEnded: true }), 'session-ended'],
+  ];
+
+  it.each(CASES)('says %s in plain words, stays on the ready view, and offers Start again only where trying again can help', async (_, start, kind) => {
+    draw({ startAgentRun: start });
+    await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.start }));
+    expect((await within(panel()).findByRole('alert')).textContent).toBe(REFUSAL_WORDS[kind].text);
+    expect((screen.getByRole('button', { name: AGENT_COPY.start }) as HTMLButtonElement).disabled).toBe(!REFUSAL_WORDS[kind].retry);
+  });
+
+  it('says a run is already going and offers nothing more when the refusal names no run', async () => {
+    draw({ startAgentRun: refusal('CONFLICT', { reason: 'run-in-progress' }) });
+    await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.start }));
+    expect((await within(panel()).findByRole('alert')).textContent).toBe(REFUSAL_WORDS['run-in-progress'].text);
+    expect(screen.queryByRole('button', { name: AGENT_COPY.showThatRun })).toBeNull();
+  });
+
+  it('offers the run already going when the refusal names it', async () => {
+    const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(statusOf({ runId: OTHER_RUN_ID })));
+    draw({ startAgentRun: async () => ({ ok: false, failure: { code: 'CONFLICT', message: 'no', details: { reason: 'run-in-progress', runId: OTHER_RUN_ID } } }) as never, getAgentRunStatus: read });
+    await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.start }));
+    await userEvent.click(await screen.findByRole('button', { name: AGENT_COPY.showThatRun }));
+    expect(read).toHaveBeenCalledWith('inv-1', OTHER_RUN_ID);
+    expect(await screen.findByRole('button', { name: AGENT_COPY.cancel })).toBeTruthy();
+  });
+
+  it('says there is nothing to start from when nothing is loaded, and offers no Start', async () => {
+    const state = createClientState();
+    state.show({ id: 'inv-1', sourceId: 'a', record: RECORD, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
+    draw({}, { state });
+    expect(await within(panel()).findByText('Nothing is loaded on the canvas.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: AGENT_COPY.start })).toBeNull();
+  });
+
+  it("starts from what the canvas shows with the viewer's mask, and shows the plan the server holds", async () => {
+    const start = vi.fn<ApiClient['startAgentRun']>(() => new Promise(() => undefined));
+    draw({ startAgentRun: start }, { state: loadedState(true) });
+    expect(await within(panel()).findByText('Plan plan-1 · 3 phases')).toBeTruthy();
+    expect(screen.getByText('The 2 elements loaded on the canvas · exact')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: AGENT_COPY.start }));
+    expect(start.mock.calls[0]?.[1]).toMatchObject({ sourceId: 'a', mask: true });
+    expect(start.mock.calls[0]?.[1].selection).toHaveLength(2);
+    expect(screen.getByRole('button', { name: AGENT_COPY.starting })).toBeTruthy();
+  });
+});
+
+describe('a run going', () => {
+  it("shows the server's figures with their labels, each phase by its name, and a generic name for a phase the table lacks", async () => {
+    const status = statusOf({}, [...statusOf().steps, { key: 'a-later-phase', producesLeads: false, state: 'not run' }]);
+    draw({ getAgentRunStatus: async () => ok(status) }, { remembered: RUN_ID });
+    expect(
+      await within(panel()).findByText((_, element) => element?.classList.contains('agent-figures') === true && element.textContent.startsWith('Reads 2 of 40 · exact · Time 0:01 of 5:00')),
+    ).toBeTruthy();
+    const steps = within(screen.getByRole('list', { name: AGENT_COPY.stepsLabel }));
+    expect(steps.getByText('Read the selection')).toBeTruthy();
+    expect(steps.getByText('10 rows read · exact')).toBeTruthy();
+    expect(steps.getByText(GENERIC_STEP_NAME)).toBeTruthy();
+  });
+
+  it('closes on Escape without cancelling the run', async () => {
+    const cancel = vi.fn<ApiClient['cancelAgentRun']>();
+    const { state } = draw({ getAgentRunStatus: async () => ok(statusOf()), cancelAgentRun: cancel }, { remembered: RUN_ID });
+    act(() => state.presentation.setAgentOpen(true));
+    await within(panel()).findByRole('button', { name: AGENT_COPY.cancel });
+    screen.getByRole('button', { name: AGENT_COPY.cancel }).focus();
+    await userEvent.keyboard('{Escape}');
+    expect(state.presentation.view.getState().agentOpen).toBe(false);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("gives the focus to the panel's heading when Start leaves with the ready view, so Escape still closes the panel", async () => {
+    const { state } = draw({ startAgentRun: async () => ok({ runId: RUN_ID }) as never, getAgentRunStatus: async () => ok(statusOf()) });
+    act(() => state.presentation.setAgentOpen(true));
+    await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.start }));
+    await within(panel()).findByRole('button', { name: AGENT_COPY.cancel });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: AGENT_COPY.title }));
+    await userEvent.keyboard('{Escape}');
+    expect(state.presentation.view.getState().agentOpen).toBe(false);
+  });
+
+  it('says a failure in an alert named by its words, and says Stopping the run politely, not as an alert', async () => {
+    draw({ getAgentRunStatus: async () => ok(statusOf()), cancelAgentRun: async () => ok({ runId: RUN_ID, outcome: 'cancelling', state: 'running' }) as never }, { remembered: RUN_ID });
+    await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.cancel }));
+    expect(await within(panel()).findByText(AGENT_COPY.cancellingNotice)).toBeTruthy();
+    expect(within(panel()).queryByRole('alert')).toBeNull();
+    cleanup();
+    draw({ getAgentRunStatus: async () => ok(statusOf()), cancelAgentRun: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }) }, { remembered: RUN_ID });
+    await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.cancel }));
+    const alert = await within(panel()).findByRole('alert', { name: AGENT_COPY.cancelFailed });
+    expect(within(alert).getByRole('heading', { name: AGENT_COPY.cancelFailed }).tabIndex).toBe(-1);
+  });
+
+  it('announces the state once when it changes, not on every read', async () => {
+    const timers = manualTimers();
+    draw({ getAgentRunStatus: async () => ok(statusOf({ elapsedMs: timers.now() + 1000 })) }, { remembered: RUN_ID, timers });
+    await within(panel()).findByRole('button', { name: AGENT_COPY.cancel });
+    const region = within(panel())
+      .getAllByRole('status')
+      .find((element) => element.getAttribute('aria-live') === 'polite');
+    expect(region?.textContent).toBe('Running');
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records));
+    if (region !== undefined) observer.observe(region, { childList: true, characterData: true, subtree: true });
+    for (let index = 0; index < 3; index += 1) {
+      act(() => timers.advance(1000));
+      await settle();
+    }
+    observer.disconnect();
+    expect(changes).toEqual([]);
+  });
+
+  it('says the session ended and claims nothing about the run on a 401', async () => {
+    draw({ getAgentRunStatus: async () => ({ ok: false, failure: { code: 'UNAUTHENTICATED', message: 'no' }, sessionEnded: true }) as never }, { remembered: RUN_ID });
+    expect(await within(panel()).findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe(AGENT_COPY.sessionEndedRunning);
+    expect(screen.queryByRole('button', { name: AGENT_COPY.cancel })).toBeNull();
+  });
+});
+
+const ended = (overrides: Partial<Status>): Status =>
+  statusOf({ elapsedMs: 42000, ...overrides }, [
+    { key: 'read-selection', producesLeads: false, state: 'done', count: { value: 10, quality: 'exact' } },
+    { key: 'widen', producesLeads: false, state: 'partial', count: { value: 40, quality: 'lowerBound' } },
+    { key: 'rank-and-group', producesLeads: true, state: overrides.state === 'finished' ? 'done' : 'not run' },
+  ]);
+
+describe('how a run ended', () => {
+  it('words a cancelled run from the one table, and offers the Checked list where it is registered', async () => {
+    const { entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'cancelled', cause: 'cancelled-by-user' })) }, { remembered: RUN_ID });
+    entries.register('checked-list', () => <p>checked</p>);
+    const words = CAUSE_WORDS['cancelled-by-user']({ reads: 40, timeMs: 300000, steps: 20, rows: 2000 });
+    expect(await within(panel()).findByText(words.headline)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: AGENT_COPY.checkedList }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('tab', { name: AGENT_COPY.leads })).toBeNull();
+    expect(screen.getByText('0:42 · 2 of 3 phases ran')).toBeTruthy();
+  });
+
+  it('offers leads only where the run reached its lead step, and moves between tabs with the arrow keys', async () => {
+    const { entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })) }, { remembered: RUN_ID });
+    entries.register('leads', () => <p>leads body</p>);
+    entries.register('checked-list', () => <p>checked body</p>);
+    const leads = await within(panel()).findByRole('tab', { name: AGENT_COPY.leads });
+    expect(leads.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('leads body')).toBeTruthy();
+    leads.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: AGENT_COPY.checkedList }).getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: AGENT_COPY.checkedList }));
+    await userEvent.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: AGENT_COPY.steps }).getAttribute('aria-selected')).toBe('true');
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: AGENT_COPY.leads }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('heads a finished run with the leads its result shows, and with no count when the result cannot be read', async () => {
+    const result = {
+      ok: true,
+      value: {
+        runId: RUN_ID,
+        state: 'finished',
+        planVersion: 'plan-1',
+        partial: false,
+        usage: { reads: { used: 1, limit: 40 } },
+        bounds: { hops: 1, windowsDays: [] },
+        leads: [{}, {}, {}],
+        steps: [],
+        patterns: [],
+      },
+    } as never;
+    draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })), getAgentRunResult: async () => result }, { remembered: RUN_ID });
+    expect(await within(panel()).findByText('3 leads, ranked · exact')).toBeTruthy();
+    cleanup();
+    draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })) }, { remembered: RUN_ID });
+    await within(panel()).findByRole('button', { name: AGENT_COPY.runAgain });
+    await settle();
+    expect(within(panel()).queryByText(/leads, ranked/)).toBeNull();
+  });
+
+  const resultOf = (leads: number) =>
+    ({
+      ok: true,
+      value: {
+        runId: RUN_ID,
+        state: 'limit-reached',
+        planVersion: 'plan-1',
+        partial: true,
+        usage: { reads: { used: 1, limit: 40 } },
+        bounds: { hops: 1, windowsDays: [] },
+        leads: Array.from({ length: leads }, () => ({})),
+        steps: [],
+        patterns: [],
+      },
+    }) as never;
+  const limitAfterLeads = (): Status =>
+    statusOf({ state: 'limit-reached', cause: 'time', partial: true, elapsedMs: 300000 }, [
+      { key: 'read-selection', producesLeads: false, state: 'done', count: { value: 10, quality: 'exact' } },
+      { key: 'rank-and-group', producesLeads: true, state: 'done' },
+      { key: 'widen', producesLeads: false, state: 'not run' },
+    ]);
+
+  it('offers the leads, marked partial, when a limit stopped the run after its lead step and the result released them', async () => {
+    const { entries } = draw({ getAgentRunStatus: async () => ok(limitAfterLeads()), getAgentRunResult: async () => resultOf(2) }, { remembered: RUN_ID });
+    entries.register('leads', () => <p>leads body</p>);
+    expect(await within(panel()).findByRole('tab', { name: `${AGENT_COPY.leads} · 2 · ${AGENT_COPY.partial}` })).toBeTruthy();
+    expect(screen.getByRole('button', { name: `${AGENT_COPY.showLeads} · ${AGENT_COPY.partial}` })).toBeTruthy();
+    expect(screen.getByText(/the plan had reached its lead step/)).toBeTruthy();
+  });
+
+  it('says the leads could not be read when a limit stopped the run after its lead step, offers no lead, and reads them again on Try again', async () => {
+    const answers = [{ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } as const, resultOf(2)];
+    const read = vi.fn<ApiClient['getAgentRunResult']>(async () => answers.shift() ?? resultOf(2));
+    const { entries } = draw({ getAgentRunStatus: async () => ok(limitAfterLeads()), getAgentRunResult: read }, { remembered: RUN_ID });
+    entries.register('leads', () => <p>leads body</p>);
+    expect(await within(panel()).findByText('2 phases had finished and the plan ranked leads, but they could not be read just now. Try again to show them.')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Leads/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Show leads/ })).toBeNull();
+    expect(screen.getByRole('button', { name: AGENT_COPY.tryAgain }).className).toBe('primary');
+    await userEvent.click(screen.getByRole('button', { name: AGENT_COPY.tryAgain }));
+    expect(await screen.findByRole('button', { name: `${AGENT_COPY.showLeads} · ${AGENT_COPY.partial}` })).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the focus in the panel when Checked list or Try again leaves with its row, so Escape still closes the panel', async () => {
+    const { state, entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'found-nothing' })) }, { remembered: RUN_ID });
+    entries.register('checked-list', () => <p>checked body</p>);
+    act(() => state.presentation.setAgentOpen(true));
+    (await within(panel()).findByRole('button', { name: AGENT_COPY.checkedList })).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: AGENT_COPY.checkedList }));
+    await userEvent.keyboard('{Escape}');
+    expect(state.presentation.view.getState().agentOpen).toBe(false);
+    cleanup();
+    let calls = 0;
+    const again = draw(
+      {
+        getAgentRunStatus: async () => ok(limitAfterLeads()),
+        getAgentRunResult: () => (calls++ === 0 ? Promise.resolve({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } as const) : new Promise(() => undefined)),
+      },
+      { remembered: RUN_ID },
+    );
+    act(() => again.state.presentation.setAgentOpen(true));
+    (await within(panel()).findByRole('button', { name: AGENT_COPY.tryAgain })).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: AGENT_COPY.title }));
+    await userEvent.keyboard('{Escape}');
+    expect(again.state.presentation.view.getState().agentOpen).toBe(false);
+  });
+
+  it('puts Run again beside the state once Show leads or the Checked list opens its tab, in place of the words and buttons', async () => {
+    const { entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'found-nothing' })) }, { remembered: RUN_ID });
+    entries.register('checked-list', () => <p>checked body</p>);
+    await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.checkedList }));
+    expect(screen.queryByText('Nothing stood out')).toBeNull();
+    expect(screen.getAllByRole('button', { name: AGENT_COPY.runAgain })).toHaveLength(1);
+    expect(screen.getByRole('tab', { name: AGENT_COPY.checkedList }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it.each([
+    ['finished', ended({ state: 'finished' }), [AGENT_COPY.leads, AGENT_COPY.checkedList, AGENT_COPY.steps]],
+    ['found nothing', ended({ state: 'found-nothing' }), [AGENT_COPY.checkedList, AGENT_COPY.steps]],
+    ['cancelled', ended({ state: 'cancelled', cause: 'cancelled-by-user' }), [AGENT_COPY.checkedList, AGENT_COPY.steps]],
+    ['failed', ended({ state: 'failed', cause: 'dispatch-error' }), [AGENT_COPY.checkedList, AGENT_COPY.steps]],
+    ['limit reached before the lead step', ended({ state: 'limit-reached', cause: 'reads' }), [AGENT_COPY.checkedList, AGENT_COPY.steps]],
+  ] as const)('offers the tabs of a run that %s', async (_, status, tabs) => {
+    const { entries } = draw({ getAgentRunStatus: async () => ok(status) }, { remembered: RUN_ID });
+    entries.register('leads', () => <p>leads body</p>);
+    entries.register('checked-list', () => <p>checked body</p>);
+    await within(panel()).findByRole('button', { name: AGENT_COPY.runAgain });
+    await settle();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(tabs);
+  });
+
+  it('words a run that found nothing, with a check the person declined, and counts the declined step as not run', async () => {
+    const status = statusOf({ state: 'found-nothing', elapsedMs: 42000 }, [
+      { key: 'read-selection', producesLeads: false, state: 'done', count: { value: 10, quality: 'exact' } },
+      { key: 'widen', producesLeads: false, state: 'not run', reason: 'declined' },
+      { key: 'rank-and-group', producesLeads: true, state: 'done' },
+    ]);
+    const { entries } = draw({ getAgentRunStatus: async () => ok(status) }, { remembered: RUN_ID });
+    entries.register('checked-list', () => <p>checked body</p>);
+    expect(await within(panel()).findByText('Nothing stood out')).toBeTruthy();
+    expect(screen.getByText('0:42 · 2 of 3 phases ran')).toBeTruthy();
+    expect(screen.getByRole('button', { name: AGENT_COPY.checkedList }).className).toBe('primary');
+    await userEvent.click(screen.getByRole('tab', { name: AGENT_COPY.steps }));
+    expect(screen.getByText('Not run · declined')).toBeTruthy();
+  });
+
+  it('offers no leads when a limit stopped the run before its lead step', async () => {
+    const { entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'limit-reached', cause: 'reads' })) }, { remembered: RUN_ID });
+    entries.register('leads', () => <p>leads body</p>);
+    expect(await within(panel()).findByText('Stopped at the read limit (40 reads)')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: AGENT_COPY.leads })).toBeNull();
+    expect(screen.queryByText('leads body')).toBeNull();
+  });
+
+  it('hands a body the mask the viewer reads under now, not the one the run started with', async () => {
+    const seen: boolean[] = [];
+    const Leads = ({ mask }: RunViewEntryProps) => {
+      seen.push(mask);
+      return <p>{mask ? 'masked value' : 'plain value'}</p>;
+    };
+    const { state, entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })) }, { remembered: RUN_ID });
+    entries.register('leads', Leads);
+    expect(await within(panel()).findByText('plain value')).toBeTruthy();
+    act(() => state.setMask(true));
+    expect(await screen.findByText('masked value')).toBeTruthy();
+    expect(screen.queryByText('plain value')).toBeNull();
+    expect(seen.at(-1)).toBe(true);
+  });
+
+  it('goes back to the ready view on Run again and forgets the run', async () => {
+    const { held } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })) }, { remembered: RUN_ID });
+    await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.runAgain }));
+    expect(await screen.findByRole('button', { name: AGENT_COPY.start })).toBeTruthy();
+    expect(held.items.size).toBe(0);
+  });
+});
