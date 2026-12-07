@@ -8389,6 +8389,30 @@
                           "result"
                         ],
                         "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "templateId": {
+                            "type": "string",
+                            "const": "pack-pattern"
+                          },
+                          "result": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/PatternRunResponse"
+                              },
+                              {
+                                "$ref": "#/components/schemas/TemplateRunResponse"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "templateId",
+                          "result"
+                        ],
+                        "additionalProperties": false
                       }
                     ]
                   },

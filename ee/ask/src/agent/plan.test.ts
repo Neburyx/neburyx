@@ -2,17 +2,17 @@ import { AGENT_RUN_SELECTION_MAX, type PackPattern } from '@neburyx/contracts';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { RunHandle, RunPlan } from '../agent-run/lifecycle.js';
 import { descriptorFault, type PlanStep } from '../agent-run/model.js';
-import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, packPatternToolName, PLAN_CONSTANTS, planVersionOf, RANKING_VERSION, selectionOf, type PlanConstants, type PlanPattern, type PlanSelection, type WidenScope } from './plan.js';
+import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, packPatternToolName, PLAN_CONSTANTS, planVersionOf, RANKING_VERSION, selectionOf, type PlanConstants, type PlanPattern, type PatternBound, type PlanSelection, type WidenScope } from './plan.js';
 
 const selection: PlanSelection = { entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], relationships: [] };
 
 describe('the plan of a start', () => {
   it('is built by a factory of the selection, the patterns and the constants, and the plan takes the run handle as its only parameter', () => {
-    expectTypeOf(lookForMePlan).parameters.toEqualTypeOf<[PlanSelection, readonly PlanPattern[], PlanConstants, (WidenScope | undefined)?]>();
+    expectTypeOf(lookForMePlan).parameters.toEqualTypeOf<[PlanSelection, readonly PlanPattern[], PlanConstants, (WidenScope | undefined)?, (((position: number) => PatternBound | undefined) | undefined)?]>();
     expectTypeOf(lookForMePlan).returns.toEqualTypeOf<RunPlan>();
     expectTypeOf<RunPlan>().parameters.toEqualTypeOf<[RunHandle]>();
     // the plan's constants hold no limit of the run, and the selection bound is the contract's
-    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax' | 'widenHops' | 'widenPage' | 'widenWindowsDays' | 'readsReserve'>();
+    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax' | 'widenHops' | 'widenPage' | 'widenWindowsDays' | 'readsReserve' | 'patternPage' | 'anchorsPerPattern'>();
     expect(PLAN_CONSTANTS.selectionMax).toBe(AGENT_RUN_SELECTION_MAX);
     expect(lookForMePlan(selection, [], PLAN_CONSTANTS)).toHaveLength(1);
   });
@@ -24,7 +24,7 @@ describe('the plan of a start', () => {
       get: (_target, name) => {
         touched.push(String(name));
         if (name === 'note') return async () => ({ ok: true });
-        return name === 'step' ? async (...given: unknown[]) => (calls.push(given), { ok: true, text: '', stepId: 's', outcome: 'ok' }) : undefined;
+        return name === 'step' ? async (...given: unknown[]) => (calls.push(given), { ok: true, text: '', stepId: 's', outcome: 'ok', references: [], findings: [] }) : undefined;
       },
     });
     const plan = lookForMePlan(selection, [], PLAN_CONSTANTS);
@@ -34,7 +34,7 @@ describe('the plan of a start', () => {
   });
 
   it('declares found-nothing when the read of the selection did not complete', async () => {
-    const refused = { signal: new AbortController().signal, step: async () => ({ ok: true, text: '', stepId: 's', outcome: 'refused' }), note: async () => ({ ok: true }) } as unknown as RunHandle;
+    const refused = { signal: new AbortController().signal, step: async () => ({ ok: true, text: '', stepId: 's', outcome: 'refused', references: [], findings: [] }), note: async () => ({ ok: true }) } as unknown as RunHandle;
     expect(await lookForMePlan(selection, [], PLAN_CONSTANTS)(refused)).toBe('found-nothing');
   });
 
@@ -64,7 +64,8 @@ function recorder(answerOf: (position: number) => string = () => 'not-offered') 
     signal: new AbortController().signal,
     step: async (key, call, tag) => {
       log.push(['step', key, call.name, tag]);
-      return { ok: true, text: '', stepId: `s${log.length}`, outcome: (tag === undefined ? 'ok' : answerOf(tag.position)) as 'ok', references: [], findings: [] };
+      // the selection read returns the selected entity, so each pattern of its type has a start
+      return { ok: true, text: '', stepId: `s${log.length}`, outcome: (tag === undefined ? 'ok' : answerOf(tag.position)) as 'ok', references: key === 'read-selection' ? [JSON.stringify(['node', 'demo', 'widget', 'W-1'])] : [], findings: [] };
     },
     note: async (key, outcome) => (log.push(['note', key, outcome]), { ok: true }),
     setLeads: async () => ({ ok: true }),
@@ -126,12 +127,12 @@ describe('the pack\'s patterns in the plan', () => {
     expect(JSON.stringify(log)).not.toMatch(/Label|widget|MADE_FROM/);
   });
 
-  it('notes invalid-definition with the position for a definition outside its schema, a preset of no known template or no start, and a compile the gate refused, and runs the others', async () => {
+  it('notes invalid-definition with the position for a definition outside its schema, a preset of no known template and a compile the gate refused, no-anchor-parameter for a preset with no start, and runs the others', async () => {
     const { handle, log } = recorder((position) => (position === 4 ? 'invalid-arguments' : 'ok'));
     const unknownTemplate: PackPattern = { ...preset('x'), form: { kind: 'preset', template: 'no-such-template' as never, parameters: { anchor: 'widget' } } };
     await lookForMePlan(selection, [definition('bad', []), unknownTemplate, preset('noStart', ''), preset('good'), definition('refused')], PLAN_CONSTANTS)(handle);
     const notes = log.filter((entry) => (entry as unknown[])[0] === 'note');
-    expect(notes).toEqual([0, 1, 2, 4].map((position) => ['note', 'run-patterns', { code: 'invalid-definition', position }]));
+    expect(notes).toEqual([0, 1, 2, 4].map((position) => ['note', 'run-patterns', { code: position === 2 ? 'no-anchor-parameter' : 'invalid-definition', position }]));
     expect(log.filter((entry) => (entry as unknown[])[0] === 'step').map((entry) => (entry as unknown[])[3])).toEqual([undefined, { position: 3 }, { position: 4 }]);
   });
 

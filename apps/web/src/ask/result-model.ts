@@ -75,6 +75,7 @@ export function addableOf(result: AskRunResult): Addable | undefined {
     case 'shared-attribute':
     case 'linked-entities':
     case 'saved-pattern':
+    case 'pack-pattern':
     case 'file-query':
       return result.result.status === 'ok' ? { nodes: result.result.nodes, edges: result.result.edges, templateId: result.templateId } : undefined;
     case 'entity':
@@ -104,6 +105,7 @@ export function resultView(result: AskRunResult): ResultView {
     case 'shared-attribute':
     case 'linked-entities':
     case 'saved-pattern':
+    case 'pack-pattern':
       return result.result.status === 'ok'
         ? { lines: [], count: { count: result.result.count, noun: 'match' }, listed: listedOf(result.result), rows: [], notices: result.result.notices.map(noticeText), addable }
         : { lines: [], count: { count: result.result.estimate, noun: 'match' }, listed: undefined, rows: [], notices: result.result.notices.map(noticeText), addable };

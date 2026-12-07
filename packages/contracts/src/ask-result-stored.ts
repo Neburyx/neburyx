@@ -194,7 +194,8 @@ export function storedAskResultOf(ask: AskAnswer, maskOn: boolean): StoredAskRes
   switch (result.templateId) {
     case 'shared-attribute':
     case 'linked-entities':
-    case 'saved-pattern': {
+    case 'saved-pattern':
+    case 'pack-pattern': {
       const run = result.result;
       if (run.status === 'heavy') out.stop = { estimate: run.estimate, threshold: run.threshold };
       else {

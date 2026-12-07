@@ -392,7 +392,7 @@ describe('a run that starts and takes steps', () => {
     expect(row).toMatchObject({ userId: PERSON, investigationId: INVESTIGATION, sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1', state: 'finished' });
     expect(row?.summary.map((entry) => entry.state)).toEqual(['done', 'done']);
     expect(row?.usage).toMatchObject({ steps: 2, reads: 2, rows: 6, refusedSteps: 0, modelCalls: 0 });
-    expect(r.contexts[0]?.scope).toEqual({ sourceId: 'src-1', investigationId: INVESTIGATION, mask: false });
+    expect(r.contexts[0]?.scope).toEqual({ sourceId: 'src-1', investigationId: INVESTIGATION, mask: false, patternListVersion: '' });
     expect(r.durable.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.closed']);
     expect(r.durable[0]?.detail).toMatchObject({ run: { phase: 'started', planVersion: 'plan.1', versions: { policy: 'p1', mapping: 'm1', mask: false } } });
   });

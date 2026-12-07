@@ -7,7 +7,7 @@ import type { AiNotesCapability } from './ai-notes.js';
 import type { WatchlistsCapability } from './watchlists.js';
 import type { ChatInvestigation } from './investigations.js';
 import type { CaseSummarizer, SummaryReading } from './summary.js';
-import type { ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
+import type { ASK_TEMPLATE_IDS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
 import { errorDetailsSchema, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
 import type { PresetTemplate } from './mapping.js';
@@ -198,7 +198,7 @@ export type AskRun = { readonly status: 'ok'; readonly result: AskRunResult } | 
 
 /** What a runner runs: a template with its parameters, or the file query of an intent of the Ask folder with the entities' values as text (the gate takes the query from the folder, never from here). */
 export type AskRunInput =
-  | { readonly templateId: (typeof ASK_TEMPLATE_IDS)[number] | typeof SAVED_PATTERN_TEMPLATE_ID; readonly params: unknown }
+  | { readonly templateId: (typeof ASK_TEMPLATE_IDS)[number] | typeof SAVED_PATTERN_TEMPLATE_ID | typeof PACK_PATTERN_TEMPLATE_ID; readonly params: unknown }
   | { readonly fileQuery: { readonly intent: string; readonly values: Readonly<Record<string, string>> } };
 
 /** What a resumed read came to: the next page, or the refusal of the gate with the code and details the manual route gives, never a partial result. */

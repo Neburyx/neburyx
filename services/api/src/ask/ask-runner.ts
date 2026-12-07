@@ -1,5 +1,5 @@
 import { searchExactTemplate } from '../gate/templates/search-exact.js';
-import { askNarrowedSearchInputSchema, askResumeInputSchema, ASK_TEMPLATE_PARAMS, FILE_QUERY_RESULT_ID, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskCallOptions, type AskNarrowedScope, type AskNarrowedSearchRun, type AskSearchableRun, type AskResumeInput, type AskResumeResult, type AskSearchNarrow, type AskResumeRun, type AskRun, type AskRunOptions, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
+import { askNarrowedSearchInputSchema, askResumeInputSchema, ASK_TEMPLATE_PARAMS, FILE_QUERY_RESULT_ID, PACK_PATTERN_TEMPLATE_ID, packPatternParamsSchema, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskCallOptions, type AskNarrowedScope, type AskNarrowedSearchRun, type AskSearchableRun, type AskResumeInput, type AskResumeResult, type AskSearchNarrow, type AskResumeRun, type AskRun, type AskRunOptions, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
 import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { AppError, detailsOf, errorResponse, RequestCancelled } from '../errors.js';
@@ -9,6 +9,8 @@ import type { ExpandService } from '../graph/expand-service.js';
 import type { PathsService } from '../graph/paths-service.js';
 import type { TemplateRunService } from '../graph/template-run-service.js';
 import type { MappingModel } from '../mapping/model.js';
+import { packPatternsOf } from '../mapping/pack-patterns.js';
+import type { PatternRunService } from '../patterns/run-service.js';
 import type { SavedPatternRunService } from '../patterns/saved-run-service.js';
 import type { FileQueryRequest } from '../gate/types.js';
 import { searchableOf, type SearchableType } from '../search/searchable.js';
@@ -28,6 +30,8 @@ export interface AskRunnerServices {
   readonly searching: Pick<SearchService, 'search'> & Partial<Pick<SearchService, 'more'>>;
   readonly paths: Pick<PathsService, 'find'>;
   readonly savedRuns: Pick<SavedPatternRunService, 'find' | 'run'>;
+  /** The run of a pattern definition, for a pack pattern of the mapping; a set of services without it runs no pack pattern of that form. */
+  readonly patternRuns?: Pick<PatternRunService, 'run'>;
   /** The file queries of the operator's Ask folder, through the gate. */
   readonly fileQueries: { run(request: FileQueryRequest): Promise<FileQueryResult> };
   readonly mapping: MappingModel;
@@ -261,6 +265,25 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       const answer = await services.savedRuns.run({ traceId: base.traceId, principal: base.principal, pattern, mask: base.mask, ...(ref === undefined ? {} : { anchor: ref }), continue: continuing, ...(base.signal === undefined ? {} : { signal: base.signal }) });
       if (answer.status === 'unavailable') throw new AppError('CONFLICT', { reason: 'pattern-unavailable' });
       return { templateId: SAVED_PATTERN_TEMPLATE_ID, result: answer };
+    }
+    case PACK_PATTERN_TEMPLATE_ID: {
+      const parsed = packPatternParamsSchema.safeParse(asked.params);
+      if (!parsed.success) return undefined;
+      const { patternId, listVersion, ref, limit } = parsed.data;
+      // the pattern is read from the live mapping: a list that is not the one the run is bound to is refused, and the pattern runs as the gate's own form of it, never as text the caller sent
+      const list = packPatternsOf(services.mapping.sources.find((source) => source.id === base.sourceId));
+      if (list.version !== listVersion) throw new AppError('CONFLICT', { reason: 'pattern-changed' });
+      const pattern = list.patterns.find((entry) => entry.id === patternId);
+      if (pattern === undefined) throw new AppError('NOT_FOUND');
+      if (pattern.anchorType !== ref.entityType) throw new AppError('INVALID_REQUEST');
+      const signal = base.signal === undefined ? {} : { signal: base.signal };
+      if (pattern.form.kind === 'preset') {
+        const result = await services.templateRuns.run({ ...base, id: pattern.id, params: { ref, ...(limit === undefined ? {} : { limit }) }, continue: continuing });
+        return { templateId: PACK_PATTERN_TEMPLATE_ID, result };
+      }
+      if (services.patternRuns === undefined) throw new AppError('NOT_FOUND');
+      const result = await services.patternRuns.run({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, mask: base.mask, definition: pattern.form.definition, anchor: ref, limit, continue: continuing, ...signal });
+      return { templateId: PACK_PATTERN_TEMPLATE_ID, result };
     }
     case 'entity': {
       const parsed = ASK_TEMPLATE_PARAMS.entity.safeParse(asked.params);

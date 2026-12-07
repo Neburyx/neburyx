@@ -1,5 +1,5 @@
 import { createOperationRegistry, parseCountLabel, parseReadResult, type OperationDescriptor, type OperationRegistry, type Reader, type ReadRequest, type ReadResult } from '@neburyx-kit/contracts';
-import { MAX_READ_REFS, SAVED_PATTERN_TEMPLATE_ID, SEARCH_GROUP_CAP, isHeavyResult, type AskNarrowedSearchInput, type AskNarrowedSearchResult, type AskNarrowedSearchRun, type AskResumeInput, type AskResumeResult, type AskResumeRun, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
+import { MAX_READ_REFS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE_ID, SEARCH_GROUP_CAP, isHeavyResult, type AskNarrowedSearchInput, type AskNarrowedSearchResult, type AskNarrowedSearchRun, type AskResumeInput, type AskResumeResult, type AskResumeRun, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
 import type { GateClient } from './gate-client.js';
 import { outcomeOfGateCode, thrownGateCodeOf, thrownIndexReasonOf } from './gate-reader-codes.js';
 
@@ -21,10 +21,10 @@ export type OperationBound =
   | { readonly kind: 'file-query'; readonly maxPage: number };
 
 /** What one admitted read asks of the gate: a run, the resume of a verified cursor, a search narrowed to a group or a property, or an element read by references. */
-export type GateRead = { readonly kind: 'run'; readonly input: AskRunInput } | { readonly kind: 'resume'; readonly input: AskResumeInput } | { readonly kind: 'narrowed-search'; readonly input: AskNarrowedSearchInput } | { readonly kind: 'elements'; readonly refs: ElementRefs; /** What `bind` keeps for `project` of the same call (the host's own account of what it asked); the adapter reads none of it. */ readonly carry?: unknown };
+export type GateRead = { readonly kind: 'run'; readonly input: AskRunInput; /** As for an element read: what `bind` keeps for `project` of the same call; the adapter reads none of it. */ readonly carry?: unknown } | { readonly kind: 'resume'; readonly input: AskResumeInput } | { readonly kind: 'narrowed-search'; readonly input: AskNarrowedSearchInput } | { readonly kind: 'elements'; readonly refs: ElementRefs; /** What `bind` keeps for `project` of the same call (the host's own account of what it asked); the adapter reads none of it. */ readonly carry?: unknown };
 
 /** What the gate answered, before the host projection. */
-export type GateAnswer = { readonly kind: 'run'; readonly result: AskRunResult } | { readonly kind: 'elements'; readonly reading: SummaryReading; readonly carry?: unknown };
+export type GateAnswer = { readonly kind: 'run'; readonly result: AskRunResult; readonly carry?: unknown } | { readonly kind: 'elements'; readonly reading: SummaryReading; readonly carry?: unknown };
 
 /** A page the gate answered beyond a first run: the page of a resumed cursor, or the answer of a narrowed search. */
 export type GatePage = { readonly kind: 'resume'; readonly result: AskResumeResult } | { readonly kind: 'narrowed-search'; readonly result: AskNarrowedSearchResult };
@@ -119,7 +119,7 @@ function hasOpenObject(node: Json): boolean {
 /** The templates that answer one element; every other template can answer many. */
 const SINGLE_TEMPLATES: ReadonlySet<string> = new Set(['entity', 'degree-preview', 'derived-edge-support']);
 /** The templates whose heavy run the runner continues on `continue`. */
-const RESUMABLE_TEMPLATES: ReadonlySet<string> = new Set(['shared-attribute', 'linked-entities', 'shortest-paths', SAVED_PATTERN_TEMPLATE_ID]);
+const RESUMABLE_TEMPLATES: ReadonlySet<string> = new Set(['shared-attribute', 'linked-entities', 'shortest-paths', SAVED_PATTERN_TEMPLATE_ID, PACK_PATTERN_TEMPLATE_ID]);
 /** The code of a narrowed search that was read but has no projection yet. */
 export const NARROWED_SEARCH_NOT_PROJECTED = 'narrowed-search-not-projected';
 /** The code of a resumed page that was read but has no projection yet. */
@@ -278,7 +278,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
       return async () => {
         const answered = await raceAbort(runner({ sourceId: binding.sourceId, mask: binding.mask }).run(read.input, continuing ? { signal, continue: true } : { signal }), signal);
         if (signal.aborted) throw signal.reason;
-        return resultOfRun(operation, answered);
+        return resultOfRun(operation, answered, read.carry);
       };
     }
     if (read.kind === 'resume') {
@@ -321,11 +321,11 @@ export function createGateReader(options: GateReaderOptions): Reader {
 
   const coverageOf = (retrieved: CountLabel | undefined, notRetrieved: CountLabel, uncounted: number, scope: Coverage['scope'] = 'input'): Coverage => ({ scope, retrieved: retrieved ?? unknownCount(scope), notRetrieved, uncounted });
 
-  const resultOfRun = (operation: GateOperation, run: AskRun): ReadResult => {
+  const resultOfRun = (operation: GateOperation, run: AskRun, carry?: unknown): ReadResult => {
     if (run.status === 'refused') return outcomeResult(outcomeOfGateCode(run.refusal.code, 'reason' in run.refusal ? run.refusal.reason : undefined));
     const empty = coverageOf(undefined, unknownCount('not-retrieved'), 0);
     if (isHeavyResult(run.result)) return finish({ status: 'partial', elements: [], coverage: empty, notRead: heavyNotes(run.result.result), ...heavyData(run.result.result) });
-    const projected = operation.project({ kind: 'run', result: run.result });
+    const projected = operation.project({ kind: 'run', result: run.result, ...(carry === undefined ? {} : { carry }) });
     const coverage = coverageOf(projected.retrieved, projected.notRetrieved ?? unknownCount('not-retrieved'), 0, projected.scope);
     const known = knownOutcomeOf(run.result);
     const merged = { ...projected.data, ...known.data };

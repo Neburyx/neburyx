@@ -297,7 +297,9 @@ describe('the plan over a pack larger than its limit', () => {
       const original = run.step.bind(run);
       const wrapped: RunHandle = { ...run, signal: run.signal, note: run.note.bind(run), setLeads: run.setLeads.bind(run), step: async (key, request, tag) => {
         r.outcome.value = key === 'run-patterns' ? 'not-offered' : 'ok';
-        return original(key, request, tag);
+        const answer = await original(key, request, tag);
+        // the selection read returns the selected entity, so each pattern has its start
+        return key === 'read-selection' && answer.ok ? { ...answer, references: selection.entities.map((entity) => JSON.stringify(['node', entity.sourceId, entity.entityType, entity.stableId])) } : answer;
       } };
       return plan(wrapped);
     }, descriptor);
@@ -310,8 +312,8 @@ describe('the plan over a pack larger than its limit', () => {
     expect(noted.length).toBeLessThanOrEqual(AGENT_STEP_OUTCOMES_MAX);
   });
 
-  it('fits 2P + 1 outcomes within the bound at the largest P the contract allows', () => {
-    expect(2 * AGENT_PLAN_PATTERNS_MAX + 1).toBeLessThanOrEqual(AGENT_STEP_OUTCOMES_MAX);
+  it('fits the pattern step\'s outcomes within the bound: a call for each start and one note for each pattern, and one over-plan-limit', () => {
+    expect((PLAN_CONSTANTS.anchorsPerPattern + 1) * PLAN_CONSTANTS.patternsMax + 1).toBeLessThanOrEqual(AGENT_STEP_OUTCOMES_MAX);
     expect(PLAN_CONSTANTS.patternsMax).toBeLessThanOrEqual(AGENT_PLAN_PATTERNS_MAX);
   });
 });

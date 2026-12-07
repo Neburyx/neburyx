@@ -8,7 +8,8 @@ import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentR
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
-import { exportWebRoot, startExportRig } from '../testing/export-rig.js';
+import { exportWebRoot, gadget, startExportRig, widget } from '../testing/export-rig.js';
+import { plainRelationship } from '../testing/normalize-fixtures.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -45,6 +46,8 @@ interface RigOptions {
   readonly widgetMapping?: Readonly<Record<string, unknown>>;
   readonly gadgetMapping?: Readonly<Record<string, unknown>>;
   readonly linkMapping?: Readonly<Record<string, unknown>>;
+  /** The source's patterns in the mapping. */
+  readonly patterns?: readonly Readonly<Record<string, unknown>>[];
 }
 
 /** The real application with the real enterprise extension, the agent alone on (no provider, every AI feature off), over the real gate and a scripted source. */
@@ -67,7 +70,7 @@ async function agentRig(options: RigOptions = {}) {
   extension.attachDurableAudit?.(sink);
   const wrapped = extension.routeGroups.map((group) => ({ routes: group.routes.map((route) => options.wrapRoute?.(route) ?? route) }));
   const mounted = options.wrapRoute === undefined ? extension : new Proxy(extension, { get: (target, name) => (name === 'routeGroups' ? wrapped : Reflect.get(target, name, target)) });
-  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
+  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
   const investigation = await rig.open();
   const url = `/v1/agent/investigations/${investigation.id}/runs`;
   const start = (payload: unknown = { sourceId: SOURCE, selection: [W1] }, key: string | null = newKey(), id = investigation.id) =>
@@ -497,6 +500,45 @@ describe('the widening of a run', () => {
     const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
     await rig.ended(runId);
     expect(expansions(rig, runId)).toEqual([]);
+    await rig.stop();
+  });
+});
+
+describe('the pack\'s patterns in a run', () => {
+  const PRESET = { id: 'shared', name: 'Shared', template: 'shared-attribute', bind: { anchor: 'widget', attribute: 'gadget', via: 'MADE_FROM' } };
+  // the template's count probe finds one match, and its page holds it: the widget W-2 made from the same gadget as the selected W-1
+  const sharedAnswer = (call: ExecuteCall): ExecuteOutcome | undefined => {
+    if (call.templateId === 'shared-attribute-count') return { status: 'rows', rows: [{ matches: 1, anchorBounded: false, skipped: false }] };
+    if (call.templateId !== 'shared-attribute') return undefined;
+    const made = (from: string, id: string) => plainRelationship('MADE_FROM', widget(from), gadget(), { linkId: id }, `5:s:${id}`);
+    return { status: 'rows', rows: [{ a: widget('W-1'), skipped: false, bounded: false, b: widget('W-2'), xs: [gadget()], ras: [made('W-1', 'L-1')], rbs: [made('W-2', 'L-2')], shared: 1, evidenceCut: false }] };
+  };
+  const patternSteps = (rig: Rig, runId: string) => runEvents(rig, runId).flatMap((event) => {
+    const step = parseAuditDetail(event.detail).step;
+    return step?.tool.startsWith('pack_pattern_') === true ? [step] : [];
+  });
+
+  it('runs each of the mapping\'s patterns through the gate from the selection, as a step of kind pattern the run links to its position, and makes no model call', async () => {
+    const rig = await agentRig({ patterns: [PRESET], answer: sharedAnswer });
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    const status = await rig.ended(runId);
+    expect(status.state).toBe('finished');
+    expect(status.steps.find((step) => step.key === 'run-patterns')?.state).toBe('done');
+    const steps = patternSteps(rig, runId);
+    expect(steps).toEqual([expect.objectContaining({ tool: 'pack_pattern_0', kind: 'pattern', operation: 'pack_pattern_0_run', outcome: 'ok' })]);
+    expect(steps[0]?.cost.reads).toBeGreaterThan(0);
+    // the gate ran the preset's template under the run's trace; the pack's name and label never reached a record
+    expect(rig.rig.events.some((event) => event.traceId === runTraceOf(runId) && event.action === 'entity.shared_attribute_run')).toBe(true);
+    expect(JSON.stringify(runEvents(rig, runId))).not.toContain('Shared');
+    expect(rig.model.calls()).toBe(0);
+    await rig.stop();
+  });
+
+  it('makes no pattern call for a mapping with no pattern', async () => {
+    const rig = await agentRig();
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    await rig.ended(runId);
+    expect(patternSteps(rig, runId)).toEqual([]);
     await rig.stop();
   });
 });

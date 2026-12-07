@@ -1,5 +1,5 @@
 import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext } from '@neburyx/contracts';
-import { createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, expandNamesOf, expandTool, getElementsOperation, getElementsTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, expandNamesOf, expandTool, getElementsOperation, getElementsTool, packPatternTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCancelRoute } from './agent-run/cancel.js';
 import { createAgentRunStartRoute, type PlannedStart } from './agent-run/start.js';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type ScopeResolution, type StartRequest } from './agent-run/lifecycle.js';
@@ -11,7 +11,7 @@ import { readRunSettings, type RunSettings } from './agent-run/settings.js';
 import { createAgentRunStatusRoute } from './agent-run/status.js';
 import { CEILING_LIMITS } from './assistant/host-ceilings.js';
 import { DEFAULTS as ASSISTANT_DEFAULTS, readAnalysisSettings } from './assistant/settings.js';
-import { AGENT_PLAN_DESCRIPTOR, consideredPatterns, lookForMePlan, PLAN_CONSTANTS, selectionOf, widenScopeOf } from './agent/plan.js';
+import { AGENT_PLAN_DESCRIPTOR, consideredPatterns, lookForMePlan, packPatternToolName, PLAN_CONSTANTS, selectionOf, widenScopeOf } from './agent/plan.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -126,7 +126,12 @@ function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['
     const { sourceId } = context.scope;
     const elements = getElementsTool({ sourceId, record: createEvidenceStore(durable).record });
     // the widening's one read: one hop of one neighbour type, one page of the plan's size, over the names the mapping lists
-    const expand = expandTool({ sourceId, names: expandNamesOf(context.request.typeDescriptions?.(sourceId)), record: createCoverageStore(durable).record, pageSize: PLAN_CONSTANTS.widenPage });
+    const coverage = createCoverageStore(durable);
+    const expand = expandTool({ sourceId, names: expandNamesOf(context.request.typeDescriptions?.(sourceId)), record: coverage.record, pageSize: PLAN_CONSTANTS.widenPage });
+    // the pack's patterns the plan considers, from the list the run is bound to: a list that changed since the start offers none, and the gate would refuse it too
+    const list = context.request.packPatterns?.(sourceId);
+    const bound = list !== undefined && list.version === context.scope.patternListVersion ? list.patterns.slice(0, consideredPatterns(list.patterns, PLAN_CONSTANTS)) : [];
+    const patterns = bound.map((pattern, position) => packPatternTool({ position, name: packPatternToolName(position), pattern, listVersion: list?.version ?? '', sourceId, pageSize: PLAN_CONSTANTS.patternPage, record: coverage.record }));
     const dispatch = createHostDispatch({
       request: runRequestOf(context.request),
       scope: context.scope,
@@ -136,8 +141,8 @@ function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['
       deadline: context.deadline,
       runCeilings: context.runCeilings,
       usage: context.usage,
-      operations: [getElementsOperation(), ...(expand === undefined ? [] : [expand.operation])],
-      bindings: { get_elements: { operation: 'get_elements' }, ...(expand === undefined ? {} : { expand: { operation: 'expand_neighbours' } }) },
+      operations: [getElementsOperation(), ...(expand === undefined ? [] : [expand.operation]), ...patterns.map((pattern) => pattern.operation)],
+      bindings: { get_elements: { operation: 'get_elements' }, ...(expand === undefined ? {} : { expand: { operation: 'expand_neighbours' } }), ...Object.fromEntries(patterns.map((pattern) => [pattern.name, { operation: pattern.operationName }])) },
       // the run's read record admits only what the gate returned to a step, and each page is admitted against the keys the run may still record
       record: createReadRecord(),
       checkedRecord: true,
@@ -150,6 +155,11 @@ function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['
       const reader = dispatch.readTool(expand.spec);
       const offered = reader !== undefined && dispatch.addTool({ implementation: expand.wrap(reader), kind: 'read', operation: 'expand_neighbours', rowsAtMost: expand.rowsAtMost, resolve: expand.resolve, counts: expand.counts, names: expand.names, reads: expand.reads, keysPerPage: 2 * PLAN_CONSTANTS.widenPage });
       if (!offered) throw new Error('the widening read cannot be registered for the run');
+    }
+    for (const pattern of patterns) {
+      const reader = dispatch.readTool(pattern.spec);
+      const offered = reader !== undefined && dispatch.addTool({ implementation: reader, kind: 'pattern', operation: pattern.operationName, rowsAtMost: pattern.rowsAtMost, reads: pattern.reads, keysPerPage: pattern.keysPerPage, findings: pattern.findings });
+      if (!offered) throw new Error('a pattern of the pack cannot be registered for the run');
     }
     return dispatch;
   };

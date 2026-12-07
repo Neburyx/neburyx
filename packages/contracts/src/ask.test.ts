@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { askNarrowedScopeSchema, askNarrowedSearchInputSchema, askSearchableTypeSchema, askSearchNarrowSchema, askResumeInputSchema, askResumeResultSchema, isHeavyResult, ASK_TEMPLATE_PARAMS, ASK_TEMPLATE_IDS, askRunResultSchema, askSummarySchema, storedSavedPatternParamsSchema, ASK_SUMMARY_MAX_CITATIONS, ASK_SUMMARY_MAX_SENTENCES, ASK_SUMMARY_MAX_SENTENCE_LENGTH } from './ask.js';
+import { askNarrowedScopeSchema, askNarrowedSearchInputSchema, askSearchableTypeSchema, askSearchNarrowSchema, askResumeInputSchema, askResumeResultSchema, isHeavyResult, PACK_PATTERN_TEMPLATE_ID, ASK_TEMPLATE_PARAMS, ASK_TEMPLATE_IDS, askRunResultSchema, askSummarySchema, storedSavedPatternParamsSchema, ASK_SUMMARY_MAX_CITATIONS, ASK_SUMMARY_MAX_SENTENCES, ASK_SUMMARY_MAX_SENTENCE_LENGTH } from './ask.js';
 
 describe('the result of a run', () => {
-  it('has a variant for each template of the catalog, one for a file query and one for a saved pattern, and no other', () => {
-    expect(askRunResultSchema.options).toHaveLength(ASK_TEMPLATE_IDS.length + 2);
-    expect(askRunResultSchema.options.map((option) => option.shape.templateId.value).sort()).toEqual([...ASK_TEMPLATE_IDS, 'file-query', 'saved-pattern'].sort());
+  it('has a variant for each template of the catalog, one for a file query, one for a saved pattern and one for a pack\'s pattern, and no other', () => {
+    expect(askRunResultSchema.options).toHaveLength(ASK_TEMPLATE_IDS.length + 3);
+    expect(askRunResultSchema.options.map((option) => option.shape.templateId.value).sort()).toEqual([...ASK_TEMPLATE_IDS, 'file-query', 'saved-pattern', PACK_PATTERN_TEMPLATE_ID].sort());
   });
 
   it('says a saved run that stopped as heavy is heavy, and a saved run that ran is not', () => {
@@ -155,7 +155,7 @@ describe('the resume of a verified cursor', () => {
   it('types the resumed result apart from a run result, which gains no variant', () => {
     expect(askResumeResultSchema.options.map((option) => option.shape.templateId.value)).toEqual(['expand', 'search-more']);
     expect(askRunResultSchema.options.map((option) => option.shape.templateId.value)).not.toContain('search-more');
-    expect(askRunResultSchema.options).toHaveLength(ASK_TEMPLATE_IDS.length + 2);
+    expect(askRunResultSchema.options).toHaveLength(ASK_TEMPLATE_IDS.length + 3);
   });
 });
 

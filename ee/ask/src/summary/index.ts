@@ -39,6 +39,7 @@ export function listedElements(run: AskRunResult): ListedElements | undefined {
     case 'shortest-paths':
       return run.result.status === 'ok' ? pathsListed(run.result) : undefined;
     case 'saved-pattern':
+    case 'pack-pattern':
       return savedPatternListed(run.result);
     case 'file-query':
       return fileQueryListed(run.result);
@@ -69,6 +70,7 @@ function build(run: AskRunResult, context: SummaryContext): AskSummary | undefin
     case 'shortest-paths':
       return run.result.status === 'ok' ? summarizePaths(run.result) : undefined;
     case 'saved-pattern':
+    case 'pack-pattern':
       return summarizeSavedPattern(run.result, context.anchor);
     case 'file-query':
       return summarizeFileQuery(run.result);

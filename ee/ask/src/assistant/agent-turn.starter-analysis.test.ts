@@ -160,6 +160,13 @@ describe('the analysis tools in the live turn: where they are offered', () => {
     expect(run?.offered[0]).not.toContain('shared_identifiers');
   });
 
+  it('leave the pack\'s patterns to the agent run: a turn whose request lists them is offered no pattern tool', async () => {
+    const packPatterns = () => ({ version: 'list-1', patterns: [{ id: 'p', label: 'Label p', anchorType: V.anchor, form: { kind: 'preset', template: 'shared-attribute', parameters: { anchor: V.anchor, attribute: V.anchor, via: V.links[0] } } }] }) as never;
+    const { run } = await turnOf({ calls: [[view]], request: { packPatterns } });
+    expect(run?.offered[0]).toEqual(expect.arrayContaining(['get_elements']));
+    expect((run?.offered[0] ?? []).filter((name: string) => name.startsWith('pack_pattern'))).toEqual([]);
+  });
+
   it('are absent with no ledger, and a call by name reads nothing', async () => {
     const { r, run } = await turnOf({ calls: [[view], [cycles()]], noLedger: true });
     expect(run?.offered[0]).not.toContain('find_cycles');

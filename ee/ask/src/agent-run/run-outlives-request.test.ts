@@ -67,7 +67,7 @@ describe('a run outlives the HTTP request that started it', () => {
     expect(abortedAtStep).toBe(false);
     expect(seen[0]?.request.signal).not.toBe(http.signal);
     expect(seen[0]?.request.principalId).toBe(PERSON);
-    expect(seen[0]?.scope).toEqual({ sourceId: SOURCE, investigationId: INVESTIGATION, mask: true });
+    expect(seen[0]?.scope).toEqual({ sourceId: SOURCE, investigationId: INVESTIGATION, mask: true, patternListVersion: '' });
     expect(template.calls.readElements).toHaveLength(1);
     expect(template.calls.readElements[0]?.scope).toMatchObject({ investigationId: INVESTIGATION, sourceId: SOURCE, mask: true });
     expect(template.calls.checks).toEqual(['source', 'investigation']);

@@ -64,7 +64,8 @@ function resolvedRequest(tool: HostTool, request: ToolRequest): ToolRequest {
 
 export interface HostTool {
   readonly implementation: ToolImplementation;
-  readonly kind: 'read' | 'analysis' | 'screening';
+  /** `pattern` is a read of a pattern through the gate: it takes every path a read takes (admission, pages, the record). */
+  readonly kind: 'read' | 'analysis' | 'screening' | 'pattern';
   readonly operation?: string;
   /** The units of the turn's `reads` budget one call is charged (the declared maximum of gate reads of its operation); one when absent. A call that would pass a per-run ceiling with all of them is refused before dispatch. */
   readonly reads?: number;
@@ -136,7 +137,7 @@ export interface HostDispatchOptions {
   readonly ledger?: StepLedger;
   /** Keeps the references of what each registered read of the turn returned, for an analysis that reads them again; absent, nothing is kept. */
   readonly record?: ReadRecord;
-  /** The record takes only the produced references of a step (the elements the gate returned to it, and for a read those its result names), never the citations of a result as such: for a run. */
+  /** The record takes only the produced references of a step (the elements the gate returned to it, and for a read those its result names), never the citations of a result as such: for a run. A pattern's step is always recorded so. */
   readonly checkedRecord?: boolean;
   /** The element keys the run may still add to its record; with it, each page of a tool that declares its keys per page is admitted against it. */
   readonly referencesLeft?: () => number;
@@ -332,6 +333,9 @@ export interface LedgerOptions {
 export type RefusedCall = Pick<ToolRefusal, 'reason' | 'name'>;
 
 /** The ceiling a refusal of the library's tool-call limit names: a label of the host's own, never taken from the call. */
+/** Whether a tool reads the source as a read does: a read, or a pattern run through the gate. */
+const readsLikeARead = (tool: HostTool): boolean => tool.kind === 'read' || tool.kind === 'pattern';
+
 const TOOL_LIMIT_CEILING = 'tool-calls';
 /** The ceiling a read refused because the calls were kept for the answer names: the call limit. */
 const CALL_LIMIT_CEILING = 'calls';
@@ -603,7 +607,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
   /** The references an entry names: the inputs the gate resolved for the step, then, for a read, the elements it cites that the gate returned to it, and, for any other kind, every element the gate returned to it; each once. */
   const referencesOf = (tool: HostTool, step: Step, result: ToolResult | undefined): readonly string[] => {
     const authorized = step.authorized ?? new Set<string>();
-    const produced = tool.kind === 'read' ? (result === undefined ? [] : viewKeysOf(refsOfCitations(result)).filter((key) => authorized.has(key))) : [...authorized];
+    const produced = readsLikeARead(tool) ? (result === undefined ? [] : viewKeysOf(refsOfCitations(result)).filter((key) => authorized.has(key))) : [...authorized];
     return [...new Set([...(step.references?.resolved.map((reference) => reference.key) ?? []), ...produced])];
   };
   /** The rows a read may still return: the lower of what the turn and the run have left, less what admitted steps still hold, and the ceiling that is lower; none when neither has a row ceiling. */
@@ -628,7 +632,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     args[lowering.argument] = units;
     return { hold: tool.rowsAtMost?.(args) ?? most, lowered: `${lowering.argument} ${from} to ${units} (the ${room.ceiling} ceiling)` };
   };
-  const readsGate = (tool: HostTool): boolean => tool.kind === 'read' || tool.references !== undefined;
+  const readsGate = (tool: HostTool): boolean => readsLikeARead(tool) || tool.references !== undefined;
   const ceilingFor = (tool: HostTool, args: Readonly<Record<string, unknown>>): string | undefined => {
     const usage = options.usage?.() ?? { steps: 0, reads: 0, rows: 0 };
     const run = options.runCeilings ?? {};
@@ -714,13 +718,13 @@ export function createHostDispatch(options: HostDispatchOptions) {
       .filter((finding) => agentStepFindingSchema.safeParse(finding).success)
       .slice(0, AGENT_STEP_FINDINGS_MAX);
   };
-  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome; /** The ceiling that refused the call, or that kept the rest of the turn for the answer when the call ran. */ readonly ceiling?: string; readonly entry: StepEntry; /** The step's references as its entry holds them. */ readonly references?: readonly string[]; /** The typed, value-free findings of the step, each naming only references of the step; none for a refusal, a failure or a read. */ readonly findings?: readonly AgentStepFinding[] }> => {
+  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome; /** The ceiling that refused the call, or that kept the rest of the turn for the answer when the call ran. */ readonly ceiling?: string; readonly entry: StepEntry; /** The step's references as its entry holds them; the host's dispatch always gives them, a stand-in may not. */ readonly references?: readonly string[]; /** The typed, value-free findings of the step, each naming only references of the step; none for a refusal or a failure. */ readonly findings?: readonly AgentStepFinding[] }> => {
     failed = undefined;
     const stepId = ledger.mintStepId();
     const owner = ownerOf(toolRequest.name);
     if (owner === undefined) {
       await write(refusedDetail(stepId, 'unknown', undefined, 'none', 'not-offered'));
-      return { text: UNKNOWN_TOOL_TEXT, stepId, outcome: 'not-offered', entry: { tool: 'unknown', kind: undefined, coverage: [], cost: NO_COST, references: [] } };
+      return { text: UNKNOWN_TOOL_TEXT, stepId, outcome: 'not-offered', entry: { tool: 'unknown', kind: undefined, coverage: [], cost: NO_COST, references: [] }, references: [], findings: [] };
     }
     const { tool, dispatchId, name: toolName } = owner;
     const asked = resolvedRequest(tool, toolRequest);
@@ -731,12 +735,12 @@ export function createHostDispatch(options: HostDispatchOptions) {
       const named = parsed.success ? [] : parsed.error.issues.flatMap((issue) => (issue.code === 'unrecognized_keys' ? issue.keys : [String(issue.path[0] ?? 'arguments')]));
       const fields = [...new Set([...extra, ...named].map((name) => (known.has(name) || SCOPE_FIELDS.has(name) ? name : 'field')))].slice(0, MAX_FIELDS);
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'invalid-arguments', { fields }));
-      return { text: INVALID_ARGUMENTS_TEXT, stepId, outcome: 'invalid-arguments', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
+      return { text: INVALID_ARGUMENTS_TEXT, stepId, outcome: 'invalid-arguments', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] }, references: [], findings: [] };
     }
     if (request.signal.aborted) {
       const code = stopOf() ?? 'cancelled';
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'refused', tool.kind === 'analysis' ? { codes: [code] } : {}));
-      return { text: tool.kind === 'analysis' ? JSON.stringify({ status: 'refused', code }) : 'Not run: the request was cancelled.', stepId, outcome: 'refused', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] } };
+      return { text: tool.kind === 'analysis' ? JSON.stringify({ status: 'refused', code }) : 'Not run: the request was cancelled.', stepId, outcome: 'refused', entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [] }, references: [], findings: [] };
     }
     const refuseOver = async (blocked: string) => {
       reached ??= blocked;
@@ -745,7 +749,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         keptForAnswerBy ??= blocked;
       }
       await write(refusedDetail(stepId, toolName, tool, dispatchId, 'over-ceiling', { ceiling: blocked }));
-      return { text: overCeilingText(blocked), stepId, outcome: 'over-ceiling' as const, ceiling: blocked, entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [], limit: blocked } };
+      return { text: overCeilingText(blocked), stepId, outcome: 'over-ceiling' as const, ceiling: blocked, entry: { tool: toolName, kind: tool.kind, coverage: [], cost: NO_COST, references: [], limit: blocked }, references: [], findings: [] };
     };
     const blocked = ceilingFor(tool, parsed.data);
     if (blocked !== undefined) return refuseOver(blocked);
@@ -841,7 +845,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     if (waitDetail !== undefined) {
       text = `${JSON.stringify({ status: 'waiting', tool: toolName, ...waitDetail })}\nThis search is waiting for the analyst's decision; nothing was read beyond the estimate. It is not a result: do not say that any path or none was found.`;
     }
-    const pagesReached = tool.kind === 'read' && pagesSpent >= ceilings.pages && step.pages > 0 && result !== undefined && result.status !== 'refused' && result.status !== 'failed' && result.coverage?.notRetrieved.quality !== undefined && (result.coverage.notRetrieved.quality !== 'unknown' || continuationOf(result) !== undefined) && !(result.coverage.notRetrieved.quality === 'exact' && result.coverage.notRetrieved.value === 0);
+    const pagesReached = readsLikeARead(tool) && pagesSpent >= ceilings.pages && step.pages > 0 && result !== undefined && result.status !== 'refused' && result.status !== 'failed' && result.coverage?.notRetrieved.quality !== undefined && (result.coverage.notRetrieved.quality !== 'unknown' || continuationOf(result) !== undefined) && !(result.coverage.notRetrieved.quality === 'exact' && result.coverage.notRetrieved.value === 0);
     const notes = [
       ...(clamped.length === 0 ? [] : [`Limit clamped: ${clamped.join('; ')}.`]),
       ...(stepStore.run(step, () => tool.describe?.(args, result)) ?? []),
@@ -885,7 +889,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       settle(tool, step, false);
       throw error;
     }
-    if (result !== undefined && waitDetail === undefined && tool.kind === 'read' && options.record !== undefined) options.record.add(options.checkedRecord === true ? producedRefs(step, result) : refsOfCitations(result));
+    if (result !== undefined && waitDetail === undefined && readsLikeARead(tool) && options.record !== undefined) options.record.add(options.checkedRecord === true || tool.kind === 'pattern' ? producedRefs(step, result) : refsOfCitations(result));
     // a wait exists only once its event is durably written: a failed write throws above and leaves nothing to confirm
     if (held !== undefined && waitDetail !== undefined) {
       issued.set(held.token, { operation: tool.operation ?? '', parametersKey: JSON.stringify(canonical(tool.parametersOf?.(args) ?? {})) });
@@ -924,7 +928,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     readTool: (spec: ReadToolSpec): ToolImplementation | undefined => readDispatch.tool(spec),
     addTool(tool: HostTool, starter: StarterOptions = {}): boolean {
       // a read is admitted by the rows it can return: a read tool that declares no bound is never registered
-      if (tool.kind === 'read' && tool.rowsAtMost === undefined) return false;
+      if (readsLikeARead(tool) && tool.rowsAtMost === undefined) return false;
       const offeredBefore = tools.offers().length;
       const outcome = tools.addStarter(tool.implementation, starter);
       if (!outcome.ok) return false;

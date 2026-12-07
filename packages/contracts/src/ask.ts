@@ -47,6 +47,15 @@ export const ASK_TEMPLATE_IDS = Object.keys(ASK_TEMPLATE_PARAMS) as (keyof typeo
 export const SAVED_PATTERN_TEMPLATE_ID = 'saved-pattern';
 export const SAVED_PATTERN_TEMPLATE_VERSION = 1;
 
+/**
+ * The template identifier of a run of one of the pack's patterns for an agent run: the gate reads the pattern from the source's live mapping by its id, in the list of the version given (a list that changed is refused), and runs its
+ * definition or its preset as a saved run of the same form does. It is no template of the catalog and no intent names it; only the agent's plan uses it.
+ */
+export const PACK_PATTERN_TEMPLATE_ID = 'pack-pattern';
+
+/** The parameters of a pack pattern's run: the pattern by its id in the pack, the version of the list the run is bound to, the entity it starts from and the page. No definition, template or query text is sent. */
+export const packPatternParamsSchema = z.strictObject({ patternId: name.max(128), listVersion: name.max(128), ref: anchor, limit: z.number().int().min(1).optional() });
+
 /** The parameters of a saved-pattern run as it is stored. */
 export const storedSavedPatternParamsSchema = z.strictObject({ patternId: z.uuid(), patternVersion: z.number().int().min(1), ref: anchor.optional() });
 /** The `templateId` of the result of a file query in a run result: the file query has no template of the catalog. */
@@ -72,6 +81,8 @@ export const askRunResultSchema = z.union([
   z.strictObject({ templateId: z.literal(FILE_QUERY_RESULT_ID), result: fileQueryResultSchema }),
   /** A run of a saved pattern is the saved run's own answer for its kind: a pattern answer with `matches`, or a template answer for a saved run of a preset; a pattern that cannot run is a refusal. */
   z.strictObject({ templateId: z.literal(SAVED_PATTERN_TEMPLATE_ID), result: z.union([patternRunResponseSchema, templateRunResponseSchema]) }),
+  /** A run of a pack pattern is, likewise, a pattern answer for a definition or a template answer for a preset. */
+  z.strictObject({ templateId: z.literal(PACK_PATTERN_TEMPLATE_ID), result: z.union([patternRunResponseSchema, templateRunResponseSchema]) }),
 ]);
 
 /** The narrowing of a search: one group, and for the `exact` and `related` groups one property of the mapping's list for it. A name of the mapping, never query text; the core checks it against the mapping's lists. */
@@ -119,7 +130,7 @@ export const askSearchableTypeSchema = z.strictObject({ entityType: name, exact:
 
 /** Whether a result is the stop of a run that would read more than the source allows without being asked again: the run was given back, so the answer carries the token to continue it. */
 export function isHeavyResult(run: AskRunResult): boolean {
-  return (run.templateId === 'shared-attribute' || run.templateId === 'linked-entities' || run.templateId === 'shortest-paths' || run.templateId === SAVED_PATTERN_TEMPLATE_ID) && run.result.status === 'heavy';
+  return (run.templateId === 'shared-attribute' || run.templateId === 'linked-entities' || run.templateId === 'shortest-paths' || run.templateId === SAVED_PATTERN_TEMPLATE_ID || run.templateId === PACK_PATTERN_TEMPLATE_ID) && run.result.status === 'heavy';
 }
 
 /** How the sentence of one path of a path answer begins (`Path 2, 3 hops.`): the server writes it and a card finds the markers of its own path by it. The comma keeps `Path 1,` from matching `Path 11,`. */

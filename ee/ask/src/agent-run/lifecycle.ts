@@ -92,7 +92,8 @@ export type ScopeResolution = { readonly status: 'ok'; readonly scope: Omit<RunB
 /** What the run gives the code that builds the dispatch: the request with the run's own signal, the scope, the run's limits as ceilings and its usage. */
 export interface RunDispatchContext {
   readonly request: ExtensionRequest;
-  readonly scope: { readonly sourceId: string; readonly investigationId: string; readonly mask: boolean };
+  /** The run's binding: the source, the investigation, the mask and the version of the pack's pattern list the run is bound to. */
+  readonly scope: { readonly sourceId: string; readonly investigationId: string; readonly mask: boolean; readonly patternListVersion: string };
   readonly limits: RunLimits;
   readonly runCeilings: { readonly steps: number; readonly reads: number; readonly rows: number };
   readonly usage: () => { readonly steps: number; readonly reads: number; readonly rows: number };
@@ -609,7 +610,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       dispatch = deps.createDispatch({
       // every event of the run, the steps' and the gate's included, carries the run's own trace, so the audit can be read by run ID
       request: { ...request, traceId: runTraceOf(id), signal: controller.signal },
-      scope: { sourceId: binding.sourceId, investigationId: binding.investigationId, mask: binding.mask },
+      scope: { sourceId: binding.sourceId, investigationId: binding.investigationId, mask: binding.mask, patternListVersion: binding.patternListVersion },
       limits: deps.limits,
       deadline: deadline.signal,
       modelCall: () => {
