@@ -112,6 +112,8 @@ export function decisionLossOf(row: RunRow | undefined, waitId: string, nowMs: n
 export interface RunRow extends RunBinding {
   readonly id: string;
   readonly planVersion: string;
+  /** How many patterns of the pack's list the plan considered, kept with the shell so a cleared record still lists the patterns never reached; absent on a row written before it was kept. */
+  readonly patternsConsidered?: number;
   readonly state: RunState;
   readonly cause: RunCause | undefined;
   readonly closing: { readonly state: EndedState; readonly cause: RunCause | undefined } | undefined;

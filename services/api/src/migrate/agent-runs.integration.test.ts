@@ -40,6 +40,18 @@ afterAll(async () => {
 const migrateOn = (database: TestDatabase, extensionLoader: ExtensionLoader) => runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: PREVIEW_FILE, NEBURYX_PROFILE: 'enterprise' }, SHIPPED, { extensionLoader });
 const loaderOf = (directory: string): ExtensionLoader => ({ load: () => Promise.resolve({ name: 'preview', routeGroups: [], migrationsDirectory: directory }) });
 const WAIT_COLUMNS = ['wait_id', 'wait_step_key', 'wait_tool', 'wait_position', 'wait_max_reads', 'wait_reads_left'] as const;
+/**
+ * A released run written as a copy of the image before a later column would write it: the store of this build names every column, so a row of the older schema is written with the columns that schema has.
+ */
+const insertBefore = async (database: TestDatabase, kept: ReturnType<typeof run>): Promise<void> => {
+  await rows(
+    database.ownerUrl,
+    `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, owner_id, lease_until, step_summary, released)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'running', $9, $10, $11, $12, $13, now(), now() + interval '1 minute', $14, now() + interval '1 minute', $15::jsonb, true)`,
+    [kept.id, kept.userId, kept.investigationId, kept.sourceId, kept.mask, kept.policyVersion, kept.mappingVersion, kept.planVersion, kept.limits.reads, kept.limits.timeMs, kept.limits.steps, kept.limits.rows, kept.limits.references, kept.ownerId, JSON.stringify(kept.summary)],
+  );
+};
+
 const waitColumns = async (database: TestDatabase, id: string) => (await rows(database.ownerUrl, `SELECT ${WAIT_COLUMNS.join(', ')} FROM agent_runs WHERE id = $1`, [id]))[0];
 const NO_WAIT = Object.fromEntries(WAIT_COLUMNS.map((column) => [column, null]));
 
@@ -84,7 +96,7 @@ describe('the table of the agent runs', () => {
       'id', 'user_id', 'investigation_id', 'source_id', 'mask', 'policy_version', 'mapping_version', 'plan_version', 'state', 'cause', 'closing_state', 'closing_cause',
       'limit_reads', 'limit_time_ms', 'limit_steps', 'limit_rows', 'limit_references', 'usage_reads', 'usage_steps', 'usage_rows', 'usage_refused_steps', 'usage_model_calls', 'completed_calls',
       'released', 'started_at', 'deadline_at', 'ended_at', 'expires_at', 'owner_id', 'lease_until', 'cancel_requested', 'wait_started_at', 'wait_expires_at', 'waited_ms', 'wait_decision', 'step_summary', 'steps', 'leads', 'close_logged', 'expiry_logged', 'expiry_claim_until', 'pattern_list_version',
-      'wait_id', 'wait_step_key', 'wait_tool', 'wait_position', 'wait_max_reads', 'wait_reads_left',
+      'wait_id', 'wait_step_key', 'wait_tool', 'wait_position', 'wait_max_reads', 'wait_reads_left', 'patterns_considered',
     ]);
   });
 
@@ -849,18 +861,36 @@ describe('the wait a run is in, on its row', () => {
     for (const name of before) copyFileSync(join(PREVIEW_MIGRATIONS, name), join(folder, name));
     const database = await seeded(undefined, loaderOf(folder));
     const kept = run();
-    await withStores(database, async (store) => {
-      await store.insert(kept);
-      await store.release(kept.id, 'owner-a');
-    });
+    await insertBefore(database, kept);
     const old = await rows(database.ownerUrl, `SELECT * FROM agent_runs ORDER BY id`);
     const upgrade = await migrateOn(database, loader);
     expect([upgrade.code, upgrade.stderr]).toEqual([0, '']);
     const after = await rows(database.ownerUrl, `SELECT * FROM agent_runs ORDER BY id`);
-    expect(after).toEqual(old.map((row) => ({ ...row, ...NO_WAIT })));
+    // the later count of the patterns considered comes with the upgrade, empty on a row from before it
+    expect(after).toEqual(old.map((row) => ({ ...row, ...NO_WAIT, patterns_considered: null })));
     const columns = await rows(database.ownerUrl, `SELECT column_name, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agent_runs' AND column_name LIKE 'wait\\_%' AND column_name NOT IN ('wait_started_at', 'wait_expires_at', 'wait_decision') ORDER BY column_name`);
     expect(columns).toEqual([...WAIT_COLUMNS].sort().map((column) => ({ column_name: column, is_nullable: 'YES', column_default: null })));
     const indexes = await rows(database.ownerUrl, `SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'agent_runs'`);
     expect(indexes.filter((index) => WAIT_COLUMNS.some((column) => String(index['indexdef']).includes(column)))).toEqual([]);
+  });
+  it('adds the count of the patterns considered nullable, keeps it with the shell, and an upgrade from the folder before it keeps the existing runs with none', async () => {
+    const before = readdirSync(PREVIEW_MIGRATIONS).filter((name) => name.endsWith('.sql') && name < '0020').sort();
+    const folder = mkdtempSync(join(tmpdir(), 'agent-patterns-'));
+    for (const name of before) copyFileSync(join(PREVIEW_MIGRATIONS, name), join(folder, name));
+    const database = await seeded(undefined, loaderOf(folder));
+    const kept = run();
+    await insertBefore(database, kept);
+    const old = await rows(database.ownerUrl, `SELECT * FROM agent_runs ORDER BY id`);
+    const upgrade = await migrateOn(database, loader);
+    expect([upgrade.code, upgrade.stderr]).toEqual([0, '']);
+    expect(await rows(database.ownerUrl, `SELECT * FROM agent_runs ORDER BY id`)).toEqual(old.map((row) => ({ ...row, patterns_considered: null })));
+    const columns = await rows(database.ownerUrl, `SELECT is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agent_runs' AND column_name = 'patterns_considered'`);
+    expect(columns).toEqual([{ is_nullable: 'YES', column_default: null }]);
+    const counted = run({ userId: OTHER, patternsConsidered: 3 });
+    await withStores(database, async (store) => {
+      await store.insert(counted);
+      expect((await store.get(counted.id))?.patternsConsidered).toBe(3);
+      expect((await store.get(kept.id))?.patternsConsidered).toBeUndefined();
+    });
   });
 });

@@ -24,6 +24,8 @@ export class DecisionNotRecordedError extends Error {
 /** A run to insert; one with no pattern list version is stored with the empty one. */
 interface NewRun extends Omit<RunBinding, 'patternListVersion'> {
   readonly patternListVersion?: string;
+  /** How many patterns the plan considers in the run; absent for a plan that considers none. */
+  readonly patternsConsidered?: number;
   readonly id: string;
   readonly planVersion: string;
   readonly limits: RunLimits;

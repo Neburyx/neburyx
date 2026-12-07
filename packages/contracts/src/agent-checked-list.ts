@@ -68,6 +68,10 @@ export type AgentCheckFigure = z.infer<typeof agentCheckFigureSchema>;
 export const AGENT_CHECK_NOT_DONE_CODES = ['page-limit', 'read-budget', 'deadline', 'stopped', 'skipped-masked', 'skipped-incomplete', 'leads-cut', 'call-failed', 'call-refused', 'call-stopped', 'over-limit', 'declined', 'confirmation-expired', 'part-not-read', 'wait-not-held', 'incomplete'] as const;
 export type AgentCheckNotDoneCode = (typeof AGENT_CHECK_NOT_DONE_CODES)[number];
 
+/** The run limits that end a run with a partial result. */
+export const AGENT_CHECK_LIMITS = ['reads', 'time', 'steps', 'rows', 'record-size'] as const;
+export type AgentCheckLimit = (typeof AGENT_CHECK_LIMITS)[number];
+
 /** The ID of the patterns past the plan's limit, together: one check. */
 export const AGENT_CHECK_PAST_LIMIT = 'run-patterns:past-limit';
 
@@ -115,8 +119,20 @@ export const agentCheckedListResponseSchema = z.strictObject({
   planChanged: z.literal(true).optional(),
   /** The pack's pattern list changed since the run, its plan did not: the pattern checks keep their states and carry no label. */
   patternsChanged: z.literal(true).optional(),
+  /** A run that reached a limit after a completed step: its result is partial, and this is the limit that ended it. */
+  resultKind: z.literal('partial').optional(),
+  limit: z.enum(AGENT_CHECK_LIMITS).optional(),
+  /** The list of a run whose record was not kept (cancelled, failed, or a limit before any completed step), built from its audit events alone: it has no figure but the plan's fixed ones. */
+  source: z.literal('audit').optional(),
+  /** The audit does not hold the whole run (a missing closing event, step counts that differ, a step whose event could not be written): what is missing is not guessed. */
+  incomplete: z.literal(true).optional(),
   /** How many checks are in each state: derived from the items, exact, and absent for a state with none. Checks, never steps. */
   counts: z.strictObject(Object.fromEntries(AGENT_CHECK_STATES.map((state) => [state, z.number().int().positive().optional()])) as Record<AgentCheckState, z.ZodOptional<z.ZodNumber>>),
   items: z.array(agentCheckedListItemSchema).max(AGENT_CHECKED_LIST_MAX),
-}).refine((list) => AGENT_CHECK_STATES.every((state) => (list.counts[state] ?? 0) === list.items.filter((item) => item.state === state).length), { message: 'the counts by state are the items\' own' });
+})
+  .refine((list) => (list.resultKind === undefined) === (list.limit === undefined), { message: 'a partial result names the limit that ended it, and only a partial result' })
+  .refine((list) => list.resultKind === undefined || list.source === undefined, { message: 'a partial result is read from its record, never from the audit' })
+  .refine((list) => list.incomplete === undefined || list.source === 'audit', { message: 'only a list read from the audit can be incomplete' })
+  .refine((list) => list.source === undefined || list.items.every((item) => item.figures.every((figure) => figure.kind === 'fixed')), { message: 'a list read from the audit has no figure but the fixed ones' })
+  .refine((list) => AGENT_CHECK_STATES.every((state) => (list.counts[state] ?? 0) === list.items.filter((item) => item.state === state).length), { message: 'the counts by state are the items\' own' });
 export type AgentCheckedListResponse = z.infer<typeof agentCheckedListResponseSchema>;

@@ -21,9 +21,29 @@ export interface RunAuditEvidence {
 
 export type RunAuditReader = (runId: string) => Promise<RunAuditEvidence>;
 
+/** One step event of a run as its checked list reads it: the step, its tool, kind and outcome and its completion codes. No value, no reference, no count. */
+export interface RunStepEvent {
+  readonly stepId: string;
+  readonly tool: string;
+  readonly kind?: string;
+  readonly outcome: string;
+  readonly codes?: readonly string[];
+}
+
+/** What the durable audit holds of a run for its checked list: the plan version it started under, how it closed and its step events in order, the first of each step ID. */
+export interface RunEvents {
+  readonly started: { readonly planVersion: string } | undefined;
+  readonly closed: { readonly state: string; readonly cause: string | undefined; readonly steps: number; readonly refusedSteps: number } | undefined;
+  readonly steps: readonly RunStepEvent[];
+}
+
+/** Reads the events of one run, at most `max` of them, oldest first; the caller has already found the run to be the viewer's own. */
+export type RunEventsReader = (runId: string, max: number) => Promise<RunEvents>;
+
 const REFUSED_OUTCOMES: ReadonlySet<string> = new Set(['refused', 'denied', 'not-offered', 'over-ceiling', 'invalid-arguments']);
 const RUN_ACTIONS = ['agent.run.started', 'agent.run.closed'];
 const READ = `SELECT action, detail, floor(extract(epoch FROM at) * 1000) AS at_ms FROM audit_events WHERE trace_id = $1 AND action = ANY($2::text[]) ORDER BY at`;
+const READ_BOUNDED = `SELECT action, detail FROM audit_events WHERE trace_id = $1 AND action = ANY($2::text[]) ORDER BY at LIMIT $3`;
 const READER_POOL_SIZE = 1;
 
 interface Deps {
@@ -32,8 +52,31 @@ interface Deps {
 
 const defaultDeps: Deps = { createPool: (config) => new pg.Pool(config) };
 
+/** The run's events as its checked list reads them, from the rows of the audit table in their order: a malformed row is the fixed error, never skipped. */
+export function runEventsOf(runId: string, found: readonly Readonly<Record<string, unknown>>[]): RunEvents {
+  let started: RunEvents['started'];
+  let closed: RunEvents['closed'];
+  const steps: RunStepEvent[] = [];
+  const seen = new Set<string>();
+  for (const row of found) {
+    const detail: unknown = row['detail'];
+    if (row['action'] === 'agent.run.started' || row['action'] === 'agent.run.closed') {
+      const parsed = agentRunAuditDetailSchema.parse((detail as { run?: unknown } | null)?.run);
+      if (!('runId' in parsed) || parsed.runId !== runId) continue;
+      if (parsed.phase === 'started') started = { planVersion: parsed.planVersion };
+      else if (parsed.phase === 'closed') closed = { state: parsed.state, cause: parsed.cause, steps: parsed.steps, refusedSteps: parsed.refusedSteps };
+      continue;
+    }
+    const step = assistantStepAuditDetailSchema.parse((detail as { step?: unknown } | null)?.step);
+    if (seen.has(step.stepId)) continue;
+    seen.add(step.stepId);
+    steps.push({ stepId: step.stepId, tool: step.tool, ...(step.kind === undefined ? {} : { kind: step.kind }), outcome: step.outcome, ...(step.codes === undefined ? {} : { codes: [...step.codes] }) });
+  }
+  return { started, closed, steps };
+}
+
 /** Reads the events of a run from the durable audit by its trace; a failure is the fixed error, so a caller never takes the absence of an answer for the absence of events. */
-export function createPgRunAuditReader(context: StoreContext, deps: Deps = defaultDeps): { readonly read: RunAuditReader; close(): Promise<void> } {
+export function createPgRunAuditReader(context: StoreContext, deps: Deps = defaultDeps): { readonly read: RunAuditReader; readonly events: RunEventsReader; close(): Promise<void> } {
   const pool = deps.createPool({
     connectionString: context.databaseUrl,
     max: READER_POOL_SIZE,
@@ -73,6 +116,21 @@ export function createPgRunAuditReader(context: StoreContext, deps: Deps = defau
           }
         }
         return { started, closed, steps: steps.size, refusedSteps: refused.size, duplicateSteps: stepRows - new Set([...steps, ...refused]).size };
+      } catch {
+        throw new AgentRunStoreError();
+      } finally {
+        client.release();
+      }
+    },
+    events: async (runId, max) => {
+      let client: ThreadClient;
+      try {
+        client = await pool.connect();
+      } catch {
+        throw new AgentRunStoreError();
+      }
+      try {
+        return runEventsOf(runId, (await client.query(READ_BOUNDED, [runTraceOf(runId), [...RUN_ACTIONS, STEP_ACTION], max])).rows);
       } catch {
         throw new AgentRunStoreError();
       } finally {

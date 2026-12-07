@@ -7812,6 +7812,28 @@
             "type": "boolean",
             "const": true
           },
+          "resultKind": {
+            "type": "string",
+            "const": "partial"
+          },
+          "limit": {
+            "type": "string",
+            "enum": [
+              "reads",
+              "time",
+              "steps",
+              "rows",
+              "record-size"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "const": "audit"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "const": true
+          },
           "counts": {
             "type": "object",
             "properties": {

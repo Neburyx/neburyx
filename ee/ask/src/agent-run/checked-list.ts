@@ -1,5 +1,7 @@
 import {
+  AGENT_CHECK_LIMITS,
   AGENT_CHECK_NOT_DONE_CODES,
+  agentRunEntrySchema,
   AGENT_CHECK_PAST_LIMIT,
   AGENT_CHECK_REASON_CLASS,
   AGENT_CHECK_STATES,
@@ -9,6 +11,7 @@ import {
   agentCheckedListQuerySchema,
   agentCheckedListResponseSchema,
   type AgentCheckFigure,
+  type AgentCheckLimit,
   type AgentCheckNotDoneCode,
   type AgentCheckNotRunReason,
   type AgentCheckState,
@@ -19,8 +22,9 @@ import {
   type ExtensionRequest,
   type ExtensionRoute,
 } from '@neburyx/contracts';
-import { stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry } from './model.js';
+import { hasResultOf, stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry } from './model.js';
 import type { StartRequest } from './lifecycle.js';
+import type { RunEvents, RunEventsReader } from './audit-reader.js';
 import type { RunListBindings } from './record.js';
 import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
@@ -28,6 +32,16 @@ import { answerable, shownLabel } from './status.js';
 
 /** The plan step whose calls are the pack's patterns: it is not a check itself, each pattern is one. */
 const RUN_PATTERNS = 'run-patterns';
+/** The tool of the pattern at a position of the pack's list, and the position a tool name gives back. */
+const patternToolOf = (position: number): string => `pack_pattern_${position}`;
+const PATTERN_TOOL = /^pack_pattern_(\d{1,3})$/;
+const positionOfTool = (tool: string): number | undefined => {
+  const matched = PATTERN_TOOL.exec(tool);
+  return matched === null ? undefined : Number(matched[1]);
+};
+/** The plan step of each tool, as the step events name the tools (README R6): one to one, and a pattern's tool to the patterns' step. */
+const KEY_OF_TOOL: Readonly<Record<string, string>> = { get_elements: 'read-selection', expand: 'widen', find_cycles: 'find-cycles', rank_and_group: 'rank-and-group', flow_summary: 'flow-summary', shared_identifiers: 'shared-identifiers' };
+const keyOfTool = (tool: string): string | undefined => KEY_OF_TOOL[tool] ?? (positionOfTool(tool) === undefined ? undefined : RUN_PATTERNS);
 /** The plan step that widens around the selection: with no call and no note, its neighbour types were none. */
 const WIDEN = 'widen';
 /** The plan steps that read the source: each has a `read` figure, and an analysis never has one. */
@@ -188,7 +202,7 @@ interface Built {
  * What the viewer may see of the figures now. `stored`: every figure as the record holds it (the builder alone, with no display). `stale`: a policy, mask or mapping changed since the run, so only the figures the plan fixed are shown. `current`:
  * the keys the gate returned for the viewer now; a `read` figure counts only those, and a check any of whose keys was withheld shows no `source`, `finding` or `work` figure (each would need a new read). Nothing says a figure was withheld.
  */
-export type Display = { readonly bindings: 'stored' } | { readonly bindings: 'stale' } | { readonly bindings: 'current'; readonly readable: ReadonlySet<string> };
+type Display = { readonly bindings: 'stored' } | { readonly bindings: 'stale' } | { readonly bindings: 'current'; readonly readable: ReadonlySet<string> };
 
 const STORED: Display = { bindings: 'stored' };
 
@@ -223,7 +237,21 @@ const itemOf = (checkId: string, version: AgentCheckedListItem['version'], check
  * The checked list of a run from its stored summary and entries alone: one item per check in the plan's order, a plan step being one check and each pattern of the pack one check by its position, the patterns past the plan's limit one
  * more. It reads nothing, stores nothing and calls no model. `labels` is the pack's pattern list, given only while its version is the one the run was bound to.
  */
-export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'sourceId' | 'planVersion' | 'patternListVersion' | 'summary' | 'entries' | 'leads'>, labels: readonly string[] | undefined, display: Display = STORED, changed: { readonly planChanged?: boolean; readonly patternsChanged?: boolean } = {}): AgentCheckedListResponse {
+export interface ListOptions {
+  readonly display?: Display;
+  readonly planChanged?: boolean;
+  readonly patternsChanged?: boolean;
+  /** The list is read from the run's audit events, not its record; `incomplete` when the audit does not hold the whole run. */
+  readonly audit?: { readonly incomplete: boolean };
+}
+
+/** A run that ended before its plan did: a check it has no call and no note of was not reached, rather than not recorded. */
+const ENDED_EARLY: ReadonlySet<RunRow['state']> = new Set(['cancelled', 'failed', 'limit-reached']);
+const LIMITS: ReadonlySet<string> = new Set(AGENT_CHECK_LIMITS);
+
+export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'cause' | 'sourceId' | 'planVersion' | 'patternListVersion' | 'patternsConsidered' | 'summary' | 'entries' | 'leads'>, labels: readonly string[] | undefined, options: ListOptions = {}): AgentCheckedListResponse {
+  const display = options.audit === undefined ? (options.display ?? STORED) : { bindings: 'stale' as const };
+  const early = ENDED_EARLY.has(row.state);
   const byStep = new Map<string, AgentRunEntry[]>();
   for (const entry of row.entries) if (entry.stepKey !== undefined) byStep.set(entry.stepKey, [...(byStep.get(entry.stepKey) ?? []), entry]);
   const byId = new Map(row.entries.map((entry) => [entry.stepId, entry]));
@@ -240,19 +268,47 @@ export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'sourceId' | 'p
   for (const step of row.summary) {
     const outcomes = step.outcomes ?? [];
     if (step.key === RUN_PATTERNS) {
-      items.push(...patternItems(outcomes, byId, patternVersion, labels, row.sourceId, leads, display));
+      items.push(...patternItems(outcomes, byStep.get(RUN_PATTERNS) ?? [], byId, patternVersion, labels, row.sourceId, leads, display, { considered: row.patternsConsidered ?? 0, early }));
       continue;
     }
     const codes = outcomes.map((outcome) => outcome.code);
     const calls = byStep.get(step.key) ?? [];
-    const fallback = step.reason !== undefined ? REASON_OF_STEP[step.reason] : step.key === WIDEN ? 'not-mapped' : 'not-recorded';
+    const fallback = step.reason !== undefined ? REASON_OF_STEP[step.reason] : early && step.state === 'not run' ? 'not-reached' : step.key === WIDEN ? 'not-mapped' : 'not-recorded';
     items.push(itemOf(step.key, plan, built(calls, codes, fallback, display, (state) => stepFigures(step, calls, state, row.sourceId, leads, display))));
   }
   const counts = Object.fromEntries(AGENT_CHECK_STATES.flatMap((state) => {
     const count = items.filter((item) => item.state === state).length;
     return count === 0 ? [] : [[state, count]];
   }));
-  return { runId: row.id, runState: row.state as EndedState, planVersion: row.planVersion, ...(changed.planChanged === true ? { planChanged: true as const } : {}), ...(changed.patternsChanged === true ? { patternsChanged: true as const } : {}), counts, items };
+  const limit = options.audit === undefined && row.state === 'limit-reached' && row.cause !== undefined && LIMITS.has(row.cause) ? (row.cause as AgentCheckLimit) : undefined;
+  return {
+    runId: row.id,
+    runState: row.state as EndedState,
+    planVersion: row.planVersion,
+    ...(options.planChanged === true ? { planChanged: true as const } : {}),
+    ...(options.patternsChanged === true ? { patternsChanged: true as const } : {}),
+    ...(limit === undefined ? {} : { resultKind: 'partial' as const, limit }),
+    ...(options.audit === undefined ? {} : { source: 'audit' as const, ...(options.audit.incomplete ? { incomplete: true as const } : {}) }),
+    counts,
+    items,
+  };
+}
+
+/**
+ * The checked list of a run whose record was not kept, from its audit events and its shell alone: each step event is a call of the check its tool names, with no reference, no coverage and no count; the plan's phases, their notes and the
+ * number of patterns considered come from the shell, never their counts. Only the plan's fixed figures appear. The list is `incomplete` when the run has no closing event, when the steps it counted differ from the events found, or when it
+ * ended because a step's event could not be written; nothing missing is guessed.
+ */
+function auditListOf(row: Parameters<typeof checkedListOf>[0], events: RunEvents, labels: readonly string[] | undefined, options: Pick<ListOptions, 'planChanged' | 'patternsChanged'> = {}): AgentCheckedListResponse {
+  const entries = events.steps.flatMap((event): AgentRunEntry[] => {
+    const stepKey = keyOfTool(event.tool);
+    if (stepKey === undefined) return [];
+    const parsed = agentRunEntrySchema.safeParse({ stepId: event.stepId, stepKey, tool: event.tool, ...(event.kind === undefined ? {} : { kind: event.kind }), outcome: event.outcome, coverage: [], cost: { reads: 0, pages: 0, rows: 0, timeMs: 0 }, references: [], ...(event.codes === undefined ? {} : { codes: [...event.codes] }) });
+    return parsed.success ? [parsed.data] : [];
+  });
+  const counted = events.closed === undefined ? undefined : events.closed.steps + events.closed.refusedSteps;
+  const incomplete = counted === undefined || counted !== events.steps.length || row.cause === 'audit';
+  return checkedListOf({ ...row, planVersion: events.started?.planVersion ?? row.planVersion, entries, leads: [] }, labels, { ...options, audit: { incomplete } });
 }
 
 interface Leads {
@@ -279,11 +335,18 @@ function stepFigures(step: SummaryEntry, calls: readonly AgentRunEntry[], state:
  * Each pattern the plan considered, by its position, with the calls its `pattern-called` links name and the codes noted with its position; then the patterns past the plan's limit, as one check of the plan with their number. A pattern
  * that returned a result has its elements read, its calls (of the starting points it had, when the plan noted those it could not afford) and the leads shown that came from it.
  */
-function patternItems(outcomes: readonly Outcome[], byId: ReadonlyMap<string, AgentRunEntry>, version: AgentCheckedListItem['version'], labels: readonly string[] | undefined, sourceId: string, leads: Leads, display: Display): AgentCheckedListItem[] {
-  const positions = [...new Set(outcomes.flatMap((outcome) => (outcome.position === undefined ? [] : [outcome.position])))].sort((a, b) => a - b);
+function patternItems(outcomes: readonly Outcome[], stepCalls: readonly AgentRunEntry[], byId: ReadonlyMap<string, AgentRunEntry>, version: AgentCheckedListItem['version'], labels: readonly string[] | undefined, sourceId: string, leads: Leads, display: Display, plan: { readonly considered: number; readonly early: boolean }): AgentCheckedListItem[] {
+  const byTool = (position: number): AgentRunEntry[] => stepCalls.filter((entry) => entry.tool === patternToolOf(position));
+  const called = stepCalls.flatMap((entry) => {
+    const position = positionOfTool(entry.tool);
+    return position === undefined ? [] : [position];
+  });
+  const considered = Array.from({ length: plan.considered }, (_, at) => at);
+  const positions = [...new Set([...outcomes.flatMap((outcome) => (outcome.position === undefined ? [] : [outcome.position])), ...called, ...considered])].sort((a, b) => a - b);
   const items = positions.map((position) => {
     const own = outcomes.filter((outcome) => outcome.position === position);
-    const calls = own.flatMap((outcome) => (outcome.code === 'pattern-called' && outcome.stepId !== undefined ? [byId.get(outcome.stepId)] : [])).filter((entry): entry is AgentRunEntry => entry !== undefined);
+    const linked = own.flatMap((outcome) => (outcome.code === 'pattern-called' && outcome.stepId !== undefined ? [byId.get(outcome.stepId)] : [])).filter((entry): entry is AgentRunEntry => entry !== undefined);
+    const calls = [...new Map([...linked, ...byTool(position)].map((entry) => [entry.stepId, entry])).values()];
     const figuresOf = (state: AgentCheckState): AgentCheckFigure[] => {
       const notTried = own.find((outcome) => outcome.code === 'over-allowance' && outcome.count !== undefined && outcome.count.quality === 'exact')?.count;
       const of = notTried === undefined || notTried.quality === 'unknown' ? undefined : calls.length + notTried.value;
@@ -295,7 +358,7 @@ function patternItems(outcomes: readonly Outcome[], byId: ReadonlyMap<string, Ag
         ...(state === 'partial' ? [UNREAD] : []),
       ];
     };
-    return itemOf(`${RUN_PATTERNS}:${position}`, version, built(calls, own.map((outcome) => outcome.code), 'not-recorded', display, figuresOf), shownLabel(labels?.[position]));
+    return itemOf(`${RUN_PATTERNS}:${position}`, version, built(calls, own.map((outcome) => outcome.code), plan.early ? 'not-reached' : 'not-recorded', display, figuresOf), shownLabel(labels?.[position]));
   });
   const past = outcomes.find((outcome) => outcome.code === 'over-plan-limit');
   if (past !== undefined) {
@@ -321,11 +384,26 @@ async function reauthorized(request: ExtensionRequest, row: RunRow): Promise<Rea
   }
 }
 
+/** The one stable answer when the run's audit cannot be read: never a list built from part of it. */
+const AUDIT_UNREADABLE = (): ExtensionRefusal => new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+
+/** A run's events, at most its steps ceiling and its start and closing events. */
+async function readEvents(reader: RunEventsReader | undefined, row: RunRow): Promise<RunEvents> {
+  if (reader === undefined) throw AUDIT_UNREADABLE();
+  try {
+    return await reader(row.id, row.limits.steps + 2);
+  } catch {
+    throw AUDIT_UNREADABLE();
+  }
+}
+
 export interface AgentRunCheckedListOptions {
   /** The run's row as stored, and the store's clock. */
   readonly store: Pick<AgentRunStore, 'get' | 'now'>;
   /** How the run's bindings stand now (`record.ts`): what changed, never a refusal for a change. */
   readonly bindingsOf: (request: StartRequest, row: RunRow) => Promise<RunListBindings>;
+  /** The run's own audit events, for a run whose record was not kept; read only once the run is found to be the viewer's. */
+  readonly runEvents?: RunEventsReader;
   /** Removes the rows past their expiry; a read of a list is one of the places it runs. */
   readonly expire?: () => Promise<number>;
   /** Ends a person's runs whose lease lapsed, so a run whose copy stopped is not read as still going. */
@@ -358,13 +436,16 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
       }
       if (!theirs(row) || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       if (row.state === 'running' || row.state === 'waiting') throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'run-not-ended' });
-      if (row.recordCleared) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const bindings = await options.bindingsOf(request, row);
       if (!bindings.ok) throw bindings.code === 'NOT_FOUND' ? new ExtensionRefusal({ code: 'NOT_FOUND' }) : UNREADABLE();
-      const display: Display = bindings.bindings === 'stale' ? { bindings: 'stale' } : { bindings: 'current', readable: await reauthorized(request, row) };
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
-      return checkedListOf(row, labels, display, bindings);
+      if (row.recordCleared || !hasResultOf(row)) {
+        const events = await readEvents(options.runEvents, row);
+        return auditListOf(row, events, labels, { planChanged: bindings.planChanged || (events.started !== undefined && events.started.planVersion !== row.planVersion), patternsChanged: bindings.patternsChanged });
+      }
+      const display: Display = bindings.bindings === 'stale' ? { bindings: 'stale' } : { bindings: 'current', readable: await reauthorized(request, row) };
+      return checkedListOf(row, labels, { display, planChanged: bindings.planChanged, patternsChanged: bindings.patternsChanged });
     },
   };
 }

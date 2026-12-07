@@ -6,7 +6,7 @@ import { createAgentRunStartRoute, type PlannedStart } from './agent-run/start.j
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type ScopeResolution, type StartRequest } from './agent-run/lifecycle.js';
 import { descriptorFault, type PlanDescriptor } from './agent-run/model.js';
 import { createPgAgentRunStore } from './agent-run/pg-run-store.js';
-import { createPgRunAuditReader, type RunAuditReader } from './agent-run/audit-reader.js';
+import { createPgRunAuditReader, type RunAuditReader, type RunEventsReader } from './agent-run/audit-reader.js';
 import type { AgentRunStore } from './agent-run/run-store.js';
 import { readRunSettings, type RunSettings } from './agent-run/settings.js';
 import { createAgentPlanRoute } from './agent-run/plan-route.js';
@@ -65,7 +65,7 @@ export function configureAgent(env: Env, context: ConfigureContext, plan: AgentP
 /** The test hooks of the agent's stores: a test gives stores that open no connection and records the order they close in. */
 export interface AgentStoreFactories {
   readonly runStore?: (context: StoreContext) => AgentRunStore & { close(): Promise<void> };
-  readonly auditReader?: (context: StoreContext) => { readonly read: RunAuditReader; close(): Promise<void> };
+  readonly auditReader?: (context: StoreContext) => { readonly read: RunAuditReader; readonly events?: RunEventsReader; close(): Promise<void> };
 }
 
 export interface AgentRuntimeParts {
@@ -245,7 +245,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
     createAgentRunCancelRoute({ store, cancel: runs.cancel, reap: runs.reap }),
     createAgentRunContinuationRoute({ store, resolveScope: resolveRecordScope }),
     createAgentRunDecisionRoute({ store, resolveScope: resolveRecordScope, decide: runs.decide, accessLost: runs.accessLost, durable: parts.durable }),
-    createAgentRunCheckedListRoute({ store, expire: runs.expire, reap: runs.reap, bindingsOf: createRunListBindings({ resolveScope: resolveRecordScope, planVersion: configuration.descriptor.version }) }),
+    createAgentRunCheckedListRoute({ store, expire: runs.expire, reap: runs.reap, bindingsOf: createRunListBindings({ resolveScope: resolveRecordScope, planVersion: configuration.descriptor.version }), ...(reader.events === undefined ? {} : { runEvents: reader.events }) }),
     createAgentRunResultRoute({ readRecord: createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version }), bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays } }),
   ];
   let stopping: Promise<void> | undefined;

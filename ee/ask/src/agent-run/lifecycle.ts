@@ -475,7 +475,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const summary = initialSummary(descriptor);
     let inserted;
     try {
-      inserted = await store.insert({ ...binding, id, planVersion: descriptor.version, limits: deps.limits, ownerId, summary });
+      inserted = await store.insert({ ...binding, id, planVersion: descriptor.version, ...(descriptor.patterns === undefined ? {} : { patternsConsidered: descriptor.patterns }), limits: deps.limits, ownerId, summary });
     } catch {
       return { ok: false, code: 'STORE_UNAVAILABLE' };
     }

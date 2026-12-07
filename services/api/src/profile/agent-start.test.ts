@@ -700,7 +700,7 @@ describe('the result of a run', () => {
     await rig.stop();
   });
 
-  it('answers the checked list of the owner\'s finished run in the plan\'s order, with no gate read, and the one NOT_FOUND to another person, on an unknown run and where no list exists', async () => {
+  it('answers the checked list of the owner\'s finished run in the plan\'s order, its references read again through the gate on every display, and the one NOT_FOUND on an unknown run', async () => {
     const rig = await agentRig({ patterns: [PRESET], answer: sharedAnswer });
     const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
     expect((await rig.ended(runId)).state).toBe('finished');
