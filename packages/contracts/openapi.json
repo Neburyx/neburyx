@@ -1387,6 +1387,85 @@
         }
       }
     },
+    "/v1/agent/investigations/{id}/runs/{runId}/checked-list": {
+      "get": {
+        "operationId": "getAgentRunCheckedList",
+        "summary": "The checked list of one agent run of the caller",
+        "description": "A read: no Idempotency-Key. Answers the checked list of a run the caller started on the investigation, once the run has ended: one item per check of the plan, in the plan's order, each with its ID, its version, the pattern's label where the pack's pattern list is still the run's, its state (completed, partial, failed or not-run) and, for a check that did not run, its reason from a closed list and the reason's class (plan or execution). A check that did not run never reads as checked and found nothing. Built from the run's record each time it is read, stored nowhere and with no model call. No value and no title. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The checked list of the run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCheckedListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a UUID, or a query parameter was sent: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run is still in progress or waiting: CONFLICT with the reason run-not-ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when the run cannot be read (no text of the failure)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/agent/investigations/{id}/runs/{runId}/cancel": {
       "post": {
         "operationId": "cancelAgentRun",
@@ -7699,6 +7778,114 @@
           "leads",
           "steps",
           "patterns"
+        ],
+        "additionalProperties": false
+      },
+      "AgentCheckedListResponse": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "runState": {
+            "type": "string",
+            "enum": [
+              "finished",
+              "found-nothing",
+              "cancelled",
+              "failed",
+              "limit-reached"
+            ]
+          },
+          "planVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "items": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "checkId": {
+                  "type": "string",
+                  "pattern": "^(?:[a-z][a-z0-9_-]{0,47}|run-patterns:(?:[0-9]{1,2}|past-limit))$"
+                },
+                "version": {
+                  "type": "object",
+                  "properties": {
+                    "plan": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "patternList": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "plan"
+                  ],
+                  "additionalProperties": false
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "completed",
+                    "partial",
+                    "failed",
+                    "not-run"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "not-mapped",
+                    "not-offered",
+                    "no-anchor-parameter",
+                    "invalid-definition",
+                    "not-recorded",
+                    "no-anchor-found",
+                    "refused",
+                    "over-limit",
+                    "stopped",
+                    "declined",
+                    "confirmation-expired",
+                    "not-reached"
+                  ]
+                },
+                "reasonClass": {
+                  "type": "string",
+                  "enum": [
+                    "plan",
+                    "execution"
+                  ]
+                }
+              },
+              "required": [
+                "checkId",
+                "version",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "runId",
+          "runState",
+          "planVersion",
+          "items"
         ],
         "additionalProperties": false
       },
@@ -30226,6 +30413,48 @@
                       "reason": {
                         "type": "string",
                         "const": "record-no-longer-valid"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable",
+                  "traceId",
+                  "details"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "const": "CONFLICT"
+                  },
+                  "message": {
+                    "type": "string",
+                    "const": "The run has not ended yet. Its checked list is available when it ends."
+                  },
+                  "retryable": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "traceId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "details": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "const": "run-not-ended"
                       }
                     },
                     "required": [

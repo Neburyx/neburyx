@@ -4,6 +4,8 @@ import type { createHostDispatch } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 import {
   combineStepStates,
+  REFUSED_OUTCOMES,
+  stepStateOf,
   descriptorFault,
   AUDIT_WRITE_TIMEOUT_MS,
   EMPTY_USAGE,
@@ -209,16 +211,6 @@ const REPORTED_CAP = 1_000;
 /** How long a closing event waits for a step stopped by the signal to store its own event. */
 const STEP_STOP_WAIT_MS = 2_000;
 
-const REFUSED_OUTCOMES: ReadonlySet<string> = new Set(['refused', 'denied', 'not-offered', 'over-ceiling', 'invalid-arguments']);
-
-const stepStateOf = (outcome: string, stopped: boolean): StepState => {
-  if (stopped && outcome !== 'ok' && outcome !== 'partial') return 'stopped';
-  if (outcome === 'ok') return 'done';
-  if (outcome === 'partial') return 'partial';
-  if (outcome === 'waited') return 'waiting';
-  if (REFUSED_OUTCOMES.has(outcome)) return 'refused';
-  return 'failed';
-};
 
 const QUALITY_RANK = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
 

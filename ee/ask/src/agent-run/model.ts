@@ -181,6 +181,19 @@ export function combineStepStates(all: readonly StepState[]): StepState {
   return 'done';
 }
 
+/** The outcomes of a call that was refused, by the dispatch or by the tool. */
+export const REFUSED_OUTCOMES: ReadonlySet<string> = new Set(['refused', 'denied', 'not-offered', 'over-ceiling', 'invalid-arguments']);
+
+/** The state of one call from its outcome, the one mapping the run's steps and its checked list share: a call stopped by the run's signal is `stopped` unless it returned a result. */
+export const stepStateOf = (outcome: string, stopped: boolean): StepState => {
+  if (stopped && outcome !== 'ok' && outcome !== 'partial') return 'stopped';
+  if (outcome === 'ok') return 'done';
+  if (outcome === 'partial') return 'partial';
+  if (outcome === 'waited') return 'waiting';
+  if (REFUSED_OUTCOMES.has(outcome)) return 'refused';
+  return 'failed';
+};
+
 const SEVERITY: Readonly<Record<CountQuality, number>> = { exact: 0, estimated: 1, lowerBound: 2, unknown: 3 };
 
 /** The sum of the counts of the calls of one step, with the weakest of their qualities: `exact` only if all are. A call whose quality is unknown makes the sum unknown, with no number: a known subtotal never stands for the total. */

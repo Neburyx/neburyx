@@ -421,7 +421,7 @@ const sourceUnavailableRefusalSchema = z
   .object({ name: named, code: z.literal('SOURCE_UNAVAILABLE'), reason: z.enum(SOURCE_UNAVAILABLE_REASONS), retryAfterMs: z.number().int().nonnegative().optional() })
   .refine((fields) => fields.retryAfterMs === undefined || fields.reason === 'repeated-timeouts', { message: 'only repeated-timeouts has a wait' });
 /** A refusal of a run names a reason about the saved pattern it names, a closed investigation or a run of the caller's still in progress (with its ID, and only then), no other reason of `CONFLICT`. */
-const EXTENSION_CONFLICT_REASONS = ['pattern-changed', 'pattern-unavailable', 'investigation-read-only', 'run-in-progress', 'record-no-longer-valid'] as const;
+const EXTENSION_CONFLICT_REASONS = ['pattern-changed', 'pattern-unavailable', 'investigation-read-only', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended'] as const;
 const conflictRefusalSchema = z
   .object({ name: named, code: z.literal('CONFLICT'), reason: z.enum(EXTENSION_CONFLICT_REASONS), runId: errorDetailsSchema.shape.runId })
   .refine((fields) => (fields.reason === 'run-in-progress') === (fields.runId !== undefined), { message: 'a run-in-progress refusal names the run, and nothing else does' });

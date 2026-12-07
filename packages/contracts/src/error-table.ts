@@ -39,6 +39,7 @@ export const CONFLICT_ENTRIES: Readonly<Record<ConflictReason, Omit<ErrorEntry, 
   'lookup-running': { message: 'Another outside lookup of yours is still running. Wait for it to finish, then try again.', retryable: true },
   'run-in-progress': { message: 'You already have a run in progress or waiting. Wait for it to end or cancel it, then start again.', retryable: false },
   'record-no-longer-valid': { message: 'The access rules, the mapping or the patterns of this source changed since the run, so its result is no longer shown. Start a new run.', retryable: false },
+  'run-not-ended': { message: 'The run has not ended yet. Its checked list is available when it ends.', retryable: true },
 };
 
 /** The sentence of each reason of `ACCESS_DENIED`; a changed access is never said in more than that. */

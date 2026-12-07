@@ -10,6 +10,7 @@ import { createPgRunAuditReader, type RunAuditReader } from './agent-run/audit-r
 import type { AgentRunStore } from './agent-run/run-store.js';
 import { readRunSettings, type RunSettings } from './agent-run/settings.js';
 import { createAgentPlanRoute } from './agent-run/plan-route.js';
+import { createAgentRunCheckedListRoute } from './agent-run/checked-list.js';
 import { createAgentRunResultRoute } from './agent-run/result.js';
 import { createRunRecordReader } from './agent-run/record.js';
 import { createAgentRunStatusRoute } from './agent-run/status.js';
@@ -244,6 +245,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
     createAgentRunCancelRoute({ store, cancel: runs.cancel, reap: runs.reap }),
     createAgentRunContinuationRoute({ store, resolveScope: resolveRecordScope }),
     createAgentRunDecisionRoute({ store, resolveScope: resolveRecordScope, decide: runs.decide, accessLost: runs.accessLost, durable: parts.durable }),
+    createAgentRunCheckedListRoute({ store, expire: runs.expire, reap: runs.reap }),
     createAgentRunResultRoute({ readRecord: createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version }), bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays } }),
   ];
   let stopping: Promise<void> | undefined;

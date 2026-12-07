@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AGENT_RUN_SELECTION_MAX, agentPlanResponseSchema, agentRunResultResponseSchema, agentRunStatusResponseSchema, parseAuditDetail, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
+import { AGENT_RUN_SELECTION_MAX, agentCheckedListResponseSchema, agentPlanResponseSchema, agentRunResultResponseSchema, agentRunStatusResponseSchema, parseAuditDetail, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
 import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentRunStore, RUN_ANSWER_NOT_KEPT_ACTION, runTraceOf, type RunAuditReader, type StartResult } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
@@ -700,6 +700,28 @@ describe('the result of a run', () => {
     await rig.stop();
   });
 
+  it('answers the checked list of the owner\'s finished run in the plan\'s order, with no gate read, and the one NOT_FOUND to another person, on an unknown run and where no list exists', async () => {
+    const rig = await agentRig({ patterns: [PRESET], answer: sharedAnswer });
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    expect((await rig.ended(runId)).state).toBe('finished');
+    const before = rig.rig.events.length;
+    const answer = await rig.rig.app.inject({ url: `${rig.url}/${runId}/checked-list` });
+    expect(answer.statusCode).toBe(200);
+    const list = agentCheckedListResponseSchema.parse(answer.json());
+    expect(list.items[0]?.checkId).toBe('read-selection');
+    expect(list.items.find((item) => item.checkId === 'run-patterns:0')).toMatchObject({ label: 'Shared made', version: { plan: list.planVersion } });
+    expect(rig.rig.events.slice(before).some((event) => event.action === 'graph.read_refs')).toBe(false);
+    expect(JSON.stringify(answer.json())).not.toMatch(/W-1|widget|Ana Silva/);
+    expectRefusal(await rig.rig.app.inject({ url: `${rig.url}/0192f000-0000-7000-8000-0000000000c9/checked-list` }), 404, 'NOT_FOUND', false);
+    expectRefusal(await rig.rig.app.inject({ url: `${rig.url}/${runId}/checked-list?x=1` }), 400, 'INVALID_REQUEST', false);
+    await rig.stop();
+  });
+
+  it('names the route and the run-not-ended reason in the docs', () => {
+    const docs = readFileSync(fileURLToPath(new URL('../../../../docs/api-conventions.md', import.meta.url)), 'utf8');
+    expect(docs).toContain('`GET /v1/agent/investigations/{id}/runs/{runId}/checked-list`');
+    expect(docs).toContain('`run-not-ended`');
+  });
   it('names the new reason in the error table of the docs', () => {
     const docs = readFileSync(fileURLToPath(new URL('../../../../docs/api-conventions.md', import.meta.url)), 'utf8');
     expect(docs).toContain('`record-no-longer-valid`');
