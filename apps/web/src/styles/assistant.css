@@ -470,10 +470,10 @@
   margin-bottom: var(--space-6);
 }
 
-/* the panel fills the canvas from 16 px under the header to 16 px above the window's bottom, as the frames draw it: a long thread scrolls inside it and the composer stays at the bottom */
+/* the panel fills the canvas from 16 px under its top to 16 px above the canvas's bottom, as the frames draw it, below any banner: a long thread scrolls inside it and the composer stays at the bottom */
 .assistant-panel {
-  height: calc(var(--full-height) - var(--header-height) - 2 * var(--space-16) - 2 * var(--border-width));
-  max-height: calc(var(--full-height) - var(--header-height) - 2 * var(--space-16));
+  height: calc(var(--floating-panel-height-limit, calc(var(--full-height) - var(--header-height) - 2 * var(--space-16))) - 2 * var(--border-width));
+  max-height: var(--floating-panel-height-limit, calc(var(--full-height) - var(--header-height) - 2 * var(--space-16)));
 }
 
 .assistant-panel .assistant-body:has(.assistant-thread) > :first-child {

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ERROR_TABLE, ASSISTANT_NOT_ANSWERED_SENTENCE, ASSISTANT_REFUSAL_SENTENCES, ASSISTANT_SUMMARY_INVALID_SENTENCE, askAnswerSchema, summaryResponseSchema, valueNotFitSentence, type AskAnswer, type AssistantThreadResponse, type AssistantTurnAnswer } from '@neburyx/contracts';
+import { expectContained, expectInsideViewport } from './support/regions.ts';
+import { openFixture } from './support/states.ts';
 import { canvasOf, openWithDraft, screenOf } from './support/workspace.ts';
 
 const accountOf = (sourceId: string) => ({ ref: { sourceId, entityType: 'account', stableId: 'AC-2' }, display: { title: 'Account AC-2', type: 'account' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
@@ -1386,5 +1388,26 @@ test.describe('the Assistant panel', () => {
     const room = await panel(page).locator('.assistant-body').evaluate((element) => ({ overflow: element.scrollHeight > element.clientHeight + 40, room: element.scrollHeight - element.clientHeight - element.scrollTop }));
     expect(room.overflow).toBe(true);
     expect(room.room).toBeLessThanOrEqual(2);
+  });
+});
+
+test.describe('the Assistant panel below a state banner', () => {
+  // a fixture stays on the source until a reset, and the specs that open an entity by hand read from it
+  test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
+
+  test('keeps the whole panel and its composer inside the window and 16 px above the canvas bottom', async ({ page }) => {
+    await page.route((url) => /^\/v1\/assistant\/investigations\/[^/]+\/thread$/.test(url.pathname), (route) => route.fulfill({ json: NO_THREAD }));
+    await page.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: { ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' } } }));
+    const id = await openFixture(page, 'T3');
+    expect((await page.request.post('/__support/set-status', { data: { id, status: 'closed' } })).status()).toBe(200);
+    await page.reload();
+    await expect(page.getByRole('region', { name: 'Request status' })).toBeVisible();
+    await open(page);
+    const frame = page.locator('.floating-panel', { has: panel(page) });
+    const composer = page.getByLabel('Your message');
+    await expectInsideViewport(page, { panel: panel(page), composer }, { bottom: true });
+    await expectContained('composer', composer, frame);
+    const [layer, box] = [await page.locator('.panel-layer').boundingBox(), await frame.boundingBox()];
+    expect(box === null || layer === null ? Number.NaN : layer.y + layer.height - (box.y + box.height)).toBeGreaterThanOrEqual(16 - 0.5);
   });
 });
