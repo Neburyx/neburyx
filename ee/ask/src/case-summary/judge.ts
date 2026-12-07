@@ -47,6 +47,7 @@ export function withPartsCited(judged: Judged, text: CheckedText, options: { rea
     if (!DENIAL.test(sentence.text)) return true;
     const uncited = [...readParts].filter(([key, parts]) => !sentence.cites.includes(key) && parts.some((part) => namesPart(part.name, sentence.text))).map(([key]) => key);
     if (uncited.length === 0) return true;
+    // inline, outside the check runner: one sentence that denies and names a part, judged once; goes when the library brings uncited parted lines into its absence rule
     const again = judgeSentences([{ text: sentence.text, cites: [...sentence.cites, ...uncited] }], text, { tableRows: options.tableRows === true });
     if (again.kept.length === 1) return true;
     rejected.push({ text: sentence.text, reason: again.rejected[0]?.reason ?? 'citation' });
