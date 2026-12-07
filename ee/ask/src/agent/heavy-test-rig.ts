@@ -1,6 +1,6 @@
 import { entityViewKey, type AuditEvent, type AuditSink, type PackPattern } from '@neburyx/contracts';
 import { PACK_PATTERN_GATE_READS, PACK_PATTERN_MATCH_KEYS } from '@neburyx/ee-assistant-agent';
-import { createAgentRuns, type RunDispatchContext, type RunPlan, type StartRequest } from '../agent-run/lifecycle.js';
+import { createAgentRuns, type RunDispatchContext, type RunPlan, type ScopeResolution, type StartRequest } from '../agent-run/lifecycle.js';
 import { DEFAULT_RUN_LIMITS, type RunLimits, type RunRow } from '../agent-run/model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from '../agent-run/run-store.js';
 import { rowEvidence } from '../agent-run/run-test-support.js';
@@ -17,6 +17,8 @@ export const selection: PlanSelection = { entities: [{ sourceId: SOURCE, entityT
 const LABEL = 'Zr582047391626 label';
 export const preset = (id: string): PackPattern => ({ id, label: LABEL, anchorType: 'Alpha', form: { kind: 'preset', template: 'shared-attribute', parameters: { anchor: 'Alpha', attribute: 'Gamma', via: 'LINKS' } } }) as PackPattern;
 export const KEYS_PER_PAGE = 1 + PLAN_CONSTANTS.patternPage * PACK_PATTERN_MATCH_KEYS;
+/** The scope the rig's runs are bound to. */
+export const RIG_SCOPE = { sourceId: SOURCE, mask: false, policyVersion: 'p1', mappingVersion: 'm1', patternListVersion: 'list.1' };
 export const ANALYSES = ['find_cycles', 'rank_and_group', 'flow_summary', 'shared_identifiers'];
 /** A pattern call of the pack's tool reads at most this, as its registered tool declares it. */
 export const PATTERN_READS = PACK_PATTERN_GATE_READS;
@@ -37,6 +39,8 @@ export interface Script {
   readonly waitExpiryMs?: number;
   /** A probe that answers `waited` with no continuation the lifecycle can find. */
   readonly nothingHeld?: boolean;
+  /** The run's scope as the lifecycle resolves it now, at its start and at each heartbeat; absent, `RIG_SCOPE`. */
+  readonly scope?: () => ScopeResolution;
   /** The durable audit writer of the run; absent, one that keeps nothing. */
   readonly durable?: () => AuditSink | undefined;
 }
@@ -65,7 +69,7 @@ export async function heavyRig(script: Script = {}, store: MemoryAgentRunStore =
     runEvents: rowEvidence(store),
     durable: script.durable ?? (() => ({ record: async (_event: AuditEvent) => undefined }) as unknown as AuditSink),
     queue: () => undefined,
-    resolveScope: () => Promise.resolve({ status: 'ok' as const, scope: { sourceId: SOURCE, mask: false, policyVersion: 'p1', mappingVersion: 'm1', patternListVersion: 'list.1' } }),
+    resolveScope: (): Promise<ScopeResolution> => Promise.resolve(script.scope?.() ?? { status: 'ok' as const, scope: RIG_SCOPE }),
     createDispatch: (context: RunDispatchContext) => {
       scopes.push(context.scope);
       return {

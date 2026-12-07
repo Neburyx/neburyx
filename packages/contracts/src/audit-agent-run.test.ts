@@ -26,6 +26,21 @@ describe('the audit detail of an agent run', () => {
     expect(() => agentRunAuditDetailSchema.parse({ phase: 'refused', reason: 'some other reason' })).toThrow();
   });
 
+  it('takes a decision and a refused decision with identifiers and closed lists only, and refuses anything more', () => {
+    const decision = { phase: 'decision', runId: RUN_ID, waitId: '0192f000-0000-7000-8000-0000000000d1', stepKey: 'run-patterns', decision: 'confirm' };
+    const refused = { phase: 'decision-refused', runId: RUN_ID, cause: 'binding' };
+    expect(agentRunAuditDetailSchema.parse(decision)).toEqual(decision);
+    expect(agentRunAuditDetailSchema.parse({ ...decision, decision: 'decline' })).toEqual({ ...decision, decision: 'decline' });
+    expect(parseAuditDetail({ run: refused })).toEqual({ run: refused });
+    for (const cause of ['access', 'binding', 'unavailable']) expect(agentRunAuditDetailSchema.parse({ ...refused, cause })).toEqual({ ...refused, cause });
+    expect(() => agentRunAuditDetailSchema.parse({ ...decision, decision: 'skip' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...decision, waitId: 'not-a-uuid' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...decision, stepKey: 'Run Patterns' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...decision, label: 'Shared address' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...refused, cause: 'decided' })).toThrow();
+    expect(() => agentRunAuditDetailSchema.parse({ ...refused, waitId: decision.waitId })).toThrow();
+  });
+
   it('refuses a close whose cause does not fit its state', () => {
     expect(() => agentRunAuditDetailSchema.parse({ ...closed, state: 'failed' })).toThrow();
     expect(() => agentRunAuditDetailSchema.parse({ ...closed, state: 'limit-reached', cause: 'access-lost' })).toThrow();
