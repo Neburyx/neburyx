@@ -28,14 +28,18 @@ const isNotRun = (code: string): code is NotRunReason => NOT_RUN.has(code);
 /** Whether a row is answerable at `nowMs`: released, and not past the expiry the end set. */
 export const answerable = (row: RunRow, nowMs: number): boolean => row.released && (row.expiresAtMs === undefined || row.expiresAtMs > nowMs);
 
-/** The calls of a step that did not run, by position and reason, from the outcomes the plan noted on it; none when the step has none. */
-function notRunOf(entry: RunRow['summary'][number]): Pick<AgentRunStatusResponse['steps'][number], 'notRun'> {
-  const notRun = (entry.outcomes ?? []).flatMap(({ code, position }) => (position !== undefined && isNotRun(code) ? [{ position, reason: code }] : []));
+/** The calls of a step that did not run, by position and reason, from the outcomes the plan noted on it, each with its pattern's label where one is given; none when the step has none. */
+function notRunOf(entry: RunRow['summary'][number], labels: readonly string[] | undefined): Pick<AgentRunStatusResponse['steps'][number], 'notRun'> {
+  const notRun = (entry.outcomes ?? []).flatMap(({ code, position }) => {
+    if (position === undefined || !isNotRun(code)) return [];
+    const label = labels?.[position];
+    return [{ position, reason: code, ...(label === undefined || label === '' ? {} : { label }) }];
+  });
   return notRun.length === 0 ? {} : { notRun };
 }
 
-/** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match. */
-export function statusOf(row: RunRow, nowMs: number, matches: boolean): AgentRunStatusResponse {
+/** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match; the labels of the calls that did not run are given only by a caller that read them from the pack's list at the run's version. */
+export function statusOf(row: RunRow, nowMs: number, matches: boolean, labels?: readonly string[]): AgentRunStatusResponse {
   const inProgress = IN_PROGRESS.has(row.state);
   const activeEnd = row.state === 'waiting' && row.waitStartedAtMs !== undefined ? row.waitStartedAtMs : (row.endedAtMs ?? nowMs);
   const elapsedMs = Math.max(0, activeEnd - row.startedAtMs - row.waitedMs);
@@ -62,7 +66,7 @@ export function statusOf(row: RunRow, nowMs: number, matches: boolean): AgentRun
       state: entry.state,
       ...(matches && entry.count !== undefined ? { count: entry.count } : {}),
       ...(entry.reason === undefined ? {} : { reason: entry.reason }),
-      ...notRunOf(entry),
+      ...notRunOf(entry, labels),
     })),
   };
 }
@@ -91,7 +95,9 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
       if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigation.id || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const current = await options.currentBinding(request, row.sourceId, row.mask);
       const matches = current !== undefined && current.policyVersion === row.policyVersion && current.mappingVersion === row.mappingVersion && current.mask === row.mask;
-      return statusOf(row, nowMs, matches);
+      const list = request.packPatterns?.(row.sourceId);
+      const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
+      return statusOf(row, nowMs, matches, labels);
     },
   };
 }

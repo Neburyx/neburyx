@@ -126,8 +126,8 @@ export const agentRunStepSchema = z.strictObject({
   outcomes: z.array(agentRunStepOutcomeSchema).max(AGENT_STEP_OUTCOMES_MAX).optional(),
 });
 
-/** A call of a step that did not run, by the pattern's position: why, from the closed list. Value-free. */
-const agentRunNotRunCallSchema = z.strictObject({ position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1), reason: z.enum(AGENT_STEP_NOT_RUN_REASONS) });
+/** A call of a step that did not run, by the pattern's position: why, from the closed list, and the pattern's label, rendered from the pack's list only while its version is the run's. Value-free. */
+const agentRunNotRunCallSchema = z.strictObject({ position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1), reason: z.enum(AGENT_STEP_NOT_RUN_REASONS), label: z.string().min(1).max(200).optional() });
 
 /** One step as the status shows it: the step without its outcomes, and the calls of the step that did not run, each with its position and reason, while the step's own state stays that of all its calls. */
 const agentRunStatusStepSchema = agentRunStepSchema.omit({ outcomes: true }).extend({ notRun: z.array(agentRunNotRunCallSchema).min(1).max(AGENT_STEP_OUTCOMES_MAX).optional() });

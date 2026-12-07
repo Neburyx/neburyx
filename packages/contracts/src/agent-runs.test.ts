@@ -19,10 +19,10 @@ describe('the status of an agent run', () => {
     expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [{ ...ok.steps[0], count: { quality: 'exact' } }] }).success).toBe(false);
   });
 
-  it('takes the calls of a step that did not run, each a position and a reason of the closed list, and refuses anything more', () => {
-    const step = { key: 'run-patterns', producesLeads: false, state: 'done', notRun: [{ position: 0, reason: 'declined' }, { position: 2, reason: 'confirmation-expired' }, { position: 3, reason: 'over-allowance' }] };
+  it('takes the calls of a step that did not run, each a position, a reason of the closed list and an optional label, and refuses anything more', () => {
+    const step = { key: 'run-patterns', producesLeads: false, state: 'done', notRun: [{ position: 0, reason: 'declined', label: 'Shared address' }, { position: 2, reason: 'confirmation-expired' }, { position: 3, reason: 'over-allowance' }] };
     expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [step] }).success).toBe(true);
-    for (const notRun of [[], [{ position: 0, reason: 'skipped' }], [{ position: AGENT_PLAN_PATTERNS_MAX, reason: 'declined' }], [{ reason: 'declined' }], [{ position: 0, reason: 'declined', label: 'Shared address' }], Array.from({ length: AGENT_STEP_OUTCOMES_MAX + 1 }, () => ({ position: 0, reason: 'declined' }))]) {
+    for (const notRun of [[], [{ position: 0, reason: 'skipped' }], [{ position: AGENT_PLAN_PATTERNS_MAX, reason: 'declined' }], [{ reason: 'declined' }], [{ position: 0, reason: 'declined', label: '' }], [{ position: 0, reason: 'declined', label: 'x'.repeat(201) }], [{ position: 0, reason: 'declined', stepId: 's-1' }], Array.from({ length: AGENT_STEP_OUTCOMES_MAX + 1 }, () => ({ position: 0, reason: 'declined' }))]) {
       expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [{ ...step, notRun }] }).success, JSON.stringify(notRun).slice(0, 80)).toBe(false);
     }
     // the stored step keeps its outcomes and has no such list
