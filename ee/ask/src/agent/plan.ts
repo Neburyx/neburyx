@@ -164,16 +164,16 @@ export function lookForMePlan(
   const list = patterns.slice(0, considered);
   const sourceId = selection.entities[0]?.sourceId ?? selection.relationships[0]?.sourceId ?? '';
   return async (given: RunHandle): Promise<PlanResult> => {
-    const { run, citable, measured, skipped } = tracking(given);
+    const { run, citable, measured } = tracking(given);
     const answer = await run.step(READ_SELECTION, { callId: READ_SELECTION, name: 'get_elements', args });
     const read = await widenFrom(run, answer.ok ? answer.references : [], sourceId, widen, constants, ANALYSIS_STEPS + considered * constants.anchorsPerPattern);
     if (read === STOPPED) return 'finished';
     if (patterns.length === 0) await run.note(RUN_PATTERNS, { code: 'no-pattern-defined' });
     else if (patterns.length > considered) await run.note(RUN_PATTERNS, { code: 'over-plan-limit', count: { quality: 'exact', value: patterns.length - considered } });
-    await runPatterns(run, list, read, constants, boundOf, heavyStepPercent, skipped);
+    await runPatterns(run, list, read, constants, boundOf, heavyStepPercent);
     if (run.signal.aborted) return 'finished';
     const ranked = (await analyse(run, constants, widen.today)).get('rank_and_group');
-    return leadsOf(run, ranked, measured, citable, constants, skipped.size > 0);
+    return leadsOf(run, ranked, measured, citable, constants);
   };
 }
 
@@ -191,7 +191,7 @@ const defaultBound = (constants: PlanConstants) => (): PatternBound => ({ reads:
  * form the gate cannot take, one whose cost no bound states and one with no start in what was read are noted with their position and never run; a call the run's allowance cannot admit is noted once and the pattern's other starts are
  * not tried. A call the dispatch refused is in its entry; the plan goes on to the next. A run that ended or waits takes no further call.
  */
-async function runPatterns(run: RunHandle, list: readonly PlanPattern[], read: readonly ElementRef[], constants: PlanConstants, boundOf: (position: number) => PatternBound | undefined, heavyStepPercent: number, skipped: Set<number>): Promise<void> {
+async function runPatterns(run: RunHandle, list: readonly PlanPattern[], read: readonly ElementRef[], constants: PlanConstants, boundOf: (position: number) => PatternBound | undefined, heavyStepPercent: number): Promise<void> {
   for (const [position, pattern] of list.entries()) {
     if (run.signal.aborted) return;
     if (pattern.anchorType.length === 0) {
@@ -220,10 +220,8 @@ async function runPatterns(run: RunHandle, list: readonly PlanPattern[], read: r
         break;
       }
       const called = await callPattern(run, { callId: `pattern-${position}-${index}`, name: packPatternToolName(position), args: { entity: { entityType: start.entityType, stableId: start.stableId } } }, { position }, bound, heavyStepPercent, fits);
-      if (called === 'not-run') {
-        skipped.add(position);
-        break;
-      }
+      // a wait that ended without a call is noted; the pattern's other starts would ask again, so the plan goes on to the next pattern
+      if (called === 'not-run') break;
       if (!called.ok && (called.code === 'run-stopped' || called.code === 'run-waiting')) return;
       const code = called.ok ? OUTCOME_OF_ANSWER[called.outcome] : undefined;
       if (code !== undefined) {
@@ -320,7 +318,7 @@ async function analyse(run: RunHandle, constants: PlanConstants, today: string):
 type Measured = readonly Extract<StepAnswer, { ok: true }>[];
 
 /** The handle the plan uses: the run's own, keeping the keys every step returned (the only keys a lead may cite) and the answers of the pattern and analysis steps. */
-function tracking(run: RunHandle): { readonly run: RunHandle; readonly citable: ReadonlySet<string>; readonly measured: Measured; readonly skipped: Set<number> } {
+function tracking(run: RunHandle): { readonly run: RunHandle; readonly citable: ReadonlySet<string>; readonly measured: Measured } {
   const citable = new Set<string>();
   const measured: Extract<StepAnswer, { ok: true }>[] = [];
   const counted = new Set([RUN_PATTERNS, ...ANALYSES.map(analysisKeyOf)]);
@@ -347,15 +345,15 @@ function tracking(run: RunHandle): { readonly run: RunHandle; readonly citable: 
     remaining: () => run.remaining(),
     setLeads: (leads) => run.setLeads(leads),
   };
-  return { run: tracked, citable, measured, skipped: new Set<number>() };
+  return { run: tracked, citable, measured };
 }
 
 /**
  * The leads and the end of the run, one decision for both (DP3): with no ranking call that ended `done` or `partial` no lead can be set and the run is `finished`, its lead step shown as it ended; otherwise the findings of the pattern and
  * analysis steps become leads citing only keys a step returned, those with none are dropped and counted, those past the shown leads are counted, and the rest are set. The run found nothing only when the ranking call ended `done` and every
- * findings count the run measured is an exact zero; a finding with nothing to cite, a partial result, a not-done code or a heavy call that waited and did not run is `finished`, never `found-nothing`.
+ * findings count the run measured is an exact zero; a finding with nothing to cite, a partial result, or a not-done code is `finished`, never `found-nothing`.
  */
-async function leadsOf(run: RunHandle, ranked: StepAnswer | undefined, measured: Measured, citable: ReadonlySet<string>, constants: PlanConstants, notRun: boolean): Promise<PlanResult> {
+async function leadsOf(run: RunHandle, ranked: StepAnswer | undefined, measured: Measured, citable: ReadonlySet<string>, constants: PlanConstants): Promise<PlanResult> {
   if (ranked === undefined || !ranked.ok || (ranked.outcome !== 'ok' && ranked.outcome !== 'partial') || run.signal.aborted) return 'finished';
   const findings = measured.flatMap((answer) => answer.findings);
   const built = buildLeads(findings, citable, Math.min(constants.leadsShown, AGENT_RUN_MAX_LEADS));
@@ -365,7 +363,7 @@ async function leadsOf(run: RunHandle, ranked: StepAnswer | undefined, measured:
     await run.setLeads(built.leads);
     return 'finished';
   }
-  const nothing = !notRun && ranked.outcome === 'ok' && measured.every((answer) => answer.outcome === 'ok' && answer.findings.length === 0);
+  const nothing = ranked.outcome === 'ok' && measured.every((answer) => answer.outcome === 'ok' && answer.findings.length === 0);
   return nothing ? 'found-nothing' : 'finished';
 }
 

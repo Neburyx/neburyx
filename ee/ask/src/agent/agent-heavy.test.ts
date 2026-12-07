@@ -171,7 +171,7 @@ describe('a heavy call of the plan waits for the investigator (failure cases fir
     await r.settled;
   });
 
-  it('declines: the call not run, declined, no read, never worded as found nothing, and the plan goes on to its analyses', async () => {
+  it('declines: the call not run, declined and named so in the record, never as checked, no read, and the plan goes on to its analyses', async () => {
     const r = await heavyRig({ limits: { reads: HEAVY_READS } });
     await r.waiting();
     expect(await r.agent.decide(r.runId, 'decline')).toBe(true);
@@ -179,7 +179,8 @@ describe('a heavy call of the plan waits for the investigator (failure cases fir
     expect(r.patternCalls()).toEqual([]);
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'not run', reason: 'declined', outcomes: [{ code: 'declined', position: 0 }] });
     expect(r.gate.filter((name) => ANALYSES.includes(name))).toEqual(ANALYSES);
-    expect(r.row().state).toBe('finished');
+    // nothing was measured as found: the run may say found nothing, and the record names the call not run with its code (.9)
+    expect(r.row().state).toBe('found-nothing');
   });
 
   it('lapses at the heartbeat once the window has passed: not run, confirmation-expired, the probe\'s continuation discarded with no read', async () => {
@@ -192,7 +193,7 @@ describe('a heavy call of the plan waits for the investigator (failure cases fir
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'not run', reason: 'confirmation-expired', outcomes: [{ code: 'pattern-called', position: 0 }, { code: 'confirmation-expired', position: 0 }] });
     expect(r.resumes.map((each) => each.decision)).toEqual(['skip']);
     expect(r.patternCalls()).toHaveLength(1);
-    expect(r.row().state).toBe('finished');
+    expect(r.row().state).toBe('found-nothing');
   });
 
   it('keeps an expired or declined decision in the record after a later pattern call under the same key succeeds', async () => {
@@ -308,7 +309,7 @@ describe('a confirmed heavy call', () => {
     expect(r.patternCalls()).toHaveLength(1);
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'not run', reason: 'over-allowance', outcomes: [{ code: 'pattern-called', position: 0 }, { code: 'over-allowance', position: 0 }] });
     expect(r.gate.filter((name) => ANALYSES.includes(name))).toEqual(ANALYSES);
-    expect(r.row().state).toBe('finished');
+    expect(r.row().state).toBe('found-nothing');
   });
 });
 

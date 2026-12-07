@@ -74,8 +74,8 @@ export interface AgentRuntimeParts {
   readonly logger: () => ExtensionLogger | undefined;
   readonly stores?: AgentStoreFactories;
   readonly now?: () => number;
-  /** A test hook: the lifecycle's own members, to see each is the configured one. */
-  readonly onCompose?: (deps: AgentRunDeps) => void;
+  /** A test hook: the lifecycle's own members, to see each is the configured one, and the runs it composed, to decide a wait and verify a run as the owner. */
+  readonly onCompose?: (deps: AgentRunDeps, runs: ReturnType<typeof createAgentRuns>) => void;
 }
 
 export interface AgentRuntime {
@@ -228,8 +228,8 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
     ...(context.auditWriteTimeoutMs === undefined ? {} : { auditWriteTimeoutMs: context.auditWriteTimeoutMs }),
     ...(parts.now === undefined ? {} : { now: parts.now }),
   };
-  parts.onCompose?.(deps);
   const runs = createAgentRuns(deps);
+  parts.onCompose?.(deps, runs);
   // a run's mask is the caller's choice at start, and no policy masks a run more: the current mask of a run is the one it was bound to
   const currentBinding = (request: ExtensionRequest, sourceId: string, boundMask: boolean) =>
     request.policyVersion === undefined || request.mappingVersion === undefined ? undefined : { policyVersion: request.policyVersion(sourceId), mappingVersion: request.mappingVersion(sourceId), mask: boundMask };
