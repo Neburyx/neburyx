@@ -1,6 +1,6 @@
 import { agentRunAuditDetailSchema, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HEAVY_READS, heavyRig, refusalOf, RIG_SCOPE, routeRequest, SELECTED, SELECTED_ID } from '../agent/heavy-test-rig.js';
+import { HEAVY_READS, heavyRig, refusalOf, RIG_SCOPE, routeRequest, SELECTED, SELECTED_ID } from '../testing/heavy-rig.js';
 import { createAgentRunDecisionRoute, RUN_DECISION_ACTION, RUN_DECISION_REFUSED_ACTION } from './continuation.js';
 import { createAgentRuns, RUN_CLOSED_ACTION, type ScopeResolution } from './lifecycle.js';
 import { HEARTBEAT_MS, LEASE_MS, type RunRow } from './model.js';

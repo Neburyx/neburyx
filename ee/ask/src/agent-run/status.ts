@@ -28,13 +28,13 @@ const isNotRun = (code: string): code is NotRunReason => NOT_RUN.has(code);
 /** Whether a row is answerable at `nowMs`: released, and not past the expiry the end set. */
 export const answerable = (row: RunRow, nowMs: number): boolean => row.released && (row.expiresAtMs === undefined || row.expiresAtMs > nowMs);
 
-/** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match. */
 /** The calls of a step that did not run, by position and reason, from the outcomes the plan noted on it; none when the step has none. */
 function notRunOf(entry: RunRow['summary'][number]): Pick<AgentRunStatusResponse['steps'][number], 'notRun'> {
   const notRun = (entry.outcomes ?? []).flatMap(({ code, position }) => (position !== undefined && isNotRun(code) ? [{ position, reason: code }] : []));
   return notRun.length === 0 ? {} : { notRun };
 }
 
+/** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match. */
 export function statusOf(row: RunRow, nowMs: number, matches: boolean): AgentRunStatusResponse {
   const inProgress = IN_PROGRESS.has(row.state);
   const activeEnd = row.state === 'waiting' && row.waitStartedAtMs !== undefined ? row.waitStartedAtMs : (row.endedAtMs ?? nowMs);

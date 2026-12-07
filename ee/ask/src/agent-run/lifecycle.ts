@@ -957,7 +957,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const held = preCall ? undefined : heldWaits.get(key);
       if (!preCall && (held === undefined || calls.get(key)?.at(-1)?.state !== 'waiting')) return { ok: false, code: 'invalid-wait' };
       heldWaits.delete(key);
-      const ended = new Promise<'resumed' | 'declined' | 'lapsed' | 'stopped'>((resolve) => (waiter = resolve));
+      const waitEnd = new Promise<'resumed' | 'declined' | 'lapsed' | 'stopped'>((resolve) => (waiter = resolve));
       const waitId = await enterWait(key, preCall, { tool: pending.description.reads, position: pending.tag?.position, maxReads: pending.description.maxReads });
       if (waitId === undefined) {
         waiter = undefined;
@@ -966,7 +966,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       }
       const index = (calls.get(key)?.length ?? 1) - 1;
       waitingFor = { waitId, key, reads: pending.description.reads, maxReads: pending.description.maxReads };
-      const end = await ended;
+      const end = await waitEnd;
       waitingFor = undefined;
       if (end === 'stopped') {
         await discard(held);
@@ -1162,12 +1162,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const settled = (async (): Promise<void> => {
       try {
         const result = await input.plan(handle);
-        if (result !== 'finished' && result !== 'found-nothing') {
-          await endRun('failed', 'plan-error');
-          return;
-        }
+        if (result !== 'finished' && result !== 'found-nothing') await endRun('failed', 'plan-error');
         // a plan that found nothing while one of its steps gave no usable answer did not check everything: it ends finished, partial by its steps; a step that answered in part leaves found nothing, partial by that step
-        await endRun(result === 'found-nothing' && summaryNow().some((entry) => FAILED_STEP_STATES.has(entry.state)) ? 'finished' : result, undefined);
+        else await endRun(result === 'found-nothing' && summaryNow().some((entry) => FAILED_STEP_STATES.has(entry.state)) ? 'finished' : result, undefined);
       } catch (error) {
         if (!(error instanceof RunEnded)) await endRun('failed', isAuditFailure(error) ? 'audit' : 'plan-error');
       }

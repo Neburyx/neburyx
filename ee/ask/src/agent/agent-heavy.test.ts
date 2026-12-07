@@ -4,7 +4,7 @@ import { createAgentRuns, type PendingCall, type RunHandle, type RunPlan, type W
 import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, LEASE_MS, type RunRow } from '../agent-run/model.js';
 import { createMemoryAgentRunStore } from '../agent-run/run-store.js';
 import { readRunSettings } from '../agent-run/settings.js';
-import { ANALYSES, HEAVY_READS, heavyRig, KEYS_PER_PAGE, PATTERN_READS, preset, SELECTED, SELECTED_ID, selection } from './heavy-test-rig.js';
+import { ANALYSES, HEAVY_READS, heavyRig, KEYS_PER_PAGE, PATTERN_READS, preset, SELECTED, SELECTED_ID, selection } from '../testing/heavy-rig.js';
 import { isHeavy, lookForMePlan, packPatternToolName, PLAN_CONSTANTS } from './plan.js';
 
 /** A plan that hands its run's handle to the test and waits for the test to finish with it. */

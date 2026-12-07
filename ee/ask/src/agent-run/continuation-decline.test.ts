@@ -1,6 +1,6 @@
 import { agentRunAuditDetailSchema, agentRunStatusResponseSchema, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HEAVY_READS, heavyRig, KEYS_PER_PAGE, preset, refusalOf, RIG_SCOPE, routeRequest, SELECTED, SELECTED_ID, type Script } from '../agent/heavy-test-rig.js';
+import { HEAVY_READS, heavyRig, KEYS_PER_PAGE, preset, refusalOf, RIG_SCOPE, routeRequest, SELECTED, SELECTED_ID, type Script } from '../testing/heavy-rig.js';
 import { packPatternToolName } from '../agent/plan.js';
 import { createAgentRunDecisionRoute, RUN_DECISION_ACTION, RUN_DECISION_REFUSED_ACTION } from './continuation.js';
 import { createAgentRuns, RUN_CLOSED_ACTION, type ScopeResolution } from './lifecycle.js';
@@ -18,7 +18,16 @@ async function rigWith(script: Script = {}) {
   const now = { scope: { status: 'ok', scope: RIG_SCOPE } as ScopeResolution };
   const events: AuditEvent[] = [];
   const failing = new Set<string>();
-  const sink = () => ({ record: async (event: AuditEvent) => (failing.has(event.action) ? Promise.reject(new Error('refused')) : void events.push(event)) }) as unknown as AuditSink;
+  /** A write of the named action that waits until the test lets it go on. */
+  const slow = new Map<string, Promise<void>>();
+  const sink = () =>
+    ({
+      record: async (event: AuditEvent) => {
+        await slow.get(event.action);
+        if (failing.has(event.action)) throw new Error('refused');
+        events.push(event);
+      },
+    }) as unknown as AuditSink;
   const r = await heavyRig({ limits: { reads: HEAVY_READS }, waitExpiryMs: WINDOW_MS, ...script, durable: sink, scope: () => now.scope });
   const decide = vi.fn(r.agent.decide);
   const route = createAgentRunDecisionRoute({ store: r.store, resolveScope: () => Promise.resolve(now.scope), decide, accessLost: r.agent.accessLost, durable: sink });
@@ -28,7 +37,7 @@ async function rigWith(script: Script = {}) {
   const decline = (waitId: string | undefined = r.row().wait?.id) => post({ waitId, decision: 'decline' });
   const statusOf = async () => agentRunStatusResponseSchema.parse(await status.handler(routeRequest(r.runId, undefined)));
   const other = createAgentRuns({ ...r.deps, ownerId: 'owner-2' });
-  return { ...r, now, events, failing, decide, route, post, decline, statusOf, other };
+  return { ...r, now, events, failing, slow, decide, route, post, decline, statusOf, other };
 }
 
 async function pass(r: { readonly store: { advance(ms: number): void } }, ms: number): Promise<void> {
@@ -104,6 +113,27 @@ describe('a decline of a waiting step refused or contended (failure cases first)
     expect(await r.decline()).toEqual({ accepted: true });
     await r.settled;
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'not run', reason: 'declined' });
+  });
+
+  it('leaves the wait to a Cancel that lands while its event is being written and then fails: AUDIT_UNAVAILABLE, nothing declined, the run cancelled, no read', async () => {
+    const r = await rigWith();
+    await r.waiting();
+    let release: () => void = () => undefined;
+    r.slow.set(RUN_DECISION_ACTION, new Promise<void>((resolve) => (release = resolve)));
+    r.failing.add(RUN_DECISION_ACTION);
+    const declined = refusalOf(r.decline());
+    await new Promise((resolve) => setImmediate(resolve));
+    const cancelled = r.agent.cancel(r.runId);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(r.row()).toMatchObject({ state: 'waiting', waitDecision: undefined });
+    release();
+    expect(await declined).toEqual({ code: 'AUDIT_UNAVAILABLE', reason: undefined, message: '' });
+    expect(await cancelled).toBe('cancelled');
+    await r.settled;
+    expect(r.row()).toMatchObject({ state: 'cancelled', cause: 'cancelled-by-user' });
+    expect(r.stepOf('run-patterns')).toMatchObject({ state: 'stopped' });
+    expect(count(r.events, RUN_DECISION_ACTION)).toBe(0);
+    expect(r.patternCalls()).toEqual([]);
   });
 
   it('refuses another decision, another field or a missing wait ID by the strict schema, and nothing is written', async () => {

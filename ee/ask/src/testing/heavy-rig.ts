@@ -4,9 +4,10 @@ import { createAgentRuns, type RunDispatchContext, type RunPlan, type ScopeResol
 import { DEFAULT_RUN_LIMITS, type RunLimits, type RunRow } from '../agent-run/model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from '../agent-run/run-store.js';
 import { rowEvidence } from '../agent-run/run-test-support.js';
-import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, PLAN_CONSTANTS, type PatternBound, type PlanSelection } from './plan.js';
+import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, PLAN_CONSTANTS, type PatternBound, type PlanSelection } from '../agent/plan.js';
 
-/** The heavy-call rig of the agent's fixed plan: the real lifecycle and plan over a dispatch that counts every call (the rig's gate), holds the continuation of a probe that answered `waited`, and counts each resume by decision. */
+// The heavy-call rig of the agent's fixed plan, for tests: the real lifecycle and plan over a dispatch that counts every call (the rig's gate), holds the continuation of a probe that answered `waited`, and counts each resume by decision.
+
 export const SOURCE = 'demo';
 export const PERSON = '0192f000-0000-7000-8000-000000000001';
 export const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';

@@ -1,6 +1,6 @@
 import { ExtensionRefusal, agentRunAuditDetailSchema, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HEAVY_READS, heavyRig, INVESTIGATION, PATTERN_READS, PERSON, preset, refusalOf, routeRequest, SELECTED_ID, SOURCE, type Script } from '../agent/heavy-test-rig.js';
+import { HEAVY_READS, heavyRig, INVESTIGATION, PATTERN_READS, PERSON, preset, refusalOf, routeRequest, SELECTED_ID, SOURCE, type Script } from '../testing/heavy-rig.js';
 import { packPatternToolName } from '../agent/plan.js';
 import { createAgentRunDecisionRoute, RUN_DECISION_ACTION, RUN_DECISION_REFUSED_ACTION } from './continuation.js';
 import { createAgentRuns, type RunPlan } from './lifecycle.js';

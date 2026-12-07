@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RUN_LIMITS, LEASE_MS, type RunWait } from './model.js';
-import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
+import { createMemoryAgentRunStore, DecisionNotRecordedError, type MemoryAgentRunStore } from './run-store.js';
 
 const SUMMARY = [{ key: 'look', producesLeads: false, state: 'not run' as const }];
 const USAGE = { reads: 2, steps: 1, rows: 5, refusedSteps: 0, modelCalls: 0, completedCalls: 1 };
@@ -40,6 +40,36 @@ describe('the wait a run is in, on its row in the memory store', () => {
     await store.finalize(other, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 600_000, summary: SUMMARY, usage: USAGE });
     expect(await store.requestDecision(other, next.id, 'confirm')).toEqual({ won: false, reason: 'ended' });
     expect(await store.requestDecision(randomUUID(), next.id, 'confirm')).toEqual({ won: false, reason: 'ended' });
+  });
+
+  it('holds a decision whose event is being written out of sight and out of reach: a leave, a Cancel and a second decision wait for it, and see it only once it is committed', async () => {
+    for (const outcome of ['fails', 'commits'] as const) {
+      const store = createMemoryAgentRunStore();
+      const id = await held(store);
+      const wait = waitOf();
+      await store.enterWait(id, 'owner-a', 10_000, wait);
+      let finish: (ok: boolean) => void = () => undefined;
+      const written = new Promise<boolean>((resolve) => (finish = resolve));
+      const decision = store.requestDecision(id, wait.id, 'confirm', async () => {
+        if (!(await written)) throw new Error('the audit store refused the write');
+      });
+      const settle = <T>(promise: Promise<T>) => promise.then((value) => ({ value }), (error: unknown) => ({ error }));
+      const leave = settle(store.leaveWait(id, 'owner-a', 'confirm'));
+      const cancel = settle(store.requestCancel(id));
+      const second = settle(store.requestDecision(id, wait.id, 'decline'));
+      await new Promise((resolve) => setImmediate(resolve));
+      // while the event is written the row shows nothing decided, and nothing else on it has moved
+      expect((await store.get(id))?.waitDecision, outcome).toBeUndefined();
+      expect((await store.get(id))?.state, outcome).toBe('waiting');
+      finish(outcome === 'commits');
+      if (outcome === 'fails') await expect(decision).rejects.toBeInstanceOf(DecisionNotRecordedError);
+      else expect(await decision).toEqual({ won: true });
+      expect(await leave, outcome).toEqual({ value: outcome === 'commits' });
+      expect(await cancel, outcome).toEqual({ value: true });
+      // the confirm that committed and was applied leaves the run running; the one that failed leaves the wait to Cancel
+      expect(await second, outcome).toEqual({ value: { won: false, reason: outcome === 'commits' ? 'not-waiting' : 'ended' } });
+      expect(store.rows.get(id), outcome).toMatchObject(outcome === 'commits' ? { state: 'running', cancelRequested: true } : { state: 'waiting', waitDecision: 'cancel', cancelRequested: true });
+    }
   });
 
   it('answers a decision in a wait that Cancel decided as ended', async () => {
