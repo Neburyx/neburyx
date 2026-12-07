@@ -6903,7 +6903,8 @@
                   "type": "string",
                   "enum": [
                     "confirmation-expired",
-                    "declined"
+                    "declined",
+                    "over-allowance"
                   ]
                 }
               },

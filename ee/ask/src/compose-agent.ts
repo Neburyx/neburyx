@@ -195,14 +195,14 @@ function createRunDispatch(durable: () => AuditSink | undefined, analysis: Analy
   };
 }
 
-/** The plan of one start, for the keys of the selection on the investigation's source, over the pack's patterns of that source as the application gives them now, with the version of that list. */
-const planOf = (selection: readonly string[], sourceId: string, request: StartRequest): PlannedStart | undefined => {
+/** The plan of one start, under the configured heavy share, for the keys of the selection on the investigation's source, over the pack's patterns of that source as the application gives them now, with the version of that list. */
+const planOfWith = (heavyStepPercent: number) => (selection: readonly string[], sourceId: string, request: StartRequest): PlannedStart | undefined => {
   const read = selectionOf(selection, sourceId);
   if (read === undefined) return undefined;
   const list = request.packPatterns?.(sourceId);
   const patterns = list?.patterns ?? [];
   const widen = widenScopeOf(request.analysisRoles?.(sourceId), request.typeDescriptions?.(sourceId), request.relationshipEnds?.(sourceId), patterns, new Date().toISOString().slice(0, 10));
-  return { plan: lookForMePlan(read, patterns, PLAN_CONSTANTS, widen), patterns: consideredPatterns(patterns, PLAN_CONSTANTS), patternListVersion: list?.version ?? NO_PATTERN_LIST };
+  return { plan: lookForMePlan(read, patterns, PLAN_CONSTANTS, widen, undefined, heavyStepPercent), patterns: consideredPatterns(patterns, PLAN_CONSTANTS), patternListVersion: list?.version ?? NO_PATTERN_LIST };
 };
 
 /** Opens the agent's own stores (the run store and the run audit reader, each with its pool), composes the lifecycle over the attached audit writers and builds the start, status and Cancel routes. */
@@ -235,7 +235,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
     request.policyVersion === undefined || request.mappingVersion === undefined ? undefined : { policyVersion: request.policyVersion(sourceId), mappingVersion: request.mappingVersion(sourceId), mask: boundMask };
   const routes = [
     createAgentPlanRoute({ descriptor: configuration.descriptor, limits: configuration.settings.limits }),
-    createAgentRunStartRoute({ start: runs.start, cancel: runs.cancel, descriptor: configuration.descriptor, planOf, durable: parts.durable }),
+    createAgentRunStartRoute({ start: runs.start, cancel: runs.cancel, descriptor: configuration.descriptor, planOf: planOfWith(configuration.settings.heavyStepPercent), durable: parts.durable }),
     createAgentRunStatusRoute({ store, reap: runs.reap, expire: runs.expire, currentBinding }),
     createAgentRunCancelRoute({ store, cancel: runs.cancel, reap: runs.reap }),
     createAgentRunResultRoute({ readRecord: createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version }), bounds: { hops: PLAN_CONSTANTS.widenHops, windowsDays: PLAN_CONSTANTS.widenWindowsDays } }),

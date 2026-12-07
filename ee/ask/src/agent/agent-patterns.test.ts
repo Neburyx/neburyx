@@ -32,6 +32,7 @@ function handleOf(left: Left, options: { readonly widened?: readonly string[]; r
   let patternCalls = 0;
   const handle: RunHandle = {
     signal: controller.signal,
+    wait: async () => ({ ok: false, code: 'invalid-wait' }),
     step: async (stepKey, request, tag) => {
       left.entries -= 1;
       if (stepKey === 'read-selection') {
@@ -99,16 +100,17 @@ describe('the pattern step', () => {
   });
 
   it('admits a call only while the reads, the entries and the keys of one page fit beside what is reserved, and notes over-allowance once without trying the pattern\'s other starts', async () => {
+    // at this boundary a pattern call is heavy under the default share: the test runs with the share at 100, so none is
     const enough = (): Left => ({ reads: 1 + PACK_PATTERN_GATE_READS + PLAN_CONSTANTS.readsReserve, entries: 1 + 1 + 4, references: 1 + BOUND });
     const exact = handleOf(enough());
-    await lookForMePlan(selection, [preset('p', 'Alpha')], PLAN_CONSTANTS)(exact.handle);
+    await lookForMePlan(selection, [preset('p', 'Alpha')], PLAN_CONSTANTS, undefined, undefined, 100)(exact.handle);
     expect(patternCallsOf(exact.calls)).toHaveLength(1);
     expect(exact.notes).toEqual([]);
     for (const short of ['reads', 'entries', 'references'] as const) {
       const left = enough();
       left[short] -= 1;
       const run = handleOf(left, { widened: [key('Alpha', 'alpha-2')] });
-      await lookForMePlan(selection, [preset('p', 'Alpha'), preset('q', 'Alpha')], PLAN_CONSTANTS)(run.handle);
+      await lookForMePlan(selection, [preset('p', 'Alpha'), preset('q', 'Alpha')], PLAN_CONSTANTS, undefined, undefined, 100)(run.handle);
       expect(patternCallsOf(run.calls)).toEqual([]);
       expect(run.notes).toEqual([0, 1].map((position) => ['run-patterns', { code: 'over-allowance', position }]));
     }

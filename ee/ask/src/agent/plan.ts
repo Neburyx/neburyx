@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { AGENT_PLAN_PATTERNS_MAX, AGENT_RUN_MAX_LEADS, AGENT_RUN_SELECTION_MAX, MAX_READ_REFS, patternDefinitionSchema, PRESET_TEMPLATES, readViewKeys, type AgentStepOutcomeCode, type AnalysisRoles, type ElementRef, type PackPattern, type RelationshipEnds, type TypeDescriptions } from '@neburyx/contracts';
+import { AGENT_PLAN_PATTERNS_MAX, AGENT_RUN_MAX_LEADS, AGENT_RUN_SELECTION_MAX, DEFAULT_HEAVY_STEP_PERCENT, MAX_READ_REFS, patternDefinitionSchema, PRESET_TEMPLATES, readViewKeys, type AgentStepOutcomeCode, type AnalysisRoles, type ElementRef, type PackPattern, type RelationshipEnds, type TypeDescriptions } from '@neburyx/contracts';
 import { EXPAND_GATE_READS, PACK_PATTERN_GATE_READS, PACK_PATTERN_MATCH_KEYS } from '@neburyx/ee-assistant-agent';
-import type { PlanResult, RunHandle, RunPlan, StepAnswer } from '../agent-run/lifecycle.js';
+import type { PlanResult, RunHandle, RunPlan, RunRemaining, StepAnswer, StepRequest, StepTag } from '../agent-run/lifecycle.js';
 import type { PlanDescriptor, PlanStep } from '../agent-run/model.js';
 import { buildLeads } from './leads.js';
 
@@ -149,7 +149,14 @@ export function selectionOf(keys: readonly string[], sourceId: string): PlanSele
  * Its first step reads the selection; the run has found something when that read returned what was asked, in whole or in part. Its second step goes through the pack's patterns in the pack's order, up to the plan's limit, and notes each one it
  * could not run with its position; a pack with no pattern is noted, not an error, and the plan goes on.
  */
-export function lookForMePlan(selection: PlanSelection, patterns: readonly PlanPattern[], constants: PlanConstants, widen: WidenScope = NO_WIDENING, boundOf: (position: number) => PatternBound | undefined = defaultBound(constants)): RunPlan {
+export function lookForMePlan(
+  selection: PlanSelection,
+  patterns: readonly PlanPattern[],
+  constants: PlanConstants,
+  widen: WidenScope = NO_WIDENING,
+  boundOf: (position: number) => PatternBound | undefined = defaultBound(constants),
+  heavyStepPercent: number = DEFAULT_HEAVY_STEP_PERCENT,
+): RunPlan {
   const named = selection.entities.length + selection.relationships.length;
   if (named === 0 || named > constants.selectionMax) throw new RangeError(`a selection names from 1 to ${constants.selectionMax} elements`);
   const args = { entities: [...selection.entities], relationships: [...selection.relationships] };
@@ -157,16 +164,16 @@ export function lookForMePlan(selection: PlanSelection, patterns: readonly PlanP
   const list = patterns.slice(0, considered);
   const sourceId = selection.entities[0]?.sourceId ?? selection.relationships[0]?.sourceId ?? '';
   return async (given: RunHandle): Promise<PlanResult> => {
-    const { run, citable, measured } = tracking(given);
+    const { run, citable, measured, skipped } = tracking(given);
     const answer = await run.step(READ_SELECTION, { callId: READ_SELECTION, name: 'get_elements', args });
     const read = await widenFrom(run, answer.ok ? answer.references : [], sourceId, widen, constants, ANALYSIS_STEPS + considered * constants.anchorsPerPattern);
     if (read === STOPPED) return 'finished';
     if (patterns.length === 0) await run.note(RUN_PATTERNS, { code: 'no-pattern-defined' });
     else if (patterns.length > considered) await run.note(RUN_PATTERNS, { code: 'over-plan-limit', count: { quality: 'exact', value: patterns.length - considered } });
-    await runPatterns(run, list, read, constants, boundOf);
+    await runPatterns(run, list, read, constants, boundOf, heavyStepPercent, skipped);
     if (run.signal.aborted) return 'finished';
     const ranked = (await analyse(run, constants, widen.today)).get('rank_and_group');
-    return leadsOf(run, ranked, measured, citable, constants);
+    return leadsOf(run, ranked, measured, citable, constants, skipped.size > 0);
   };
 }
 
@@ -184,7 +191,7 @@ const defaultBound = (constants: PlanConstants) => (): PatternBound => ({ reads:
  * form the gate cannot take, one whose cost no bound states and one with no start in what was read are noted with their position and never run; a call the run's allowance cannot admit is noted once and the pattern's other starts are
  * not tried. A call the dispatch refused is in its entry; the plan goes on to the next. A run that ended or waits takes no further call.
  */
-async function runPatterns(run: RunHandle, list: readonly PlanPattern[], read: readonly ElementRef[], constants: PlanConstants, boundOf: (position: number) => PatternBound | undefined): Promise<void> {
+async function runPatterns(run: RunHandle, list: readonly PlanPattern[], read: readonly ElementRef[], constants: PlanConstants, boundOf: (position: number) => PatternBound | undefined, heavyStepPercent: number, skipped: Set<number>): Promise<void> {
   for (const [position, pattern] of list.entries()) {
     if (run.signal.aborted) return;
     if (pattern.anchorType.length === 0) {
@@ -205,14 +212,18 @@ async function runPatterns(run: RunHandle, list: readonly PlanPattern[], read: r
       await run.note(RUN_PATTERNS, { code: 'no-anchor-in-read', position });
       continue;
     }
+    const fits = (left: RunRemaining): boolean => left.reads >= bound.reads + constants.readsReserve && left.entries >= 1 + ANALYSIS_STEPS && left.references >= bound.keysPerPage;
     for (const [index, start] of starts.entries()) {
       if (run.signal.aborted) return;
-      const left = run.remaining();
-      if (left.reads < bound.reads + constants.readsReserve || left.entries < 1 + ANALYSIS_STEPS || left.references < bound.keysPerPage) {
+      if (!fits(run.remaining())) {
         await run.note(RUN_PATTERNS, { code: 'over-allowance', position });
         break;
       }
-      const called = await run.step(RUN_PATTERNS, { callId: `pattern-${position}-${index}`, name: packPatternToolName(position), args: { entity: { entityType: start.entityType, stableId: start.stableId } } }, { position });
+      const called = await callPattern(run, { callId: `pattern-${position}-${index}`, name: packPatternToolName(position), args: { entity: { entityType: start.entityType, stableId: start.stableId } } }, { position }, bound, heavyStepPercent, fits);
+      if (called === 'not-run') {
+        skipped.add(position);
+        break;
+      }
       if (!called.ok && (called.code === 'run-stopped' || called.code === 'run-waiting')) return;
       const code = called.ok ? OUTCOME_OF_ANSWER[called.outcome] : undefined;
       if (code !== undefined) {
@@ -221,6 +232,39 @@ async function runPatterns(run: RunHandle, list: readonly PlanPattern[], read: r
       }
     }
   }
+}
+
+/** Whether a call's declared reads are more than the heavy share of the reads the run has left: whole numbers, strictly more. */
+export const isHeavy = (reads: number, left: number, heavyStepPercent: number): boolean => reads * 100 > heavyStepPercent * left;
+
+/**
+ * The plan's one call of a pattern. A call whose declared reads are more than the heavy share of what the run has left is not made: it waits for the investigator first (a pre-call wait). A call the operation answers heavy after its probe
+ * waits with the probe's continuation held (a post-probe wait). A confirm runs the call once if it still fits; a decline, an expiry or a confirm that no longer fits is noted with the pattern's position and answers `not-run`, never a result.
+ */
+async function callPattern(run: RunHandle, call: StepRequest, tag: StepTag, bound: PatternBound, heavyStepPercent: number, fits: (left: RunRemaining) => boolean): Promise<StepAnswer | 'not-run'> {
+  const description = { reads: call.name, maxReads: bound.reads };
+  let answer: StepAnswer;
+  if (isHeavy(bound.reads, run.remaining().reads, heavyStepPercent)) {
+    const waited = await run.wait(RUN_PATTERNS, { call, tag, fits, description });
+    if (!waited.ok) return { ok: false, code: 'run-stopped' };
+    if (waited.decision !== 'confirm') {
+      await run.note(RUN_PATTERNS, { code: waited.decision, position: tag.position });
+      return 'not-run';
+    }
+    answer = waited.answer;
+  } else {
+    answer = await run.step(RUN_PATTERNS, call, tag);
+  }
+  while (answer.ok && answer.outcome === 'waited') {
+    const waited = await run.wait(RUN_PATTERNS, { tag, fits, description });
+    if (!waited.ok) return waited.code === 'run-stopped' ? { ok: false, code: 'run-stopped' } : 'not-run';
+    if (waited.decision !== 'confirm') {
+      await run.note(RUN_PATTERNS, { code: waited.decision, position: tag.position });
+      return 'not-run';
+    }
+    answer = waited.answer;
+  }
+  return answer;
 }
 
 /** The constant arguments of each analysis: the plan's own, never the model's or the request's. */
@@ -276,35 +320,42 @@ async function analyse(run: RunHandle, constants: PlanConstants, today: string):
 type Measured = readonly Extract<StepAnswer, { ok: true }>[];
 
 /** The handle the plan uses: the run's own, keeping the keys every step returned (the only keys a lead may cite) and the answers of the pattern and analysis steps. */
-function tracking(run: RunHandle): { readonly run: RunHandle; readonly citable: ReadonlySet<string>; readonly measured: Measured } {
+function tracking(run: RunHandle): { readonly run: RunHandle; readonly citable: ReadonlySet<string>; readonly measured: Measured; readonly skipped: Set<number> } {
   const citable = new Set<string>();
   const measured: Extract<StepAnswer, { ok: true }>[] = [];
   const counted = new Set([RUN_PATTERNS, ...ANALYSES.map(analysisKeyOf)]);
+  const keep = (key: string, answer: StepAnswer): void => {
+    if (!answer.ok) return;
+    for (const reference of answer.references) citable.add(reference);
+    if (counted.has(key) && (answer.outcome === 'ok' || answer.outcome === 'partial')) measured.push(answer);
+  };
   const tracked: RunHandle = {
     get signal() {
       return run.signal;
     },
     step: async (key, call, tag) => {
       const answer = await run.step(key, call, tag);
-      if (answer.ok) {
-        for (const reference of answer.references) citable.add(reference);
-        if (counted.has(key) && (answer.outcome === 'ok' || answer.outcome === 'partial')) measured.push(answer);
-      }
+      keep(key, answer);
       return answer;
+    },
+    wait: async (key, pending) => {
+      const waited = await run.wait(key, pending);
+      if (waited.ok && waited.decision === 'confirm') keep(key, waited.answer);
+      return waited;
     },
     note: (key, outcome) => run.note(key, outcome),
     remaining: () => run.remaining(),
     setLeads: (leads) => run.setLeads(leads),
   };
-  return { run: tracked, citable, measured };
+  return { run: tracked, citable, measured, skipped: new Set<number>() };
 }
 
 /**
  * The leads and the end of the run, one decision for both (DP3): with no ranking call that ended `done` or `partial` no lead can be set and the run is `finished`, its lead step shown as it ended; otherwise the findings of the pattern and
  * analysis steps become leads citing only keys a step returned, those with none are dropped and counted, those past the shown leads are counted, and the rest are set. The run found nothing only when the ranking call ended `done` and every
- * findings count the run measured is an exact zero; a finding with nothing to cite, a partial result or a not-done code is `finished`, never `found-nothing`.
+ * findings count the run measured is an exact zero; a finding with nothing to cite, a partial result, a not-done code or a heavy call that waited and did not run is `finished`, never `found-nothing`.
  */
-async function leadsOf(run: RunHandle, ranked: StepAnswer | undefined, measured: Measured, citable: ReadonlySet<string>, constants: PlanConstants): Promise<PlanResult> {
+async function leadsOf(run: RunHandle, ranked: StepAnswer | undefined, measured: Measured, citable: ReadonlySet<string>, constants: PlanConstants, notRun: boolean): Promise<PlanResult> {
   if (ranked === undefined || !ranked.ok || (ranked.outcome !== 'ok' && ranked.outcome !== 'partial') || run.signal.aborted) return 'finished';
   const findings = measured.flatMap((answer) => answer.findings);
   const built = buildLeads(findings, citable, Math.min(constants.leadsShown, AGENT_RUN_MAX_LEADS));
@@ -314,7 +365,7 @@ async function leadsOf(run: RunHandle, ranked: StepAnswer | undefined, measured:
     await run.setLeads(built.leads);
     return 'finished';
   }
-  const nothing = ranked.outcome === 'ok' && measured.every((answer) => answer.outcome === 'ok' && answer.findings.length === 0);
+  const nothing = !notRun && ranked.outcome === 'ok' && measured.every((answer) => answer.outcome === 'ok' && answer.findings.length === 0);
   return nothing ? 'found-nothing' : 'finished';
 }
 

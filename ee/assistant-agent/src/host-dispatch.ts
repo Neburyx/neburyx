@@ -220,7 +220,10 @@ interface HeldWait {
 }
 
 export type WaitDecision = 'confirm' | 'skip' | 'cancel';
-export type WaitResolution = { readonly status: 'resumed' | 'refused'; readonly outcome: AssistantStepOutcome; readonly text: string; readonly stepId: string } | { readonly status: 'skipped' | 'cancelled' | 'unknown-wait' };
+/** What a decision on a wait came to. A confirm that ran carries the resumed call's own entry, references and findings, so the run that holds the wait records and charges it like any step. */
+export type WaitResolution =
+  | { readonly status: 'resumed' | 'refused'; readonly outcome: AssistantStepOutcome; readonly text: string; readonly stepId: string; readonly entry: StepEntry; readonly references?: readonly string[]; readonly findings?: readonly AgentStepFinding[] }
+  | { readonly status: 'skipped' | 'cancelled' | 'unknown-wait' };
 
 /** Notes the elements the gate returned to the step that is running, so its entry may name them; outside a step it does nothing. */
 export function authorizeStepElements(refs: ElementRefs): void {

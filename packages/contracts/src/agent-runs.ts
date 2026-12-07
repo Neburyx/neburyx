@@ -6,7 +6,8 @@ const wholeCount = z.number().int().nonnegative();
 
 export const AGENT_RUN_STATES = ['running', 'waiting', ...AGENT_RUN_ENDED_STATES] as const;
 export const AGENT_STEP_STATES = ['not run', 'waiting', 'running', 'done', 'partial', 'refused', 'failed', 'stopped'] as const;
-export const AGENT_STEP_NOT_RUN_REASONS = ['confirmation-expired', 'declined'] as const;
+/** Why a step did not run: the investigator declined its heavy call, the confirmation expired, or a confirmed heavy call no longer fitted the run's reads. */
+export const AGENT_STEP_NOT_RUN_REASONS = ['confirmation-expired', 'declined', 'over-allowance'] as const;
 export const AGENT_COUNT_QUALITIES = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
 
 /** The most elements one start may name as its selection: the most references one read of elements takes. */

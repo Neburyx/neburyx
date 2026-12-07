@@ -80,6 +80,7 @@ function handleOf(answers: Partial<Record<string, StepAnswer>>, held: readonly s
   const ok = (findings: AgentStepFinding[] = []): StepAnswer => ({ ok: true, text: '', stepId: 's', outcome: 'ok', references: held.map(key), findings });
   const handle: RunHandle = {
     signal: new AbortController().signal,
+    wait: async () => ({ ok: false, code: 'invalid-wait' }),
     step: async (stepKey, request) => (stepKey === 'read-selection' ? { ...(ok() as Extract<StepAnswer, { ok: true }>), references: [key('alpha-1'), ...held.map(key)] } : (answers[request.name] ?? ok())),
     note: async (stepKey, outcome) => (notes.push([stepKey, outcome]), { ok: true }),
     setLeads: async (given) => (leads.push(given), { ok: true }),

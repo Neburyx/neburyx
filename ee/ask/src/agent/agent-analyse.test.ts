@@ -19,6 +19,7 @@ function handleOf(left: Partial<RunRemaining> = {}, answerOf: (name: string) => 
   const controller = new AbortController();
   const handle: RunHandle = {
     signal: controller.signal,
+    wait: async () => ({ ok: false, code: 'invalid-wait' }),
     step: async (stepKey, request) => {
       if (stepKey === 'read-selection') return { ok: true, text: '', stepId: 's0', outcome: 'ok', references: [key('Alpha', 'alpha-1')], findings: [] };
       calls.push({ key: stepKey, name: request.name, args: request.args });

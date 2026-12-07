@@ -64,7 +64,37 @@ export interface RunHandle {
   remaining(): RunRemaining;
   /** Sets the leads of the run's record: value-free reason codes and references the record already holds. Answers the reason it refused, never a partial write. */
   setLeads(leads: readonly AgentRunLead[]): Promise<{ readonly ok: true } | { readonly ok: false; readonly code: 'invalid-leads' | 'record-size' | 'run-stopped' }>;
+  /**
+   * Waits for the investigator's decision on a heavy call of a declared step, through the run's one wait (its decision, its lapse and Cancel). A pre-call wait (`call` given) records a new pending call under the key and makes no read; a
+   * post-probe wait (no `call`) holds the dispatch's continuation of the key's last call, which answered `waited`. On a confirm the call runs once, filling the pending call, only if it still fits what the run has left; otherwise the
+   * pending call is `not run` with the reason `over-allowance`. A decline, a lapse and a confirm that does not fit read nothing and discard a held continuation.
+   */
+  wait(key: string, pending: PendingCall): Promise<WaitAnswer>;
 }
+
+/** A heavy call that waits for the investigator. */
+export interface PendingCall {
+  /** The call a pre-call wait holds; absent for a post-probe wait, whose confirm runs the dispatch's own continuation of the probe. */
+  readonly call?: StepRequest;
+  readonly tag?: StepTag;
+  /** Whether the call still fits what the run has left, judged once the investigator confirms. */
+  readonly fits: (left: RunRemaining) => boolean;
+  /** What the waiting call reads, by its tool's name on the run's dispatch, and the most gate reads it declares. Value-free. */
+  readonly description: { readonly reads: string; readonly maxReads: number };
+}
+
+/** The waiting step of a run as the investigator is asked about it: the step's key from the plan, what the call reads and its declared maximum. No value. */
+export interface WaitDescription {
+  readonly key: string;
+  readonly reads: string;
+  readonly maxReads: number;
+}
+
+/** What a wait came to: the confirmed call's answer, or the reason it did not run; or the reason the wait was refused or ended with the run. */
+export type WaitAnswer =
+  | { readonly ok: true; readonly decision: 'confirm'; readonly answer: StepAnswer }
+  | { readonly ok: true; readonly decision: 'declined' | 'confirmation-expired' | 'over-allowance' }
+  | { readonly ok: false; readonly code: 'undeclared-key' | 'run-stopped' | 'invalid-wait' };
 
 export type RunPlan = (run: RunHandle) => Promise<PlanResult>;
 
@@ -115,7 +145,7 @@ export interface AgentRunDeps {
   /** Writes a loss-tolerant event: it returns at once and a failed write never changes an answer. */
   readonly queue: (event: AuditEvent) => void;
   readonly resolveScope: (request: StartRequest, investigationId: string) => Promise<ScopeResolution>;
-  readonly createDispatch: (context: RunDispatchContext) => Pick<HostDispatch, 'run' | 'counts' | 'takeFailedStep'> & { /** The analysis tools the dispatch installed, by name; none when absent. */ readonly analyses?: readonly string[] };
+  readonly createDispatch: (context: RunDispatchContext) => Pick<HostDispatch, 'run' | 'counts' | 'takeFailedStep'> & Partial<Pick<HostDispatch, 'waits' | 'resume'>> & { /** The analysis tools the dispatch installed, by name; none when absent. */ readonly analyses?: readonly string[] };
   readonly limits: RunLimits;
   readonly waitExpiryMs?: number;
   readonly ownerId?: string;
@@ -156,7 +186,7 @@ const isAuditFailure = (error: unknown): boolean => error instanceof ExtensionRe
 interface Call {
   readonly state: StepState;
   readonly count?: StepCount;
-  readonly reason?: 'confirmation-expired' | 'declined';
+  readonly reason?: SummaryEntry['reason'];
 }
 
 /** The ceilings and budgets a dispatch names that end a run, and the cause each gives. A page stop, a byte stop and a concurrent-reads refusal are not here: the step is partial or refused and the run continues. */
@@ -208,7 +238,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
   /** The longest a run can stay open, from the configured limits: its active time, a wait for each step it may take, the lease that lapses after it and the time the audit writer is given. */
   const longestRunMs = deps.limits.timeMs + deps.limits.steps * waitExpiryMs + LEASE_MS + auditGraceMs;
   /** The runs this process owns, by ID: the entries of a wait and a decision reach a run through it. */
-  const live = new Map<string, { readonly enterWait: (key: string) => Promise<boolean>; readonly leaveWait: (outcome: 'resumed' | 'declined' | 'lapsed') => Promise<'left' | 'not-waiting' | 'failed'>; readonly end: (state: EndedState, cause: RunCause | undefined) => Promise<EndedState | undefined> }>();
+  const live = new Map<string, { readonly enterWait: (key: string) => Promise<boolean>; readonly leaveWait: (outcome: 'resumed' | 'declined' | 'lapsed') => Promise<'left' | 'not-waiting' | 'failed'>; readonly end: (state: EndedState, cause: RunCause | undefined) => Promise<EndedState | undefined>; readonly waiting: () => WaitDescription | undefined }>();
   /** The runs already reported unconfirmed by this process, so a pass does not report one twice. */
   const reported = new Set<string>();
   /** The runs whose unconfirmed event this process stored before an expiry event, so a retry of the expiry does not store it twice. */
@@ -500,6 +530,14 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const writesInFlight = new Set<Promise<void>>();
     let storeFailed = false;
     let waitingNow = false;
+    /** The plan's wait in progress through its handle: told how the wait ended, and described to the investigator meanwhile. */
+    let waiter: ((end: 'resumed' | 'declined' | 'lapsed' | 'stopped') => void) | undefined;
+    let waitingFor: WaitDescription | undefined;
+    const endWaiter = (end: 'resumed' | 'declined' | 'lapsed' | 'stopped'): void => {
+      const told = waiter;
+      waiter = undefined;
+      told?.(end);
+    };
     const stopHeartbeat = (): void => {
       if (heartbeat !== undefined) clearInterval(heartbeat);
       heartbeat = undefined;
@@ -546,6 +584,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       ending = true;
       stopHeartbeat();
       live.delete(id);
+      endWaiter('stopped');
       controller.abort(intendedCause === 'cancelled-by-user' ? 'cancel' : (intendedCause ?? intended));
       await settleSteps();
       if (!withinLeave) await leaving;
@@ -665,7 +704,16 @@ export function createAgentRuns(deps: AgentRunDeps) {
       outcomes.set(key, [...(outcomes.get(key) ?? []), { code: 'pattern-called', position: tag.position, stepId }]);
     };
 
-    const takeStep = async (key: string, call: StepRequest, tag?: StepTag): Promise<StepAnswer> => {
+    /** The host's continuations held for a key: the wait of the key's last call, which answered `waited`. */
+    const heldWaits = new Map<string, string>();
+    type DispatchAnswer = Awaited<ReturnType<HostDispatch['run']>>;
+    /** A confirmed pending call: the call under the key it fills, and for a post-probe wait the dispatch's continuation that runs in place of a new call. */
+    interface Filling {
+      readonly index: number;
+      readonly exec?: () => Promise<DispatchAnswer>;
+    }
+
+    const takeStep = async (key: string, call: StepRequest | undefined, tag?: StepTag, filling?: Filling): Promise<StepAnswer> => {
       if (!declared.has(key)) return { ok: false, code: 'undeclared-key' };
       if (ending || controller.signal.aborted) return { ok: false, code: 'run-stopped' };
       if (tag !== undefined && (typeof tag !== 'object' || tag === null || Object.keys(tag).some((name) => name !== 'position') || !outcomeFits(key, tag.position))) return { ok: false, code: 'invalid-outcome' };
@@ -702,8 +750,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
       }
       if (ending || controller.signal.aborted) throw new RunEnded();
       const list = calls.get(key) ?? [];
-      const index = list.length;
-      calls.set(key, [...list, { state: 'running' }]);
+      const index = filling?.index ?? list.length;
+      // a confirmed pending call is filled in place: no second call exists under the key
+      calls.set(key, filling === undefined ? [...list, { state: 'running' }] : list.map((each, at) => (at === index ? { state: 'running' as const } : each)));
       await persist();
       // the summary write is an await: a decision or a Cancel can land in it, and the last look is one statement on the store: owner, unlapsed lease, running, no claim, no Cancel pending and time left, all on the store's clock
       const latest = await store.get(id).catch(() => undefined);
@@ -750,7 +799,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
         storeFailed = true;
         writesDone();
       };
-      const running = dispatch.run(call, control);
+      const waitsBefore = new Set((dispatch.waits?.() ?? []).map((each) => each.waitId));
+      const running = filling?.exec !== undefined ? filling.exec() : call !== undefined ? dispatch.run(call, control) : Promise.reject(new Error('a step names no call'));
       const tracked = running.then(
         () => undefined,
         (failure: unknown) => {
@@ -836,6 +886,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
         // an analysis counts its findings, never the rows its input read: a measured zero is exact, a partial result a lower bound
         const count = appended.kept.kind === 'analysis' ? findingsCountOf(finalState, answer.findings?.length ?? 0) : countOf(finalState, rowsRead, appended.kept.coverage);
         calls.set(key, settled.map((call, at) => (at === index ? { state: finalState, ...(count === undefined ? {} : { count }) } : call)));
+        // a call the operation answered heavy after its probe holds the dispatch's continuation until the plan's wait on the key decides it
+        const held = answer.outcome === 'waited' ? (dispatch.waits?.() ?? []).find((each) => !waitsBefore.has(each.waitId)) : undefined;
+        if (held !== undefined) heldWaits.set(key, held.waitId);
         await persist(writeFailed);
         writesDone();
         if (endCause !== undefined) {
@@ -848,14 +901,83 @@ export function createAgentRuns(deps: AgentRunDeps) {
       }
     };
 
+    const remainingNow = (): RunRemaining => ({ reads: Math.max(0, deps.limits.reads - usage.reads), entries: Math.max(0, deps.limits.steps - entries.length), references: Math.max(0, deps.limits.references - referenceCount), held: recorded.size, analyses: [...(dispatch.analyses ?? [])] });
+
+    /** Enters the run's one wait for a key: a fresh pending call for a pre-call wait, the key's last call for a post-probe one. The store's compare-and-set decides; nothing changes when it refuses. */
+    const enterWait = async (key: string, fresh: boolean): Promise<boolean> => {
+      const list = calls.get(key) ?? [];
+      if (ending || (!fresh && list.length === 0)) return false;
+      const entered = await store.enterWait(id, ownerId, waitExpiryMs).catch(() => false);
+      if (!entered) return false;
+      waitingNow = true;
+      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+      deadlineTimer = undefined;
+      const now = calls.get(key) ?? [];
+      calls.set(key, fresh ? [...now, { state: 'waiting' as const }] : list.map((call, at) => (at === list.length - 1 ? { state: 'waiting' as const } : call)));
+      return persisted();
+    };
+
+    /** Discards a held continuation through the dispatch's single-use resume: it reads nothing and can never run later. */
+    const discard = async (waitId: string | undefined): Promise<void> => {
+      if (waitId !== undefined) await dispatch.resume?.(waitId, 'skip', control).catch(() => undefined);
+    };
+
+    const waitFor = async (key: string, pending: PendingCall): Promise<WaitAnswer> => {
+      if (!declared.has(key)) return { ok: false, code: 'undeclared-key' };
+      if (ending || controller.signal.aborted) return { ok: false, code: 'run-stopped' };
+      const preCall = pending.call !== undefined;
+      const held = preCall ? undefined : heldWaits.get(key);
+      if (!preCall && (held === undefined || calls.get(key)?.at(-1)?.state !== 'waiting')) return { ok: false, code: 'invalid-wait' };
+      heldWaits.delete(key);
+      const ended = new Promise<'resumed' | 'declined' | 'lapsed' | 'stopped'>((resolve) => (waiter = resolve));
+      if (!(await enterWait(key, preCall))) {
+        waiter = undefined;
+        await discard(held);
+        return { ok: false, code: 'run-stopped' };
+      }
+      const index = (calls.get(key)?.length ?? 1) - 1;
+      waitingFor = { key, reads: pending.description.reads, maxReads: pending.description.maxReads };
+      const end = await ended;
+      waitingFor = undefined;
+      if (end === 'stopped') {
+        await discard(held);
+        return { ok: false, code: 'run-stopped' };
+      }
+      if (end !== 'resumed') {
+        await discard(held);
+        return { ok: true, decision: end === 'declined' ? 'declined' : 'confirmation-expired' };
+      }
+      if (!pending.fits(remainingNow())) {
+        await discard(held);
+        calls.set(key, (calls.get(key) ?? []).map((each, at) => (at === index ? { state: 'not run' as const, reason: 'over-allowance' as const } : each)));
+        return (await persisted()) ? { ok: true, decision: 'over-allowance' } : { ok: false, code: 'run-stopped' };
+      }
+      const exec =
+        held === undefined
+          ? undefined
+          : async (): Promise<DispatchAnswer> => {
+              const resolution = await (dispatch.resume?.(held, 'confirm', control) ?? Promise.resolve({ status: 'unknown-wait' as const }));
+              if (resolution.status !== 'resumed' && resolution.status !== 'refused') throw new Error('the held continuation could not be resumed');
+              const { status: _status, ...resumed } = resolution;
+              return resumed;
+            };
+      const answer = await takeStep(key, pending.call, pending.tag, { index, ...(exec === undefined ? {} : { exec }) });
+      return { ok: true, decision: 'confirm', answer };
+    };
+
     const handle: RunHandle = {
       signal: controller.signal,
+      wait: (key, pending) => {
+        const next = chain.then(() => waitFor(key, pending));
+        chain = next.catch(() => undefined);
+        return next;
+      },
       step: (key, call, tag) => {
         const next = chain.then(() => takeStep(key, call, tag));
         chain = next.catch(() => undefined);
         return next;
       },
-      remaining: () => ({ reads: Math.max(0, deps.limits.reads - usage.reads), entries: Math.max(0, deps.limits.steps - entries.length), references: Math.max(0, deps.limits.references - referenceCount), held: recorded.size, analyses: [...(dispatch.analyses ?? [])] }),
+      remaining: remainingNow,
       note: (key, outcome) => {
         const next = chain.then(async (): Promise<NoteAnswer> => {
           if (!declared.has(key)) return { ok: false, code: 'undeclared-key' };
@@ -956,6 +1078,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       calls.clear();
       for (const [key, list] of next) calls.set(key, list);
       void checkDeadline();
+      endWaiter(outcome);
       return 'left';
     };
     /** One transition at a time, in the order they arrive: the first one starts at once, as the compare-and-set it makes reaches the store in the order the callers came. */
@@ -974,19 +1097,10 @@ export function createAgentRuns(deps: AgentRunDeps) {
     };
 
     live.set(id, {
-      enterWait: async (key) => {
-        const list = calls.get(key);
-        if (ending || list === undefined || list.length === 0) return false;
-        const entered = await store.enterWait(id, ownerId, waitExpiryMs).catch(() => false);
-        if (!entered) return false;
-        waitingNow = true;
-        if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
-        deadlineTimer = undefined;
-        calls.set(key, list.map((call, at) => (at === list.length - 1 ? { state: 'waiting' as const } : call)));
-        return persisted();
-      },
+      enterWait: (key) => enterWait(key, false),
       leaveWait: leave,
       end: endRun,
+      waiting: () => waitingFor,
     });
     void checkDeadline();
     heartbeat = setInterval(() => {
@@ -1064,6 +1178,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
   /** The lapse entry: once the wait's expiry has passed on the store's clock it drops the waiting step (`not run`, reason `confirmation-expired`) and returns the run to `running`; before that, and after a decision, it changes nothing. The owner also calls it at each heartbeat. */
   const lapse = async (runId: string): Promise<boolean> => (await live.get(runId)?.leaveWait('lapsed')) === 'left';
 
+  /** The waiting step of a run this process owns, as the investigator is asked about it; nothing when the run does not wait through its plan's handle. */
+  const waiting = (runId: string): WaitDescription | undefined => live.get(runId)?.waiting();
+
   /** A graceful stop: every run this process owns is aborted and ended `failed` with cause `restart`, its closing event stored, within `timeoutMs`; a crash instead leaves the lease to lapse and the reaper ends the run. */
   const shutdown = async (timeoutMs = 5_000): Promise<void> => {
     const ends = [...live.values()].map((entry) => entry.end('failed', 'restart'));
@@ -1092,5 +1209,5 @@ export function createAgentRuns(deps: AgentRunDeps) {
     return true;
   };
 
-  return { start, wait, decide, lapse, cancel, accessLost, reap, expire, shutdown, verify };
+  return { start, wait, decide, lapse, waiting, cancel, accessLost, reap, expire, shutdown, verify };
 }

@@ -28,6 +28,7 @@ function budgeted(left: Left, answerOf: (call: number, args: Record<string, unkn
   const controller = new AbortController();
   const handle: RunHandle = {
     signal: controller.signal,
+    wait: async () => ({ ok: false, code: 'invalid-wait' }),
     step: async (stepKey, request) => {
       if (stepKey === 'read-selection') {
         left.reads -= 1;

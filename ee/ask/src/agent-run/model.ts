@@ -1,4 +1,4 @@
-import { AGENT_PLAN_PATTERNS_MAX, type AGENT_RUN_CAUSES, type AGENT_RUN_ENDED_STATES, type AgentRunEntry, type AgentRunLead, type AgentRunStepOutcome } from '@neburyx/contracts';
+import { AGENT_PLAN_PATTERNS_MAX, type AGENT_RUN_CAUSES, type AGENT_STEP_NOT_RUN_REASONS, type AGENT_RUN_ENDED_STATES, type AgentRunEntry, type AgentRunLead, type AgentRunStepOutcome } from '@neburyx/contracts';
 
 export type EndedState = (typeof AGENT_RUN_ENDED_STATES)[number];
 export type RunCause = (typeof AGENT_RUN_CAUSES)[number];
@@ -53,7 +53,7 @@ export interface SummaryEntry {
   readonly producesLeads: boolean;
   readonly state: StepState;
   readonly count?: StepCount;
-  readonly reason?: 'confirmation-expired' | 'declined';
+  readonly reason?: (typeof AGENT_STEP_NOT_RUN_REASONS)[number];
   /** What the plan noted on the step, in order; absent when it noted nothing. */
   readonly outcomes?: readonly AgentRunStepOutcome[];
 }
