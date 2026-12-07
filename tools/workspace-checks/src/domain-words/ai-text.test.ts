@@ -22,6 +22,21 @@ describe('a pack word in the instruction text', () => {
     expect(formatAiTextResult(result)).toContain(`${file}:${line} '${word}'`);
   });
 
+  it.each([
+    ['the plan', 'ee/ask/src/agent/plan.ts'],
+    ['the run', 'ee/ask/src/agent-run/lifecycle.ts'],
+    ['a new folder of the agent', 'ee/ask/src/agent-later/step.ts'],
+  ])("is reported in the agent's code (%s), with the file and the rule and no other text of the file", (_name, file) => {
+    const result = checkAiText(rootWith({ [file]: `export const text = '${SENTENCE} for a widget';\nexport const kept = 'VALUE-NOT-PRINTED';\n` }), []);
+    expect(result.violations.map((v) => [v.file, v.line, v.word])).toEqual([[file, 1, 'widget']]);
+    expect(formatAiTextResult(result)).not.toContain('VALUE-NOT-PRINTED');
+  });
+
+  it("finds no pack word in the agent's real files but the ordinary words the allowlist names", () => {
+    const agent = /^ee\/ask\/src\/agent[^/]*\//;
+    expect(checkAiText(repoRoot).violations.filter((v) => agent.test(v.file))).toEqual([]);
+  }, 30_000);
+
   it('is not reported in a name with no space in it, in a longer word, or in a test file', () => {
     const files = {
       'ee/ask/src/a.ts': "export const kind = 'widget';\nexport const word = 'This sentence only has widgetry and gadgets in other words, nothing more';\n",

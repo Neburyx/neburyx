@@ -1,17 +1,17 @@
 import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext } from '@neburyx/contracts';
 import { createEvidenceStore, createHostDispatch, getElementsOperation, getElementsTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
-import { createAgentRunCancelRoute } from '../agent-run/cancel.js';
-import { createAgentRunStartRoute } from '../agent-run/start.js';
-import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type ScopeResolution, type StartRequest } from '../agent-run/lifecycle.js';
-import { descriptorFault, type PlanDescriptor } from '../agent-run/model.js';
-import { createPgAgentRunStore } from '../agent-run/pg-run-store.js';
-import { createPgRunAuditReader, type RunAuditReader } from '../agent-run/audit-reader.js';
-import type { AgentRunStore } from '../agent-run/run-store.js';
-import { readRunSettings, type RunSettings } from '../agent-run/settings.js';
-import { createAgentRunStatusRoute } from '../agent-run/status.js';
-import { CEILING_LIMITS } from '../assistant/host-ceilings.js';
-import { DEFAULTS as ASSISTANT_DEFAULTS, readAnalysisSettings } from '../assistant/settings.js';
-import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, PLAN_CONSTANTS, selectionOf } from './plan.js';
+import { createAgentRunCancelRoute } from './agent-run/cancel.js';
+import { createAgentRunStartRoute } from './agent-run/start.js';
+import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type ScopeResolution, type StartRequest } from './agent-run/lifecycle.js';
+import { descriptorFault, type PlanDescriptor } from './agent-run/model.js';
+import { createPgAgentRunStore } from './agent-run/pg-run-store.js';
+import { createPgRunAuditReader, type RunAuditReader } from './agent-run/audit-reader.js';
+import type { AgentRunStore } from './agent-run/run-store.js';
+import { readRunSettings, type RunSettings } from './agent-run/settings.js';
+import { createAgentRunStatusRoute } from './agent-run/status.js';
+import { CEILING_LIMITS } from './assistant/host-ceilings.js';
+import { DEFAULTS as ASSISTANT_DEFAULTS, readAnalysisSettings } from './assistant/settings.js';
+import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, PLAN_CONSTANTS, selectionOf } from './agent/plan.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 

@@ -13,6 +13,12 @@ describe('the open-core line', () => {
     expect(fixture('ee-import-by-path')).toMatchObject([{ rule: 'open-core', file: 'services/api/src/routes/ask.ts', line: 1, specifier: '../../../../ee/ask/src/index.js' }]);
   });
 
+  it("reports a Community file that imports the agent's folders, by path or through the package", () => {
+    expect(snippet('services/api/src/profile/a.ts', "import { createAgentRunStartRoute } from '../../../../ee/ask/src/agent-run/start.js';")).toMatchObject([{ rule: 'open-core', file: 'services/api/src/profile/a.ts', line: 1, specifier: '../../../../ee/ask/src/agent-run/start.js' }]);
+    expect(snippet('packages/contracts/src/a.ts', "import type { RunPlan } from '../../../ee/ask/src/agent/plan.js';")).toMatchObject([{ rule: 'open-core', specifier: '../../../ee/ask/src/agent/plan.js' }]);
+    expect(snippet('services/api/src/a.ts', "import { lookForMePlan } from '@neburyx/ee-ask/dist/agent/plan.js';")).toMatchObject([{ rule: 'open-core', specifier: '@neburyx/ee-ask/dist/agent/plan.js' }]);
+  });
+
   it('reports a production file that imports an ee package by its name', () => {
     expect(fixture('ee-import-by-package')).toMatchObject([{ rule: 'open-core', file: 'services/api/src/routes/ask.ts', specifier: '@neburyx/ee-ask' }]);
   });

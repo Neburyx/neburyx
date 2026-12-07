@@ -37,7 +37,7 @@ import type { AssistantInstructions } from './assistant/instructions.js';
 import { loadAssistantInstructions } from './assistant/load-instructions.js';
 import { readAssistantSettings, rowsAllowed, type AssistantSettings } from './assistant/settings.js';
 import { readRunSettings, type RunSettings } from './agent-run/settings.js';
-import { configureAgent, openAgentRuntime, type AgentPlanSource, type AgentRuntime, type AgentRuntimeParts, type AgentState, type AgentStoreFactories } from './agent/compose.js';
+import { configureAgent, openAgentRuntime, type AgentPlanSource, type AgentRuntime, type AgentRuntimeParts, type AgentState, type AgentStoreFactories } from './compose-agent.js';
 import { guardAiRouteGroup } from './route-guard.js';
 import { assistantProviderConfiguration } from './assistant/provider-configuration.js';
 import { createAssistantRouter } from './assistant/router.js';
