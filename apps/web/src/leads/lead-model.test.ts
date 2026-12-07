@@ -83,9 +83,15 @@ describe('the reason of a lead', () => {
 });
 
 describe('the heading of a lead', () => {
-  it('takes the subject’s title and type from the display read, a masked title as its mask', () => {
-    const [card] = leadCardsOf([leadOf(1, keys(1, 2))], displayOf(['e-1'], { 'e-1': { title: 'J••• L•••', masked: true } }));
-    expect(card?.heading).toEqual({ available: true, title: 'J••• L•••', type: 'type-a', masked: true });
+  it('takes the subject’s title from the display read, a masked title as its mask, and its type as the profile names it', () => {
+    const [card] = leadCardsOf([leadOf(1, keys(1, 2))], displayOf(['e-1'], { 'e-1': { title: 'J••• L•••', masked: true } }), (entityType) => (entityType === 'type-a' ? 'Type A' : undefined));
+    expect(card?.heading).toEqual({ available: true, title: 'J••• L•••', type: 'Type A', masked: true });
+  });
+
+  it('leaves the type off where the profile is not read, and never shows the type the read returned in its place', () => {
+    const [card] = leadCardsOf([leadOf(1, keys(1, 2))], displayOf(['e-1']));
+    expect(card?.heading).toEqual({ available: true, title: 'e-1', masked: false });
+    expect(JSON.stringify(card?.heading)).not.toContain('type-a');
   });
 
   it('shows a subject the read did not return as not available, with no title from anywhere else', () => {

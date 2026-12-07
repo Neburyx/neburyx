@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../api/client.js';
 import { FOUND_NOTHING_WORDS } from '../agent-run/copy.js';
 import { entityKey, leadOf, resultOf } from './leads-test-kit.js';
-import { ok, RECORD, renderLeads, readsAll, settle, stateWith } from './leads-view-kit.js';
+import { namedProfile, ok, RECORD, renderLeads, readsAll, settle, stateWith } from './leads-view-kit.js';
 
 afterEach(cleanup);
 
@@ -13,23 +13,32 @@ const PARTIAL_WORDS = 'Not everything was read, so there may be more.';
 const leads = (count: number) => Array.from({ length: count }, (_, index) => leadOf(index + 1, [entityKey(`e-${index + 1}`)]));
 
 describe('the leads view', () => {
-  it('draws one card per lead in rank order: the rank, the title and type, the pattern line, the sentence with its markers and the cited elements line', async () => {
+  it('draws one card per lead in rank order: the rank, the title, no type where the profile is not read, the pattern line, the sentence with its markers and the cited elements line', async () => {
     const answer = resultOf([
       leadOf(2, [entityKey('b-1'), entityKey('b-2')], { text: 'These share a device.' }),
       leadOf(1, [entityKey('a-1')], { label: 'Shared device', text: 'One element stands out.' }),
     ]);
     await renderLeads(answer, { readRefs: readsAll({ 'a-1': 'ACC-100', 'b-1': 'ACC-200' }) });
     const cards = screen.getAllByRole('article');
-    expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual(['Lead 1, ACC-100, type-a', 'Lead 2, ACC-200, type-a']);
+    expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual(['Lead 1, ACC-100', 'Lead 2, ACC-200']);
     const first = within(cards[0] as HTMLElement);
     expect(first.getByText('Pattern · Shared device')).toBeTruthy();
     expect(first.getByText('1 cited element · exact')).toBeTruthy();
-    expect(first.getByRole('button', { name: 'Citation 1, ACC-100, type-a' }).textContent).toBe('[1]');
+    expect(first.getByRole('button', { name: 'Citation 1, ACC-100' }).textContent).toBe('[1]');
     const second = within(cards[1] as HTMLElement);
     expect(second.queryByText(/^Pattern ·/)).toBeNull();
     expect(second.getByText('2 cited elements · exact')).toBeTruthy();
-    expect(second.getByRole('button', { name: 'Citation 2, ACC-200, type-a' })).toBeTruthy();
-    expect(second.getByRole('button', { name: 'Citation 3, b-2, type-a' })).toBeTruthy();
+    expect(second.getByRole('button', { name: 'Citation 2, ACC-200' })).toBeTruthy();
+    expect(second.getByRole('button', { name: 'Citation 3, b-2' })).toBeTruthy();
+    expect(screen.queryByText('type-a')).toBeNull();
+  });
+
+  it('names the type as the profile does where the profile is read', async () => {
+    await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]), { readRefs: readsAll({ 'a-1': 'ACC-100' }), profile: namedProfile() });
+    const card = screen.getByRole('article', { name: 'Lead 1, ACC-100, Type A' });
+    expect(within(card).getByText('Type A')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Citation 1, ACC-100, Type A' })).toBeTruthy();
+    expect(screen.queryByText('type-a')).toBeNull();
   });
 
   it('shows a partial lead’s sentence with the route’s words that not everything was read', async () => {
@@ -133,7 +142,7 @@ describe('the leads view', () => {
 
   it('draws a masked title as the read returned it under the mask', async () => {
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]), { mask: true, readRefs: readsAll({ 'a-1': 'J••• L••• (synthetic)' }), state: stateWith() });
-    expect(screen.getByRole('article').getAttribute('aria-label')).toBe('Lead 1, J••• L••• (synthetic), type-a');
+    expect(screen.getByRole('article').getAttribute('aria-label')).toBe('Lead 1, J••• L••• (synthetic)');
   });
 
   it('reaches the add buttons, the markers and the show more control by Tab in reading order', async () => {
@@ -143,7 +152,7 @@ describe('the leads view', () => {
       await userEvent.tab();
       order.push(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '');
     }
-    expect(order).toEqual(['Add to canvas', 'Citation 1, e-1, type-a', 'Add to canvas', 'Citation 2, e-2, type-a', 'Add to canvas', 'Citation 3, e-3, type-a', 'Show 1 more lead']);
+    expect(order).toEqual(['Add to canvas', 'Citation 1, e-1', 'Add to canvas', 'Citation 2, e-2', 'Add to canvas', 'Citation 3, e-3', 'Show 1 more lead']);
   });
 });
 

@@ -26,8 +26,8 @@ export interface MarkerGroup {
   readonly references: readonly string[];
 }
 
-/** A subject the read did not return keeps only the display name of its entity type, where the profile has it: never a title. */
-export type LeadHeading = { readonly available: true; readonly title: string; readonly type: string; readonly masked: boolean } | { readonly available: false; readonly type?: string };
+/** An entity's type is the display name the profile gives it, and none where the profile is not read; a subject the read did not return keeps only that name, never a title. */
+export type LeadHeading = { readonly available: true; readonly title: string; readonly type?: string; readonly masked: boolean } | { readonly available: false; readonly type?: string };
 
 /** The display name of an entity type from the source profile. */
 export type TypeNameOf = (entityType: string) => string | undefined;
@@ -55,8 +55,10 @@ export function headingOf(subject: string, entry: DisplayEntry | undefined, type
     const type = entityType === undefined ? undefined : typeNameOf(entityType);
     return type === undefined ? { available: false } : { available: false, type };
   }
-  if (entry.kind === 'node')
-    return { available: true, title: titleOfNode(entry.node), type: typeNameOf(entry.node.ref.entityType) ?? entry.node.display.type, masked: entry.node.display.masked === true };
+  if (entry.kind === 'node') {
+    const type = typeNameOf(entry.node.ref.entityType);
+    return { available: true, title: titleOfNode(entry.node), ...(type === undefined ? {} : { type }), masked: entry.node.display.masked === true };
+  }
   const end = (node: GraphNode | undefined, ref: GraphEdge['from']): string => (node === undefined ? ref.stableId : titleOfNode(node));
   const masked = entry.from?.display.masked === true || entry.to?.display.masked === true;
   return { available: true, title: `${end(entry.from, entry.edge.from)} → ${end(entry.to, entry.edge.to)}`, type: entry.edge.type, masked };

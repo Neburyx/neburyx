@@ -1,17 +1,19 @@
 import { act, render } from '@testing-library/react';
 import { vi } from 'vitest';
-import type { AgentRunResultResponse, ElementRefs, GraphNode, ReadRefsResponse } from '@neburyx/contracts';
+import type { AgentRunResultResponse, ElementRefs, GraphNode, ReadRefsResponse, SourceProfile } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { ApiClientProvider } from '../api/client-context.js';
 import { fakeClient } from '../api/fake-client.js';
 import type { RunViewEntryName } from '../agent-run/run-view-entries.js';
+import { ProfileProvider } from '../canvas/profile-context.js';
+import { testProfile } from '../dev/test-profile.js';
 import { createShellData, ShellDataProvider } from '../shell/shell-data.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import type { InvestigationRecord } from '../state/investigation-state.js';
 import { edgeKey, elementKey } from '../state/keys.js';
 import { edge, key, node, result } from '../state/test-data.js';
-import { me } from '../test-utils.js';
+import { me, staticProfile } from '../test-utils.js';
 import { RUN_ID, SOURCE } from './leads-test-kit.js';
 import { LeadsBody, LeadsFoot } from './leads-view.js';
 
@@ -75,21 +77,25 @@ export async function renderLeads(
     readRefs = readsAll(),
     offered = ['leads'] as readonly RunViewEntryName[],
     mask = false,
-  }: { readonly state?: ClientState; readonly readRefs?: ApiClient['readRefs']; readonly offered?: readonly RunViewEntryName[]; readonly mask?: boolean } = {},
+    profile,
+  }: { readonly state?: ClientState; readonly readRefs?: ApiClient['readRefs']; readonly offered?: readonly RunViewEntryName[]; readonly mask?: boolean; readonly profile?: SourceProfile } = {},
 ): Promise<Rig> {
   const getAgentRunResult: ApiClient['getAgentRunResult'] = typeof answer === 'function' ? answer : async () => ok(answer);
   const client = fakeClient({ getAgentRunResult, readRefs, getMe: async () => ok(me()) });
   const shell = createShellData(client);
   const open = vi.fn<(name: RunViewEntryName) => void>();
+  const body = (shownMask: boolean) => (
+    <>
+      <LeadsBody investigationId={INVESTIGATION} runId={RUN_ID} mask={shownMask} offered={offered} open={open} />
+      <div data-testid="foot">
+        <LeadsFoot />
+      </div>
+    </>
+  );
   const tree = (shownMask: boolean) => (
     <ApiClientProvider client={client}>
       <ShellDataProvider store={shell}>
-        <ClientStateProvider state={state}>
-          <LeadsBody investigationId={INVESTIGATION} runId={RUN_ID} mask={shownMask} offered={offered} open={open} />
-          <div data-testid="foot">
-            <LeadsFoot />
-          </div>
-        </ClientStateProvider>
+        <ClientStateProvider state={state}>{profile === undefined ? body(shownMask) : <ProfileProvider store={staticProfile(SOURCE, profile)}>{body(shownMask)}</ProfileProvider>}</ClientStateProvider>
       </ShellDataProvider>
     </ApiClientProvider>
   );
@@ -100,3 +106,9 @@ export async function renderLeads(
 
 export const canvasKeyOf = (stableId: string): string => elementKey(node(SOURCE, stableId).ref);
 export const canvasEdgeKeyOf = (stableId: string, from: string, to: string): string => edgeKey(edge(SOURCE, stableId, from, to).ref);
+
+/** A profile that names the test entity type `Type A`. */
+export function namedProfile(): SourceProfile {
+  const profile = testProfile(SOURCE, ['type-a']);
+  return { ...profile, entityTypes: profile.entityTypes.map((each) => ({ ...each, displayName: 'Type A' })) };
+}

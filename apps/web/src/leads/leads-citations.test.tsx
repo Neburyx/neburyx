@@ -6,7 +6,7 @@ import type { ApiClient } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
 import { node } from '../state/test-data.js';
 import { entityKey, leadOf, resultOf, SOURCE } from './leads-test-kit.js';
-import { canvasKeyOf, drawnCount, ok, RECORD, renderLeads, readsAll, settle, stateWith } from './leads-view-kit.js';
+import { canvasKeyOf, drawnCount, namedProfile, ok, RECORD, renderLeads, readsAll, settle, stateWith } from './leads-view-kit.js';
 
 afterEach(cleanup);
 
@@ -20,7 +20,7 @@ describe('the citations of a lead', () => {
     const state = stateWith(['a-1']);
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]), { state });
     const before = snapshot(state);
-    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1, type-a' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1' }));
     expect([...state.presentation.view.getState().selection]).toEqual([canvasKeyOf('a-1')]);
     expect(state.loadedGraph()).toEqual(before.graph);
     expect(state.investigation.getState()).toBe(before.held);
@@ -40,7 +40,7 @@ describe('the citations of a lead', () => {
     const state = stateWith();
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]), { state, readRefs });
     const before = snapshot(state);
-    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1, type-a' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1' }));
     const reading = screen.getByRole('dialog', { name: 'Reading…' });
     expect(within(reading).getByText('Reading this element…')).toBeTruthy();
     waiting.splice(0).forEach((done) => done());
@@ -53,10 +53,25 @@ describe('the citations of a lead', () => {
     expect(readRefs).toHaveBeenCalledTimes(2);
   });
 
+  it('heads the card of an element that is not drawn with its type as the profile names it, and a range row the same', async () => {
+    await renderLeads(RANGE, { profile: namedProfile() });
+    await userEvent.click(screen.getByRole('button', { name: 'Citation 4, a-1, Type A' }));
+    await settle();
+    const card = screen.getByRole('dialog', { name: 'a-1' });
+    expect(within(card).getByText('Type A')).toBeTruthy();
+    expect(within(card).queryByText('type-a')).toBeNull();
+    await userEvent.click(within(card).getByRole('button', { name: 'Close' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Citations 1 to 3/ }));
+    await settle();
+    const range = screen.getByRole('dialog');
+    expect(within(range).getAllByText('Type A')).toHaveLength(3);
+    expect(within(range).queryByText('type-a')).toBeNull();
+  });
+
   it('adds the one element from its card, then shows it on the canvas with Select on canvas', async () => {
     const state = stateWith();
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1'), entityKey('a-2')])]), { state });
-    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1, type-a' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1' }));
     await settle();
     const card = screen.getByRole('dialog', { name: 'a-1' });
     await userEvent.click(within(card).getByRole('button', { name: 'Add to canvas' }));
@@ -70,14 +85,14 @@ describe('the citations of a lead', () => {
 
   it('says a masked card shows masked values only', async () => {
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]), { mask: true });
-    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1, type-a' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1' }));
     await settle();
     expect(screen.getByText('Masked values only. Source data is unchanged.')).toBeTruthy();
   });
 
   it('closes the card on Escape and gives the focus back to its marker', async () => {
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]));
-    const marker = screen.getByRole('button', { name: 'Citation 1, a-1, type-a' });
+    const marker = screen.getByRole('button', { name: 'Citation 1, a-1' });
     await userEvent.click(marker);
     await settle();
     expect(document.activeElement?.getAttribute('role')).toBe('dialog');
@@ -138,7 +153,7 @@ describe('the citations of a lead', () => {
     expect(snapshot(state)).toEqual(before);
     await userEvent.click(screen.getByRole('button', { name: 'Citations 1 to 3' }));
     await userEvent.keyboard('{Escape}');
-    await userEvent.click(screen.getByRole('button', { name: 'Citation 4, a-1, type-a' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Citation 4, a-1' }));
     await settle();
     await userEvent.keyboard('{Escape}');
     await userEvent.click(screen.getByRole('button', { name: 'Show 1 more lead' }));
@@ -156,7 +171,7 @@ describe('the citations of a lead', () => {
 
   it('opens a card with Enter and with Space on its marker, and a second press of the marker closes it', async () => {
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]));
-    const marker = screen.getByRole('button', { name: 'Citation 1, a-1, type-a' });
+    const marker = screen.getByRole('button', { name: 'Citation 1, a-1' });
     marker.focus();
     await userEvent.keyboard('{Enter}');
     await settle();
@@ -171,7 +186,7 @@ describe('the citations of a lead', () => {
 
   it('turns the card’s button off on a closed investigation, with the closed tip', async () => {
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]), { state: stateWith([], { ...RECORD, status: 'closed', readOnly: true }) });
-    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1, type-a' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1' }));
     await settle();
     const button = within(screen.getByRole('dialog')).getByRole('button', { name: 'Add to canvas' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
@@ -190,7 +205,7 @@ describe('the citations of a lead', () => {
     });
     const state = stateWith();
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]), { state, readRefs });
-    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1, type-a' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Citation 1, a-1' }));
     await settle();
     const card = screen.getByRole('dialog', { name: 'a-1' });
     await userEvent.click(within(card).getByRole('button', { name: 'Add to canvas' }));
@@ -206,7 +221,7 @@ describe('the citations of a lead', () => {
 
   it('says each selection again, also when it is the same', async () => {
     await renderLeads(resultOf([leadOf(1, [entityKey('a-1')])]), { state: stateWith(['a-1']) });
-    const marker = screen.getByRole('button', { name: 'Citation 1, a-1, type-a' });
+    const marker = screen.getByRole('button', { name: 'Citation 1, a-1' });
     await userEvent.click(marker);
     const first = screen.getByText('Selected on the canvas.');
     await userEvent.click(marker);
