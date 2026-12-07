@@ -1,119 +1,8 @@
-import { AGENT_CHECK_NOT_RUN_REASONS, AGENT_STEP_OUTCOME_CODES, ASSISTANT_STEP_OUTCOMES, ExtensionRefusal, agentCheckedListResponseSchema, entityViewKey, type AgentCheckedListResponse, type AgentRunEntry, type ExtensionRequest, type PackPatternList } from '@neburyx/contracts';
+import { AGENT_CHECK_NOT_RUN_REASONS, AGENT_STEP_OUTCOME_CODES, ASSISTANT_STEP_OUTCOMES, ExtensionRefusal, agentCheckedListResponseSchema, type AgentRunEntry, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { CHECK_OF_CODE, checkStateOf, checkedListOf, createAgentRunCheckedListRoute } from './checked-list.js';
-import { DEFAULT_RUN_LIMITS, EMPTY_USAGE, stepStateOf, type RunRow, type SummaryEntry } from './model.js';
-import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
-
-const PERSON = '0192f000-0000-7000-8000-000000000001';
-const OTHER = '0192f000-0000-7000-8000-000000000002';
-const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
-const ELSEWHERE = '0192f000-0000-7000-8000-0000000000a2';
-const RUN = '0192f000-0000-7000-8000-0000000000c1';
-const UNKNOWN = '0192f000-0000-7000-8000-0000000000c9';
-const SOURCE = 'src-1';
-const PLAN = 'plan.1';
-const LIST = 'list.1';
-
-const key = (id: string): string => entityViewKey({ sourceId: SOURCE, entityType: 'Item', stableId: id });
-
-const call = (stepId: string, stepKey: string, outcome: AgentRunEntry['outcome'] = 'ok', over: Partial<AgentRunEntry> = {}): AgentRunEntry => ({
-  stepId,
-  stepKey,
-  tool: 'a_tool',
-  kind: 'read',
-  outcome,
-  coverage: outcome === 'ok' || outcome === 'partial' ? ['exact'] : [],
-  cost: { reads: 1, pages: 1, rows: 1, timeMs: 3 },
-  references: outcome === 'ok' || outcome === 'partial' ? [key(stepId)] : [],
-  ...over,
-});
-
-const step = (stepKey: string, state: SummaryEntry['state'], outcomes?: SummaryEntry['outcomes'], producesLeads = false): SummaryEntry => ({ key: stepKey, producesLeads, state, ...(outcomes === undefined ? {} : { outcomes }) });
-
-/** The fixture run of the feature's first proof: one check completed, one partial page, one failed analysis the plan went past, one skipped step and one tool whose roles are unmapped. */
-function finishedRun(over: Partial<RunRow> = {}): RunRow {
-  return {
-    id: RUN,
-    userId: PERSON,
-    investigationId: INVESTIGATION,
-    sourceId: SOURCE,
-    mask: false,
-    policyVersion: 'p1',
-    mappingVersion: 'm1',
-    patternListVersion: LIST,
-    planVersion: PLAN,
-    state: 'finished',
-    cause: undefined,
-    closing: undefined,
-    limits: DEFAULT_RUN_LIMITS,
-    usage: { ...EMPTY_USAGE, reads: 9, steps: 6, completedCalls: 4 },
-    released: true,
-    startedAtMs: 1_000_000,
-    deadlineAtMs: 1_060_000,
-    endedAtMs: 1_010_000,
-    expiresAtMs: 1_000_000 + 24 * 3_600_000,
-    ownerId: 'owner-1',
-    leaseUntilMs: 0,
-    cancelRequested: false,
-    waitStartedAtMs: undefined,
-    waitExpiresAtMs: undefined,
-    waitedMs: 0,
-    waitDecision: undefined,
-    wait: undefined,
-    summary: [
-      step('read-selection', 'done'),
-      step('widen', 'partial'),
-      step('run-patterns', 'done', [{ code: 'pattern-called', position: 0, stepId: 'step-4' }]),
-      step('find-cycles', 'failed'),
-      step('rank-and-group', 'done', undefined, true),
-      step('flow-summary', 'not run', [{ code: 'over-allowance' }]),
-      step('shared-identifiers', 'not run', [{ code: 'not-mapped' }]),
-    ],
-    entries: [call('step-1', 'read-selection'), call('step-2', 'widen'), call('step-3', 'widen', 'partial'), call('step-4', 'run-patterns', 'ok', { kind: 'pattern', tool: 'pack_pattern_0' }), call('step-5', 'find-cycles', 'failed', { kind: 'analysis' }), call('step-6', 'rank-and-group', 'ok', { kind: 'analysis' })],
-    leads: [],
-    recordCleared: false,
-    closeLogged: true,
-    expiryLogged: false,
-    ...over,
-  };
-}
-
-const PACK_A: PackPatternList = { version: LIST, patterns: [{ id: 'p0', label: 'First pattern of pack A', anchorType: 'Item', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } }] };
-const PACK_B: PackPatternList = { version: LIST, patterns: [{ id: 'q0', label: 'Ring of parcels', anchorType: 'Parcel', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } }] };
-
-const storeWith = (...rows: RunRow[]): MemoryAgentRunStore => {
-  const store = createMemoryAgentRunStore(1_020_000);
-  for (const each of rows) store.rows.set(each.id, each);
-  return store;
-};
-
-function rig(store: MemoryAgentRunStore, options: { readonly principalId?: string; readonly investigationId?: string; readonly patterns?: PackPatternList } = {}) {
-  const reads = { gate: 0, model: 0 };
-  const route = createAgentRunCheckedListRoute({ store });
-  const investigationId = options.investigationId ?? INVESTIGATION;
-  const request = {
-    principalId: options.principalId ?? PERSON,
-    investigation: { id: investigationId, sourceId: SOURCE },
-    readElements: async () => {
-      reads.gate += 1;
-      throw new Error('the list reads nothing');
-    },
-    packPatterns: () => options.patterns ?? PACK_A,
-  } as unknown as ExtensionRequest;
-  const list = async (runId = RUN): Promise<AgentCheckedListResponse> => agentCheckedListResponseSchema.parse(await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest));
-  const refusal = async (runId = RUN): Promise<{ code: string; reason: string | undefined }> => {
-    const error = await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest).then(
-      () => undefined,
-      (caught: unknown) => caught,
-    );
-    expect(error).toBeInstanceOf(ExtensionRefusal);
-    const refused = error as ExtensionRefusal;
-    return { code: refused.code, reason: refused.reason };
-  };
-  return { route, reads, list, refusal };
-}
-
-const states = (answer: AgentCheckedListResponse): Record<string, string> => Object.fromEntries(answer.items.map((item) => [item.checkId, item.reason === undefined ? item.state : `${item.state}/${item.reason}`]));
+import { CHECK_OF_CODE, checkStateOf, checkedListOf } from './checked-list.js';
+import { PERSON, OTHER, INVESTIGATION, ELSEWHERE, RUN, UNKNOWN, PLAN, LIST, call, step, finishedRun, PACK_A, PACK_B, storeWith, rig, states } from './checked-list-test-support.js';
+import { stepStateOf } from './model.js';
 
 describe('the checked list keeps the four states apart and says why a check did not run', () => {
   it('refuses another person\'s run, one on another investigation, an unknown, expired or unreleased run with the one identical not found', async () => {
@@ -246,7 +135,7 @@ describe('the checked list keeps the four states apart and says why a check did 
       const pattern = answer.items.find((item) => item.checkId === 'run-patterns:0');
       expect(pattern?.label).toBe(pack.patterns[0]?.label);
       expect(pattern?.version).toEqual({ plan: PLAN, patternList: LIST });
-      expect(answer.items.find((item) => item.checkId === 'widen')).toEqual({ checkId: 'widen', version: { plan: PLAN }, state: 'partial' });
+      expect(answer.items.find((item) => item.checkId === 'widen')).toMatchObject({ checkId: 'widen', version: { plan: PLAN }, state: 'partial' });
       for (const item of answer.items) if (!item.checkId.startsWith('run-patterns:')) expect(item.label).toBeUndefined();
     }
     const stale = await rig(storeWith(finishedRun()), { patterns: { ...PACK_A, version: 'list.2' } }).list();

@@ -1,10 +1,15 @@
 import {
+  AGENT_CHECK_NOT_DONE_CODES,
   AGENT_CHECK_PAST_LIMIT,
   AGENT_CHECK_REASON_CLASS,
+  AGENT_CHECK_STATES,
+  readViewKeys,
   ExtensionRefusal,
   agentCheckedListParamsSchema,
   agentCheckedListQuerySchema,
   agentCheckedListResponseSchema,
+  type AgentCheckFigure,
+  type AgentCheckNotDoneCode,
   type AgentCheckNotRunReason,
   type AgentCheckState,
   type AgentCheckedListItem,
@@ -14,7 +19,7 @@ import {
   type ExtensionRequest,
   type ExtensionRoute,
 } from '@neburyx/contracts';
-import { stepStateOf, type EndedState, type RunRow, type StepState, type SummaryEntry } from './model.js';
+import { stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable, shownLabel } from './status.js';
 
@@ -22,6 +27,8 @@ import { answerable, shownLabel } from './status.js';
 const RUN_PATTERNS = 'run-patterns';
 /** The plan step that widens around the selection: with no call and no note, its neighbour types were none. */
 const WIDEN = 'widen';
+/** The plan steps that read the source: each has a `read` figure, and an analysis never has one. */
+const READ_STEPS: ReadonlySet<string> = new Set(['read-selection', WIDEN]);
 
 type Code = AgentStepOutcomeCode;
 type Outcome = NonNullable<SummaryEntry['outcomes']>[number];
@@ -47,7 +54,7 @@ export const CHECK_OF_CODE: Readonly<Record<Code, { readonly reason?: AgentCheck
   'confirmation-expired': { reason: 'confirmation-expired', partial: true },
   'cost-unknown': { reason: 'not-offered', partial: false },
   'over-allowance': { reason: 'over-limit', partial: true },
-  'wait-not-held': { reason: 'stopped', partial: true },
+  'wait-not-held': { reason: 'not-reached', partial: true },
   'nothing-to-widen-along': { reason: 'not-mapped', partial: false },
   'no-entity-to-widen-from': { reason: 'no-anchor-found', partial: false },
   'widened-to-none': { partial: false },
@@ -64,7 +71,7 @@ const REFUSAL_OF: Readonly<Record<string, AgentCheckNotRunReason>> = { 'not-offe
 const REASON_OF_STEP: Readonly<Record<NonNullable<SummaryEntry['reason']>, AgentCheckNotRunReason>> = { declined: 'declined', 'confirmation-expired': 'confirmation-expired', 'over-allowance': 'over-limit' };
 
 /** The state of a stored call: the run's own mapping, with a call that a cancel or a deadline stopped read as stopped. */
-const callStateOf = (entry: AgentRunEntry): StepState => stepStateOf(entry.outcome, entry.outcome === 'cancelled' || entry.outcome === 'deadline');
+const callStateOf = (entry: AgentRunEntry): StepState => stepStateOf(entry.outcome, entry.outcome === 'cancelled' || entry.outcome === 'deadline', entry.reached);
 
 interface CheckState {
   readonly state: AgentCheckState;
@@ -92,48 +99,190 @@ export function checkStateOf(calls: readonly AgentRunEntry[], codes: readonly Co
   return { state: 'not-run', reason: noted ?? fallback };
 }
 
-const itemOf = (checkId: string, version: AgentCheckedListItem['version'], state: CheckState, label?: string): AgentCheckedListItem => ({
+/** What the record says of a call that was cut: the ceiling its own read stopped at. */
+const NOT_DONE_OF_REACHED: Readonly<Record<NonNullable<AgentRunEntry['reached']>, AgentCheckNotDoneCode>> = { pages: 'page-limit', rows: 'page-limit', reads: 'read-budget', 'concurrent-reads': 'read-budget', 'run-references': 'read-budget' };
+
+/** What a tool's completion code says was not done; a code that says nothing of the sort (a setting, a projection) is absent. */
+function notDoneOfToolCode(code: string): AgentCheckNotDoneCode | undefined {
+  if (code.endsWith('deadline')) return 'deadline';
+  if (code.endsWith('cancelled') || code.includes('limit-') || code === 'groups-cut' || code === 'members-cut') return 'stopped';
+  if (code === 'not-readable') return 'skipped-masked';
+  if (code === 'budget') return 'read-budget';
+  if (code === 'widening-cut') return 'part-not-read';
+  if (code === 'incomplete' || code === 'edges-without-end' || code === 'no-relationship-read' || code.endsWith('member-data-unavailable')) return 'skipped-incomplete';
+  return undefined;
+}
+
+/** What a code the plan noted says was not done. */
+const NOT_DONE_OF_PLAN: Partial<Readonly<Record<Code, AgentCheckNotDoneCode>>> = {
+  'leads-not-shown': 'leads-cut',
+  'widening-stopped-at-budget': 'read-budget',
+  'widening-cut': 'part-not-read',
+  'over-allowance': 'over-limit',
+  'wait-not-held': 'wait-not-held',
+  declined: 'declined',
+  'confirmation-expired': 'confirmation-expired',
+};
+
+/** What a call that did not complete says of its check. */
+const NOT_DONE_OF_CALL: Partial<Readonly<Record<StepState, AgentCheckNotDoneCode>>> = { failed: 'call-failed', refused: 'call-refused', stopped: 'call-stopped' };
+
+/** Each thing a partial check did not do, once, in the list's order; `incomplete` when the record names none. */
+function notDoneOf(calls: readonly AgentRunEntry[], codes: readonly Code[]): AgentCheckNotDoneCode[] {
+  const found = new Set<AgentCheckNotDoneCode>();
+  for (const entry of calls) {
+    const state = callStateOf(entry);
+    const ofCall = NOT_DONE_OF_CALL[state];
+    if (ofCall !== undefined) found.add(ofCall);
+    if (entry.reached !== undefined) found.add(NOT_DONE_OF_REACHED[entry.reached]);
+    if (state === 'partial') for (const code of entry.codes ?? []) {
+      const ofTool = notDoneOfToolCode(code);
+      if (ofTool !== undefined) found.add(ofTool);
+    }
+  }
+  for (const code of codes) {
+    const ofPlan = NOT_DONE_OF_PLAN[code];
+    if (ofPlan !== undefined) found.add(ofPlan);
+  }
+  const ordered = AGENT_CHECK_NOT_DONE_CODES.filter((code) => found.has(code));
+  return ordered.length === 0 ? ['incomplete'] : ordered;
+}
+
+/** The tool's own code of a failed check: the first code its failed calls named, else `unknown`. Nothing of what the calls returned. */
+const failureOf = (calls: readonly AgentRunEntry[]): string => calls.filter((entry) => callStateOf(entry) === 'failed').flatMap((entry) => entry.codes ?? [])[0] ?? 'unknown';
+
+/** A count with its label as the contract carries it: an unknown count has no number. */
+const countOf = (count: StepCount): AgentCheckFigure['count'] => (count.quality === 'unknown' ? { quality: 'unknown' } : { quality: count.quality, value: count.value });
+
+/** The `read` figures of a read check: the distinct keys its calls hold, counted per element kind (an entity, or a relationship of any form); a kind with none has no figure. Starting points are among them. */
+function readFigures(calls: readonly AgentRunEntry[], sourceId: string): AgentCheckFigure[] {
+  const keys = [...new Set(calls.flatMap((entry) => entry.references))];
+  let entities = 0;
+  let relationships = 0;
+  for (const key of keys) {
+    const read = readViewKeys([key], sourceId);
+    if (!read.ok) continue;
+    if (read.refs.entities.length > 0) entities += 1;
+    else relationships += 1;
+  }
+  const figures: AgentCheckFigure[] = [];
+  if (entities > 0) figures.push({ kind: 'read', unit: 'entities', count: { quality: 'exact', value: entities } });
+  if (relationships > 0) figures.push({ kind: 'read', unit: 'relationships', count: { quality: 'exact', value: relationships } });
+  return figures;
+}
+
+/** What a partial read check left unread: never a number the record does not hold. */
+const UNREAD: AgentCheckFigure = { kind: 'source', unit: 'unread', count: { quality: 'unknown' } };
+
+interface Built {
+  readonly state: CheckState;
+  readonly figures: readonly AgentCheckFigure[];
+  readonly notDone?: readonly AgentCheckNotDoneCode[];
+  readonly failure?: string;
+}
+
+/** A check's state with what it did not do and the tool's code of a failure; the figures are given only for a check that returned a result, a failed check has none. */
+function built(calls: readonly AgentRunEntry[], codes: readonly Code[], fallback: AgentCheckNotRunReason, figuresOf: (state: AgentCheckState) => readonly AgentCheckFigure[]): Built {
+  const state = checkStateOf(calls, codes, fallback);
+  if (state.state === 'failed') return { state, figures: [], failure: failureOf(calls) };
+  if (state.state === 'not-run') return { state, figures: [] };
+  return { state, figures: figuresOf(state.state), ...(state.state === 'partial' ? { notDone: notDoneOf(calls, codes) } : {}) };
+}
+
+const itemOf = (checkId: string, version: AgentCheckedListItem['version'], check: Built, label?: string): AgentCheckedListItem => ({
   checkId,
   version,
   ...(label === undefined ? {} : { label }),
-  state: state.state,
-  ...(state.reason === undefined ? {} : { reason: state.reason, reasonClass: AGENT_CHECK_REASON_CLASS[state.reason] }),
+  state: check.state.state,
+  ...(check.state.reason === undefined ? {} : { reason: check.state.reason, reasonClass: AGENT_CHECK_REASON_CLASS[check.state.reason] }),
+  ...(check.notDone === undefined ? {} : { notDone: [...check.notDone] }),
+  ...(check.failure === undefined ? {} : { failure: check.failure }),
+  figures: [...check.figures],
 });
 
 /**
  * The checked list of a run from its stored summary and entries alone: one item per check in the plan's order, a plan step being one check and each pattern of the pack one check by its position, the patterns past the plan's limit one
  * more. It reads nothing, stores nothing and calls no model. `labels` is the pack's pattern list, given only while its version is the one the run was bound to.
  */
-export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'planVersion' | 'patternListVersion' | 'summary' | 'entries'>, labels: readonly string[] | undefined): AgentCheckedListResponse {
+export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'sourceId' | 'planVersion' | 'patternListVersion' | 'summary' | 'entries' | 'leads'>, labels: readonly string[] | undefined): AgentCheckedListResponse {
   const byStep = new Map<string, AgentRunEntry[]>();
   for (const entry of row.entries) if (entry.stepKey !== undefined) byStep.set(entry.stepKey, [...(byStep.get(entry.stepKey) ?? []), entry]);
   const byId = new Map(row.entries.map((entry) => [entry.stepId, entry]));
   const plan = { plan: row.planVersion };
   const patternVersion = row.patternListVersion === '' ? plan : { ...plan, patternList: row.patternListVersion };
+  const leadStep = row.summary.find((step) => step.producesLeads);
+  const leadCodes = (leadStep?.outcomes ?? []).map((outcome) => outcome.code);
+  // the leads shown are a count of the record only once the lead step returned a result; past the plan's leads shown, any count of them is a lower bound
+  const leadState = leadStep === undefined ? undefined : checkStateOf(byStep.get(leadStep.key) ?? [], leadCodes, 'not-recorded').state;
+  const leadsHeld = leadState === 'completed' || leadState === 'partial';
+  const leadQuality = leadCodes.includes('leads-not-shown') ? ('lowerBound' as const) : ('exact' as const);
+  const leads: Leads = { held: leadsHeld, quality: leadQuality, all: row.leads };
   const items: AgentCheckedListItem[] = [];
   for (const step of row.summary) {
     const outcomes = step.outcomes ?? [];
     if (step.key === RUN_PATTERNS) {
-      items.push(...patternItems(outcomes, byId, patternVersion, labels));
+      items.push(...patternItems(outcomes, byId, patternVersion, labels, row.sourceId, leads));
       continue;
     }
     const codes = outcomes.map((outcome) => outcome.code);
     const calls = byStep.get(step.key) ?? [];
     const fallback = step.reason !== undefined ? REASON_OF_STEP[step.reason] : step.key === WIDEN ? 'not-mapped' : 'not-recorded';
-    items.push(itemOf(step.key, plan, checkStateOf(calls, codes, fallback)));
+    items.push(itemOf(step.key, plan, built(calls, codes, fallback, (state) => stepFigures(step, calls, state, row.sourceId, leads))));
   }
-  return { runId: row.id, runState: row.state as EndedState, planVersion: row.planVersion, items };
+  const counts = Object.fromEntries(AGENT_CHECK_STATES.flatMap((state) => {
+    const count = items.filter((item) => item.state === state).length;
+    return count === 0 ? [] : [[state, count]];
+  }));
+  return { runId: row.id, runState: row.state as EndedState, planVersion: row.planVersion, counts, items };
 }
 
-/** Each pattern the plan considered, by its position, with the calls its `pattern-called` links name and the codes noted with its position; then the patterns past the plan's limit, as one check of the plan. */
-function patternItems(outcomes: readonly Outcome[], byId: ReadonlyMap<string, AgentRunEntry>, version: AgentCheckedListItem['version'], labels: readonly string[] | undefined): AgentCheckedListItem[] {
+interface Leads {
+  /** Whether the lead step returned a result, so that the record's leads are the leads shown. */
+  readonly held: boolean;
+  readonly quality: 'exact' | 'lowerBound';
+  readonly all: RunRow['leads'];
+}
+
+/**
+ * The figures of a plan step that returned a result: a read step's elements read and calls made, the lead step's leads shown and, for a partial read step, what it left unread. An analysis has no `read` figure, and what it found is not
+ * kept by the record, so it has none of that either: no number stands for one the record does not hold.
+ */
+function stepFigures(step: SummaryEntry, calls: readonly AgentRunEntry[], state: AgentCheckState, sourceId: string, leads: Leads): AgentCheckFigure[] {
+  const figures: AgentCheckFigure[] = [];
+  if (READ_STEPS.has(step.key)) figures.push(...readFigures(calls, sourceId));
+  if (step.key === WIDEN && calls.length > 0) figures.push({ kind: 'work', unit: 'calls', count: { quality: 'exact', value: calls.length } });
+  if (step.producesLeads && leads.held) figures.push({ kind: 'finding', unit: 'leads', count: { quality: leads.quality, value: leads.all.length }, withinInput: true });
+  if (READ_STEPS.has(step.key) && state === 'partial') figures.push(UNREAD);
+  return figures;
+}
+
+/**
+ * Each pattern the plan considered, by its position, with the calls its `pattern-called` links name and the codes noted with its position; then the patterns past the plan's limit, as one check of the plan with their number. A pattern
+ * that returned a result has its elements read, its calls (of the starting points it had, when the plan noted those it could not afford) and the leads shown that came from it.
+ */
+function patternItems(outcomes: readonly Outcome[], byId: ReadonlyMap<string, AgentRunEntry>, version: AgentCheckedListItem['version'], labels: readonly string[] | undefined, sourceId: string, leads: Leads): AgentCheckedListItem[] {
   const positions = [...new Set(outcomes.flatMap((outcome) => (outcome.position === undefined ? [] : [outcome.position])))].sort((a, b) => a - b);
   const items = positions.map((position) => {
     const own = outcomes.filter((outcome) => outcome.position === position);
     const calls = own.flatMap((outcome) => (outcome.code === 'pattern-called' && outcome.stepId !== undefined ? [byId.get(outcome.stepId)] : [])).filter((entry): entry is AgentRunEntry => entry !== undefined);
-    return itemOf(`${RUN_PATTERNS}:${position}`, version, checkStateOf(calls, own.map((outcome) => outcome.code), 'not-recorded'), shownLabel(labels?.[position]));
+    const figuresOf = (state: AgentCheckState): AgentCheckFigure[] => {
+      const notTried = own.find((outcome) => outcome.code === 'over-allowance' && outcome.count !== undefined && outcome.count.quality === 'exact')?.count;
+      const of = notTried === undefined || notTried.quality === 'unknown' ? undefined : calls.length + notTried.value;
+      const fromIt = leads.all.filter((lead) => lead.finding?.position === position).length;
+      return [
+        ...readFigures(calls, sourceId),
+        { kind: 'work', unit: 'calls', count: { quality: 'exact', value: calls.length }, ...(of === undefined ? {} : { of }) },
+        ...(leads.held ? [{ kind: 'finding', unit: 'leads', count: { quality: leads.quality, value: fromIt }, withinInput: true } as const] : []),
+        ...(state === 'partial' ? [UNREAD] : []),
+      ];
+    };
+    return itemOf(`${RUN_PATTERNS}:${position}`, version, built(calls, own.map((outcome) => outcome.code), 'not-recorded', figuresOf), shownLabel(labels?.[position]));
   });
-  if (outcomes.some((outcome) => outcome.code === 'over-plan-limit')) items.push({ checkId: AGENT_CHECK_PAST_LIMIT, version, state: 'not-run', reason: 'over-limit', reasonClass: 'plan' });
+  const past = outcomes.find((outcome) => outcome.code === 'over-plan-limit');
+  if (past !== undefined) {
+    const figures: AgentCheckFigure[] = past.count === undefined ? [] : [{ kind: 'fixed', unit: 'patterns', count: countOf(past.count) }];
+    items.push({ checkId: AGENT_CHECK_PAST_LIMIT, version, state: 'not-run', reason: 'over-limit', reasonClass: 'plan', figures });
+  }
   return items;
 }
 

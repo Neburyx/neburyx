@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { AGENT_RUN_ENDED_STATES } from './audit.js';
-import { AGENT_PATTERN_LABEL_MAX, AGENT_PLAN_PATTERNS_MAX } from './agent-runs.js';
+import { ASSISTANT_STEP_CODES, AGENT_RUN_ENDED_STATES } from './audit.js';
+import { AGENT_PATTERN_LABEL_MAX, AGENT_PLAN_PATTERNS_MAX, agentRunCountSchema } from './agent-runs.js';
 
 /** The four states of a check of a run: it completed, it answered for part of what it checked, it gave no result because a call failed, or it did not run. */
 export const AGENT_CHECK_STATES = ['completed', 'partial', 'failed', 'not-run'] as const;
@@ -31,6 +31,43 @@ export const AGENT_CHECK_REASON_CLASS: Readonly<Record<AgentCheckNotRunReason, (
   'not-reached': 'execution',
 };
 
+/**
+ * The kinds of a figure, each with its own rule on display: `fixed` by the plan itself (its constants, the number of checks it made), `read` (the elements a read check read), `source` (what was left unread: never exact), `finding` (what an
+ * analysis or a pattern found) and `work` (what the plan did that depends on the data: the calls it made, the starting points it searched).
+ */
+export const AGENT_CHECK_FIGURE_KINDS = ['fixed', 'read', 'source', 'finding', 'work'] as const;
+
+/** What a figure counts: elements by kind, what was left unread, findings, leads, calls, starting points and the patterns past the plan's limit. No word of a pack. */
+export const AGENT_CHECK_FIGURE_UNITS = ['entities', 'relationships', 'unread', 'findings', 'leads', 'calls', 'starts', 'patterns'] as const;
+
+/** The units each kind may count. */
+const UNITS_OF_KIND: Readonly<Record<(typeof AGENT_CHECK_FIGURE_KINDS)[number], readonly (typeof AGENT_CHECK_FIGURE_UNITS)[number][]>> = {
+  fixed: ['patterns'],
+  read: ['entities', 'relationships'],
+  source: ['unread'],
+  finding: ['findings', 'leads'],
+  work: ['calls', 'starts'],
+};
+
+/**
+ * One figure of a check: its kind, what it counts and the count with its label. A count inside an analysis or a pattern is `withinInput`: exact of what the run read, never a total of the source. A `work` figure may say the plan's own
+ * total (`of`, "3 of 4"). What was left unread is never exact.
+ */
+export const agentCheckFigureSchema = z
+  .strictObject({ kind: z.enum(AGENT_CHECK_FIGURE_KINDS), unit: z.enum(AGENT_CHECK_FIGURE_UNITS), count: agentRunCountSchema, of: z.number().int().nonnegative().optional(), withinInput: z.literal(true).optional() })
+  .refine((figure) => UNITS_OF_KIND[figure.kind].includes(figure.unit), { message: 'a figure counts a unit of its kind' })
+  .refine((figure) => figure.kind !== 'source' || figure.count.quality === 'lowerBound' || figure.count.quality === 'unknown', { message: 'what was left unread is a lower bound or unknown, never exact' })
+  .refine((figure) => figure.of === undefined || (figure.kind === 'work' && figure.count.quality !== 'unknown' && figure.count.value <= figure.of), { message: 'only a work figure says its total, and it is not below what was done' })
+  .refine((figure) => figure.withinInput === undefined || figure.kind === 'finding', { message: 'only a finding is counted within the input' });
+export type AgentCheckFigure = z.infer<typeof agentCheckFigureSchema>;
+
+/**
+ * What a partial check did not do: a page limit, the read budget, a deadline, an analysis stopped, items skipped as masked or as incomplete, leads past the ones shown, and a call of the check that failed, was refused, was stopped, would have
+ * gone past a limit, was declined or whose confirmation expired; `part-not-read` when part of what a read set out to read was not read, the record naming no cause; `wait-not-held` when a call's wait ended with no call; `incomplete` when the record says only that part was not done. Codes only; none names a value.
+ */
+export const AGENT_CHECK_NOT_DONE_CODES = ['page-limit', 'read-budget', 'deadline', 'stopped', 'skipped-masked', 'skipped-incomplete', 'leads-cut', 'call-failed', 'call-refused', 'call-stopped', 'over-limit', 'declined', 'confirmation-expired', 'part-not-read', 'wait-not-held', 'incomplete'] as const;
+export type AgentCheckNotDoneCode = (typeof AGENT_CHECK_NOT_DONE_CODES)[number];
+
 /** The ID of the patterns past the plan's limit, together: one check. */
 export const AGENT_CHECK_PAST_LIMIT = 'run-patterns:past-limit';
 
@@ -53,9 +90,17 @@ export const agentCheckedListItemSchema = z
     state: z.enum(AGENT_CHECK_STATES),
     reason: z.enum(AGENT_CHECK_NOT_RUN_REASONS).optional(),
     reasonClass: z.enum(AGENT_CHECK_REASON_CLASSES).optional(),
+    /** What a partial check did not do; only a partial check has it. */
+    notDone: z.array(z.enum(AGENT_CHECK_NOT_DONE_CODES)).min(1).max(AGENT_CHECK_NOT_DONE_CODES.length).optional(),
+    /** The code of a failed check's tool, from its event's closed list; `unknown` when the tool named none. Only a failed check has it: it has no result. */
+    failure: z.string().refine((code) => ASSISTANT_STEP_CODES.includes(code), { message: 'a failure is one of the listed completion codes' }).optional(),
+    figures: z.array(agentCheckFigureSchema).max(8),
   })
   .refine((item) => (item.state === 'not-run') === (item.reason !== undefined) && (item.reason === undefined) === (item.reasonClass === undefined), { message: 'a check that did not run has a reason and its class, and only such a check' })
-  .refine((item) => item.label === undefined || item.checkId.startsWith('run-patterns:'), { message: 'only a pattern carries the pack\'s label' });
+  .refine((item) => item.label === undefined || item.checkId.startsWith('run-patterns:'), { message: 'only a pattern carries the pack\'s label' })
+  .refine((item) => (item.state === 'partial') === (item.notDone !== undefined), { message: 'a partial check says what it did not do, and only a partial check' })
+  .refine((item) => (item.state === 'failed') === (item.failure !== undefined) && (item.state !== 'failed' || item.figures.length === 0), { message: 'a failed check carries its tool\'s code and no figure: it has no result' })
+  .refine((item) => item.state !== 'not-run' || item.figures.every((figure) => figure.kind === 'fixed'), { message: 'a check that did not run carries no figure of what it did' });
 export type AgentCheckedListItem = z.infer<typeof agentCheckedListItemSchema>;
 
 /** The most checks one list holds: the plan's own steps and one for each pattern it may consider, with the patterns past its limit. */
@@ -66,6 +111,8 @@ export const agentCheckedListResponseSchema = z.strictObject({
   runId: z.uuid(),
   runState: z.enum(AGENT_RUN_ENDED_STATES),
   planVersion: z.string().min(1).max(64),
+  /** How many checks are in each state: derived from the items, exact, and absent for a state with none. Checks, never steps. */
+  counts: z.strictObject(Object.fromEntries(AGENT_CHECK_STATES.map((state) => [state, z.number().int().positive().optional()])) as Record<AgentCheckState, z.ZodOptional<z.ZodNumber>>),
   items: z.array(agentCheckedListItemSchema).max(AGENT_CHECKED_LIST_MAX),
-});
+}).refine((list) => AGENT_CHECK_STATES.every((state) => (list.counts[state] ?? 0) === list.items.filter((item) => item.state === state).length), { message: 'the counts by state are the items\' own' });
 export type AgentCheckedListResponse = z.infer<typeof agentCheckedListResponseSchema>;

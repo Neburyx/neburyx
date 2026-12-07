@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ASSISTANT_STEP_OUTCOMES, ASSISTANT_STEP_TOOL_KINDS } from './audit.js';
+import { ASSISTANT_STEP_CODES, ASSISTANT_STEP_OUTCOMES, ASSISTANT_STEP_TOOL_KINDS } from './audit.js';
 import { AGENT_COUNT_QUALITIES, AGENT_FINDING_NOT_DONE_MAX, AGENT_PLAN_PATTERNS_MAX } from './agent-runs.js';
 
 const wholeCount = z.number().int().nonnegative();
@@ -12,6 +12,9 @@ export const AGENT_LEAD_REASONS = ['shared-connection', 'connecting-path', 'cycl
 export const AGENT_RUN_MAX_LEADS = 50;
 export const AGENT_RUN_MAX_LEAD_REFERENCES = 20;
 
+/** The ceilings and budgets one step's own read may stop at, as the dispatch names them. */
+const AGENT_RUN_ENTRY_STOPS = ['pages', 'reads', 'rows', 'concurrent-reads', 'run-references'] as const;
+
 /** One step of a run as its record keeps it: the step's own event fields, the plan step it belongs to and the references the gate authorized for it. It holds no value, title, property or free text. */
 export const agentRunEntrySchema = z.strictObject({
   stepId: z.string().min(1).max(64),
@@ -23,6 +26,10 @@ export const agentRunEntrySchema = z.strictObject({
   coverage: z.array(z.enum(AGENT_COUNT_QUALITIES)).max(8),
   cost: z.strictObject({ reads: wholeCount, pages: wholeCount, rows: wholeCount, timeMs: wholeCount }),
   references: z.array(reference).max(2_000),
+  /** The ceiling or budget the step's own read stopped at (a page limit, the read budget, the rows); absent when it read all it asked for or the entry was written before it was kept. */
+  reached: z.enum(AGENT_RUN_ENTRY_STOPS).optional(),
+  /** The completion codes the step's event names (an analysis's stop or the codes of what it left out), each once. */
+  codes: z.array(z.string().refine((code) => ASSISTANT_STEP_CODES.includes(code), { message: 'a code is one of the listed completion codes' })).min(1).max(8).optional(),
 });
 export type AgentRunEntry = z.infer<typeof agentRunEntrySchema>;
 

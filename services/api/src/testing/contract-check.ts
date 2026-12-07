@@ -47,6 +47,7 @@ const PRODUCT_EXAMPLES: Readonly<Record<string, OperationExample>> = {
   'GET /v1/agent/investigations/{id}/runs/{runId}': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1' },
   'GET /v1/agent/plan': { url: '/v1/agent/plan' },
   'GET /v1/agent/investigations/{id}/runs/{runId}/result': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1/result' },
+  'GET /v1/agent/investigations/{id}/runs/{runId}/checked-list': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1/checked-list' },
   'GET /v1/agent/investigations/{id}/runs/{runId}/continuation': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1/continuation' },
   'POST /v1/agent/investigations/{id}/runs/{runId}/continuation': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1/continuation', payload: '{"waitId":"0192f000-0000-7000-8000-0000000000d1","decision":"confirm"}', headers: { 'content-type': 'application/json' } },
   'POST /v1/agent/investigations/{id}/runs/{runId}/cancel': { url: '/v1/agent/investigations/0192f000-0000-7000-8000-000000000001/runs/0192f000-0000-7000-8000-0000000000c1/cancel', payload: '{}', headers: { 'content-type': 'application/json' } },

@@ -184,10 +184,13 @@ export function combineStepStates(all: readonly StepState[]): StepState {
 /** The outcomes of a call that was refused, by the dispatch or by the tool. */
 export const REFUSED_OUTCOMES: ReadonlySet<string> = new Set(['refused', 'denied', 'not-offered', 'over-ceiling', 'invalid-arguments']);
 
-/** The state of one call from its outcome, the one mapping the run's steps and its checked list share: a call stopped by the run's signal is `stopped` unless it returned a result. */
-export const stepStateOf = (outcome: string, stopped: boolean): StepState => {
+/**
+ * The state of one call from its outcome, the one mapping the run's steps and its checked list share: a call stopped by the run's signal is `stopped` unless it returned a result, and an `ok` whose own read stopped at a ceiling (a page
+ * limit, the read budget) answered for part of what it asked: `partial`.
+ */
+export const stepStateOf = (outcome: string, stopped: boolean, reached?: string): StepState => {
   if (stopped && outcome !== 'ok' && outcome !== 'partial') return 'stopped';
-  if (outcome === 'ok') return 'done';
+  if (outcome === 'ok') return reached === undefined ? 'done' : 'partial';
   if (outcome === 'partial') return 'partial';
   if (outcome === 'waited') return 'waiting';
   if (REFUSED_OUTCOMES.has(outcome)) return 'refused';

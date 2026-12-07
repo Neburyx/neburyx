@@ -108,6 +108,10 @@ export interface StepEntry {
   readonly references: readonly string[];
   /** The ceiling or budget that stopped or capped the step, by the name its event gives (`run-reads`, `run-steps`, `run-rows`, `steps`, `rows`, `time`, `reads`, `pages`, `concurrent-reads`); absent when none did. The run decides from it whether the run ends. */
   readonly limit?: string;
+  /** The ceiling or budget this step's own read stopped at, by the same names (`pages`, `reads`, `rows`, `concurrent-reads`, `run-references`); absent when it read all it asked for. Recorded only, it ends no run. */
+  readonly reached?: string;
+  /** The completion codes the step's event names, each once; absent when it names none. */
+  readonly codes?: readonly string[];
 }
 
 const NO_COST = { reads: 0, pages: 0, rows: 0, timeMs: 0 } as const;
@@ -700,7 +704,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       throw writeError;
     }
     // a denied step read nothing the person may see: its entry has no cost and no references, whatever its event records
-    failed = { stepId: at.stepId, outcome, entry: { tool: at.toolName, kind: tool.kind, coverage: [], cost: denied ? NO_COST : cost, references: denied ? [] : referencesOf(tool, step, undefined), ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }) } };
+    failed = { stepId: at.stepId, outcome, entry: { tool: at.toolName, kind: tool.kind, coverage: [], cost: denied ? NO_COST : cost, references: denied ? [] : referencesOf(tool, step, undefined), ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }), ...(codes.length === 0 ? {} : { codes }) } };
   };
   const waits = new Map<string, HeldWait>();
   /** The gate references a read's result names that the gate returned to the step: what a checked record admits. */
@@ -870,6 +874,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
       control.answerOnly = true;
       keptForAnswerBy ??= 'steps';
     }
+    const stepReached = pagesReached ? 'pages' : budgetRefused || budgetPartial ? budgetDimension : rowsReached ? 'rows' : undefined;
+    const stepCodes = tool.kind === 'analysis' ? codesOf(result) : [];
     if (pagesReached) reached ??= 'pages';
     if (budgetRefused || budgetPartial) reached ??= budgetDimension;
     if (rowsReached) reached ??= 'rows';
@@ -885,7 +891,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
         ...(tool.operation === undefined || denied ? {} : { operation: tool.operation }),
         parameters: parametersWithCounts(parametersOf(args, tool.countFields) ?? [], { ...tool.counts?.(args, result), ...step.counts }, step.labels, { ...stepStore.run(step, () => tool.names?.(args)), ...(budgetRefused || budgetPartial ? { budgetDimension: [budgetDimension] } : {}) }),
         outcome,
-        ...(tool.kind === 'analysis' && codesOf(result).length > 0 ? { codes: codesOf(result) } : {}),
+        ...(stepCodes.length > 0 ? { codes: stepCodes } : {}),
         ...(allQualities.length === 0 ? {} : { coverage: [...new Set(allQualities)] }),
         cost: denied ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - started) } : { reads: step.reads, pages: step.pages, rows: returned, timeMs: Math.max(0, now() - started) },
         ...(options.checkId === undefined ? {} : { checkId: options.checkId }),
@@ -913,6 +919,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
       cost: denied ? NO_COST : { reads: step.reads, pages: step.pages, rows: returned, timeMs: Math.max(0, now() - started) },
       references: denied ? [] : referencesOf(tool, step, waitDetail === undefined ? result : undefined),
       ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }),
+      ...(stepReached === undefined ? {} : { reached: stepReached }),
+      ...(stepCodes.length === 0 ? {} : { codes: stepCodes }),
     };
     const keptFor = stepsReached ? 'steps' : rowsReached ? 'rows' : undefined;
     const findings = (outcome === 'ok' || outcome === 'partial') && result !== undefined && tool.findings !== undefined ? checkedFindings(stepStore.run(step, () => tool.findings?.(args, result)) ?? [], entry.references) : [];

@@ -37,6 +37,7 @@ describe.each(STOPS)('an analysis that $name stopped after its step began', (sto
     expect(rig.events).toHaveLength(1);
     expect(rig.events[0]?.result).toBe('partial');
     expect(stepOf(rig.events[0])).toMatchObject({ kind: 'analysis', outcome: stop.outcome, codes: [stop.outcome] });
+    expect(ran.entry.codes).toEqual([stop.outcome]);
   });
 
   it('records the same when the step ends by an error while it runs', async () => {

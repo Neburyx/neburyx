@@ -235,7 +235,7 @@ async function runPatterns(run: RunHandle, list: readonly PlanPattern[], read: r
     for (const [index, start] of starts.entries()) {
       if (run.signal.aborted) return;
       if (!fits(run.remaining())) {
-        await run.note(RUN_PATTERNS, { code: 'over-allowance', position });
+        await run.note(RUN_PATTERNS, { code: 'over-allowance', position, count: { quality: 'exact', value: starts.length - index } });
         break;
       }
       const called = await callPattern(run, { callId: `pattern-${position}-${index}`, name: packPatternToolName(position), args: { entity: { entityType: start.entityType, stableId: start.stableId } } }, { position }, bound, heavyStepPercent, fits);

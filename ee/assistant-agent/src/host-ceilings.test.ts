@@ -160,6 +160,16 @@ describe('a ceiling reached is reported as reached, and nothing runs past it', (
     expect((await plain.dispatch.run(call('get_elements', valid), control())).entry.limit).toBeUndefined();
   });
 
+  it('keeps in the step entry the ceiling a step\'s own read stopped at, apart from the limit that ends a run: a page limit and the read budget; none for a read that read all it asked for', async () => {
+    const pages = hostRig({}, { reader: pagedReader().reader });
+    const paged = await pages.dispatch.run(call('get_elements', valid), control());
+    expect([paged.outcome, paged.entry.reached, paged.entry.limit]).toEqual(['partial', 'pages', undefined]);
+    const budget = hostRig({}, { reader: pagedReader().reader, runCeilings: { reads: 2 }, usage: () => ({ steps: 0, reads: 1, rows: 0 }) });
+    expect((await budget.dispatch.run(call('get_elements', valid), control())).entry.reached).toBe('reads');
+    const plain = hostRig({});
+    expect((await plain.dispatch.run(call('get_elements', valid), control())).entry.reached).toBeUndefined();
+  });
+
   it('labels what a read stopped by the run read budget did not read a lower bound, though its last page counted it exact, and keeps a count other pages gave', async () => {
     const exactLeft = { ...page(1), coverage: { scope: 'page', retrieved: { quality: 'exact', value: 1, scope: 'page' }, notRetrieved: { quality: 'exact', value: 9, scope: 'not-retrieved' }, uncounted: 0 } } as ReadResult;
     const stopped = hostRig({}, { reader: { read: async () => exactLeft }, runCeilings: { reads: 2 }, usage: () => ({ steps: 0, reads: 1, rows: 0 }) });
