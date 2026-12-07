@@ -456,7 +456,7 @@ export function buildOpenApiDocument(
           operationId: 'getAgentRunCheckedList',
           summary: 'The checked list of one agent run of the caller',
           description:
-            'A read: no Idempotency-Key. Answers the checked list of a run the caller started on the investigation, once the run has ended: one item per check of the plan, in the plan\'s order, each with its ID, its version, the pattern\'s label where the pack\'s pattern list is still the run\'s, its state (completed, partial, failed or not-run) and, for a check that did not run, its reason from a closed list and the reason\'s class (plan or execution). A check that did not run never reads as checked and found nothing. Built from the run\'s record each time it is read, stored nowhere and with no model call. No value and no title. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same.',
+            'A read: no Idempotency-Key. Answers the checked list of a run the caller started on the investigation, once the run has ended: one item per check of the plan, in the plan\'s order, each with its ID, its version, the pattern\'s label where the pack\'s pattern list is still the run\'s, its state (completed, partial, failed or not-run) and, for a check that did not run, its reason from a closed list and the reason\'s class (plan or execution). A check that did not run never reads as checked and found nothing. Built from the run\'s record each time it is read (from its audit events alone, with no count, for a run whose record was not kept), stored nowhere and with no model call. No value and no title. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same.',
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
             { name: 'runId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
@@ -467,6 +467,7 @@ export function buildOpenApiDocument(
             '404': { description: 'The run is not the caller\'s, is on another investigation, is unknown or has expired: NOT_FOUND', content: jsonBody('ErrorResponse') },
             '409': { description: 'The run is still in progress or waiting: CONFLICT with the reason run-not-ended', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR, also when the run cannot be read (no text of the failure)', content: jsonBody('ErrorResponse') },
+            '503': { description: 'The references cannot be read again through the gate now, or the scope cannot be resolved (SOURCE_UNAVAILABLE), or the audit events of a run whose record was not kept cannot be read (AUDIT_UNAVAILABLE); no list is returned', content: jsonBody('ErrorResponse') },
           },
         },
       },

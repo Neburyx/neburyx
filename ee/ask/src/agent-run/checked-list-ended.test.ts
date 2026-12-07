@@ -5,7 +5,7 @@ import { PERSON, OTHER, PLAN, call, finishedRun, rig, states, step, storeWith } 
 import type { RunRow } from './model.js';
 
 const event = (stepId: string, tool: string, outcome: string, codes?: string[]): RunStepEvent => ({ stepId, tool, outcome, ...(codes === undefined ? {} : { codes }) });
-const closed = (steps: number, refusedSteps = 0, state = 'cancelled'): RunEvents['closed'] => ({ state, cause: undefined, steps, refusedSteps });
+const closed = (steps: number, refusedSteps = 0, state = 'cancelled'): NonNullable<RunEvents['closed']> => ({ state, cause: undefined, steps, refusedSteps, unconfirmedSteps: 0 });
 
 /** A run Cancel stopped while it widened: the selection read, the widening stopped, the pack's two patterns and the analyses never reached. Its record was cleared; its shell keeps the summary and the patterns considered. */
 function cancelledRun(over: Partial<RunRow> = {}): RunRow {
@@ -13,6 +13,7 @@ function cancelledRun(over: Partial<RunRow> = {}): RunRow {
     state: 'cancelled',
     cause: 'cancelled-by-user',
     recordCleared: true,
+    planVersion: '',
     entries: [],
     leads: [],
     patternsConsidered: 2,
@@ -29,12 +30,12 @@ function cancelledRun(over: Partial<RunRow> = {}): RunRow {
   });
 }
 
-const CANCELLED: RunEvents = { started: { planVersion: PLAN }, closed: closed(2), steps: [event('s1', 'get_elements', 'ok'), event('s2', 'expand', 'cancelled')] };
+const CANCELLED: RunEvents = { started: { planVersion: PLAN }, duplicateSteps: 0, closed: closed(2), steps: [event('s1', 'get_elements', 'ok'), event('s2', 'expand', 'cancelled')] };
 
 const listOf = async (row: RunRow, events: RunEvents | 'fails' | 'none', options: Parameters<typeof rig>[1] = {}): Promise<AgentCheckedListResponse> => rig(storeWith(row), { ...options, events }).list();
 
 describe('the list of a run whose record was not kept comes from its audit events alone', () => {
-  it('maps each step event to its check, the plan\'s other checks to not run with R3\'s reason or not reached, and shows no figure but the fixed ones', async () => {
+  it('maps each step event to its check, the plan\'s other checks to not run with the plan\'s reason or not reached, and shows no figure but the fixed ones', async () => {
     const answer = await listOf(cancelledRun(), CANCELLED);
     expect(answer.source).toBe('audit');
     expect(answer.incomplete).toBeUndefined();
@@ -54,11 +55,11 @@ describe('the list of a run whose record was not kept comes from its audit event
 
   it('shows a failed step with its code, an unmapped tool as not run, and marks a run whose step event could not be written incomplete, never guessing that step failed', async () => {
     const failed = cancelledRun({ state: 'failed', cause: 'dispatch-error', summary: [step('read-selection', 'done'), step('widen', 'failed'), step('shared-identifiers', 'not run', [{ code: 'not-mapped' }])] });
-    const answer = await listOf(failed, { started: { planVersion: PLAN }, closed: closed(2, 0, 'failed'), steps: [event('s1', 'get_elements', 'ok'), event('s2', 'expand', 'failed', ['unexpected-error'])] });
+    const answer = await listOf(failed, { started: { planVersion: PLAN }, duplicateSteps: 0, closed: closed(2, 0, 'failed'), steps: [event('s1', 'get_elements', 'ok'), event('s2', 'expand', 'failed', ['unexpected-error'])] });
     expect(answer.items.find((item) => item.checkId === 'widen')).toMatchObject({ state: 'failed', failure: 'unexpected-error', figures: [] });
     expect(states(answer)['shared-identifiers']).toBe('not-run/not-mapped');
     const audit = cancelledRun({ state: 'failed', cause: 'audit', summary: [step('read-selection', 'done'), step('find-cycles', 'failed')] });
-    const unwritten = await listOf(audit, { started: { planVersion: PLAN }, closed: closed(1, 0, 'failed'), steps: [event('s1', 'get_elements', 'ok')] });
+    const unwritten = await listOf(audit, { started: { planVersion: PLAN }, duplicateSteps: 0, closed: closed(1, 0, 'failed'), steps: [event('s1', 'get_elements', 'ok')] });
     expect(unwritten.incomplete).toBe(true);
     expect(states(unwritten)['find-cycles']).toBe('not-run/not-recorded');
   });
@@ -95,18 +96,45 @@ describe('the list of a run whose record was not kept comes from its audit event
     const tools: RunStepEvent[] = [event('a', 'get_elements', 'ok'), event('b', 'expand', 'ok'), event('c', 'pack_pattern_1', 'ok'), event('d', 'find_cycles', 'ok'), event('e', 'rank_and_group', 'ok'), event('f', 'flow_summary', 'ok'), event('g', 'shared_identifiers', 'ok'), event('h', 'some_other_tool', 'ok')];
     const keys = ['read-selection', 'widen', 'run-patterns', 'find-cycles', 'rank-and-group', 'flow-summary', 'shared-identifiers'];
     const row = cancelledRun({ summary: keys.map((key) => step(key, 'done', undefined, key === 'rank-and-group')) });
-    const answer = await listOf(row, { started: { planVersion: PLAN }, closed: closed(8), steps: tools });
+    const answer = await listOf(row, { started: { planVersion: PLAN }, duplicateSteps: 0, closed: closed(8), steps: tools });
     expect(states(answer)).toEqual({ 'read-selection': 'completed', widen: 'completed', 'run-patterns:0': 'not-run/not-reached', 'run-patterns:1': 'completed', 'find-cycles': 'completed', 'rank-and-group': 'completed', 'flow-summary': 'completed', 'shared-identifiers': 'completed' });
     const { patternsConsidered: _considered, ...before } = row;
-    const old = await listOf(before as RunRow, { started: { planVersion: PLAN }, closed: closed(8), steps: tools });
+    const old = await listOf(before as RunRow, { started: { planVersion: PLAN }, duplicateSteps: 0, closed: closed(8), steps: tools });
     expect(old.items.map((item) => item.checkId).filter((id) => id.startsWith('run-patterns'))).toEqual(['run-patterns:1']);
   });
 
-  it('reads the run\'s own events once, bounded by its steps ceiling and its start and closing events', async () => {
+  it('reads the run\'s own events once, bounded by its steps ceiling, the refused steps it counted, its start and closing events and one more', async () => {
     const row = cancelledRun();
     const { list, eventReads } = rig(storeWith(row), { events: CANCELLED });
     await list();
-    expect(eventReads).toEqual([{ runId: row.id, max: row.limits.steps + 2 }]);
+    expect(eventReads).toEqual([{ runId: row.id, max: row.limits.steps + row.usage.refusedSteps + 3 }]);
+  });
+
+  it('reads every event of a run at its steps ceiling with refused steps besides, and its closing event keeps the list whole', async () => {
+    const row = cancelledRun({ usage: { ...cancelledRun().usage, steps: cancelledRun().limits.steps, refusedSteps: 4 } });
+    const { list, eventReads } = rig(storeWith(row), { events: { ...CANCELLED, closed: closed(1, 1), steps: [event('s1', 'get_elements', 'ok'), event('s2', 'expand', 'over-ceiling')] } });
+    const answer = await list();
+    expect(eventReads[0]?.max).toBe(row.limits.steps + 4 + 3);
+    expect(answer.incomplete).toBeUndefined();
+  });
+
+  it('marks the list incomplete when a step repeats, a step was left unconfirmed, the run ended by a restart or a known tool\'s event cannot be read as a call', async () => {
+    for (const events of [
+      { ...CANCELLED, duplicateSteps: 1 },
+      { ...CANCELLED, closed: { ...closed(2), unconfirmedSteps: 1 } },
+      { ...CANCELLED, closed: { ...closed(2), cause: 'restart' } },
+      { ...CANCELLED, steps: [event('s1', 'get_elements', 'ok'), event('s2', 'expand', 'not-an-outcome')] },
+    ] satisfies RunEvents[]) expect((await listOf(cancelledRun(), events)).incomplete).toBe(true);
+    expect((await listOf(cancelledRun(), CANCELLED)).incomplete).toBeUndefined();
+  });
+
+  it('labels a cleared record with the plan its start event names, says the plan changed only when the server runs another, and answers the stable audit code with no start event', async () => {
+    const same = await listOf(cancelledRun(), CANCELLED);
+    expect(same.planVersion).toBe(PLAN);
+    expect(same.planChanged).toBeUndefined();
+    const moved = await listOf(cancelledRun(), CANCELLED, { planVersion: 'plan.2' });
+    expect(moved).toMatchObject({ planVersion: PLAN, planChanged: true });
+    expect(await rig(storeWith(cancelledRun()), { events: { ...CANCELLED, started: undefined } }).refusal()).toEqual({ code: 'AUDIT_UNAVAILABLE', reason: undefined });
   });
 
   it('answers the one stable error and no list when the audit cannot be read', async () => {
@@ -149,7 +177,7 @@ describe('the run events reader', () => {
 
   it('keeps the start\'s plan version and each step\'s tool, kind, outcome and codes once, and nothing else of the event', () => {
     const events = runEventsOf('0192f000-0000-7000-8000-0000000000c1', [started, stepRow('s1'), stepRow('s1', 'failed'), stepRow('s2', 'cancelled')]);
-    expect(events).toEqual({ started: { planVersion: PLAN }, closed: undefined, steps: [{ stepId: 's1', tool: 'expand', kind: 'read', outcome: 'ok' }, { stepId: 's2', tool: 'expand', kind: 'read', outcome: 'cancelled' }] });
+    expect(events).toEqual({ started: { planVersion: PLAN }, duplicateSteps: 1, closed: undefined, steps: [{ stepId: 's1', tool: 'expand', kind: 'read', outcome: 'ok' }, { stepId: 's2', tool: 'expand', kind: 'read', outcome: 'cancelled' }] });
   });
 
   it('refuses a malformed event rather than skipping it', () => {

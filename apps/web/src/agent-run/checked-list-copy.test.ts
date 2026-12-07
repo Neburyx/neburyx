@@ -36,7 +36,7 @@ describe('the Checked list copy judges no one and reads no gap as a result', () 
     ...Object.values(CHECK_STATE_CHIPS),
     ...Object.values(NOT_RUN_WORDS).flatMap((words) => [words.chip, words.sentence]),
     ...ASSISTANT_STEP_CODES.map(failureSentence),
-    ...AGENT_CHECK_NOT_DONE_CODES.map((code) => checkSentenceOf(partialOf(code), false, false) ?? ''),
+    ...AGENT_CHECK_NOT_DONE_CODES.map((code) => checkSentenceOf(partialOf(code), { fromAudit: false, incomplete: false, planChanged: false }) ?? ''),
     partialBanner('time', undefined),
   ];
 

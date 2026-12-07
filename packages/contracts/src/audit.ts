@@ -195,11 +195,12 @@ export type AssistantStepOutcome = (typeof ASSISTANT_STEP_OUTCOMES)[number];
 export const ASSISTANT_STEP_TOOL_KINDS = ['read', 'analysis', 'screening', 'intent', 'template', 'pattern', 'view', 'typology', 'ai-notes', 'ai-summary'] as const;
 const STEP_COUNT_QUALITIES = ['exact', 'estimated', 'lowerBound', 'unknown'] as const;
 const STEP_STOP_CODES = ['cancelled', 'deadline', 'limit-elements', 'limit-edges', 'limit-path-length', 'limit-cycles', 'limit-steps', 'member-data-unavailable'] as const;
-const STEP_RUN_PREFIXES = ['fan-', 'rapid-movement-'] as const;
+/** The prefixes of the codes of a two-run summary, one for each of its runs. */
+export const ASSISTANT_STEP_RUN_PREFIXES = ['fan-', 'rapid-movement-'] as const;
 const STEP_OTHER_CODES = ['unknown-algorithm', 'invalid-settings', 'invalid-projection', 'invalid-limits', 'limit-above-ceiling', 'invalid-arguments', 'input-empty', 'unexpected-error', 'not-readable', 'view-keys', 'output-mismatch', 'invalid-result', 'budget', 'groups-cut', 'members-cut', 'projection-refused', 'incomplete', 'edges-without-end', 'no-relationship-read', 'widening-cut', 'unknown'] as const;
 
 /** The completion codes an analysis step may record: the library's stop codes, those of its two-run summary with their run prefix, and the host's own; a code outside the list is never recorded. */
-export const ASSISTANT_STEP_CODES: readonly string[] = [...STEP_STOP_CODES, ...STEP_RUN_PREFIXES.flatMap((prefix) => STEP_STOP_CODES.map((code) => `${prefix}${code}`)), ...STEP_OTHER_CODES];
+export const ASSISTANT_STEP_CODES: readonly string[] = [...STEP_STOP_CODES, ...ASSISTANT_STEP_RUN_PREFIXES.flatMap((prefix) => STEP_STOP_CODES.map((code) => `${prefix}${code}`)), ...STEP_OTHER_CODES];
 const MAX_STEP_CODES = 8;
 const STEP_CODE_SET: ReadonlySet<string> = new Set(ASSISTANT_STEP_CODES);
 const stepCodeSchema = z.string().refine((code) => STEP_CODE_SET.has(code), { message: 'a step code is one of the listed completion codes' });

@@ -45,7 +45,7 @@ export function createRunRecordReader(options: RunRecordOptions) {
  * How a stored run's bindings stand for a display of its checked list, never a refusal for a change: `current` when the policy, the mapping and the mask are the run's, else `stale` (a fact the caller acts on and never states); the plan
  * version and the pattern list version each as their own fact. A different source, or an investigation or source no longer readable, is the one NOT_FOUND; a resolution that cannot answer at all is `UNRESOLVED`.
  */
-export type RunListBindings = { readonly ok: true; readonly bindings: 'current' | 'stale'; readonly planChanged: boolean; readonly patternsChanged: boolean } | { readonly ok: false; readonly code: 'NOT_FOUND' | 'UNRESOLVED' };
+export type RunListBindings = { readonly ok: true; readonly bindings: 'current' | 'stale'; readonly planVersion: string; readonly planChanged: boolean; readonly patternsChanged: boolean } | { readonly ok: false; readonly code: 'NOT_FOUND' | 'UNRESOLVED' };
 
 export interface RunListBindingsOptions {
   readonly resolveScope: RunRecordOptions['resolveScope'];
@@ -53,7 +53,7 @@ export interface RunListBindingsOptions {
   readonly planVersion: string;
 }
 
-/** The checked list's variant of the record's accessor: it compares the same six bindings as `createRunRecordReader` and answers what changed instead of refusing. It reads no source and stores nothing. */
+/** The checked list's variant of the record's accessor: it compares the same six bindings as `createRunRecordReader` and answers what changed instead of refusing, with the plan version the server runs now; a cleared record keeps no plan version, so its plan is compared by the caller from the run's start event. It reads no source and stores nothing. */
 export function createRunListBindings(options: RunListBindingsOptions) {
   return async function bindingsOf(request: StartRequest, row: RunRow): Promise<RunListBindings> {
     let current: ScopeResolution;
@@ -64,6 +64,6 @@ export function createRunListBindings(options: RunListBindingsOptions) {
     }
     if (current.status !== 'ok' || current.scope.sourceId !== row.sourceId) return { ok: false, code: 'NOT_FOUND' };
     const stale = current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || current.scope.mask !== row.mask;
-    return { ok: true, bindings: stale ? 'stale' : 'current', planChanged: options.planVersion !== row.planVersion, patternsChanged: (current.scope.patternListVersion ?? '') !== row.patternListVersion };
+    return { ok: true, bindings: stale ? 'stale' : 'current', planVersion: options.planVersion, planChanged: row.planVersion !== '' && options.planVersion !== row.planVersion, patternsChanged: (current.scope.patternListVersion ?? '') !== row.patternListVersion };
   };
 }

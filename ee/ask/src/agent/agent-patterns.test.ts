@@ -112,7 +112,6 @@ describe('the pattern step', () => {
       const run = handleOf(left, { widened: [key('Alpha', 'alpha-2')] });
       await lookForMePlan(selection, [preset('p', 'Alpha'), preset('q', 'Alpha')], PLAN_CONSTANTS, undefined, undefined, 100)(run.handle);
       expect(patternCallsOf(run.calls)).toEqual([]);
-      // the one starting point of each pattern was not tried: the note says how many
       expect(run.notes).toEqual([0, 1].map((position) => ['run-patterns', { code: 'over-allowance', position, count: { quality: 'exact', value: 1 } }]));
     }
   });

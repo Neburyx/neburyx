@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { AGENT_RUN_SELECTION_MAX, agentCheckedListResponseSchema, agentPlanResponseSchema, agentRunResultResponseSchema, agentRunStatusResponseSchema, parseAuditDetail, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
-import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentRunStore, RUN_ANSWER_NOT_KEPT_ACTION, runTraceOf, type RunAuditReader, type StartResult } from '@neburyx/ee-ask';
+import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentRunStore, RUN_ANSWER_NOT_KEPT_ACTION, runEventsOf, runTraceOf, type RunAuditReader, type RunEventsReader, type StartResult } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -55,9 +55,12 @@ async function agentRig(options: RigOptions = {}) {
   const model = await countingModel();
   const durable: AuditEvent[] = [];
   const runs = createMemoryAgentRunStore();
+  /** The run's start, step and closing events as the durable audit holds them, read as the product's reader reads its rows. */
+  const eventsOf: RunEventsReader = async (runId, max) =>
+    runEventsOf(runId, durable.filter((event) => event.traceId === runTraceOf(runId) && ['agent.run.started', 'agent.run.closed', 'assistant.turn.step'].includes(event.action)).slice(0, max).map((event) => ({ action: event.action, detail: event.detail })));
   const extension = createEnterpriseExtension({
     modelBaseUrl: model.url,
-    agentStores: { runStore: () => Object.assign(Object.create(runs) as typeof runs, { close: async () => undefined }), auditReader: () => ({ read: reader, close: async () => undefined }) },
+    agentStores: { runStore: () => Object.assign(Object.create(runs) as typeof runs, { close: async () => undefined }), auditReader: () => ({ read: reader, events: eventsOf, close: async () => undefined }) },
   });
   const configured = await extension.configure?.({}, {}, { sourceIds: [SOURCE], features: { ask: false, summary: false, assistant: false }, agent: { wanted: true, explicit: true, only: true } });
   expect(configured).toEqual({ ok: true });
@@ -718,6 +721,24 @@ describe('the result of a run', () => {
     expect(JSON.stringify(answer.json())).not.toMatch(/W-1|widget|Ana Silva/);
     expectRefusal(await rig.rig.app.inject({ url: `${rig.url}/0192f000-0000-7000-8000-0000000000c9/checked-list` }), 404, 'NOT_FOUND', false);
     expectRefusal(await rig.rig.app.inject({ url: `${rig.url}/${runId}/checked-list?x=1` }), 400, 'INVALID_REQUEST', false);
+    await rig.stop();
+  });
+
+  it('answers the checked list of a cancelled run whose record the store cleared from its audit events, labelled with the run\'s own plan and no plan change', async () => {
+    const held = heldReads();
+    const rig = await agentRig({ answer: held.answer });
+    const { runId } = (await rig.start()).json() as { runId: string };
+    expect((await rig.rig.app.inject({ method: 'POST', url: `${rig.url}/${runId}/cancel`, headers: { 'content-type': 'application/json' }, payload: {} })).statusCode).toBe(200);
+    held.release();
+    expect((await rig.ended(runId)).state).toBe('cancelled');
+    expect(rig.runs.rows.get(runId)).toMatchObject({ recordCleared: true, planVersion: '' });
+    const answer = await rig.rig.app.inject({ url: `${rig.url}/${runId}/checked-list` });
+    expect(answer.statusCode).toBe(200);
+    const list = agentCheckedListResponseSchema.parse(answer.json());
+    expect(list.source).toBe('audit');
+    expect(list.planChanged).toBeUndefined();
+    expect(list.planVersion).toMatch(/^look-for-me/);
+    expect(list.items.every((item) => item.figures.every((figure) => figure.kind === 'fixed'))).toBe(true);
     await rig.stop();
   });
 

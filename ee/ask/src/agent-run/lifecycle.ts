@@ -29,7 +29,7 @@ import {
   type StepState,
   type SummaryEntry,
 } from './model.js';
-import { runTraceOf, type RunAuditReader } from './audit-reader.js';
+import { isAuditComplete, runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
 import { AgentRunStoreError, type AgentRunStore, type DecisionWrite, type LoggedWrite, type RemovalHook } from './run-store.js';
 
@@ -1172,8 +1172,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const evidence = await deps.runEvents(runId).catch(() => undefined);
     if (evidence === undefined || evidence.started === undefined) return undefined;
     if (evidence.closed !== undefined) {
-      const { steps, refusedSteps, unconfirmedSteps, cause } = evidence.closed;
-      return cause !== 'restart' && unconfirmedSteps === 0 && evidence.duplicateSteps === 0 && evidence.steps === steps && evidence.refusedSteps === refusedSteps ? 'complete' : 'incomplete';
+      return isAuditComplete(evidence.closed, evidence) ? 'complete' : 'incomplete';
     }
     const at = await store.now().catch(() => undefined);
     const row = await store.get(runId).then((found) => ({ found }), () => undefined);

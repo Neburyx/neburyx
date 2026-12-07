@@ -85,7 +85,7 @@ describe('a partial check says what it did not do; a failed check has no result'
     });
     const pattern = item(row, 'run-patterns:0');
     expect(pattern).toMatchObject({ state: 'partial', notDone: ['over-limit'] });
-    expect(pattern?.figures).toContainEqual({ kind: 'work', unit: 'calls', count: { quality: 'exact', value: 3 }, of: 4 });
+    expect(pattern?.figures).toContainEqual({ kind: 'work', unit: 'starts', count: { quality: 'exact', value: 3 }, of: 4 });
   });
 
   it('names a stopped analysis and a deadline from the tool\'s codes', () => {

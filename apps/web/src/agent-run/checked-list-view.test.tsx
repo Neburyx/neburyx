@@ -92,10 +92,20 @@ describe('Checked list: figures as the API gives them', () => {
     expect(screen.getByText('1,200 entities read · exact')).toBeTruthy();
     expect(screen.getByText('~40 relationships read (estimated) · ≥ 7 left unread · lower bound')).toBeTruthy();
     expect(screen.getByText('2 found · exact within the input')).toBeTruthy();
-    expect(screen.getByText('Leads ranked not known')).toBeTruthy();
+    expect(screen.getByText('The number of leads ranked is not known')).toBeTruthy();
     expect(within(cards()[4] ?? document.body).queryByRole('paragraph')).toBeNull();
     expect(document.body.textContent).not.toMatch(/hidden|removed|redacted|masked/i);
     expect(screen.getByText(CHECKED_LIST_COPY.fixedLine)).toBeTruthy();
+  });
+
+  it('says that the entities a widening or a pattern read include its starting points, and the selection read\'s do not need saying', async () => {
+    const items: AgentCheckedListItem[] = [
+      { checkId: 'read-selection', version, state: 'completed', figures: [{ kind: 'read', unit: 'entities', count: { value: 2, quality: 'exact' } }] },
+      { checkId: 'widen', version, state: 'completed', figures: [{ kind: 'read', unit: 'entities', count: { value: 12, quality: 'exact' } }, { kind: 'read', unit: 'relationships', count: { value: 18, quality: 'exact' } }] },
+    ];
+    await shown(clientOf(ok(listOf(items))).client);
+    expect(screen.getByText('2 entities read · exact')).toBeTruthy();
+    expect(screen.getByText('12 entities read, starting points included · exact · 18 relationships read · exact')).toBeTruthy();
   });
 
   it('says what a partial check did not do after its figures, and why a failed check has no result', async () => {
@@ -221,6 +231,8 @@ describe('Checked list: the states the run panel adds', () => {
     const items: AgentCheckedListItem[] = [...FIVE.slice(0, 2), { checkId: 'gone-check', version, state: 'completed', figures: [] }];
     await shown(clientOf(ok(listOf(items, { planChanged: true }))).client);
     expect(screen.getByText('The plan has changed since this run. This list shows the run’s own plan, 3c9e1f.')).toBeTruthy();
+    expect(document.querySelectorAll('.checked-list-sentence')).toHaveLength(0);
+    expect(cards()[1]?.querySelector('.checked-list-chip')?.textContent).toBe('Completed');
     expect(cards()[2]?.querySelector('.checked-list-name')?.textContent).toBe(CHECKED_LIST_COPY.earlierPlanCheck);
   });
 

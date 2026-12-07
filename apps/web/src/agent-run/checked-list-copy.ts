@@ -1,4 +1,4 @@
-import { AGENT_CHECK_PAST_LIMIT, type AgentCheckedListItem, type AgentCheckedListResponse, type AgentCheckFigure, type AgentCheckLimit, type AgentCheckNotDoneCode, type AgentCheckNotRunReason, type AgentCheckState } from '@neburyx/contracts';
+import { AGENT_CHECK_PAST_LIMIT, ASSISTANT_STEP_RUN_PREFIXES, type AgentCheckedListItem, type AgentCheckedListResponse, type AgentCheckFigure, type AgentCheckLimit, type AgentCheckNotDoneCode, type AgentCheckNotRunReason, type AgentCheckState } from '@neburyx/contracts';
 import { formatNumber } from '../workspace/scope-text.js';
 import { agentCountText } from './count-text.js';
 import { stepNameOf, GENERIC_STEP_NAME, type LimitFigures } from './copy.js';
@@ -64,7 +64,8 @@ const NO_RESULT = 'There is no result for this check.';
 
 /** Why a failed check has no result, by its tool's code with the run prefix of a two-run summary dropped; a code the table does not name gets the general sentence. */
 export function failureSentence(code: string): string {
-  const bare = code.replace(/^(?:fan-|rapid-movement-)/, '');
+  const prefix = ASSISTANT_STEP_RUN_PREFIXES.find((each) => code.startsWith(each));
+  const bare = prefix === undefined ? code : code.slice(prefix.length);
   if (bare === 'deadline') return `The source did not answer in time. ${NO_RESULT}`;
   if (bare === 'cancelled') return `The check was stopped before it returned. ${NO_RESULT}`;
   if (bare === 'budget') return `The check ran out of its read budget. ${NO_RESULT}`;
@@ -93,29 +94,42 @@ const UNIT_WORDS: { readonly [U in AgentCheckFigure['unit']]: readonly [string, 
   patterns: ['pattern past the plan’s limit', 'patterns past the plan’s limit'],
 };
 
-const unitOf = (figure: AgentCheckFigure, value: number): string => UNIT_WORDS[figure.unit][value === 1 ? 0 : 1];
+/** The entities a widening or a pattern read count the starting points it was given, so its figure says so; the selection read reads only those. */
+const STARTS_INCLUDED = ', starting points included';
+
+const unitOf = (figure: AgentCheckFigure, value: number, checkId: string): string =>
+  `${UNIT_WORDS[figure.unit][value === 1 ? 0 : 1]}${figure.unit === 'entities' && checkId !== 'read-selection' ? STARTS_INCLUDED : ''}`;
 
 /** A figure as the API gave it, with its label after it; a work figure with its total ("3 of 4 starting points searched"); no number when its quality is unknown. The web computes no figure. */
-function figureText(figure: AgentCheckFigure): string {
+function figureText(figure: AgentCheckFigure, checkId: string): string {
   const { count } = figure;
-  if (count.quality === 'unknown') {
-    const unit = unitOf(figure, 2);
-    return `${unit.charAt(0).toUpperCase()}${unit.slice(1)} not known`;
-  }
-  if (figure.of !== undefined && count.quality === 'exact') return `${formatNumber(count.value)} of ${formatNumber(figure.of)} ${unitOf(figure, figure.of)}`;
-  const text = agentCountText(count, unitOf(figure, count.value));
+  if (count.quality === 'unknown') return figure.unit === 'unread' ? 'how much was left unread is not known' : `the number of ${unitOf(figure, 2, checkId)} is not known`;
+  if (figure.of !== undefined && count.quality === 'exact') return `${formatNumber(count.value)} of ${formatNumber(figure.of)} ${unitOf(figure, figure.of, checkId)}`;
+  const text = agentCountText(count, unitOf(figure, count.value, checkId));
   return figure.withinInput === true && count.quality === 'exact' ? `${text} within the input` : text;
 }
 
 const sentenceCase = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
+/** How a list is shown: read from the audit, incomplete, or under a plan that changed since the run. */
+export interface SentenceOf {
+  readonly fromAudit: boolean;
+  readonly incomplete: boolean;
+  readonly planChanged: boolean;
+}
+
 /**
  * The sentence of a check's card: its figures, what a partial check did not do, why a failed check has no result and why a check did not run. An audit list shows each check's state and name only (the run view says how the run ended), but an
- * incomplete one says why a check did not run, so "not recorded" claims no more than the record.
+ * incomplete one says why a check did not run, so "not recorded" claims no more than the record. Under a plan that changed, a check keeps its state and reason and shows no figure: the figures belong to a plan the server no longer runs.
  */
-export function checkSentenceOf(item: AgentCheckedListItem, fromAudit: boolean, incomplete: boolean): string | undefined {
-  if (fromAudit && !(incomplete && item.state === 'not-run')) return undefined;
-  const figures = item.figures.map(figureText);
+export function checkSentenceOf(item: AgentCheckedListItem, list: SentenceOf): string | undefined {
+  const sentence = sentenceOf(item, list);
+  return sentence === undefined ? undefined : sentenceCase(sentence);
+}
+
+function sentenceOf(item: AgentCheckedListItem, list: SentenceOf): string | undefined {
+  if (list.fromAudit && !(list.incomplete && item.state === 'not-run')) return undefined;
+  const figures = list.planChanged ? [] : item.figures.map((figure) => figureText(figure, item.checkId));
   switch (item.state) {
     case 'not-run':
       return item.reason === undefined ? undefined : [...figures, NOT_RUN_WORDS[item.reason].sentence].join(' · ');

@@ -8,5 +8,5 @@ export { createRunRecordReader, type RunRecordAnswer, type RunRecordOptions } fr
 export { createAgentRunCancelRoute, type AgentRunCancelOptions } from './cancel.js';
 export { createAgentRunContinuationRoute, createAgentRunDecisionRoute, type AgentRunContinuationOptions, type AgentRunDecisionOptions } from './continuation.js';
 export { createAgentRunStartRoute, RUN_ANSWER_NOT_KEPT_ACTION, type AgentRunStartOptions } from './start.js';
-export { createPgRunAuditReader, runTraceOf, type RunAuditEvidence, type RunAuditReader } from './audit-reader.js';
+export { createPgRunAuditReader, runEventsOf, runTraceOf, type RunAuditEvidence, type RunAuditReader, type RunEventsReader } from './audit-reader.js';
 export { createAgentRunResultRoute, type AgentRunResultOptions, type ResultBounds } from './result.js';

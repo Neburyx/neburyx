@@ -104,6 +104,7 @@ const cancelledOn = (pack: Pack): RunRow =>
     state: 'cancelled',
     cause: 'cancelled-by-user',
     recordCleared: true,
+    planVersion: '',
     entries: [],
     leads: [],
     summary: [
@@ -118,7 +119,8 @@ const cancelledOn = (pack: Pack): RunRow =>
   });
 const CANCELLED_EVENTS: RunEvents = {
   started: { planVersion: PLAN },
-  closed: { state: 'cancelled', cause: 'cancelled-by-user', steps: 3, refusedSteps: 0 },
+  closed: { state: 'cancelled', cause: 'cancelled-by-user', steps: 3, refusedSteps: 0, unconfirmedSteps: 0 },
+  duplicateSteps: 0,
   steps: [event('s1', 'get_elements', 'failed', ['unexpected-error']), event('w1', 'expand', 'ok'), event('p0', 'pack_pattern_0', 'cancelled')],
 };
 
@@ -177,7 +179,7 @@ describe('no value reaches anything a display of the list produces', () => {
   }
 });
 
-describe('a changed binding, a withheld reference and a lost access change only what DC5 says', () => {
+describe('a changed binding, a withheld reference and a lost access change only what the display rule says', () => {
   it('keeps every state under each change, withholds figures only as the display rule says, refuses a lost access and writes nothing', async () => {
     const row = finishedOn(PACK_ONE);
     const before = structuredClone(row);

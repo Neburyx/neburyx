@@ -20,7 +20,7 @@ import type { RunViewEntryProps } from './run-view-entries.js';
 
 type Client = Pick<ApiClient, 'getAgentRunCheckedList'>;
 
-/** What the view holds: the one read in flight, the list it answered, or why there is none. Nothing is kept from a failed read. */
+/** Nothing is kept from a failed read. */
 type Shown = { readonly kind: 'loading' } | { readonly kind: 'list'; readonly list: AgentCheckedListResponse } | { readonly kind: 'not-ended' } | { readonly kind: 'not-available' } | { readonly kind: 'error' };
 
 /** A run that has not ended is its own answer; every way the list cannot be shown (an expired record, a closed investigation, another person's run) is one neutral "not found"; anything else could not be read. */
@@ -70,7 +70,6 @@ function Counts({ list }: { readonly list: AgentCheckedListResponse }) {
   );
 }
 
-/** The lines above a list: amber where the list covers less than the plan (a partial run, an incomplete record), blue where it says where it comes from. */
 function Banners({ list, limits }: { readonly list: AgentCheckedListResponse; readonly limits: LimitFigures | undefined }) {
   const lines: Array<{ readonly text: string; readonly tone: 'amber' | 'blue' }> = [];
   if (list.resultKind === 'partial' && list.limit !== undefined) lines.push({ text: partialBanner(list.limit, limits), tone: 'amber' });
@@ -97,7 +96,7 @@ function List({ list, limits }: { readonly list: AgentCheckedListResponse; reado
       {fromAudit ? null : <Counts list={list} />}
       <ol className="checked-list-items" aria-label={CHECKED_LIST_COPY.listLabel}>
         {list.items.map((item) => {
-          const sentence = checkSentenceOf(item, fromAudit, list.incomplete === true);
+          const sentence = checkSentenceOf(item, { fromAudit, incomplete: list.incomplete === true, planChanged: list.planChanged === true });
           return (
             <li key={item.checkId} className="checked-list-card">
               <div className="checked-list-card-head">

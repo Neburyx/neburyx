@@ -127,7 +127,7 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
   const runEvents = async (runId: string, max: number): Promise<RunEvents> => {
     eventReads.push({ runId, max });
     if (options.events === 'fails') throw new Error('the audit could not be read');
-    return options.events === undefined || options.events === 'none' ? { started: undefined, closed: undefined, steps: [] } : options.events;
+    return options.events === undefined || options.events === 'none' ? { started: undefined, closed: undefined, steps: [], duplicateSteps: 0 } : options.events;
   };
   const route = createAgentRunCheckedListRoute({ store, bindingsOf, ...(options.events === 'none' ? {} : { runEvents }) });
   const investigationId = options.investigationId ?? INVESTIGATION;
