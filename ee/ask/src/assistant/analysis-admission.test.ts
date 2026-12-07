@@ -39,9 +39,10 @@ describe.each(SHAPES)('the admission of the reads an analysis makes of its input
     expect(stepOf(rig.events[0])).toMatchObject({ tool: 'rank_and_group', outcome: 'refused', codes: ['budget'] });
     expect(budgetNames(stepOf(rig.events[0]))).toEqual({ name: 'budgetDimension', names: ['concurrent-reads'] });
     hold.release();
-    expect((await first).result.status).toBe('ok');
+    // the input holds entities and no relationship, so each run answers partial for that, and only that
+    expect((await first).result).toMatchObject({ status: 'partial', omitted: [{ code: 'no-relationship-read' }] });
     expect(most).toBe(1);
-    expect((await rig.call('find_cycles', {})).result.status).toBe('ok');
+    expect((await rig.call('find_cycles', {})).result).toMatchObject({ status: 'partial', omitted: [{ code: 'no-relationship-read' }] });
     expect(rig.reads).toHaveLength(2);
   });
 
@@ -56,7 +57,7 @@ describe.each(SHAPES)('the admission of the reads an analysis makes of its input
     });
     expect((await rig.call('find_cycles', {})).result).toEqual({ status: 'failed', code: 'unexpected-error' });
     fail = false;
-    expect((await rig.call('find_cycles', {})).result.status).toBe('ok');
+    expect((await rig.call('find_cycles', {})).result).toMatchObject({ status: 'partial', omitted: [{ code: 'no-relationship-read' }] });
   });
 
   describe.each([
@@ -74,7 +75,7 @@ describe.each(SHAPES)('the admission of the reads an analysis makes of its input
       expect(text).toContain('150 references were not asked for');
       expect(rig.dispatch.counts().reached).toBe('reads');
       const step = stepOf(rig.events[0]);
-      expect(step).toMatchObject({ outcome: 'partial', codes: ['budget'] });
+      expect(step).toMatchObject({ outcome: 'partial', codes: ['budget', 'no-relationship-read'] });
       expect(budgetNames(step)).toEqual({ name: 'budgetDimension', names: ['reads'] });
       expect(rig.events[0]?.result).toBe('partial');
     });

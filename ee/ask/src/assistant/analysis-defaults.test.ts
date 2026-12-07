@@ -21,7 +21,8 @@ describe.each(SHAPES)('the default of each setting, enforced as it stands, $name
     const over = rig(heavyGraph(s.party, s.plainRel, 2001, 0));
     expect((await over.call('find_cycles', {})).result).toEqual({ status: 'refused', code: 'limit-elements' });
     const at = unhurried(heavyGraph(s.party, s.plainRel, 2000, 0));
-    expect((await at.call('find_cycles', {})).result.status).toBe('ok');
+    // 2000 nodes and no link: it runs, and answers partial since no relationship was read
+    expect((await at.call('find_cycles', {})).result).toMatchObject({ status: 'partial', omitted: [{ code: 'no-relationship-read' }] });
   }, 60000);
 
   it('refuses 10001 links with limit-edges and runs 10000', async () => {

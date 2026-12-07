@@ -75,7 +75,7 @@ function membersLabel(count: GraphEdge['memberCount']): CountLabel {
 const WEAKNESS: Record<CountLabel['quality'], number> = { exact: 0, lowerBound: 1, estimated: 2, unknown: 3 };
 
 /** The physical relationships the projection rests on, by the kit's rule: a stored edge counts 1, an aggregate its member count, a link through an intermediary its two legs, an incomplete link none. The weakest quality of any part is the quality of the whole, and an unknown part makes the whole unknown. What the loaded entities have beyond that is what the reads counted, plus the legs an incomplete link lacks and one for each relationship read whose end was not, as a lower bound: never an exact total. */
-function coverageOf(read: ProjectionInput['read'], edges: readonly ProjectionEdge[], notProjected: number): Coverage {
+function coverageOf(read: ProjectionInput['read'], edges: readonly ProjectionEdge[], notProjected: number, noRelationshipRead: boolean): Coverage {
   let total = 0;
   let weakest: CountLabel['quality'] = 'exact';
   for (const edge of edges) {
@@ -89,8 +89,9 @@ function coverageOf(read: ProjectionInput['read'], edges: readonly ProjectionEdg
   }
   const retrieved: CountLabel = weakest === 'unknown' ? { quality: 'unknown', scope: read.scope } : { quality: weakest, value: total, scope: read.scope };
   const beyond = read.notRetrieved;
+  // entities read with no relationship read at all: the reads never asked for theirs, so nothing is known of them, never an exact nothing
   const notRetrieved: CountLabel =
-    beyond.quality === 'unknown' || beyond.value === undefined
+    beyond.quality === 'unknown' || beyond.value === undefined || noRelationshipRead
       ? { quality: 'unknown', scope: 'not-retrieved' }
       : { quality: beyond.quality === 'estimated' ? 'estimated' : beyond.quality === 'exact' && notProjected === 0 ? 'exact' : 'lowerBound', value: beyond.value + notProjected, scope: 'not-retrieved' };
   return { scope: read.scope, retrieved, notRetrieved, uncounted: read.uncounted };
@@ -324,7 +325,7 @@ export function buildProjection(bound: BoundRequest, input: ProjectionInput): Pr
     edges.set(JSON.stringify(ref), link);
   }
 
-  const coverage = coverageOf(input.read, [...edges.values()], missingLegs + withoutEnd);
+  const coverage = coverageOf(input.read, [...edges.values()], missingLegs + withoutEnd, nodes.size > 0 && input.edges.length === 0);
   const byKey = <T>(items: readonly T[], keyOf: (item: T) => string): T[] => [...items].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
   const projection = {
     coverage,

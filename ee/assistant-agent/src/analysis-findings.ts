@@ -21,7 +21,7 @@ const LISTS: Readonly<Record<AnalysisToolName, readonly { readonly field: string
 
 const CODE = /^[a-z][a-z0-9-]{0,47}$/;
 /** The codes of what the input lacked, which concern every part of a result, whatever its prefix. */
-const INPUT_CODES: ReadonlySet<string> = new Set(['budget', 'edges-without-end']);
+const INPUT_CODES: ReadonlySet<string> = new Set(['budget', 'edges-without-end', 'no-relationship-read']);
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 

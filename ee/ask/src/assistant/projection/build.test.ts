@@ -140,6 +140,11 @@ describe.each(SHAPES)('the projection from the roles, $name', (s) => {
     expect(projection.coverage.notRetrieved).toEqual({ quality: 'lowerBound', value: 1, scope: 'not-retrieved' });
   });
 
+  it('says nothing is known of the relationships of entities read with none, never an exact nothing', () => {
+    const { projection } = project({ nodes: [a, i], edges: [], read: { ...READ, notRetrieved: { quality: 'exact', value: 0, scope: 'not-retrieved' } } }, rolesOf(s));
+    expect(projection.coverage.notRetrieved).toEqual({ quality: 'unknown', scope: 'not-retrieved' });
+  });
+
   it('leaves out and counts an element of another source, and counts derived edges as not projected', () => {
     const foreign = node(s.party, 'X', [], 'other');
     const derived: GraphEdge = { ...stored(s.rel, a, i, 'E2'), ref: { sourceId: SOURCE, derived: { ruleId: 'r', from: a.ref, to: i.ref } }, semantics: 'derived', derivation: { ruleId: 'r', ruleVersion: 1, supportingEdgeRefs: [] } };

@@ -347,6 +347,9 @@ export function analysisInputSizeOf(sentences: readonly string[]): { readonly no
 }
 
 const EDGES_WITHOUT_END_CODE = 'edges-without-end';
+const NO_RELATIONSHIP_CODE = 'no-relationship-read';
+/** An input whose reads returned entities and no relationship: the reads asked for none of theirs, so an analysis of it finds nothing it could have found, and never an exact nothing. A relationship read and then left out (a stop-listed or unread end) is not this. */
+const noRelationship = (input: AnalysisInputOk): boolean => input.retrieval.nodes > 0 && input.retrieval.edges === 0;
 /** The count of the relationships read that the projection left out for an end not read, when there are any. */
 const droppedOf = (input: AnalysisInputOk): CountLabel | undefined => {
   const dropped = input.report.edgesWithoutEnd;
@@ -355,7 +358,7 @@ const droppedOf = (input: AnalysisInputOk): CountLabel | undefined => {
 
 /**
  * A usable result over an input that is not the whole of what was asked for: partial, with what is missing named, so the findings stand as what was found in the part that was analysed and no count reads as complete. The budget is named when a read limit ended the reads, and
- * `edges-without-end`, with its count, when the projection left out relationships whose ends were not read.
+ * `edges-without-end`, with its count, when the projection left out relationships whose ends were not read, and `no-relationship-read` when it holds entities and no relationship.
  */
 function withInputStop(result: ToolResult, input: AnalysisInputOk): ToolResult {
   if (!isUsable(result)) return result;
@@ -364,6 +367,7 @@ function withInputStop(result: ToolResult, input: AnalysisInputOk): ToolResult {
   const added = [
     ...(input.retrieval.stoppedBy === 'budget' && !held.some((entry) => entry.code === BUDGET_CODE) ? [{ code: BUDGET_CODE }] : []),
     ...(dropped !== undefined && !held.some((entry) => entry.code === EDGES_WITHOUT_END_CODE) ? [{ code: EDGES_WITHOUT_END_CODE, count: dropped }] : []),
+    ...(noRelationship(input) && !held.some((entry) => entry.code === NO_RELATIONSHIP_CODE) ? [{ code: NO_RELATIONSHIP_CODE }] : []),
   ];
   return added.length === 0 ? result : { ...result, status: 'partial', omitted: [...held, ...added] };
 }
@@ -371,6 +375,7 @@ function withInputStop(result: ToolResult, input: AnalysisInputOk): ToolResult {
 /** What the model reads of the relationships the projection left out, when it left any out. */
 const droppedSentence = (input: AnalysisInputOk): readonly string[] => {
   const dropped = droppedOf(input);
+  if (noRelationship(input)) return ['No relationship of the entities in the input was read, so this analysis had nothing to look at: what it found is not a finding that there is nothing, and every count it gives is a lower bound.'];
   return dropped === undefined ? [] : [`Relationships read but left out of the analysis because an end of theirs was not read: ${labelText(dropped)}. The findings are of the rest only, and none of them shows that the left-out relationships hold nothing.`];
 };
 

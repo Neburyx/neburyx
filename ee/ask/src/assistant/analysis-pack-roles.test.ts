@@ -175,7 +175,8 @@ describe.each(packs)('shared_identifiers over the roles of the %s pack', (pack) 
   });
 
   it.runIf(listedType !== undefined)('lets an answer state a lower-bound stop-list count only with its label', async () => {
-    const kept = keptOn((await listedOnly((refs) => ({ nodes: [a1, a2, flagged(node(listedType?.entityType ?? '', 'I1'))].filter((held) => refs.entities.some((ref) => ref.stableId === held.ref.stableId)), edges: [], unresolved: 1, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'coverage' }, uncounted: 0 }))).text);
+    const listed = flagged(node(listedType?.entityType ?? '', 'I1'));
+    const kept = keptOn((await listedOnly((refs) => ({ nodes: [a1, a2, listed].filter((held) => refs.entities.some((ref) => ref.stableId === held.ref.stableId)), edges: [link(listedType?.link ?? '', a1, listed, 'E1')], unresolved: 1, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'coverage' }, uncounted: 0 }))).text);
     expect(kept('The analysis left out exactly 1 identifier on a stop list.')).toBe(false);
     expect(kept('The analysis left out 1 identifier on a stop list.')).toBe(false);
     expect(kept('The analysis left out ≥ 1 identifier on a stop list.')).toBe(true);

@@ -20,3 +20,17 @@ describe.each(SHAPES)('an analysis over an input that left out a relationship wh
     expect(omitted.map((entry) => entry.code)).not.toContain('edges-without-end');
   });
 });
+
+const WINDOW = { windowStart: '2026-03-01T00:00:00Z', windowEnd: '2026-03-02T00:00:00Z', minLinks: 2, maxDelaySeconds: 3600 };
+const ARGS = { find_cycles: { maxLength: 8 }, rank_and_group: {}, flow_summary: WINDOW, shared_identifiers: {} } as const;
+
+describe.each(SHAPES)('an analysis over an input of entities and no relationship, $name', (s) => {
+  const entities = ['A', 'B', 'C'].map((id) => node(s.party, id));
+
+  it.each(Object.keys(ARGS) as (keyof typeof ARGS)[])('%s never answers an exact nothing: partial, naming that no relationship was read', async (tool) => {
+    const rig = analysisRig({ nodes: entities, edges: [], roles: rolesOf(s) });
+    const { result } = await rig.call(tool, ARGS[tool]);
+    expect(result).toMatchObject({ status: 'partial', omitted: expect.arrayContaining([expect.objectContaining({ code: 'no-relationship-read' })]) });
+  });
+});
+

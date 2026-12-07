@@ -154,11 +154,12 @@ export interface ScreeningRoles {
 /** The key under which `sensitiveKeys` names the title of an entity type that is built from a personal property. */
 export const SENSITIVE_TITLE_KEY = '(title)';
 
-/** A relationship type of the mapping with the entity types it starts and ends at. */
+/** A relationship type of the mapping with the entity types it starts and ends at, and whether the mapping gives it an observed time (the property a window of an expansion reads). */
 export interface RelationshipEnds {
   readonly type: string;
   readonly from: string;
   readonly to: string;
+  readonly timed?: true;
 }
 
 /** The types of one source with the description the mapping gives each, when it gives one: the server tells which types have a meaning to quote and which have none. */

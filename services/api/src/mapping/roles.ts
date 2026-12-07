@@ -53,7 +53,8 @@ export function stopListPropertiesOf(rules: readonly { readonly via: readonly st
 }
 
 /** The entity types each relationship type of a source joins, in the mapping's order; none for an unknown source. */
-export const relationshipEndsOf = (source: Pick<SourceModel, 'relationships'> | undefined): readonly RelationshipEnds[] => (source?.relationships ?? []).map((relationship) => ({ type: relationship.type, from: relationship.from, to: relationship.to }));
+export const relationshipEndsOf = (source: Pick<SourceModel, 'relationships'> | undefined): readonly RelationshipEnds[] =>
+  (source?.relationships ?? []).map((relationship) => ({ type: relationship.type, from: relationship.from, to: relationship.to, ...(relationship.observedAt === undefined ? {} : { timed: true as const }) }));
 
 /** The analysis roles of a source in the shape the extension seam carries them (`AnalysisRoles`): from the accessors above, empty lists when the mapping declares none, never a default. */
 export function analysisRolesOf(source: SourceModel | undefined): AnalysisRoles {

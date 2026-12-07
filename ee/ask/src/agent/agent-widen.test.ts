@@ -1,4 +1,4 @@
-import type { AnalysisRoles, TypeDescriptions } from '@neburyx/contracts';
+import type { AnalysisRoles, PackPattern, TypeDescriptions } from '@neburyx/contracts';
 import { EXPAND_GATE_READS } from '@neburyx/ee-assistant-agent';
 import { describe, expect, it } from 'vitest';
 import type { RunHandle, StepAnswer } from '../agent-run/lifecycle.js';
@@ -36,6 +36,8 @@ function budgeted(left: Left, answerOf: (call: number, args: Record<string, unkn
         left.references -= 1;
         return { ok: true, text: '', stepId: 's0', outcome: 'ok', references: [key('Alpha', 'alpha-1')], findings: [] };
       }
+      // a pattern's call is answered with nothing and not counted: these tests are of the widening's calls
+      if (stepKey !== 'widen') return { ok: true, text: '', stepId: `p-${request.callId}`, outcome: 'ok', references: [], findings: [] };
       calls.push(request.args);
       const answer = answerOf(calls.length - 1, request.args);
       if (!Array.isArray(answer)) return answer as StepAnswer;
@@ -52,6 +54,8 @@ function budgeted(left: Left, answerOf: (call: number, args: Record<string, unkn
   return { handle, calls, notes, controller };
 }
 
+/** A pack pattern that starts from the selection's entity type. */
+const PATTERN: PackPattern = { id: 'p', label: 'P', anchorType: 'Alpha', form: { kind: 'preset', template: 'shared-attribute', parameters: { anchor: 'Alpha', attribute: 'Beta', via: 'LINKS' } } };
 /** The plan's constants with a widening share that does not bind, for the tests of what the widening reads. */
 const UNCAPPED = { ...PLAN_CONSTANTS, widenReads: 400 };
 const plenty = (): Left => ({ reads: 400, entries: 200, references: 20_000 });
@@ -70,6 +74,22 @@ describe('the widening\'s names', () => {
     const ends = [{ type: plain, from: first, to: third }, { type: timed, from: second, to: second }, { type: 'OTHER', from: first, to: second }];
     const read = widenScopeOf(roles([second, 'Unlisted'], [{ type: timed, hasTime: true }, { type: 'UNLISTED', hasTime: true }]), descriptions(entities, [...relationships, 'OTHER']), ends, [{ id: 'p', label: 'P', anchorType: first, form: { kind: 'definition', definition: { anchorType: first, steps: [{ relationshipTypes: [plain], direction: 'out', arrivesAt: third }] } } }] as never, '2026-03-31');
     expect(read).toEqual({ neighbourTypes: [first, second, third].sort(), relationshipTypes: [plain, timed].sort(), timedRelationshipTypes: [timed], ends: ends.slice(0, 2), today: '2026-03-31' });
+  });
+
+  it.each([
+    ['one mapping', ['Alpha', 'Beta', 'Gamma'], ['LINKS', 'MOVES']],
+    ['another mapping', ['Uno', 'Dos', 'Tres'], ['JOINS', 'SENDS']],
+  ])('are every relationship type %s lists, with the entity types they join, when no role and no pattern names one; a time only where the mapping gives one', (_name, entities, relationships) => {
+    const [first, second, third] = entities as [string, string, string];
+    const [plain, timed] = relationships as [string, string];
+    const ends = [{ type: plain, from: first, to: second }, { type: timed, from: second, to: second, timed: true as const }, { type: 'UNLISTED', from: first, to: third }];
+    expect(widenScopeOf(undefined, descriptions(entities, relationships), ends, [], '2026-03-31')).toEqual({ neighbourTypes: [first, second].sort(), relationshipTypes: [plain, timed].sort(), timedRelationshipTypes: [timed], ends: ends.slice(0, 2).map(({ type, from, to }) => ({ type, from, to })), today: '2026-03-31' });
+    expect(widenScopeOf(roles([], []), descriptions(entities, relationships), ends, [], '2026-03-31').relationshipTypes).toEqual([plain, timed].sort());
+  });
+
+  it('keep to the roles and the patterns when they name a relationship type, and do not add the others the mapping lists', () => {
+    const ends = [{ type: 'LINKS', from: 'Alpha', to: 'Beta' }, { type: 'MOVES', from: 'Alpha', to: 'Gamma', timed: true as const }];
+    expect(widenScopeOf(roles(['Beta'], [{ type: 'LINKS', hasTime: false }]), descriptions(['Alpha', 'Beta', 'Gamma'], ['LINKS', 'MOVES']), ends, [], '2026-03-31')).toMatchObject({ neighbourTypes: ['Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: [] });
   });
 
   it('are none without a mapping, and the plan then does not widen and says why', async () => {
@@ -145,13 +165,37 @@ describe('the widening', () => {
     expect(over.notes).toContainEqual(['widen', { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: 1 } }]);
   });
 
-  it('spends no more than the plan\'s share of the reads however many the run has, so the patterns keep the rest, and says it stopped', async () => {
+  it('with a pack pattern to run, spends no more than the plan\'s share of the reads however many the run has, so the patterns keep the rest, and says it stopped', async () => {
     const run = budgeted(plenty(), (call) => [key('Beta', `beta-${call}`)]);
-    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
+    await lookForMePlan(selection, [PATTERN], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
     const made = Math.floor(PLAN_CONSTANTS.widenReads / EXPAND_GATE_READS);
     expect(made).toBeGreaterThan(0);
     expect(run.calls).toHaveLength(made);
     expect(run.notes).toContainEqual(['widen', { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: made } }]);
+  });
+
+  it('with no pack pattern to run, also spends the patterns\' share, within the run\'s admission and the reads reserved after it, and says it stopped', async () => {
+    const left = plenty();
+    left.reads = 40;
+    const run = budgeted(left, (call) => [key('Beta', `beta-${call}`)]);
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
+    expect(run.calls.length).toBeGreaterThan(Math.floor(PLAN_CONSTANTS.widenReads / EXPAND_GATE_READS));
+    expect(left.reads).toBeGreaterThanOrEqual(PLAN_CONSTANTS.readsReserve);
+    expect(run.notes).toContainEqual(['widen', { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: run.calls.length } }]);
+  });
+
+  it('reads every entity of a hop over all its relationship types before it reads any of them again in a time window', async () => {
+    const run = budgeted(plenty());
+    const two: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }, { sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-2' }], relationships: [] };
+    await lookForMePlan(two, [], UNCAPPED, scope({ relationshipTypes: ['LINKS', 'MOVES'], timedRelationshipTypes: ['MOVES'] }))({ ...run.handle, step: async (stepKey, request) => (stepKey === 'read-selection' ? { ok: true, text: '', stepId: 's0', outcome: 'ok', references: [key('Alpha', 'alpha-1'), key('Alpha', 'alpha-2')], findings: [] } : run.handle.step(stepKey, request)) });
+    expect(run.calls.map((args) => [(args.entity as { stableId: string }).stableId, args.from ?? 'all'])).toEqual([
+      ['alpha-1', 'all'],
+      ['alpha-2', 'all'],
+      ['alpha-1', '2025-12-31T00:00:00Z'],
+      ['alpha-2', '2025-12-31T00:00:00Z'],
+      ['alpha-1', '2025-03-31T00:00:00Z'],
+      ['alpha-2', '2025-03-31T00:00:00Z'],
+    ]);
   });
 
   it.each([

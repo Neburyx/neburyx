@@ -77,6 +77,11 @@ describe('the ends of each relationship type', () => {
     expect(relationshipEndsOf(load({ analysis_role: 'actor' }, ANALYSIS))).toEqual([{ type: 'LINKS', from: 'node_a', to: 'node_b' }]);
     expect(relationshipEndsOf(undefined)).toEqual([]);
   });
+
+  it('say a relationship type carries a time when the mapping gives it an observed time, the property a window of an expansion reads', () => {
+    const timed = parseMapping(fileOf(baseSource({ entities: [{ type: 'node_a', label: 'NodeA', stable_id: 'aId', search: ['aId'] }], relationships: [{ type: 'LINKS', from: 'node_a', to: 'node_a', observed_at: 'lastAt' }] })), 'neburyx.yaml').sources[0];
+    expect(relationshipEndsOf(timed)).toEqual([{ type: 'LINKS', from: 'node_a', to: 'node_a', timed: true }]);
+  });
 });
 
 describe('an inconsistent role is refused with a plain message', () => {

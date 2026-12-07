@@ -218,6 +218,9 @@ const countOf = (state: StepState, rows: number, coverage: readonly (typeof QUAL
   return weakest === 'unknown' ? { quality: 'unknown' } : { value: rows, quality: weakest };
 };
 
+/** The outcomes a plan notes when it stopped a step short of what it meant to read. */
+const STOPPED_SHORT: ReadonlySet<string> = new Set(['widening-stopped-at-budget']);
+
 /** The count of an analysis step: its findings, exact when it ran to the end, a lower bound when it was partial; none when nothing was counted. */
 const findingsCountOf = (state: StepState, findings: number): StepCount | undefined => (state === 'done' ? { value: findings, quality: 'exact' } : state === 'partial' ? { value: findings, quality: 'lowerBound' } : undefined);
 
@@ -548,10 +551,14 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const summaryOf = (source: ReadonlyMap<string, readonly Call[]>): readonly SummaryEntry[] =>
       descriptor.steps.map((step) => {
         const list = source.get(step.key) ?? [];
-        const count = sumCounts(list.map((call) => call.count));
-        const state = combineStepStates(list.map((call) => call.state));
-        const reason = state === 'not run' ? list.find((call) => call.reason !== undefined)?.reason : undefined;
         const noted = outcomes.get(step.key) ?? [];
+        // a step the plan stopped short of what it meant to read answered for part of it: partial, its count a lower bound, however its calls ended
+        const stopped = noted.some((outcome) => STOPPED_SHORT.has(outcome.code));
+        const summed = sumCounts(list.map((call) => call.count));
+        const combined = combineStepStates(list.map((call) => call.state));
+        const state = stopped && combined === 'done' ? 'partial' : combined;
+        const count = stopped && summed !== undefined && summed.quality === 'exact' ? { ...summed, quality: 'lowerBound' as const } : summed;
+        const reason = state === 'not run' ? list.find((call) => call.reason !== undefined)?.reason : undefined;
         return { key: step.key, producesLeads: step.producesLeads, state, ...(count === undefined ? {} : { count }), ...(reason === undefined ? {} : { reason }), ...(noted.length === 0 ? {} : { outcomes: [...noted] }) };
       });
     const summaryNow = (): readonly SummaryEntry[] => summaryOf(calls);

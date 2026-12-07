@@ -161,7 +161,8 @@ describe.each(SHAPES)('an analysis step over the real gate and the real investig
     const loadsAfterRead = rig.entityLoads().length;
 
     const step = await rig.call('shared_identifiers', { basis: 'both' });
-    expect(step.result.status).toBe('ok');
+    // three entities read and no relationship: it runs, and answers partial for that
+    expect(step.result).toMatchObject({ status: 'partial', omitted: [{ code: 'no-relationship-read' }] });
     expect(rig.seen).toHaveLength(2);
     const [registered, input] = rig.seen;
     expect(input?.scope).toMatchObject({ sourceId: 'demo', investigationId: 'inv-1', mask: true, signal: rig.dispatch.signal });

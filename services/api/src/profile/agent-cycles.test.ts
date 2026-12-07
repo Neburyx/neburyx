@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { agentRunResultResponseSchema, agentRunStatusResponseSchema, assistantStepAuditDetailSchema, entityViewKey, openInvestigationResponseSchema, type AuditEvent } from '@neburyx/contracts';
+import { AGENT_RUN_SELECTION_MAX, agentRunResultResponseSchema, agentRunStatusResponseSchema, assistantStepAuditDetailSchema, entityViewKey, openInvestigationResponseSchema, type AuditEvent } from '@neburyx/contracts';
 import { createEnterpriseExtension, createMemoryAgentRunStore, runTraceOf } from '@neburyx/ee-ask';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -41,6 +41,9 @@ const endsOf = (call: ExecuteCall): readonly [string, string] | undefined => {
   return [String(from?.stableId), String(to?.stableId)];
 };
 const held = (pair: readonly [string, string] | undefined): boolean => pair !== undefined && PAIRS.some(([from, to]) => from === pair[0] && to === pair[1]);
+/** The rows of an expansion of one holder: one aggregate row (one member) for each pair it is an end of, out or in, with the holder at the far end. */
+const expansionRows = (anchor: string): Readonly<Record<string, unknown>>[] =>
+  PAIRS.flatMap(([from, to]): (readonly [string, 'out' | 'in'])[] => (from === anchor ? [[to, 'out']] : to === anchor ? [[from, 'in']] : [])).map(([far, dir]) => ({ a: holder(anchor), m: holder(far), rel: null, phase: 1, ts: WHEN, id: far, rtype: RELATIONSHIP, dir, ntype: null, flag: null, members: 1, first: WHEN }));
 
 /** The source: every holder asked for exists, a pair of the cycles has its aggregate (one member, one time), any other read answers nothing. */
 const respond = async (call: ExecuteCall): Promise<ExecuteOutcome> => {
@@ -49,6 +52,8 @@ const respond = async (call: ExecuteCall): Promise<ExecuteOutcome> => {
     const pair = endsOf(call);
     return held(pair) && pair !== undefined ? { status: 'rows', rows: [{ a: holder(pair[0]), b: holder(pair[1]), sample: [{ t: WHEN }] }] } : { status: 'rows', rows: [] };
   }
+  if (call.templateId === 'expand-neighbors') return { status: 'rows', rows: expansionRows(String(call.parameters['stableId'])) };
+  if (call.templateId === 'expand-count') return { status: 'rows', rows: [{ total: expansionRows(String(call.parameters['stableId'])).length }] };
   if (call.templateId === 'aggregate-summary') return held(endsOf(call)) ? { status: 'rows', rows: [{ members: 1, first: WHEN, last: WHEN }] } : { status: 'rows', rows: [] };
   return { status: 'rows', rows: [] };
 };
@@ -112,13 +117,35 @@ describe('a run of the fixed plan over cycles of aggregate relationships, with n
     await rig.stop();
   });
 
-  it('says why the widening did not run when the mapping gives it nothing to widen along', async () => {
+  it('widens four selected holders of a closed cycle along the mapping\'s relationship type, with no analysis role and no pack pattern, finds the cycle and leads with it', async () => {
     const rig = await cycleRig();
-    const done = await rig.run([entityKey('h-1')]);
+    const done = await rig.run(['c-1', 'c-2', 'c-3', 'c-4'].map(entityKey));
+    expect(['done', 'partial']).toContain(done.steps.find((step) => step.key === 'widen')?.state);
+    expect(done.steps.find((step) => step.key === 'find-cycles')?.state).toBe('done');
+    expect(done.status.state).toBe('finished');
+    const lead = done.result?.leads.find((each) => each.reason === 'connecting-path');
+    expect(lead?.references).toEqual(expect.arrayContaining([aggregateKey('c-1', 'c-2'), aggregateKey('c-2', 'c-3'), aggregateKey('c-3', 'c-4'), aggregateKey('c-4', 'c-1')]));
+    await rig.stop();
+  });
+
+  it('widens the most holders a selection names on the mapping\'s relationship type until the run\'s reads run short, and says it stopped, its count a lower bound', async () => {
+    const rig = await cycleRig();
+    const many = ['c-1', 'c-2', 'c-3', 'c-4', 'h-1', 'h-2', ...Array.from({ length: AGENT_RUN_SELECTION_MAX - 6 }, (_unused, index) => `x-${index}`)];
+    const done = await rig.run(many.map(entityKey));
+    const widen = done.steps.find((step) => step.key === 'widen');
+    expect(widen).toEqual({ key: 'widen', state: 'partial', codes: ['widening-stopped-at-budget'] });
+    expect(done.result?.steps.find((step) => step.key === 'widen')).toMatchObject({ state: 'partial', count: { quality: 'lowerBound' }, outcomes: [{ code: 'widening-stopped-at-budget' }] });
+    expect(done.status.partial).toBe(true);
+    await rig.stop();
+  });
+
+  it('says why the widening did not run when the selection read returned no entity to widen from', async () => {
+    const rig = await cycleRig();
+    const done = await rig.run([aggregateKey('h-1', 'h-2'), aggregateKey('h-2', 'h-1')]);
     const widen = done.steps.find((step) => step.key === 'widen');
     expect(widen?.state).toBe('not run');
-    expect(widen?.codes).toEqual(['nothing-to-widen-along']);
-    expect(done.result?.steps.find((step) => step.key === 'widen')).toMatchObject({ state: 'not run', outcomes: [{ code: 'nothing-to-widen-along' }] });
+    expect(widen?.codes).toEqual(['no-entity-to-widen-from']);
+    expect(done.result?.steps.find((step) => step.key === 'widen')).toMatchObject({ state: 'not run', outcomes: [{ code: 'no-entity-to-widen-from' }] });
     await rig.stop();
   });
 });

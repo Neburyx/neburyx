@@ -7073,7 +7073,8 @@
                       "groups-cut",
                       "members-cut",
                       "budget",
-                      "edges-without-end"
+                      "edges-without-end",
+                      "no-relationship-read"
                     ]
                   }
                 },

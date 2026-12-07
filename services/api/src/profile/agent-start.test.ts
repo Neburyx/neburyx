@@ -97,6 +97,8 @@ type Rig = Awaited<ReturnType<typeof agentRig>>;
 
 const errorOf = (answer: { json: () => unknown }) => errorBodySchema.parse(answer.json()).error;
 const runEvents = (rig: Rig, runId: string) => rig.durable.filter((event) => event.traceId === runTraceOf(runId));
+/** The expansions of a run's widening, from its step events. */
+const expansionsOf = (rig: Rig, runId: string) => runEvents(rig, runId).filter((event) => parseAuditDetail(event.detail).step?.tool === 'expand');
 const actions = (rig: Rig, runId: string) => runEvents(rig, runId).map((event) => event.action);
 
 
@@ -221,7 +223,8 @@ describe('the investigation and the source of a start (failure cases first)', ()
     const answer = await rig.start({ sourceId: SOURCE, selection: [W1, GONE] });
     expect(answer.statusCode).toBe(200);
     const { runId } = answer.json() as { runId: string };
-    expect((await rig.ended(runId)).state).toBe('found-nothing');
+    // the reads return entities and no relationship, so the analyses answer partial for that and the run is finished, partial, never found nothing on exact zeros
+    expect((await rig.ended(runId))).toMatchObject({ state: 'finished', partial: true });
     // the selection's read; the analyses after it read again only what it returned
     expect(rig.runReads()[0]?.detail).toEqual({ counts: { nodes: 1, edges: 0, missing: 1 } });
     const step = runEvents(rig, runId).find((event) => event.action === 'assistant.turn.step');
@@ -487,7 +490,8 @@ describe('the widening of a run', () => {
     const rig = await agentRig(roles);
     const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
     const status = await rig.ended(runId);
-    expect(status.state).toBe('found-nothing');
+    // the reads return entities and no relationship, so the analyses answer partial for that and the run is finished, partial, never found nothing on exact zeros
+    expect(status).toMatchObject({ state: 'finished', partial: true });
     expect(status.steps.find((step) => step.key === 'widen')?.state).toBe('done');
     // the widget joins only the gadget: one read of the gadgets, none of other widgets, and the gate read it
     expect(expansions(rig, runId)).toEqual([expect.objectContaining({ operation: 'expand_neighbours', outcome: 'ok', parameters: expect.arrayContaining([{ name: 'neighbourType', names: ['gadget'] }]) })]);
@@ -496,11 +500,12 @@ describe('the widening of a run', () => {
     await rig.stop();
   });
 
-  it('makes no expansion when the mapping gives no role', async () => {
+  it('expands along the relationship types the mapping lists when it gives no role and the pack no pattern, as steps of the run that make no model call', async () => {
     const rig = await agentRig();
     const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
     await rig.ended(runId);
-    expect(expansions(rig, runId)).toEqual([]);
+    expect(expansions(rig, runId).length).toBeGreaterThan(0);
+    expect(rig.model.calls()).toBe(0);
     await rig.stop();
   });
 });
@@ -556,11 +561,12 @@ describe('the analyses of a run', () => {
     const rig = await agentRig(roles);
     const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
     const status = await rig.ended(runId);
-    expect(status.state).toBe('found-nothing');
+    // the reads return entities and no relationship, so the analyses answer partial for that and the run is finished, partial, never found nothing on exact zeros
+    expect(status).toMatchObject({ state: 'finished', partial: true });
     expect(analysisSteps(rig, runId).map((step) => step.tool)).toEqual(['find_cycles', 'rank_and_group', 'shared_identifiers']);
     const steps = new Map(status.steps.map((step) => [step.key, step]));
-    // one widget and no relationship: each analysis ran and measured nothing, an exact zero
-    for (const key of ['find-cycles', 'rank-and-group', 'shared-identifiers']) expect(steps.get(key)).toMatchObject({ state: 'done', count: { quality: 'exact', value: 0 } });
+    // one widget and no relationship read: each analysis ran and found nothing it could, partial, a lower-bound zero, never an exact one
+    for (const key of ['find-cycles', 'rank-and-group', 'shared-identifiers']) expect(steps.get(key)).toMatchObject({ state: 'partial', count: { quality: 'lowerBound', value: 0 } });
     expect(steps.get('flow-summary')?.count).toBeUndefined();
     expect(steps.get('flow-summary')?.state).not.toBe('done');
     const row = rig.runs.rows.get(runId);
@@ -600,20 +606,23 @@ describe('a start with no AI provider and every AI feature off', () => {
     expect(answer.statusCode).toBe(200);
     const { runId } = answer.json() as { runId: string };
     const status = await rig.ended(runId);
-    expect(status.state).toBe('found-nothing');
+    // the reads return entities and no relationship, so the analyses answer partial for that and the run is finished, partial, never found nothing on exact zeros
+    expect(status).toMatchObject({ state: 'finished', partial: true });
     expect(status.usage.reads.used).toBeGreaterThan(0);
     expect(status.usage.modelCalls).toBe(0);
-    // the rig's source has no pattern and no role: there is nothing to widen along, the pattern step is noted, not run, and only the two shape analyses, which need no role, run on what was read
+    // the rig's source has no pattern and no role: it widens along every relationship type the mapping lists, the pattern step is noted, not run, and only the two shape analyses, which need no role, run on what was read
     expect(status.steps).toEqual([
       expect.objectContaining({ key: 'read-selection', state: 'done' }),
-      expect.objectContaining({ key: 'widen', state: 'not run' }),
+      expect.objectContaining({ key: 'widen', state: 'done' }),
       expect.objectContaining({ key: 'run-patterns', state: 'not run' }),
-      expect.objectContaining({ key: 'find-cycles', state: 'done' }),
-      expect.objectContaining({ key: 'rank-and-group', state: 'done' }),
+      expect.objectContaining({ key: 'find-cycles', state: 'partial' }),
+      expect.objectContaining({ key: 'rank-and-group', state: 'partial' }),
       expect.objectContaining({ key: 'flow-summary', state: 'not run' }),
       expect.objectContaining({ key: 'shared-identifiers', state: 'not run' }),
     ]);
-    expect(actions(rig, runId)).toEqual(['agent.run.started', 'assistant.turn.step', 'assistant.turn.step', 'assistant.turn.step', 'agent.run.closed']);
+    // the selection's read, the expansions of the widening and the two analyses, each a step
+    expect(actions(rig, runId)).toEqual(['agent.run.started', ...Array.from({ length: 3 + expansionsOf(rig, runId).length }, () => 'assistant.turn.step'), 'agent.run.closed']);
+    expect(expansionsOf(rig, runId).length).toBeGreaterThan(0);
     expect(runEvents(rig, runId).at(-1)?.detail).toMatchObject({ run: { cost: { modelCalls: 0 } } });
     expect(rig.model.calls()).toBe(0);
     await rig.stop();
