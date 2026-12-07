@@ -110,7 +110,7 @@ test.describe('Look for me, the agent run view', () => {
     await expectContained('Cancel', panel(page).getByRole('button', { name: 'Cancel' }), panel(page));
     await expect(chip(page)).toHaveText('Finished', { timeout: 10000 });
     await expect(panel(page).getByText('0:42 · 3 of 3 phases ran')).toBeVisible();
-    await panel(page).getByRole('tab', { name: 'Steps' }).click();
+    await panel(page).getByRole('tab', { name: 'Phases' }).click();
     await expect(panel(page).getByText('≥ 40 rows read · lower bound')).toBeVisible();
     await expectInsideViewport(page, { panel: panel(page) });
     expect(script.starts).toHaveLength(1);
