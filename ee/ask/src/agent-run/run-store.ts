@@ -11,7 +11,9 @@ export class AgentRunStoreError extends Error {
   }
 }
 
-interface NewRun extends RunBinding {
+/** A run to insert; one with no pattern list version is stored with the empty one. */
+interface NewRun extends Omit<RunBinding, 'patternListVersion'> {
+  readonly patternListVersion?: string;
   readonly id: string;
   readonly planVersion: string;
   readonly limits: RunLimits;
@@ -185,6 +187,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       if (busy !== undefined) return Promise.resolve({ status: 'busy', runId: busy.id });
       rows.set(run.id, {
         ...run,
+        patternListVersion: run.patternListVersion ?? '',
         cause: undefined,
         closing: undefined,
         state: 'running',

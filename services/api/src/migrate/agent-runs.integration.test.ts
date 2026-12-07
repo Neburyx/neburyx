@@ -76,7 +76,7 @@ describe('the table of the agent runs', () => {
     expect(columns).toEqual([
       'id', 'user_id', 'investigation_id', 'source_id', 'mask', 'policy_version', 'mapping_version', 'plan_version', 'state', 'cause', 'closing_state', 'closing_cause',
       'limit_reads', 'limit_time_ms', 'limit_steps', 'limit_rows', 'limit_references', 'usage_reads', 'usage_steps', 'usage_rows', 'usage_refused_steps', 'usage_model_calls', 'completed_calls',
-      'released', 'started_at', 'deadline_at', 'ended_at', 'expires_at', 'owner_id', 'lease_until', 'cancel_requested', 'wait_started_at', 'wait_expires_at', 'waited_ms', 'wait_decision', 'step_summary', 'steps', 'leads', 'close_logged', 'expiry_logged', 'expiry_claim_until',
+      'released', 'started_at', 'deadline_at', 'ended_at', 'expires_at', 'owner_id', 'lease_until', 'cancel_requested', 'wait_started_at', 'wait_expires_at', 'waited_ms', 'wait_decision', 'step_summary', 'steps', 'leads', 'close_logged', 'expiry_logged', 'expiry_claim_until', 'pattern_list_version',
     ]);
   });
 
@@ -419,6 +419,20 @@ await store.close();
       await store.finalize(done.id, 'owner-a', { state: 'finished', cause: undefined, clearRecord: false, expiresInMs: 600_000, summary: SUMMARY, usage: { ...USAGE, completedCalls: 1 } });
       expect((await store.unclearedRecords()).map((row) => row.id)).not.toContain(done.id);
       expect(await store.clearRecord(done.id)).toBe(false);
+    });
+  });
+
+  it('keeps the pattern list version a run was bound to and the outcomes of its steps through a progress write, and reads an older row with neither', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const bound = run({ patternListVersion: 'patterns:abc' });
+      await store.insert(bound);
+      const noted = [{ key: 'look', producesLeads: false, state: 'done' as const, outcomes: [{ code: 'not-offered' as const, position: 1 }, { code: 'pattern-called' as const, position: 0, stepId: 'step-1' }, { code: 'over-plan-limit' as const, count: { quality: 'exact' as const, value: 2 } }] }];
+      expect(await store.progress(bound.id, 'owner-a', USAGE, noted)).toBe(true);
+      expect(await store.get(bound.id)).toMatchObject({ patternListVersion: 'patterns:abc', summary: noted });
+      const older = run({ investigationId: SECOND, userId: OTHER });
+      await rows(database.ownerUrl, `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, owner_id, lease_until, step_summary) VALUES ('${older.id}', '${OTHER}', '${SECOND}', 'alpha', false, 'p', 'm', 'v', 'finished', 1, 1, 1, 1, 1, now(), now(), 'o', now(), '[{"key":"look","producesLeads":false,"state":"done"}]')`);
+      expect(await store.get(older.id)).toMatchObject({ patternListVersion: '', summary: [{ key: 'look', producesLeads: false, state: 'done' }] });
     });
   });
 

@@ -10,8 +10,8 @@ const RUN_POOL_SIZE = 2;
 
 const IN_PROGRESS = "state IN ('running', 'waiting')";
 
-const INSERT = `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, owner_id, lease_until, step_summary)
-  SELECT $1::uuid, $2::uuid, i.id, $4::text, $5::boolean, $6::text, $7::text, $8::text, 'running', $9::int, $10::int, $11::int, $12::int, $13::int, now(), now() + $10::int * interval '1 millisecond', $14::text, now() + $15::int * interval '1 millisecond', $16::jsonb
+const INSERT = `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, owner_id, lease_until, step_summary, pattern_list_version)
+  SELECT $1::uuid, $2::uuid, i.id, $4::text, $5::boolean, $6::text, $7::text, $8::text, 'running', $9::int, $10::int, $11::int, $12::int, $13::int, now(), now() + $10::int * interval '1 millisecond', $14::text, now() + $15::int * interval '1 millisecond', $16::jsonb, $17::text
   FROM investigations i WHERE i.id = $3::uuid AND i.status = 'open' AND i.deleted_at IS NULL FOR SHARE OF i
   ON CONFLICT (user_id) WHERE ${IN_PROGRESS} DO NOTHING RETURNING id`;
 const FIND_BUSY = `SELECT id FROM agent_runs WHERE user_id = $1 AND ${IN_PROGRESS} LIMIT 1`;
@@ -93,6 +93,7 @@ function rowOf(found: Readonly<Record<string, unknown>>): RunRow {
     mask: found['mask'] === true,
     policyVersion: String(found['policy_version']),
     mappingVersion: String(found['mapping_version']),
+    patternListVersion: String(found['pattern_list_version'] ?? ''),
     planVersion: String(found['plan_version']),
     state: stateOf.parse(found['state']),
     cause: found['cause'] === null ? undefined : causeOf.parse(found['cause']),
@@ -177,7 +178,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
   return {
     insert: (run) =>
       withClient(async (client) => {
-        const values = [run.id, run.userId, run.investigationId, run.sourceId, run.mask, run.policyVersion, run.mappingVersion, run.planVersion, run.limits.reads, run.limits.timeMs, run.limits.steps, run.limits.rows, run.limits.references, run.ownerId, LEASE_MS, JSON.stringify(run.summary)];
+        const values = [run.id, run.userId, run.investigationId, run.sourceId, run.mask, run.policyVersion, run.mappingVersion, run.planVersion, run.limits.reads, run.limits.timeMs, run.limits.steps, run.limits.rows, run.limits.references, run.ownerId, LEASE_MS, JSON.stringify(run.summary), run.patternListVersion ?? ''];
         for (let attempt = 0; attempt < 2; attempt += 1) {
           if ((await client.query(INSERT, values)).rows.length > 0) return { status: 'inserted' as const };
           const busy = (await client.query(FIND_BUSY, [run.userId])).rows[0];

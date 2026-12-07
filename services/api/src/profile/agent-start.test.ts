@@ -437,7 +437,7 @@ describe('a retried start never runs twice (failure cases first)', () => {
 describe('the public error contract of a start', () => {
   /** The real application over a start route whose lifecycle answers what the test says. */
   async function mapped(result: StartResult) {
-    const route = createAgentRunStartRoute({ start: async () => result, cancel: async () => undefined, descriptor: { version: 'look-for-me.1', steps: [{ key: 'read-selection', producesLeads: false }] }, planOf: () => async () => 'finished', durable: () => undefined });
+    const route = createAgentRunStartRoute({ start: async () => result, cancel: async () => undefined, descriptor: { version: 'look-for-me.1', steps: [{ key: 'read-selection', producesLeads: false }] }, planOf: () => ({ plan: async () => 'finished', patterns: 0, patternListVersion: 'none' }), durable: () => undefined });
     const extension: ProfileExtension = { name: 'agent-start-contract', routeGroups: [{ routes: [route] }] };
     const rig = await startExportRig({ extension, previewOn: true });
     const investigation = await rig.open();
@@ -478,7 +478,8 @@ describe('a start with no AI provider and every AI feature off', () => {
     expect(status.state).toBe('finished');
     expect(status.usage.reads.used).toBeGreaterThan(0);
     expect(status.usage.modelCalls).toBe(0);
-    expect(status.steps).toEqual([expect.objectContaining({ key: 'read-selection', state: 'done' })]);
+    // the rig's source has no pattern: the pattern step is noted, not run, and makes no call
+    expect(status.steps).toEqual([expect.objectContaining({ key: 'read-selection', state: 'done' }), expect.objectContaining({ key: 'run-patterns', state: 'not run' })]);
     expect(actions(rig, runId)).toEqual(['agent.run.started', 'assistant.turn.step', 'agent.run.closed']);
     expect(runEvents(rig, runId).at(-1)?.detail).toMatchObject({ run: { cost: { modelCalls: 0 } } });
     expect(rig.model.calls()).toBe(0);

@@ -24,7 +24,7 @@ export const pageTotalOf = (row: Pick<RunRow, 'recordCleared' | 'entries' | 'usa
   row.recordCleared || row.entries.length !== row.usage.steps + row.usage.refusedSteps ? undefined : row.entries.reduce((sum, entry) => sum + entry.cost.pages, 0);
 
 /**
- * The accessor the checked list calls. It answers the record of a run that ended with a result, for the person who started it on the investigation it ran on, and only while the four bindings still hold; any mismatch is one identical
+ * The accessor the checked list calls. It answers the record of a run that ended with a result, for the person who started it on the investigation it ran on, and only while its bindings still hold (the policy, the mapping, the pack's pattern list, the mask and the source); any mismatch is one identical
  * answer with nothing partial. What it returns is the stored entries and leads: they are shown to no one until the caller re-authorizes the references and recomputes what the viewer may see.
  */
 export function createRunRecordReader(options: RunRecordOptions) {
@@ -34,7 +34,7 @@ export function createRunRecordReader(options: RunRecordOptions) {
     const nowMs = await options.store.now();
     if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigationId || !row.released || (row.expiresAtMs !== undefined && row.expiresAtMs <= nowMs) || !hasResult(row)) return { ok: false, code: 'NOT_FOUND' };
     const current = await options.resolveScope(request, investigationId).catch(() => ({ status: 'not-available' as const }));
-    if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion) return { ok: false, code: 'RECORD_NO_LONGER_VALID' };
+    if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion) return { ok: false, code: 'RECORD_NO_LONGER_VALID' };
     const pages = pageTotalOf(row);
     return { ok: true, runId: row.id, entries: row.entries, leads: row.leads, ...(pages === undefined ? {} : { pages }) };
   };

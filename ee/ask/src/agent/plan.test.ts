@@ -1,7 +1,8 @@
-import { AGENT_RUN_SELECTION_MAX } from '@neburyx/contracts';
+import { AGENT_RUN_SELECTION_MAX, type PackPattern } from '@neburyx/contracts';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { RunHandle, RunPlan } from '../agent-run/lifecycle.js';
-import { lookForMePlan, PLAN_CONSTANTS, selectionOf, type PlanConstants, type PlanPattern, type PlanSelection } from './plan.js';
+import { descriptorFault, type PlanStep } from '../agent-run/model.js';
+import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, packPatternToolName, PLAN_CONSTANTS, planVersionOf, RANKING_VERSION, selectionOf, type PlanConstants, type PlanPattern, type PlanSelection } from './plan.js';
 
 const selection: PlanSelection = { entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], relationships: [] };
 
@@ -11,7 +12,7 @@ describe('the plan of a start', () => {
     expectTypeOf(lookForMePlan).returns.toEqualTypeOf<RunPlan>();
     expectTypeOf<RunPlan>().parameters.toEqualTypeOf<[RunHandle]>();
     // the plan's constants hold no limit of the run, and the selection bound is the contract's
-    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax'>();
+    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax'>();
     expect(PLAN_CONSTANTS.selectionMax).toBe(AGENT_RUN_SELECTION_MAX);
     expect(lookForMePlan(selection, [], PLAN_CONSTANTS)).toHaveLength(1);
   });
@@ -22,23 +23,24 @@ describe('the plan of a start', () => {
     const handle = new Proxy({} as RunHandle, {
       get: (_target, name) => {
         touched.push(String(name));
+        if (name === 'note') return async () => ({ ok: true });
         return name === 'step' ? async (...given: unknown[]) => (calls.push(given), { ok: true, text: '', stepId: 's', outcome: 'ok' }) : undefined;
       },
     });
     const plan = lookForMePlan(selection, [], PLAN_CONSTANTS);
     expect(await (plan as (...given: unknown[]) => Promise<unknown>)(handle, 'an extra argument')).toBe('finished');
-    expect(touched).toEqual(['step']);
+    expect(touched).toEqual(['step', 'note']);
     expect(calls).toEqual([['read-selection', { callId: 'read-selection', name: 'get_elements', args: { entities: selection.entities, relationships: [] } }]]);
   });
 
   it('declares found-nothing when the read of the selection did not complete', async () => {
-    const refused = { step: async () => ({ ok: true, text: '', stepId: 's', outcome: 'refused' }) } as unknown as RunHandle;
+    const refused = { signal: new AbortController().signal, step: async () => ({ ok: true, text: '', stepId: 's', outcome: 'refused' }), note: async () => ({ ok: true }) } as unknown as RunHandle;
     expect(await lookForMePlan(selection, [], PLAN_CONSTANTS)(refused)).toBe('found-nothing');
   });
 
   it('refuses an empty selection and one above its constant', () => {
     expect(() => lookForMePlan({ entities: [], relationships: [] }, [], PLAN_CONSTANTS)).toThrow(RangeError);
-    expect(() => lookForMePlan(selection, [], { selectionMax: 0 })).toThrow(RangeError);
+    expect(() => lookForMePlan(selection, [], { ...PLAN_CONSTANTS, selectionMax: 0 })).toThrow(RangeError);
   });
 
   it('reads the keys of a view into the selection, and none of a derived relationship, another source or a repeat', () => {
@@ -52,5 +54,89 @@ describe('the plan of a start', () => {
       ],
     });
     for (const keys of [[JSON.stringify(['edge', 'demo', 'derived', 'rule-1', w1, w2])], [JSON.stringify(['node', 'other', 'widget', 'W-1'])], [w1, w1]]) expect(selectionOf(keys, 'demo')).toBeUndefined();
+  });
+});
+
+/** A handle that records the plan's steps and notes, and answers each pattern call with the outcome the test gives it. */
+function recorder(answerOf: (position: number) => string = () => 'not-offered') {
+  const log: unknown[] = [];
+  const handle: RunHandle = {
+    signal: new AbortController().signal,
+    step: async (key, call, tag) => {
+      log.push(['step', key, call.name, tag]);
+      return { ok: true, text: '', stepId: `s${log.length}`, outcome: (tag === undefined ? 'ok' : answerOf(tag.position)) as 'ok' };
+    },
+    note: async (key, outcome) => (log.push(['note', key, outcome]), { ok: true }),
+    setLeads: async () => ({ ok: true }),
+  };
+  return { handle, log };
+}
+
+const preset = (id: string, anchorType = 'widget'): PackPattern => ({ id, label: `Label ${id}`, anchorType, form: { kind: 'preset', template: 'shared-attribute', parameters: { anchor: anchorType, attribute: 'part', via: 'MADE_FROM' } } });
+const definition = (id: string, steps: unknown[] = [{ direction: 'out', relationshipTypes: ['MADE_FROM'], arrivesAt: 'part' }]): PackPattern => ({ id, label: `Label ${id}`, anchorType: 'widget', form: { kind: 'definition', definition: { anchorType: 'widget', steps } as never } });
+
+describe('the version of the plan', () => {
+  const steps: readonly PlanStep[] = AGENT_PLAN_DESCRIPTOR.steps;
+
+  it('fits the descriptor\'s version rule and is the descriptor\'s', () => {
+    expect(AGENT_PLAN_DESCRIPTOR.version).toBe(planVersionOf(steps, PLAN_CONSTANTS, RANKING_VERSION));
+    expect(descriptorFault(AGENT_PLAN_DESCRIPTOR, 20)).toBeUndefined();
+    expect(AGENT_PLAN_DESCRIPTOR.version).toMatch(/^[A-Za-z0-9._:/-]{1,64}$/);
+  });
+
+  it('changes when the steps, a constant or the ranking function\'s version changes', () => {
+    const base = planVersionOf(steps, PLAN_CONSTANTS, RANKING_VERSION);
+    const changed = [
+      planVersionOf([...steps, { key: 'rank', producesLeads: true }], PLAN_CONSTANTS, RANKING_VERSION),
+      planVersionOf([...steps].reverse(), PLAN_CONSTANTS, RANKING_VERSION),
+      planVersionOf(steps.map((step, at) => (at === 0 ? { ...step, producesLeads: true } : step)), PLAN_CONSTANTS, RANKING_VERSION),
+      planVersionOf(steps, { ...PLAN_CONSTANTS, patternsMax: PLAN_CONSTANTS.patternsMax + 1 }, RANKING_VERSION),
+      planVersionOf(steps, { ...PLAN_CONSTANTS, selectionMax: PLAN_CONSTANTS.selectionMax - 1 }, RANKING_VERSION),
+      planVersionOf(steps, PLAN_CONSTANTS, `${RANKING_VERSION}.next`),
+    ];
+    for (const version of changed) expect(version).not.toBe(base);
+    expect(new Set(changed).size).toBe(changed.length);
+  });
+
+  it('is the same for two packs: no list of patterns goes into it', () => {
+    const first = lookForMePlan(selection, [preset('a'), definition('b')], PLAN_CONSTANTS);
+    const second = lookForMePlan(selection, [preset('c')], PLAN_CONSTANTS);
+    expect(first).not.toBe(second);
+    expect(planVersionOf(steps, PLAN_CONSTANTS, RANKING_VERSION)).toBe(AGENT_PLAN_DESCRIPTOR.version);
+  });
+});
+
+describe('the pack\'s patterns in the plan', () => {
+  it('notes no-pattern-defined for a pack with none, makes no pattern call and still finishes', async () => {
+    const { handle, log } = recorder();
+    expect(await lookForMePlan(selection, [], PLAN_CONSTANTS)(handle)).toBe('finished');
+    expect(log).toEqual([['step', 'read-selection', 'get_elements', undefined], ['note', 'run-patterns', { code: 'no-pattern-defined' }]]);
+  });
+
+  it('calls each pattern in the pack\'s order with its position, and notes not-offered with the position for one the run does not offer', async () => {
+    const { handle, log } = recorder((position) => (position === 1 ? 'not-offered' : 'ok'));
+    await lookForMePlan(selection, [preset('a'), definition('b'), preset('c')], PLAN_CONSTANTS)(handle);
+    expect(log.slice(1)).toEqual([
+      ['step', 'run-patterns', packPatternToolName(0), { position: 0 }],
+      ['step', 'run-patterns', packPatternToolName(1), { position: 1 }],
+      ['note', 'run-patterns', { code: 'not-offered', position: 1 }],
+      ['step', 'run-patterns', packPatternToolName(2), { position: 2 }],
+    ]);
+    expect(JSON.stringify(log)).not.toMatch(/Label|widget|MADE_FROM/);
+  });
+
+  it('notes invalid-definition with the position for a definition outside its schema, a preset of no known template or no start, and a compile the gate refused, and runs the others', async () => {
+    const { handle, log } = recorder((position) => (position === 4 ? 'invalid-arguments' : 'ok'));
+    const unknownTemplate: PackPattern = { ...preset('x'), form: { kind: 'preset', template: 'no-such-template' as never, parameters: { anchor: 'widget' } } };
+    await lookForMePlan(selection, [definition('bad', []), unknownTemplate, preset('noStart', ''), preset('good'), definition('refused')], PLAN_CONSTANTS)(handle);
+    const notes = log.filter((entry) => (entry as unknown[])[0] === 'note');
+    expect(notes).toEqual([0, 1, 2, 4].map((position) => ['note', 'run-patterns', { code: 'invalid-definition', position }]));
+    expect(log.filter((entry) => (entry as unknown[])[0] === 'step').map((entry) => (entry as unknown[])[3])).toEqual([undefined, { position: 3 }, { position: 4 }]);
+  });
+
+  it('holds no pattern name, anchor type or parameter value in its code', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const code = await readFile(new URL('./plan.ts', import.meta.url), 'utf8');
+    for (const word of ['shared-attribute', 'linked-entities', 'anchor:', 'via']) expect(code.includes(`'${word}'`)).toBe(false);
   });
 });

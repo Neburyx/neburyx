@@ -61,6 +61,7 @@ export interface ExtensionMount {
   /** The approved lists for one request, with the request's signal; absent, the extension has none. */
   readonly watchlistsFor?: (context: { readonly signal: AbortSignal }) => ExtensionRequest['watchlists'];
   readonly analysisRoles?: ExtensionRequest['analysisRoles'];
+  readonly packPatterns?: ExtensionRequest['packPatterns'];
   /** The signal that is aborted when the client gives up the request. */
   readonly signalOf?: (request: FastifyRequest) => AbortSignal;
   /** Aborts the signal of a request, as a client that gives up does; used when a stream outlives its limit. */
@@ -164,6 +165,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(mount.screeningRoles === undefined ? {} : { screeningRoles: mount.screeningRoles }),
               ...(watchlists === undefined ? {} : { watchlists }),
               ...(mount.analysisRoles === undefined ? {} : { analysisRoles: mount.analysisRoles }),
+              ...(mount.packPatterns === undefined ? {} : { packPatterns: mount.packPatterns }),
               gateFor: ({ traceId, signal }) => gateOf(traceId, signal),
               ...(chatInvestigations === undefined ? {} : { chatInvestigations }),
               ...(aiNotes === undefined ? {} : { aiNotes }),

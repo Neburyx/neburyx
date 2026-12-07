@@ -10,6 +10,8 @@ import type { CaseSummarizer, SummaryReading } from './summary.js';
 import type { ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID, AskPatternListing, AskPatternOffer, AskClassifier, AskNarrowedSearchInput, AskNarrowedSearchResult, AskSearchableType, AskResumeInput, AskResumeResult, AskRunResult } from './ask.js';
 import { errorDetailsSchema, SOURCE_UNAVAILABLE_REASONS } from './error-codes.js';
 import type { AuditEvent, AuditSink } from './audit.js';
+import type { PresetTemplate } from './mapping.js';
+import type { PatternDefinition } from './pattern.js';
 
 export type ExtensionRoutePermission = 'public' | 'principal';
 
@@ -95,6 +97,8 @@ export interface ExtensionRequest {
   readonly watchlists?: WatchlistsCapability;
   /** The analysis roles the mapping declares for a source, read from the live mapping: names of types and properties only, never a value. Empty lists when the mapping declares none; absent, only the analyses that need no role are offered (the two that read the projection's shape), and the two that need roles are not. */
   readonly analysisRoles?: (sourceId: string) => AnalysisRoles;
+  /** The patterns the source's pack defines, in the pack's own order, with the version of that ordered list: read from the live mapping, no query text and no value. Absent, a source has no pattern for the plan. */
+  readonly packPatterns?: (sourceId: string) => PackPatternList;
   /**
    * The members of this request that reach the gate, built again for the same caller with another trace ID and abort signal: for work that outlives the request, such as an agent run, whose reads carry the run's trace and stop on the run's
    * signal, never the request's. Absent, such work cannot read.
@@ -121,6 +125,23 @@ export interface AnalysisRoles {
   readonly intermediaries: readonly { readonly entityType: string; readonly firstLeg: string; readonly secondLeg: string; readonly valueProperty?: string; readonly timeProperty?: string; readonly unit?: AnalysisUnitRole; readonly hasTime: boolean }[];
 }
 
+
+/** How a pattern of a pack runs: its own definition, which the gate compiles, or a preset of a built-in template with the bindings the pack gives it. Neither holds query text. */
+export type PackPatternForm = { readonly kind: 'definition'; readonly definition: PatternDefinition } | { readonly kind: 'preset'; readonly template: PresetTemplate; readonly parameters: Readonly<Record<string, string>> };
+
+/** One pattern of a pack: its id, its label, the entity type it starts from, and how it runs. */
+export interface PackPattern {
+  readonly id: string;
+  readonly label: string;
+  readonly anchorType: string;
+  readonly form: PackPatternForm;
+}
+
+/** The patterns of a source's pack, in the order the pack lists them, and a value-free hash of that ordered list: a position in the list holds only under the version it was taken from. */
+export interface PackPatternList {
+  readonly version: string;
+  readonly patterns: readonly PackPattern[];
+}
 
 /** What the mapping says an entity type carries for screening: the property keys of its names and the property keys of its identifiers, each with its kind. */
 export interface ScreeningRoles {

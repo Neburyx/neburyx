@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agentRunAuditDetailSchema } from './audit.js';
-import { AGENT_RUN_SELECTION_MAX, agentRunCancelRequestSchema, agentRunCancelResponseSchema, agentRunStartParamsSchema, agentRunStartRequestSchema, agentRunStartResponseSchema, agentRunStatusParamsSchema, agentRunStatusResponseSchema } from './agent-runs.js';
+import { AGENT_PLAN_PATTERNS_MAX, AGENT_RUN_SELECTION_MAX, AGENT_STEP_OUTCOME_CODES, AGENT_STEP_OUTCOMES_MAX, agentRunStepOutcomeSchema, agentRunStepSchema, agentRunCancelRequestSchema, agentRunCancelResponseSchema, agentRunStartParamsSchema, agentRunStartRequestSchema, agentRunStartResponseSchema, agentRunStatusParamsSchema, agentRunStatusResponseSchema } from './agent-runs.js';
 import { entityViewKey } from './view-keys.js';
 
 const ID = '0192f000-0000-7000-8000-000000000001';
@@ -92,5 +92,29 @@ describe('the event of a start whose answer was not kept', () => {
     expect(agentRunAuditDetailSchema.safeParse({ phase: 'answer-not-kept', runId: ID, reason: 'idempotency-save-failed' }).success).toBe(true);
     expect(agentRunAuditDetailSchema.safeParse({ phase: 'answer-not-kept', runId: ID, reason: 'idempotency-save-failed', key: 'agent-start-00000001' }).success).toBe(false);
     expect(agentRunAuditDetailSchema.safeParse({ phase: 'answer-not-kept', runId: ID, reason: 'other' }).success).toBe(false);
+  });
+});
+
+describe('the outcomes of a step', () => {
+  it('is the closed list of value-free codes', () => {
+    expect(AGENT_STEP_OUTCOME_CODES).toEqual(['no-pattern-defined', 'not-offered', 'invalid-definition', 'no-anchor-parameter', 'no-anchor-in-read', 'pattern-called', 'over-plan-limit', 'not-mapped', 'result-not-used', 'widening-stopped-at-budget', 'dropped-no-citable-element', 'leads-not-shown', 'declined', 'confirmation-expired', 'cost-unknown', 'over-allowance']);
+    expect(2 * AGENT_PLAN_PATTERNS_MAX + 1).toBeLessThanOrEqual(AGENT_STEP_OUTCOMES_MAX);
+  });
+
+  it('takes a code with an optional position, step entry and labelled count, and refuses anything else', () => {
+    for (const outcome of [{ code: 'not-offered', position: 0 }, { code: 'pattern-called', position: AGENT_PLAN_PATTERNS_MAX - 1, stepId: 'step-1' }, { code: 'over-plan-limit', count: { quality: 'exact', value: 3 } }, { code: 'cost-unknown', count: { quality: 'unknown' } }]) {
+      expect(agentRunStepOutcomeSchema.safeParse(outcome).success).toBe(true);
+    }
+    for (const outcome of [{ code: 'other' }, { code: 'not-offered', position: -1 }, { code: 'not-offered', position: 0.5 }, { code: 'not-offered', position: AGENT_PLAN_PATTERNS_MAX }, { code: 'declined', stepId: '' }, { code: 'declined', count: { quality: 'unknown', value: 1 } }, { code: 'declined', label: 'a value' }]) {
+      expect(agentRunStepOutcomeSchema.safeParse(outcome).success).toBe(false);
+    }
+  });
+
+  it('are optional on a stored step, bounded, and never on the status route', () => {
+    const step = { key: 'look', producesLeads: false, state: 'done' };
+    expect(agentRunStepSchema.safeParse(step).success).toBe(true);
+    expect(agentRunStepSchema.safeParse({ ...step, outcomes: [{ code: 'no-pattern-defined' }] }).success).toBe(true);
+    expect(agentRunStepSchema.safeParse({ ...step, outcomes: Array.from({ length: AGENT_STEP_OUTCOMES_MAX + 1 }, () => ({ code: 'declined' })) }).success).toBe(false);
+    expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [{ ...step, outcomes: [{ code: 'no-pattern-defined' }] }] }).success).toBe(false);
   });
 });

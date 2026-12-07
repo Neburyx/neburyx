@@ -51,6 +51,42 @@ const stepCountSchema = z.discriminatedUnion('quality', [
   z.strictObject({ quality: z.literal('unknown') }),
 ]);
 
+/** The codes of what a plan noted on a step that is not a step's own answer: what it did not run and why, and what it called. Value-free: a pattern is named by its position in the pack's list, never by a word of the pack. */
+export const AGENT_STEP_OUTCOME_CODES = [
+  'no-pattern-defined',
+  'not-offered',
+  'invalid-definition',
+  'no-anchor-parameter',
+  'no-anchor-in-read',
+  'pattern-called',
+  'over-plan-limit',
+  'not-mapped',
+  'result-not-used',
+  'widening-stopped-at-budget',
+  'dropped-no-citable-element',
+  'leads-not-shown',
+  'declined',
+  'confirmation-expired',
+  'cost-unknown',
+  'over-allowance',
+] as const;
+export type AgentStepOutcomeCode = (typeof AGENT_STEP_OUTCOME_CODES)[number];
+
+/** The most outcomes one step holds: one call and one other outcome for each pattern a plan considers, and one for the patterns past its limit, fit within it for any pack. */
+export const AGENT_STEP_OUTCOMES_MAX = 64;
+
+/** The most patterns of a pack a plan may consider in one run: `2 × 30 + 1` outcomes fit within `AGENT_STEP_OUTCOMES_MAX`. */
+export const AGENT_PLAN_PATTERNS_MAX = 30;
+
+/** One outcome on a step: its code, and where it has them the pattern's position in the pack's list, the step entry of this run it links to and a labelled count. No reference, value or title. */
+export const agentRunStepOutcomeSchema = z.strictObject({
+  code: z.enum(AGENT_STEP_OUTCOME_CODES),
+  position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1).optional(),
+  stepId: z.string().min(1).max(64).optional(),
+  count: stepCountSchema.optional(),
+});
+export type AgentRunStepOutcome = z.infer<typeof agentRunStepOutcomeSchema>;
+
 /** One step of the plan, in the plan's own order: its key and lead marker, its state, and a count and a reason only where it has one. No reference, value or title. */
 export const agentRunStepSchema = z.strictObject({
   key: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/),
@@ -58,6 +94,8 @@ export const agentRunStepSchema = z.strictObject({
   state: z.enum(AGENT_STEP_STATES),
   count: stepCountSchema.optional(),
   reason: z.enum(AGENT_STEP_NOT_RUN_REASONS).optional(),
+  /** What the plan noted on the step, in the order it noted it; kept in the run's stored summary and never on the status route. A row written before outcomes existed has none. */
+  outcomes: z.array(agentRunStepOutcomeSchema).max(AGENT_STEP_OUTCOMES_MAX).optional(),
 });
 
 /**
@@ -72,7 +110,7 @@ export const agentRunStatusResponseSchema = z.strictObject({
   elapsedMs: wholeCount,
   usage: z.strictObject({ reads: limitedSchema, timeMs: limitedSchema, steps: limitedSchema, rows: limitedSchema, refusedSteps: wholeCount, modelCalls: wholeCount }),
   notRead: z.enum(['lowerBound', 'unknown']).optional(),
-  steps: z.array(agentRunStepSchema).max(100),
+  steps: z.array(agentRunStepSchema.omit({ outcomes: true })).max(100),
 }).refine((status) => (status.state === 'running' || status.state === 'waiting' ? status.cause === undefined : agentRunCauseFits(status.state, status.cause)), { message: 'a run in progress has no cause; an ended run has one of its state\'s causes' });
 export type AgentRunStatusResponse = z.infer<typeof agentRunStatusResponseSchema>;
 

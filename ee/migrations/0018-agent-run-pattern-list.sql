@@ -1,0 +1,2 @@
+-- The version of the pack's ordered pattern list a run was started under: an outcome of the run names a pattern by its position in that list, and the record of a run is no longer valid once the list's version changes. A row written before this column has the empty version, which no list has, so its record is no longer valid. Rolled back by dropping the column.
+ALTER TABLE agent_runs ADD COLUMN pattern_list_version text NOT NULL DEFAULT '';

@@ -156,6 +156,12 @@ export interface PresetModel {
   readonly labels: Readonly<Record<string, string>>;
 }
 
+/** A pattern of the pack by its form and id, in the pack's order. */
+export interface PatternOrderEntry {
+  readonly form: 'preset' | 'definition';
+  readonly id: string;
+}
+
 /** A built-in pattern written as a definition (the definition of a pattern built in the app) in the mapping: it names this source's own types, so it is declared here. */
 export interface BuiltInDefinitionModel {
   readonly id: string;
@@ -207,6 +213,8 @@ export interface SourceModel {
   readonly presets: readonly PresetModel[];
   /** Absent when the mapping declares none, so the hash of a mapping without any is what it was. */
   readonly builtInDefinitions?: readonly BuiltInDefinitionModel[];
+  /** The order the pack lists its patterns in across presets and definitions. Present only when it has both, since one form alone keeps the pack's order in its own list; not part of the hash, so a mapping's hash is what it was. */
+  readonly patternOrder?: readonly PatternOrderEntry[];
   readonly styleRules: readonly StyleRuleModel[];
   readonly configHash: string;
 }

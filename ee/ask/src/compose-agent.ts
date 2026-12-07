@@ -1,7 +1,7 @@
 import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext } from '@neburyx/contracts';
 import { createEvidenceStore, createHostDispatch, getElementsOperation, getElementsTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCancelRoute } from './agent-run/cancel.js';
-import { createAgentRunStartRoute } from './agent-run/start.js';
+import { createAgentRunStartRoute, type PlannedStart } from './agent-run/start.js';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type ScopeResolution, type StartRequest } from './agent-run/lifecycle.js';
 import { descriptorFault, type PlanDescriptor } from './agent-run/model.js';
 import { createPgAgentRunStore } from './agent-run/pg-run-store.js';
@@ -11,7 +11,7 @@ import { readRunSettings, type RunSettings } from './agent-run/settings.js';
 import { createAgentRunStatusRoute } from './agent-run/status.js';
 import { CEILING_LIMITS } from './assistant/host-ceilings.js';
 import { DEFAULTS as ASSISTANT_DEFAULTS, readAnalysisSettings } from './assistant/settings.js';
-import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, PLAN_CONSTANTS, selectionOf } from './agent/plan.js';
+import { AGENT_PLAN_DESCRIPTOR, consideredPatterns, lookForMePlan, PLAN_CONSTANTS, selectionOf } from './agent/plan.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -81,6 +81,9 @@ export interface AgentRuntime {
 }
 
 /** The scope of a run from its start request: the investigation the route bound, the caller's policy and the mapping's versions now, and the mask the start asked for; an investigation or a source the caller may no longer read, and any part that cannot be read, is the one identical not-available. */
+/** The version a run is bound to when the application gives no pattern list. */
+const NO_PATTERN_LIST = 'none';
+
 async function resolveRunScope(request: StartRequest, investigationId: string): Promise<ScopeResolution> {
   const bound = request.investigation;
   if (bound === undefined || bound.id !== investigationId || request.policyVersion === undefined || request.mappingVersion === undefined || request.investigationReadable === undefined || request.sourceReadable === undefined) return { status: 'not-available' };
@@ -92,7 +95,7 @@ async function resolveRunScope(request: StartRequest, investigationId: string): 
   }
   const body = request.body;
   const mask = typeof body === 'object' && body !== null && Object.getOwnPropertyDescriptor(body, 'mask')?.value === true;
-  return { status: 'ok', scope: { sourceId: bound.sourceId, mask, policyVersion: request.policyVersion(bound.sourceId), mappingVersion: request.mappingVersion(bound.sourceId) } };
+  return { status: 'ok', scope: { sourceId: bound.sourceId, mask, policyVersion: request.policyVersion(bound.sourceId), mappingVersion: request.mappingVersion(bound.sourceId), patternListVersion: request.packPatterns?.(bound.sourceId).version ?? NO_PATTERN_LIST } };
 }
 
 /** The ceilings the run's dispatch checks: the steps are the run's own setting and range, the per-read bounds the assistant's. */
@@ -140,10 +143,13 @@ function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['
   };
 }
 
-/** The plan of one start, for the keys of the selection on the investigation's source. The pack's patterns are not read by this version of the plan. */
-const planOf = (selection: readonly string[], sourceId: string) => {
+/** The plan of one start, for the keys of the selection on the investigation's source, over the pack's patterns of that source as the application gives them now, with the version of that list. */
+const planOf = (selection: readonly string[], sourceId: string, request: StartRequest): PlannedStart | undefined => {
   const read = selectionOf(selection, sourceId);
-  return read === undefined ? undefined : lookForMePlan(read, [], PLAN_CONSTANTS);
+  if (read === undefined) return undefined;
+  const list = request.packPatterns?.(sourceId);
+  const patterns = list?.patterns ?? [];
+  return { plan: lookForMePlan(read, patterns, PLAN_CONSTANTS), patterns: consideredPatterns(patterns, PLAN_CONSTANTS), patternListVersion: list?.version ?? NO_PATTERN_LIST };
 };
 
 /** Opens the agent's own stores (the run store and the run audit reader, each with its pool), composes the lifecycle over the attached audit writers and builds the start, status and Cancel routes. */

@@ -1,12 +1,19 @@
 import { AGENT_RUN_ANSWER_NOT_KEPT_REASONS, ExtensionRefusal, agentRunStartParamsSchema, agentRunStartRequestSchema, agentRunStartResponseSchema, type AgentRunStartRequest, type AgentRunStartResponse, type AuditSink, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { runTraceOf } from './audit-reader.js';
-import type { RunPlan, StartInput, StartResult } from './lifecycle.js';
+import type { RunPlan, StartInput, StartRequest, StartResult } from './lifecycle.js';
 import type { PlanDescriptor } from './model.js';
 
 /** The action of the event that says a start's answer was not kept for a retry with its key. */
 export const RUN_ANSWER_NOT_KEPT_ACTION = 'agent.run.answer-not-kept';
 
 const [NOT_KEPT_REASON] = AGENT_RUN_ANSWER_NOT_KEPT_REASONS;
+
+/** The plan of one start, the number of the pack's patterns it considers and the version of the pattern list it was built from. */
+export interface PlannedStart {
+  readonly plan: RunPlan;
+  readonly patterns: number;
+  readonly patternListVersion: string;
+}
 
 export interface AgentRunStartOptions {
   /** The lifecycle's start entry. */
@@ -15,7 +22,7 @@ export interface AgentRunStartOptions {
   readonly cancel: (runId: string) => Promise<unknown>;
   readonly descriptor: PlanDescriptor;
   /** The plan for the keys of the selection on the investigation's source, or undefined when the keys name nothing the plan can read. */
-  readonly planOf: (selection: readonly string[], sourceId: string) => RunPlan | undefined;
+  readonly planOf: (selection: readonly string[], sourceId: string, request: StartRequest) => PlannedStart | undefined;
   /** The application's durable audit writer. */
   readonly durable: () => AuditSink | undefined;
 }
@@ -81,12 +88,13 @@ export function createAgentRunStartRoute(options: AgentRunStartOptions): Extensi
       const body = request.body as AgentRunStartRequest;
       // one investigation and one source a run: the source named is the investigation's own, compared before the start and before any read
       if (body.sourceId !== investigation.sourceId) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'agent-source-mismatch' });
-      const plan = options.planOf(body.selection, investigation.sourceId);
-      // the schema has read the keys on this source already: a selection the plan cannot read here is a fault of the server
-      if (plan === undefined) throw new Error('the selection cannot be read');
       // the run outlives the request: it is given the request without its signal, and has a signal of its own
       const { signal: _signal, ...startRequest } = request;
-      const started = await options.start({ request: startRequest, investigationId: investigation.id, descriptor: options.descriptor, plan });
+      const planned = options.planOf(body.selection, investigation.sourceId, startRequest);
+      // the schema has read the keys on this source already: a selection the plan cannot read here is a fault of the server
+      if (planned === undefined) throw new Error('the selection cannot be read');
+      const descriptor = { ...options.descriptor, patterns: planned.patterns };
+      const started = await options.start({ request: startRequest, investigationId: investigation.id, descriptor, plan: planned.plan, patternListVersion: planned.patternListVersion });
       if (!started.ok) throw refusalOf(started);
       return { runId: started.runId };
     },

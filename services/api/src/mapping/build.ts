@@ -17,6 +17,7 @@ import {
   type EntityScreening,
   type IntermediaryModel,
   type MappingModel,
+  type PatternOrderEntry,
   type PresetModel,
   type PropertyDisplayModel,
   type RelationshipAnalysis,
@@ -59,14 +60,17 @@ const MAX_DEFAULT_KEY_PROPERTIES = 3;
 const MIN_VIA_LENGTH = 3;
 const TITLE_PLACEHOLDER = /\{([^{}]*)\}/g;
 
+/** The binding every preset template has: the entity type a run of the preset starts from. */
+export const PRESET_ANCHOR_BINDING = 'anchor';
+
 const PRESET_BINDINGS: Readonly<Record<PresetTemplate, readonly { readonly key: string; readonly mapped: 'entity' | 'relationship' }[]>> = {
   'shared-attribute': [
-    { key: 'anchor', mapped: 'entity' },
+    { key: PRESET_ANCHOR_BINDING, mapped: 'entity' },
     { key: 'attribute', mapped: 'entity' },
     { key: 'via', mapped: 'relationship' },
   ],
   'linked-entities': [
-    { key: 'anchor', mapped: 'entity' },
+    { key: PRESET_ANCHOR_BINDING, mapped: 'entity' },
     { key: 'target', mapped: 'entity' },
     { key: 'via', mapped: 'relationship' },
   ],
@@ -498,7 +502,13 @@ function buildSource(raw: RawSource, index: number, report: Report): SourceModel
     return built === undefined ? [] : [built];
   });
   const withDefinitions = builtIn.length === 0 ? model : { ...model, builtInDefinitions: builtIn };
-  return { ...withDefinitions, configHash: hashSource(withDefinitions) };
+  // the pack's own order of its patterns across the two forms, kept beside the hash so a mapping's hash is what it was
+  const built = new Set(builtIn.map((definition) => definition.id));
+  const patternOrder = rawEntries.flatMap((entry, index): PatternOrderEntry[] => {
+    if (rawDefinitions.some((each) => each.index === index)) return built.has(entry.id) ? [{ form: 'definition', id: entry.id }] : [];
+    return rawPresets.some((each) => each.index === index) ? [{ form: 'preset', id: entry.id }] : [];
+  });
+  return { ...withDefinitions, configHash: hashSource(withDefinitions), ...(builtIn.length === 0 || model.presets.length === 0 ? {} : { patternOrder }) };
 }
 
 export function buildMapping(raw: RawMappingFile): { readonly model: MappingModel } | { readonly issues: readonly BuildIssue[] } {

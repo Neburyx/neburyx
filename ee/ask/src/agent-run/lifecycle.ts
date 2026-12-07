@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AGENT_RUN_EXPIRY_REASONS, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest } from '@neburyx/contracts';
+import { AGENT_RUN_EXPIRY_REASONS, AGENT_STEP_OUTCOMES_MAX, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest } from '@neburyx/contracts';
 import type { createHostDispatch } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 import {
@@ -43,12 +43,22 @@ export const RUN_REMOVAL_FAILED_ACTION = 'agent.run.removal-failed';
 /** What a plan answers when it finishes: the plan's own declaration, never inferred by the run. */
 export type PlanResult = 'finished' | 'found-nothing';
 
-export type StepAnswer = { readonly ok: true; readonly text: string; readonly stepId: string; readonly outcome: Awaited<ReturnType<HostDispatch['run']>>['outcome'] } | { readonly ok: false; readonly code: 'undeclared-key' | 'run-stopped' | 'run-waiting' };
+export type StepAnswer = { readonly ok: true; readonly text: string; readonly stepId: string; readonly outcome: Awaited<ReturnType<HostDispatch['run']>>['outcome'] } | { readonly ok: false; readonly code: 'undeclared-key' | 'run-stopped' | 'run-waiting' | 'invalid-outcome' };
+
+/** A value-free tag of a step that calls a pattern: the pattern's position in the pack's list bound at the start. The run writes the `pattern-called` outcome with the call's own entry. */
+export interface StepTag {
+  readonly position: number;
+}
+
+/** What a note answers: stored, or the reason it was refused with nothing stored. */
+export type NoteAnswer = { readonly ok: true } | { readonly ok: false; readonly code: 'undeclared-key' | 'run-stopped' | 'invalid-outcome' };
 
 /** What a plan gets: the one way to take a step. Every call is made through the run's dispatch, under one declared key. */
 export interface RunHandle {
   readonly signal: AbortSignal;
-  step(key: string, call: StepRequest): Promise<StepAnswer>;
+  step(key: string, call: StepRequest, tag?: StepTag): Promise<StepAnswer>;
+  /** Records a value-free outcome of the plan's own on the summary entry of a declared step: a code of the closed list, and where it has them a position in the pack's list, a step entry of this run under the same key and a labelled count. */
+  note(key: string, outcome: AgentRunStepOutcome): Promise<NoteAnswer>;
   /** Sets the leads of the run's record: value-free reason codes and references the record already holds. Answers the reason it refused, never a partial write. */
   setLeads(leads: readonly AgentRunLead[]): Promise<{ readonly ok: true } | { readonly ok: false; readonly code: 'invalid-leads' | 'record-size' | 'run-stopped' }>;
 }
@@ -63,9 +73,12 @@ export interface StartInput {
   readonly investigationId: string;
   readonly descriptor: PlanDescriptor;
   readonly plan: RunPlan;
+  /** The version of the pattern list the plan was built from; a start whose scope gives another (the list changed in between) is refused as not available. */
+  readonly patternListVersion?: string;
 }
 
-export type ScopeResolution = { readonly status: 'ok'; readonly scope: Omit<RunBinding, 'userId' | 'investigationId'> } | { readonly status: 'not-available' } | { readonly status: 'closed' };
+/** The scope a run is bound to now; a scope with no pattern list version has the empty one. */
+export type ScopeResolution = { readonly status: 'ok'; readonly scope: Omit<RunBinding, 'userId' | 'investigationId' | 'patternListVersion'> & { readonly patternListVersion?: string } } | { readonly status: 'not-available' } | { readonly status: 'closed' };
 
 /** What the run gives the code that builds the dispatch: the request with the run's own signal, the scope, the run's limits as ceilings and its usage. */
 export interface RunDispatchContext {
@@ -108,8 +121,9 @@ export type StartResult =
 const startSchema = z.strictObject({
   request: z.custom<StartRequest>((value) => typeof value === 'object' && value !== null),
   investigationId: z.string().min(1).max(64),
-  descriptor: z.strictObject({ version: z.string(), steps: z.array(z.strictObject({ key: z.string(), producesLeads: z.boolean() })) }),
+  descriptor: z.strictObject({ version: z.string(), steps: z.array(z.strictObject({ key: z.string(), producesLeads: z.boolean() })), patterns: z.number().optional() }),
   plan: z.custom<RunPlan>((value) => typeof value === 'function'),
+  patternListVersion: z.string().optional(),
 });
 
 const RESULT_OF_STATE: Readonly<Record<EndedState, AuditResult>> = { finished: 'success', 'found-nothing': 'success', cancelled: 'partial', failed: 'failed', 'limit-reached': 'partial' };
@@ -396,7 +410,11 @@ export function createAgentRuns(deps: AgentRunDeps) {
       deps.queue(refusedEvent(request, resolved.status === 'closed' ? 'closed' : 'not-available'));
       return { ok: false, code: resolved.status === 'closed' ? 'INVESTIGATION_CLOSED' : 'NOT_AVAILABLE' };
     }
-    const binding: RunBinding = { userId: request.principalId, investigationId: input.investigationId, ...resolved.scope };
+    if (input.patternListVersion !== undefined && input.patternListVersion !== (resolved.scope.patternListVersion ?? '')) {
+      deps.queue(refusedEvent(request, 'not-available'));
+      return { ok: false, code: 'NOT_AVAILABLE' };
+    }
+    const binding: RunBinding = { userId: request.principalId, investigationId: input.investigationId, ...resolved.scope, patternListVersion: resolved.scope.patternListVersion ?? '' };
     const id = newId();
     const summary = initialSummary(descriptor);
     let inserted;
@@ -447,6 +465,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const started = now();
     let usage: RunUsage = EMPTY_USAGE;
     const calls = new Map<string, Call[]>();
+    /** The outcomes the plan noted on each step, and the step key of each entry of the run, which an outcome's link must name. */
+    const outcomes = new Map<string, AgentRunStepOutcome[]>();
+    const keyOfStep = new Map<string, string>();
     let ending = false;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
@@ -472,7 +493,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
         const count = sumCounts(list.map((call) => call.count));
         const state = combineStepStates(list.map((call) => call.state));
         const reason = state === 'not run' ? list.find((call) => call.reason !== undefined)?.reason : undefined;
-        return { key: step.key, producesLeads: step.producesLeads, state, ...(count === undefined ? {} : { count }), ...(reason === undefined ? {} : { reason }) };
+        const noted = outcomes.get(step.key) ?? [];
+        return { key: step.key, producesLeads: step.producesLeads, state, ...(count === undefined ? {} : { count }), ...(reason === undefined ? {} : { reason }), ...(noted.length === 0 ? {} : { outcomes: [...noted] }) };
       });
     const summaryNow = (): readonly SummaryEntry[] => summaryOf(calls);
     const completed = (): number => [...calls.values()].flat().filter((call) => call.state === 'done' || call.state === 'partial').length;
@@ -601,7 +623,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
     const bindingHolds = async (): Promise<boolean> => {
       const current = await deps.resolveScope(request, input.investigationId).catch(() => ({ status: 'not-available' as const }));
-      return current.status === 'ok' && current.scope.policyVersion === binding.policyVersion && current.scope.mappingVersion === binding.mappingVersion && current.scope.mask === binding.mask && current.scope.sourceId === binding.sourceId;
+      return current.status === 'ok' && current.scope.policyVersion === binding.policyVersion && current.scope.mappingVersion === binding.mappingVersion && (current.scope.patternListVersion ?? '') === binding.patternListVersion && current.scope.mask === binding.mask && current.scope.sourceId === binding.sourceId;
     };
     let checking = false;
     const checkBinding = async (): Promise<void> => {
@@ -614,9 +636,19 @@ export function createAgentRuns(deps: AgentRunDeps) {
       }
     };
 
-    const takeStep = async (key: string, call: StepRequest): Promise<StepAnswer> => {
+    /** Whether one more outcome with this position fits the step: a position needs the descriptor's count and lies within it, and a step holds at most the bound. */
+    const outcomeFits = (key: string, position: number | undefined): boolean =>
+      (outcomes.get(key)?.length ?? 0) < AGENT_STEP_OUTCOMES_MAX && (position === undefined || (descriptor.patterns !== undefined && Number.isInteger(position) && position >= 0 && position < descriptor.patterns));
+    /** Writes `pattern-called` with the entry of the call it links to, before the write that stores the step's summary. */
+    const linkCall = (key: string, tag: StepTag | undefined, stepId: string): void => {
+      if (tag === undefined) return;
+      outcomes.set(key, [...(outcomes.get(key) ?? []), { code: 'pattern-called', position: tag.position, stepId }]);
+    };
+
+    const takeStep = async (key: string, call: StepRequest, tag?: StepTag): Promise<StepAnswer> => {
       if (!declared.has(key)) return { ok: false, code: 'undeclared-key' };
       if (ending || controller.signal.aborted) return { ok: false, code: 'run-stopped' };
+      if (tag !== undefined && (typeof tag !== 'object' || tag === null || Object.keys(tag).some((name) => name !== 'position') || !outcomeFits(key, tag.position))) return { ok: false, code: 'invalid-outcome' };
       if (limitHit !== undefined) {
         await endRun('limit-reached', limitHit);
         throw new RunEnded();
@@ -729,6 +761,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
         }
         if (!appended) return 'store';
         entries.push(entry);
+        keyOfStep.set(entry.stepId, key);
+        linkCall(key, tag, entry.stepId);
         for (const each of entry.references) recorded.add(each);
         referenceCount += entry.references.length;
         return { kept: entry };
@@ -795,8 +829,22 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
     const handle: RunHandle = {
       signal: controller.signal,
-      step: (key, call) => {
-        const next = chain.then(() => takeStep(key, call));
+      step: (key, call, tag) => {
+        const next = chain.then(() => takeStep(key, call, tag));
+        chain = next.catch(() => undefined);
+        return next;
+      },
+      note: (key, outcome) => {
+        const next = chain.then(async (): Promise<NoteAnswer> => {
+          if (!declared.has(key)) return { ok: false, code: 'undeclared-key' };
+          if (ending || controller.signal.aborted) return { ok: false, code: 'run-stopped' };
+          const parsed = agentRunStepOutcomeSchema.safeParse(outcome);
+          // the call's own outcome is written by the run with its entry, never by the plan
+          if (!parsed.success || parsed.data.code === 'pattern-called' || !outcomeFits(key, parsed.data.position)) return { ok: false, code: 'invalid-outcome' };
+          if (parsed.data.stepId !== undefined && keyOfStep.get(parsed.data.stepId) !== key) return { ok: false, code: 'invalid-outcome' };
+          outcomes.set(key, [...(outcomes.get(key) ?? []), parsed.data]);
+          return (await persisted()) ? { ok: true } : { ok: false, code: 'run-stopped' };
+        });
         chain = next.catch(() => undefined);
         return next;
       },

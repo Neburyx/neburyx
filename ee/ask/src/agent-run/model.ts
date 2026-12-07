@@ -1,4 +1,4 @@
-import type { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, AgentRunEntry, AgentRunLead } from '@neburyx/contracts';
+import { AGENT_PLAN_PATTERNS_MAX, type AGENT_RUN_CAUSES, type AGENT_RUN_ENDED_STATES, type AgentRunEntry, type AgentRunLead, type AgentRunStepOutcome } from '@neburyx/contracts';
 
 export type EndedState = (typeof AGENT_RUN_ENDED_STATES)[number];
 export type RunCause = (typeof AGENT_RUN_CAUSES)[number];
@@ -39,6 +39,8 @@ export interface PlanStep {
 export interface PlanDescriptor {
   readonly version: string;
   readonly steps: readonly PlanStep[];
+  /** How many patterns of the pack's list the plan will consider in this run, from the list bound at its start; absent, no outcome of the run carries a position. */
+  readonly patterns?: number;
 }
 
 type CountQuality = 'exact' | 'estimated' | 'lowerBound' | 'unknown';
@@ -52,6 +54,8 @@ export interface SummaryEntry {
   readonly state: StepState;
   readonly count?: StepCount;
   readonly reason?: 'confirmation-expired' | 'declined';
+  /** What the plan noted on the step, in order; absent when it noted nothing. */
+  readonly outcomes?: readonly AgentRunStepOutcome[];
 }
 
 export interface RunUsage {
@@ -74,6 +78,8 @@ export interface RunBinding {
   readonly mask: boolean;
   readonly policyVersion: string;
   readonly mappingVersion: string;
+  /** The version of the pack's ordered pattern list at the start: a position an outcome stores holds only under it. */
+  readonly patternListVersion: string;
 }
 
 export interface RunRow extends RunBinding {
@@ -111,7 +117,7 @@ export interface RunRow extends RunBinding {
 const KEY_PATTERN = /^[a-z][a-z0-9_-]{0,47}$/;
 
 /** The reasons a descriptor is refused; the start answers one code and the work notes keep the list. */
-export type DescriptorFault = 'version' | 'no-steps' | 'key' | 'duplicate-key' | 'too-many-steps' | 'leads';
+export type DescriptorFault = 'version' | 'no-steps' | 'key' | 'duplicate-key' | 'too-many-steps' | 'leads' | 'patterns';
 
 /** Checks a plan's descriptor: a value-free version and keys, no duplicate key, no more keys than the steps limit and at most one step that produces the leads. */
 export function descriptorFault(descriptor: PlanDescriptor, maxSteps: number): DescriptorFault | undefined {
@@ -121,6 +127,7 @@ export function descriptorFault(descriptor: PlanDescriptor, maxSteps: number): D
   if (descriptor.steps.some((step) => !KEY_PATTERN.test(step.key))) return 'key';
   if (new Set(descriptor.steps.map((step) => step.key)).size !== descriptor.steps.length) return 'duplicate-key';
   if (descriptor.steps.filter((step) => step.producesLeads).length > 1) return 'leads';
+  if (descriptor.patterns !== undefined && !(Number.isInteger(descriptor.patterns) && descriptor.patterns >= 0 && descriptor.patterns <= AGENT_PLAN_PATTERNS_MAX)) return 'patterns';
   return undefined;
 }
 
