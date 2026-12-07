@@ -6,7 +6,7 @@ const wholeCount = z.number().int().nonnegative();
 const reference = z.string().min(1).max(512);
 
 /** The reasons a lead may carry: a closed list of neutral codes that name no value, no source vocabulary and no pack. */
-export const AGENT_LEAD_REASONS = ['shared-connection', 'connecting-path', 'repeated-structure', 'partly-read'] as const;
+export const AGENT_LEAD_REASONS = ['shared-connection', 'connecting-path', 'cycle', 'self-loop', 'repeated-structure', 'partly-read'] as const;
 
 /** The most leads a run's record holds, and the most references one lead holds. */
 export const AGENT_RUN_MAX_LEADS = 50;
@@ -28,10 +28,10 @@ export type AgentRunEntry = z.infer<typeof agentRunEntrySchema>;
 
 /**
  * What an analysis did not do, as the library names it: a limit it stopped at, a cancel or a deadline, the same for each part of a flow summary, and a list the ranking cut; and what its input lacked, as the host names it: the reads ended by the run's read budget
- * (`budget`), relationships read but left out because an end of theirs was not read (`edges-without-end`), and an input of entities with no relationship read (`no-relationship-read`). A closed list of codes; none names a value.
+ * (`budget`), relationships read but left out because an end of theirs was not read (`edges-without-end`), an input of entities with no relationship read (`no-relationship-read`), and an input from a widening that stopped or read only part of what it asked for (`widening-cut`). A closed list of codes; none names a value.
  */
 const STOPS = ['limit-path-length', 'limit-cycles', 'limit-steps', 'cancelled', 'deadline'] as const;
-export const AGENT_LEAD_NOT_DONE_CODES = [...STOPS, ...STOPS.map((code) => `fan-${code}` as const), ...STOPS.map((code) => `rapid-movement-${code}` as const), 'groups-cut', 'members-cut', 'budget', 'edges-without-end', 'no-relationship-read'] as const;
+export const AGENT_LEAD_NOT_DONE_CODES = [...STOPS, ...STOPS.map((code) => `fan-${code}` as const), ...STOPS.map((code) => `rapid-movement-${code}` as const), 'groups-cut', 'members-cut', 'budget', 'edges-without-end', 'no-relationship-read', 'widening-cut'] as const;
 
 /** A labelled count of a finding's own size: a number with its quality, or `unknown` with none. */
 const leadSizeSchema = z.discriminatedUnion('quality', [z.strictObject({ quality: z.enum(['exact', 'estimated', 'lowerBound']), value: wholeCount }), z.strictObject({ quality: z.literal('unknown') })]);

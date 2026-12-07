@@ -19,7 +19,7 @@ describe('the leads of a run\'s findings (failure cases first)', () => {
     const citable = new Set([key('a'), key('b')]);
     const built = buildLeads([finding('cycle', ['x', 'y']), finding('cycle', ['a', 'x', 'b'])], citable, 10);
     expect(built.dropped).toBe(1);
-    expect(built.leads).toEqual([{ reason: 'connecting-path', references: [key('a'), key('b')], finding: { partial: false, notDone: [], size: { quality: 'exact', value: 3 } } }]);
+    expect(built.leads).toEqual([{ reason: 'cycle', references: [key('a'), key('b')], finding: { partial: false, notDone: [], size: { quality: 'exact', value: 3 } } }]);
   });
 
   it('keep at most the record\'s references a lead and the finding\'s own size, larger than them, never their count', () => {
@@ -27,6 +27,33 @@ describe('the leads of a run\'s findings (failure cases first)', () => {
     const [lead] = buildLeads([finding('group', ids)], new Set(ids.map(key)), 10).leads;
     expect(lead?.references).toHaveLength(AGENT_RUN_MAX_LEAD_REFERENCES);
     expect(lead?.finding?.size).toEqual({ quality: 'exact', value: 30 });
+  });
+
+  it('give a cycle its own reason, never a connecting path, and a cycle through one entity, a relationship back to itself, the self-loop reason: a cycle of length 1', () => {
+    const loop = JSON.stringify(['edge', SOURCE, 'LINKS', 'Alpha', 'Alpha', 'l-1']);
+    const findings = [finding('cycle', ['a', 'b']), { ...finding('cycle', ['c']), references: [key('c'), loop], size: { quality: 'exact' as const, value: 2 } }, finding('flow', ['d', 'e'])];
+    const built = buildLeads(findings, new Set([key('a'), key('b'), key('c'), loop, key('d'), key('e')]), 10);
+    expect(built.leads.map((lead) => [lead.reason, lead.references])).toEqual(expect.arrayContaining([
+      ['cycle', [key('a'), key('b')]],
+      ['self-loop', [key('c'), loop].sort()],
+      ['connecting-path', [key('d'), key('e')]],
+    ]));
+    expect(built.leads.map((lead) => lead.reason)).not.toContain(undefined);
+  });
+
+  it('rank a lead that touches more of the selection first, whatever its kind: a self-loop on one selected entity never outranks a cycle through four', () => {
+    const loop = JSON.stringify(['edge', SOURCE, 'LINKS', 'Alpha', 'Alpha', 'l-1']);
+    const findings = [
+      { ...finding('cycle', ['s1']), references: [key('s1'), loop], size: { quality: 'exact' as const, value: 2 } },
+      finding('cycle', ['s1', 's2', 's3', 's4']),
+      finding('pattern-match', ['s1', 'x'], { position: 0 }),
+      finding('group', ['s2', 's3', 'y']),
+    ];
+    const hops = new Map([[key('s1'), 0], [key('s2'), 0], [key('s3'), 0], [key('s4'), 0], [key('x'), 1], [key('y'), 1], [loop, 1]]);
+    const citable = new Set(findings.flatMap((each) => each.references));
+    const built = buildLeads(findings, citable, 10, hops);
+    for (const seed of [1, 2, 3]) expect(buildLeads(shuffled(findings, seed), citable, 10, hops)).toEqual(built);
+    expect(built.leads.map((lead) => lead.reason)).toEqual(['cycle', 'shared-connection', 'repeated-structure', 'self-loop']);
   });
 
   it('keep of the not-done codes only those of the closed list', () => {
@@ -57,14 +84,14 @@ describe('the leads of a run\'s findings', () => {
       ['repeated-structure', 1, 2],
       ['shared-connection', undefined, 2],
       ['shared-connection', undefined, 2],
-      ['connecting-path', undefined, 2],
+      ['cycle', undefined, 2],
       ['connecting-path', undefined, 2],
       ['shared-connection', undefined, 3],
     ]);
     expect(first.leads[3]?.finding?.partial).toBe(true);
   });
 
-  it('put a lead more patterns support first, then one nearer the selection, before the kind of its finding', () => {
+  it('put a lead that touches more of the selection first, then one more patterns support, then one nearer the selection, before the kind of its finding', () => {
     const supported = [
       finding('group', ['far', 'm1']),
       finding('flow', ['near', 'x']),
@@ -76,10 +103,11 @@ describe('the leads of a run\'s findings', () => {
     const built = buildLeads(supported, new Set(supported.flatMap((each) => each.references)), 10, hops);
     for (const seed of [1, 2, 3]) expect(buildLeads(shuffled(supported, seed), new Set(supported.flatMap((each) => each.references)), 10, hops)).toEqual(built);
     expect(built.leads.map((lead) => lead.references)).toEqual([
+      // the one lead that holds a selected element
+      [key('near'), key('x')],
       [key('m1'), key('m2')],
       [key('m1'), key('m3')],
       [key('far'), key('m1')],
-      [key('near'), key('x')],
       [key('y'), key('z')],
     ]);
   });
@@ -154,7 +182,7 @@ describe('the end of a run, one decision with its leads', () => {
     const cycle = finding('cycle', ['a', 'b']);
     const { handle, leads } = handleOf({ find_cycles: answer('ok', [cycle], [key('a'), key('b')]) }, ['a', 'b']);
     expect(await run(handle)).toBe('finished');
-    expect(leads).toEqual([[{ reason: 'connecting-path', references: [key('a'), key('b')], finding: { partial: false, notDone: [], size: { quality: 'exact', value: 2 } } }]]);
+    expect(leads).toEqual([[{ reason: 'cycle', references: [key('a'), key('b')], finding: { partial: false, notDone: [], size: { quality: 'exact', value: 2 } } }]]);
   });
 
   it('ranks a lead that holds a selected element before a lead of an earlier kind that holds none', async () => {

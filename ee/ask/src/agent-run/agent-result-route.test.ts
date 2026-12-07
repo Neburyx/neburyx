@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AGENT_LEAD_REASONS, ExtensionRefusal, agentRunResultResponseSchema, entityViewKey, type AgentRunEntry, type AgentRunResultResponse, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
+import { AGENT_LEAD_REASONS, ExtensionRefusal, agentRunResultResponseSchema, entityViewKey, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { leadTextOf } from './lead-text.js';
 import type { ScopeResolution } from './lifecycle.js';
@@ -221,6 +221,19 @@ describe('the result route', () => {
     expect(answer.partial).toBe(false);
   });
 
+  it('counts a cycle read whole, every element shown, exactly, and says so; a cycle cut, partial or not all shown, as a lower bound', async () => {
+    const cycle = keys('cyc', 8);
+    const lead = (over: Partial<NonNullable<AgentRunLead['finding']>> = {}): AgentRunLead => ({ reason: 'cycle', references: cycle, finding: { partial: false, notDone: [], size: { quality: 'exact', value: 8 }, ...over } });
+    const whole = await rig(storeWith(row({ leads: [lead()] }))).call();
+    expect(whole.leads[0]).toMatchObject({ reason: 'cycle', count: { quality: 'exact', value: 8 }, text: 'A cycle runs through these elements: 8 elements.' });
+    for (const over of [{ partial: true }, { size: { quality: 'exact' as const, value: 9 } }, { size: { quality: 'lowerBound' as const, value: 8 } }]) {
+      expect((await rig(storeWith(row({ leads: [lead(over)] }))).call()).leads[0]?.count).toEqual({ quality: 'lowerBound', value: 8 });
+    }
+    expect((await rig(storeWith(row({ leads: [lead()] })), { hidden: new Set(cycle.slice(0, 1)) }).call()).leads[0]?.count).toEqual({ quality: 'lowerBound', value: 7 });
+    const loop = await rig(storeWith(row({ leads: [{ reason: 'self-loop', references: cycle.slice(0, 2), finding: { partial: false, notDone: [], size: { quality: 'exact', value: 2 } } }] }))).call();
+    expect(loop.leads[0]).toMatchObject({ count: { quality: 'exact', value: 2 }, text: 'A relationship runs from this element back to itself, a cycle of length 1: 2 elements.' });
+  });
+
   it('never shows the finding size or the capped reference count as exact: a finding of 30 with 20 references is a lower bound of 20', async () => {
     const answer = await rig(storeWith(row())).call();
     expect(answer.leads[1]?.count).toEqual({ quality: 'lowerBound', value: 20 });
@@ -294,7 +307,7 @@ function patternNamesOf(pack: string): string[] {
 
 describe('the sentence of a lead', () => {
   it('never says a person or an entity is guilty, suspect or intended anything, over every template and a rendered lead of each pattern on two packs', () => {
-    const sentences = AGENT_LEAD_REASONS.flatMap((reason) => [1, 7].flatMap((elements) => [false, true].map((partial) => leadTextOf({ reason, elements, partial }))));
+    const sentences = AGENT_LEAD_REASONS.flatMap((reason) => [1, 7].flatMap((elements) => [false, true].flatMap((partial) => [false, true].map((exact) => leadTextOf({ reason, elements, partial, exact })))));
     for (const sentence of sentences) expect(sentence).not.toMatch(BANNED);
     for (const pack of ['banking-fraud', 'insurance-claims']) {
       const names = patternNamesOf(pack);

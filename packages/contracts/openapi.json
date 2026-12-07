@@ -7027,6 +7027,8 @@
                   "enum": [
                     "shared-connection",
                     "connecting-path",
+                    "cycle",
+                    "self-loop",
                     "repeated-structure",
                     "partly-read"
                   ]
@@ -7074,7 +7076,8 @@
                       "members-cut",
                       "budget",
                       "edges-without-end",
-                      "no-relationship-read"
+                      "no-relationship-read",
+                      "widening-cut"
                     ]
                   }
                 },
@@ -7254,7 +7257,8 @@
                           "wait-not-held",
                           "nothing-to-widen-along",
                           "no-entity-to-widen-from",
-                          "widened-to-none"
+                          "widened-to-none",
+                          "widening-cut"
                         ]
                       },
                       "position": {
@@ -7371,7 +7375,8 @@
                     "wait-not-held",
                     "nothing-to-widen-along",
                     "no-entity-to-widen-from",
-                    "widened-to-none"
+                    "widened-to-none",
+                    "widening-cut"
                   ]
                 },
                 "call": {

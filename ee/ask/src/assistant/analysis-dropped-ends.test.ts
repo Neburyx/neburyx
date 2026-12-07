@@ -34,3 +34,21 @@ describe.each(SHAPES)('an analysis over an input of entities and no relationship
   });
 });
 
+
+describe.each(SHAPES)('an analysis over the input of a run whose widening was cut, $name', (s) => {
+  const [a, b, c] = ['A', 'B', 'C'].map((id) => node(s.party, id)) as [ReturnType<typeof node>, ReturnType<typeof node>, ReturnType<typeof node>];
+  const cycle = [link(s.plainRel, a, b, 'E1'), link(s.plainRel, b, c, 'E2'), link(s.plainRel, c, a, 'E3')];
+
+  it.each(Object.keys(ARGS) as (keyof typeof ARGS)[])('%s answers partial and names the cut widening, so no count of it reads as exact', async (tool) => {
+    const rig = analysisRig({ nodes: [a, b, c], edges: cycle, roles: rolesOf(s), wideningCut: true });
+    const { result } = await rig.call(tool, ARGS[tool]);
+    expect(result).toMatchObject({ status: 'partial', omitted: expect.arrayContaining([expect.objectContaining({ code: 'widening-cut' })]) });
+  });
+
+  it.each(Object.keys(ARGS) as (keyof typeof ARGS)[])('%s names no cut widening when the widening ran whole', async (tool) => {
+    const rig = analysisRig({ nodes: [a, b, c], edges: cycle, roles: rolesOf(s) });
+    const { result } = await rig.call(tool, ARGS[tool]);
+    const omitted = (result as { omitted?: readonly { code: string }[] }).omitted ?? [];
+    expect(omitted.map((entry) => entry.code)).not.toContain('widening-cut');
+  });
+});

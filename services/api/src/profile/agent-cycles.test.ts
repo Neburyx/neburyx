@@ -30,6 +30,33 @@ const roleMapping = parseMapping(
   fileOf(baseSource({ id: SOURCE, entities: [{ type: TYPE, label: LABEL, stable_id: 'holderId', search: ['holderId'], analysis_role: 'actor' }], relationships: [{ type: RELATIONSHIP, from: TYPE, to: TYPE, observed_at: 'lastAt', evidence: ['quantity'], analysis: { value_property: 'quantity' } }, { type: OTHER, from: TYPE, to: TYPE }] })),
   'neburyx.yaml',
 );
+/**
+ * A source of several entity types around the holder, the shape of a real payment graph: a keeper guards holders (a stored relationship of its own ID), a holder is lodged at a vault (the same), issues tickets that route to another holder
+ * (each a timed relationship with no ID), and sends to another holder (an aggregate of its pair). So a holder joins four neighbour types, and the widening has four to read for each, one a call.
+ */
+const multiMapping = parseMapping(
+  fileOf(
+    baseSource({
+      id: SOURCE,
+      entities: [
+        { type: 'keeper', label: 'Keeper', stable_id: 'keeperId' },
+        { type: TYPE, label: LABEL, stable_id: 'holderId', search: ['holderId'] },
+        { type: 'vault', label: 'Vault', stable_id: 'vaultId' },
+        { type: 'ticket', label: 'Ticket', stable_id: 'ticketId' },
+        { type: 'spot', label: 'Spot', stable_id: 'spotId' },
+      ],
+      relationships: [
+        { type: 'GUARDS', from: 'keeper', to: TYPE, stable_id: 'guardId' },
+        { type: 'LODGED_AT', from: TYPE, to: 'vault', stable_id: 'lodgeId' },
+        { type: 'ISSUES', from: TYPE, to: 'ticket', observed_at: 'at' },
+        { type: 'ROUTES_TO', from: 'ticket', to: TYPE },
+        { type: RELATIONSHIP, from: TYPE, to: TYPE, observed_at: 'lastAt' },
+        { type: 'DWELLS_AT', from: 'keeper', to: 'spot', stable_id: 'dwellId' },
+      ],
+    }),
+  ),
+  'neburyx.yaml',
+);
 const PAIRS: readonly (readonly [string, string])[] = [
   ['h-1', 'h-2'],
   ['h-2', 'h-1'],
@@ -48,26 +75,29 @@ const endsOf = (call: ExecuteCall): readonly [string, string] | undefined => {
   const [from, to] = ends as readonly { readonly stableId?: unknown }[];
   return [String(from?.stableId), String(to?.stableId)];
 };
-const held = (pair: readonly [string, string] | undefined): boolean => pair !== undefined && PAIRS.some(([from, to]) => from === pair[0] && to === pair[1]);
-/** The rows of an expansion of one holder: one aggregate row (one member) for each pair it is an end of, out or in, with the holder at the far end. */
-const expansionRows = (anchor: string): Readonly<Record<string, unknown>>[] =>
-  PAIRS.flatMap(([from, to]): (readonly [string, 'out' | 'in'])[] => (from === anchor ? [[to, 'out']] : to === anchor ? [[from, 'in']] : [])).map(([far, dir]) => ({ a: holder(anchor), m: holder(far), rel: null, phase: 1, ts: WHEN, id: far, rtype: RELATIONSHIP, dir, ntype: null, flag: null, members: 1, first: WHEN }));
+/** The rows of an expansion of one holder: one aggregate row (one member) for each pair it is an end of, out or in, with the holder at the far end; none for a neighbour of another type. */
+const expansionRowsOf = (pairs: readonly (readonly [string, string])[], call: ExecuteCall): Readonly<Record<string, unknown>>[] => {
+  const anchor = String(call.parameters['stableId']);
+  return call.parameters['neighborType'] !== undefined && call.parameters['neighborType'] !== TYPE ? [] : pairs.flatMap(([from, to]): (readonly [string, 'out' | 'in'])[] => (from === anchor ? [[to, 'out']] : to === anchor ? [[from, 'in']] : [])).map(([far, dir]) => ({ a: holder(anchor), m: holder(far), rel: null, phase: 1, ts: WHEN, id: far, rtype: RELATIONSHIP, dir, ntype: null, flag: null, members: 1, first: WHEN }));
+};
 
 /** The source: every holder asked for exists, a pair of the cycles has its aggregate (one member, one time), any other read answers nothing. */
-const respond = async (call: ExecuteCall): Promise<ExecuteOutcome> => {
+const respondOf = (pairs: readonly (readonly [string, string])[]) => async (call: ExecuteCall): Promise<ExecuteOutcome> => {
+  const held = (pair: readonly [string, string] | undefined): boolean => pair !== undefined && pairs.some(([from, to]) => from === pair[0] && to === pair[1]);
+  const expansionRows = (): Readonly<Record<string, unknown>>[] => expansionRowsOf(pairs, call);
   if (call.templateId === 'entity-load') return { status: 'rows', rows: [{ n: holder(String(call.parameters['stableId'])) }] };
   if (call.templateId === 'aggregate-sample') {
     const pair = endsOf(call);
     return held(pair) && pair !== undefined ? { status: 'rows', rows: [{ a: holder(pair[0]), b: holder(pair[1]), sample: [{ t: WHEN }] }] } : { status: 'rows', rows: [] };
   }
-  if (call.templateId === 'expand-neighbors') return { status: 'rows', rows: expansionRows(String(call.parameters['stableId'])) };
-  if (call.templateId === 'expand-count') return { status: 'rows', rows: [{ total: expansionRows(String(call.parameters['stableId'])).length }] };
+  if (call.templateId === 'expand-neighbors') return { status: 'rows', rows: expansionRows() };
+  if (call.templateId === 'expand-count') return { status: 'rows', rows: [{ total: expansionRows().length }] };
   if (call.templateId === 'aggregate-summary') return held(endsOf(call)) ? { status: 'rows', rows: [{ members: 1, first: WHEN, last: WHEN }] } : { status: 'rows', rows: [] };
   return { status: 'rows', rows: [] };
 };
 
 /** The real application with the real enterprise extension and the agent alone on, over the real gate and the scripted source. */
-async function cycleRig(source = mapping) {
+async function cycleRig(source = mapping, pairs = PAIRS) {
   const durable: AuditEvent[] = [];
   const store = createMemoryAgentRunStore();
   const extension = createEnterpriseExtension({
@@ -79,7 +109,7 @@ async function cycleRig(source = mapping) {
   const sink = { record: async (event: AuditEvent) => void durable.push(event) };
   extension.attachAudit?.(sink);
   extension.attachDurableAudit?.(sink);
-  const app = await startSearchApp({ mapping: source, respond, appOptions: { extension, previewOn: true } });
+  const app = await startSearchApp({ mapping: source, respond: respondOf(pairs), appOptions: { extension, previewOn: true } });
   const opened = await app.app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: SOURCE, entity: ref('h-1') } });
   const investigation = openInvestigationResponseSchema.parse(opened.json()).investigation;
   const url = `/v1/agent/investigations/${investigation.id}/runs`;
@@ -106,10 +136,11 @@ describe('a run of the fixed plan over cycles of aggregate relationships, with n
   it('finds the two-cycle of two selected holders and the two aggregates between them, and leads with it', async () => {
     const rig = await cycleRig();
     const done = await rig.run([entityKey('h-1'), entityKey('h-2'), aggregateKey('h-1', 'h-2'), aggregateKey('h-2', 'h-1')]);
-    expect(done.steps.find((step) => step.key === 'find-cycles')?.state).toBe('done');
-    expect(done.steps.find((step) => step.key === 'rank-and-group')?.state).toBe('done');
+    // the widening stops at the run's budget, so the analyses over it count a lower bound and say why
+    for (const key of ['find-cycles', 'rank-and-group']) expect(done.result?.steps.find((step) => step.key === key)).toMatchObject({ state: 'partial', count: { quality: 'lowerBound' } });
+    expect(done.events.filter((step) => step.tool === 'find_cycles').flatMap((step) => step.codes ?? [])).toContain('widening-cut');
     expect(done.status.state).toBe('finished');
-    expect(done.result?.leads.some((lead) => lead.reason === 'connecting-path')).toBe(true);
+    expect(done.result?.leads.some((lead) => lead.reason === 'cycle')).toBe(true);
     expect(done.events.filter((step) => step.outcome === 'failed').map((step) => step.codes)).toEqual([]);
     await rig.stop();
   });
@@ -119,9 +150,23 @@ describe('a run of the fixed plan over cycles of aggregate relationships, with n
     const done = await rig.run([aggregateKey('c-1', 'c-2'), aggregateKey('c-2', 'c-3'), aggregateKey('c-3', 'c-4'), aggregateKey('c-4', 'c-1')]);
     expect(done.status.state).not.toBe('found-nothing');
     expect(done.steps.find((step) => step.key === 'find-cycles')?.state).toBe('done');
-    const lead = done.result?.leads.find((each) => each.reason === 'connecting-path');
+    const lead = done.result?.leads.find((each) => each.reason === 'cycle');
     expect(lead?.references).toEqual(expect.arrayContaining([entityKey('c-1'), entityKey('c-2'), entityKey('c-3'), entityKey('c-4')]));
     expect(done.events.flatMap((step) => step.codes ?? [])).not.toContain('edges-without-end');
+    // read whole with no widening to cut it: the cycle's own reason, worded as a cycle, and an exact count of its four holders and four aggregates
+    expect(lead).toMatchObject({ rank: 1, count: { quality: 'exact', value: 8 }, text: 'A cycle runs through these elements: 8 elements.' });
+    await rig.stop();
+  });
+
+  it('keeps a self-loop of a selected holder as a lead of its own, labelled a cycle of length 1, and ranks the cycle through all four selected holders above it', async () => {
+    const rig = await cycleRig(multiMapping, [...PAIRS, ['c-1', 'c-1']]);
+    const done = await rig.run(['c-1', 'c-2', 'c-3', 'c-4'].map(entityKey));
+    const reasons = done.result?.leads.map((lead) => lead.reason) ?? [];
+    expect(reasons[0]).toBe('cycle');
+    expect(done.result?.leads[0]?.references).toEqual(expect.arrayContaining(['c-1', 'c-2', 'c-3', 'c-4'].map(entityKey)));
+    const loop = done.result?.leads.find((lead) => lead.reason === 'self-loop');
+    expect(loop?.references).toEqual([entityKey('c-1'), aggregateKey('c-1', 'c-1')].sort());
+    expect(loop?.text).toContain('a cycle of length 1');
     await rig.stop();
   });
 
@@ -129,9 +174,21 @@ describe('a run of the fixed plan over cycles of aggregate relationships, with n
     const rig = await cycleRig();
     const done = await rig.run(['c-1', 'c-2', 'c-3', 'c-4'].map(entityKey));
     expect(['done', 'partial']).toContain(done.steps.find((step) => step.key === 'widen')?.state);
-    expect(done.steps.find((step) => step.key === 'find-cycles')?.state).toBe('done');
+    expect(done.steps.find((step) => step.key === 'find-cycles')?.state).toBe(done.steps.find((step) => step.key === 'widen')?.state);
     expect(done.status.state).toBe('finished');
-    const lead = done.result?.leads.find((each) => each.reason === 'connecting-path');
+    const lead = done.result?.leads.find((each) => each.reason === 'cycle');
+    expect(lead?.references).toEqual(expect.arrayContaining([aggregateKey('c-1', 'c-2'), aggregateKey('c-2', 'c-3'), aggregateKey('c-3', 'c-4'), aggregateKey('c-4', 'c-1')]));
+    await rig.stop();
+  });
+
+  it('widens four selected holders of a closed cycle on a mapping of several entity types, one expansion for each holder before a second for any, and finds the cycle at the default limits', async () => {
+    const rig = await cycleRig(multiMapping);
+    const done = await rig.run(['c-1', 'c-2', 'c-3', 'c-4'].map(entityKey));
+    expect(done.steps.find((step) => step.key === 'find-cycles')?.state).toMatch(/done|partial/);
+    // the widening could not read every neighbour type of every holder: it stopped, and every analysis over it counts a lower bound
+    expect(done.steps.find((step) => step.key === 'widen')?.codes).toContain('widening-stopped-at-budget');
+    for (const key of ['find-cycles', 'rank-and-group']) expect(done.result?.steps.find((step) => step.key === key)).toMatchObject({ state: 'partial', count: { quality: 'lowerBound' } });
+    const lead = done.result?.leads.find((each) => each.references.includes(aggregateKey('c-4', 'c-1')));
     expect(lead?.references).toEqual(expect.arrayContaining([aggregateKey('c-1', 'c-2'), aggregateKey('c-2', 'c-3'), aggregateKey('c-3', 'c-4'), aggregateKey('c-4', 'c-1')]));
     await rig.stop();
   });

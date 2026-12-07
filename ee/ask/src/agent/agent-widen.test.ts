@@ -240,6 +240,40 @@ describe('the widening', () => {
     ]);
   });
 
+  it('gives every selected entity its first expansion, along what joins it to its own type, before any entity gets a second, so a short budget reaches the whole selection', async () => {
+    const four: PlanSelection = { entities: [1, 2, 3, 4].map((n) => ({ sourceId: SOURCE, entityType: 'Alpha', stableId: `alpha-${n}` })), relationships: [] };
+    const run = budgeted(fit(4), () => [LINK]);
+    await lookForMePlan(four, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma', 'Alpha'], relationshipTypes: ['LINKS', 'MOVES'] }))({ ...run.handle, step: async (stepKey, request) => (stepKey === 'read-selection' ? { ok: true, text: '', stepId: 's0', outcome: 'ok', references: four.entities.map((entity) => key('Alpha', entity.stableId)), findings: [] } : run.handle.step(stepKey, request)) });
+    expect(run.calls.map((args) => [(args.entity as { stableId: string }).stableId, args.neighbourTypes])).toEqual([
+      ['alpha-1', ['Alpha']],
+      ['alpha-2', ['Alpha']],
+      ['alpha-3', ['Alpha']],
+      ['alpha-4', ['Alpha']],
+    ]);
+    expect(run.notes).toContainEqual(['widen', { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: 4 } }]);
+    // with more budget, the second round goes over every entity again, one other neighbour type each
+    const more = budgeted(fit(8), () => [LINK]);
+    await lookForMePlan(four, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma', 'Alpha'], relationshipTypes: ['LINKS', 'MOVES'] }))({ ...more.handle, step: async (stepKey, request) => (stepKey === 'read-selection' ? { ok: true, text: '', stepId: 's0', outcome: 'ok', references: four.entities.map((entity) => key('Alpha', entity.stableId)), findings: [] } : more.handle.step(stepKey, request)) });
+    expect(more.calls.slice(4).map((args) => [(args.entity as { stableId: string }).stableId, args.neighbourTypes])).toEqual([
+      ['alpha-1', ['Beta']],
+      ['alpha-2', ['Beta']],
+      ['alpha-3', ['Beta']],
+      ['alpha-4', ['Beta']],
+    ]);
+  });
+
+  it('says the widening was cut when an expansion read only part of its neighbours or was refused, so the analyses count a lower bound, and says nothing of the kind when each read whole', async () => {
+    const partial = budgeted(plenty(), (call) => (call === 0 ? { ok: true, text: '', stepId: 'sp', outcome: 'partial', references: [LINK], findings: [], coverage: ['lowerBound'] } : [LINK]));
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope())(partial.handle);
+    expect(partial.notes).toContainEqual(['widen', { code: 'widening-cut' }]);
+    const refused = budgeted(plenty(), (call) => (call === 0 ? { ok: false, code: 'invalid-outcome' } as StepAnswer : [LINK]));
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope())(refused.handle);
+    expect(refused.notes).toContainEqual(['widen', { code: 'widening-cut' }]);
+    const whole = budgeted(plenty(), () => [LINK]);
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope())(whole.handle);
+    expect(whole.notes.map(([, outcome]) => (outcome as { code: string }).code)).not.toContain('widening-cut');
+  });
+
   it.each([
     [6, 0],
     [10, 0],

@@ -103,6 +103,8 @@ export interface AnalysisRetrieval {
   readonly stoppedBy?: 'budget' | 'cancelled';
   /** True when the reads returned no relationship and the run has shown the entities have none: the input is then whole, not a read that missed them. */
   readonly relationshipsKnownNone?: true;
+  /** True when the run's widening, which chose what the input reads, stopped or read only part of what it asked for: the input is then a lower bound of the neighbourhood asked for. */
+  readonly wideningCut?: true;
 }
 
 /** The turn's authorized input as the analysis tools read it: the projection the host built from what the gate returned, what its report says of the keys and of the values left unread, and what was read. */
@@ -350,6 +352,7 @@ export function analysisInputSizeOf(sentences: readonly string[]): { readonly no
 
 const EDGES_WITHOUT_END_CODE = 'edges-without-end';
 const NO_RELATIONSHIP_CODE = 'no-relationship-read';
+const WIDENING_CUT_CODE = 'widening-cut';
 /** An input whose reads returned entities and no relationship: the reads asked for none of theirs, so an analysis of it finds nothing it could have found, and never an exact nothing. A relationship read and then left out (a stop-listed or unread end) is not this. */
 const noRelationship = (input: AnalysisInputOk): boolean => input.retrieval.nodes > 0 && input.retrieval.edges === 0 && input.retrieval.relationshipsKnownNone !== true;
 /** The count of the relationships read that the projection left out for an end not read, when there are any. */
@@ -360,7 +363,7 @@ const droppedOf = (input: AnalysisInputOk): CountLabel | undefined => {
 
 /**
  * A usable result over an input that is not the whole of what was asked for: partial, with what is missing named, so the findings stand as what was found in the part that was analysed and no count reads as complete. The budget is named when a read limit ended the reads, and
- * `edges-without-end`, with its count, when the projection left out relationships whose ends were not read, and `no-relationship-read` when it holds entities and no relationship.
+ * `edges-without-end`, with its count, when the projection left out relationships whose ends were not read, `no-relationship-read` when it holds entities and no relationship, and `widening-cut` when the run's widening that chose the input stopped or read only part.
  */
 function withInputStop(result: ToolResult, input: AnalysisInputOk): ToolResult {
   if (!isUsable(result)) return result;
@@ -370,6 +373,7 @@ function withInputStop(result: ToolResult, input: AnalysisInputOk): ToolResult {
     ...(input.retrieval.stoppedBy === 'budget' && !held.some((entry) => entry.code === BUDGET_CODE) ? [{ code: BUDGET_CODE }] : []),
     ...(dropped !== undefined && !held.some((entry) => entry.code === EDGES_WITHOUT_END_CODE) ? [{ code: EDGES_WITHOUT_END_CODE, count: dropped }] : []),
     ...(noRelationship(input) && !held.some((entry) => entry.code === NO_RELATIONSHIP_CODE) ? [{ code: NO_RELATIONSHIP_CODE }] : []),
+    ...(input.retrieval.wideningCut === true && !held.some((entry) => entry.code === WIDENING_CUT_CODE) ? [{ code: WIDENING_CUT_CODE }] : []),
   ];
   return added.length === 0 ? result : { ...result, status: 'partial', omitted: [...held, ...added] };
 }

@@ -57,7 +57,7 @@ export interface PlanConstants {
 export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([90, 365]), widenReads: 12, readsReserve: 10, patternPage: 25, anchorsPerPattern: 3, cycleLength: 4, rankTop: 10, rankSeed: 1, flowMinLinks: 3, flowMaxDelaySeconds: 86_400, leadsShown: 10 });
 
 /** The version of the function that ranks the leads; it is part of the plan's version. */
-export const RANKING_VERSION = 'rank.2';
+export const RANKING_VERSION = 'rank.3';
 
 /**
  * The plan's version: a hash of its ordered steps, its constants and the ranking function's version, in the descriptor's version form. It names no pack: the pack is bound to a run by the mapping version and the pattern list version.
@@ -432,50 +432,60 @@ async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: 
   let calls = 0;
   // whether every call so far answered in full that its entity has no relationship of the types read: no key but its own, an ok outcome, every count exact
   let none = true;
+  // whether a call was refused or read only part of what it asked for, so the widening is a lower bound even when it ran to the end
+  let cut = false;
   // the entities and neighbour types whose read over all the relationship types counted none exactly: a window over some of those types holds no more, so it is not read again
   const empty = new Set<string>();
   for (let hop = 0; hop < constants.widenHops && frontier.length > 0; hop += 1) {
     const next: ElementRef[] = [];
-    // every entity of the hop over all its relationship types first, then each time window again, so a short budget reaches every entity before it reads one again
+    // the neighbour types the hop's own entities are of come first, so each entity reads along what joins it to the others before any other kind of neighbour
+    const own = new Set(frontier.map((anchor) => anchor.entityType));
+    const ordered = [...scope.neighbourTypes.filter((type) => own.has(type)), ...scope.neighbourTypes.filter((type) => !own.has(type))];
+    // every entity of the hop over all its relationship types first, then each time window again; within each, round by round over the entities, one neighbour type each a round, so a short budget reaches every entity before it reads one again
     for (const window of [undefined, ...windows]) {
-      for (const anchor of frontier) {
-        for (const neighbourType of scope.neighbourTypes) {
-          if (run.signal.aborted) return STOPPED;
-          const along = joining(window === undefined ? scope.relationshipTypes : scope.timedRelationshipTypes, anchor.entityType, neighbourType);
-          if (along.length === 0) continue;
-          const pair = JSON.stringify([anchor, neighbourType]);
-          if (window !== undefined && empty.has(pair)) continue;
-          if (!admitted()) {
-            await run.note(WIDEN, { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: calls } });
-            return read;
-          }
-          const args = {
-            // the tool names an entity by its type and ID; the source is the run's own
-            entity: { entityType: anchor.entityType, stableId: anchor.stableId },
-            neighbourTypes: [neighbourType],
-            direction: 'any',
-            relationshipTypes: along,
-            ...(window === undefined ? {} : { from: instantOf(scope.today, window), to: instantOf(scope.today, 0) }),
-          };
-          const answer = await run.step(WIDEN, { callId: `widen-${calls}`, name: 'expand', args });
-          calls += 1;
-          // a run that ended or waits takes no further read; any other refusal leaves the next call to its own admission
-          if (!answer.ok && (answer.code === 'run-stopped' || answer.code === 'run-waiting')) return STOPPED;
-          if (!answer.ok) {
-            none = false;
-            continue;
-          }
-          const counted = answer.outcome === 'ok' && answer.coverage !== undefined && answer.coverage.every((quality) => quality === 'exact') && answer.references.every((key) => isEntityKey(key, anchor, sourceId));
-          if (!counted) none = false;
-          else if (window === undefined) empty.add(pair);
-          for (const key of answer.references) if (!hops.has(key)) hops.set(key, hop + 1);
-          for (const entity of entitiesOf(answer.references, sourceId)) {
-            const key = JSON.stringify(entity);
-            if (!seen.has(key)) {
-              seen.add(key);
-              next.push(entity);
-              read.push(entity);
-            }
+      const perAnchor = frontier.map((anchor) => ordered.flatMap((neighbourType) => {
+        const along = joining(window === undefined ? scope.relationshipTypes : scope.timedRelationshipTypes, anchor.entityType, neighbourType);
+        return along.length === 0 ? [] : [{ anchor, neighbourType, along }];
+      }));
+      const rounds = Math.max(0, ...perAnchor.map((list) => list.length));
+      const planned = Array.from({ length: rounds }, (_, round) => perAnchor.flatMap((list) => list.slice(round, round + 1))).flat();
+      for (const { anchor, neighbourType, along } of planned) {
+        if (run.signal.aborted) return STOPPED;
+        const pair = JSON.stringify([anchor, neighbourType]);
+        if (window !== undefined && empty.has(pair)) continue;
+        if (!admitted()) {
+          await run.note(WIDEN, { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: calls } });
+          return read;
+        }
+        const args = {
+          // the tool names an entity by its type and ID; the source is the run's own
+          entity: { entityType: anchor.entityType, stableId: anchor.stableId },
+          neighbourTypes: [neighbourType],
+          direction: 'any',
+          relationshipTypes: along,
+          ...(window === undefined ? {} : { from: instantOf(scope.today, window), to: instantOf(scope.today, 0) }),
+        };
+        const answer = await run.step(WIDEN, { callId: `widen-${calls}`, name: 'expand', args });
+        calls += 1;
+        // a run that ended or waits takes no further read; any other refusal leaves the next call to its own admission
+        if (!answer.ok && (answer.code === 'run-stopped' || answer.code === 'run-waiting')) return STOPPED;
+        if (!answer.ok) {
+          none = false;
+          cut = true;
+          continue;
+        }
+        // an expansion that read only part of its entity's neighbours leaves the analyses a lower bound
+        if (answer.outcome !== 'ok') cut = true;
+        const counted = answer.outcome === 'ok' && answer.coverage !== undefined && answer.coverage.every((quality) => quality === 'exact') && answer.references.every((key) => isEntityKey(key, anchor, sourceId));
+        if (!counted) none = false;
+        else if (window === undefined) empty.add(pair);
+        for (const key of answer.references) if (!hops.has(key)) hops.set(key, hop + 1);
+        for (const entity of entitiesOf(answer.references, sourceId)) {
+          const key = JSON.stringify(entity);
+          if (!seen.has(key)) {
+            seen.add(key);
+            next.push(entity);
+            read.push(entity);
           }
         }
       }
@@ -484,6 +494,7 @@ async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: 
   }
   // every neighbour type was one no listed relationship type joins to an entity read
   if (calls === 0) return noteNotWidened(run, read, 'nothing-to-widen-along');
+  if (cut) await run.note(WIDEN, { code: 'widening-cut' });
   // it ran to the end, the selection read returned every selected entity, it read along every relationship type the mapping lists for their types, and each call counted none exactly: the entities have no relationship, which the analyses may say exactly
   const types = new Set(read.map((entity) => entity.entityType));
   const everyType = scope.mappedEnds.filter((end) => types.has(end.from) || types.has(end.to)).every((end) => scope.relationshipTypes.includes(end.type));

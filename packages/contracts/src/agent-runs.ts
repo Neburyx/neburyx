@@ -74,6 +74,7 @@ export const AGENT_STEP_OUTCOME_CODES = [
   'nothing-to-widen-along',
   'no-entity-to-widen-from',
   'widened-to-none',
+  'widening-cut',
 ] as const;
 export type AgentStepOutcomeCode = (typeof AGENT_STEP_OUTCOME_CODES)[number];
 

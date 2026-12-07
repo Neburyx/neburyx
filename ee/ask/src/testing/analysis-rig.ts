@@ -70,6 +70,8 @@ export const rolesOf = (s: Shape, over: Partial<ProjectionRoles> = {}): Projecti
 const control = () => ({ stop: false, calls: 0, extra: 0, answerOnly: false, answered: false });
 
 export interface RigOptions {
+  /** The run's widening was cut: its input is a lower bound of what was asked for. */
+  readonly wideningCut?: boolean;
   readonly nodes: readonly GraphNode[];
   readonly edges: readonly GraphEdge[];
   readonly roles: ProjectionRoles;
@@ -166,7 +168,7 @@ export function analysisRig(options: RigOptions): AnalysisRig {
     ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
     ...(options.runCeilings === undefined ? {} : { runCeilings: options.runCeilings }),
   });
-  const readInput = (): Promise<AnalysisInput> => readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [], recorded: record.refs(), roles: options.roles, limits, charge: dispatch.admitRead, signal: dispatch.signal });
+  const readInput = (): Promise<AnalysisInput> => readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [], recorded: record.refs(), roles: options.roles, limits, charge: dispatch.admitRead, signal: dispatch.signal, wideningCut: options.wideningCut });
   let presetsUsed = 0;
   const settings = options.settings ?? { limits: ANALYSIS_LIMIT_DEFAULTS, maxWorkers: 1 };
   const guarded = { ...dispatch, addTool: (tool: HostTool, starter?: Parameters<typeof dispatch.addTool>[1]) => dispatch.addTool(options.wrapTools === undefined ? tool : options.wrapTools(tool), starter) };
@@ -178,7 +180,7 @@ export function analysisRig(options: RigOptions): AnalysisRig {
     policy: TEST_POLICY,
     readInput: async (access) => {
       const preset = options.presets?.[presetsUsed++] ?? options.preset;
-      const input = preset ?? (await readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [...(options.viewKeys ?? [])], recorded: access.recorded, roles: access.roles, limits, charge: access.charge, release: access.release, signal: access.signal, tool: access.tool }));
+      const input = preset ?? (await readAnalysisInput({ request, scope: { sourceId: SOURCE, investigationId: 'inv', mask: false }, viewKeys: [...(options.viewKeys ?? [])], recorded: access.recorded, roles: access.roles, limits, charge: access.charge, release: access.release, signal: access.signal, tool: access.tool, wideningCut: options.wideningCut }));
       inputs.push(input);
       options.afterInput?.();
       return input;

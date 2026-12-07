@@ -224,7 +224,8 @@ describe('a run that found nothing, and what it checked', () => {
   it('is finished with its leads when a lead was set', async () => {
     const { row, result } = await ran({ answer: (name) => (name === 'find_cycles' ? { findings: [finding('cycle', ['alpha-1'])], references: [SELECTED] } : undefined) });
     expect(row.state).toBe('finished');
-    expect((await result()).leads.map((lead) => lead.reason)).toEqual(['connecting-path']);
+    // a cycle through one entity is a relationship back to itself: a self-loop
+    expect((await result()).leads.map((lead) => lead.reason)).toEqual(['self-loop']);
   });
 
   it('carries the stored coverage labels of a finished run whose coverage was incomplete, and no unread number', async () => {

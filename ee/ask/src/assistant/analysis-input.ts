@@ -33,6 +33,8 @@ export interface AnalysisInputOptions {
   readonly onFault?: (fault: AnalysisInputFault) => void;
   /** True when the run has shown the entities it read have no relationship (its widening read every relationship type of theirs to the end and counted none exactly): an input of entities and no relationship is then exactly that, not a read that missed them. */
   readonly relationshipsKnownNone?: boolean;
+  /** True when the run's widening, which chose what this input reads, stopped at its budget or read only part of what it asked for: the input is then a lower bound, and every count of it says so. */
+  readonly wideningCut?: boolean;
 }
 
 /** A failure of the input that no code names, as its fault hook is told of it: value-free. */
@@ -223,7 +225,7 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
   }
   // the run's fact holds only for an input whose reads returned no relationship
   const knownNone = options.relationshipsKnownNone === true && edges.size === 0;
-  const retrieval = { ...retrievalOf(), ...(knownNone ? { relationshipsKnownNone: true as const } : {}) };
+  const retrieval = { ...retrievalOf(), ...(knownNone ? { relationshipsKnownNone: true as const } : {}), ...(options.wideningCut === true ? { wideningCut: true as const } : {}) };
   const incomplete = unread > 0 || unresolved > 0 || omitted;
   if (nodes.size === 0 && edges.size === 0) return stoppedBy !== undefined ? { status: 'stopped', reason: stoppedBy, retrieval } : { status: 'empty', retrieval };
   const kept = withoutStopListed(options, [...nodes.values()], [...edges.values()]);

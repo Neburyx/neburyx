@@ -221,7 +221,7 @@ const countOf = (state: StepState, rows: number, coverage: readonly (typeof QUAL
 };
 
 /** The outcomes a plan notes when it stopped a step short of what it meant to read. */
-const STOPPED_SHORT: ReadonlySet<string> = new Set(['widening-stopped-at-budget']);
+const STOPPED_SHORT: ReadonlySet<string> = new Set(['widening-stopped-at-budget', 'widening-cut']);
 
 /** The count of an analysis step: its findings, exact when it ran to the end, a lower bound when it was partial; none when nothing was counted. */
 const findingsCountOf = (state: StepState, findings: number): StepCount | undefined => (state === 'done' ? { value: findings, quality: 'exact' } : state === 'partial' ? { value: findings, quality: 'lowerBound' } : undefined);
