@@ -99,6 +99,8 @@ export interface ExtensionRequest {
   readonly analysisRoles?: (sourceId: string) => AnalysisRoles;
   /** The patterns the source's pack defines, in the pack's own order, with the version of that ordered list: read from the live mapping, no query text and no value. Absent, a source has no pattern for the plan. */
   readonly packPatterns?: (sourceId: string) => PackPatternList;
+  /** The entity types each relationship type of a source joins, as the mapping declares them: names only. Absent, nothing says which types a relationship joins, and a read that needs it is not made. */
+  readonly relationshipEnds?: (sourceId: string) => readonly RelationshipEnds[];
   /**
    * The members of this request that reach the gate, built again for the same caller with another trace ID and abort signal: for work that outlives the request, such as an agent run, whose reads carry the run's trace and stop on the run's
    * signal, never the request's. Absent, such work cannot read.
@@ -153,6 +155,13 @@ export interface ScreeningRoles {
 export const SENSITIVE_TITLE_KEY = '(title)';
 
 /** The types of one source with the description the mapping gives each, when it gives one: the server tells which types have a meaning to quote and which have none. */
+/** A relationship type of the mapping with the entity types it starts and ends at. */
+export interface RelationshipEnds {
+  readonly type: string;
+  readonly from: string;
+  readonly to: string;
+}
+
 export interface TypeDescriptions {
   /** `keyed`: the identifier of an element of the type is a token the server made (its stable ID is also a personal field), so a typed value cannot stand for one. */
   readonly entityTypes: readonly { readonly type: string; readonly label: string; readonly displayName: string; readonly description?: string; readonly keyed?: boolean; /** The label and unit the mapping gives a property, by property name. */ readonly propertyDisplay?: Readonly<Record<string, { readonly label?: string; readonly unit?: string }>> }[];

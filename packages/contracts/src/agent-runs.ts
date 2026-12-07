@@ -87,6 +87,27 @@ export const agentRunStepOutcomeSchema = z.strictObject({
 });
 export type AgentRunStepOutcome = z.infer<typeof agentRunStepOutcomeSchema>;
 
+/** The kinds of a finding a step's answer may carry: a match of a pattern, and what each analysis found. */
+export const AGENT_FINDING_KINDS = ['pattern-match', 'cycle', 'group', 'flow', 'shared-identifier'] as const;
+
+/** The most findings one step's answer carries, and the most element references and codes one finding holds. */
+export const AGENT_STEP_FINDINGS_MAX = 100;
+export const AGENT_FINDING_REFERENCES_MAX = 100;
+
+/**
+ * A finding of one step, typed and value-free: its kind, the element references it names (keys the gate returned to that step, which the host checks), the pattern's position in the pack's list where it is a pattern's, whether it is
+ * partial, the codes of what was not done, and a labelled count of the finding's own size. No value, title, property or text.
+ */
+export const agentStepFindingSchema = z.strictObject({
+  kind: z.enum(AGENT_FINDING_KINDS),
+  references: z.array(z.string().min(1)).min(1).max(AGENT_FINDING_REFERENCES_MAX),
+  position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1).optional(),
+  partial: z.boolean(),
+  notDone: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,47}$/)).max(8),
+  size: stepCountSchema,
+});
+export type AgentStepFinding = z.infer<typeof agentStepFindingSchema>;
+
 /** One step of the plan, in the plan's own order: its key and lead marker, its state, and a count and a reason only where it has one. No reference, value or title. */
 export const agentRunStepSchema = z.strictObject({
   key: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/),

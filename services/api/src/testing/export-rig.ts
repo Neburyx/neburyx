@@ -30,9 +30,9 @@ const ENTITIES = [
 ];
 const RELATIONSHIPS = [{ type: 'MADE_FROM', from: 'widget', to: 'gadget', stable_id: 'linkId' }];
 
-const exportMapping = (extra: { readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number }; readonly derived?: readonly Readonly<Record<string, unknown>>[] } = {}) => {
+const exportMapping = (extra: { readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly gadgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number }; readonly derived?: readonly Readonly<Record<string, unknown>>[] } = {}) => {
   const described = <T extends { readonly type: string }>(rows: readonly T[]) => rows.map((row) => (extra.descriptions?.[row.type] === undefined ? row : { ...row, description: extra.descriptions[row.type] }));
-  const entities = ENTITIES.map((entity) => (entity.type === 'widget' && extra.widgetMapping !== undefined ? { ...entity, ...extra.widgetMapping } : entity));
+  const entities = ENTITIES.map((entity) => (entity.type === 'widget' && extra.widgetMapping !== undefined ? { ...entity, ...extra.widgetMapping } : entity.type === 'gadget' && extra.gadgetMapping !== undefined ? { ...entity, ...extra.gadgetMapping } : entity));
   const source = baseSource({ id: 'demo', ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: described(entities), relationships: described(RELATIONSHIPS.map((row) => (extra.linkMapping === undefined ? row : { ...row, ...extra.linkMapping }))), ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }), ...(extra.derived === undefined ? {} : { derived: extra.derived }) });
   const text = extra.retention === undefined ? fileOf(source) : stringify({ sources: [source], retention: extra.retention }, { aliasDuplicateObjects: false, blockQuote: false });
   return parseMapping(text, 'neburyx.yaml');
@@ -78,6 +78,8 @@ export function sameGadgetChain(from: string, to: string, via = 'GT-1') {
 export interface ExportRigOptions {
   /** Keys merged into the widget type of the mapping, such as `display` or `property_display`. */
   readonly widgetMapping?: Readonly<Record<string, unknown>>;
+  /** Keys merged into the gadget type of the mapping, such as `analysis_role`. */
+  readonly gadgetMapping?: Readonly<Record<string, unknown>>;
   /** Keys merged into the relationship type of the mapping, such as `observed_at`. */
   readonly linkMapping?: Readonly<Record<string, unknown>>;
   /** The widget a relationship starts at, and the properties it holds beside its ID, by its ID. */
@@ -132,7 +134,7 @@ const json = { 'content-type': 'application/json' };
 let sequence = 0;
 
 export async function startExportRig(options: ExportRigOptions = {}) {
-  const mapping = exportMapping({ ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }), ...(options.derived === undefined ? {} : { derived: options.derived }) });
+  const mapping = exportMapping({ ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }), ...(options.derived === undefined ? {} : { derived: options.derived }) });
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has a source');
   const known = (id: string): boolean => (typeof options.widgets === 'function' ? options.widgets(id) : (options.widgets ?? ['W-1', 'W-2']).includes(id));

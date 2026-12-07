@@ -1,5 +1,5 @@
 import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext } from '@neburyx/contracts';
-import { createEvidenceStore, createHostDispatch, getElementsOperation, getElementsTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
+import { createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, expandNamesOf, expandTool, getElementsOperation, getElementsTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCancelRoute } from './agent-run/cancel.js';
 import { createAgentRunStartRoute, type PlannedStart } from './agent-run/start.js';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type ScopeResolution, type StartRequest } from './agent-run/lifecycle.js';
@@ -11,7 +11,7 @@ import { readRunSettings, type RunSettings } from './agent-run/settings.js';
 import { createAgentRunStatusRoute } from './agent-run/status.js';
 import { CEILING_LIMITS } from './assistant/host-ceilings.js';
 import { DEFAULTS as ASSISTANT_DEFAULTS, readAnalysisSettings } from './assistant/settings.js';
-import { AGENT_PLAN_DESCRIPTOR, consideredPatterns, lookForMePlan, PLAN_CONSTANTS, selectionOf } from './agent/plan.js';
+import { AGENT_PLAN_DESCRIPTOR, consideredPatterns, lookForMePlan, PLAN_CONSTANTS, selectionOf, widenScopeOf } from './agent/plan.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -123,7 +123,10 @@ function runRequestOf(request: ExtensionRequest): ExtensionRequest {
  */
 function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['createDispatch'] {
   return (context: RunDispatchContext) => {
-    const elements = getElementsTool({ sourceId: context.scope.sourceId, record: createEvidenceStore(durable).record });
+    const { sourceId } = context.scope;
+    const elements = getElementsTool({ sourceId, record: createEvidenceStore(durable).record });
+    // the widening's one read: one hop of one neighbour type, one page of the plan's size, over the names the mapping lists
+    const expand = expandTool({ sourceId, names: expandNamesOf(context.request.typeDescriptions?.(sourceId)), record: createCoverageStore(durable).record, pageSize: PLAN_CONSTANTS.widenPage });
     const dispatch = createHostDispatch({
       request: runRequestOf(context.request),
       scope: context.scope,
@@ -133,12 +136,21 @@ function createRunDispatch(durable: () => AuditSink | undefined): AgentRunDeps['
       deadline: context.deadline,
       runCeilings: context.runCeilings,
       usage: context.usage,
-      operations: [getElementsOperation()],
-      bindings: { get_elements: { operation: 'get_elements' } },
+      operations: [getElementsOperation(), ...(expand === undefined ? [] : [expand.operation])],
+      bindings: { get_elements: { operation: 'get_elements' }, ...(expand === undefined ? {} : { expand: { operation: 'expand_neighbours' } }) },
+      // the run's read record admits only what the gate returned to a step, and each page is admitted against the keys the run may still record
+      record: createReadRecord(),
+      checkedRecord: true,
+      referencesLeft: context.referencesLeft,
     });
     const implementation = dispatch.readTool(elements.spec);
     const added = implementation !== undefined && dispatch.addTool({ implementation: elements.wrap(implementation), kind: 'read', operation: 'get_elements', rowsAtMost: elements.rowsAtMost, counts: elements.counts });
     if (!added) throw new Error('the read of elements cannot be registered for the run');
+    if (expand !== undefined) {
+      const reader = dispatch.readTool(expand.spec);
+      const offered = reader !== undefined && dispatch.addTool({ implementation: expand.wrap(reader), kind: 'read', operation: 'expand_neighbours', rowsAtMost: expand.rowsAtMost, resolve: expand.resolve, counts: expand.counts, names: expand.names, reads: expand.reads, keysPerPage: 2 * PLAN_CONSTANTS.widenPage });
+      if (!offered) throw new Error('the widening read cannot be registered for the run');
+    }
     return dispatch;
   };
 }
@@ -149,7 +161,8 @@ const planOf = (selection: readonly string[], sourceId: string, request: StartRe
   if (read === undefined) return undefined;
   const list = request.packPatterns?.(sourceId);
   const patterns = list?.patterns ?? [];
-  return { plan: lookForMePlan(read, patterns, PLAN_CONSTANTS), patterns: consideredPatterns(patterns, PLAN_CONSTANTS), patternListVersion: list?.version ?? NO_PATTERN_LIST };
+  const widen = widenScopeOf(request.analysisRoles?.(sourceId), request.typeDescriptions?.(sourceId), request.relationshipEnds?.(sourceId), patterns, new Date().toISOString().slice(0, 10));
+  return { plan: lookForMePlan(read, patterns, PLAN_CONSTANTS, widen), patterns: consideredPatterns(patterns, PLAN_CONSTANTS), patternListVersion: list?.version ?? NO_PATTERN_LIST };
 };
 
 /** Opens the agent's own stores (the run store and the run audit reader, each with its pool), composes the lifecycle over the attached audit writers and builds the start, status and Cancel routes. */

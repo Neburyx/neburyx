@@ -64,7 +64,7 @@ import type { Gate, IndexReader, TemplateCatalog } from './gate/types.js';
 import type { JobRunner } from './jobs/runner.js';
 import type { MappingModel } from './mapping/model.js';
 import { buildSourceProfile, typeDescriptionsOf } from './registry/profile.js';
-import { analysisRolesOf, screeningRolesOf } from './mapping/roles.js';
+import { analysisRolesOf, relationshipEndsOf, screeningRolesOf } from './mapping/roles.js';
 import { packPatternsOf } from './mapping/pack-patterns.js';
 import { sensitiveKeysOf, sensitivityVersionOf } from './mapping/sensitivity.js';
 import { matchesEntityTag } from './registry/etag.js';
@@ -469,6 +469,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       screeningRoles: (sourceId) => screeningRolesOf(mapping.sources.find((source) => source.id === sourceId)),
       analysisRoles: (sourceId) => analysisRolesOf(mapping.sources.find((source) => source.id === sourceId)),
       packPatterns: (sourceId) => packPatternsOf(mapping.sources.find((source) => source.id === sourceId)),
+      relationshipEnds: (sourceId) => relationshipEndsOf(mapping.sources.find((source) => source.id === sourceId)),
       readElementsFor: (context) => elementReaders.current?.(context),
       readSourceElementsFor: (context) => elementReaders.source?.(context),
       investigationReadableFor: (context) => investigationChecks.current?.(context),

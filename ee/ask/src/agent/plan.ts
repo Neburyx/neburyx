@@ -1,13 +1,18 @@
 import { createHash } from 'node:crypto';
-import { AGENT_PLAN_PATTERNS_MAX, AGENT_RUN_SELECTION_MAX, patternDefinitionSchema, PRESET_TEMPLATES, readViewKeys, type AgentStepOutcomeCode, type ElementRef, type PackPattern } from '@neburyx/contracts';
+import { AGENT_PLAN_PATTERNS_MAX, AGENT_RUN_SELECTION_MAX, patternDefinitionSchema, PRESET_TEMPLATES, readViewKeys, type AgentStepOutcomeCode, type AnalysisRoles, type ElementRef, type PackPattern, type RelationshipEnds, type TypeDescriptions } from '@neburyx/contracts';
+import { EXPAND_GATE_READS } from '@neburyx/ee-assistant-agent';
 import type { PlanResult, RunHandle, RunPlan } from '../agent-run/lifecycle.js';
 import type { PlanDescriptor, PlanStep } from '../agent-run/model.js';
 
 const READ_SELECTION = 'read-selection';
+const WIDEN = 'widen';
 const RUN_PATTERNS = 'run-patterns';
 
 /** The plan's steps in order. The step that produces the leads is marked when the plan has one. */
-const PLAN_STEPS: readonly PlanStep[] = Object.freeze([Object.freeze({ key: READ_SELECTION, producesLeads: false }), Object.freeze({ key: RUN_PATTERNS, producesLeads: false })]);
+const PLAN_STEPS: readonly PlanStep[] = Object.freeze([READ_SELECTION, WIDEN, RUN_PATTERNS].map((key) => Object.freeze({ key, producesLeads: false })));
+
+/** The analysis tools the plan reserves an entry each for, `rank_and_group` among them and counted once. */
+const ANALYSIS_STEPS = 4;
 
 /** The plan's own figures, fixed with its version: none comes from a request. */
 export interface PlanConstants {
@@ -15,9 +20,17 @@ export interface PlanConstants {
   readonly selectionMax: number;
   /** The most patterns of the pack the plan considers in a run (P); the rest are noted as over the plan's limit. */
   readonly patternsMax: number;
+  /** How many hops the widening reads beyond the selection. */
+  readonly widenHops: number;
+  /** The page size of one widening read: the most neighbours, and relationships, one page shows. */
+  readonly widenPage: number;
+  /** The time windows the widening reads again, in days back from the run's day. */
+  readonly widenWindowsDays: readonly number[];
+  /** The charged read units the widening leaves for the phases after it (a quarter of the default budget of 40). */
+  readonly readsReserve: number;
 }
 
-export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8 });
+export const PLAN_CONSTANTS: PlanConstants = Object.freeze({ selectionMax: AGENT_RUN_SELECTION_MAX, patternsMax: 8, widenHops: 2, widenPage: 25, widenWindowsDays: Object.freeze([90, 365]), readsReserve: 10 });
 
 /** The version of the function that ranks the leads; it is part of the plan's version. */
 export const RANKING_VERSION = 'rank.1';
@@ -26,7 +39,7 @@ export const RANKING_VERSION = 'rank.1';
  * The plan's version: a hash of its ordered steps, its constants and the ranking function's version, in the descriptor's version form. It names no pack: the pack is bound to a run by the mapping version and the pattern list version.
  */
 export function planVersionOf(steps: readonly PlanStep[], constants: PlanConstants, rankingVersion: string): string {
-  const figures = Object.entries(constants).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const figures = Object.entries(constants).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, value]) => [name, Array.isArray(value) ? [...(value as readonly number[])] : value]);
   const hash = createHash('sha256')
     .update(JSON.stringify({ steps: steps.map((step) => [step.key, step.producesLeads]), constants: figures, ranking: rankingVersion }))
     .digest('hex');
@@ -52,6 +65,33 @@ export interface PlanSelection {
 
 /** A pattern of the pack, as the plan reads it from the list bound at the start. */
 export type PlanPattern = PackPattern;
+
+/** What the widening may read along, from the mapping and the pack, never from code: the neighbour types, the relationship types, those of them that carry a time, and the run's day. */
+export interface WidenScope {
+  readonly neighbourTypes: readonly string[];
+  readonly relationshipTypes: readonly string[];
+  readonly timedRelationshipTypes: readonly string[];
+  /** The entity types each of those relationship types joins, from the mapping: a call reads only along the types that join its entity to its neighbour type. */
+  readonly ends: readonly RelationshipEnds[];
+  /** The run's day (`YYYY-MM-DD`), from which the time windows reach back. */
+  readonly today: string;
+}
+
+/**
+ * The widening's names: the relationship types the mapping gives a role (a value relationship, a leg of an intermediary) and those the pack's patterns walk or bind, and the entity types that carry a role or that a pattern starts from, reaches
+ * or binds; each only where the source's mapping lists it. A relationship carries a time when the mapping gives it one (its time-window configuration); the gate reads the window on the mapping's own time property.
+ */
+export function widenScopeOf(roles: AnalysisRoles | undefined, descriptions: TypeDescriptions | undefined, ends: readonly RelationshipEnds[] | undefined, patterns: readonly PlanPattern[], today: string): WidenScope {
+  const entityTypes = new Set(descriptions?.entityTypes.map((type) => type.type) ?? []);
+  const relationshipTypes = new Set(descriptions?.relationshipTypes.map((type) => type.type) ?? []);
+  const named = patterns.flatMap((pattern) => (pattern.form.kind === 'definition' ? [pattern.anchorType, ...pattern.form.definition.steps.flatMap((step) => [step.arrivesAt, ...step.relationshipTypes])] : [pattern.anchorType, ...Object.values(pattern.form.parameters)]));
+  const roleRelationships = [...(roles?.relationships.map((relationship) => relationship.type) ?? []), ...(roles?.intermediaries.flatMap((intermediary) => [intermediary.firstLeg, intermediary.secondLeg]) ?? [])];
+  const roleEntities = [...(roles?.actors ?? []), ...(roles?.identifiers.map((identifier) => identifier.entityType) ?? []), ...(roles?.intermediaries.map((intermediary) => intermediary.entityType) ?? [])];
+  const only = (names: readonly string[], listed: ReadonlySet<string>): string[] => [...new Set(names)].filter((name) => listed.has(name)).sort();
+  const along = only([...roleRelationships, ...named], relationshipTypes);
+  const timed = only(roles?.relationships.filter((relationship) => relationship.hasTime).map((relationship) => relationship.type) ?? [], relationshipTypes).filter((type) => along.includes(type));
+  return { neighbourTypes: only([...roleEntities, ...named], entityTypes), relationshipTypes: along, timedRelationshipTypes: timed, ends: (ends ?? []).filter((end) => along.includes(end.type)).map((end) => ({ type: end.type, from: end.from, to: end.to })), today };
+}
 
 /** How many of the pack's patterns a run considers: never more than the plan's limit, nor than the contract's. */
 export const consideredPatterns = (patterns: readonly PlanPattern[], constants: PlanConstants): number => Math.min(patterns.length, constants.patternsMax, AGENT_PLAN_PATTERNS_MAX);
@@ -86,15 +126,17 @@ export function selectionOf(keys: readonly string[], sourceId: string): PlanSele
  * Its first step reads the selection; the run has found something when that read returned what was asked, in whole or in part. Its second step goes through the pack's patterns in the pack's order, up to the plan's limit, and notes each one it
  * could not run with its position; a pack with no pattern is noted, not an error, and the plan goes on.
  */
-export function lookForMePlan(selection: PlanSelection, patterns: readonly PlanPattern[], constants: PlanConstants): RunPlan {
+export function lookForMePlan(selection: PlanSelection, patterns: readonly PlanPattern[], constants: PlanConstants, widen: WidenScope = NO_WIDENING): RunPlan {
   const named = selection.entities.length + selection.relationships.length;
   if (named === 0 || named > constants.selectionMax) throw new RangeError(`a selection names from 1 to ${constants.selectionMax} elements`);
   const args = { entities: [...selection.entities], relationships: [...selection.relationships] };
   const considered = consideredPatterns(patterns, constants);
   const list = patterns.slice(0, considered);
+  const sourceId = selection.entities[0]?.sourceId ?? selection.relationships[0]?.sourceId ?? '';
   return async (run: RunHandle): Promise<PlanResult> => {
     const answer = await run.step(READ_SELECTION, { callId: READ_SELECTION, name: 'get_elements', args });
     const found = answer.ok && (answer.outcome === 'ok' || answer.outcome === 'partial');
+    await widenFrom(run, answer.ok ? answer.references : [], sourceId, widen, constants, ANALYSIS_STEPS + considered);
     if (patterns.length === 0) await run.note(RUN_PATTERNS, { code: 'no-pattern-defined' });
     else if (patterns.length > considered) await run.note(RUN_PATTERNS, { code: 'over-plan-limit', count: { quality: 'exact', value: patterns.length - considered } });
     for (const [position, pattern] of list.entries()) {
@@ -109,4 +151,76 @@ export function lookForMePlan(selection: PlanSelection, patterns: readonly PlanP
     }
     return found ? 'finished' : 'found-nothing';
   };
+}
+
+const NO_WIDENING: WidenScope = Object.freeze({ neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], today: '1970-01-01' });
+
+const DAY_MS = 86_400_000;
+const instantOf = (day: string, back: number): string => new Date(Date.parse(`${day}T00:00:00Z`) - back * DAY_MS).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+/** The entities among the keys of a step's references, as an expansion names its start; a key of another source or no entity is left out. */
+function entitiesOf(keys: readonly string[], sourceId: string): ElementRef[] {
+  return keys.flatMap((key) => {
+    const read = readViewKeys([key], sourceId);
+    return read.ok ? read.refs.entities.map((ref) => ({ sourceId: ref.sourceId, entityType: ref.entityType, stableId: ref.stableId })) : [];
+  });
+}
+
+/**
+ * The widening: from the entities the gate returned to the selection read, one hop at a time up to the plan's hops, one `expand` per neighbour type along the relationship types that join the entity to it, then again in each time window
+ * over those that carry a time; a neighbour type no listed relationship type joins is not read. Each call
+ * is admitted only while the run has left its declared reads plus the reads reserved for the phases after it, one entry plus the entries reserved for them, and the keys one page can add; when one is short the widening stops and says so.
+ */
+async function widenFrom(run: RunHandle, selected: readonly string[], sourceId: string, scope: WidenScope, constants: PlanConstants, reservedEntries: number): Promise<void> {
+  if (scope.neighbourTypes.length === 0) return;
+  const windows = scope.timedRelationshipTypes.length === 0 ? [] : constants.widenWindowsDays;
+  const keysPerCall = 1 + 2 * constants.widenPage;
+  const admitted = (): boolean => {
+    const left = run.remaining();
+    return left.reads >= EXPAND_GATE_READS + constants.readsReserve && left.entries >= 1 + reservedEntries && left.references >= keysPerCall;
+  };
+  // the relationship types of a list that join an entity type to a neighbour type, either way round; none means there is nothing to read between them and no call is made
+  const joining = (types: readonly string[], entityType: string, neighbourType: string): string[] =>
+    types.filter((type) => scope.ends.some((end) => end.type === type && ((end.from === entityType && end.to === neighbourType) || (end.from === neighbourType && end.to === entityType))));
+  const seen = new Set<string>();
+  let frontier = entitiesOf(selected, sourceId);
+  for (const anchor of frontier) seen.add(JSON.stringify(anchor));
+  let calls = 0;
+  for (let hop = 0; hop < constants.widenHops && frontier.length > 0; hop += 1) {
+    const next: ElementRef[] = [];
+    for (const anchor of frontier) {
+      for (const neighbourType of scope.neighbourTypes) {
+        for (const window of [undefined, ...windows]) {
+          if (run.signal.aborted) return;
+          const along = joining(window === undefined ? scope.relationshipTypes : scope.timedRelationshipTypes, anchor.entityType, neighbourType);
+          if (along.length === 0) continue;
+          if (!admitted()) {
+            await run.note(WIDEN, { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: calls } });
+            return;
+          }
+          const args = {
+            // the tool names an entity by its type and ID; the source is the run's own
+            entity: { entityType: anchor.entityType, stableId: anchor.stableId },
+            neighbourTypes: [neighbourType],
+            direction: 'any',
+            relationshipTypes: along,
+            ...(window === undefined ? {} : { from: instantOf(scope.today, window), to: instantOf(scope.today, 0) }),
+          };
+          const answer = await run.step(WIDEN, { callId: `widen-${calls}`, name: 'expand', args });
+          calls += 1;
+          // a run that ended or waits takes no further read; any other refusal leaves the next call to its own admission
+          if (!answer.ok && (answer.code === 'run-stopped' || answer.code === 'run-waiting')) return;
+          if (!answer.ok) continue;
+          for (const entity of entitiesOf(answer.references, sourceId)) {
+            const key = JSON.stringify(entity);
+            if (!seen.has(key)) {
+              seen.add(key);
+              next.push(entity);
+            }
+          }
+        }
+      }
+    }
+    frontier = next;
+  }
 }

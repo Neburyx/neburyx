@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createReadDispatch, createToolSet, createTurnBudget, READS, type AgentControl, type Budget, type ReadToolSpec, type StarterOptions, type ToolImplementation, type ToolOffer, type ToolRefusal, type ToolRequest } from '@neburyx-kit/agent-kit';
 import { parseToolResult, type Reader, type ToolResult } from '@neburyx-kit/contracts';
-import { ASSISTANT_STEP_CODES, ExtensionRefusal, assistantStepAuditDetailSchema, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ElementRefs, type ExtensionRequest } from '@neburyx/contracts';
+import { AGENT_STEP_FINDINGS_MAX, ASSISTANT_STEP_CODES, ExtensionRefusal, agentStepFindingSchema, assistantStepAuditDetailSchema, type AgentStepFinding, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ElementRefs, type ExtensionRequest } from '@neburyx/contracts';
 import { createGateReader, gateClientOf, type GateOperation } from '@neburyx/ee-ai-runtime';
 import { checkCeilings, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
 import { resolveReferences, type ResolvedReference } from './host-references.js';
@@ -11,6 +11,8 @@ import { refsOfCitations, refsOfRead, viewKeysOf, type ReadRecord } from './read
 
 const PAGES = 'pages';
 const CONCURRENT_READS = 'concurrent-reads';
+/** The dimension of a page the dispatch did not fetch because the keys it can add would pass the references the run has left: a page stop of the step, never a limit that ends a run. */
+export const RUN_REFERENCES = 'run-references';
 
 type GateCode = 'AUDIT_UNAVAILABLE' | 'NOT_FOUND';
 
@@ -90,6 +92,10 @@ export interface HostTool {
   readonly countFields?: readonly string[];
   /** Called once for each step of the tool that ran, after the step's event was stored (`true`) or when the step could not be recorded or ended in an error (`false`), inside that step's own scope, so a `StepSlot` reads what the step set: a tool that keeps a result for the person holds it back until then. */
   readonly settled?: (recorded: boolean) => void;
+  /** The most element keys one page of this operation can add to the record (its shown nodes plus their relationships, or its matches): with the run's references left, each page is admitted against it before it is fetched. */
+  readonly keysPerPage?: number;
+  /** The typed, value-free findings of a result: the host keeps in each only the references of the step and drops one left with none. */
+  readonly findings?: (args: Readonly<Record<string, unknown>>, result: ToolResult) => readonly AgentStepFinding[];
 }
 
 /** What one step came to, as the run record keeps it: the event's own fields and the keys of the references the gate authorized for the step, never a value. A step refused before dispatch has a zero cost and no references. */
@@ -130,6 +136,10 @@ export interface HostDispatchOptions {
   readonly ledger?: StepLedger;
   /** Keeps the references of what each registered read of the turn returned, for an analysis that reads them again; absent, nothing is kept. */
   readonly record?: ReadRecord;
+  /** The record takes only the produced references of a step (the elements the gate returned to it, and for a read those its result names), never the citations of a result as such: for a run. */
+  readonly checkedRecord?: boolean;
+  /** The element keys the run may still add to its record; with it, each page of a tool that declares its keys per page is admitted against it. */
+  readonly referencesLeft?: () => number;
   readonly checkId?: string;
   readonly newId?: () => string;
   readonly hash?: (text: string) => string;
@@ -181,6 +191,8 @@ interface Step {
   refusedBy?: string;
   /** The rows this step holds against the rows left from its admission until it ends. */
   heldRows: number;
+  /** The keys the step can add: its input references and the keys of one page; each page is admitted against the run's references left. */
+  keys?: { inputs: number; readonly perPage: number };
 }
 
 /** Whether the step now running was started by the host's resume of a wait, so a tool may take the continuation it was given. A model's own continuation never runs in such a step. */
@@ -507,6 +519,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
     };
     const run = options.runCeilings?.reads;
     if (run !== undefined && (options.usage?.().reads ?? 0) + readsSpent + amount > run) return refuse({ ok: false, reason: 'run-limit', dimension: READS });
+    // a page whose keys would pass what the run may still record is not fetched: the step stops with the pages it read
+    if (page && step?.keys !== undefined && options.referencesLeft !== undefined && step.keys.inputs + (step.pages + step.pending + 1) * step.keys.perPage > options.referencesLeft()) return refuse({ ok: false, reason: 'run-limit', dimension: RUN_REFERENCES });
     if (page) {
       commitPages(step);
       if (pagesSpent + pagesReserved >= ceilings.pages) return refuse({ ok: false, reason: 'turn-limit', dimension: PAGES });
@@ -679,7 +693,28 @@ export function createHostDispatch(options: HostDispatchOptions) {
     failed = { stepId: at.stepId, outcome, entry: { tool: at.toolName, kind: tool.kind, coverage: [], cost: denied ? NO_COST : cost, references: denied ? [] : referencesOf(tool, step, undefined), ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }) } };
   };
   const waits = new Map<string, HeldWait>();
-  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome; /** The ceiling that refused the call, or that kept the rest of the turn for the answer when the call ran. */ readonly ceiling?: string; readonly entry: StepEntry }> => {
+  /** The gate references a read's result names that the gate returned to the step: what a checked record admits. */
+  const producedRefs = (step: Step, result: ToolResult): ElementRefs => {
+    const authorized = step.authorized ?? new Set<string>();
+    const all = refsOfCitations(result);
+    const kept = <T>(list: readonly T[], wrap: (ref: T) => ElementRefs): T[] => list.filter((ref) => viewKeysOf(wrap(ref)).every((key) => authorized.has(key)));
+    const none: ElementRefs = { entities: [], edges: [], aggregates: [], derived: [] };
+    return {
+      entities: kept(all.entities, (ref) => ({ ...none, entities: [ref] })),
+      edges: kept(all.edges, (ref) => ({ ...none, edges: [ref] })),
+      aggregates: kept(all.aggregates, (ref) => ({ ...none, aggregates: [ref] })),
+      derived: kept(all.derived, (ref) => ({ ...none, derived: [ref] })),
+    };
+  };
+  /** The findings a tool gave, each with only the references of the step, a finding left with none dropped, and anything that is not a finding of the contract dropped. */
+  const checkedFindings = (given: readonly AgentStepFinding[], references: readonly string[]): readonly AgentStepFinding[] => {
+    const held = new Set(references);
+    return given
+      .map((finding) => ({ ...finding, references: Array.isArray(finding.references) ? finding.references.filter((reference) => held.has(reference)) : [] }))
+      .filter((finding) => agentStepFindingSchema.safeParse(finding).success)
+      .slice(0, AGENT_STEP_FINDINGS_MAX);
+  };
+  const run = async (toolRequest: ToolRequest, control: AgentControl, resumeWith?: string): Promise<{ readonly text: string; readonly stepId: string; readonly outcome: AssistantStepOutcome; /** The ceiling that refused the call, or that kept the rest of the turn for the answer when the call ran. */ readonly ceiling?: string; readonly entry: StepEntry; /** The step's references as its entry holds them. */ readonly references?: readonly string[]; /** The typed, value-free findings of the step, each naming only references of the step; none for a refusal, a failure or a read. */ readonly findings?: readonly AgentStepFinding[] }> => {
     failed = undefined;
     const stepId = ledger.mintStepId();
     const owner = ownerOf(toolRequest.name);
@@ -736,7 +771,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
     if (resumeWith !== undefined) args.continuation = resumeWith;
     steps += 1;
     const started = now();
-    const step: Step = { reads: 0, pages: 0, pending: 0, heldRows: admitted.hold, ...(resumeWith === undefined ? {} : { resume: true }) };
+    const step: Step = { reads: 0, pages: 0, pending: 0, heldRows: admitted.hold, ...(resumeWith === undefined ? {} : { resume: true }), ...(tool.keysPerPage === undefined ? {} : { keys: { inputs: 0, perPage: tool.keysPerPage } }) };
     if (readsGate(tool)) reading += 1;
     let text: string;
     const unresolved: string[] = [];
@@ -764,6 +799,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
           if (resolution.resolved.length === 0) return REFERENCES_NOT_RESOLVED_TEXT;
           args[references.argument] = resolution.resolved.map((entry) => entry.key);
           step.references = { requested: [...new Set(keys.filter((key): key is string => typeof key === 'string'))], resolved: resolution.resolved };
+          if (step.keys !== undefined) step.keys.inputs = resolution.resolved.length;
           step.authorized ??= new Set<string>();
           for (const entry of resolution.resolved) step.authorized.add(entry.key);
           if (resolution.notResolved > 0 && references.silent !== true) unresolved.push(`Not resolved: ${resolution.notResolved} of the references named no element you can read here.`);
@@ -812,7 +848,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       ...unresolved,
       ...(pagesReached ? [`Ceiling reached: pages (${ceilings.pages}); what was not read is ${result?.coverage?.notRetrieved.quality === 'unknown' ? 'unknown' : 'a lower bound'}, never counted as none.`] : []),
     ];
-    const budgetDimension = step.refusedBy === CONCURRENT_READS ? CONCURRENT_READS : step.refusedBy === PAGES ? 'pages' : 'reads';
+    const budgetDimension = step.refusedBy === CONCURRENT_READS ? CONCURRENT_READS : step.refusedBy === PAGES ? 'pages' : step.refusedBy === RUN_REFERENCES ? RUN_REFERENCES : 'reads';
     const budgetRefused = result?.status === 'refused' && result.code === 'budget';
     const budgetPartial = result?.status === 'partial' && result.omitted.some((entry) => entry.code === 'budget');
     if (budgetRefused) notes.push(overCeilingText(budgetDimension));
@@ -849,7 +885,7 @@ export function createHostDispatch(options: HostDispatchOptions) {
       settle(tool, step, false);
       throw error;
     }
-    if (result !== undefined && waitDetail === undefined && tool.kind === 'read' && options.record !== undefined) options.record.add(refsOfCitations(result));
+    if (result !== undefined && waitDetail === undefined && tool.kind === 'read' && options.record !== undefined) options.record.add(options.checkedRecord === true ? producedRefs(step, result) : refsOfCitations(result));
     // a wait exists only once its event is durably written: a failed write throws above and leaves nothing to confirm
     if (held !== undefined && waitDetail !== undefined) {
       issued.set(held.token, { operation: tool.operation ?? '', parametersKey: JSON.stringify(canonical(tool.parametersOf?.(args) ?? {})) });
@@ -869,7 +905,8 @@ export function createHostDispatch(options: HostDispatchOptions) {
       ...(step.refusedBy === undefined ? {} : { limit: step.refusedBy }),
     };
     const keptFor = stepsReached ? 'steps' : rowsReached ? 'rows' : undefined;
-    return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId, outcome, ...(keptFor === undefined ? {} : { ceiling: keptFor }), entry };
+    const findings = (outcome === 'ok' || outcome === 'partial') && result !== undefined && tool.findings !== undefined ? checkedFindings(stepStore.run(step, () => tool.findings?.(args, result)) ?? [], entry.references) : [];
+    return { text: notes.length === 0 ? text : `${text}\n${notes.join('\n')}`, stepId, outcome, ...(keptFor === undefined ? {} : { ceiling: keptFor }), entry, references: entry.references, findings };
   };
 
   return {

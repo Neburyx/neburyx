@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AGENT_RUN_EXPIRY_REASONS, AGENT_STEP_OUTCOMES_MAX, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest } from '@neburyx/contracts';
+import { AGENT_RUN_EXPIRY_REASONS, AGENT_STEP_OUTCOMES_MAX, type AgentStepFinding, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest } from '@neburyx/contracts';
 import type { createHostDispatch } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 import {
@@ -43,7 +43,8 @@ export const RUN_REMOVAL_FAILED_ACTION = 'agent.run.removal-failed';
 /** What a plan answers when it finishes: the plan's own declaration, never inferred by the run. */
 export type PlanResult = 'finished' | 'found-nothing';
 
-export type StepAnswer = { readonly ok: true; readonly text: string; readonly stepId: string; readonly outcome: Awaited<ReturnType<HostDispatch['run']>>['outcome'] } | { readonly ok: false; readonly code: 'undeclared-key' | 'run-stopped' | 'run-waiting' | 'invalid-outcome' };
+/** What a step came to. A dispatch answer, whatever its outcome, carries the step's references as its entry holds them and its typed, value-free findings (none for a refusal, a failure or a read); a refusal of the handle carries nothing more. */
+export type StepAnswer = { readonly ok: true; readonly text: string; readonly stepId: string; readonly outcome: Awaited<ReturnType<HostDispatch['run']>>['outcome']; readonly references: readonly string[]; readonly findings: readonly AgentStepFinding[] } | { readonly ok: false; readonly code: 'undeclared-key' | 'run-stopped' | 'run-waiting' | 'invalid-outcome' };
 
 /** A value-free tag of a step that calls a pattern: the pattern's position in the pack's list bound at the start. The run writes the `pattern-called` outcome with the call's own entry. */
 export interface StepTag {
@@ -59,11 +60,19 @@ export interface RunHandle {
   step(key: string, call: StepRequest, tag?: StepTag): Promise<StepAnswer>;
   /** Records a value-free outcome of the plan's own on the summary entry of a declared step: a code of the closed list, and where it has them a position in the pack's list, a step entry of this run under the same key and a labelled count. */
   note(key: string, outcome: AgentRunStepOutcome): Promise<NoteAnswer>;
+  /** What the run has left, read-only: the charged read units, the entry slots (every dispatched call takes one, a refused one included) and the element keys its record may still take. */
+  remaining(): RunRemaining;
   /** Sets the leads of the run's record: value-free reason codes and references the record already holds. Answers the reason it refused, never a partial write. */
   setLeads(leads: readonly AgentRunLead[]): Promise<{ readonly ok: true } | { readonly ok: false; readonly code: 'invalid-leads' | 'record-size' | 'run-stopped' }>;
 }
 
 export type RunPlan = (run: RunHandle) => Promise<PlanResult>;
+
+export interface RunRemaining {
+  readonly reads: number;
+  readonly entries: number;
+  readonly references: number;
+}
 
 /** The request of the person who starts a run, without the signal of that request: a run outlives it and has a signal of its own. */
 export type StartRequest = Omit<ExtensionRequest, 'signal'>;
@@ -91,6 +100,8 @@ export interface RunDispatchContext {
   readonly modelCall: () => void;
   /** Aborts when the run's active time is spent, with the reason `deadline`: the dispatch stops its reads and refuses later steps as over the time limit. */
   readonly deadline: AbortSignal;
+  /** The element keys the run's record may still take: the dispatch admits each page of a tool that declares its keys per page against it. */
+  readonly referencesLeft: () => number;
 }
 
 export interface AgentRunDeps {
@@ -607,6 +618,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
         void persist().catch(() => undefined);
       },
       runCeilings: { steps: deps.limits.steps, reads: deps.limits.reads, rows: deps.limits.rows },
+      referencesLeft: () => Math.max(0, deps.limits.references - referenceCount),
       usage: () => ({ steps: baseline.steps, reads: baseline.reads, rows: baseline.rows }),
     });
     } catch {
@@ -821,7 +833,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
           await endRun('limit-reached', endCause);
           throw new RunEnded();
         }
-        return { ok: true, text: answer.text, stepId: answer.stepId, outcome: answer.outcome };
+        return { ok: true, text: answer.text, stepId: answer.stepId, outcome: answer.outcome, references: answer.references ?? answer.entry.references, findings: answer.findings ?? [] };
       } finally {
         writesDone();
       }
@@ -834,6 +846,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
         chain = next.catch(() => undefined);
         return next;
       },
+      remaining: () => ({ reads: Math.max(0, deps.limits.reads - usage.reads), entries: Math.max(0, deps.limits.steps - entries.length), references: Math.max(0, deps.limits.references - referenceCount) }),
       note: (key, outcome) => {
         const next = chain.then(async (): Promise<NoteAnswer> => {
           if (!declared.has(key)) return { ok: false, code: 'undeclared-key' };

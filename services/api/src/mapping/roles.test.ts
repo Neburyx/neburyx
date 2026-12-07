@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { MappingError } from './diagnostics.js';
 import { parseMapping } from './load.js';
-import { identifierEntityTypes, screeningRolesOf, stopListPropertiesOf, valueRelationships } from './roles.js';
+import { identifierEntityTypes, relationshipEndsOf, screeningRolesOf, stopListPropertiesOf, valueRelationships } from './roles.js';
 
 const ANALYSIS = { value_property: 'quantity', time_property: 'seenAt', unit: 'XYZ' };
 
@@ -68,6 +68,14 @@ describe('roles for analysis in the mapping', () => {
     const text = message(entityExtra, analysis);
     expect(text).not.toBe('loaded');
     expect(text).toContain(key);
+  });
+});
+
+describe('the ends of each relationship type', () => {
+  it('are the entity types the mapping declares it starts and ends at, names only, whether or not it has a role, and none for an unknown source', () => {
+    expect(relationshipEndsOf(load({}, undefined))).toEqual([{ type: 'LINKS', from: 'node_a', to: 'node_b' }]);
+    expect(relationshipEndsOf(load({ analysis_role: 'actor' }, ANALYSIS))).toEqual([{ type: 'LINKS', from: 'node_a', to: 'node_b' }]);
+    expect(relationshipEndsOf(undefined)).toEqual([]);
   });
 });
 

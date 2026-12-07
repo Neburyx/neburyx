@@ -2,17 +2,17 @@ import { AGENT_RUN_SELECTION_MAX, type PackPattern } from '@neburyx/contracts';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { RunHandle, RunPlan } from '../agent-run/lifecycle.js';
 import { descriptorFault, type PlanStep } from '../agent-run/model.js';
-import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, packPatternToolName, PLAN_CONSTANTS, planVersionOf, RANKING_VERSION, selectionOf, type PlanConstants, type PlanPattern, type PlanSelection } from './plan.js';
+import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, packPatternToolName, PLAN_CONSTANTS, planVersionOf, RANKING_VERSION, selectionOf, type PlanConstants, type PlanPattern, type PlanSelection, type WidenScope } from './plan.js';
 
 const selection: PlanSelection = { entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], relationships: [] };
 
 describe('the plan of a start', () => {
   it('is built by a factory of the selection, the patterns and the constants, and the plan takes the run handle as its only parameter', () => {
-    expectTypeOf(lookForMePlan).parameters.toEqualTypeOf<[PlanSelection, readonly PlanPattern[], PlanConstants]>();
+    expectTypeOf(lookForMePlan).parameters.toEqualTypeOf<[PlanSelection, readonly PlanPattern[], PlanConstants, (WidenScope | undefined)?]>();
     expectTypeOf(lookForMePlan).returns.toEqualTypeOf<RunPlan>();
     expectTypeOf<RunPlan>().parameters.toEqualTypeOf<[RunHandle]>();
     // the plan's constants hold no limit of the run, and the selection bound is the contract's
-    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax'>();
+    expectTypeOf<keyof PlanConstants>().toEqualTypeOf<'selectionMax' | 'patternsMax' | 'widenHops' | 'widenPage' | 'widenWindowsDays' | 'readsReserve'>();
     expect(PLAN_CONSTANTS.selectionMax).toBe(AGENT_RUN_SELECTION_MAX);
     expect(lookForMePlan(selection, [], PLAN_CONSTANTS)).toHaveLength(1);
   });
@@ -64,10 +64,11 @@ function recorder(answerOf: (position: number) => string = () => 'not-offered') 
     signal: new AbortController().signal,
     step: async (key, call, tag) => {
       log.push(['step', key, call.name, tag]);
-      return { ok: true, text: '', stepId: `s${log.length}`, outcome: (tag === undefined ? 'ok' : answerOf(tag.position)) as 'ok' };
+      return { ok: true, text: '', stepId: `s${log.length}`, outcome: (tag === undefined ? 'ok' : answerOf(tag.position)) as 'ok', references: [], findings: [] };
     },
     note: async (key, outcome) => (log.push(['note', key, outcome]), { ok: true }),
     setLeads: async () => ({ ok: true }),
+    remaining: () => ({ reads: 40, entries: 20, references: 2000 }),
   };
   return { handle, log };
 }

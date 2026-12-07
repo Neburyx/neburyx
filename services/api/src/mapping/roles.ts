@@ -1,4 +1,4 @@
-import type { AnalysisRoles, PiiClass } from '@neburyx/contracts';
+import type { AnalysisRoles, PiiClass, RelationshipEnds } from '@neburyx/contracts';
 import type { EntityModel, EntityScreening, IntermediaryModel, RelationshipModel, SourceModel } from './model.js';
 
 /** The entity types the mapping declares as identifiers; empty when it declares none, never a default. */
@@ -51,6 +51,9 @@ export function stopListPropertiesOf(rules: readonly { readonly via: readonly st
   }
   return byType;
 }
+
+/** The entity types each relationship type of a source joins, in the mapping's order; none for an unknown source. */
+export const relationshipEndsOf = (source: Pick<SourceModel, 'relationships'> | undefined): readonly RelationshipEnds[] => (source?.relationships ?? []).map((relationship) => ({ type: relationship.type, from: relationship.from, to: relationship.to }));
 
 /** The analysis roles of a source in the shape the extension seam carries them (`AnalysisRoles`): from the accessors above, empty lists when the mapping declares none, never a default. */
 export function analysisRolesOf(source: SourceModel | undefined): AnalysisRoles {

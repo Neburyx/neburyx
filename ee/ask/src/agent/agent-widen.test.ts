@@ -1,0 +1,168 @@
+import type { AnalysisRoles, TypeDescriptions } from '@neburyx/contracts';
+import { EXPAND_GATE_READS } from '@neburyx/ee-assistant-agent';
+import { describe, expect, it } from 'vitest';
+import type { RunHandle, StepAnswer } from '../agent-run/lifecycle.js';
+import { lookForMePlan, PLAN_CONSTANTS, widenScopeOf, type PlanSelection, type WidenScope } from './plan.js';
+
+const SOURCE = 'demo';
+const key = (type: string, id: string) => JSON.stringify(['node', SOURCE, type, id]);
+const selection: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }], relationships: [] };
+/** Every relationship type of the tests joins each pair of the entity types, so only what a test changes decides the calls. */
+const ENDS = ['LINKS', 'MOVES'].flatMap((type) => ['Alpha', 'Beta', 'Gamma'].flatMap((from) => ['Alpha', 'Beta', 'Gamma'].map((to) => ({ type, from, to }))));
+const scope = (over: Partial<WidenScope> = {}): WidenScope => ({ neighbourTypes: ['Beta'], relationshipTypes: ['LINKS'], timedRelationshipTypes: [], ends: ENDS, today: '2026-03-31', ...over });
+/** The entries the plan reserves after the widening with no pattern: its analysis steps. */
+const RESERVED = 4;
+
+interface Left {
+  reads: number;
+  entries: number;
+  references: number;
+}
+
+/**
+ * A handle that charges each step as a run would: the selection read one read, each expansion the gate reads of an expansion, one entry each, and the keys each answer returns; `answerOf` gives an expansion's keys or a refusal.
+ */
+function budgeted(left: Left, answerOf: (call: number, args: Record<string, unknown>) => readonly string[] | StepAnswer = () => []) {
+  const calls: Record<string, unknown>[] = [];
+  const notes: [string, unknown][] = [];
+  const controller = new AbortController();
+  const handle: RunHandle = {
+    signal: controller.signal,
+    step: async (stepKey, request) => {
+      if (stepKey === 'read-selection') {
+        left.reads -= 1;
+        left.entries -= 1;
+        left.references -= 1;
+        return { ok: true, text: '', stepId: 's0', outcome: 'ok', references: [key('Alpha', 'alpha-1')], findings: [] };
+      }
+      calls.push(request.args);
+      const answer = answerOf(calls.length - 1, request.args);
+      if (!Array.isArray(answer)) return answer as StepAnswer;
+      const keys = answer as readonly string[];
+      left.reads -= EXPAND_GATE_READS;
+      left.entries -= 1;
+      left.references -= keys.length;
+      return { ok: true, text: '', stepId: `s${calls.length}`, outcome: 'ok', references: keys, findings: [] };
+    },
+    note: async (stepKey, outcome) => (notes.push([stepKey, outcome]), { ok: true }),
+    setLeads: async () => ({ ok: true }),
+    remaining: () => ({ ...left }),
+  };
+  return { handle, calls, notes, controller };
+}
+
+const plenty = (): Left => ({ reads: 400, entries: 200, references: 20_000 });
+const fit = (calls: number): Left => ({ reads: 1 + calls * EXPAND_GATE_READS + PLAN_CONSTANTS.readsReserve, entries: 1 + calls + RESERVED, references: 1 + calls * (1 + 2 * PLAN_CONSTANTS.widenPage) });
+
+describe('the widening\'s names', () => {
+  const descriptions = (entities: readonly string[], relationships: readonly string[]): TypeDescriptions => ({ entityTypes: entities.map((type) => ({ type, label: type, displayName: type })), relationshipTypes: relationships.map((type) => ({ type })) }) as TypeDescriptions;
+  const roles = (actors: readonly string[], relationships: readonly { type: string; hasTime: boolean }[]): AnalysisRoles => ({ actors, identifiers: [], relationships: relationships.map((relationship) => ({ ...relationship, valueProperty: 'quantity' })), intermediaries: [] }) as unknown as AnalysisRoles;
+
+  it.each([
+    ['one mapping', ['Alpha', 'Beta', 'Gamma'], ['LINKS', 'MOVES']],
+    ['another mapping', ['Uno', 'Dos', 'Tres'], ['JOINS', 'SENDS']],
+  ])('come from the roles and the patterns of %s, each only where the mapping lists it, and a relationship carries a time only where the mapping gives one', (_name, entities, relationships) => {
+    const [first, second, third] = entities as [string, string, string];
+    const [plain, timed] = relationships as [string, string];
+    const ends = [{ type: plain, from: first, to: third }, { type: timed, from: second, to: second }, { type: 'OTHER', from: first, to: second }];
+    const read = widenScopeOf(roles([second, 'Unlisted'], [{ type: timed, hasTime: true }, { type: 'UNLISTED', hasTime: true }]), descriptions(entities, [...relationships, 'OTHER']), ends, [{ id: 'p', label: 'P', anchorType: first, form: { kind: 'definition', definition: { anchorType: first, steps: [{ relationshipTypes: [plain], direction: 'out', arrivesAt: third }] } } }] as never, '2026-03-31');
+    expect(read).toEqual({ neighbourTypes: [first, second, third].sort(), relationshipTypes: [plain, timed].sort(), timedRelationshipTypes: [timed], ends: ends.slice(0, 2), today: '2026-03-31' });
+  });
+
+  it('are none without a mapping, and the plan then neither widens nor notes it', async () => {
+    expect(widenScopeOf(undefined, undefined, undefined, [], '2026-03-31')).toEqual({ neighbourTypes: [], relationshipTypes: [], timedRelationshipTypes: [], ends: [], today: '2026-03-31' });
+    const run = budgeted(plenty());
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, widenScopeOf(undefined, undefined, undefined, [], '2026-03-31'))(run.handle);
+    expect(run.calls).toEqual([]);
+    expect(run.notes.filter(([stepKey]) => stepKey === 'widen' )).toEqual([]);
+  });
+});
+
+describe('the widening', () => {
+  it('expands from the entities the selection read returned, one neighbour type per call, over the mapping\'s relationship types in either direction, then from what each hop returned, up to the plan\'s hops', async () => {
+    const run = budgeted(plenty(), (call) => (call === 0 ? [key('Beta', 'beta-1'), key('Beta', 'beta-1'), key('Alpha', 'alpha-1')] : []));
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
+    const anchors = run.calls.map((args) => [(args.entity as { stableId: string }).stableId, args.neighbourTypes]);
+    // the selection's entity on each type, then the one new entity of the first hop; the selection's own entity is not read again
+    expect(anchors).toEqual([['alpha-1', ['Beta']], ['alpha-1', ['Gamma']], ['beta-1', ['Beta']], ['beta-1', ['Gamma']]]);
+    expect(run.calls[0]).toEqual({ entity: { entityType: 'Alpha', stableId: 'alpha-1' }, neighbourTypes: ['Beta'], direction: 'any', relationshipTypes: ['LINKS'] });
+  });
+
+  it('reads along only the relationship types that join the entity to the neighbour type, either way round, and makes no call for a neighbour type none joins', async () => {
+    const run = budgeted(plenty());
+    const ends = [{ type: 'LINKS', from: 'Beta', to: 'Alpha' }, { type: 'MOVES', from: 'Alpha', to: 'Gamma' }];
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Alpha', 'Beta', 'Gamma'], relationshipTypes: ['LINKS', 'MOVES'], ends }))(run.handle);
+    expect(run.calls.map((args) => [args.neighbourTypes, args.relationshipTypes])).toEqual([[['Beta'], ['LINKS']], [['Gamma'], ['MOVES']]]);
+    // without the ends of the mapping nothing says what joins what, and nothing is read
+    const none = budgeted(plenty());
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ ends: [] }))(none.handle);
+    expect(none.calls).toEqual([]);
+  });
+
+  it('reads again in each time window over the relationship types that carry a time, the window ending on the run\'s day', async () => {
+    const run = budgeted(plenty());
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ relationshipTypes: ['LINKS', 'MOVES'], timedRelationshipTypes: ['MOVES'] }))(run.handle);
+    expect(run.calls).toEqual([
+      { entity: { entityType: 'Alpha', stableId: 'alpha-1' }, neighbourTypes: ['Beta'], direction: 'any', relationshipTypes: ['LINKS', 'MOVES'] },
+      { entity: { entityType: 'Alpha', stableId: 'alpha-1' }, neighbourTypes: ['Beta'], direction: 'any', relationshipTypes: ['MOVES'], from: '2025-12-31T00:00:00Z', to: '2026-03-31T00:00:00Z' },
+      { entity: { entityType: 'Alpha', stableId: 'alpha-1' }, neighbourTypes: ['Beta'], direction: 'any', relationshipTypes: ['MOVES'], from: '2025-03-31T00:00:00Z', to: '2026-03-31T00:00:00Z' },
+    ]);
+  });
+
+  it.each([
+    ['reads', (left: Left) => ({ ...left, reads: left.reads - 1 })],
+    ['entries', (left: Left) => ({ ...left, entries: left.entries - 1 })],
+    ['references', (left: Left) => ({ ...left, references: left.references - 1 })],
+  ])('admits a call whose %s fit exactly, and one short stops the widening with a note that counts the calls made', async (_dimension, short) => {
+    const exact = budgeted(fit(1), () => []);
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope())(exact.handle);
+    expect(exact.calls).toHaveLength(1);
+    expect(exact.notes.filter(([stepKey]) => stepKey === 'widen')).toEqual([]);
+    // the first call returns a full page, so each dimension is spent as the admission counts it
+    const page = Array.from({ length: 1 + 2 * PLAN_CONSTANTS.widenPage }, (_unused, index) => key('Beta', `beta-${index}`));
+    const over = budgeted(short(fit(2)), (call) => (call === 0 ? page : []));
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope())(over.handle);
+    expect(over.calls).toHaveLength(1);
+    expect(over.notes).toContainEqual(['widen', { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: 1 } }]);
+  });
+
+  it.each([
+    [6, 0],
+    [10, 0],
+    [40, 4],
+  ])('with a budget of %i reads makes %i expansions, then says it stopped and how many it made', async (reads, made) => {
+    const run = budgeted({ ...plenty(), reads }, (call) => [key('Beta', `beta-${call}`)]);
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
+    expect(run.calls).toHaveLength(made);
+    expect(run.notes).toContainEqual(['widen', { code: 'widening-stopped-at-budget', count: { quality: 'exact', value: made } }]);
+  });
+
+  it('keeps the reads reserved for the phases after it: the widening never spends them', async () => {
+    const left = plenty();
+    left.reads = 1 + 3 * EXPAND_GATE_READS + PLAN_CONSTANTS.readsReserve - 1;
+    const run = budgeted(left, (call) => [key('Beta', `beta-${call}`)]);
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope())(run.handle);
+    expect(run.calls).toHaveLength(2);
+    expect(left.reads).toBeGreaterThanOrEqual(PLAN_CONSTANTS.readsReserve);
+  });
+
+  it('goes on after a refused call, and takes no further read once the run has ended or waits', async () => {
+    const refused = budgeted(plenty(), (call) => (call === 0 ? { ok: false, code: 'invalid-outcome' } : []));
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(refused.handle);
+    expect(refused.calls).toHaveLength(2);
+    for (const code of ['run-stopped', 'run-waiting'] as const) {
+      const stopped = budgeted(plenty(), () => ({ ok: false, code }));
+      await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(stopped.handle);
+      expect(stopped.calls).toHaveLength(1);
+    }
+  });
+
+  it('makes no further call once the run is cancelled', async () => {
+    const run = budgeted(plenty(), () => {
+      run.controller.abort();
+      return [key('Beta', 'beta-1')];
+    });
+    await lookForMePlan(selection, [], PLAN_CONSTANTS, scope({ neighbourTypes: ['Beta', 'Gamma'] }))(run.handle);
+    expect(run.calls).toHaveLength(1);
+  });
+});

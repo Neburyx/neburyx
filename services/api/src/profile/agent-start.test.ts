@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AGENT_RUN_SELECTION_MAX, agentRunStatusResponseSchema, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
+import { AGENT_RUN_SELECTION_MAX, agentRunStatusResponseSchema, parseAuditDetail, entityViewKey, errorBodySchema, errorResponseSchema, ExtensionRefusal, type AuditEvent, type ExtensionRequest, type ExtensionRoute, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
 import { createAgentRunStartRoute, createEnterpriseExtension, createMemoryAgentRunStore, RUN_ANSWER_NOT_KEPT_ACTION, runTraceOf, type RunAuditReader, type StartResult } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
@@ -41,6 +41,10 @@ interface RigOptions {
   readonly wrapRoute?: (route: ExtensionRoute) => ExtensionRoute;
   /** The person the application answers for, by id; absent, the local one. */
   readonly principalId?: () => string | undefined;
+  /** Keys merged into the widget type, the gadget type and the relationship type of the mapping. */
+  readonly widgetMapping?: Readonly<Record<string, unknown>>;
+  readonly gadgetMapping?: Readonly<Record<string, unknown>>;
+  readonly linkMapping?: Readonly<Record<string, unknown>>;
 }
 
 /** The real application with the real enterprise extension, the agent alone on (no provider, every AI feature off), over the real gate and a scripted source. */
@@ -63,7 +67,7 @@ async function agentRig(options: RigOptions = {}) {
   extension.attachDurableAudit?.(sink);
   const wrapped = extension.routeGroups.map((group) => ({ routes: group.routes.map((route) => options.wrapRoute?.(route) ?? route) }));
   const mounted = options.wrapRoute === undefined ? extension : new Proxy(extension, { get: (target, name) => (name === 'routeGroups' ? wrapped : Reflect.get(target, name, target)) });
-  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
+  const rig = await startExportRig({ extension: mounted, previewOn: true, directAudit: true, ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.answer === undefined ? {} : { answer: options.answer }), ...(options.deny === undefined ? {} : { deny: options.deny }), ...(options.policyVersion === undefined ? {} : { policyVersion: options.policyVersion }), ...(options.principalId === undefined ? {} : { principal: () => { const id = options.principalId?.(); return id === undefined ? {} : { id }; } }) });
   const investigation = await rig.open();
   const url = `/v1/agent/investigations/${investigation.id}/runs`;
   const start = (payload: unknown = { sourceId: SOURCE, selection: [W1] }, key: string | null = newKey(), id = investigation.id) =>
@@ -468,6 +472,35 @@ describe('the public error contract of a start', () => {
   });
 });
 
+describe('the widening of a run', () => {
+  const roles = { widgetMapping: { analysis_role: 'actor' }, gadgetMapping: { analysis_role: 'identifier' }, linkMapping: { evidence: ['quantity'], analysis: { value_property: 'quantity' } } } as const;
+  const expansions = (rig: Rig, runId: string) => runEvents(rig, runId).flatMap((event) => {
+    const step = parseAuditDetail(event.detail).step;
+    return step?.tool === 'expand' ? [step] : [];
+  });
+
+  it('reads through the gate along the relationship types the mapping gives a role, one expansion for each neighbour type a relationship joins, as steps of the run that make no model call', async () => {
+    const rig = await agentRig(roles);
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    const status = await rig.ended(runId);
+    expect(status.state).toBe('finished');
+    expect(status.steps.find((step) => step.key === 'widen')?.state).toBe('done');
+    // the widget joins only the gadget: one read of the gadgets, none of other widgets, and the gate read it
+    expect(expansions(rig, runId)).toEqual([expect.objectContaining({ operation: 'expand_neighbours', outcome: 'ok', parameters: expect.arrayContaining([{ name: 'neighbourType', names: ['gadget'] }]) })]);
+    expect(rig.rig.events.some((event) => event.traceId === runTraceOf(runId) && event.action.startsWith('graph.expand'))).toBe(true);
+    expect(rig.model.calls()).toBe(0);
+    await rig.stop();
+  });
+
+  it('makes no expansion when the mapping gives no role', async () => {
+    const rig = await agentRig();
+    const { runId } = (await rig.start({ sourceId: SOURCE, selection: [W1] })).json() as { runId: string };
+    await rig.ended(runId);
+    expect(expansions(rig, runId)).toEqual([]);
+    await rig.stop();
+  });
+});
+
 describe('a start with no AI provider and every AI feature off', () => {
   it('runs, takes its step and ends with zero model calls, and the run record says none were made', async () => {
     const rig = await agentRig();
@@ -478,8 +511,8 @@ describe('a start with no AI provider and every AI feature off', () => {
     expect(status.state).toBe('finished');
     expect(status.usage.reads.used).toBeGreaterThan(0);
     expect(status.usage.modelCalls).toBe(0);
-    // the rig's source has no pattern: the pattern step is noted, not run, and makes no call
-    expect(status.steps).toEqual([expect.objectContaining({ key: 'read-selection', state: 'done' }), expect.objectContaining({ key: 'run-patterns', state: 'not run' })]);
+    // the rig's source has no pattern and no role: there is nothing to widen along, and the pattern step is noted, not run; neither makes a call
+    expect(status.steps).toEqual([expect.objectContaining({ key: 'read-selection', state: 'done' }), expect.objectContaining({ key: 'widen', state: 'not run' }), expect.objectContaining({ key: 'run-patterns', state: 'not run' })]);
     expect(actions(rig, runId)).toEqual(['agent.run.started', 'assistant.turn.step', 'agent.run.closed']);
     expect(runEvents(rig, runId).at(-1)?.detail).toMatchObject({ run: { cost: { modelCalls: 0 } } });
     expect(rig.model.calls()).toBe(0);
