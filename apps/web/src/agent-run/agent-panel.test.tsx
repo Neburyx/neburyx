@@ -315,6 +315,27 @@ describe('how a run ended', () => {
     expect(screen.getByRole('tab', { name: AGENT_COPY.leads }).getAttribute('aria-selected')).toBe('true');
   });
 
+  it('puts a tab’s own note in the foot while that tab is shown, and lets a body open another offered tab', async () => {
+    const { entries } = draw({ getAgentRunStatus: async () => ok(ended({ state: 'finished' })) }, { remembered: RUN_ID });
+    entries.register(
+      'leads',
+      ({ offered, open }) => (
+        <button type="button" onClick={() => open?.('checked-list')}>
+          {`open of ${(offered ?? []).join(' ')}`}
+        </button>
+      ),
+      () => <p>leads note</p>,
+    );
+    entries.register('checked-list', () => <p>checked body</p>);
+    const opener = await within(panel()).findByRole('button', { name: 'open of leads checked-list' });
+    expect(within(panel()).getByText('leads note')).toBeTruthy();
+    expect(within(panel()).queryByText(AGENT_COPY.nothingAdded)).toBeNull();
+    await userEvent.click(opener);
+    expect(screen.getByRole('tab', { name: AGENT_COPY.checkedList }).getAttribute('aria-selected')).toBe('true');
+    expect(within(panel()).getByText(AGENT_COPY.nothingAdded)).toBeTruthy();
+    expect(within(panel()).queryByText('leads note')).toBeNull();
+  });
+
   it('heads a finished run with the leads its result shows, and with no count when the result cannot be read', async () => {
     const result = {
       ok: true,

@@ -44,6 +44,7 @@ function Body() {
   const session = useRunSession();
   const held = useRunSessionState(session);
   const entries = useStoreSelector(context?.entries.view ?? { getState: () => NO_ENTRIES, subscribe: () => () => undefined }, (view) => view);
+  const feet = useStoreSelector(context?.entries.feet ?? { getState: () => NO_ENTRIES, subscribe: () => () => undefined }, (view) => view);
   const { stage } = held;
   const ended = stage.kind === 'following' && stage.status !== undefined && ENDED_STATES.has(stage.status.state);
   useEffect(() => {
@@ -55,7 +56,7 @@ function Body() {
       return <ReadyView session={session} plan={held.plan} starting={stage.starting} refusal={stage.refusal} />;
     case 'following':
       return stage.status !== undefined && ENDED_STATES.has(stage.status.state) ? (
-        <EndView key={stage.runId} session={session} status={stage.status} entries={entries} alreadyEnded={stage.alreadyEnded} leads={stage.leads} />
+        <EndView key={stage.runId} session={session} status={stage.status} entries={entries} feet={feet} alreadyEnded={stage.alreadyEnded} leads={stage.leads} />
       ) : (
         <RunView session={session} status={stage.status} anchor={stage.anchor} failedPolls={stage.failedPolls} cancel={stage.cancel} plan={held.plan} continuation={stage.continuation} />
       );

@@ -8,7 +8,7 @@ import { AGENT_COPY, CAUSE_WORDS, CHECKED_LIST_AFTER_STOP, FOUND_NOTHING_WORDS, 
 import { AgentFoot } from './foot.js';
 import { durationText } from './run-elapsed.js';
 import type { LeadsOfRun, RunSession } from './run-session.js';
-import type { RunViewEntries, RunViewEntryName } from './run-view-entries.js';
+import type { RunViewEntries, RunViewEntryName, RunViewFeet } from './run-view-entries.js';
 import { isCompleted, leadStepCompleted } from './run-steps.js';
 import { StepsList } from './steps-list.js';
 
@@ -121,16 +121,20 @@ function TabBody({
   entries,
   investigationId,
   mask,
+  offered,
+  open,
 }: {
   readonly tab: EndTab;
   readonly status: Status;
   readonly entries: RunViewEntries;
   readonly investigationId: string;
   readonly mask: boolean;
+  readonly offered: readonly RunViewEntryName[];
+  readonly open: (name: RunViewEntryName) => void;
 }) {
   if (tab === 'steps') return <StepsList steps={status.steps} going={false} />;
   const Body = entries.get(tab);
-  return Body === undefined ? null : <Body investigationId={investigationId} runId={status.runId} mask={mask} />;
+  return Body === undefined ? null : <Body investigationId={investigationId} runId={status.runId} mask={mask} offered={offered} open={open} />;
 }
 
 export type EndAction = 'leads' | 'checked-list' | 'try-again' | 'run-again';
@@ -208,12 +212,14 @@ export function EndView({
   session,
   status,
   entries,
+  feet,
   alreadyEnded,
   leads,
 }: {
   readonly session: RunSession;
   readonly status: Status;
   readonly entries: RunViewEntries;
+  readonly feet?: RunViewFeet;
   readonly alreadyEnded: boolean;
   readonly leads: LeadsOfRun | undefined;
 }) {
@@ -226,6 +232,7 @@ export function EndView({
   const words = endWordsOf(status, tabs.includes('checked-list'), leads);
   const panelId = `agent-end-${status.runId}`;
   const choose = (tab: EndTab): void => setChosen(tab);
+  const Foot = selected === 'steps' ? undefined : feet?.get(selected);
   // Show leads and the Checked list open their tab: the top then gives way to the tabs, with Run again beside the state.
   const [opened, setOpened] = useState(false);
   const actions = endActionsOf(status, tabs, leads);
@@ -233,6 +240,11 @@ export function EndView({
   // The pressed button leaves with the row it was in: the focus goes to the tab it opened, or to the panel's heading while the leads are read again, so the keyboard stays in the panel.
   const [focusNext, setFocusNext] = useState<'tab' | 'heading' | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
+  const offered = tabs.filter((tab): tab is RunViewEntryName => tab !== 'steps');
+  const openTab = (name: RunViewEntryName): void => {
+    choose(name);
+    setFocusNext('tab');
+  };
   useEffect(() => {
     if (focusNext === undefined) return;
     setFocusNext(undefined);
@@ -284,18 +296,18 @@ export function EndView({
         )}
         {investigationId === null ? null : tabs.length === 1 ? (
           <div className="agent-tab-body" tabIndex={-1}>
-            <TabBody tab={selected} status={status} entries={entries} investigationId={investigationId} mask={mask} />
+            <TabBody tab={selected} status={status} entries={entries} investigationId={investigationId} mask={mask} offered={offered} open={openTab} />
           </div>
         ) : (
           <>
             <TabStrip tabs={tabs} selected={selected} onSelect={choose} panelId={panelId} leadsLabel={partialOf(leadsTabLabel(leads), partialLeads)} />
             <div role="tabpanel" id={`${panelId}-body`} aria-labelledby={`${panelId}-tab-${selected}`} className="agent-tab-body">
-              <TabBody tab={selected} status={status} entries={entries} investigationId={investigationId} mask={mask} />
+              <TabBody tab={selected} status={status} entries={entries} investigationId={investigationId} mask={mask} offered={offered} open={openTab} />
             </div>
           </>
         )}
       </div>
-      <AgentFoot />
+      <AgentFoot note={Foot === undefined || investigationId === null ? undefined : <Foot investigationId={investigationId} runId={status.runId} mask={mask} />} />
     </>
   );
 }
