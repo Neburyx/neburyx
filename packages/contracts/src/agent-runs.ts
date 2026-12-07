@@ -172,6 +172,14 @@ export const agentRunContinuationResponseSchema = z
   .refine((answer) => answer.label === undefined || answer.position !== undefined, { message: 'a label names a pattern by its position' });
 export type AgentRunContinuationResponse = z.infer<typeof agentRunContinuationResponseSchema>;
 
+/** `POST /v1/agent/investigations/{id}/runs/{runId}/continuation`: the wait the decision is about, as the description named it, and the decision. Nothing else: no limit, tool or value. */
+export const agentRunDecisionRequestSchema = z.strictObject({ waitId: z.uuid(), decision: z.enum(['confirm', 'decline']) });
+export type AgentRunDecisionRequest = z.infer<typeof agentRunDecisionRequestSchema>;
+
+/** A decision that won: the owner applies it within a heartbeat, and the status route shows the run go on. */
+export const agentRunDecisionResponseSchema = z.strictObject({ accepted: z.literal(true) });
+export type AgentRunDecisionResponse = z.infer<typeof agentRunDecisionResponseSchema>;
+
 /** `GET /v1/agent/plan`: no query parameter. */
 export const agentPlanQuerySchema = z.strictObject({});
 

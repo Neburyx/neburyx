@@ -9,7 +9,7 @@ import pg from 'pg';
 import { stringify } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AuditEvent } from '@neburyx/contracts';
-import { createAgentRuns, createPgAgentRunStore, createPgRunAuditReader, runTraceOf, DEFAULT_RUN_LIMITS, type AgentRunStore, type RunPlan } from '@neburyx/ee-ask';
+import { createAgentRuns, createPgAgentRunStore, DecisionNotRecordedError, createPgRunAuditReader, runTraceOf, DEFAULT_RUN_LIMITS, type AgentRunStore, type RunPlan } from '@neburyx/ee-ask';
 import { ELEMENT, hostRig } from '../../../../ee/assistant-agent/src/testing/host-rig.js';
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
 import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
@@ -670,6 +670,30 @@ describe('the wait a run is in, on its row', () => {
       await rows(database.ownerUrl, `UPDATE agent_runs SET lease_until = now() - interval '1 second' WHERE id = $1`, [lapsed.id]);
       expect(await other.takeOver(lapsed.id, 'owner-b')).toBeDefined();
       expect(await waitColumns(database, lapsed.id)).toEqual(NO_WAIT);
+    });
+  });
+
+  it('writes a decision and its event in one transaction: the event\'s write sees the decision, and a write that fails rolls the decision back', async () => {
+    const database = await seeded();
+    await withStores(database, async (store, other) => {
+      const held = run();
+      await store.insert(held);
+      await store.release(held.id, 'owner-a');
+      const wait = waitOf();
+      await store.enterWait(held.id, 'owner-a', 600_000, wait);
+      await expect(other.requestDecision(held.id, wait.id, 'confirm', () => Promise.reject(new Error('the audit store refused the write')))).rejects.toBeInstanceOf(DecisionNotRecordedError);
+      expect((await store.get(held.id))?.waitDecision).toBeUndefined();
+      const seen: unknown[] = [];
+      const outside: unknown[] = [];
+      const written = await other.requestDecision(held.id, wait.id, 'decline', async (transaction) => {
+        seen.push(((await transaction?.query('SELECT wait_decision FROM agent_runs WHERE id = $1', [held.id])) as { rows: unknown[] } | undefined)?.rows[0]);
+        outside.push((await rows(database.ownerUrl, `SELECT wait_decision FROM agent_runs WHERE id = $1`, [held.id]))[0]);
+      });
+      expect(written).toEqual({ won: true });
+      expect(seen).toEqual([{ wait_decision: 'decline' }]);
+      expect(outside).toEqual([{ wait_decision: null }]);
+      expect((await store.get(held.id))?.waitDecision).toBe('decline');
+      expect(await store.requestDecision(held.id, wait.id, 'confirm', () => Promise.resolve())).toEqual({ won: false, reason: 'decided' });
     });
   });
 

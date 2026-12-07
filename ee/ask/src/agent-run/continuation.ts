@@ -1,7 +1,8 @@
-import { ExtensionRefusal, agentRunContinuationResponseSchema, agentRunStatusParamsSchema, agentRunStatusQuerySchema, type AgentRunContinuationResponse, type AgentRunStatusParams, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ExtensionRefusal, agentRunContinuationResponseSchema, agentRunDecisionRequestSchema, agentRunDecisionResponseSchema, agentRunStatusParamsSchema, agentRunStatusQuerySchema, type AgentRunContinuationResponse, type AgentRunDecisionRequest, type AgentRunDecisionResponse, type AgentRunStatusParams, type AuditEvent, type AuditSink, type AuditTransaction, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { runTraceOf } from './audit-reader.js';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import type { RunRow } from './model.js';
-import type { AgentRunStore } from './run-store.js';
+import { DecisionNotRecordedError, type AgentRunStore, type DecisionWrite, type LoggedWrite } from './run-store.js';
 import { answerable } from './status.js';
 
 export interface AgentRunContinuationOptions {
@@ -82,6 +83,80 @@ export function createAgentRunContinuationRoute(options: AgentRunContinuationOpt
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
       return continuationOf(checked.row, checked.nowMs, labels);
+    },
+  };
+}
+
+export const RUN_DECISION_ACTION = 'agent.run.decision';
+export const RUN_DECISION_REFUSED_ACTION = 'agent.run.decision-refused';
+
+export interface AgentRunDecisionOptions extends AgentRunContinuationOptions {
+  /** The lifecycle's decision entry, with the decision's event written in the transaction of its compare-and-set. */
+  readonly decide: (runId: string, waitId: string, decision: 'confirm' | 'decline', write: LoggedWrite) => Promise<DecisionWrite>;
+  /** The lifecycle's access-lost entry: ends a run this copy owns; on another copy the owner's own bindings check ends it at its heartbeat. */
+  readonly accessLost: (runId: string) => Promise<boolean>;
+  /** The durable audit writer: a decision and a refusal are recorded on it before they are answered. */
+  readonly durable: () => AuditSink | undefined;
+}
+
+/**
+ * `POST /v1/agent/investigations/{id}/runs/{runId}/continuation`: the owner's decision on a waiting step, `{ waitId, decision }`. The checks run in order and nothing changes before the last: the run is the caller's (else the one identical
+ * NOT_FOUND, nothing recorded), the source is readable and the bindings hold (else the refusal is recorded and the run ends access-lost), the run waits on that wait with nothing decided (else recorded, CONTINUATION_UNAVAILABLE), and the
+ * compare-and-set writes the decision with its event in one transaction. A win answers 202 `{ accepted: true }`; an event that cannot be written is AUDIT_UNAVAILABLE with nothing decided.
+ */
+export function createAgentRunDecisionRoute(options: AgentRunDecisionOptions): ExtensionRoute {
+  const record = async (event: AuditEvent, transaction?: AuditTransaction): Promise<void> => {
+    const writer = options.durable();
+    if (writer === undefined) throw new Error('no durable audit writer is attached');
+    if (transaction === undefined) await writer.record(event);
+    else await writer.record(event, { transaction });
+  };
+  const eventOf = (request: ExtensionRequest, row: RunRow, action: string, result: AuditEvent['result'], run: NonNullable<Extract<AuditEvent['detail'], { run: unknown }>['run']>): AuditEvent => ({
+    actorId: request.principalId,
+    actorRole: request.principalRole,
+    action,
+    result,
+    sourceId: row.sourceId,
+    investigationId: row.investigationId,
+    traceId: runTraceOf(row.id),
+    detail: { run },
+  });
+  return {
+    method: 'POST',
+    url: '/v1/agent/investigations/:id/runs/:runId/continuation',
+    permission: 'principal',
+    params: agentRunStatusParamsSchema,
+    requestSchema: agentRunDecisionRequestSchema,
+    investigation: { param: 'id', missing: 'NOT_FOUND' },
+    responseSchema: agentRunDecisionResponseSchema,
+    successStatus: 202,
+    async handler(request: ExtensionRequest): Promise<AgentRunDecisionResponse> {
+      const { runId } = request.params as AgentRunStatusParams;
+      const { waitId, decision } = request.body as AgentRunDecisionRequest;
+      const row = await ownedRun(options.store, request, runId);
+      const refuse = async (refusal: ContinuationRefusal): Promise<never> => {
+        // the refusal is recorded before it is answered; when it cannot be, nothing is written to the run
+        try {
+          await record(eventOf(request, row, RUN_DECISION_REFUSED_ACTION, 'denied', { phase: 'decision-refused', runId, cause: refusal }));
+        } catch {
+          throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+        }
+        if (refusal !== 'unavailable') await options.accessLost(runId).catch(() => false);
+        throw refusalOf(refusal);
+      };
+      const checked = await checkContinuation(request, row, options.resolveScope, options.store);
+      if (!checked.ok) return refuse(checked.refusal);
+      if (checked.row.wait.id !== waitId || checked.row.waitDecision !== undefined) return refuse('unavailable');
+      const event = eventOf(request, row, RUN_DECISION_ACTION, 'success', { phase: 'decision', runId, waitId, stepKey: checked.row.wait.stepKey, decision });
+      let written: DecisionWrite;
+      try {
+        written = await options.decide(runId, waitId, decision, (transaction) => record(event, transaction));
+      } catch (error) {
+        if (error instanceof DecisionNotRecordedError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+        throw error;
+      }
+      if (!written.won) return refuse('unavailable');
+      return { accepted: true };
     },
   };
 }

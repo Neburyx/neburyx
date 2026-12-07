@@ -3,7 +3,7 @@ import pg from 'pg';
 import { z } from 'zod';
 import type { ThreadClient, ThreadPool } from '../assistant/thread-store.js';
 import { decisionLossOf, EXPIRY_BATCH, EXPIRY_HOLD_MS, LEASE_MS, type EndedState, type RunCause, type RunRow, type RunState, type RunWait } from './model.js';
-import { AgentRunStoreError, type AgentRunStore, type LogResult, type LoggedWrite, type RemovalHook } from './run-store.js';
+import { AgentRunStoreError, DecisionNotRecordedError, type AgentRunStore, type LogResult, type LoggedWrite, type RemovalHook } from './run-store.js';
 
 /** The size of the pool the store keeps of its own: every statement is short. */
 const RUN_POOL_SIZE = 2;
@@ -157,8 +157,9 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
       return await work(client, () => {
         broken = true;
       });
-    } catch {
-      throw new AgentRunStoreError();
+    } catch (error) {
+      // a decision rolled back for want of its event says so; every other failure is the store's one fixed error
+      throw error instanceof DecisionNotRecordedError ? error : new AgentRunStoreError();
     } finally {
       // a connection whose transaction could not be rolled back is destroyed, never returned to the pool with a transaction open
       (client as { release(destroy?: boolean): void }).release(broken);
@@ -205,11 +206,31 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     remove: (id, ownerId) => changed(REMOVE, [id, ownerId]),
     progress: (id, ownerId, usage, summary) => changed(PROGRESS, [id, ownerId, usage.reads, usage.steps, usage.rows, usage.refusedSteps, usage.modelCalls, JSON.stringify(summary), usage.completedCalls]),
     requestCancel: (id) => changed(REQUEST_CANCEL, [id]),
-    requestDecision: (id, waitId, decision) =>
-      withClient(async (client) => {
-        if ((await client.query(REQUEST_DECISION, [id, decision, waitId])).rows.length > 0) return { won: true as const };
-        const found = (await client.query(DECISION_LOST, [id])).rows[0];
-        return { won: false as const, reason: decisionLossOf(found === undefined ? undefined : rowOf(found), waitId, Number(found?.['now_ms'])) };
+    requestDecision: (id, waitId, decision, write) =>
+      withClient(async (client, discard) => {
+        const lost = async () => {
+          const found = (await client.query(DECISION_LOST, [id])).rows[0];
+          return { won: false as const, reason: decisionLossOf(found === undefined ? undefined : rowOf(found), waitId, Number(found?.['now_ms'])) };
+        };
+        if (write === undefined) return (await client.query(REQUEST_DECISION, [id, decision, waitId])).rows.length > 0 ? { won: true as const } : lost();
+        // one transaction: the compare-and-set locks the row, the decision's event is written through the same transaction, and both commit or neither does
+        await client.query('BEGIN');
+        try {
+          if ((await client.query(REQUEST_DECISION, [id, decision, waitId])).rows.length === 0) {
+            await client.query('ROLLBACK');
+            return lost();
+          }
+          try {
+            await write({ query: (text, params) => client.query(text, params as unknown[]) });
+          } catch {
+            throw new DecisionNotRecordedError();
+          }
+          await client.query('COMMIT');
+          return { won: true as const };
+        } catch (error) {
+          await client.query('ROLLBACK').catch(discard);
+          throw error;
+        }
       }),
     appendEntry: (id, ownerId, entry) => changed(APPEND, [id, ownerId, JSON.stringify([entry])]),
     setLeads: (id, ownerId, leads) => changed(SET_LEADS, [id, ownerId, JSON.stringify(leads)]),

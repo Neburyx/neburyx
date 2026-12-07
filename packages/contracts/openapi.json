@@ -1563,6 +1563,113 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "decideAgentRunContinuation",
+        "summary": "Confirm or decline the waiting step of one agent run of the caller",
+        "description": "No Idempotency-Key: a decision is single-use, and a repeat is refused. Takes the wait ID the description gave and confirm or decline, nothing else. The checks run in order and nothing changes before the last: a run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same, with no side effect; a source the caller may no longer read is SOURCE_UNAVAILABLE and what the run was bound to changed (the access rules, the mapping, the pack's patterns, the mask or the source) is CONTINUATION_UNAVAILABLE, both recorded (agent.run.decision-refused) and both ending the run as access-lost; a run that is not waiting on that wait now (another wait, a decision already written, past the window, cancelled, ended) is CONTINUATION_UNAVAILABLE, recorded. A decision that wins is written to the run with its event (agent.run.decision) in one transaction and answers 202 { accepted: true }, the same on every copy of the application; the owner applies it within a heartbeat: a confirm runs the step once on what is left of the run's reads, a decline leaves it not run (declined). When an event cannot be recorded the answer is AUDIT_UNAVAILABLE and nothing is decided.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRunDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The decision won and was recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunDecisionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a UUID, or the body is absent, is not an object, holds another member or another decision: INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The run is not the caller's, is on another investigation, is unknown or has expired: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run is not waiting on that wait now, or what it was bound to changed: CONTINUATION_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON: UNSUPPORTED_MEDIA_TYPE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR, also when the run cannot be read or written (no text of the failure)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The caller may no longer read the source (SOURCE_UNAVAILABLE with the reason run-source-unavailable), or the decision or the refusal could not be recorded (AUDIT_UNAVAILABLE, retryable; nothing was decided)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/assistant/investigations/{id}/thread/clear": {
@@ -7751,6 +7858,41 @@
           "runTimeLeftMs",
           "decideTimeLeftMs",
           "decided"
+        ],
+        "additionalProperties": false
+      },
+      "AgentRunDecisionRequest": {
+        "type": "object",
+        "properties": {
+          "waitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "confirm",
+              "decline"
+            ]
+          }
+        },
+        "required": [
+          "waitId",
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "AgentRunDecisionResponse": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "accepted"
         ],
         "additionalProperties": false
       },

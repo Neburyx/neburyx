@@ -182,6 +182,16 @@ describe('a POST route of an extension', () => {
     await app.close();
   });
 
+  it('answers with the route\'s own success status when it names one, and with 200 otherwise', async () => {
+    const accepted: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ method: 'POST', url: URL_OF_ROUTE, permission: 'principal', requestSchema: BODY_SCHEMA, responseSchema: z.strictObject({ accepted: z.literal(true) }), successStatus: 202, handler: async () => ({ accepted: true }) }] }] };
+    const { app } = await started(accepted, { previewOn: true });
+    const answer = await app.inject({ method: 'POST', url: URL_OF_ROUTE, payload: { message: 'hello' } });
+    expect([answer.statusCode, answer.json()]).toEqual([202, { accepted: true }]);
+    const refused = await app.inject({ method: 'POST', url: URL_OF_ROUTE, payload: { message: '' } });
+    expect(refused.statusCode).toBe(400);
+    await app.close();
+  });
+
   it('reads nothing of the request of a route whose feature is off: an invalid body reaches the handler as it is, and the handler is told the route is off', async () => {
     const seen: { readonly previewOn: boolean; readonly hasBody: boolean }[] = [];
     const extension: ProfileExtension = {

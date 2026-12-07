@@ -291,6 +291,9 @@ export const agentRunCauseFits = (state: (typeof AGENT_RUN_ENDED_STATES)[number]
 export const AGENT_RUN_EXPIRY_REASONS = ['cancelled', 'time-limit', 'restart', 'limit', 'failed', 'retention'] as const;
 /** Why the answer of a run's start was not kept for a retry. */
 export const AGENT_RUN_ANSWER_NOT_KEPT_REASONS = ['idempotency-save-failed'] as const;
+
+/** Why a decision on a waiting step was refused for the owner of the run: the source is no longer readable, what the run was bound to changed, or the step cannot be decided now (decided, lapsed, another wait, not waiting, ended). */
+export const AGENT_RUN_DECISION_REFUSAL_CAUSES = ['access', 'binding', 'unavailable'] as const;
 /** Why a start was refused before anything was read. */
 export const AGENT_RUN_REFUSALS = ['not-available', 'closed', 'already-running', 'invalid-plan'] as const;
 
@@ -325,6 +328,10 @@ export const agentRunAuditDetailSchema = z.discriminatedUnion('phase', [
   z.strictObject({ phase: z.literal('removal-failed') }),
   /** The answer of a run's start could not be kept for a retry with the same key: a retry after the run has ended may start another run, which this event tells apart. The run ID and why only, never the key. */
   z.strictObject({ phase: z.literal('answer-not-kept'), runId: z.string().uuid(), reason: z.enum(AGENT_RUN_ANSWER_NOT_KEPT_REASONS) }),
+  /** A decision on a waiting step that won: written in the transaction that writes it to the run, so it exists if and only if the decision stands. The run, the wait, the step's key and the decision. */
+  z.strictObject({ phase: z.literal('decision'), runId: z.string().uuid(), waitId: z.string().uuid(), stepKey: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/), decision: z.enum(['confirm', 'decline']) }),
+  /** A decision on a waiting step refused for the owner of the run, written before the refusal is answered: the run and the cause only. */
+  z.strictObject({ phase: z.literal('decision-refused'), runId: z.string().uuid(), cause: z.enum(AGENT_RUN_DECISION_REFUSAL_CAUSES) }),
 ]);
 export type AgentRunAuditDetail = z.infer<typeof agentRunAuditDetailSchema>;
 

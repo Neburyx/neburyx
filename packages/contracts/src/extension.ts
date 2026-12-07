@@ -276,6 +276,8 @@ export interface ExtensionRoute {
   /** Required for a `POST` route and refused on a `GET` route: the strict schema of the body. */
   readonly requestSchema?: ZodType;
   readonly responseSchema: ZodType;
+  /** The HTTP status of the route's answer when it is not 200: 202 for a request that was accepted and is carried out after the answer. */
+  readonly successStatus?: 202;
   /** A route that may send events before its answer to a client that asked for a stream. Never together with `idempotent`: the application refuses to start. */
   readonly stream?: ExtensionRouteStream;
   /** False when the feature of the route is switched off: the application then reads nothing of the request, as with the switch off, and the handler gives the refusal. Absent, the route is live. */

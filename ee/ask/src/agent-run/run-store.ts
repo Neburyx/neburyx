@@ -11,6 +11,16 @@ export class AgentRunStoreError extends Error {
   }
 }
 
+/** A decision that won its compare-and-set and whose event could not be written: rolled back, so nothing was decided. */
+export class DecisionNotRecordedError extends Error {
+  readonly code = 'AGENT_RUN_DECISION_NOT_RECORDED';
+
+  constructor() {
+    super('a decision could not be recorded, so it was not made');
+    this.name = 'DecisionNotRecordedError';
+  }
+}
+
 /** A run to insert; one with no pattern list version is stored with the empty one. */
 interface NewRun extends Omit<RunBinding, 'patternListVersion'> {
   readonly patternListVersion?: string;
@@ -80,9 +90,10 @@ export interface AgentRunStore {
   requestCancel(id: string): Promise<boolean>;
   /**
    * Writes a decision of the investigator for the named wait of a waiting step to the row, by one compare-and-set on the wait: it wins only while that wait is the row's, nothing is decided and the wait's expiry is still ahead on the
-   * store's clock. A loss is answered with its reason, read from the row in the same call. The owner applies a win at its heartbeat or before its next step.
+   * store's clock. A loss is answered with its reason, read from the row in the same call. The owner applies a win at its heartbeat or before its next step. With `write`, the decision's event is written in the same transaction: a win
+   * that cannot write it is rolled back, nothing is decided, and the call rejects with `DecisionNotRecordedError`.
    */
-  requestDecision(id: string, waitId: string, decision: 'confirm' | 'decline'): Promise<DecisionWrite>;
+  requestDecision(id: string, waitId: string, decision: 'confirm' | 'decline', write?: LoggedWrite): Promise<DecisionWrite>;
   /** Extends the lease of a run the owner still holds. */
   renew(id: string, ownerId: string): Promise<boolean>;
   /** Claims the end: one compare-and-set moves the row to the closing marker holding the intended state and cause. */
@@ -262,7 +273,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       rows.set(id, { ...row, cancelRequested: true, waitDecision: row.state === 'waiting' && row.waitDecision === undefined ? 'cancel' : row.waitDecision });
       return Promise.resolve(true);
     },
-    requestDecision: (id, waitId, decision) => {
+    requestDecision: (id, waitId, decision, write) => {
       try {
         check('requestDecision');
       } catch (error) {
@@ -271,8 +282,20 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       const row = rows.get(id);
       const open = row !== undefined && row.state === 'waiting' && row.closing === undefined && row.waitDecision === undefined && row.wait?.id === waitId && row.waitExpiresAtMs !== undefined && row.waitExpiresAtMs > clock;
       if (!open) return Promise.resolve({ won: false, reason: decisionLossOf(row, waitId, clock) });
+      if (write === undefined) {
+        rows.set(id, { ...row, waitDecision: decision });
+        return Promise.resolve({ won: true });
+      }
+      // the store's one transaction: the decision is held while its event is written, and rolled back if the write fails
       rows.set(id, { ...row, waitDecision: decision });
-      return Promise.resolve({ won: true });
+      return write().then(
+        () => ({ won: true as const }),
+        () => {
+          const after = rows.get(id);
+          if (after !== undefined && after.waitDecision === decision && after.wait?.id === waitId) rows.set(id, { ...after, waitDecision: undefined });
+          throw new DecisionNotRecordedError();
+        },
+      );
     },
     appendEntry: (id, ownerId, entry) => {
       try {

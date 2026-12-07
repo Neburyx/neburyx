@@ -29,7 +29,7 @@ import {
 } from './model.js';
 import { runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
-import { AgentRunStoreError, type AgentRunStore, type DecisionWrite, type RemovalHook } from './run-store.js';
+import { AgentRunStoreError, type AgentRunStore, type DecisionWrite, type LoggedWrite, type RemovalHook } from './run-store.js';
 
 type HostDispatch = ReturnType<typeof createHostDispatch>;
 export type StepRequest = Parameters<HostDispatch['run']>[0];
@@ -1199,13 +1199,14 @@ export function createAgentRuns(deps: AgentRunDeps) {
   const wait = (runId: string, key: string): Promise<boolean> => live.get(runId)?.enterWait(key) ?? Promise.resolve(false);
 
   /** The decision entry: a confirm returns the run to `running`; a decline drops the waiting step (`not run`, reason `declined`) and does the same. On the copy that owns the run it applies at once; on another copy it is written to the row by one compare-and-set on the wait and the owner applies it within a heartbeat. One compare-and-set decides between a decision, a lapse and Cancel. */
-  const decide = async (runId: string, waitId: string, decision: 'confirm' | 'decline'): Promise<DecisionWrite> => {
+  const decide = async (runId: string, waitId: string, decision: 'confirm' | 'decline', write?: LoggedWrite): Promise<DecisionWrite> => {
     // the owner and any other copy contend through the same compare-and-set on the wait: the first to write a decision wins, a lapse or a Cancel in the wait included
-    const written = await store.requestDecision(runId, waitId, decision).catch((): DecisionWrite => ({ won: false, reason: 'ended' }));
+    // with its event, a failure of the store or of the event's write is the caller's to answer: nothing was decided
+    const written = write === undefined ? await store.requestDecision(runId, waitId, decision).catch((): DecisionWrite => ({ won: false, reason: 'ended' })) : await store.requestDecision(runId, waitId, decision, write);
     if (!written.won) return written;
     const entry = live.get(runId);
-    // a decision whose application failed in the store is not reported as made: the run has ended failed
-    if (entry !== undefined && (await entry.leaveWait(decision === 'confirm' ? 'resumed' : 'declined')) === 'failed') return { won: false, reason: 'ended' };
+    // the decision is applied at once on the owner, only after it and its event are committed; one whose application failed in the store ended the run failed, and without an event it is not reported as made
+    if (entry !== undefined && (await entry.leaveWait(decision === 'confirm' ? 'resumed' : 'declined')) === 'failed' && write === undefined) return { won: false, reason: 'ended' };
     return written;
   };
 

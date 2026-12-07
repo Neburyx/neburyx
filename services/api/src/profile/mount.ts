@@ -202,6 +202,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             request.log.error({ event: 'extension.reply_invalid', extension: extension.name }, 'an extension reply did not match its schema');
             throw new AppError('INTERNAL_ERROR');
           }
+          if (route.successStatus !== undefined) replyOut.code(route.successStatus);
           return parsed.data;
           };
           if (route.stream !== undefined && live && wantsStream(request.headers.accept)) {
