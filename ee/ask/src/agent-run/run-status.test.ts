@@ -224,6 +224,21 @@ describe('what the status says of a run', () => {
     expect(statusOf(row('finished', done), 100, true)).not.toHaveProperty('notRead');
   });
 
+  it('lists the calls of a step that did not run by position and reason beside the step\'s combined state, and none for a step with no such call', () => {
+    const row = (summary: RunRow['summary']): RunRow => ({ id: 'x', state: 'finished', summary, userId: PERSON, investigationId: INVESTIGATION, startedAtMs: 0, waitedMs: 0, endedAtMs: 10, limits: DEFAULT_RUN_LIMITS, usage: { steps: 2, reads: 2, rows: 3, refusedSteps: 0, modelCalls: 0, completedCalls: 1 } }) as unknown as RunRow;
+    const beside = { key: 'run-patterns', producesLeads: false, state: 'done' as const, count: { value: 2, quality: 'exact' as const }, outcomes: [{ code: 'declined' as const, position: 0 }, { code: 'pattern-called' as const, position: 1, stepId: 's-1' }, { code: 'confirmation-expired' as const, position: 2 }, { code: 'over-allowance' as const }] };
+    const alone = { key: 'other', producesLeads: false, state: 'not run' as const, reason: 'declined' as const, outcomes: [{ code: 'declined' as const, position: 4 }] };
+    const plain = { key: 'look', producesLeads: false, state: 'done' as const, outcomes: [{ code: 'pattern-called' as const, position: 0, stepId: 's-0' }] };
+    const status = statusOf(row([plain, beside, alone]), 100, true);
+    expect(agentRunStatusResponseSchema.safeParse({ ...status, runId: '0192f000-0000-7000-8000-0000000000c1' }).success).toBe(true);
+    expect(status.steps).toEqual([
+      { key: 'look', producesLeads: false, state: 'done' },
+      { key: 'run-patterns', producesLeads: false, state: 'done', count: { value: 2, quality: 'exact' }, notRun: [{ position: 0, reason: 'declined' }, { position: 2, reason: 'confirmation-expired' }] },
+      { key: 'other', producesLeads: false, state: 'not run', reason: 'declined', notRun: [{ position: 4, reason: 'declined' }] },
+    ]);
+    expect(JSON.stringify(status)).not.toMatch(/s-0|s-1|pattern-called|outcomes/);
+  });
+
   it('says a finished run is partial when a step of it failed, was refused, stopped or ended partial, and names that step in its list', () => {
     const row = (summary: RunRow['summary']): RunRow => ({ id: 'x', state: 'finished', summary, userId: PERSON, investigationId: INVESTIGATION, startedAtMs: 0, waitedMs: 0, endedAtMs: 10, limits: DEFAULT_RUN_LIMITS, usage: { steps: 2, reads: 2, rows: 3, refusedSteps: 0, modelCalls: 0, completedCalls: 1 } }) as unknown as RunRow;
     const read = { key: 'look', producesLeads: false, state: 'done' as const };

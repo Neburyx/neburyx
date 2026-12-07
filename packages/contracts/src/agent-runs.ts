@@ -126,6 +126,12 @@ export const agentRunStepSchema = z.strictObject({
   outcomes: z.array(agentRunStepOutcomeSchema).max(AGENT_STEP_OUTCOMES_MAX).optional(),
 });
 
+/** A call of a step that did not run, by the pattern's position: why, from the closed list. Value-free. */
+const agentRunNotRunCallSchema = z.strictObject({ position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1), reason: z.enum(AGENT_STEP_NOT_RUN_REASONS) });
+
+/** One step as the status shows it: the step without its outcomes, and the calls of the step that did not run, each with its position and reason, while the step's own state stays that of all its calls. */
+const agentRunStatusStepSchema = agentRunStepSchema.omit({ outcomes: true }).extend({ notRun: z.array(agentRunNotRunCallSchema).min(1).max(AGENT_STEP_OUTCOMES_MAX).optional() });
+
 /**
  * The status of one run, for the person who started it: its state and cause, active time, usage against its limits, the counts of steps and refused steps, the model calls it made and the per-step list. Counts are exact counts of what the run did;
  * `notRead` says what the run did not read when it ended early. It holds no reference, no count of references, no value and no title.
@@ -138,7 +144,7 @@ export const agentRunStatusResponseSchema = z.strictObject({
   elapsedMs: wholeCount,
   usage: z.strictObject({ reads: limitedSchema, timeMs: limitedSchema, steps: limitedSchema, rows: limitedSchema, refusedSteps: wholeCount, modelCalls: wholeCount }),
   notRead: z.enum(['lowerBound', 'unknown']).optional(),
-  steps: z.array(agentRunStepSchema.omit({ outcomes: true })).max(100),
+  steps: z.array(agentRunStatusStepSchema).max(100),
 }).refine((status) => (status.state === 'running' || status.state === 'waiting' ? status.cause === undefined : agentRunCauseFits(status.state, status.cause)), { message: 'a run in progress has no cause; an ended run has one of its state\'s causes' });
 export type AgentRunStatusResponse = z.infer<typeof agentRunStatusResponseSchema>;
 

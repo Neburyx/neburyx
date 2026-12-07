@@ -133,6 +133,15 @@ async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, h
     return status(runId);
   };
   const result = async (runId: string) => app.app.inject({ url: `${url}/${runId}/result` });
+  /** The investigator's decision on the run's waiting step, through the API: the wait the description names, then the decision on it. */
+  const decide = async (runId: string, decision: 'confirm' | 'decline'): Promise<void> => {
+    const described = await app.app.inject({ url: `${url}/${runId}/continuation` });
+    if (described.statusCode !== 200) return;
+    const { waitId } = described.json() as { waitId: string };
+    const answer = await app.app.inject({ method: 'POST', url: `${url}/${runId}/continuation`, headers: { 'content-type': 'application/json' }, payload: { waitId, decision } });
+    expect(answer.statusCode).toBe(202);
+    expect(answer.json()).toEqual({ accepted: true });
+  };
   const events = (runId: string) => durable.filter((event) => event.traceId === runTraceOf(runId));
   const runs = (): RunsOf => {
     if (owner === undefined) throw new Error('the agent was not composed');
@@ -145,7 +154,7 @@ async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, h
     model.server.closeAllConnections();
     await new Promise<void>((resolve) => model.server.close(() => resolve()));
   };
-  return { app, shape, source, store, url, begin, status, ended, result, events, runs, gateCalls, model, durable, stop };
+  return { app, shape, source, store, url, begin, status, ended, result, decide, events, runs, gateCalls, model, durable, stop };
 }
 
 type PackRig = Awaited<ReturnType<typeof packRig>>;
@@ -204,17 +213,17 @@ describe.each(PACKS.map((pack) => [pack] as const))('a full run of the fixed pla
     await rig.stop();
   });
 
-  it('declines a heavy pattern call through the owner\'s decision: not run, declined, no step event for the wait, and the run goes on', async () => {
+  it('declines a heavy pattern call through the continuation route: not run, declined, no step event for the wait, no model call, and the run goes on', async () => {
     const rig = await packRig(pack, { NEBURYX_AGENT_HEAVY_STEP_PERCENT: '1' });
     const runId = await rig.begin();
     await vi.waitFor(() => expect(rig.runs().waiting(runId)).toBeDefined(), { timeout: 10_000, interval: 10 });
     expect(JSON.stringify(rig.runs().waiting(runId))).not.toMatch(new RegExp(`${TITLE_VALUE}|${rig.shape.preset.name}`));
     const before = rig.events(runId).filter((event) => event.action === STEP_ACTION).length;
-    expect((await rig.runs().decide(runId, rig.runs().waiting(runId)?.waitId ?? 'none', 'decline')).won).toBe(true);
-    // every later pattern call is heavy too: each is declined as it comes
+    await rig.decide(runId, 'decline');
+    // every later pattern call is heavy too: each is declined as it comes, through the same route
     await vi.waitFor(
       async () => {
-        if (rig.runs().waiting(runId) !== undefined) await rig.runs().decide(runId, rig.runs().waiting(runId)?.waitId ?? 'none', 'decline');
+        if ((await rig.status(runId)).state === 'waiting') await rig.decide(runId, 'decline');
         expect(['running', 'waiting']).not.toContain((await rig.status(runId)).state);
       },
       { timeout: 10_000, interval: 10 },
@@ -226,21 +235,29 @@ describe.each(PACKS.map((pack) => [pack] as const))('a full run of the fixed pla
     expect(patterns).toMatchObject({ state: 'not run', reason: 'declined' });
     expect(patterns?.outcomes?.filter((outcome) => outcome.code === 'declined').length).toBeGreaterThan(0);
     expect(rig.events(runId).filter((event) => event.action === STEP_ACTION).length).toBeGreaterThanOrEqual(before);
+    expect(rig.events(runId).filter((event) => event.action === 'agent.run.decision').length).toBeGreaterThan(0);
+    expect(status.usage.modelCalls).toBe(0);
+    expect(rig.model.calls()).toBe(0);
     await expectOneEventPerCall(rig, runId);
+    await expectNoValue(rig, runId);
     await rig.stop();
   });
 
-  it('confirms a heavy pattern call through the owner\'s decision: it runs once and its lead is in the result', async () => {
+  it('confirms a heavy pattern call through the continuation route: it runs once, no model call, and its lead is in the result', async () => {
     const rig = await packRig(pack, { NEBURYX_AGENT_HEAVY_STEP_PERCENT: '1' });
     const runId = await rig.begin();
     await vi.waitFor(
       async () => {
-        if (rig.runs().waiting(runId) !== undefined) await rig.runs().decide(runId, rig.runs().waiting(runId)?.waitId ?? 'none', 'confirm');
+        if ((await rig.status(runId)).state === 'waiting') await rig.decide(runId, 'confirm');
         expect(['running', 'waiting']).not.toContain((await rig.status(runId)).state);
       },
       { timeout: 10_000, interval: 10 },
     );
-    expect((await rig.status(runId)).state).toBe('finished');
+    const confirmed = await rig.status(runId);
+    expect(confirmed.state).toBe('finished');
+    expect(confirmed.usage.modelCalls).toBe(0);
+    expect(rig.model.calls()).toBe(0);
+    expect(rig.events(runId).filter((event) => event.action === 'agent.run.decision').length).toBeGreaterThan(0);
     const result = agentRunResultResponseSchema.parse((await rig.result(runId)).json());
     expect(result.leads.some((lead) => lead.reason === 'repeated-structure')).toBe(true);
     await expectOneEventPerCall(rig, runId);

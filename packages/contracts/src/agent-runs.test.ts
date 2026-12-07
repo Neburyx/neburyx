@@ -19,6 +19,16 @@ describe('the status of an agent run', () => {
     expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [{ ...ok.steps[0], count: { quality: 'exact' } }] }).success).toBe(false);
   });
 
+  it('takes the calls of a step that did not run, each a position and a reason of the closed list, and refuses anything more', () => {
+    const step = { key: 'run-patterns', producesLeads: false, state: 'done', notRun: [{ position: 0, reason: 'declined' }, { position: 2, reason: 'confirmation-expired' }, { position: 3, reason: 'over-allowance' }] };
+    expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [step] }).success).toBe(true);
+    for (const notRun of [[], [{ position: 0, reason: 'skipped' }], [{ position: AGENT_PLAN_PATTERNS_MAX, reason: 'declined' }], [{ reason: 'declined' }], [{ position: 0, reason: 'declined', label: 'Shared address' }], Array.from({ length: AGENT_STEP_OUTCOMES_MAX + 1 }, () => ({ position: 0, reason: 'declined' }))]) {
+      expect(agentRunStatusResponseSchema.safeParse({ ...ok, steps: [{ ...step, notRun }] }).success, JSON.stringify(notRun).slice(0, 80)).toBe(false);
+    }
+    // the stored step keeps its outcomes and has no such list
+    expect(agentRunStepSchema.safeParse(step).success).toBe(false);
+  });
+
   it('accepts only the causes a state can carry: none while in progress or with a result, one of its own after an end', () => {
     for (const [state, cause] of [['running', 'time'], ['waiting', 'restart'], ['finished', 'audit'], ['found-nothing', 'reads'], ['cancelled', 'reads'], ['failed', 'cancelled-by-user'], ['failed', undefined], ['limit-reached', 'audit'], ['limit-reached', undefined], ['cancelled', undefined]] as const) {
       expect(agentRunStatusResponseSchema.safeParse({ ...ok, state, ...(cause === undefined ? {} : { cause }) }).success, `${state} with ${cause}`).toBe(false);

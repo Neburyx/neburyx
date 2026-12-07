@@ -1,4 +1,4 @@
-import { ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { AGENT_STEP_NOT_RUN_REASONS, ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { INCOMPLETE_STEP_STATES, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 
@@ -21,11 +21,20 @@ export interface AgentRunStatusOptions {
 }
 
 const IN_PROGRESS = new Set(['running', 'waiting']);
+type NotRunReason = (typeof AGENT_STEP_NOT_RUN_REASONS)[number];
+const NOT_RUN: ReadonlySet<string> = new Set(AGENT_STEP_NOT_RUN_REASONS);
+const isNotRun = (code: string): code is NotRunReason => NOT_RUN.has(code);
 
 /** Whether a row is answerable at `nowMs`: released, and not past the expiry the end set. */
 export const answerable = (row: RunRow, nowMs: number): boolean => row.released && (row.expiresAtMs === undefined || row.expiresAtMs > nowMs);
 
 /** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match. */
+/** The calls of a step that did not run, by position and reason, from the outcomes the plan noted on it; none when the step has none. */
+function notRunOf(entry: RunRow['summary'][number]): Pick<AgentRunStatusResponse['steps'][number], 'notRun'> {
+  const notRun = (entry.outcomes ?? []).flatMap(({ code, position }) => (position !== undefined && isNotRun(code) ? [{ position, reason: code }] : []));
+  return notRun.length === 0 ? {} : { notRun };
+}
+
 export function statusOf(row: RunRow, nowMs: number, matches: boolean): AgentRunStatusResponse {
   const inProgress = IN_PROGRESS.has(row.state);
   const activeEnd = row.state === 'waiting' && row.waitStartedAtMs !== undefined ? row.waitStartedAtMs : (row.endedAtMs ?? nowMs);
@@ -53,6 +62,7 @@ export function statusOf(row: RunRow, nowMs: number, matches: boolean): AgentRun
       state: entry.state,
       ...(matches && entry.count !== undefined ? { count: entry.count } : {}),
       ...(entry.reason === undefined ? {} : { reason: entry.reason }),
+      ...notRunOf(entry),
     })),
   };
 }
